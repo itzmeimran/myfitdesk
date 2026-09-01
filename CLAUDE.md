@@ -9,7 +9,8 @@ what's actually built vs. planned, exactly as of the last session.
 ## Stack
 
 Next.js 16 (App Router, Turbopack) + TypeScript + Tailwind v4, Supabase (Postgres/Auth), deployed
-nowhere yet (local dev only). No git repo initialized yet.
+nowhere yet (local dev only). Git repo is initialized and pushed to `origin/main` on GitHub
+(`itzmeimran/myfitdesk`).
 
 ## Credentials
 
@@ -31,7 +32,7 @@ npm run dev
 If login fails with a generic "email or password doesn't match" but the credentials are right,
 check for a TLS interception issue first (see Known gotchas below) before assuming an auth bug.
 
-## What's built (verified working end-to-end in a browser, not just typechecked)
+## What's built (some verified only by typecheck/lint/build, not a browser — see note below)
 
 - **Schema** (`supabase/migrations/0001_init.sql`, applied to the live Supabase project via SQL
   Editor): `organizations` → `gyms` → `branches` → `members` / `membership_plans` /
@@ -57,27 +58,57 @@ check for a TLS interception issue first (see Known gotchas below) before assumi
 - **Seed script**: `scripts/seed-demo.mjs` — creates exactly one demo login + one
   org/gym/branch. Re-runnable safely (upserts). No fake members/payments/plans — by design, per
   explicit instruction.
+- **Selling a membership** (`src/features/subscriptions/`): member detail page
+  (`/dashboard/members/[memberId]`) has a sell form — pick an active plan (prefills price/duration
+  from the plan snapshot) or enter a fully custom membership (name/duration/price, `plan_id` null).
+  Editing `priceRupees` away from the plan's list price requires a `priceOverrideReason`, matching
+  the DB's `price_override_needs_reason` check constraint. Handles the `no_overlapping_terms`
+  exclusion-constraint violation (23P01) with a friendly "already has an active membership" message.
+  This is what makes the Overview tiles (Active/Expiring/Expired) show non-zero numbers.
+- **Payments** (`src/features/payments/`): record a payment against a member (optionally tied to a
+  subscription) from the member detail page — `cash`/`card`/`bank_transfer`/`cheque` post as
+  `succeeded`, `upi` posts as `pending_confirmation`. Branch-wide transactions list at
+  `/dashboard/payments` with owner-only Confirm/Reject buttons for pending UPI payments (gated in
+  the UI by `ctx.role`, enforced server-side by the `payments_confirm_owner` RLS policy either way).
+- **Plans** (`src/features/plans/`, `/dashboard/plans`): list + owner-only create/archive against
+  `membership_plans`. Archiving sets `status='archived'` (plans are never hard-deleted, per the
+  catalogue/contract separation in plan.md §7.5).
+- **Branches** (`src/features/branches/`, `/dashboard/branches`): list of the org's branches +
+  owner-only create. **No switcher** — see "Not built yet" below.
 
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
 `9e939f7d-a209-473d-8365-fee8b5d42f35`, file "Gym Owner Dashboard.dc.html" — re-fetchable via the
-`DesignSync` tool if useful for visual reference), only Login/Overview/Members were rebuilt against
-real data. Still to build, same pattern (real Supabase queries, no mock data, empty states first):
+`DesignSync` tool if useful for visual reference), Login/Overview/Members/Payments/Plans/Branches
+are now rebuilt against real data (see "What's built"). Still to build:
 
-1. **Payments screen** — transactions list + record-payment flow. Schema exists (`payments` table),
-   including the `pending_confirmation` UPI status the design calls for, but no UI yet.
-2. **Plans screen** — list + create. `membership_plans` table exists, unused by any UI.
-3. **Branches screen** — list + switch. `branches` table exists; the app currently just takes
-   `branches[0]` as "current branch" (see `get-session-context.ts`) with no switcher UI.
-4. **Roles/Staff screen** — invite staff, assign role. `staff_memberships` table exists; no
-   invitation flow, no UI to add a second staff member.
-5. **Settings screen** — gym profile, reminder toggles, GST fields (GST is explicitly out of scope
-   per plan.md §12.3 — don't build a tax engine, just the toggle groundwork if built at all).
-6. **Selling a membership** (`member_subscriptions` insert) — nothing writes to this table yet,
-   which means Active/Expiring/Expired tiles will stay at 0 until this exists. This is probably the
-   single highest-value next piece — it's what makes the Overview numbers mean anything.
-7. Attendance — explicitly deferred to "MVP 2" per user instruction. Do not build unless asked.
+1. **Branch switcher.** The app still takes `branches[0]` as "current branch"
+   (`get-session-context.ts`) — the Branches screen lists every branch but can't switch the active
+   one. plan.md §6.4 says active scope belongs in the URL, not a cookie, but Next.js App Router
+   layouts (`dashboard/layout.tsx`, which renders the header/nav every page shares) don't receive
+   `searchParams` — only `page.tsx` does. **This needs an owner decision**: either every page under
+   `dashboard/` reads a `?branch=` search param itself and threads it through (more plumbing, stays
+   inside the App Router's rules), or `getSessionContext()` reads a cookie as a pragmatic MVP
+   shortcut (contradicts §6.4, but every other screen already keeps auth in a cookie via
+   `@supabase/ssr`). Don't guess which — ask first, it touches every existing page.
+2. **Roles/Staff screen** — invite staff, assign role. `staff_memberships` table exists (just
+   `role text check (role in ('owner','staff'))`, no `staff_invitations` table — that's the trimmed
+   MVP schema, not the full `staff_invitations`/`roles`/`role_permissions` design in plan.md §5–§6.3).
+   **Needs an owner decision before building**: plan.md §6.3 is explicit that staff must be invited
+   by link, never given a generated password — which means an email-invite flow via
+   `supabase.auth.admin.inviteUserByEmail`, which needs the *service-role* key. `features/**` is
+   lint-blocked from importing the service client on purpose (RLS must govern every feature
+   mutation); an invite flow would have to live in a Route Handler outside `features/**` instead,
+   closer to the "admin scripts / webhook handlers / signup RPC" carve-out the ESLint comment
+   already names. That's an architecture choice (plus a new `staff_invitations` table/migration for
+   expiry + revocation) the project owner should confirm before it's built, not something to infer.
+3. **Settings screen** — gym profile, reminder toggles, GST fields. GST is explicitly out of scope
+   (plan.md §12.3). "Reminder toggles" implies notification preferences, and there are no
+   notification tables in this schema at all yet — CLAUDE.md already hedges this one ("just the
+   toggle groundwork if built at all"), so it's being left for the owner to scope rather than guessed
+   at.
+4. Attendance — explicitly deferred to "MVP 2" per user instruction. Do not build unless asked.
 
 ## Known gotchas
 
@@ -89,8 +120,17 @@ real data. Still to build, same pattern (real Supabase queries, no mock data, em
   certificate`, which looks exactly like a wrong-password error from the UI. Always start the dev
   server via a plain Bash background command, not the browser-preview tool's own process spawn, on
   this machine.
-- **No git repo yet.** `git status` will say "not a git repository". Initialize if the task needs
-  it (e.g., before running `@next/codemod`, which refuses to run without git).
+- **Cloud/remote sessions may not have network egress to Supabase at all.** In a Claude Code on the
+  web / remote-environment session, a direct call to `pgedlnxuuelmtpmbkdwm.supabase.co` (including
+  the exact connectivity check this file's setup instructions ask for) can fail with `Host not in
+  allowlist: pgedlnxuuelmtpmbkdwm.supabase.co. Add this host to your network egress settings to
+  allow access.` — this is the *environment's* network policy, not a code bug, and nothing in the
+  repo or `.env.local` fixes it. It blocks every live-DB check (seed script, connectivity check,
+  and manually testing that a write path actually works) — `npx tsc --noEmit` / `npx eslint .` /
+  `npx next build` still work since they don't touch the network. If you hit this, say so plainly
+  rather than claiming a feature is "verified" — the fix is on the environment's network egress
+  allowlist (add the Supabase host), which only the project owner can change from the environment
+  settings, not something to work around in code.
 - Next.js 16 renamed `middleware.ts` → `proxy.ts` and the export from `middleware` → `proxy`. This
   project already uses the new convention (`src/proxy.ts`). Don't recreate `middleware.ts`.
 - `src/core/db/database.types.ts` is hand-authored, not generated. It must include `Views`,
