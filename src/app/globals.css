@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+:root {
+  /* "Clay & Rust" — the design's default theme. */
+  --ink: #1b1512;
+  --paper: #f7f2ea;
+  --sand: #ede4d6;
+  --line: #e4dacb;
+  --mute: #6f6259;
+  --mute2: #8a7e73;
+  --mute3: #b3a99d;
+  --accent: #bf3b15;
+  --hi: #f2c14e;
+  --inkline: #3c332c;
+}
+
+@theme inline {
+  --color-ink: var(--ink);
+  --color-paper: var(--paper);
+  --color-sand: var(--sand);
+  --color-line: var(--line);
+  --color-mute: var(--mute);
+  --color-mute2: var(--mute2);
+  --color-mute3: var(--mute3);
+  --color-accent: var(--accent);
+  --color-hi: var(--hi);
+  --color-inkline: var(--inkline);
+  --font-display: var(--font-archivo-black);
+  --font-body: var(--font-space-grotesk);
+}
+
+body {
+  background: var(--sand);
+  color: var(--ink);
+  font-family: var(--font-body), sans-serif;
+}
+
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+*::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}

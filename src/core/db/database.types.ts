@@ -1,0 +1,223 @@
+// Hand-authored to match supabase/migrations/0001_init.sql.
+// Once the project is linked to the Supabase CLI, regenerate with:
+//   supabase gen types typescript --project-id <ref> > src/core/db/database.types.ts
+// and delete this comment.
+
+export type Database = {
+  public: {
+    Tables: {
+      organizations: {
+        Row: {
+          id: string;
+          slug: string;
+          name: string;
+          default_currency: string;
+          default_timezone: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          slug: string;
+          name: string;
+          default_currency?: string;
+          default_timezone?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["organizations"]["Insert"]>;
+        Relationships: [];
+      };
+      gyms: {
+        Row: {
+          id: string;
+          organization_id: string;
+          slug: string;
+          name: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          slug: string;
+          name: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["gyms"]["Insert"]>;
+        Relationships: [];
+      };
+      branches: {
+        Row: {
+          id: string;
+          organization_id: string;
+          gym_id: string;
+          name: string;
+          timezone: string;
+          currency: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          gym_id: string;
+          name: string;
+          timezone?: string;
+          currency?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["branches"]["Insert"]>;
+        Relationships: [];
+      };
+      staff_memberships: {
+        Row: {
+          id: string;
+          organization_id: string;
+          user_id: string;
+          branch_id: string | null;
+          role: "owner" | "staff";
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          user_id: string;
+          branch_id?: string | null;
+          role: "owner" | "staff";
+        };
+        Update: Partial<Database["public"]["Tables"]["staff_memberships"]["Insert"]>;
+        Relationships: [];
+      };
+      members: {
+        Row: {
+          id: string;
+          organization_id: string;
+          branch_id: string;
+          first_name: string;
+          last_name: string | null;
+          phone_e164: string | null;
+          email: string | null;
+          status: "active" | "inactive" | "left";
+          joined_on: string;
+          created_at: string;
+          updated_at: string;
+          deleted_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          branch_id: string;
+          first_name: string;
+          last_name?: string | null;
+          phone_e164?: string | null;
+          email?: string | null;
+          status?: "active" | "inactive" | "left";
+          joined_on?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["members"]["Insert"]>;
+        Relationships: [];
+      };
+      membership_plans: {
+        Row: {
+          id: string;
+          organization_id: string;
+          gym_id: string;
+          name: string;
+          duration_days: number;
+          list_price_minor: number;
+          currency: string;
+          status: "active" | "archived";
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          gym_id: string;
+          name: string;
+          duration_days: number;
+          list_price_minor: number;
+          currency?: string;
+          status?: "active" | "archived";
+        };
+        Update: Partial<Database["public"]["Tables"]["membership_plans"]["Insert"]>;
+        Relationships: [];
+      };
+      member_subscriptions: {
+        Row: {
+          id: string;
+          organization_id: string;
+          member_id: string;
+          branch_id: string;
+          plan_id: string | null;
+          plan_name_snapshot: string;
+          start_date: string;
+          end_date: string;
+          status: "active" | "frozen" | "expired" | "cancelled";
+          agreed_price_minor: number;
+          list_price_minor: number;
+          currency: string;
+          price_override_reason: string | null;
+          created_at: string;
+          updated_at: string;
+          deleted_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          member_id: string;
+          branch_id: string;
+          plan_id?: string | null;
+          plan_name_snapshot: string;
+          start_date: string;
+          end_date: string;
+          status?: "active" | "frozen" | "expired" | "cancelled";
+          agreed_price_minor: number;
+          list_price_minor: number;
+          currency?: string;
+          price_override_reason?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["member_subscriptions"]["Insert"]>;
+        Relationships: [];
+      };
+      payments: {
+        Row: {
+          id: string;
+          organization_id: string;
+          branch_id: string;
+          member_id: string;
+          subscription_id: string | null;
+          amount_minor: number;
+          currency: string;
+          method: "cash" | "upi" | "card" | "bank_transfer" | "cheque";
+          status: "pending_confirmation" | "succeeded" | "cancelled";
+          reference: string | null;
+          paid_at: string;
+          recorded_by: string | null;
+          confirmed_by: string | null;
+          confirmed_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          branch_id: string;
+          member_id: string;
+          subscription_id?: string | null;
+          amount_minor: number;
+          currency?: string;
+          method: "cash" | "upi" | "card" | "bank_transfer" | "cheque";
+          status?: "pending_confirmation" | "succeeded" | "cancelled";
+          reference?: string | null;
+          paid_at?: string;
+          recorded_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["payments"]["Insert"]>;
+        Relationships: [];
+      };
+    };
+    // postgrest-js's GenericSchema requires these keys to exist even when
+    // empty — omitting them silently collapses every row type to `never`.
+    Views: Record<string, never>;
+    Functions: Record<string, never>;
+    Enums: Record<string, never>;
+    CompositeTypes: Record<string, never>;
+  };
+};
