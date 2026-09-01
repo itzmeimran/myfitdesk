@@ -1,6 +1,8 @@
-import Link from "next/link";
+import { Suspense } from "react";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { signOut } from "@/features/auth/actions";
+import { BranchSwitcher } from "@/features/branches/components/BranchSwitcher";
+import { DashboardNav, NAV_ITEMS } from "./dashboard-nav";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const ctx = await getSessionContext();
@@ -15,9 +17,15 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <span className="text-[9.5px] font-bold uppercase tracking-[0.13em] text-mute">
             {ctx.organization.name}
           </span>
-          <span className="truncate text-[13px] font-bold tracking-[-0.01em]">
-            {ctx.currentBranch?.name ?? "No branches yet"}
-          </span>
+          <Suspense
+            fallback={
+              <span className="truncate text-[13px] font-bold tracking-[-0.01em]">
+                {ctx.currentBranch?.name ?? "No branches yet"}
+              </span>
+            }
+          >
+            <BranchSwitcher branches={ctx.branches} />
+          </Suspense>
         </div>
         <span className="flex-shrink-0 text-[11px] text-mute">{ctx.email}</span>
         <form action={signOut}>
@@ -30,23 +38,22 @@ export default async function DashboardLayout({ children }: { children: React.Re
         </form>
       </header>
 
-      <nav className="flex border-b border-line bg-paper px-4">
-        {[
-          { href: "/dashboard", label: "Overview" },
-          { href: "/dashboard/members", label: "Members" },
-          { href: "/dashboard/payments", label: "Payments" },
-          { href: "/dashboard/plans", label: "Plans" },
-          { href: "/dashboard/branches", label: "Branches" },
-        ].map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className="border-b-2 border-transparent px-3 py-3 text-[11.5px] font-bold uppercase tracking-[0.08em] text-mute hover:border-ink hover:text-ink"
-          >
-            {item.label}
-          </Link>
-        ))}
-      </nav>
+      <Suspense
+        fallback={
+          <nav className="flex border-b border-line bg-paper px-4">
+            {NAV_ITEMS.map((item) => (
+              <span
+                key={item.href}
+                className="border-b-2 border-transparent px-3 py-3 text-[11.5px] font-bold uppercase tracking-[0.08em] text-mute"
+              >
+                {item.label}
+              </span>
+            ))}
+          </nav>
+        }
+      >
+        <DashboardNav />
+      </Suspense>
 
       <main className="flex-1 bg-paper">{children}</main>
     </div>

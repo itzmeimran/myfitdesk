@@ -4,9 +4,14 @@ import { listPlans } from "@/features/plans/queries";
 import { archivePlan } from "@/features/plans/actions";
 import { CreatePlanForm } from "@/features/plans/components/CreatePlanForm";
 import { formatMinor } from "@/core/money/format";
+import { resolveBranchParam } from "@/core/navigation/branch-param";
 
-export default async function PlansPage() {
-  const ctx = await getSessionContext();
+export default async function PlansPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ branch?: string }>;
+}) {
+  const ctx = await getSessionContext(resolveBranchParam(await searchParams));
 
   if (!ctx.currentBranch) {
     return (

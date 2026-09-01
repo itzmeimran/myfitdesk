@@ -74,25 +74,31 @@ check for a TLS interception issue first (see Known gotchas below) before assumi
   `membership_plans`. Archiving sets `status='archived'` (plans are never hard-deleted, per the
   catalogue/contract separation in plan.md §7.5).
 - **Branches** (`src/features/branches/`, `/dashboard/branches`): list of the org's branches +
-  owner-only create. **No switcher** — see "Not built yet" below.
+  owner-only create, plus a working switcher (see below).
+- **Branch switcher**: active branch scope lives in the `?branch=` URL search param per plan.md
+  §6.4 (owner decision made — URL param over a cookie shortcut). `getSessionContext(requestedBranchId?)`
+  (`src/core/auth/get-session-context.ts`) resolves it against the caller's actual branches, falling
+  back to the first one for a missing/unknown/forged id. Every `dashboard/**/page.tsx` reads
+  `searchParams` and passes `resolveBranchParam(await searchParams)` (`src/core/navigation/branch-param.ts`)
+  through — layouts don't receive `searchParams` in this Next.js version (they don't rerender on
+  navigation), so `dashboard/layout.tsx` can't resolve it itself. The header branch name/switcher
+  (`src/features/branches/components/BranchSwitcher.tsx`) and the nav bar
+  (`src/app/dashboard/dashboard-nav.tsx`) are Client Components reading `useSearchParams()` instead,
+  each wrapped in its own `<Suspense>` in the layout with a plausible static fallback. Internal links
+  that cross screens (member rows, payments → member detail, the back-link on member detail, "Add a
+  member") carry `?branch=` forward by hand; the nav bar carries it automatically. The Branches
+  screen also has a per-row "Switch" link. Verified by `tsc`/`eslint`/`next build` only — this
+  session had no Supabase network egress (see Known gotchas), so exercising the actual dropdown/link
+  clicks in a browser against live data is still unverified.
 
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
 `9e939f7d-a209-473d-8365-fee8b5d42f35`, file "Gym Owner Dashboard.dc.html" — re-fetchable via the
 `DesignSync` tool if useful for visual reference), Login/Overview/Members/Payments/Plans/Branches
-are now rebuilt against real data (see "What's built"). Still to build:
+are now rebuilt against real data (see "What's built"), and the branch switcher too. Still to build:
 
-1. **Branch switcher.** The app still takes `branches[0]` as "current branch"
-   (`get-session-context.ts`) — the Branches screen lists every branch but can't switch the active
-   one. plan.md §6.4 says active scope belongs in the URL, not a cookie, but Next.js App Router
-   layouts (`dashboard/layout.tsx`, which renders the header/nav every page shares) don't receive
-   `searchParams` — only `page.tsx` does. **This needs an owner decision**: either every page under
-   `dashboard/` reads a `?branch=` search param itself and threads it through (more plumbing, stays
-   inside the App Router's rules), or `getSessionContext()` reads a cookie as a pragmatic MVP
-   shortcut (contradicts §6.4, but every other screen already keeps auth in a cookie via
-   `@supabase/ssr`). Don't guess which — ask first, it touches every existing page.
-2. **Roles/Staff screen** — invite staff, assign role. `staff_memberships` table exists (just
+1. **Roles/Staff screen** — invite staff, assign role. `staff_memberships` table exists (just
    `role text check (role in ('owner','staff'))`, no `staff_invitations` table — that's the trimmed
    MVP schema, not the full `staff_invitations`/`roles`/`role_permissions` design in plan.md §5–§6.3).
    **Needs an owner decision before building**: plan.md §6.3 is explicit that staff must be invited
@@ -103,12 +109,12 @@ are now rebuilt against real data (see "What's built"). Still to build:
    closer to the "admin scripts / webhook handlers / signup RPC" carve-out the ESLint comment
    already names. That's an architecture choice (plus a new `staff_invitations` table/migration for
    expiry + revocation) the project owner should confirm before it's built, not something to infer.
-3. **Settings screen** — gym profile, reminder toggles, GST fields. GST is explicitly out of scope
+2. **Settings screen** — gym profile, reminder toggles, GST fields. GST is explicitly out of scope
    (plan.md §12.3). "Reminder toggles" implies notification preferences, and there are no
    notification tables in this schema at all yet — CLAUDE.md already hedges this one ("just the
    toggle groundwork if built at all"), so it's being left for the owner to scope rather than guessed
    at.
-4. Attendance — explicitly deferred to "MVP 2" per user instruction. Do not build unless asked.
+3. Attendance — explicitly deferred to "MVP 2" per user instruction. Do not build unless asked.
 
 ## Known gotchas
 
