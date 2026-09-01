@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { listMembers } from "@/features/members/queries";
@@ -34,9 +35,10 @@ export default async function MembersPage() {
         ) : (
           <div className="flex flex-col">
             {members.map((m) => (
-              <div
+              <Link
                 key={m.id}
-                className="flex items-center gap-3 border-b border-line py-3"
+                href={`/dashboard/members/${m.id}`}
+                className="flex items-center gap-3 border-b border-line py-3 hover:bg-sand/40"
               >
                 <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center bg-sand text-[11.5px] font-bold">
                   {(m.first_name[0] ?? "").toUpperCase()}
@@ -57,7 +59,7 @@ export default async function MembersPage() {
                 <span className="flex-shrink-0 bg-sand px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
                   {m.status}
                 </span>
-              </div>
+              </Link>
             ))}
           </div>
         )}

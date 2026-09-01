@@ -24,3 +24,23 @@ export async function listMembers(
 
   return data ?? [];
 }
+
+export async function getMemberById(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  memberId: string,
+): Promise<MemberRow | null> {
+  const { data, error } = await supabase
+    .from("members")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .eq("id", memberId)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(`Failed to load member: ${error.message}`);
+  }
+
+  return data;
+}

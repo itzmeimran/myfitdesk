@@ -208,6 +208,8 @@ export type Database = {
           reference?: string | null;
           paid_at?: string;
           recorded_by?: string | null;
+          confirmed_by?: string | null;
+          confirmed_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["payments"]["Insert"]>;
         Relationships: [];

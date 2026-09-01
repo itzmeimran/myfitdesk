@@ -34,6 +34,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
         {[
           { href: "/dashboard", label: "Overview" },
           { href: "/dashboard/members", label: "Members" },
+          { href: "/dashboard/payments", label: "Payments" },
+          { href: "/dashboard/plans", label: "Plans" },
+          { href: "/dashboard/branches", label: "Branches" },
         ].map((item) => (
           <Link
             key={item.href}

@@ -1,0 +1,134 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { getSessionContext } from "@/core/auth/get-session-context";
+import { createClient } from "@/core/db/server-client";
+import { toMinorUnits } from "@/core/money/format";
+import { addDaysToIsoDate } from "@/core/dates/add-days";
+
+const sellMembershipSchema = z
+  .object({
+    memberId: z.string().uuid(),
+    planId: z.string().uuid().optional().or(z.literal("")),
+    startDate: z.string().min(1, "Pick a start date."),
+    priceRupees: z.string().min(1, "Enter the price the member is paying."),
+    priceOverrideReason: z.string().trim().optional(),
+    planName: z.string().trim().optional(),
+    durationDays: z.string().optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (!val.planId) {
+      if (!val.planName?.trim()) {
+        ctx.addIssue({ code: "custom", path: ["planName"], message: "Name this membership." });
+      }
+      const days = Number(val.durationDays);
+      if (!val.durationDays || !Number.isInteger(days) || days <= 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["durationDays"],
+          message: "Enter how many days this membership runs for.",
+        });
+      }
+    }
+  });
+
+export type SellMembershipState = { error: string | null };
+
+export async function sellMembership(
+  _prev: SellMembershipState,
+  formData: FormData,
+): Promise<SellMembershipState> {
+  const parsed = sellMembershipSchema.safeParse({
+    memberId: formData.get("memberId"),
+    planId: formData.get("planId"),
+    startDate: formData.get("startDate"),
+    priceRupees: formData.get("priceRupees"),
+    priceOverrideReason: formData.get("priceOverrideReason"),
+    planName: formData.get("planName"),
+    durationDays: formData.get("durationDays"),
+  });
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+  }
+
+  const agreedPriceMinor = toMinorUnits(parsed.data.priceRupees);
+  if (agreedPriceMinor === null || agreedPriceMinor < 0) {
+    return { error: "That doesn't look like a valid price." };
+  }
+
+  const ctx = await getSessionContext();
+  if (!ctx.currentBranch) {
+    return { error: "This organization has no branch to sell a membership from yet." };
+  }
+
+  const supabase = await createClient();
+
+  let planNameSnapshot: string;
+  let listPriceMinor: number;
+  let currency: string;
+  let endDate: string;
+  let priceOverrideReason: string | null = null;
+
+  if (parsed.data.planId) {
+    const { data: plan, error: planError } = await supabase
+      .from("membership_plans")
+      .select("*")
+      .eq("organization_id", ctx.organization.id)
+      .eq("id", parsed.data.planId)
+      .eq("status", "active")
+      .maybeSingle();
+
+    if (planError || !plan) {
+      return { error: "That plan couldn't be found — it may have been archived." };
+    }
+
+    planNameSnapshot = plan.name;
+    listPriceMinor = plan.list_price_minor;
+    currency = plan.currency;
+    endDate = addDaysToIsoDate(parsed.data.startDate, plan.duration_days - 1);
+
+    if (agreedPriceMinor !== listPriceMinor) {
+      if (!parsed.data.priceOverrideReason?.trim()) {
+        return { error: "This price is different from the plan price — add a reason." };
+      }
+      priceOverrideReason = parsed.data.priceOverrideReason.trim();
+    }
+  } else {
+    const durationDays = Number(parsed.data.durationDays);
+    planNameSnapshot = parsed.data.planName!.trim();
+    listPriceMinor = agreedPriceMinor;
+    currency = ctx.organization.default_currency;
+    endDate = addDaysToIsoDate(parsed.data.startDate, durationDays - 1);
+  }
+
+  const { error } = await supabase.from("member_subscriptions").insert({
+    organization_id: ctx.organization.id,
+    member_id: parsed.data.memberId,
+    branch_id: ctx.currentBranch.id,
+    plan_id: parsed.data.planId || null,
+    plan_name_snapshot: planNameSnapshot,
+    start_date: parsed.data.startDate,
+    end_date: endDate,
+    agreed_price_minor: agreedPriceMinor,
+    list_price_minor: listPriceMinor,
+    currency,
+    price_override_reason: priceOverrideReason,
+  });
+
+  if (error) {
+    if (error.code === "23P01") {
+      return { error: "This member already has an active membership covering this period." };
+    }
+    if (error.code === "23514") {
+      return { error: "The price is different from the plan price — add a reason." };
+    }
+    return { error: `Couldn't sell this membership: ${error.message}` };
+  }
+
+  revalidatePath(`/dashboard/members/${parsed.data.memberId}`);
+  revalidatePath("/dashboard/members");
+  revalidatePath("/dashboard");
+  return { error: null };
+}
