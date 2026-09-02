@@ -6,9 +6,18 @@ import { createMember } from "@/features/members/actions";
 import { sellMembership } from "@/features/subscriptions/actions";
 import { recordPayment } from "@/features/payments/actions";
 import { addDaysToIsoDate, todayIsoDate } from "@/core/dates/add-days";
-import { formatMinor } from "@/core/money/format";
+import { formatMinor, toMinorUnits } from "@/core/money/format";
 import type { PlanRow } from "@/features/subscriptions/queries";
 import { Sheet } from "@/components/Sheet";
+
+function formatIsoDate(isoDate: string): string {
+  return new Date(isoDate).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}
 
 const METHODS = [
   { value: "upi", label: "UPI" },
@@ -23,17 +32,25 @@ const METHODS = [
  * every other sheet in this app — this component has to call
  * router.refresh() itself after a successful step; form-bound actions get
  * that for free from Next, imperative calls don't. */
-export function AddMemberWizard({ plans }: { plans: PlanRow[] }) {
+export function AddMemberWizard({
+  plans,
+  branches,
+  defaultBranchId,
+}: {
+  plans: PlanRow[];
+  branches: { id: string; name: string }[];
+  defaultBranchId: string;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [firstName, setFirstName] = useState("");
-  const [lastName, setLastName] = useState("");
+  const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
+  const [branchId, setBranchId] = useState(defaultBranchId);
   const [welcome, setWelcome] = useState(true);
   const [doneName, setDoneName] = useState("");
 
@@ -41,6 +58,7 @@ export function AddMemberWizard({ plans }: { plans: PlanRow[] }) {
 
   const [planId, setPlanId] = useState("");
   const [startDate, setStartDate] = useState(todayIsoDate());
+  const [customFeeRupees, setCustomFeeRupees] = useState("");
   const [subscriptionId, setSubscriptionId] = useState<string | null>(null);
 
   const [amountRupees, setAmountRupees] = useState("");
@@ -53,14 +71,15 @@ export function AddMemberWizard({ plans }: { plans: PlanRow[] }) {
   function reset() {
     setStep(1);
     setError(null);
-    setFirstName("");
-    setLastName("");
+    setFullName("");
     setPhone("");
     setEmail("");
+    setBranchId(defaultBranchId);
     setWelcome(true);
     setMemberId(null);
     setPlanId("");
     setStartDate(todayIsoDate());
+    setCustomFeeRupees("");
     setSubscriptionId(null);
     setAmountRupees("");
     setMethod("upi");
@@ -73,7 +92,8 @@ export function AddMemberWizard({ plans }: { plans: PlanRow[] }) {
   }
 
   async function handleDetailsNext() {
-    if (!firstName.trim() || !phone.trim()) {
+    const trimmedName = fullName.trim();
+    if (!trimmedName || !phone.trim()) {
       setError("Enter a name and mobile number.");
       return;
     }
@@ -81,6 +101,8 @@ export function AddMemberWizard({ plans }: { plans: PlanRow[] }) {
       setStep(2);
       return;
     }
+    const [firstName, ...rest] = trimmedName.split(/\s+/);
+    const lastName = rest.join(" ");
     setPending(true);
     setError(null);
     const fd = new FormData();
@@ -88,6 +110,7 @@ export function AddMemberWizard({ plans }: { plans: PlanRow[] }) {
     fd.set("lastName", lastName);
     fd.set("phone", phone);
     fd.set("email", email);
+    fd.set("branchId", branchId);
     const result = await createMember({ error: null }, fd);
     setPending(false);
     if (result.error || !result.memberId) {
@@ -95,7 +118,7 @@ export function AddMemberWizard({ plans }: { plans: PlanRow[] }) {
       return;
     }
     setMemberId(result.memberId);
-    setDoneName(`${firstName} ${lastName}`.trim());
+    setDoneName(trimmedName);
     router.refresh();
     if (welcome && phone.trim()) {
       const digits = phone.replace(/[^0-9]/g, "");
@@ -118,13 +141,23 @@ export function AddMemberWizard({ plans }: { plans: PlanRow[] }) {
       setStep(3);
       return;
     }
+    const trimmedFee = customFeeRupees.trim();
+    const customMinor = trimmedFee ? toMinorUnits(trimmedFee) : null;
+    if (trimmedFee && customMinor === null) {
+      setError("Enter a valid custom fee amount.");
+      return;
+    }
+    const priceRupees = trimmedFee || (selectedPlan.list_price_minor / 100).toFixed(2);
     setPending(true);
     setError(null);
     const fd = new FormData();
     fd.set("memberId", memberId!);
     fd.set("planId", selectedPlan.id);
     fd.set("startDate", startDate);
-    fd.set("priceRupees", (selectedPlan.list_price_minor / 100).toFixed(2));
+    fd.set("priceRupees", priceRupees);
+    if (customMinor !== null && customMinor !== selectedPlan.list_price_minor) {
+      fd.set("priceOverrideReason", "Custom fee set at signup");
+    }
     const result = await sellMembership({ error: null }, fd);
     setPending(false);
     if (result.error || !result.subscriptionId) {
@@ -132,7 +165,7 @@ export function AddMemberWizard({ plans }: { plans: PlanRow[] }) {
       return;
     }
     setSubscriptionId(result.subscriptionId);
-    setAmountRupees((selectedPlan.list_price_minor / 100).toFixed(2));
+    setAmountRupees(priceRupees);
     router.refresh();
     setStep(3);
   }
@@ -189,20 +222,12 @@ export function AddMemberWizard({ plans }: { plans: PlanRow[] }) {
           <div className="flex flex-col gap-3">
             <label className="flex flex-col gap-1.5">
               <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Full name</span>
-              <div className="grid grid-cols-2 gap-2.5">
-                <input
-                  value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  placeholder="First name"
-                  className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-                />
-                <input
-                  value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  placeholder="Last name (optional)"
-                  className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-                />
-              </div>
+              <input
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="e.g. Meera Joshi"
+                className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
+              />
             </label>
             <label className="flex flex-col gap-1.5">
               <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Mobile number</span>
@@ -224,20 +249,52 @@ export function AddMemberWizard({ plans }: { plans: PlanRow[] }) {
                 className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
               />
             </label>
+            {branches.length > 1 ? (
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Home branch</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {branches.map((b) => (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => setBranchId(b.id)}
+                      className={`min-h-[40px] flex-1 border-[1.5px] px-3 text-[11.5px] font-bold ${
+                        branchId === b.id ? "border-ink bg-ink text-paper" : "border-line"
+                      }`}
+                    >
+                      {b.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
             <div className="flex items-center gap-3">
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-[12.5px] font-bold">Send welcome message</span>
                 <span className="text-[10.5px] text-mute">WhatsApp, opens after saving</span>
               </span>
-              <button
-                type="button"
-                onClick={() => setWelcome((v) => !v)}
-                className={`min-h-[32px] flex-shrink-0 border-[1.5px] px-3 text-[9.5px] font-bold uppercase tracking-[0.1em] ${
-                  welcome ? "border-ink bg-ink text-paper" : "border-line text-mute"
-                }`}
-              >
-                {welcome ? "On" : "Off"}
-              </button>
+              <div className="flex flex-shrink-0 items-center gap-0.5 rounded-full border-[1.5px] border-ink p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setWelcome(true)}
+                  aria-pressed={welcome}
+                  className={`rounded-full px-3 py-1 text-[9.5px] font-bold uppercase tracking-[0.08em] ${
+                    welcome ? "bg-ink text-paper" : "text-mute"
+                  }`}
+                >
+                  On
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWelcome(false)}
+                  aria-pressed={!welcome}
+                  className={`rounded-full px-3 py-1 text-[9.5px] font-bold uppercase tracking-[0.08em] ${
+                    !welcome ? "bg-ink text-paper" : "text-mute"
+                  }`}
+                >
+                  Off
+                </button>
+              </div>
             </div>
           </div>
         ) : null}
@@ -286,9 +343,24 @@ export function AddMemberWizard({ plans }: { plans: PlanRow[] }) {
                 {previewEnd ? (
                   <div className="flex items-baseline justify-between bg-sand px-3 py-2.5">
                     <span className="text-[11px] text-mute">Membership ends</span>
-                    <span className="text-[12.5px] font-bold">{previewEnd}</span>
+                    <span className="text-[12.5px] font-bold">{formatIsoDate(previewEnd)}</span>
                   </div>
                 ) : null}
+                <label className="flex flex-col gap-1.5">
+                  <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
+                    Custom fee{" "}
+                    <span className="font-normal normal-case tracking-normal text-mute">
+                      — optional, overrides the plan price
+                    </span>
+                  </span>
+                  <input
+                    value={customFeeRupees}
+                    onChange={(e) => setCustomFeeRupees(e.target.value)}
+                    placeholder={selectedPlan ? (selectedPlan.list_price_minor / 100).toFixed(2) : "Amount"}
+                    inputMode="decimal"
+                    className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
+                  />
+                </label>
               </>
             ) : null}
           </div>

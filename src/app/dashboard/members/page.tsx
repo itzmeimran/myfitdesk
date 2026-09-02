@@ -34,7 +34,7 @@ export default async function MembersPage({
         <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
           {members.length} member{members.length === 1 ? "" : "s"}
         </span>
-        <AddMemberWizard plans={plans} />
+        <AddMemberWizard plans={plans} branches={ctx.branches} defaultBranchId={ctx.currentBranch.id} />
       </div>
 
       {members.length === 0 ? (
