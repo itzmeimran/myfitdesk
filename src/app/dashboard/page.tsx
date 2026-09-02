@@ -17,6 +17,27 @@ function waLink(phone: string, memberName: string): string {
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
 }
 
+// No "name" field exists on staff_memberships (only email) — derive a
+// display name from the email's local part rather than fabricate one.
+function displayNameFromEmail(email: string | null): string {
+  if (!email) return "there";
+  return email
+    .split("@")[0]
+    .replace(/[._-]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function greetingForHour(timezone: string): string {
+  const hour = Number(
+    new Intl.DateTimeFormat("en-US", { hour: "numeric", hour12: false, timeZone: timezone }).format(
+      new Date(),
+    ),
+  );
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
+}
+
 export default async function OverviewPage({
   searchParams,
 }: {
@@ -47,6 +68,14 @@ export default async function OverviewPage({
   }
 
   const branchSuffix = `?branch=${ctx.currentBranch.id}`;
+  const timezone = ctx.currentBranch.timezone;
+  const greeting = `${greetingForHour(timezone)}, ${displayNameFromEmail(ctx.email)}.`;
+  const today = new Date().toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: timezone,
+  });
   const tiles = [
     { label: "Active memberships", value: stats.activeMembers },
     { label: "Total members", value: stats.totalMembers },
@@ -59,14 +88,8 @@ export default async function OverviewPage({
   return (
     <div className="flex flex-col gap-6 px-4 py-5">
       <div className="flex flex-col gap-1">
-        <h1 className="font-display text-2xl tracking-[-0.025em]">{ctx.currentBranch.name}</h1>
-        <p className="text-xs text-mute">
-          {new Date().toLocaleDateString("en-GB", {
-            weekday: "long",
-            day: "numeric",
-            month: "long",
-          })}
-        </p>
+        <h1 className="font-display text-2xl tracking-[-0.025em]">{greeting}</h1>
+        <p className="text-xs text-mute">{today}</p>
       </div>
 
       <div className="grid grid-cols-2 gap-2.5">
