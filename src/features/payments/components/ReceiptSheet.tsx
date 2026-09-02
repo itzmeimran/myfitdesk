@@ -2,13 +2,22 @@
 
 import { useState } from "react";
 import { Sheet } from "@/components/Sheet";
+import { SubmitButton } from "@/components/SubmitButton";
 import { formatMinor } from "@/core/money/format";
 
 /** Wraps a transaction/payment row so tapping it opens a receipt sheet with
  * the real fields this app actually has — Branch and Collected by come from
  * payments.branch_id/recorded_by (real columns, just not previously joined
  * in); an invoice number and the payer's UPI VPA don't exist anywhere in
- * this schema, so they're still not fabricated here. */
+ * this schema, so they're still not fabricated here. Mode always shows the
+ * real method (e.g. "UPI"), not a generic "Awaiting" — this app only ever
+ * puts UPI payments into pending_confirmation, so the real method is more
+ * informative than restating the Status row.
+ *
+ * canConfirm + confirmAction/rejectAction let an owner resolve a pending UPI
+ * payment right from the sheet — this app has no payment gateway (offline
+ * recording + manual confirmation only, see CLAUDE.md), so this replaces the
+ * mockup's "send payment link" concept with the real equivalent action. */
 export function ReceiptSheet({
   children,
   className,
@@ -23,6 +32,10 @@ export function ReceiptSheet({
   covers,
   branchName,
   collectedByName,
+  paymentId,
+  canConfirm,
+  confirmAction,
+  rejectAction,
 }: {
   children: React.ReactNode;
   className?: string;
@@ -37,6 +50,10 @@ export function ReceiptSheet({
   covers?: string | null;
   branchName?: string | null;
   collectedByName?: string | null;
+  paymentId?: string;
+  canConfirm?: boolean;
+  confirmAction?: (formData: FormData) => void | Promise<void>;
+  rejectAction?: (formData: FormData) => void | Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
   const [shareState, setShareState] = useState<"idle" | "copied">("idle");
@@ -142,6 +159,29 @@ export function ReceiptSheet({
             </a>
           ) : null}
         </div>
+
+        {canConfirm && paymentId && confirmAction && rejectAction ? (
+          <div className="flex gap-2">
+            <form action={rejectAction} className="flex-1">
+              <input type="hidden" name="paymentId" value={paymentId} />
+              <SubmitButton
+                pendingLabel="Rejecting…"
+                className="w-full border-[1.5px] border-line py-3 text-[12.5px] font-bold text-mute transition hover:border-accent hover:text-accent"
+              >
+                Reject
+              </SubmitButton>
+            </form>
+            <form action={confirmAction} className="flex-[2]">
+              <input type="hidden" name="paymentId" value={paymentId} />
+              <SubmitButton
+                pendingLabel="Confirming…"
+                className="w-full bg-hi py-3 text-[13px] font-bold text-ink transition hover:bg-ink hover:text-hi"
+              >
+                Confirm payment
+              </SubmitButton>
+            </form>
+          </div>
+        ) : null}
       </Sheet>
     </>
   );

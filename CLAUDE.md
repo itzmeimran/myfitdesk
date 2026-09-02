@@ -862,6 +862,41 @@ neither exists in this schema):
   of this file; none of this has been clicked through against live data or a real device's Web Share
   API.
 
+### Transactions list + receipt sheet, second alignment pass (owner confirm/reject moved into the sheet)
+
+The user sent two more reference screenshots — the Transactions list and a pending-payment receipt —
+and asked to keep fixing screens to match, while flagging one thing to hold the line on: the
+reference receipt shows a "Send payment link again" primary action plus "Instrument"/"Reference: Not
+generated" fields, which describe an online payment-gateway flow. This app deliberately has **no
+payment gateway** — offline recording + manual owner confirmation only (see "Decisions already
+made") — so building a fake "send payment link" button would be exactly the kind of fabricated
+capability this project's rules forbid. Real equivalent shipped instead:
+- **Transactions row** (`dashboard/payments/page.tsx`): rebuilt to match the mockup's layout —
+  title/subtitle on the left (`"{plan} renewal · {date} · {mode}"`, or `"{method} payment"` when the
+  payment isn't tied to a subscription — new shared `methodLabel()` in
+  `features/payments/method-label.ts`, also now used by the member-detail page instead of its own
+  copy), amount + a `›` chevron on the right, no separate status-badge chip. A pending payment's
+  amount renders in accent with a small "Due" tag under it, and its subtitle's third segment reads
+  "Awaiting" instead of the method — both real, since this app only ever puts UPI payments into
+  `pending_confirmation`. Needed one new bulk query (`member_subscriptions` by id, for
+  `plan_name_snapshot`) since the page didn't fetch subscriptions before.
+- **Confirm/Reject moved into `ReceiptSheet`**: previously two `SubmitButton`-wrapped forms sat
+  beside the row as siblings; the mockup's row has no inline actions, so they moved inside the sheet
+  itself (below Share/Send), gated behind new `canConfirm`/`paymentId`/`confirmAction`/`rejectAction`
+  props — `dashboard/payments/page.tsx` passes `confirmPayment`/`cancelPendingPayment` straight
+  through as the action props (Next allows forwarding a server action reference into a Client
+  Component as a prop). `canConfirm` is only ever `true` for an owner on a still-`pending_confirmation`
+  row, same gate as before. This is the real analogue of the mockup's "Send payment link again" for
+  an app with manual confirmation instead of a gateway — deliberately not a copy of that button's
+  wording or its (nonexistent here) capability.
+- **`ReceiptSheet` Mode row**: kept showing the real method (e.g. "UPI") rather than switching to
+  "Awaiting" the way the mockup's field-list does — this app's `pending_confirmation` status is only
+  ever reached via UPI, so echoing "Awaiting" there would just restate the Status row while hiding
+  which method was actually used. "Instrument" and "Reference: Not generated" aren't shown at all —
+  neither concept exists in this schema (still no invoicing sequence, no gateway response payload).
+- Verified by `tsc`/`eslint`/`next build` only (all three clean), same no-egress caveat as the rest of
+  this file — unexercised against live data.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

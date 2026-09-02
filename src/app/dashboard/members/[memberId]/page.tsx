@@ -7,18 +7,13 @@ import { listActivePlans, listSubscriptionsForMember } from "@/features/subscrip
 import { listPaymentsForMember } from "@/features/payments/queries";
 import { listStaffMemberships } from "@/features/staff/queries";
 import { displayName } from "@/core/text/display-name";
+import { methodLabel } from "@/features/payments/method-label";
 import { SellMembershipSheet } from "@/features/subscriptions/components/SellMembershipSheet";
 import { RecordPaymentSheet } from "@/features/payments/components/RecordPaymentSheet";
 import { PaymentHistoryList, type PaymentHistoryEntry } from "@/features/payments/components/PaymentHistoryList";
 import { RemindSheet } from "@/features/members/components/RemindSheet";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-
-function methodLabel(method: string): string {
-  if (method === "upi") return "UPI";
-  if (method === "bank_transfer") return "Bank transfer";
-  return method.charAt(0).toUpperCase() + method.slice(1);
-}
 
 // `date`-only Postgres columns (no time component) — pin timeZone: "UTC" so
 // formatting can't shift the day depending on the server's local offset.
