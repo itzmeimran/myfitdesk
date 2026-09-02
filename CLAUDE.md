@@ -21,6 +21,12 @@ nowhere yet (local dev only). Git repo is initialized and pushed to `origin/main
   `src/core/db/service-client.ts` and by an ESLint rule blocking `features/**` from importing it
   (see `eslint.config.mjs`). Never put this in a `NEXT_PUBLIC_*` var or client component.
 
+`.env.example` (committed) documents these three plus the two optional `SEED_DEMO_EMAIL`/
+`SEED_DEMO_PASSWORD` overrides for `scripts/seed-demo.mjs`, with placeholder values — copy it to
+`.env.local` and fill in the real ones. `.gitignore` blanket-ignores `.env*`, so it carries an
+explicit `!.env.example` exception to stay committable; keep both in sync if the required vars
+ever change.
+
 Demo login (seeded, no other data): `owner@fitdesk.demo` / `FitDesk-Demo-2026!`
 
 ## Run it
@@ -74,41 +80,118 @@ check for a TLS interception issue first (see Known gotchas below) before assumi
   `membership_plans`. Archiving sets `status='archived'` (plans are never hard-deleted, per the
   catalogue/contract separation in plan.md §7.5).
 - **Branches** (`src/features/branches/`, `/dashboard/branches`): list of the org's branches +
-  owner-only create. **No switcher** — see "Not built yet" below.
+  owner-only create, plus a working switcher (see below).
+- **Branch switcher**: active branch scope lives in the `?branch=` URL search param per plan.md
+  §6.4 (owner decision made — URL param over a cookie shortcut). `getSessionContext(requestedBranchId?)`
+  (`src/core/auth/get-session-context.ts`) resolves it against the caller's actual branches, falling
+  back to the first one for a missing/unknown/forged id. Every `dashboard/**/page.tsx` reads
+  `searchParams` and passes `resolveBranchParam(await searchParams)` (`src/core/navigation/branch-param.ts`)
+  through — layouts don't receive `searchParams` in this Next.js version (they don't rerender on
+  navigation), so `dashboard/layout.tsx` can't resolve it itself. The header branch name/switcher
+  (`src/features/branches/components/BranchSwitcher.tsx`) and the nav bar
+  (`src/app/dashboard/dashboard-nav.tsx`) are Client Components reading `useSearchParams()` instead,
+  each wrapped in its own `<Suspense>` in the layout with a plausible static fallback. Internal links
+  that cross screens (member rows, payments → member detail, the back-link on member detail, "Add a
+  member") carry `?branch=` forward by hand; the nav bar carries it automatically. The Branches
+  screen also has a per-row "Switch" link. Verified by `tsc`/`eslint`/`next build` only — this
+  session had no Supabase network egress (see Known gotchas), so exercising the actual dropdown/link
+  clicks in a browser against live data is still unverified.
+- **Staff invites** (`supabase/migrations/0002_staff_invitations.sql`, `/dashboard/staff`): owner
+  invites by email + role (+ branch if role is `staff`), matching plan.md §6.3 — invite-by-link,
+  never a generated password. The email itself is sent by
+  `supabase.auth.admin.inviteUserByEmail` from `src/app/dashboard/staff/actions.ts`, which lives
+  **outside `src/features/**`** specifically so it's allowed to import the service client (this was
+  the owner decision flagged in the previous "Not built yet" entry — confirmed, and built as a
+  colocated `page.tsx`/`actions.ts`/`InviteStaffForm.tsx` under `dashboard/staff/`, not a bare Route
+  Handler, so the form gets the same `useActionState` pending/error UX as every other form in the
+  app). A new `staff_invitations` table tracks who was invited to what role/branch and its status
+  (`pending`/`accepted`/`revoked`), with a partial unique index so only one pending invite per
+  email per org exists at a time. **Everything past sending the email stays inside RLS — no other
+  step needs the service client**: `src/app/auth/callback/route.ts` exchanges the PKCE code from
+  the invite link for a session (the `@supabase/ssr` clients use PKCE, so this hop is required —
+  see the file comment); `/invite/accept` (`src/app/invite/accept/`) then lets the invitee set a
+  password and self-inserts their own `staff_memberships` row — a new RLS policy
+  (`staff_memberships_insert_via_invite`) permits this only when it exactly matches a pending,
+  unexpired invitation addressed to their own JWT email, and a matching `staff_invitations` self-
+  select/self-accept policy lets them see and accept their own invitation before they have any org
+  membership at all. `staff_memberships` gained an `email` column (denormalized at accept time,
+  backfilled for the existing demo owner in the migration) so the Staff screen can show who's who
+  without querying `auth.users`, which isn't reachable through PostgREST/RLS anyway. **Known
+  limitation, not yet handled**: this only supports inviting an email that has no Supabase Auth
+  account yet — `inviteUserByEmail` errors on an already-registered user (surfaced as-is to the
+  owner), so a person who needs staff access at a *second* org (plan.md §6.4's "Owner of Org A,
+  Staff at Org B") isn't supported by this flow yet. **Also not built**: revoking an existing staff
+  member's access (plan.md §6.5) — only pending *invitations* can be revoked so far, not accepted
+  memberships. Verified by `tsc`/`eslint`/`next build` only, same network caveat as above, plus this
+  flow was never tested against Supabase's actual invite email (no egress) — the redirect URL
+  (`{origin}/auth/callback`) also needs to be added to the project's Auth → URL Configuration →
+  Redirect URLs allowlist in the Supabase dashboard before invites will work at all; nothing in code
+  can do that.
+- **Settings** (`supabase/migrations/0003_notification_preferences.sql`, `/dashboard/settings`,
+  `src/features/settings/`): owner-only edit of gym profile (name/timezone/currency, straight
+  updates on `organizations` — no new table needed, its RLS already allowed owner updates) and two
+  reminder toggles (renewal reminders, payment-due reminders) backed by a new
+  `notification_preferences` table (one row per org, upserted on save). GST fields intentionally
+  **not built** — explicitly out of scope (plan.md §12.3). The toggles only save a yes/no value —
+  **owner decision confirmed**: build the groundwork now, no actual sending, since there's no
+  notification system yet (no scheduled jobs, no message-sending code) to act on them; the form
+  says so on-screen so it doesn't look broken. A non-owner sees the gym profile read-only and no
+  reminder section at all. Verified by `tsc`/`eslint`/`next build` only, same no-egress caveat as
+  the rest of this session's work.
+- **Branding**: real favicon/app icon from `Myfitdesk brand logo/assets/` via Next's file
+  convention — `src/app/icon.svg` (the barbell mark) and `src/app/apple-icon.png` (iOS home
+  screen); the old placeholder `src/app/favicon.ico` is deleted, so `icon.svg` is the only tab
+  icon now (fine — SVG favicons are broadly supported, and there was no brand `.ico` to use
+  instead). The login page's hand-built "FD" badge + "FitDesk Ops" text is replaced with the real
+  `myfitdesk-lockup-dark.png` wordmark (copied to `public/brand/`, rendered via `next/image`).
+  Root `<title>` changed from "FitDesk" to "MyFitDesk" to match. Scope was intentionally just the
+  favicon and this one login-page logo, not a full text rebrand — the per-org badge in the
+  dashboard header still shows the tenant's own initials (that's gym identity, not app branding),
+  and in-app copy still says "FitDesk" in a few places (nav, dashboard header). Say the word if
+  those should change too.
+- **Self-service signup** (`supabase/migrations/0004_gym_signup.sql`, `/signup`,
+  `src/features/onboarding/`): a first-time owner signs up with gym name + email + password and
+  lands on `/dashboard` with their own org/gym/branch already created. The org/gym/branch/
+  owner-membership creation is one atomic step, not four separate inserts from Next.js — a new
+  `complete_gym_signup` **SQL function** (`SECURITY DEFINER`, owned by `postgres` so it bypasses
+  RLS for this one narrow operation) does all four inserts in a single transaction. This is
+  plan.md §18.4's "signup RPC" carve-out, done as an actual Postgres RPC rather than a
+  service-role call from application code — no `src/core/db/service-client.ts` import anywhere in
+  this feature, so it needed no ESLint boundary exception and lives entirely inside
+  `src/features/**`. Guards against an existing member calling it to spawn a second org for
+  themselves (single-org assumption, same as everywhere else right now).
+  **Flow**: `signUpForGym` (`src/features/auth/actions.ts`) just calls `supabase.auth.signUp()`,
+  stashing the gym name in the new user's `user_metadata.pending_gym_name` (this is what survives
+  the gap if the Supabase project requires email confirmation — it works from any device, unlike a
+  cookie, since it's stored on the user's own account). If a session comes back immediately
+  (confirmation off), they're sent straight to `/onboarding/finish`; otherwise the page shows
+  "check your email" and `/auth/callback` (already built for staff invites, reused as-is) lands
+  them on `/onboarding/finish` once they click the link. That page reads back
+  `pending_gym_name`, shows it in an editable field, and `completeGymSignup` calls the RPC on
+  submit, then redirects to `/dashboard`. **`getSessionContext()` changed**: an authenticated user
+  with zero `staff_memberships` rows used to hard-`throw` (an ugly crash page) — it now
+  `redirect("/onboarding/finish")` instead, since "signed in, no membership yet" is now a normal
+  mid-onboarding state, not just an error condition. `/onboarding/finish` itself also checks for a
+  pending staff invitation first and points there instead, so someone who was invited to an
+  existing gym doesn't accidentally create an unrelated second one. Verified by
+  `tsc`/`eslint`/`next build` only — same no-egress caveat as the rest of this session's work, and
+  this one's especially unverified: it was never run against a real Supabase project, so whether
+  the project's actual email-confirmation setting (on vs. off) is handled correctly in practice is
+  unconfirmed, and the SQL function itself has never executed for real.
 
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
 `9e939f7d-a209-473d-8365-fee8b5d42f35`, file "Gym Owner Dashboard.dc.html" — re-fetchable via the
-`DesignSync` tool if useful for visual reference), Login/Overview/Members/Payments/Plans/Branches
-are now rebuilt against real data (see "What's built"). Still to build:
+`DesignSync` tool if useful for visual reference), every screen in that design
+(Login/Overview/Members/Payments/Plans/Branches/Staff/Settings) is now rebuilt against real data
+(see "What's built"). Still to build:
 
-1. **Branch switcher.** The app still takes `branches[0]` as "current branch"
-   (`get-session-context.ts`) — the Branches screen lists every branch but can't switch the active
-   one. plan.md §6.4 says active scope belongs in the URL, not a cookie, but Next.js App Router
-   layouts (`dashboard/layout.tsx`, which renders the header/nav every page shares) don't receive
-   `searchParams` — only `page.tsx` does. **This needs an owner decision**: either every page under
-   `dashboard/` reads a `?branch=` search param itself and threads it through (more plumbing, stays
-   inside the App Router's rules), or `getSessionContext()` reads a cookie as a pragmatic MVP
-   shortcut (contradicts §6.4, but every other screen already keeps auth in a cookie via
-   `@supabase/ssr`). Don't guess which — ask first, it touches every existing page.
-2. **Roles/Staff screen** — invite staff, assign role. `staff_memberships` table exists (just
-   `role text check (role in ('owner','staff'))`, no `staff_invitations` table — that's the trimmed
-   MVP schema, not the full `staff_invitations`/`roles`/`role_permissions` design in plan.md §5–§6.3).
-   **Needs an owner decision before building**: plan.md §6.3 is explicit that staff must be invited
-   by link, never given a generated password — which means an email-invite flow via
-   `supabase.auth.admin.inviteUserByEmail`, which needs the *service-role* key. `features/**` is
-   lint-blocked from importing the service client on purpose (RLS must govern every feature
-   mutation); an invite flow would have to live in a Route Handler outside `features/**` instead,
-   closer to the "admin scripts / webhook handlers / signup RPC" carve-out the ESLint comment
-   already names. That's an architecture choice (plus a new `staff_invitations` table/migration for
-   expiry + revocation) the project owner should confirm before it's built, not something to infer.
-3. **Settings screen** — gym profile, reminder toggles, GST fields. GST is explicitly out of scope
-   (plan.md §12.3). "Reminder toggles" implies notification preferences, and there are no
-   notification tables in this schema at all yet — CLAUDE.md already hedges this one ("just the
-   toggle groundwork if built at all"), so it's being left for the owner to scope rather than guessed
-   at.
-4. Attendance — explicitly deferred to "MVP 2" per user instruction. Do not build unless asked.
+1. Attendance — explicitly deferred to "MVP 2" per user instruction. Do not build unless asked.
+2. Multi-org staff invites (person already has a Supabase Auth account) and revoking an *accepted*
+   staff member's access — see the "Known limitation" note on staff invites above.
+3. An actual notification/reminder system (scheduled jobs, sending messages) that the Settings
+   toggles could turn on — the toggles just save a preference today, see above.
 
 ## Known gotchas
 
@@ -131,6 +214,10 @@ are now rebuilt against real data (see "What's built"). Still to build:
   rather than claiming a feature is "verified" — the fix is on the environment's network egress
   allowlist (add the Supabase host), which only the project owner can change from the environment
   settings, not something to work around in code.
+- **Staff invite emails need a Supabase-dashboard config change, not just code.** `inviteUserByEmail`'s
+  `redirectTo` (`{origin}/auth/callback`) must be on the project's Auth → URL Configuration →
+  Redirect URLs allowlist or Supabase will reject/mishandle the invite link. Only the project owner
+  can add this from the Supabase dashboard.
 - Next.js 16 renamed `middleware.ts` → `proxy.ts` and the export from `middleware` → `proxy`. This
   project already uses the new convention (`src/proxy.ts`). Don't recreate `middleware.ts`.
 - `src/core/db/database.types.ts` is hand-authored, not generated. It must include `Views`,

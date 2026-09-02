@@ -14,7 +14,7 @@ const spaceGrotesk = Space_Grotesk({
 });
 
 export const metadata: Metadata = {
-  title: "FitDesk",
+  title: "MyFitDesk",
   description: "Gym management for owners and staff.",
 };
 

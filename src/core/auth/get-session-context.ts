@@ -22,11 +22,17 @@ export type SessionContext = {
  * no staff_memberships row simply gets empty results, not an error, because
  * that's what the database actually allows them to see.
  *
+ * `requestedBranchId` is the `?branch=` search param from the calling page
+ * (plan.md §6.4: active scope lives in the URL, not a cookie). It's resolved
+ * against the branches this user can actually see — an unknown or omitted id
+ * falls back to the first branch, so a stale/forged id can't smuggle in scope
+ * the RLS-scoped query above didn't already return.
+ *
  * Single-org assumption for now (the demo seeds exactly one). Once a user
  * can belong to multiple organizations, this becomes an org picker plus a
- * scope resolved from the URL (plan.md §6.4) rather than "take the first one".
+ * scope resolved from the URL rather than "take the first one".
  */
-export async function getSessionContext(): Promise<SessionContext> {
+export async function getSessionContext(requestedBranchId?: string): Promise<SessionContext> {
   const supabase = await createClient();
 
   const {
@@ -48,9 +54,10 @@ export async function getSessionContext(): Promise<SessionContext> {
 
   const membership = memberships?.[0];
   if (!membership) {
-    throw new Error(
-      "This account has no staff membership yet. Run scripts/seed-demo.mjs, or ask an owner to invite this account.",
-    );
+    // Signed in but not part of any gym yet — mid-signup (see /onboarding),
+    // an unaccepted invite, or a seed/admin gap. /onboarding/finish sorts
+    // out which of those it is and what to show.
+    redirect("/onboarding/finish");
   }
 
   const { data: organization, error: orgError } = await supabase
@@ -73,12 +80,17 @@ export async function getSessionContext(): Promise<SessionContext> {
     throw new Error(`Failed to load branches: ${branchesError.message}`);
   }
 
+  const currentBranch =
+    (requestedBranchId ? branches?.find((b) => b.id === requestedBranchId) : undefined) ??
+    branches?.[0] ??
+    null;
+
   return {
     userId: user.id,
     email: user.email ?? null,
     organization,
     role: membership.role,
     branches: branches ?? [],
-    currentBranch: branches?.[0] ?? null,
+    currentBranch,
   };
 }

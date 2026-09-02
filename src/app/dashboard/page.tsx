@@ -2,9 +2,14 @@ import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { getOverviewStats } from "@/features/dashboard/queries";
+import { resolveBranchParam } from "@/core/navigation/branch-param";
 
-export default async function OverviewPage() {
-  const ctx = await getSessionContext();
+export default async function OverviewPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ branch?: string }>;
+}) {
+  const ctx = await getSessionContext(resolveBranchParam(await searchParams));
   const supabase = await createClient();
   const stats = await getOverviewStats(supabase, ctx.organization.id, ctx.currentBranch?.id ?? null);
 
@@ -62,7 +67,7 @@ export default async function OverviewPage() {
             Add your first member to start tracking memberships, payments and renewals.
           </p>
           <Link
-            href="/dashboard/members"
+            href={ctx.currentBranch ? `/dashboard/members?branch=${ctx.currentBranch.id}` : "/dashboard/members"}
             className="mt-1 border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-hi"
           >
             Add a member

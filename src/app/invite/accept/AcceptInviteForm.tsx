@@ -1,0 +1,71 @@
+"use client";
+
+import { useActionState } from "react";
+import { acceptInvitation, type AcceptInviteState } from "./actions";
+
+const initialState: AcceptInviteState = { error: null };
+
+export function AcceptInviteForm({
+  organizationName,
+  role,
+}: {
+  organizationName: string;
+  role: "owner" | "staff";
+}) {
+  const [state, formAction, pending] = useActionState(acceptInvitation, initialState);
+
+  return (
+    <div className="flex min-h-screen items-center justify-center px-4 py-10">
+      <div className="flex w-full max-w-sm flex-col overflow-hidden border-[1.5px] border-ink bg-paper">
+        <div className="flex flex-col gap-4 bg-ink px-6 py-8 text-paper">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center bg-hi text-[11px] font-bold text-ink">
+              FD
+            </span>
+            <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-hi">
+              FitDesk Ops
+            </span>
+          </div>
+          <h1 className="font-display text-[26px] leading-[1.05] tracking-[-0.03em]">
+            Join {organizationName}
+          </h1>
+          <p className="max-w-[260px] text-[12.5px] leading-relaxed text-mute3">
+            You&apos;ve been invited as {role === "owner" ? "an owner" : "staff"}. Set a password
+            to finish joining.
+          </p>
+        </div>
+
+        <form action={formAction} className="flex flex-col gap-4 p-6">
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+              New password
+            </span>
+            <input
+              name="password"
+              type="password"
+              autoComplete="new-password"
+              placeholder="••••••••"
+              minLength={8}
+              required
+              className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
+            />
+          </label>
+
+          {state.error ? (
+            <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
+              {state.error}
+            </p>
+          ) : null}
+
+          <button
+            type="submit"
+            disabled={pending}
+            className="mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi disabled:opacity-60"
+          >
+            {pending ? "Joining…" : "Set password & join"}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}

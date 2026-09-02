@@ -8,14 +8,18 @@ import { listPaymentsForMember } from "@/features/payments/queries";
 import { SellMembershipForm } from "@/features/subscriptions/components/SellMembershipForm";
 import { RecordPaymentForm } from "@/features/payments/components/RecordPaymentForm";
 import { formatMinor } from "@/core/money/format";
+import { resolveBranchParam } from "@/core/navigation/branch-param";
 
 export default async function MemberDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ memberId: string }>;
+  searchParams: Promise<{ branch?: string }>;
 }) {
   const { memberId } = await params;
-  const ctx = await getSessionContext();
+  const branchParam = resolveBranchParam(await searchParams);
+  const ctx = await getSessionContext(branchParam);
 
   if (!ctx.currentBranch) {
     notFound();
@@ -36,7 +40,10 @@ export default async function MemberDetailPage({
   return (
     <div className="flex flex-col gap-5 px-4 py-5">
       <div className="flex flex-col gap-1">
-        <Link href="/dashboard/members" className="text-[11px] font-bold text-mute">
+        <Link
+          href={ctx.currentBranch ? `/dashboard/members?branch=${ctx.currentBranch.id}` : "/dashboard/members"}
+          className="text-[11px] font-bold text-mute"
+        >
           ← Members
         </Link>
         <h1 className="font-display text-xl tracking-[-0.02em]">

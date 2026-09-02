@@ -73,6 +73,7 @@ export type Database = {
           user_id: string;
           branch_id: string | null;
           role: "owner" | "staff";
+          email: string;
           created_at: string;
         };
         Insert: {
@@ -81,8 +82,40 @@ export type Database = {
           user_id: string;
           branch_id?: string | null;
           role: "owner" | "staff";
+          email: string;
         };
         Update: Partial<Database["public"]["Tables"]["staff_memberships"]["Insert"]>;
+        Relationships: [];
+      };
+      staff_invitations: {
+        Row: {
+          id: string;
+          organization_id: string;
+          organization_name_snapshot: string;
+          branch_id: string | null;
+          email: string;
+          role: "owner" | "staff";
+          status: "pending" | "accepted" | "revoked";
+          invited_by: string;
+          expires_at: string;
+          created_at: string;
+          accepted_at: string | null;
+          revoked_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          organization_name_snapshot: string;
+          branch_id?: string | null;
+          email: string;
+          role: "owner" | "staff";
+          status?: "pending" | "accepted" | "revoked";
+          invited_by: string;
+          expires_at?: string;
+          accepted_at?: string | null;
+          revoked_at?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["staff_invitations"]["Insert"]>;
         Relationships: [];
       };
       members: {
@@ -214,11 +247,37 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["payments"]["Insert"]>;
         Relationships: [];
       };
+      notification_preferences: {
+        Row: {
+          organization_id: string;
+          renewal_reminders_enabled: boolean;
+          payment_reminders_enabled: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          organization_id: string;
+          renewal_reminders_enabled?: boolean;
+          payment_reminders_enabled?: boolean;
+        };
+        Update: Partial<Database["public"]["Tables"]["notification_preferences"]["Insert"]>;
+        Relationships: [];
+      };
     };
     // postgrest-js's GenericSchema requires these keys to exist even when
     // empty — omitting them silently collapses every row type to `never`.
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      complete_gym_signup: {
+        Args: {
+          p_org_name: string;
+          p_org_slug: string;
+          p_gym_name: string;
+          p_branch_name?: string;
+        };
+        Returns: string;
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };

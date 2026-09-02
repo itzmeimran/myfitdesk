@@ -3,9 +3,15 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { listMembers } from "@/features/members/queries";
 import { AddMemberForm } from "@/features/members/components/AddMemberForm";
+import { resolveBranchParam } from "@/core/navigation/branch-param";
 
-export default async function MembersPage() {
-  const ctx = await getSessionContext();
+export default async function MembersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ branch?: string }>;
+}) {
+  const branchParam = resolveBranchParam(await searchParams);
+  const ctx = await getSessionContext(branchParam);
 
   if (!ctx.currentBranch) {
     return (
@@ -37,7 +43,11 @@ export default async function MembersPage() {
             {members.map((m) => (
               <Link
                 key={m.id}
-                href={`/dashboard/members/${m.id}`}
+                href={
+                  ctx.currentBranch
+                    ? `/dashboard/members/${m.id}?branch=${ctx.currentBranch.id}`
+                    : `/dashboard/members/${m.id}`
+                }
                 className="flex items-center gap-3 border-b border-line py-3 hover:bg-sand/40"
               >
                 <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center bg-sand text-[11.5px] font-bold">

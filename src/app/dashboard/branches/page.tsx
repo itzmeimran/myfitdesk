@@ -1,8 +1,14 @@
+import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { CreateBranchForm } from "@/features/branches/components/CreateBranchForm";
+import { resolveBranchParam } from "@/core/navigation/branch-param";
 
-export default async function BranchesPage() {
-  const ctx = await getSessionContext();
+export default async function BranchesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ branch?: string }>;
+}) {
+  const ctx = await getSessionContext(resolveBranchParam(await searchParams));
   const isOwner = ctx.role === "owner";
 
   return (
@@ -27,15 +33,22 @@ export default async function BranchesPage() {
                 <span className="flex-shrink-0 bg-sand px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
                   Current
                 </span>
-              ) : null}
+              ) : (
+                <Link
+                  href={`/dashboard/branches?branch=${b.id}`}
+                  className="flex-shrink-0 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute hover:border-ink hover:text-ink"
+                >
+                  Switch
+                </Link>
+              )}
             </div>
           ))}
         </div>
 
         {ctx.branches.length > 1 ? (
           <p className="mt-4 text-[11.5px] leading-relaxed text-mute">
-            This account works from one branch at a time — switching between branches isn&apos;t
-            built yet. Everything you do currently applies to {ctx.currentBranch?.name}.
+            You&apos;re working from {ctx.currentBranch?.name}. Switch above, or from the branch
+            name in the header — every screen follows the active branch.
           </p>
         ) : null}
       </div>

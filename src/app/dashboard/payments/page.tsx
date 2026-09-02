@@ -4,9 +4,14 @@ import { createClient } from "@/core/db/server-client";
 import { listPaymentsForBranch } from "@/features/payments/queries";
 import { confirmPayment, cancelPendingPayment } from "@/features/payments/actions";
 import { formatMinor } from "@/core/money/format";
+import { resolveBranchParam } from "@/core/navigation/branch-param";
 
-export default async function PaymentsPage() {
-  const ctx = await getSessionContext();
+export default async function PaymentsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ branch?: string }>;
+}) {
+  const ctx = await getSessionContext(resolveBranchParam(await searchParams));
 
   if (!ctx.currentBranch) {
     return (
@@ -39,7 +44,11 @@ export default async function PaymentsPage() {
             <div key={p.id} className="flex items-center justify-between gap-3 border-b border-line py-3">
               <div className="flex min-w-0 flex-col gap-0.5">
                 <Link
-                  href={`/dashboard/members/${p.member_id}`}
+                  href={
+                    ctx.currentBranch
+                      ? `/dashboard/members/${p.member_id}?branch=${ctx.currentBranch.id}`
+                      : `/dashboard/members/${p.member_id}`
+                  }
                   className="text-[13px] font-bold hover:underline"
                 >
                   {formatMinor(p.amount_minor, p.currency)}
