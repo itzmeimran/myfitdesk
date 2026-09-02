@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { signOut } from "@/features/auth/actions";
 import { SubmitButton } from "@/components/SubmitButton";
+import { displayName, initialsFor } from "@/core/text/display-name";
 import { NAV_ITEMS, BOTTOM_TABS } from "./nav-items";
 
 /**
@@ -19,13 +20,19 @@ import { NAV_ITEMS, BOTTOM_TABS } from "./nav-items";
 export function DashboardChrome({
   organizationName,
   email,
+  firstName,
+  lastName,
   role,
 }: {
   organizationName: string;
   email: string | null;
+  firstName: string | null;
+  lastName: string | null;
   role: string;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const name = displayName({ firstName, lastName, email });
+  const initials = initialsFor({ firstName, lastName, email });
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const branchParam = searchParams.get("branch");
@@ -122,10 +129,10 @@ export function DashboardChrome({
             <div className="flex flex-col gap-3 border-t border-inkline px-2.5 pt-3.5">
               <div className="flex items-center gap-2.5">
                 <span className="flex h-[34px] w-[34px] flex-shrink-0 items-center justify-center bg-hi text-[11px] font-bold text-ink">
-                  {(email ?? "??").slice(0, 2).toUpperCase()}
+                  {initials}
                 </span>
                 <span className="flex min-w-0 flex-col gap-0.5">
-                  <span className="truncate text-[12.5px] font-bold">{email}</span>
+                  <span className="truncate text-[12.5px] font-bold">{name}</span>
                   <span className="truncate text-[10px] capitalize text-mute3">{role}</span>
                 </span>
               </div>

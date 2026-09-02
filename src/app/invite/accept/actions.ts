@@ -5,6 +5,8 @@ import { z } from "zod";
 import { createClient } from "@/core/db/server-client";
 
 const acceptInviteSchema = z.object({
+  firstName: z.string().trim().min(1, "Enter your first name."),
+  lastName: z.string().trim().nullish(),
   password: z.string().min(8, "Use at least 8 characters."),
 });
 
@@ -17,7 +19,11 @@ export async function acceptInvitation(
   _prev: AcceptInviteState,
   formData: FormData,
 ): Promise<AcceptInviteState> {
-  const parsed = acceptInviteSchema.safeParse({ password: formData.get("password") });
+  const parsed = acceptInviteSchema.safeParse({
+    firstName: formData.get("firstName"),
+    lastName: formData.get("lastName"),
+    password: formData.get("password"),
+  });
 
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
@@ -57,6 +63,8 @@ export async function acceptInvitation(
     branch_id: invitation.branch_id,
     role: invitation.role,
     email: user.email,
+    first_name: parsed.data.firstName,
+    last_name: parsed.data.lastName?.trim() || null,
   });
 
   if (membershipError) {

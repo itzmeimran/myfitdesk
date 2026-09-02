@@ -36,6 +36,32 @@ export function AcceptInviteForm({
         </div>
 
         <form action={formAction} className="flex flex-col gap-4 p-6">
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+                First name
+              </span>
+              <input
+                name="firstName"
+                autoComplete="given-name"
+                placeholder="Meera"
+                required
+                className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
+              />
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+                Last name
+              </span>
+              <input
+                name="lastName"
+                autoComplete="family-name"
+                placeholder="Joshi"
+                className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
+              />
+            </label>
+          </div>
+
           <label className="flex flex-col gap-1.5">
             <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
               New password

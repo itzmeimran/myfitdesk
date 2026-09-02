@@ -4,6 +4,7 @@ import { createClient } from "@/core/db/server-client";
 import { getBranchStrip } from "@/features/dashboard/queries";
 import { BranchSwitchSheet } from "@/features/branches/components/BranchSwitchSheet";
 import { NotificationsBell } from "@/features/notifications/components/NotificationsBell";
+import { initialsFor } from "@/core/text/display-name";
 import { DashboardChrome } from "./dashboard-chrome";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { BOTTOM_TABS } from "./nav-items";
@@ -45,7 +46,13 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
       <Suspense fallback={<SidebarFallback />}>
-        <DashboardSidebar organizationName={ctx.organization.name} email={ctx.email} role={ctx.role} />
+        <DashboardSidebar
+          organizationName={ctx.organization.name}
+          email={ctx.email}
+          firstName={ctx.firstName}
+          lastName={ctx.lastName}
+          role={ctx.role}
+        />
       </Suspense>
 
       <div className="flex min-h-screen flex-1 flex-col md:min-w-0">
@@ -58,7 +65,13 @@ export default async function DashboardLayout({ children }: { children: React.Re
               </>
             }
           >
-            <DashboardChrome organizationName={ctx.organization.name} email={ctx.email} role={ctx.role} />
+            <DashboardChrome
+              organizationName={ctx.organization.name}
+              email={ctx.email}
+              firstName={ctx.firstName}
+              lastName={ctx.lastName}
+              role={ctx.role}
+            />
           </Suspense>
 
           <Suspense
@@ -81,7 +94,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           </Suspense>
 
           <span className="flex h-[34px] w-[34px] flex-shrink-0 items-center justify-center border-[1.5px] border-ink text-[11px] font-bold md:hidden">
-            {(ctx.email ?? "??").slice(0, 2).toUpperCase()}
+            {initialsFor(ctx)}
           </span>
         </header>
 

@@ -10,21 +10,12 @@ import {
 } from "@/features/dashboard/queries";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { CollectedCard } from "@/features/dashboard/components/CollectedCard";
+import { displayName } from "@/core/text/display-name";
 
 function waLink(phone: string, memberName: string): string {
   const digits = phone.replace(/[^0-9]/g, "");
   const text = `Hi ${memberName}, your membership is expiring soon — reply here to renew.`;
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
-}
-
-// No "name" field exists on staff_memberships (only email) — derive a
-// display name from the email's local part rather than fabricate one.
-function displayNameFromEmail(email: string | null): string {
-  if (!email) return "there";
-  return email
-    .split("@")[0]
-    .replace(/[._-]+/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 function greetingForHour(timezone: string): string {
@@ -69,7 +60,7 @@ export default async function OverviewPage({
 
   const branchSuffix = `?branch=${ctx.currentBranch.id}`;
   const timezone = ctx.currentBranch.timezone;
-  const greeting = `${greetingForHour(timezone)}, ${displayNameFromEmail(ctx.email)}.`;
+  const greeting = `${greetingForHour(timezone)}, ${displayName(ctx)}.`;
   const today = new Date().toLocaleDateString("en-GB", {
     weekday: "long",
     day: "numeric",

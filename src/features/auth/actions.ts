@@ -41,6 +41,8 @@ export async function signOut() {
 
 const signUpSchema = z
   .object({
+    firstName: z.string().trim().min(1, "Enter your first name."),
+    lastName: z.string().trim().nullish(),
     gymName: z.string().trim().min(1, "Name your gym."),
     email: z.string().trim().toLowerCase().email("Enter a valid email."),
     password: z.string().min(8, "Use at least 8 characters."),
@@ -75,6 +77,8 @@ export async function signUpForGym(
   formData: FormData,
 ): Promise<SignUpState> {
   const parsed = signUpSchema.safeParse({
+    firstName: formData.get("firstName"),
+    lastName: formData.get("lastName"),
     gymName: formData.get("gymName"),
     email: formData.get("email"),
     password: formData.get("password"),
@@ -94,9 +98,13 @@ export async function signUpForGym(
     email: parsed.data.email,
     password: parsed.data.password,
     options: {
-      // Carries the gym name across the email-confirmation gap — read back
-      // from user_metadata on /onboarding/finish, works from any device.
-      data: { pending_gym_name: parsed.data.gymName },
+      // Carries the name + gym name across the email-confirmation gap — read
+      // back from user_metadata on /onboarding/finish, works from any device.
+      data: {
+        pending_gym_name: parsed.data.gymName,
+        pending_first_name: parsed.data.firstName,
+        pending_last_name: parsed.data.lastName?.trim() || null,
+      },
       emailRedirectTo: `${await resolveOrigin()}/auth/callback?next=/onboarding/finish`,
     },
   });

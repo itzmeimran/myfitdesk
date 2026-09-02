@@ -56,6 +56,14 @@ export default async function FinishSignupPage() {
     typeof user.user_metadata?.pending_gym_name === "string"
       ? user.user_metadata.pending_gym_name
       : "";
+  const pendingFirstName =
+    typeof user.user_metadata?.pending_first_name === "string"
+      ? user.user_metadata.pending_first_name
+      : "";
+  const pendingLastName =
+    typeof user.user_metadata?.pending_last_name === "string"
+      ? user.user_metadata.pending_last_name
+      : "";
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10">
@@ -65,11 +73,15 @@ export default async function FinishSignupPage() {
             Almost there.
           </h1>
           <p className="max-w-[260px] text-[12.5px] leading-relaxed text-mute3">
-            Confirm your gym&apos;s name to finish setting up your account.
+            Confirm your details to finish setting up your account.
           </p>
         </div>
 
-        <FinishSignupForm defaultGymName={pendingGymName} />
+        <FinishSignupForm
+          defaultGymName={pendingGymName}
+          defaultFirstName={pendingFirstName}
+          defaultLastName={pendingLastName}
+        />
 
         <div className="px-6 pb-6">
           <form action={signOut}>

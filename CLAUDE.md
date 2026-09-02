@@ -739,6 +739,47 @@ No new schema — built entirely on data that already exists:
   has not been clicked through against live data, including whether the badge count and the "View
   all N" links agree with what Payments/Members actually show.
 
+### Staff/owner names (migration `0008`)
+
+`staff_memberships` had no name field at all before this — only `email` (migration `0002`), because
+neither place that creates a row (self-service `/signup`, or invite-accept) ever asked for one.
+`dashboard/page.tsx`'s Overview greeting carried an explicit comment about this workaround since the
+pass that added it ("No name field exists ... derive a display name from the email's local part
+rather than fabricate one"). Closed at the source instead of continuing to paper over it downstream:
+- **Schema**: `alter table staff_memberships add column first_name text, add column last_name text`
+  (both nullable — existing rows, and anyone who joined before this migration, stay nameless until
+  there's a profile-editing screen to fix that, which doesn't exist yet). `complete_gym_signup`
+  (migration `0004`) gained two new required parameters, `p_first_name`/`p_last_name`; since a
+  changed parameter list creates a new function overload rather than replacing the old one, the
+  migration explicitly `drop function`s the old 4-arg version first.
+- **Self-service signup** (`/signup` → `/onboarding/finish`): First/last name are now real fields on
+  both screens, not just one — `/signup` captures them and stashes them in the new user's
+  `user_metadata` (`pending_first_name`/`pending_last_name`, same mechanism as `pending_gym_name`,
+  for the same reason: it has to survive the email-confirmation gap and work from whatever device
+  the confirmation link is opened on) and `/onboarding/finish` reads them back as editable defaults
+  before `completeGymSignup` passes them to the RPC.
+- **Invite-accept** (`/invite/accept`): also gained First/last name fields on the same "set a
+  password" screen, for the same reason — an invited staff member self-inserts their own
+  `staff_memberships` row directly (no RPC involved, see migration `0002`'s accept-flow policies),
+  and skipping this here would have left every invited staff/trainer permanently nameless with no
+  screen to ever add one, while owners who signed up themselves had names. The RLS policy that lets
+  this self-insert through (`staff_memberships_insert_via_invite`) only constrains `user_id`/`email`/
+  `organization_id`/`role`/`branch_id` in its `with check` — adding `first_name`/`last_name` to the
+  insert needed no RLS change.
+- **`src/core/text/display-name.ts`** (new): `displayName()` and `initialsFor()` — first/last name
+  when present, falling back to the same email-local-part derivation `dashboard/page.tsx` used to
+  do inline (now deleted from there and centralized here, since the same fallback is now needed in
+  four more places). `getSessionContext()`'s `SessionContext` gained `firstName`/`lastName` fields
+  sourced from the caller's own `staff_memberships` row.
+- **Now actually shown**, not just collected: the Overview greeting (was `displayNameFromEmail`,
+  now `displayName(ctx)`), the sidebar/drawer footer's name + avatar initials (was raw `email`, in
+  both `dashboard-chrome.tsx` and `dashboard-sidebar.tsx`), the header's mobile avatar badge, and
+  the Roles/Staff list (was `s.email` only; now shows the name with email as a secondary line only
+  when they differ, so a legacy nameless row still just shows its email once, not twice).
+- Verified by `tsc`/`eslint`/`next build` only, same no-egress caveat as the rest of this file — this
+  migration has never run against the live project, so `complete_gym_signup`'s new signature and the
+  invite-accept insert's two new columns are unexercised against real Postgres.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
