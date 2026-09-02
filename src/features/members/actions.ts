@@ -11,6 +11,7 @@ const createMemberSchema = z.object({
   lastName: z.string().trim().optional(),
   phone: z.string().trim().min(1, "Enter a mobile number."),
   email: z.string().trim().email("Enter a valid email.").optional().or(z.literal("")),
+  branchId: z.string().uuid().nullish(),
 });
 
 export type CreateMemberState = { error: string | null; memberId?: string };
@@ -24,6 +25,7 @@ export async function createMember(
     lastName: formData.get("lastName"),
     phone: formData.get("phone"),
     email: formData.get("email"),
+    branchId: formData.get("branchId"),
   });
 
   if (!parsed.success) {
@@ -39,13 +41,17 @@ export async function createMember(
   if (!ctx.currentBranch) {
     return { error: "This organization has no branch to add a member to yet." };
   }
+  // A forged/unknown branchId falls back to the caller's current branch,
+  // same resolution pattern as getSessionContext's own ?branch= handling.
+  const branchId =
+    ctx.branches.find((b) => b.id === parsed.data.branchId)?.id ?? ctx.currentBranch.id;
 
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("members")
     .insert({
       organization_id: ctx.organization.id,
-      branch_id: ctx.currentBranch.id,
+      branch_id: branchId,
       first_name: parsed.data.firstName,
       last_name: parsed.data.lastName || null,
       phone_e164: phoneE164,
