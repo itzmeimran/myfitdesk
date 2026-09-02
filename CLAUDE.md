@@ -360,10 +360,11 @@ is built on it:
   (`SellMembershipSheet.tsx`): same wrapper pattern around the existing forms. The member-detail
   page's "Extend {plan}" primary button and "Record a payment"/"Send reminder" secondary row
   replace what used to be two always-visible inline forms.
-- **Send reminder** (`RemindSheet.tsx`, shared): WhatsApp/SMS/Call, each a real device deep link —
-  used from the member-detail page. The Overview "Expiring this week" list keeps its own direct
-  Remind/Call links rather than opening this sheet, matching the mockup (only the member-detail
-  page's reminder button is a 3-option sheet there too).
+- **Send reminder** (`RemindSheet.tsx`, shared): WhatsApp/SMS/Call — used from the member-detail
+  page. The Overview "Expiring this week" list keeps its own direct Remind/Call links rather than
+  opening this sheet, matching the mockup (only the member-detail page's reminder button is a
+  3-option sheet there too). **WhatsApp and Call are still device deep links; SMS instead sends a
+  real message through MSG91 — see the MSG91 integration section below, added in a later pass.**
 - **Receipt** (`ReceiptSheet.tsx`, shared): tapping a payment row (Payments page, member-detail
   payment history) now opens a sheet with the real fields this schema has — status, member, date,
   mode, reference, and covers-period when the payment is tied to a subscription. Deliberately does
@@ -548,6 +549,42 @@ WhatsApp module's shape:
   been sent. `myfitdesk.app` also isn't yet verified as a sending domain in Resend (Resend requires
   DNS records — SPF/DKIM — added at your domain registrar before it will relay mail as
   `no-reply@myfitdesk.app`; do that in Resend's dashboard under Domains before testing).
+
+### MSG91 SMS integration
+
+The user has an MSG91 auth key and wants real SMS sending (not just device deep links). Built:
+- **`src/core/sms/config.ts`**: server-only, reads `MSG91_AUTH_KEY`/`MSG91_SENDER_ID`/
+  `MSG91_RENEWAL_TEMPLATE_ID` from env. Unlike `serverEnv`, all three are optional and the module
+  never throws on boot if they're unset — `isSmsConfigured` is `false` and callers surface a clear
+  "not configured" error instead of crashing the app. Add real values to `.env.local` (see
+  `.env.example`) to turn sending on; never commit them.
+- **`src/core/sms/msg91.ts`**: `sendTemplateSms({ mobile, templateId, variables })`, a thin
+  server-only wrapper around MSG91's Flow API (`POST control.msg91.com/api/v5/flow/`, `authkey`
+  header). India requires transactional SMS to go through a pre-approved **DLT template** — this is
+  template-based sending, not free-text. `variables`' keys must exactly match the placeholder names
+  configured on the actual MSG91 template.
+- **`sendRenewalReminderSms`** (`src/features/members/actions.ts`): looks up the member by id
+  (RLS/org-scoped), sends `MSG91_RENEWAL_TEMPLATE_ID` with `{ name, gym }` as the variables. **Not
+  hooked into the service client or ESLint's boundary rule** — MSG91 is a plain external HTTP call,
+  not Supabase, so this lives inside `src/features/**` like any other action.
+- **Wired into `RemindSheet.tsx`**: its "SMS" row now calls `sendRenewalReminderSms` (a real MSG91
+  send, works from a desktop browser) instead of opening the phone's own SMS app via an `sms:` deep
+  link; WhatsApp and Call are unchanged, still device deep links. Shows a pending/success/error
+  state inline in the sheet.
+- **Known gap — template not configured yet**: the DLT template ID and its exact approved variable
+  names (`name`/`gym` here are placeholders, chosen to match a plausible template shape) haven't
+  been supplied yet. Until `MSG91_AUTH_KEY`/`MSG91_SENDER_ID`/`MSG91_RENEWAL_TEMPLATE_ID` are all
+  set in `.env.local` and the template's variable names line up with `sendRenewalReminderSms`'s
+  `variables: { name, gym }`, the SMS row in `RemindSheet` will show MSG91's "not configured" error
+  (or an MSG91-side rejection if the variable names don't match the template). Update the `variables`
+  object in `sendRenewalReminderSms` once the real template is known.
+- **Not wired elsewhere yet**: Overview's own "Expiring this week" Remind/Call links are unchanged
+  (WhatsApp deep link + `tel:`, no SMS option there); staff invites and payment receipts don't send
+  SMS. `sendTemplateSms` is a generic reusable sender — extending to those is just another thin
+  wrapper action, not a new integration.
+- Verified by `tsc`/`eslint`/`next build` only, same no-egress caveat as the rest of this file (this
+  environment also has no egress to `control.msg91.com`) — the actual MSG91 API call has never
+  executed for real.
 
 ## Not built yet
 
