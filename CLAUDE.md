@@ -38,7 +38,21 @@ npm run dev
 If login fails with a generic "email or password doesn't match" but the credentials are right,
 check for a TLS interception issue first (see Known gotchas below) before assuming an auth bug.
 
-## What's built (some verified only by typecheck/lint/build, not a browser — see note below)
+## What's built
+
+Note on verification: two cloud sessions built most of this with no network egress to Supabase, so
+they could only verify via `tsc`/`eslint`/`next build` (noted per-item below where that's still all
+that's happened). A follow-up local session then pulled their work and actually ran it against the
+live database in a browser. That pass found **three real runtime bugs that all three checks had
+missed** (see the "Runtime bugs found by browser-testing" note right after this list) and fixed
+them, and confirmed the following genuinely work end-to-end against live data, not just compile:
+sign in, add a member, sell a membership (custom, no plan needed), record a cash payment, record a
+UPI payment (correctly lands as `pending_confirmation`), confirm a pending UPI payment as owner
+(flips to `succeeded`), create a plan, create a second branch, and switch between branches with
+each branch's Overview/Members counts genuinely isolated (verified a real 0/0/0/0 on the new branch
+while the first branch still showed real numbers). Staff invites, Settings, and self-service signup
+are still unverified against live data — they depend on migrations 0002–0004, which were not yet
+applied as of this pass (see "Not built yet" below for what that blocks).
 
 - **Schema** (`supabase/migrations/0001_init.sql`, applied to the live Supabase project via SQL
   Editor): `organizations` → `gyms` → `branches` → `members` / `membership_plans` /
@@ -70,17 +84,26 @@ check for a TLS interception issue first (see Known gotchas below) before assumi
   Editing `priceRupees` away from the plan's list price requires a `priceOverrideReason`, matching
   the DB's `price_override_needs_reason` check constraint. Handles the `no_overlapping_terms`
   exclusion-constraint violation (23P01) with a friendly "already has an active membership" message.
-  This is what makes the Overview tiles (Active/Expiring/Expired) show non-zero numbers.
+  This is what makes the Overview tiles (Active/Expiring/Expired) show non-zero numbers. **Verified
+  live**: sold a custom 90-day membership, end date computed correctly (`addDaysToIsoDate` is
+  inclusive-of-start, i.e. `duration - 1` days added — confirmed against a real calendar, not just
+  eyeballed), Active Memberships tile went 0 → 1 on Overview immediately after.
 - **Payments** (`src/features/payments/`): record a payment against a member (optionally tied to a
   subscription) from the member detail page — `cash`/`card`/`bank_transfer`/`cheque` post as
   `succeeded`, `upi` posts as `pending_confirmation`. Branch-wide transactions list at
   `/dashboard/payments` with owner-only Confirm/Reject buttons for pending UPI payments (gated in
   the UI by `ctx.role`, enforced server-side by the `payments_confirm_owner` RLS policy either way).
+  **Verified live**: cash payment posts `succeeded` immediately; UPI payment posts
+  `pending_confirmation`; clicking Confirm as the owner flips it to `succeeded` with `confirmed_at`
+  set (checked the raw DB row, not just the UI). Two form bugs found and fixed here — see below.
 - **Plans** (`src/features/plans/`, `/dashboard/plans`): list + owner-only create/archive against
   `membership_plans`. Archiving sets `status='archived'` (plans are never hard-deleted, per the
-  catalogue/contract separation in plan.md §7.5).
+  catalogue/contract separation in plan.md §7.5). **Verified live**: created a Monthly/30-day/₹2,800
+  plan, appeared immediately with an Archive action.
 - **Branches** (`src/features/branches/`, `/dashboard/branches`): list of the org's branches +
-  owner-only create, plus a working switcher (see below).
+  owner-only create, plus a working switcher (see below). **Verified live**: created a second
+  branch, switched to it via its `?branch=` link, and confirmed its Overview/Members genuinely show
+  0/0/0/0 — not shared state with the first branch.
 - **Branch switcher**: active branch scope lives in the `?branch=` URL search param per plan.md
   §6.4 (owner decision made — URL param over a cookie shortcut). `getSessionContext(requestedBranchId?)`
   (`src/core/auth/get-session-context.ts`) resolves it against the caller's actual branches, falling
@@ -93,9 +116,29 @@ check for a TLS interception issue first (see Known gotchas below) before assumi
   each wrapped in its own `<Suspense>` in the layout with a plausible static fallback. Internal links
   that cross screens (member rows, payments → member detail, the back-link on member detail, "Add a
   member") carry `?branch=` forward by hand; the nav bar carries it automatically. The Branches
-  screen also has a per-row "Switch" link. Verified by `tsc`/`eslint`/`next build` only — this
-  session had no Supabase network egress (see Known gotchas), so exercising the actual dropdown/link
-  clicks in a browser against live data is still unverified.
+  screen also has a per-row "Switch" link. **Verified live** (see Branches above) — the switcher
+  itself, the nav links carrying `?branch=` forward, and per-branch data isolation all confirmed
+  working.
+
+### Runtime bugs found by browser-testing (all fixed, commit `70e6b6f`)
+
+Both cloud sessions' `tsc`/`eslint`/`next build` were clean the whole time; none of the three caught
+these. Worth remembering next time something "passes every check" but hasn't been clicked through:
+
+1. `NAV_ITEMS` was defined and exported from `dashboard-nav.tsx` (a `"use client"` file) and
+   imported into `dashboard/layout.tsx` (a Server Component) for its `<Suspense>` fallback.
+   Importing a non-component value export across the client boundary doesn't give the Server
+   Component the real array back — `NAV_ITEMS.map is not a function` at request time, no build-time
+   warning. Fix: plain data that both a Server Component and a Client Component need has to live in
+   its own file with no `"use client"` directive — moved to `src/app/dashboard/nav-items.ts`.
+2. Three server actions (`sellMembership`, `recordPayment`, `inviteStaff`) validated a conditionally
+   -rendered form field with `z.string().optional()`. `FormData.get()` returns `null` for a field
+   that isn't in the form at all (not `undefined`), and `.optional()` only accepts `undefined` — so
+   every submission where the conditional field was hidden (custom membership, no subscriptions yet,
+   inviting an owner) failed with "Invalid input: expected string, received null". Fix: `.nullish()`
+   instead of `.optional()` on those three fields. **If you add another conditionally-rendered form
+   field anywhere in this app, use `.nullish()` from the start — this bug shape will recur
+   otherwise.**
 - **Staff invites** (`supabase/migrations/0002_staff_invitations.sql`, `/dashboard/staff`): owner
   invites by email + role (+ branch if role is `staff`), matching plan.md §6.3 — invite-by-link,
   never a generated password. The email itself is sent by
