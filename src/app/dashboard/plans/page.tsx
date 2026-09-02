@@ -5,6 +5,7 @@ import { archivePlan } from "@/features/plans/actions";
 import { CreatePlanSheet } from "@/features/plans/components/CreatePlanSheet";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
+import { SubmitButton } from "@/components/SubmitButton";
 
 export default async function PlansPage({
   searchParams,
@@ -30,7 +31,7 @@ export default async function PlansPage({
   const isOwner = ctx.role === "owner";
 
   return (
-    <div className="flex flex-col gap-5 px-4 py-5">
+    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <div className="flex items-center justify-between gap-3">
         <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
           {plans.length} plan{plans.length === 1 ? "" : "s"}
@@ -48,7 +49,7 @@ export default async function PlansPage({
             </p>
           </div>
         ) : (
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3 md:grid md:grid-cols-2">
             {plans.map((p) => {
               const members = usage.get(p.id) ?? 0;
               const share = totalOnAPlan > 0 ? Math.round((members / totalOnAPlan) * 100) : 0;
@@ -68,12 +69,12 @@ export default async function PlansPage({
                       {isOwner && p.status === "active" ? (
                         <form action={archivePlan}>
                           <input type="hidden" name="planId" value={p.id} />
-                          <button
-                            type="submit"
+                          <SubmitButton
+                            pendingLabel="Archiving…"
                             className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
                           >
                             Archive
-                          </button>
+                          </SubmitButton>
                         </form>
                       ) : null}
                     </div>

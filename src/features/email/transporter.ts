@@ -4,6 +4,14 @@ import { serverEnv } from "@/core/config/server";
 
 let cachedTransporter: nodemailer.Transporter | null = null;
 
+/** Whether the Resend SMTP env vars are set — check this before calling
+ * getTransporter() anywhere a missing config should degrade gracefully
+ * instead of throwing (getTransporter() itself still throws, for callers
+ * that have no sensible fallback and want the error to surface). */
+export function isEmailConfigured(): boolean {
+  return Boolean(serverEnv.RESEND_SMTP_HOST && serverEnv.RESEND_SMTP_USER && serverEnv.RESEND_SMTP_PASSWORD);
+}
+
 /**
  * One Nodemailer transporter for the process's lifetime, created lazily on
  * first use — Nodemailer's own guidance is to reuse a transporter rather

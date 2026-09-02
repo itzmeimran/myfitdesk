@@ -9,6 +9,7 @@ import { getWhatsAppIntegrationSummary, listRecentWhatsAppMessages } from "@/fea
 import { WhatsAppSettingsCard } from "@/features/whatsapp/components/WhatsAppSettingsCard";
 import { SendTestEmailButton } from "@/features/email/components/SendTestEmailButton";
 import { signOut } from "@/features/auth/actions";
+import { SubmitButton } from "@/components/SubmitButton";
 
 export default async function SettingsPage() {
   const ctx = await getSessionContext();
@@ -23,7 +24,7 @@ export default async function SettingsPage() {
 
   if (!isOwner) {
     return (
-      <div className="flex flex-col gap-5 px-4 py-5">
+      <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
         <div className="flex flex-col gap-2 border-[1.5px] border-line p-4">
           <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
             Gym profile
@@ -35,12 +36,12 @@ export default async function SettingsPage() {
         </div>
         <p className="text-[11.5px] text-mute">Only an owner can change these settings.</p>
         <form action={signOut}>
-          <button
-            type="submit"
+          <SubmitButton
+            pendingLabel="Signing out…"
             className="w-full border-[1.5px] border-accent py-2.5 text-[12px] font-bold text-accent hover:bg-accent hover:text-paper"
           >
             Sign out
-          </button>
+          </SubmitButton>
         </form>
       </div>
     );
@@ -49,7 +50,7 @@ export default async function SettingsPage() {
   const org = ctx.organization;
 
   return (
-    <div className="flex flex-col gap-5 px-4 py-5">
+    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <h1 className="font-display text-2xl tracking-[-0.025em]">Settings</h1>
 
       <GymProfileForm
@@ -94,12 +95,12 @@ export default async function SettingsPage() {
         </a>
         <SendTestEmailButton />
         <form action={signOut}>
-          <button
-            type="submit"
+          <SubmitButton
+            pendingLabel="Signing out…"
             className="w-full border-[1.5px] border-accent py-2.5 text-[12px] font-bold text-accent hover:bg-accent hover:text-paper"
           >
             Sign out
-          </button>
+          </SubmitButton>
         </form>
       </div>
     </div>

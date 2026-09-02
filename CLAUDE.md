@@ -240,29 +240,74 @@ these. Worth remembering next time something "passes every check" but hasn't bee
 
 ### Email verification on signup (confirmation-link)
 
-The "check your email" state above was previously reachable but functionally inert — it depends
+The "check your email" state above was previously reachable but functionally inert — it depended
 entirely on a Supabase dashboard toggle that was never confirmed on, and there was no way to ask
-for another link if the first one didn't arrive. Two small changes close that gap:
+for another link if the first one didn't arrive. A first pass added `resendConfirmationEmail` on
+top of `supabase.auth.signUp()`/`supabase.auth.resend()` — both still Supabase's own "Confirm
+signup" email, sent through whatever SMTP + dashboard template the project had configured. **This
+approach is superseded — see "Self-sent signup confirmation email" immediately below**, which
+replaced it after the user reported the confirmation email still showed Supabase's own default
+branding, not MyFitDesk's, even after trying to edit it from the Supabase dashboard.
 
-- **`resendConfirmationEmail`** (`src/features/auth/actions.ts`) — calls
-  `supabase.auth.resend({ type: "signup", email })` with the same `emailRedirectTo` as the original
-  signup, rate-limited per email (3 per 10 minutes, `src/core/rate-limit.ts`) on top of whatever
-  Supabase itself enforces, since this is reachable by anyone who knows an email address, signed in
-  or not. `SignUpState` now carries the submitted `email` back to the client so the "check your
-  email" screen (`src/app/signup/page.tsx`, now split out as `CheckYourEmail`) can show a "Resend
-  the link" button without asking the user to retype their address.
-- **This still requires one Supabase dashboard toggle that only the project owner can flip**:
-  Authentication → Sign In / Providers → Email → **"Confirm email"** must be **on**. With it off,
-  `supabase.auth.signUp()` returns a session immediately and the app skips straight to
-  `/onboarding/finish` — no confirmation step happens at all, silently. With it on, Resend must
-  also be wired as Supabase's SMTP provider (Authentication → SMTP Settings, exact values in
-  "Email system" above) or Supabase's default mailer sends it instead (works, but not from
-  `no-reply@myfitdesk.app` and subject to Supabase's own low default sending limits) — turning on
-  "Confirm email" and configuring SMTP are independent settings; both need to be done for
-  production-quality verification email.
-- Verified by `tsc`/`eslint`/`next build` only — same no-egress caveat as everything else here; the
-  "Confirm email" toggle's actual state in the live Supabase project is unconfirmed, and neither
-  the original confirmation email nor a resend has been sent for real.
+### Self-sent signup confirmation email (replaces the section above)
+
+The signup-confirmation email now bypasses Supabase's own sending entirely, rather than depending
+on the Supabase dashboard's Auth Email Templates editor + whatever SMTP is configured there (the
+documented path — pasting `emailVerificationReferenceTemplate()`'s HTML into "Confirm signup" —
+wasn't taking effect / wasn't reachable for this project). `src/app/signup/actions.ts` (new file,
+outside `src/features/**` for the same reason `dashboard/staff/actions.ts` is — it needs the
+service-role client) now owns both `signUpForGym` and `resendConfirmationEmail`, moved out of
+`src/features/auth/actions.ts` (which keeps only `signIn`/`signOut`, the two actions that don't
+need service-role):
+
+- **Mechanism**: `supabase.auth.admin.generateLink({ type: "signup", email, password, options: {
+  data, redirectTo } })` creates the user (like `signUp()` would) and returns a `hashed_token`
+  instead of emailing anything — `generateLink()` never sends an email itself by design, which is
+  exactly why it's Supabase's own documented pattern for "send this email yourself." This app builds
+  its own confirmation URL from that token — `{origin}/auth/confirm?token_hash=...&type=signup&next=
+  /onboarding/finish` — and emails it via `sendSystemEmail()` (`src/features/email/system-email.ts`,
+  new) using the same Nodemailer-over-Resend-SMTP pipeline every other MyFitDesk email already goes
+  through, with a new real (not reference-only) `emailVerificationEmail()` template
+  (`src/features/email/templates.ts`) carrying the same branded layout as every other email.
+- **Not `sendEmail()`** (`email.service.ts`) — that always logs to `email_log`, whose
+  `organization_id` is `not null` and RLS-gated to an org the caller already belongs to. Neither
+  holds mid-signup (no organization exists yet), so `sendSystemEmail()` is a separate, simpler
+  sender that skips `email_log` entirely rather than forcing a tenant-scoped log row onto an email
+  that isn't tenant-scoped.
+- **A new route, `src/app/auth/confirm/route.ts`** — deliberately not the same as the existing
+  `/auth/callback` (which exchanges a PKCE `?code=`, generated when a *browser* initiates a flow
+  with its own code verifier). An Admin-API-generated link has no such browser-held verifier —
+  Supabase's own docs note PKCE isn't available for admin-generated links — so `/auth/confirm`
+  instead redeems the `token_hash` via `supabase.auth.verifyOtp({ token_hash, type })`, which sets
+  the same session cookies `exchangeCodeForSession()` would. This is Supabase's documented pattern
+  specifically for a self-sent confirmation email, not something improvised.
+- **Resend** now generates a `"magiclink"` link (`options: { email, redirectTo }`, no password
+  needed) rather than another `"signup"` link — the account and its password already exist by then,
+  and clicking either link type confirms the email as a side effect either way.
+- **Graceful fallback**: if this deployment has no Resend SMTP configured
+  (`isEmailConfigured()` in `src/features/email/transporter.ts`, new — same three env vars as
+  everything else in "Email system" above), both `signUpForGym` and `resendConfirmationEmail` fall
+  back to the *old* `supabase.auth.signUp()`/`supabase.auth.resend()` path — unbranded, but signup
+  still works end-to-end rather than breaking outright on a deployment that never set up email.
+  This also means the "Confirm email" Supabase dashboard toggle described in the superseded section
+  above still matters, but only for that fallback path — the primary path always requires clicking
+  the emailed link, regardless of that toggle, since `generateLink`'s admin-created user is
+  unconfirmed until the token is redeemed.
+- **Related risk, not fixed here**: staff invites (`dashboard/staff/actions.ts`) use
+  `inviteUserByEmail()`, and Supabase's own type declarations say outright *"PKCE is not supported
+  when using `inviteUserByEmail`."* Since that flow's `redirectTo` points at `/auth/callback` (the
+  PKCE-only route), the invite email's link likely can't actually complete there — the same
+  underlying gap this pass just fixed for signup, but not yet ported to invites (CLAUDE.md's own
+  "Staff invites" section already flagged this flow as never tested against a real invite email).
+  Fixing it the same way would mean switching `inviteUserByEmail()` to
+  `generateLink({ type: "invite", ... })` + `sendSystemEmail()` + `/auth/confirm`, and building a
+  real (not reference-only) branded invite-email template — not done in this pass since it wasn't
+  what was reported broken.
+- Verified by `tsc`/`eslint`/`next build` only — same no-egress caveat as everything else here. The
+  `generateLink`/`verifyOtp` mechanism is Supabase's own documented API contract (not inferred), but
+  none of it — the generated link's exact shape, whether `/auth/confirm` actually receives and
+  redeems a real token, whether the fallback path still behaves as before — has been exercised
+  against a live Supabase project from this environment.
 
 ### Design-critique-alignment pass (migration `0005`)
 
@@ -586,6 +631,199 @@ The user has an MSG91 auth key and wants real SMS sending (not just device deep 
 - Verified by `tsc`/`eslint`/`next build` only, same no-egress caveat as the rest of this file (this
   environment also has no egress to `control.msg91.com`) — the actual MSG91 API call has never
   executed for real.
+
+### Tablet-responsiveness pass
+
+Everything up to this point was built and deliberately tuned to the mockup's phone chrome (bottom
+tab bar + hamburger side drawer, single-column screens with no width cap) — correct for phones, but
+on a tablet (768px+) it meant content stretching edge-to-edge and the bottom tabs spreading out with
+huge gaps. This pass adds a `md:` (768px+) layer on top without changing anything below that
+breakpoint:
+- **`src/app/dashboard/dashboard-sidebar.tsx`** (new): a persistent nav rail, `hidden` below `md`,
+  shown as a fixed-width `flex` column at `md:` and up — same visual language (dark `bg-ink` panel,
+  left-accent active state) and the same `NAV_ITEMS` as the phone drawer, plus the same
+  email/role/sign-out footer. It's its own Client Component (not folded into `DashboardChrome`)
+  because it needs to render as a flex sibling of the header+main column at the layout's top level,
+  not inside the header's own flex row the way the hamburger button does.
+- **`dashboard-chrome.tsx`**: the hamburger button and the fixed bottom-tab bar both gained
+  `md:hidden` — exactly one of {phone chrome, sidebar} is visible at any width. The drawer overlay
+  itself needs no change; nothing can trigger `menuOpen` once its only two triggers are hidden.
+- **`dashboard/layout.tsx`**: restructured from a single flex column to `flex-col md:flex-row`, with
+  the new sidebar (in its own `Suspense`, same reasoning as the existing chrome/branch-switcher
+  boundaries — it reads `useSearchParams()`) as the first child and the existing header+main as a
+  `flex-1` column beside it. `main`'s children are now wrapped in `mx-auto w-full md:max-w-4xl` so
+  page content gets a readable width and centers in the remaining space instead of stretching to
+  fill it; `pb-20` (reserved for the fixed bottom bar) relaxes to `md:pb-8` since the bar is hidden.
+  The header's own right-side avatar badge is `md:hidden` too — the sidebar footer already shows
+  email/role, so it'd be a duplicate at that width.
+- **Every dashboard page and its `loading.tsx`** (`Overview`, `Members`, `Payments`, `Plans`,
+  `Branches`, `Roles`, `Settings`, member detail): outer padding gained `md:px-8 md:py-8` to match
+  the wider canvas the sidebar leaves available. `SkelTileGrid` (`Skeleton.tsx`) and Overview's own
+  stat-tile grid both gained `sm:grid-cols-4` (from a flat `grid-cols-2`) so the four tiles form one
+  row instead of a tall 2×2 block once there's room. Plans and Roles' card lists gained
+  `md:grid md:grid-cols-2` / `md:grid-cols-3` for the same reason; Members/Branches/Staff's plain
+  row lists were left as single-column rows — full-width rows read fine at the capped content width,
+  and turning member rows into a card grid wasn't asked for.
+- **`src/components/Sheet.tsx`**: the bottom sheet every modal-style flow in the app is built on
+  (Add member, Create plan, Record payment, Sell/renew, Remind, Receipt, Switch branch) gained
+  `md:mx-auto md:w-full md:max-w-md md:border-x-[1.5px]` on its panel — it still slides up from the
+  bottom (unchanged sheet behavior, not converted to a centered dialog), just capped to a phone-ish
+  width and centered horizontally instead of spanning the full tablet viewport edge-to-edge.
+- Login/signup/onboarding screens were left untouched — they're already a centered `max-w-sm` card
+  and read fine at any width above that.
+- Verified by `tsc`/`eslint`/`next build` only (all three clean) — this environment has no display,
+  so nothing here has been visually checked in an actual tablet viewport or browser dev-tools
+  responsive mode. Sizing (breakpoint choice, sidebar width, sheet max-width) is a reasoned judgment
+  call, not something clicked through.
+
+### Loading-indicator audit
+
+Route-level navigation (every `dashboard/**` screen) already had a `loading.tsx` skeleton from the
+nav-chrome pass, and every Client-Component form built on `useActionState` already disabled its
+submit button and swapped its label while `pending` (Sign in, Create plan, Sell membership, Record
+payment, Add branch, Invite staff, Accept invite, gym signup, the three Settings forms, the
+Add-member wizard, WhatsApp connect/test/disconnect, the RemindSheet SMS send, Send test email).
+What was missing: every plain `<form action={someServerAction}>` bound directly to a **void**
+server action from a **Server Component** page — these have no `pending` from `useActionState`
+(that hook needs a Client Component), so their submit buttons just sat there, indistinguishable
+from not-yet-clicked, for however long the mutation + `revalidatePath` took. Found and fixed 10
+instances across 8 files: all 6 "Sign out" forms (`dashboard-chrome.tsx`, `dashboard-sidebar.tsx`,
+`dashboard/settings/page.tsx` ×2, `onboarding/finish/page.tsx`, `invite/accept/page.tsx`), Plans'
+"Archive", Roles' "Revoke" (pending invitation), and Payments' "Confirm"/"Reject" (pending UPI
+confirmation).
+- **`src/components/SubmitButton.tsx`** (new): a small Client Component wrapping `useFormStatus()`
+  from `react-dom` — the one hook that reads pending state from an ambient `<form>` without the
+  form itself (or its Server Component parent) needing to become a Client Component. It has to
+  render as a descendant of the `<form>` it belongs to; the `<form action={...}>` element itself
+  stays exactly as it was, unchanged, in the Server Component. Every site above now passes its
+  label + a `pendingLabel` (e.g. "Archiving…", "Signing out…") through `SubmitButton` instead of a
+  bare `<button type="submit">`, matching the "Verb…" convention every other pending button in the
+  app already uses.
+- **Deliberately left alone**: the CSV export link on Settings (`<a href=...>`, a real file
+  download — the browser's own download UI is the feedback there, not something a page-side
+  spinner should duplicate) and every plain `<Link>`/branch-switch navigation (already covered by
+  the route's `loading.tsx`, not a plain form).
+- Verified by `tsc`/`eslint`/`next build` only, same no-display caveat as the rest of this file —
+  the pending states have not been watched in an actual slow-network browser session, only reasoned
+  from the same `useFormStatus` pattern React/Next document for this exact case.
+
+### Fixed: plan not reassignable once sold, Settings page crashing
+
+Two bugs reported from real usage (not tsc/eslint/build — these needed live data to surface):
+
+- **A member's plan couldn't be changed or reassigned once sold.** `sellMembership`
+  (`src/features/subscriptions/actions.ts`) always did a bare `insert` into `member_subscriptions`.
+  The table's `no_overlapping_terms` exclusion constraint blocks two overlapping active/frozen terms
+  for the same member — correct for preventing accidental double-booking, but the member-detail
+  page's "Extend"/"Change plan"/renew buttons all call this same action, and `SellMembershipForm`
+  defaults `startDate` to today regardless of when the member's *current* term ends. So the very
+  first "change this member's plan" attempt while a term was still active always collided with its
+  own predecessor and came back as "This member already has an active membership covering this
+  period" — a dead end, since there was no way to end the old term first. Fixed: before inserting,
+  look up the (at most one — active/frozen terms can't overlap each other, only the new insert can
+  conflict with an existing one) subscription whose range overlaps the new one, mark it `cancelled`,
+  then insert. If the insert still fails for some other reason, the superseded row is restored to
+  its original status rather than leaving the member with no active membership at all. This makes
+  Extend/Renew/Change plan actually replace the current term, matching what the buttons imply.
+- **Settings page crashed on load.** `getNotificationPreferences` (`src/features/settings/queries.ts`)
+  and `getWhatsAppIntegrationSummary`/`listRecentWhatsAppMessages` (`src/features/whatsapp/queries.ts`)
+  all unconditionally `throw` on any query error, and `dashboard/settings/page.tsx` calls all three
+  in a `Promise.all` with no try/catch — so any error surfaces as an uncaught exception and takes
+  down the whole page, not just the affected card. The likely trigger, per this file's own repeated
+  caveats above: `notification_preferences` (migration `0003`) and `whatsapp_integrations`/
+  `whatsapp_messages` (migration `0006`) were flagged as "never run against the live project" —
+  if either hasn't actually been applied in the Supabase SQL Editor yet, every Settings page load
+  throws `relation "..." does not exist` (Postgres code `42P01`) and crashes. Fixed defensively: all
+  three queries now catch specifically `error.code === "42P01"` and degrade to their natural empty
+  state (default reminder preferences / WhatsApp "not connected") instead of throwing — scoped to
+  that one error code on purpose, not a catch-all, so a real RLS/security misconfiguration still
+  surfaces loudly rather than being silently swallowed. **This treats the symptom, not the root
+  cause** — if migrations `0002`–`0007` genuinely haven't been applied to the live project yet, run
+  them in the Supabase SQL Editor in order to get reminders/WhatsApp/gym-profile-address/email
+  actually working; the code fix here only stops a missing table from crashing the whole page.
+- Verified by `tsc`/`eslint`/`next build` only — this environment still has no egress to Supabase
+  (see Known gotchas), so neither fix has been re-run against the live project; the exact error code
+  Postgres returns for a missing WhatsApp/notification-preferences table is inferred from Postgres's
+  standard `42P01` (`undefined_table`), not observed directly from these two bugs' original crash.
+
+### Notifications bell (`src/features/notifications/`)
+
+A bell in the header, reachable from every dashboard screen (not just Overview, which already shows
+its own "Expiring this week" list inline) — opens a sheet listing memberships expiring within 7 days
+and payments still waiting on owner/staff confirmation, with a badge count on the bell itself.
+No new schema — built entirely on data that already exists:
+- **`src/features/notifications/actions.ts`**: `getNotificationsSummary(branchId?)`, a Server Action
+  (not a query called from a Server Component prop) because the bell has to follow the active
+  `?branch=` scope and, like `BranchSwitchSheet`/`DashboardChrome`, layouts don't get `searchParams`
+  in this Next.js version. Reuses `getExpiringSoon`/`getOverviewStats`/`getRevenueSummary`
+  (`features/dashboard/queries.ts`) rather than duplicating that logic — the badge's true counts come
+  from `getOverviewStats().expiringIn7Days` and `getRevenueSummary().pendingCount` (uncapped), while
+  the sheet's list rows come from `getExpiringSoon` (limit 5) and the new
+  `listPendingConfirmationPayments` (`features/payments/queries.ts`, limit 5, oldest-waiting first).
+  Skips both payment queries entirely for a trainer — `payments_select`'s RLS policy already excludes
+  that role (see the trainer-role note above), so this just avoids calling a query that would only
+  come back empty (or error, if RLS were ever misconfigured) under that role.
+- **`src/features/notifications/components/NotificationsBell.tsx`**: a Client Component (same
+  imperative-server-action-call pattern as `AddMemberWizard`/`SendTestEmailButton` — calls
+  `getNotificationsSummary` directly as a function, not bound to a `<form>`) reading `?branch=` via
+  `useSearchParams()`. Fetches once on mount/branch-change so the badge count is accurate without
+  opening the sheet, and again every time the sheet is opened, since nothing here subscribes to
+  `router.refresh()` calls elsewhere in the app (confirming a payment or selling a membership from
+  another screen won't live-update an already-open bell — refresh on open is the deliberate
+  trade-off over adding a shared client-side data layer for one bell).
+  Renders as a plain hand-drawn SVG bell (matching the `EyeIcon`/`EyeOffIcon` pattern in
+  `CollectedCard.tsx`, not a Unicode/emoji glyph) with an accent-colored count badge, capped at "9+".
+  Wired into `dashboard/layout.tsx`'s header (its own `<Suspense>` boundary, same reasoning as the
+  other `useSearchParams()` header pieces), visible at every breakpoint including the tablet sidebar
+  layout — unlike the mobile-only hamburger/bottom-tabs and the md-only sidebar, exactly one bell
+  exists regardless of screen width.
+- Tapping a row or a "View all" link closes the sheet and navigates to the member/Payments page,
+  carrying `?branch=` forward — it doesn't duplicate Confirm/Reject or Remind/Call actions inline;
+  those stay on their existing pages.
+- Verified by `tsc`/`eslint`/`next build` only — same no-egress caveat as the rest of this file; this
+  has not been clicked through against live data, including whether the badge count and the "View
+  all N" links agree with what Payments/Members actually show.
+
+### Staff/owner names (migration `0008`)
+
+`staff_memberships` had no name field at all before this — only `email` (migration `0002`), because
+neither place that creates a row (self-service `/signup`, or invite-accept) ever asked for one.
+`dashboard/page.tsx`'s Overview greeting carried an explicit comment about this workaround since the
+pass that added it ("No name field exists ... derive a display name from the email's local part
+rather than fabricate one"). Closed at the source instead of continuing to paper over it downstream:
+- **Schema**: `alter table staff_memberships add column first_name text, add column last_name text`
+  (both nullable — existing rows, and anyone who joined before this migration, stay nameless until
+  there's a profile-editing screen to fix that, which doesn't exist yet). `complete_gym_signup`
+  (migration `0004`) gained two new required parameters, `p_first_name`/`p_last_name`; since a
+  changed parameter list creates a new function overload rather than replacing the old one, the
+  migration explicitly `drop function`s the old 4-arg version first.
+- **Self-service signup** (`/signup` → `/onboarding/finish`): First/last name are now real fields on
+  both screens, not just one — `/signup` captures them and stashes them in the new user's
+  `user_metadata` (`pending_first_name`/`pending_last_name`, same mechanism as `pending_gym_name`,
+  for the same reason: it has to survive the email-confirmation gap and work from whatever device
+  the confirmation link is opened on) and `/onboarding/finish` reads them back as editable defaults
+  before `completeGymSignup` passes them to the RPC.
+- **Invite-accept** (`/invite/accept`): also gained First/last name fields on the same "set a
+  password" screen, for the same reason — an invited staff member self-inserts their own
+  `staff_memberships` row directly (no RPC involved, see migration `0002`'s accept-flow policies),
+  and skipping this here would have left every invited staff/trainer permanently nameless with no
+  screen to ever add one, while owners who signed up themselves had names. The RLS policy that lets
+  this self-insert through (`staff_memberships_insert_via_invite`) only constrains `user_id`/`email`/
+  `organization_id`/`role`/`branch_id` in its `with check` — adding `first_name`/`last_name` to the
+  insert needed no RLS change.
+- **`src/core/text/display-name.ts`** (new): `displayName()` and `initialsFor()` — first/last name
+  when present, falling back to the same email-local-part derivation `dashboard/page.tsx` used to
+  do inline (now deleted from there and centralized here, since the same fallback is now needed in
+  four more places). `getSessionContext()`'s `SessionContext` gained `firstName`/`lastName` fields
+  sourced from the caller's own `staff_memberships` row.
+- **Now actually shown**, not just collected: the Overview greeting (was `displayNameFromEmail`,
+  now `displayName(ctx)`), the sidebar/drawer footer's name + avatar initials (was raw `email`, in
+  both `dashboard-chrome.tsx` and `dashboard-sidebar.tsx`), the header's mobile avatar badge, and
+  the Roles/Staff list (was `s.email` only; now shows the name with email as a secondary line only
+  when they differ, so a legacy nameless row still just shows its email once, not twice).
+- Verified by `tsc`/`eslint`/`next build` only, same no-egress caveat as the rest of this file — this
+  migration has never run against the live project, so `complete_gym_signup`'s new signature and the
+  invite-accept insert's two new columns are unexercised against real Postgres.
 
 ## Not built yet
 

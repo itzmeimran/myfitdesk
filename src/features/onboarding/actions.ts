@@ -6,6 +6,8 @@ import { createClient } from "@/core/db/server-client";
 import { slugify } from "@/core/text/slugify";
 
 const finishSignupSchema = z.object({
+  firstName: z.string().trim().min(1, "Enter your first name."),
+  lastName: z.string().trim().nullish(),
   gymName: z.string().trim().min(1, "Name your gym."),
 });
 
@@ -19,7 +21,11 @@ export async function completeGymSignup(
   _prev: FinishSignupState,
   formData: FormData,
 ): Promise<FinishSignupState> {
-  const parsed = finishSignupSchema.safeParse({ gymName: formData.get("gymName") });
+  const parsed = finishSignupSchema.safeParse({
+    firstName: formData.get("firstName"),
+    lastName: formData.get("lastName"),
+    gymName: formData.get("gymName"),
+  });
 
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
@@ -34,6 +40,8 @@ export async function completeGymSignup(
       p_org_name: parsed.data.gymName,
       p_org_slug: slugify(parsed.data.gymName),
       p_gym_name: parsed.data.gymName,
+      p_first_name: parsed.data.firstName,
+      p_last_name: parsed.data.lastName?.trim() || null,
       p_branch_name: "Main Branch",
     });
 

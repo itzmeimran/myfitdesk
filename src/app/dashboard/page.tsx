@@ -10,21 +10,12 @@ import {
 } from "@/features/dashboard/queries";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { CollectedCard } from "@/features/dashboard/components/CollectedCard";
+import { displayName } from "@/core/text/display-name";
 
 function waLink(phone: string, memberName: string): string {
   const digits = phone.replace(/[^0-9]/g, "");
   const text = `Hi ${memberName}, your membership is expiring soon — reply here to renew.`;
   return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
-}
-
-// No "name" field exists on staff_memberships (only email) — derive a
-// display name from the email's local part rather than fabricate one.
-function displayNameFromEmail(email: string | null): string {
-  if (!email) return "there";
-  return email
-    .split("@")[0]
-    .replace(/[._-]+/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 function greetingForHour(timezone: string): string {
@@ -69,7 +60,7 @@ export default async function OverviewPage({
 
   const branchSuffix = `?branch=${ctx.currentBranch.id}`;
   const timezone = ctx.currentBranch.timezone;
-  const greeting = `${greetingForHour(timezone)}, ${displayNameFromEmail(ctx.email)}.`;
+  const greeting = `${greetingForHour(timezone)}, ${displayName(ctx)}.`;
   const today = new Date().toLocaleDateString("en-GB", {
     weekday: "long",
     day: "numeric",
@@ -86,13 +77,13 @@ export default async function OverviewPage({
   const collectedShare = collectedTotal > 0 ? Math.round((revenue.collectedMinor / collectedTotal) * 100) : 0;
 
   return (
-    <div className="flex flex-col gap-6 px-4 py-5">
+    <div className="flex flex-col gap-6 px-4 py-5 md:px-8 md:py-8">
       <div className="flex flex-col gap-1">
         <h1 className="font-display text-2xl tracking-[-0.025em]">{greeting}</h1>
         <p className="text-xs text-mute">{today}</p>
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {tiles.map((t) => (
           <div key={t.label} className="flex min-h-[100px] flex-col gap-1.5 border-[1.5px] border-line p-3.5">
             <span className="text-[9px] font-bold uppercase tracking-[0.13em] leading-snug text-mute">

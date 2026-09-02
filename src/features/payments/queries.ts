@@ -42,3 +42,61 @@ export async function listPaymentsForMember(
 
   return data ?? [];
 }
+
+export type PendingConfirmationPayment = {
+  id: string;
+  memberId: string;
+  memberName: string;
+  amountMinor: number;
+  currency: string;
+  method: string;
+  paidAt: string;
+};
+
+/** The oldest-waiting UPI payments still needing an owner's confirm/reject,
+ * for the notifications bell — oldest first, since those are the most
+ * overdue to act on. */
+export async function listPendingConfirmationPayments(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+  limit = 5,
+): Promise<PendingConfirmationPayment[]> {
+  const { data: payments, error } = await supabase
+    .from("payments")
+    .select("id, member_id, amount_minor, currency, method, paid_at")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .eq("status", "pending_confirmation")
+    .order("paid_at", { ascending: true })
+    .limit(limit);
+
+  if (error) {
+    throw new Error(`Failed to load pending payments: ${error.message}`);
+  }
+  if (!payments || payments.length === 0) return [];
+
+  const memberIds = [...new Set(payments.map((p) => p.member_id))];
+  const { data: members, error: membersError } = await supabase
+    .from("members")
+    .select("id, first_name, last_name")
+    .in("id", memberIds);
+
+  if (membersError) {
+    throw new Error(`Failed to load pending payments: ${membersError.message}`);
+  }
+
+  const namesById = new Map(
+    (members ?? []).map((m) => [m.id, `${m.first_name} ${m.last_name ?? ""}`.trim()]),
+  );
+
+  return payments.map((p) => ({
+    id: p.id,
+    memberId: p.member_id,
+    memberName: namesById.get(p.member_id) ?? "Member",
+    amountMinor: p.amount_minor,
+    currency: p.currency,
+    method: p.method,
+    paidAt: p.paid_at,
+  }));
+}

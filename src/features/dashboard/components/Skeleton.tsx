@@ -7,7 +7,7 @@ export function SkelBlock({ className = "" }: { className?: string }) {
 
 export function SkelTileGrid() {
   return (
-    <div className="grid grid-cols-2 gap-2.5">
+    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
       {[0, 1, 2, 3].map((i) => (
         <div key={i} className="flex min-h-[100px] flex-col gap-2 border-[1.5px] border-line p-3.5">
           <SkelBlock className="h-2 w-2/3" />

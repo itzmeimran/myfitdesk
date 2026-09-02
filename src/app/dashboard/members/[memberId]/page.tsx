@@ -113,7 +113,7 @@ export default async function MemberDetailPage({
   });
 
   return (
-    <div className="flex flex-col gap-5 px-4 py-5">
+    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <div className="flex flex-col gap-3">
         <Link
           href={`/dashboard/members?branch=${ctx.currentBranch.id}`}

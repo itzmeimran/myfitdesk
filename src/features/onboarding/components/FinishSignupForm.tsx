@@ -5,11 +5,45 @@ import { completeGymSignup, type FinishSignupState } from "@/features/onboarding
 
 const initialState: FinishSignupState = { error: null };
 
-export function FinishSignupForm({ defaultGymName }: { defaultGymName: string }) {
+export function FinishSignupForm({
+  defaultGymName,
+  defaultFirstName,
+  defaultLastName,
+}: {
+  defaultGymName: string;
+  defaultFirstName: string;
+  defaultLastName: string;
+}) {
   const [state, formAction, pending] = useActionState(completeGymSignup, initialState);
 
   return (
     <form action={formAction} className="flex flex-col gap-4 p-6">
+      <div className="grid grid-cols-2 gap-2.5">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+            First name
+          </span>
+          <input
+            name="firstName"
+            defaultValue={defaultFirstName}
+            autoComplete="given-name"
+            required
+            className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
+          />
+        </label>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+            Last name
+          </span>
+          <input
+            name="lastName"
+            defaultValue={defaultLastName}
+            autoComplete="family-name"
+            className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
+          />
+        </label>
+      </div>
+
       <label className="flex flex-col gap-1.5">
         <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
           Gym name

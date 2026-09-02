@@ -29,7 +29,7 @@ export default async function MembersPage({
   ]);
 
   return (
-    <div className="flex flex-col gap-5 px-4 py-5">
+    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <div className="flex items-center justify-between gap-3">
         <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
           {members.length} member{members.length === 1 ? "" : "s"}

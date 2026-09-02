@@ -10,6 +10,8 @@ type StaffMembership = Database["public"]["Tables"]["staff_memberships"]["Row"];
 export type SessionContext = {
   userId: string;
   email: string | null;
+  firstName: string | null;
+  lastName: string | null;
   organization: Organization;
   role: StaffMembership["role"];
   branches: Branch[];
@@ -88,6 +90,8 @@ export async function getSessionContext(requestedBranchId?: string): Promise<Ses
   return {
     userId: user.id,
     email: user.email ?? null,
+    firstName: membership.first_name,
+    lastName: membership.last_name,
     organization,
     role: membership.role,
     branches: branches ?? [],

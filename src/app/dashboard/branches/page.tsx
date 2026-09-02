@@ -12,7 +12,7 @@ export default async function BranchesPage({
   const isOwner = ctx.role === "owner";
 
   return (
-    <div className="flex flex-col gap-5 px-4 py-5">
+    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       {isOwner ? <CreateBranchForm /> : null}
 
       <div className="flex flex-col">

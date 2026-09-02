@@ -96,6 +96,8 @@ export type Database = {
           branch_id: string | null;
           role: "owner" | "staff" | "trainer";
           email: string;
+          first_name: string | null;
+          last_name: string | null;
           created_at: string;
         };
         Insert: {
@@ -105,6 +107,8 @@ export type Database = {
           branch_id?: string | null;
           role: "owner" | "staff" | "trainer";
           email: string;
+          first_name?: string | null;
+          last_name?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["staff_memberships"]["Insert"]>;
         Relationships: [];
@@ -418,6 +422,8 @@ export type Database = {
           p_org_name: string;
           p_org_slug: string;
           p_gym_name: string;
+          p_first_name: string;
+          p_last_name: string | null;
           p_branch_name?: string;
         };
         Returns: string;

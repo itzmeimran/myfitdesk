@@ -6,6 +6,7 @@ import { ReceiptSheet } from "@/features/payments/components/ReceiptSheet";
 import { getRevenueSummary } from "@/features/dashboard/queries";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
+import { SubmitButton } from "@/components/SubmitButton";
 
 export default async function PaymentsPage({
   searchParams,
@@ -40,10 +41,10 @@ export default async function PaymentsPage({
   const isOwner = ctx.role === "owner";
 
   return (
-    <div className="flex flex-col gap-5 px-4 py-5">
+    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <h1 className="font-display text-2xl tracking-[-0.025em]">Transactions</h1>
 
-      <div className="flex gap-2.5">
+      <div className="flex gap-2.5 sm:max-w-sm">
         <div className="flex flex-1 flex-col gap-1 border-[1.5px] border-line p-2.5">
           <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">Collected</span>
           <span className="font-display text-[17px] tracking-[-0.02em]">
@@ -101,21 +102,21 @@ export default async function PaymentsPage({
                   <>
                     <form action={confirmPayment}>
                       <input type="hidden" name="paymentId" value={p.id} />
-                      <button
-                        type="submit"
+                      <SubmitButton
+                        pendingLabel="Confirming…"
                         className="border-[1.5px] border-ink bg-ink px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.97]"
                       >
                         Confirm
-                      </button>
+                      </SubmitButton>
                     </form>
                     <form action={cancelPendingPayment}>
                       <input type="hidden" name="paymentId" value={p.id} />
-                      <button
-                        type="submit"
+                      <SubmitButton
+                        pendingLabel="Rejecting…"
                         className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
                       >
                         Reject
-                      </button>
+                      </SubmitButton>
                     </form>
                   </>
                 ) : null}

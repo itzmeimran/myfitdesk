@@ -4,6 +4,8 @@ import { listStaffMemberships, listPendingInvitations } from "@/features/staff/q
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { InviteStaffForm } from "./InviteStaffForm";
 import { revokeInvitation } from "./actions";
+import { SubmitButton } from "@/components/SubmitButton";
+import { displayName } from "@/core/text/display-name";
 
 export default async function StaffPage({
   searchParams,
@@ -47,7 +49,7 @@ export default async function StaffPage({
   ] as const;
 
   return (
-    <div className="flex flex-col gap-5 px-4 py-5">
+    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <div className="flex flex-col gap-1">
         <h1 className="font-display text-2xl tracking-[-0.025em]">Roles</h1>
         <p className="text-[11.5px] leading-relaxed text-mute">
@@ -55,7 +57,7 @@ export default async function StaffPage({
         </p>
       </div>
 
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 md:grid md:grid-cols-3">
         {ROLE_INFO.map((r) => (
           <div key={r.role} className="flex flex-col gap-2.5 border-[1.5px] border-line p-3.5">
             <div className="flex items-center justify-between gap-2.5">
@@ -84,17 +86,23 @@ export default async function StaffPage({
         </span>
 
         <div className="flex flex-col">
-          {staff.map((s) => (
-            <div key={s.id} className="flex items-center justify-between gap-3 border-b border-line py-3">
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="truncate text-[13px] font-bold">{s.email}</span>
-                <span className="text-[10.5px] text-mute">{branchName(s.branch_id)}</span>
+          {staff.map((s) => {
+            const name = displayName({ firstName: s.first_name, lastName: s.last_name, email: s.email });
+            return (
+              <div key={s.id} className="flex items-center justify-between gap-3 border-b border-line py-3">
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="truncate text-[13px] font-bold">{name}</span>
+                  <span className="truncate text-[10.5px] text-mute">
+                    {branchName(s.branch_id)}
+                    {name !== s.email ? ` · ${s.email}` : ""}
+                  </span>
+                </div>
+                <span className="flex-shrink-0 bg-sand px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
+                  {s.role}
+                </span>
               </div>
-              <span className="flex-shrink-0 bg-sand px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
-                {s.role}
-              </span>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -119,12 +127,12 @@ export default async function StaffPage({
                   </div>
                   <form action={revokeInvitation}>
                     <input type="hidden" name="invitationId" value={inv.id} />
-                    <button
-                      type="submit"
+                    <SubmitButton
+                      pendingLabel="Revoking…"
                       className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
                     >
                       Revoke
-                    </button>
+                    </SubmitButton>
                   </form>
                 </div>
               ))}
