@@ -662,6 +662,45 @@ confirmation).
   the pending states have not been watched in an actual slow-network browser session, only reasoned
   from the same `useFormStatus` pattern React/Next document for this exact case.
 
+### Fixed: plan not reassignable once sold, Settings page crashing
+
+Two bugs reported from real usage (not tsc/eslint/build — these needed live data to surface):
+
+- **A member's plan couldn't be changed or reassigned once sold.** `sellMembership`
+  (`src/features/subscriptions/actions.ts`) always did a bare `insert` into `member_subscriptions`.
+  The table's `no_overlapping_terms` exclusion constraint blocks two overlapping active/frozen terms
+  for the same member — correct for preventing accidental double-booking, but the member-detail
+  page's "Extend"/"Change plan"/renew buttons all call this same action, and `SellMembershipForm`
+  defaults `startDate` to today regardless of when the member's *current* term ends. So the very
+  first "change this member's plan" attempt while a term was still active always collided with its
+  own predecessor and came back as "This member already has an active membership covering this
+  period" — a dead end, since there was no way to end the old term first. Fixed: before inserting,
+  look up the (at most one — active/frozen terms can't overlap each other, only the new insert can
+  conflict with an existing one) subscription whose range overlaps the new one, mark it `cancelled`,
+  then insert. If the insert still fails for some other reason, the superseded row is restored to
+  its original status rather than leaving the member with no active membership at all. This makes
+  Extend/Renew/Change plan actually replace the current term, matching what the buttons imply.
+- **Settings page crashed on load.** `getNotificationPreferences` (`src/features/settings/queries.ts`)
+  and `getWhatsAppIntegrationSummary`/`listRecentWhatsAppMessages` (`src/features/whatsapp/queries.ts`)
+  all unconditionally `throw` on any query error, and `dashboard/settings/page.tsx` calls all three
+  in a `Promise.all` with no try/catch — so any error surfaces as an uncaught exception and takes
+  down the whole page, not just the affected card. The likely trigger, per this file's own repeated
+  caveats above: `notification_preferences` (migration `0003`) and `whatsapp_integrations`/
+  `whatsapp_messages` (migration `0006`) were flagged as "never run against the live project" —
+  if either hasn't actually been applied in the Supabase SQL Editor yet, every Settings page load
+  throws `relation "..." does not exist` (Postgres code `42P01`) and crashes. Fixed defensively: all
+  three queries now catch specifically `error.code === "42P01"` and degrade to their natural empty
+  state (default reminder preferences / WhatsApp "not connected") instead of throwing — scoped to
+  that one error code on purpose, not a catch-all, so a real RLS/security misconfiguration still
+  surfaces loudly rather than being silently swallowed. **This treats the symptom, not the root
+  cause** — if migrations `0002`–`0007` genuinely haven't been applied to the live project yet, run
+  them in the Supabase SQL Editor in order to get reminders/WhatsApp/gym-profile-address/email
+  actually working; the code fix here only stops a missing table from crashing the whole page.
+- Verified by `tsc`/`eslint`/`next build` only — this environment still has no egress to Supabase
+  (see Known gotchas), so neither fix has been re-run against the live project; the exact error code
+  Postgres returns for a missing WhatsApp/notification-preferences table is inferred from Postgres's
+  standard `42P01` (`undefined_table`), not observed directly from these two bugs' original crash.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

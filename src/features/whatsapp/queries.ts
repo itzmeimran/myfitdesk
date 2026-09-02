@@ -29,6 +29,10 @@ export async function getWhatsAppIntegrationSummary(
     .maybeSingle();
 
   if (error) {
+    // 42P01 = undefined_table: migration 0006 hasn't been applied to this
+    // org's Supabase project yet — treat it the same as "never connected"
+    // rather than crashing the whole Settings page.
+    if (error.code === "42P01") return null;
     throw new Error(`Failed to load the WhatsApp integration: ${error.message}`);
   }
   if (!data) return null;
@@ -69,6 +73,8 @@ export async function listRecentWhatsAppMessages(
     .limit(limit);
 
   if (error) {
+    // Same not-yet-migrated case as getWhatsAppIntegrationSummary above.
+    if (error.code === "42P01") return [];
     throw new Error(`Failed to load WhatsApp message history: ${error.message}`);
   }
   const rows = data ?? [];

@@ -113,6 +113,37 @@ export async function sellMembership(
     endDate = addDaysToIsoDate(parsed.data.startDate, durationDays - 1);
   }
 
+  // Selling a membership while the member already has one in effect over
+  // this date range (Extend, Renew, Change plan all reach this same action)
+  // means the owner is replacing it, not double-booking — supersede the
+  // existing term rather than letting the exclusion constraint block the
+  // new one. At most one active/frozen row can overlap the new range: terms
+  // in that status set can never overlap each other (no_overlapping_terms),
+  // so only the new insert can conflict with an existing one.
+  const { data: existing, error: existingError } = await supabase
+    .from("member_subscriptions")
+    .select("id, status")
+    .eq("organization_id", ctx.organization.id)
+    .eq("member_id", parsed.data.memberId)
+    .in("status", ["active", "frozen"])
+    .lte("start_date", endDate)
+    .gte("end_date", parsed.data.startDate)
+    .maybeSingle();
+
+  if (existingError) {
+    return { error: `Couldn't check the current membership: ${existingError.message}` };
+  }
+
+  if (existing) {
+    const { error: supersedeError } = await supabase
+      .from("member_subscriptions")
+      .update({ status: "cancelled" })
+      .eq("id", existing.id);
+    if (supersedeError) {
+      return { error: `Couldn't update the current membership: ${supersedeError.message}` };
+    }
+  }
+
   const { data, error } = await supabase
     .from("member_subscriptions")
     .insert({
@@ -132,6 +163,11 @@ export async function sellMembership(
     .single();
 
   if (error) {
+    if (existing) {
+      // The new term didn't take — put the superseded one back rather than
+      // leaving the member with no active membership at all.
+      await supabase.from("member_subscriptions").update({ status: existing.status }).eq("id", existing.id);
+    }
     if (error.code === "23P01") {
       return { error: "This member already has an active membership covering this period." };
     }
