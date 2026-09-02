@@ -21,6 +21,12 @@ nowhere yet (local dev only). Git repo is initialized and pushed to `origin/main
   `src/core/db/service-client.ts` and by an ESLint rule blocking `features/**` from importing it
   (see `eslint.config.mjs`). Never put this in a `NEXT_PUBLIC_*` var or client component.
 
+`.env.example` (committed) documents these three plus the two optional `SEED_DEMO_EMAIL`/
+`SEED_DEMO_PASSWORD` overrides for `scripts/seed-demo.mjs`, with placeholder values — copy it to
+`.env.local` and fill in the real ones. `.gitignore` blanket-ignores `.env*`, so it carries an
+explicit `!.env.example` exception to stay committable; keep both in sync if the required vars
+ever change.
+
 Demo login (seeded, no other data): `owner@fitdesk.demo` / `FitDesk-Demo-2026!`
 
 ## Run it
