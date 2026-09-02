@@ -111,9 +111,11 @@ applied as of this pass (see "Not built yet" below for what that blocks).
   `searchParams` and passes `resolveBranchParam(await searchParams)` (`src/core/navigation/branch-param.ts`)
   through — layouts don't receive `searchParams` in this Next.js version (they don't rerender on
   navigation), so `dashboard/layout.tsx` can't resolve it itself. The header branch name/switcher
-  (`src/features/branches/components/BranchSwitcher.tsx`) and the nav bar
-  (`src/app/dashboard/dashboard-nav.tsx`) are Client Components reading `useSearchParams()` instead,
-  each wrapped in its own `<Suspense>` in the layout with a plausible static fallback. Internal links
+  and the nav bar were originally `BranchSwitcher.tsx` (a native `<select>`) and `dashboard-nav.tsx`
+  (a top link row) — both since replaced (see the nav-chrome and sheet-conversion passes below) by
+  `BranchSwitchSheet.tsx` and `dashboard-chrome.tsx`, but the underlying reason is unchanged: both
+  are Client Components reading `useSearchParams()`, each wrapped in its own `<Suspense>` in the
+  layout with a plausible static fallback. Internal links
   that cross screens (member rows, payments → member detail, the back-link on member detail, "Add a
   member") carry `?branch=` forward by hand; the nav bar carries it automatically. The Branches
   screen also has a per-row "Switch" link. **Verified live** (see Branches above) — the switcher
@@ -291,13 +293,58 @@ specifies, not a desktop reinterpretation of it. This pass rebuilds it faithfull
   Skeleton.tsx`, `.skeleton-shimmer`/`@keyframes shimmer` in `globals.css`, mirrors the mockup's
   `.iy-sk` shimmer exactly). Before this pass there were zero `loading.tsx` files anywhere, so
   navigating between dashboard screens had no in-between state while the Server Component fetched.
-- **Still not built** (flagged to the user, not started): the mockup's Add-member (3-step:
-  details → plan/start → payment) and Create-plan flows are bottom sheets; this app builds them as
-  inline/full-page forms instead (`AddMemberForm`, `SellMembershipForm`, `RecordPaymentForm`,
-  `CreatePlanForm` all already work, just not as sheets). Same for the Remind/Renew/change-plan/
-  receipt bottom sheets and the branch-switch sheet (this app's `BranchSwitcher` is a native
-  `<select>` instead) — noted as a real gap from the original critique, not yet addressed.
-- Verified by `tsc`/`eslint`/`next build` only, same no-egress caveat as the rest of this file.
+- **Then built in a follow-up pass** (see "Sheet-conversion pass" below): the Add-member wizard,
+  Create-plan, Remind, Renew, receipt, and branch-switch sheets flagged above as not-yet-built were
+  all converted to match the mockup.
+
+### Sheet-conversion pass: every modal-style flow rebuilt as a bottom sheet
+
+The previous pass flagged that several flows were built as inline/full-page forms instead of the
+mockup's bottom sheets. This pass converts all of them, on top of one new shared primitive,
+`src/components/Sheet.tsx` (+ `SheetRow`) — a dark backdrop and a panel sliding up from the screen
+bottom with an eyebrow/title header, matching the mockup's sheet chrome exactly. Every flow below
+is built on it:
+- **Add member** (`AddMemberWizard.tsx`, replaces the old `AddMemberForm`): the real 3-step wizard
+  from the mockup — Member details → Plan & start → Payment — chaining `createMember` →
+  `sellMembership` → `recordPayment` across steps. Both of the first two actions were changed to
+  return the created row's id (`memberId`/`subscriptionId`) so the wizard can chain them; this is
+  additive (existing callers only read `.error`, unaffected). Unlike every other sheet here, this
+  one calls the server actions directly as functions rather than binding them to a `<form action>`,
+  so — the one place in this codebase doing that — it has to call `router.refresh()` itself after
+  each successful step; form-bound actions get that refresh for free from Next, imperative calls
+  don't. "Send welcome message" fires a real `wa.me` deep link after the member is created (no
+  backend needed, same pattern as the Overview Remind links). No fabricated "joining fee" line —
+  there's no such concept in the schema; the amount field is just editable.
+- **Create a plan** (`CreatePlanSheet.tsx`): thin sheet wrapper around the existing `CreatePlanForm`
+  (now takes an `onSuccess` callback instead of a bespoke wrapper div).
+- **Record a payment** (`RecordPaymentSheet.tsx`) and **Sell/renew a membership**
+  (`SellMembershipSheet.tsx`): same wrapper pattern around the existing forms. The member-detail
+  page's "Extend {plan}" primary button and "Record a payment"/"Send reminder" secondary row
+  replace what used to be two always-visible inline forms.
+- **Send reminder** (`RemindSheet.tsx`, shared): WhatsApp/SMS/Call, each a real device deep link —
+  used from the member-detail page. The Overview "Expiring this week" list keeps its own direct
+  Remind/Call links rather than opening this sheet, matching the mockup (only the member-detail
+  page's reminder button is a 3-option sheet there too).
+- **Receipt** (`ReceiptSheet.tsx`, shared): tapping a payment row (Payments page, member-detail
+  payment history) now opens a sheet with the real fields this schema has — status, member, date,
+  mode, reference, and covers-period when the payment is tied to a subscription. Deliberately does
+  **not** show a fabricated invoice number or "collected by" name — neither exists in this schema —
+  and doesn't add "Share receipt"/"Download PDF" buttons the mockup has, since neither is a real
+  capability here. On the Payments page this replaces the row's previous "amount links to the
+  member" behavior — the whole row now opens the receipt instead, matching the mockup (its
+  Transactions rows open a receipt, not the member's profile); Confirm/Reject stay outside the
+  sheet's clickable area as sibling buttons, not nested inside it.
+- **Switch branch** (`BranchSwitchSheet.tsx`, replaces `BranchSwitcher`'s native `<select>`): the
+  full header org-badge/name/branch/chevron block is now one tap target opening a sheet listing
+  every branch with live active/expiring counts (`getBranchStrip`, already built for the Overview
+  strip — reused here since it doesn't need the *current* branch, just the full branch list, so it
+  sidesteps the "layouts can't read `?branch=`" constraint noted elsewhere in this file).
+- **Nav-chrome pass's known simplification still applies**: the side drawer still doesn't show live
+  Members/Payments badges, for the same reason (needs the current branch, which the layout
+  structurally can't read).
+- Verified by `tsc`/`eslint`/`next build` only, same no-egress caveat as the rest of this file —
+  none of these sheets have been clicked through against real data or on a real phone/small
+  viewport.
 
 ## Not built yet
 

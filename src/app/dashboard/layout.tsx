@@ -1,10 +1,15 @@
 import { Suspense } from "react";
 import { getSessionContext } from "@/core/auth/get-session-context";
-import { BranchSwitcher } from "@/features/branches/components/BranchSwitcher";
+import { createClient } from "@/core/db/server-client";
+import { getBranchStrip } from "@/features/dashboard/queries";
+import { BranchSwitchSheet } from "@/features/branches/components/BranchSwitchSheet";
 import { DashboardChrome } from "./dashboard-chrome";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const ctx = await getSessionContext();
+  const supabase = await createClient();
+  const branchStrip = await getBranchStrip(supabase, ctx.organization.id, ctx.branches);
+  const stats = new Map(branchStrip.map((b) => [b.id, { active: b.active, expiring: b.expiring }]));
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -13,23 +18,21 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <DashboardChrome organizationName={ctx.organization.name} email={ctx.email} role={ctx.role} />
         </Suspense>
 
-        <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center bg-ink text-[10.5px] font-bold text-hi">
-          {ctx.organization.name.slice(0, 2).toUpperCase()}
-        </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-[9.5px] font-bold uppercase tracking-[0.13em] text-mute">
-            {ctx.organization.name}
-          </span>
-          <Suspense
-            fallback={
+        <Suspense
+          fallback={
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-[9.5px] font-bold uppercase tracking-[0.13em] text-mute">
+                {ctx.organization.name}
+              </span>
               <span className="truncate text-[13px] font-bold tracking-[-0.01em]">
                 {ctx.currentBranch?.name ?? "No branches yet"}
               </span>
-            }
-          >
-            <BranchSwitcher branches={ctx.branches} />
-          </Suspense>
-        </div>
+            </span>
+          }
+        >
+          <BranchSwitchSheet organizationName={ctx.organization.name} branches={ctx.branches} stats={stats} />
+        </Suspense>
+
         <span className="flex h-[34px] w-[34px] flex-shrink-0 items-center justify-center border-[1.5px] border-ink text-[11px] font-bold">
           {(ctx.email ?? "??").slice(0, 2).toUpperCase()}
         </span>
