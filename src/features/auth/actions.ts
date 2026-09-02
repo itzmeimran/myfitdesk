@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/core/db/server-client";
 import { resolveOrigin } from "@/core/http/resolve-origin";
+import { checkRateLimit } from "@/core/rate-limit";
 
 const signInSchema = z.object({
   email: z.string().min(1, "Enter your email."),
@@ -50,12 +51,25 @@ const signUpSchema = z
     path: ["confirmPassword"],
   });
 
-export type SignUpState = { error: string | null; needsEmailConfirmation: boolean };
+export type SignUpState = {
+  error: string | null;
+  needsEmailConfirmation: boolean;
+  /** The address a confirmation link was just sent to — carried into the
+   * "check your email" screen's resend form, since SignUpState is all that
+   * survives useActionState between submissions. */
+  email: string | null;
+};
 
 // Just creates the auth.users row (an ordinary, unprivileged signUp — RLS
 // isn't even in play here). The organization/gym/branch don't exist yet;
 // that happens in /onboarding/finish once there's a session, via the
 // complete_gym_signup RPC (see supabase/migrations/0004_gym_signup.sql).
+//
+// Whether this actually requires clicking a confirmation link before
+// /onboarding/finish is reachable depends on the Supabase project's
+// Authentication -> Sign In / Providers -> Email -> "Confirm email" toggle
+// (dashboard-only setting, see CLAUDE.md "Email verification"). With it on,
+// data.session comes back null here and the UI shows "check your email".
 export async function signUpForGym(
   _prev: SignUpState,
   formData: FormData,
@@ -71,6 +85,7 @@ export async function signUpForGym(
     return {
       error: parsed.error.issues[0]?.message ?? "Check the form and try again.",
       needsEmailConfirmation: false,
+      email: null,
     };
   }
 
@@ -87,7 +102,7 @@ export async function signUpForGym(
   });
 
   if (error) {
-    return { error: error.message, needsEmailConfirmation: false };
+    return { error: error.message, needsEmailConfirmation: false, email: null };
   }
 
   if (data.session) {
@@ -95,5 +110,45 @@ export async function signUpForGym(
   }
 
   // No session means the project requires email confirmation first.
-  return { error: null, needsEmailConfirmation: true };
+  return { error: null, needsEmailConfirmation: true, email: parsed.data.email };
+}
+
+const resendConfirmationSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Enter a valid email."),
+});
+
+export type ResendConfirmationState = { error: string | null; resent: boolean };
+
+/** Lets someone on the "check your email" screen ask for another
+ * confirmation link — the email may have landed in spam, expired (links
+ * expire), or never arrived. Rate-limited per email on top of whatever
+ * Supabase itself enforces, since this is reachable by anyone who knows an
+ * email address, signed in or not. */
+export async function resendConfirmationEmail(
+  _prev: ResendConfirmationState,
+  formData: FormData,
+): Promise<ResendConfirmationState> {
+  const parsed = resendConfirmationSchema.safeParse({ email: formData.get("email") });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Enter a valid email.", resent: false };
+  }
+
+  if (!checkRateLimit(`resend-confirmation:${parsed.data.email}`, 3, 10 * 60 * 1000)) {
+    return { error: "Too many requests. Wait a few minutes and try again.", resent: false };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.auth.resend({
+    type: "signup",
+    email: parsed.data.email,
+    options: {
+      emailRedirectTo: `${await resolveOrigin()}/auth/callback?next=/onboarding/finish`,
+    },
+  });
+
+  if (error) {
+    return { error: error.message, resent: false };
+  }
+
+  return { error: null, resent: true };
 }

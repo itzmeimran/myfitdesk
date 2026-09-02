@@ -2,25 +2,57 @@
 
 import Link from "next/link";
 import { useActionState } from "react";
-import { signUpForGym, type SignUpState } from "@/features/auth/actions";
+import {
+  signUpForGym,
+  resendConfirmationEmail,
+  type SignUpState,
+  type ResendConfirmationState,
+} from "@/features/auth/actions";
 import { BrandLockup } from "@/core/brand/BrandLockup";
 
-const initialState: SignUpState = { error: null, needsEmailConfirmation: false };
+const initialState: SignUpState = { error: null, needsEmailConfirmation: false, email: null };
+const initialResendState: ResendConfirmationState = { error: null, resent: false };
+
+function CheckYourEmail({ email }: { email: string | null }) {
+  const [resendState, resendAction, resendPending] = useActionState(resendConfirmationEmail, initialResendState);
+
+  return (
+    <div className="flex min-h-screen items-center justify-center px-4 py-10">
+      <div className="flex w-full max-w-sm flex-col items-center gap-4 border-[1.5px] border-ink bg-paper px-6 py-10 text-center">
+        <span className="font-display text-lg">Check your email</span>
+        <p className="text-[13px] leading-relaxed text-mute">
+          We sent a confirmation link{email ? <> to <strong className="text-ink">{email}</strong></> : null}. Click
+          it and we&apos;ll finish setting up your gym.
+        </p>
+
+        {email ? (
+          <form action={resendAction} className="flex w-full flex-col items-center gap-2">
+            <input type="hidden" name="email" value={email} />
+            {resendState.resent ? (
+              <p className="text-[11.5px] font-semibold text-mute">Sent again — check your inbox.</p>
+            ) : null}
+            {resendState.error ? (
+              <p className="text-[11.5px] font-semibold text-accent">{resendState.error}</p>
+            ) : null}
+            <button
+              type="submit"
+              disabled={resendPending}
+              className="text-[11px] font-bold uppercase tracking-[0.12em] text-mute underline underline-offset-2 transition hover:text-ink disabled:pointer-events-none disabled:opacity-60"
+            >
+              {resendPending ? "Sending…" : "Resend the link"}
+            </button>
+          </form>
+        ) : null}
+      </div>
+    </div>
+  );
+}
 
 export default function SignUpPage() {
   const [state, formAction, pending] = useActionState(signUpForGym, initialState);
 
   if (state.needsEmailConfirmation) {
-    return (
-      <div className="flex min-h-screen items-center justify-center px-4 py-10">
-        <div className="flex w-full max-w-sm flex-col items-center gap-3 border-[1.5px] border-ink bg-paper px-6 py-10 text-center">
-          <span className="font-display text-lg">Check your email</span>
-          <p className="text-[13px] leading-relaxed text-mute">
-            We sent you a confirmation link. Click it and we&apos;ll finish setting up your gym.
-          </p>
-        </div>
-      </div>
-    );
+    return <CheckYourEmail email={state.email} />;
   }
 
   return (

@@ -1,9 +1,13 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { publicEnv } from "@/core/config/public";
 import { getNotificationPreferences } from "@/features/settings/queries";
 import { GymProfileForm } from "@/features/settings/components/GymProfileForm";
 import { ReminderPreferencesForm } from "@/features/settings/components/ReminderPreferencesForm";
 import { MembershipPolicyForm } from "@/features/settings/components/MembershipPolicyForm";
+import { getWhatsAppIntegrationSummary, listRecentWhatsAppMessages } from "@/features/whatsapp/queries";
+import { WhatsAppSettingsCard } from "@/features/whatsapp/components/WhatsAppSettingsCard";
+import { SendTestEmailButton } from "@/features/email/components/SendTestEmailButton";
 import { signOut } from "@/features/auth/actions";
 
 export default async function SettingsPage() {
@@ -11,7 +15,11 @@ export default async function SettingsPage() {
   const isOwner = ctx.role === "owner";
 
   const supabase = await createClient();
-  const preferences = await getNotificationPreferences(supabase, ctx.organization.id);
+  const [preferences, whatsappIntegration, whatsappMessages] = await Promise.all([
+    getNotificationPreferences(supabase, ctx.organization.id),
+    getWhatsAppIntegrationSummary(supabase, ctx.organization.id),
+    listRecentWhatsAppMessages(supabase, ctx.organization.id),
+  ]);
 
   if (!isOwner) {
     return (
@@ -64,6 +72,12 @@ export default async function SettingsPage() {
         weeklyDigestEnabled={preferences.weeklyDigestEnabled}
         defaultChannel={preferences.defaultChannel}
       />
+      <WhatsAppSettingsCard
+        integration={whatsappIntegration}
+        recentMessages={whatsappMessages}
+        appId={publicEnv.NEXT_PUBLIC_META_APP_ID ?? null}
+        configId={publicEnv.NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID ?? null}
+      />
       <MembershipPolicyForm gracePeriodDays={org.grace_period_days} weekStart={org.week_start} />
 
       <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
@@ -78,6 +92,7 @@ export default async function SettingsPage() {
         >
           Export member data (CSV)
         </a>
+        <SendTestEmailButton />
         <form action={signOut}>
           <button
             type="submit"

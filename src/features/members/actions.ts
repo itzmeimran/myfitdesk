@@ -1,10 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { toE164 } from "@/core/phone/normalize";
+import { sendEmail } from "@/features/email/email.service";
+import { welcomeMemberEmail } from "@/features/email/templates";
 
 const createMemberSchema = z.object({
   firstName: z.string().trim().min(1, "Enter a first name."),
@@ -70,5 +73,22 @@ export async function createMember(
 
   revalidatePath("/dashboard/members");
   revalidatePath("/dashboard");
+
+  if (parsed.data.email) {
+    const memberName = [parsed.data.firstName, parsed.data.lastName].filter(Boolean).join(" ");
+    const organizationId = ctx.organization.id;
+    const gymName = ctx.organization.name;
+    const email = parsed.data.email;
+    const memberId = data.id;
+    // Scheduled with after(): the request already returns success above —
+    // this just keeps the serverless function alive long enough for the
+    // send to finish, without making the member-creation request wait on
+    // SMTP (Feature: don't block important requests on email).
+    after(async () => {
+      const { subject, html, text } = welcomeMemberEmail({ memberName, gymName });
+      await sendEmail({ to: email, subject, html, text, organizationId, memberId, emailType: "welcome_member" });
+    });
+  }
+
   return { error: null, memberId: data.id };
 }

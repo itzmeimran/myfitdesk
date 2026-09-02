@@ -1,0 +1,146 @@
+import "server-only";
+import { publicEnv } from "@/core/config/public";
+import { serverEnv } from "@/core/config/server";
+
+/**
+ * Thin wrapper around Meta's Graph API / WhatsApp Cloud API. Pure HTTP —
+ * no database access, no knowledge of organizations/tenants. Keeping Meta's
+ * API shape isolated here (rather than scattered through actions/queries)
+ * is what makes the rest of this feature testable and what let webhook
+ * parsing (server/webhook.ts) stay free of it entirely.
+ */
+
+export class MetaGraphError extends Error {
+  code?: number;
+  errorSubcode?: number;
+
+  constructor(message: string, code?: number, errorSubcode?: number) {
+    super(message);
+    this.name = "MetaGraphError";
+    this.code = code;
+    this.errorSubcode = errorSubcode;
+  }
+}
+
+function graphVersion(): string {
+  return serverEnv.META_GRAPH_API_VERSION ?? "v21.0";
+}
+
+function graphBase(): string {
+  return `https://graph.facebook.com/${graphVersion()}`;
+}
+
+function requireAppCredentials(): { appId: string; appSecret: string } {
+  if (!publicEnv.NEXT_PUBLIC_META_APP_ID || !serverEnv.META_APP_SECRET) {
+    throw new MetaGraphError("WhatsApp isn't configured on this server yet.");
+  }
+  return { appId: publicEnv.NEXT_PUBLIC_META_APP_ID, appSecret: serverEnv.META_APP_SECRET };
+}
+
+function authHeader(accessToken: string): Record<string, string> {
+  return { Authorization: `Bearer ${accessToken}` };
+}
+
+async function graphFetch(path: string, init?: RequestInit): Promise<Record<string, unknown>> {
+  const response = await fetch(`${graphBase()}${path}`, init);
+  const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  const error = json.error as { message?: string; code?: number; error_subcode?: number } | undefined;
+
+  if (!response.ok || error) {
+    throw new MetaGraphError(
+      error?.message ?? `Meta API request failed (HTTP ${response.status}).`,
+      error?.code,
+      error?.error_subcode,
+    );
+  }
+  return json;
+}
+
+export async function exchangeCodeForToken(code: string): Promise<{ accessToken: string; expiresIn: number | null }> {
+  const { appId, appSecret } = requireAppCredentials();
+  const params = new URLSearchParams({ client_id: appId, client_secret: appSecret, code });
+  const json = await graphFetch(`/oauth/access_token?${params.toString()}`);
+  return { accessToken: json.access_token as string, expiresIn: (json.expires_in as number) ?? null };
+}
+
+/** Exchanges a short-lived token (~1-2h) for a long-lived one (~60 days) —
+ * the short-lived token returned directly from the Embedded Signup code
+ * exchange isn't what should be stored. */
+export async function getLongLivedToken(shortLivedToken: string): Promise<{ accessToken: string; expiresIn: number | null }> {
+  const { appId, appSecret } = requireAppCredentials();
+  const params = new URLSearchParams({
+    grant_type: "fb_exchange_token",
+    client_id: appId,
+    client_secret: appSecret,
+    fb_exchange_token: shortLivedToken,
+  });
+  const json = await graphFetch(`/oauth/access_token?${params.toString()}`);
+  return { accessToken: json.access_token as string, expiresIn: (json.expires_in as number) ?? null };
+}
+
+/** Required so Meta actually delivers webhook events (status/inbound) for
+ * this WABA to this app's webhook endpoint. */
+export async function subscribeAppToWaba(wabaId: string, accessToken: string): Promise<void> {
+  await graphFetch(`/${wabaId}/subscribed_apps`, { method: "POST", headers: authHeader(accessToken) });
+}
+
+export async function unsubscribeAppFromWaba(wabaId: string, accessToken: string): Promise<void> {
+  await graphFetch(`/${wabaId}/subscribed_apps`, { method: "DELETE", headers: authHeader(accessToken) });
+}
+
+export async function getWabaDetails(wabaId: string, accessToken: string): Promise<{ id: string; name: string | null }> {
+  const json = await graphFetch(`/${wabaId}?fields=id,name`, { headers: authHeader(accessToken) });
+  return { id: json.id as string, name: (json.name as string) ?? null };
+}
+
+export type PhoneNumberDetails = {
+  id: string;
+  displayPhoneNumber: string | null;
+  verifiedName: string | null;
+  qualityRating: string | null;
+};
+
+export async function getPhoneNumberDetails(phoneNumberId: string, accessToken: string): Promise<PhoneNumberDetails> {
+  const json = await graphFetch(`/${phoneNumberId}?fields=id,display_phone_number,verified_name,quality_rating`, {
+    headers: authHeader(accessToken),
+  });
+  return {
+    id: json.id as string,
+    displayPhoneNumber: (json.display_phone_number as string) ?? null,
+    verifiedName: (json.verified_name as string) ?? null,
+    qualityRating: (json.quality_rating as string) ?? null,
+  };
+}
+
+export async function sendTemplateMessage(params: {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  templateName: string;
+  languageCode: string;
+  bodyParameters: string[];
+}): Promise<{ metaMessageId: string }> {
+  const json = await graphFetch(`/${params.phoneNumberId}/messages`, {
+    method: "POST",
+    headers: { ...authHeader(params.accessToken), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      messaging_product: "whatsapp",
+      to: params.to,
+      type: "template",
+      template: {
+        name: params.templateName,
+        language: { code: params.languageCode },
+        components: params.bodyParameters.length
+          ? [{ type: "body", parameters: params.bodyParameters.map((text) => ({ type: "text", text })) }]
+          : undefined,
+      },
+    }),
+  });
+
+  const messages = json.messages as Array<{ id?: string }> | undefined;
+  const metaMessageId = messages?.[0]?.id;
+  if (!metaMessageId) {
+    throw new MetaGraphError("Meta accepted the request but returned no message id.");
+  }
+  return { metaMessageId };
+}

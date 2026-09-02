@@ -289,6 +289,125 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["notification_preferences"]["Insert"]>;
         Relationships: [];
       };
+      whatsapp_integrations: {
+        Row: {
+          id: string;
+          organization_id: string;
+          status: "connected" | "disconnected" | "error";
+          waba_id: string | null;
+          phone_number_id: string | null;
+          business_name: string | null;
+          phone_number_e164: string | null;
+          access_token_encrypted: string | null;
+          token_expires_at: string | null;
+          last_error: string | null;
+          connected_by: string | null;
+          connected_at: string | null;
+          disconnected_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          status?: "connected" | "disconnected" | "error";
+          waba_id?: string | null;
+          phone_number_id?: string | null;
+          business_name?: string | null;
+          phone_number_e164?: string | null;
+          access_token_encrypted?: string | null;
+          token_expires_at?: string | null;
+          last_error?: string | null;
+          connected_by?: string | null;
+          connected_at?: string | null;
+          disconnected_at?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["whatsapp_integrations"]["Insert"]>;
+        Relationships: [];
+      };
+      whatsapp_messages: {
+        Row: {
+          id: string;
+          organization_id: string;
+          member_id: string | null;
+          phone_number_e164: string;
+          template_name: string | null;
+          message_type: "template" | "text";
+          direction: "outbound" | "inbound";
+          status: "queued" | "sent" | "delivered" | "read" | "failed";
+          meta_message_id: string | null;
+          error_code: string | null;
+          error_message: string | null;
+          sent_at: string | null;
+          delivered_at: string | null;
+          read_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          member_id?: string | null;
+          phone_number_e164: string;
+          template_name?: string | null;
+          message_type?: "template" | "text";
+          direction?: "outbound" | "inbound";
+          status?: "queued" | "sent" | "delivered" | "read" | "failed";
+          meta_message_id?: string | null;
+          error_code?: string | null;
+          error_message?: string | null;
+          sent_at?: string | null;
+          delivered_at?: string | null;
+          read_at?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["whatsapp_messages"]["Insert"]>;
+        Relationships: [];
+      };
+      email_log: {
+        Row: {
+          id: string;
+          organization_id: string;
+          member_id: string | null;
+          recipient: string;
+          email_type:
+            | "welcome_member"
+            | "membership_created"
+            | "membership_renewal_reminder"
+            | "membership_expired"
+            | "payment_successful"
+            | "payment_failed"
+            | "payment_receipt"
+            | "gym_owner_notification"
+            | "test";
+          subject: string;
+          status: "sent" | "failed";
+          provider_message_id: string | null;
+          error_message: string | null;
+          sent_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          member_id?: string | null;
+          recipient: string;
+          email_type:
+            | "welcome_member"
+            | "membership_created"
+            | "membership_renewal_reminder"
+            | "membership_expired"
+            | "payment_successful"
+            | "payment_failed"
+            | "payment_receipt"
+            | "gym_owner_notification"
+            | "test";
+          subject: string;
+          status: "sent" | "failed";
+          provider_message_id?: string | null;
+          error_message?: string | null;
+          sent_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["email_log"]["Insert"]>;
+        Relationships: [];
+      };
     };
     // postgrest-js's GenericSchema requires these keys to exist even when
     // empty — omitting them silently collapses every row type to `never`.

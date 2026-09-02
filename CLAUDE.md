@@ -27,6 +27,19 @@ nowhere yet (local dev only). Git repo is initialized and pushed to `origin/main
 explicit `!.env.example` exception to stay committable; keep both in sync if the required vars
 ever change.
 
+`.env.example` also documents six more, all optional, for the WhatsApp Business integration (see
+"WhatsApp Business integration" below): `NEXT_PUBLIC_META_APP_ID`,
+`NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID` (not secret — read by the client-side Facebook JS SDK),
+`META_APP_SECRET`, `META_VERIFY_TOKEN`, `META_GRAPH_API_VERSION` (server-only), and
+`WHATSAPP_SYSTEM_USER_TOKEN`/`WHATSAPP_TOKEN_ENCRYPTION_KEY` (server-only). Leaving all six unset is
+fine — `src/core/config/{public,server}.ts` treat them as optional so the rest of the app runs
+without them; Settings just shows "not configured" instead of a Connect button.
+
+It also documents six more, all optional, for the Nodemailer-over-Resend-SMTP email integration (see
+"Email system" below): `RESEND_SMTP_HOST`, `RESEND_SMTP_PORT`, `RESEND_SMTP_USER`,
+`RESEND_SMTP_PASSWORD`, `EMAIL_FROM`, `EMAIL_FROM_NAME` — all server-only, never `NEXT_PUBLIC_*`.
+Same degrade-gracefully treatment: unset, and Settings' "Send test email" just returns an error.
+
 Demo login (seeded, no other data): `owner@fitdesk.demo` / `FitDesk-Demo-2026!`
 
 ## Run it
@@ -224,6 +237,32 @@ these. Worth remembering next time something "passes every check" but hasn't bee
   the project's actual email-confirmation setting (on vs. off) is handled correctly in practice is
   unconfirmed, and the SQL function itself has never executed for real.
 
+### Email verification on signup (confirmation-link)
+
+The "check your email" state above was previously reachable but functionally inert — it depends
+entirely on a Supabase dashboard toggle that was never confirmed on, and there was no way to ask
+for another link if the first one didn't arrive. Two small changes close that gap:
+
+- **`resendConfirmationEmail`** (`src/features/auth/actions.ts`) — calls
+  `supabase.auth.resend({ type: "signup", email })` with the same `emailRedirectTo` as the original
+  signup, rate-limited per email (3 per 10 minutes, `src/core/rate-limit.ts`) on top of whatever
+  Supabase itself enforces, since this is reachable by anyone who knows an email address, signed in
+  or not. `SignUpState` now carries the submitted `email` back to the client so the "check your
+  email" screen (`src/app/signup/page.tsx`, now split out as `CheckYourEmail`) can show a "Resend
+  the link" button without asking the user to retype their address.
+- **This still requires one Supabase dashboard toggle that only the project owner can flip**:
+  Authentication → Sign In / Providers → Email → **"Confirm email"** must be **on**. With it off,
+  `supabase.auth.signUp()` returns a session immediately and the app skips straight to
+  `/onboarding/finish` — no confirmation step happens at all, silently. With it on, Resend must
+  also be wired as Supabase's SMTP provider (Authentication → SMTP Settings, exact values in
+  "Email system" above) or Supabase's default mailer sends it instead (works, but not from
+  `no-reply@myfitdesk.app` and subject to Supabase's own low default sending limits) — turning on
+  "Confirm email" and configuring SMTP are independent settings; both need to be done for
+  production-quality verification email.
+- Verified by `tsc`/`eslint`/`next build` only — same no-egress caveat as everything else here; the
+  "Confirm email" toggle's actual state in the live Supabase project is unconfirmed, and neither
+  the original confirmation email nor a resend has been sent for real.
+
 ### Design-critique-alignment pass (migration `0005`)
 
 A follow-up session re-fetched the original `Gym Owner Dashboard.dc.html` mockup via `DesignSync`
@@ -346,6 +385,170 @@ is built on it:
   none of these sheets have been clicked through against real data or on a real phone/small
   viewport.
 
+### WhatsApp Business integration (migration `0006`)
+
+Real, multi-tenant WhatsApp Business Platform integration — each gym connects its **own** WhatsApp
+Business Account and phone number via Meta's **Embedded Signup**, not one number shared across every
+gym. Isolated entirely in `src/features/whatsapp/`, plus one Route Handler outside `features/**`:
+
+- **Onboarding**: `WhatsAppConnectButton.tsx` loads the Facebook JS SDK client-side, calls
+  `FB.login({config_id: NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID, ...})`, and listens for the
+  `WA_EMBEDDED_SIGNUP` `postMessage` event Meta's popup fires to learn *which* WABA and phone
+  number the owner picked (a plain OAuth redirect only proves *a* WABA was authorized, not which
+  one, when the owner's Business has several — this is why the JS-SDK popup flow is used, not a
+  redirect dialog). The popup's one-time `code` plus that `wabaId`/`phoneNumberId` go to
+  `connectWhatsAppAccount()` (`src/features/whatsapp/actions.ts`), which is the only place any of
+  it is trusted: it exchanges `code` for a token via Meta's Graph API itself, calls Meta again to
+  confirm that token actually covers the reported WABA/phone number, subscribes this app to the
+  WABA's webhooks, and only then stores the result — always against `ctx.organization.id` from
+  `getSessionContext()`, never any client-supplied org id (Feature 3's tenant-isolation
+  requirement, enforced the same way every other mutation in this app already is).
+- **Storage**: one `whatsapp_integrations` row per organization (unique `organization_id`;
+  `waba_id`/`phone_number_id` also unique app-wide, so a WABA/number can never end up attached to
+  two gyms). The access token is AES-256-GCM encrypted before it's written
+  (`src/core/crypto/secret-box.ts`, `WHATSAPP_TOKEN_ENCRYPTION_KEY`) and the column is never
+  selected by any query that feeds a page — `getWhatsAppIntegrationSummary()`
+  (`src/features/whatsapp/queries.ts`) explicitly lists only display-safe columns.
+- **Sending**: `sendWhatsAppMessage()` (`src/features/whatsapp/messaging-service.ts`) is the single
+  entry point — loads the caller's org's integration, checks it's `connected`, resolves credentials,
+  sends via Meta's Cloud API, and records the result in `whatsapp_messages` either way (sent or
+  failed, with a human-readable error). This is deliberately the *only* thing a future trigger
+  (membership expiring, payment success, etc. — see "Not built yet") will ever need to call; nothing
+  currently calls it, since no trigger exists yet (Feature 10's "don't hard-code triggers").
+  Credential resolution (`src/features/whatsapp/server/token.ts`) prefers one ISV-level
+  `WHATSAPP_SYSTEM_USER_TOKEN` when set — Meta's recommended "Tech Provider" pattern, one long-lived
+  token covering every connected gym's WABA once it's added under MyFitDesk's own Business, so
+  there's no per-gym token to refresh — and falls back to the gym's own encrypted stored token
+  otherwise.
+- **Templates**: a static registry (`src/features/whatsapp/templates.ts` —
+  `welcome_member`/`membership_renewal`/`membership_expiry`/`payment_success`/`payment_reminder`)
+  mapping to templates that must already be created and Meta-approved in the gym's WhatsApp
+  Manager; this app has no path to create or approve templates itself (WhatsApp Cloud API only
+  allows free-form text inside a 24h post-contact window — outside it, only an approved template is
+  deliverable). Sending an unapproved/nonexistent name surfaces as a clear "hasn't been approved
+  yet" error (`src/features/whatsapp/errors.ts`), not a raw Meta error payload.
+- **Webhooks**: `src/app/api/webhooks/whatsapp/route.ts` — `GET` answers Meta's verification
+  challenge against `META_VERIFY_TOKEN`; `POST` verifies the `X-Hub-Signature-256` HMAC against
+  `META_APP_SECRET` before touching anything, then updates `whatsapp_messages` delivery status
+  (sent/delivered/read/failed) and records that an inbound message happened (phone number + Meta
+  message id only — no message body stored). This route has no signed-in user, so — like
+  `dashboard/staff/actions.ts` — it lives outside `features/**` specifically to use the service
+  client; every event is routed to a tenant by looking up `phone_number_id` in
+  `whatsapp_integrations`, never by trusting anything else in the payload.
+- **Settings UI**: `WhatsAppSettingsCard.tsx`, rendered on `/dashboard/settings` (owner-only, same
+  gate as the rest of that page) — not-connected state shows the Connect button (or a "not
+  configured" note if the Meta env vars are unset); connected state shows business name/phone
+  number/WABA id/phone number id/status/connected date plus Test Connection and Disconnect
+  (`WhatsAppConnectedActions.tsx`), and the last 8 outbound messages if any exist.
+- **Rate limiting**: a best-effort in-memory limiter (`src/features/whatsapp/rate-limit.ts`) on
+  connect/test/send, per-organization — adequate for this app's current single-instance
+  deployment; would need a shared store before running multiple server instances.
+- **Meta configuration this needs, done once by a developer** (not doable from code — see the
+  in-code comments in `src/features/whatsapp/` for exactly where each piece is used): a Meta
+  Business + a Business-type Meta App with the WhatsApp product added; an Embedded Signup
+  configuration (→ `NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID`); a Facebook Login for Business valid OAuth
+  redirect domain for the deployed origin; a webhook subscription (`whatsapp_business_account` →
+  `messages`) pointed at `/api/webhooks/whatsapp` with a chosen verify token
+  (→ `META_VERIFY_TOKEN`); App Review approval for `whatsapp_business_management` +
+  `whatsapp_business_messaging` (Standard Access) before real gyms — not just admins/testers — can
+  connect; and, for production, registering as a Tech Provider and generating one long-lived System
+  User token (→ `WHATSAPP_SYSTEM_USER_TOKEN`) so gyms are added under MyFitDesk's own Business
+  rather than each needing their own refreshed token. Templates also need to be created and approved
+  in each gym's WhatsApp Manager before `sendWhatsAppMessage()` can use them.
+- **Verified by `tsc`/`eslint`/`next build` only** — same no-egress caveat as the rest of this file,
+  and doubly so here: this environment has no egress to `graph.facebook.com` either, so none of the
+  Embedded Signup flow, token exchange, message sending, or webhook delivery has run against Meta's
+  actual API. The Settings card, the connect popup wiring, and the DB/RLS layer are otherwise ready
+  to exercise once both a Meta App and network egress exist.
+
+### Email system (migration `0007`)
+
+Transactional application email — Nodemailer sending through Resend's SMTP relay (never Resend's
+own SDK/REST API, by explicit instruction), isolated in `src/features/email/`, mirroring the
+WhatsApp module's shape:
+
+- **Transport**: `transporter.ts` — one memoized Nodemailer transporter (`nodemailer.createTransport`
+  against `RESEND_SMTP_HOST`/`PORT`/`USER`/`PASSWORD`), created lazily and reused for the process's
+  lifetime rather than per-send.
+- **Sending**: `sendEmail()` (`email.service.ts`) is the single entry point the rest of the app
+  calls — `{to, subject, html, text?, replyTo?, organizationId, memberId?, emailType}`. Callers
+  never touch Nodemailer/SMTP/Resend. `from` is deliberately **not** a parameter — always the fixed
+  `EMAIL_FROM`/`EMAIL_FROM_NAME` (defaulting to `no-reply@myfitdesk.app` / `MyFitDesk` in code), so
+  no caller, let alone a frontend request, can send as an arbitrary address. Validates the
+  recipient, rate-limits per organization (`src/core/rate-limit.ts` — the same in-memory limiter
+  the WhatsApp module uses, moved there from `features/whatsapp/` once a second feature needed it),
+  and logs every attempt to `email_log` (sent or failed, with a human-readable error — see
+  `errors.ts`) either way.
+- **Templates**: `templates.ts` — subject/html/text built by typed TS functions, not a runtime
+  string-replace templating engine (no templating dependency added; every interpolated value is
+  escaped by construction via `escapeHtml()`, satisfying "sanitize dynamic HTML values" by
+  construction rather than by remembering to). One shared branded layout (plain inline-styled
+  HTML — table-based, not `<style>`-block-reliant, since Outlook desktop ignores most of that).
+  Ten template concepts as requested: 8 are actually sent by this app's code —
+  `welcome_member`, `membership_created`, `membership_renewal_reminder`, `membership_expired`,
+  `payment_successful`, `payment_failed`, `payment_receipt`, `gym_owner_notification` (plus a
+  `test` type for the test-email button) — and 2 (`email_verification`, `password_reset`) exist
+  only as **reference** HTML for pasting into Supabase's own Auth Email Templates editor, since
+  those must be sent by Supabase itself (see below), never by this app's Nodemailer path.
+- **Real triggers wired** (the only three — see "Not built yet" for what's deliberately still
+  unwired): `createMember` → `welcome_member` when the new member has an email;
+  `sellMembership` → `membership_created`; `recordPayment` (cash/card/bank_transfer/cheque, which
+  succeed immediately) and `confirmPayment` (UPI, once an owner confirms it) → `payment_receipt`,
+  via a shared `sendPaymentReceiptEmail()` helper in `src/features/payments/actions.ts`. Every
+  trigger silently no-ops when the member has no email on file — email is optional on `members`,
+  unlike phone.
+- **Non-blocking, no queue**: every trigger is scheduled with `after()` from `next/server` (Next.js
+  16 ships this; confirmed present in `node_modules`) rather than awaited inline — the
+  member/subscription/payment request returns as soon as its own database write succeeds, and
+  `after()` keeps the serverless function alive just long enough for the email to actually send
+  afterward. This is the correct primitive for "don't block on SMTP, but don't lose the send
+  either" on Vercel — no Redis/queue introduced, per instruction not to add one unless actually
+  needed.
+- **Logging**: `email_log` (migration `0007`) — one row per attempt, RLS-scoped exactly like every
+  other tenant table (`organization_id`, owner/staff read, insert only from an already-authenticated
+  server action — no service-client carve-out needed here, unlike the WhatsApp webhook, since
+  nothing sends application email without a signed-in user's request triggering it). Never logs
+  SMTP credentials, only `recipient`/`email_type`/`subject`/`status`/`provider_message_id`/
+  `error_message`.
+- **Test email**: `sendTestEmail()` (`actions.ts`) — a Server Action, not a public Route Handler;
+  owner-only, always sends to that owner's own signed-in account email (never an address supplied
+  in the call), so it can't become an open mail-relay endpoint. Wired to a "Send test email" button
+  in Settings' Account section (`SendTestEmailButton.tsx`).
+- **Supabase Auth emails stay on Supabase's own SMTP, not this module** — signup confirmation,
+  magic links, password reset, email-change confirmation are sent by Supabase itself
+  (`supabase.auth.signUp()`, `.admin.inviteUserByEmail()` in `src/features/auth/actions.ts` and
+  `src/app/dashboard/staff/actions.ts` already trigger these; nothing in code sends them via
+  Nodemailer, by explicit instruction). Configuring Supabase to use Resend SMTP for these is a
+  **Supabase-dashboard-only setting, not something any code change can do** — exact values:
+  - Project Settings → Authentication → SMTP Settings → enable Custom SMTP:
+    Sender email `no-reply@myfitdesk.app`, Sender name `MyFitDesk`, Host `smtp.resend.com`,
+    Port `465`, Username `resend`, Password = a Resend API key (same Resend account, a
+    separately-generated key so it can be rotated independently of `RESEND_SMTP_PASSWORD`).
+  - Authentication → URL Configuration: Site URL `https://myfitdesk.app`; Redirect URLs allowlist
+    must include `https://myfitdesk.app/auth/callback` (and, while both are live,
+    `https://myfitdesk.vercel.app/auth/callback` and `http://localhost:3000/auth/callback` for
+    preview/dev). This app's own `resolveOrigin()` (`src/core/http/resolve-origin.ts`) already
+    builds every `redirectTo`/`emailRedirectTo` it passes from the *current request's* host
+    dynamically — it never hardcodes `localhost` — so the only thing that can leave production
+    users with a broken/localhost link is this allowlist rejecting the real origin and Supabase
+    falling back to a misconfigured Site URL. No code change needed here beyond dashboard config.
+  - Authentication → Email Templates: paste `emailVerificationReferenceTemplate()`'s and
+    `passwordResetReferenceTemplate()`'s HTML (`src/features/email/templates.ts`) into "Confirm
+    signup" and "Reset Password" respectively, replacing the `{{CONFIRMATION_URL}}`/`{{RESET_URL}}`
+    placeholders with Supabase's own `{{ .ConfirmationURL }}` Go-template variable, so these two
+    match the branded look of every other MyFitDesk email.
+- **Vercel**: add `RESEND_SMTP_HOST`, `RESEND_SMTP_PORT`, `RESEND_SMTP_USER`, `RESEND_SMTP_PASSWORD`,
+  `EMAIL_FROM`, `EMAIL_FROM_NAME` as Production (and Preview, if you want test emails to work from
+  preview deployments too) Environment Variables in the Vercel project — same place the existing
+  `SUPABASE_*` vars already live. Nothing here needs a persistent process, local file, or local SMTP
+  server — `sendEmail()` opens one outbound SMTP connection per call from within the serverless
+  function itself, which is exactly what Vercel's model supports.
+- **Verified by `tsc`/`eslint`/`next build` only** — same no-egress caveat as the rest of this file;
+  this environment also has no egress to `smtp.resend.com`, so no email in this pass has actually
+  been sent. `myfitdesk.app` also isn't yet verified as a sending domain in Resend (Resend requires
+  DNS records — SPF/DKIM — added at your domain registrar before it will relay mail as
+  `no-reply@myfitdesk.app`; do that in Resend's dashboard under Domains before testing).
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
@@ -359,7 +562,13 @@ above. Still to build:
 2. Multi-org staff invites (person already has a Supabase Auth account) and revoking an *accepted*
    staff member's access — see the "Known limitation" note on staff invites above.
 3. An actual notification/reminder system (scheduled jobs, sending messages) that the Settings
-   toggles could turn on — the toggles just save a preference today, see above.
+   toggles could turn on. The WhatsApp and email *sending* primitives now both exist end-to-end
+   (`sendWhatsAppMessage()`, `sendEmail()`) — what's still missing is anything that calls them on a
+   schedule: no scheduled jobs exist, so `membership_renewal_reminder`/`membership_expired` emails
+   and `payment_failed` (this schema has no failure state to trigger it from — no payment gateway)
+   are built as templates but never actually sent, and `gym_owner_notification` has no wired call
+   site yet either. On purpose — don't hard-code triggers ahead of the infrastructure (scheduled
+   jobs) that would actually run them.
 
 ## Known gotchas
 
@@ -382,10 +591,27 @@ above. Still to build:
   rather than claiming a feature is "verified" — the fix is on the environment's network egress
   allowlist (add the Supabase host), which only the project owner can change from the environment
   settings, not something to work around in code.
+- **Cloud/remote sessions may not have network egress to Meta's Graph API either.** Same shape as
+  the Supabase egress gotcha above, but for `graph.facebook.com`/`connect.facebook.net` — blocks
+  exercising Embedded Signup, sending a message, or receiving a webhook from a remote session. Add
+  those hosts to the environment's egress allowlist to test the WhatsApp integration live.
+- **The WhatsApp integration needs real values for six env vars to do anything** — see "Credentials"
+  above for the list and `.env.example` for what each is. Without them, `/dashboard/settings` shows
+  "WhatsApp isn't configured for this environment yet" instead of a Connect button; nothing else in
+  the app is affected (`src/core/config/{public,server}.ts` treat them as optional).
 - **Staff invite emails need a Supabase-dashboard config change, not just code.** `inviteUserByEmail`'s
   `redirectTo` (`{origin}/auth/callback`) must be on the project's Auth → URL Configuration →
   Redirect URLs allowlist or Supabase will reject/mishandle the invite link. Only the project owner
   can add this from the Supabase dashboard.
+- **The email integration needs real values for six env vars, a Resend account, and a verified
+  sending domain to do anything.** See "Credentials" above for the var list and `.env.example` for
+  what each is. Without them, `sendEmail()` (and the "Send test email" button) return a clear
+  "isn't configured" error; nothing else in the app is affected. Separately — even with the env
+  vars set — Resend will refuse to relay mail as `no-reply@myfitdesk.app` until `myfitdesk.app` is
+  added and DNS-verified (SPF/DKIM records) under Resend → Domains. Cloud/remote sessions also have
+  no network egress to `smtp.resend.com` by default, same shape as the Supabase/Meta egress
+  gotchas above — add that host to the environment's egress allowlist to send a real email from a
+  remote session.
 - Next.js 16 renamed `middleware.ts` → `proxy.ts` and the export from `middleware` → `proxy`. This
   project already uses the new convention (`src/proxy.ts`). Don't recreate `middleware.ts`.
 - `src/core/db/database.types.ts` is hand-authored, not generated. It must include `Views`,
