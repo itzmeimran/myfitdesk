@@ -1,9 +1,7 @@
 import { Suspense } from "react";
 import { getSessionContext } from "@/core/auth/get-session-context";
-import { signOut } from "@/features/auth/actions";
 import { BranchSwitcher } from "@/features/branches/components/BranchSwitcher";
-import { DashboardNav } from "./dashboard-nav";
-import { NAV_ITEMS } from "./nav-items";
+import { DashboardChrome } from "./dashboard-chrome";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const ctx = await getSessionContext();
@@ -11,6 +9,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <div className="flex min-h-screen flex-col">
       <header className="flex items-center gap-3 border-b-[1.5px] border-ink bg-paper px-4 py-3">
+        <Suspense fallback={<span className="h-11 w-11 flex-shrink-0" />}>
+          <DashboardChrome organizationName={ctx.organization.name} email={ctx.email} role={ctx.role} />
+        </Suspense>
+
         <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center bg-ink text-[10.5px] font-bold text-hi">
           {ctx.organization.name.slice(0, 2).toUpperCase()}
         </span>
@@ -28,35 +30,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
             <BranchSwitcher branches={ctx.branches} />
           </Suspense>
         </div>
-        <span className="flex-shrink-0 text-[11px] text-mute">{ctx.email}</span>
-        <form action={signOut}>
-          <button
-            type="submit"
-            className="flex-shrink-0 border-[1.5px] border-ink px-3 py-2 text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink"
-          >
-            Sign out
-          </button>
-        </form>
+        <span className="flex h-[34px] w-[34px] flex-shrink-0 items-center justify-center border-[1.5px] border-ink text-[11px] font-bold">
+          {(ctx.email ?? "??").slice(0, 2).toUpperCase()}
+        </span>
       </header>
 
-      <Suspense
-        fallback={
-          <nav className="flex border-b border-line bg-paper px-4">
-            {NAV_ITEMS.map((item) => (
-              <span
-                key={item.href}
-                className="border-b-2 border-transparent px-3 py-3 text-[11.5px] font-bold uppercase tracking-[0.08em] text-mute"
-              >
-                {item.label}
-              </span>
-            ))}
-          </nav>
-        }
-      >
-        <DashboardNav />
-      </Suspense>
-
-      <main className="flex-1 bg-paper">{children}</main>
+      <main className="flex-1 bg-paper pb-20">{children}</main>
     </div>
   );
 }

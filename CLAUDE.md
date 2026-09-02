@@ -260,6 +260,45 @@ Added, all wired to real data (no fabricated numbers):
   gotchas). Migration `0005_trainer_role_and_gym_profile.sql` has never run against the live
   project; nothing in this pass has been clicked through against real data.
 
+### Navigation-chrome pass: bottom tabs, side drawer, loading skeletons
+
+The design-critique-alignment pass above deliberately replaced the mockup's phone-shaped chrome
+(bottom tab bar + hamburger side drawer) with a single desktop top-nav bar, reasoning it was a
+correct platform adaptation. The user pushed back — they want the actual chrome the mockup
+specifies, not a desktop reinterpretation of it. This pass rebuilds it faithfully instead:
+- **Bottom tab bar** (`src/app/dashboard/dashboard-chrome.tsx`, `fixed` to the viewport bottom): 5
+  tabs — Overview/Members/Pay/Plans/More — matching `BOTTOM_TABS` in `nav-items.ts`. "More" opens
+  the same side drawer as the header's hamburger button, rather than being its own screen.
+- **Side drawer**: triggered by a hamburger button now in the header (left of the org badge,
+  matching the mockup's position). Full-height dark (`bg-ink`) panel listing all 7 `NAV_ITEMS`
+  (Overview through Settings) with glyphs, active-item highlighting (left accent border + subtle
+  fill, matching the mockup), and a footer with email/role + sign out. The old horizontal top-nav
+  link row (`dashboard-nav.tsx`, this session's own invention, not in the original design) is
+  deleted outright rather than kept alongside the new chrome.
+- Both live in one Client Component, `DashboardChrome`, specifically so the hamburger button
+  (inline in the header) and the bottom bar's "More" tab (a fixed element elsewhere in the DOM) can
+  share one `menuOpen` state. It renders as a fragment — position:fixed elements don't care where
+  in the DOM tree they sit, so the bottom nav and drawer overlay can be siblings of the hamburger
+  button without needing to literally wrap the page content.
+- **Known simplification**: the mockup's drawer shows live badges next to Members/Payments (e.g.
+  "528", "31"). Those aren't wired up here — computing them needs the *current branch*, and
+  `dashboard/layout.tsx` structurally can't read `?branch=` (see the existing branch-switcher
+  comments on why layouts don't get `searchParams` in this Next.js version). Doing it right would
+  mean either duplicating branch-scoped queries into the layout on every navigation, or a separate
+  client-side fetch — judged not worth it for a nav badge; the drawer just shows labels+glyphs.
+- **Loading skeletons**: every dashboard route now has a real `loading.tsx` (Next's route-segment
+  Suspense convention) using shared shimmer primitives (`src/features/dashboard/components/
+  Skeleton.tsx`, `.skeleton-shimmer`/`@keyframes shimmer` in `globals.css`, mirrors the mockup's
+  `.iy-sk` shimmer exactly). Before this pass there were zero `loading.tsx` files anywhere, so
+  navigating between dashboard screens had no in-between state while the Server Component fetched.
+- **Still not built** (flagged to the user, not started): the mockup's Add-member (3-step:
+  details → plan/start → payment) and Create-plan flows are bottom sheets; this app builds them as
+  inline/full-page forms instead (`AddMemberForm`, `SellMembershipForm`, `RecordPaymentForm`,
+  `CreatePlanForm` all already work, just not as sheets). Same for the Remind/Renew/change-plan/
+  receipt bottom sheets and the branch-switch sheet (this app's `BranchSwitcher` is a native
+  `<select>` instead) — noted as a real gap from the original critique, not yet addressed.
+- Verified by `tsc`/`eslint`/`next build` only, same no-egress caveat as the rest of this file.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
