@@ -162,7 +162,7 @@ export default async function MemberDetailPage({
 
             <SellMembershipSheet memberId={member.id} plans={plans} label={extendLabel} variant="primary" />
             <div className="flex gap-2">
-              <RemindSheet name={memberName} phone={member.phone_e164} />
+              <RemindSheet name={memberName} memberId={member.id} phone={member.phone_e164} />
               <SellMembershipSheet memberId={member.id} plans={plans} label="Change plan" variant="secondary" />
             </div>
           </>
@@ -171,7 +171,7 @@ export default async function MemberDetailPage({
             <p className="text-[12.5px] text-mute">No active membership.</p>
             <SellMembershipSheet memberId={member.id} plans={plans} label="Sell a membership" variant="primary" />
             <div className="flex gap-2">
-              <RemindSheet name={memberName} phone={member.phone_e164} />
+              <RemindSheet name={memberName} memberId={member.id} phone={member.phone_e164} />
             </div>
           </>
         )}
