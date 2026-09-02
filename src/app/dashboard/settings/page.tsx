@@ -1,9 +1,12 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { publicEnv } from "@/core/config/public";
 import { getNotificationPreferences } from "@/features/settings/queries";
 import { GymProfileForm } from "@/features/settings/components/GymProfileForm";
 import { ReminderPreferencesForm } from "@/features/settings/components/ReminderPreferencesForm";
 import { MembershipPolicyForm } from "@/features/settings/components/MembershipPolicyForm";
+import { getWhatsAppIntegrationSummary, listRecentWhatsAppMessages } from "@/features/whatsapp/queries";
+import { WhatsAppSettingsCard } from "@/features/whatsapp/components/WhatsAppSettingsCard";
 import { signOut } from "@/features/auth/actions";
 
 export default async function SettingsPage() {
@@ -11,7 +14,11 @@ export default async function SettingsPage() {
   const isOwner = ctx.role === "owner";
 
   const supabase = await createClient();
-  const preferences = await getNotificationPreferences(supabase, ctx.organization.id);
+  const [preferences, whatsappIntegration, whatsappMessages] = await Promise.all([
+    getNotificationPreferences(supabase, ctx.organization.id),
+    getWhatsAppIntegrationSummary(supabase, ctx.organization.id),
+    listRecentWhatsAppMessages(supabase, ctx.organization.id),
+  ]);
 
   if (!isOwner) {
     return (
@@ -63,6 +70,12 @@ export default async function SettingsPage() {
         paymentRemindersEnabled={preferences.paymentRemindersEnabled}
         weeklyDigestEnabled={preferences.weeklyDigestEnabled}
         defaultChannel={preferences.defaultChannel}
+      />
+      <WhatsAppSettingsCard
+        integration={whatsappIntegration}
+        recentMessages={whatsappMessages}
+        appId={publicEnv.NEXT_PUBLIC_META_APP_ID ?? null}
+        configId={publicEnv.NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID ?? null}
       />
       <MembershipPolicyForm gracePeriodDays={org.grace_period_days} weekStart={org.week_start} />
 

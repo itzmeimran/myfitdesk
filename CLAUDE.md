@@ -27,6 +27,14 @@ nowhere yet (local dev only). Git repo is initialized and pushed to `origin/main
 explicit `!.env.example` exception to stay committable; keep both in sync if the required vars
 ever change.
 
+`.env.example` also documents six more, all optional, for the WhatsApp Business integration (see
+"WhatsApp Business integration" below): `NEXT_PUBLIC_META_APP_ID`,
+`NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID` (not secret — read by the client-side Facebook JS SDK),
+`META_APP_SECRET`, `META_VERIFY_TOKEN`, `META_GRAPH_API_VERSION` (server-only), and
+`WHATSAPP_SYSTEM_USER_TOKEN`/`WHATSAPP_TOKEN_ENCRYPTION_KEY` (server-only). Leaving all six unset is
+fine — `src/core/config/{public,server}.ts` treat them as optional so the rest of the app runs
+without them; Settings just shows "not configured" instead of a Connect button.
+
 Demo login (seeded, no other data): `owner@fitdesk.demo` / `FitDesk-Demo-2026!`
 
 ## Run it
@@ -346,6 +354,82 @@ is built on it:
   none of these sheets have been clicked through against real data or on a real phone/small
   viewport.
 
+### WhatsApp Business integration (migration `0006`)
+
+Real, multi-tenant WhatsApp Business Platform integration — each gym connects its **own** WhatsApp
+Business Account and phone number via Meta's **Embedded Signup**, not one number shared across every
+gym. Isolated entirely in `src/features/whatsapp/`, plus one Route Handler outside `features/**`:
+
+- **Onboarding**: `WhatsAppConnectButton.tsx` loads the Facebook JS SDK client-side, calls
+  `FB.login({config_id: NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID, ...})`, and listens for the
+  `WA_EMBEDDED_SIGNUP` `postMessage` event Meta's popup fires to learn *which* WABA and phone
+  number the owner picked (a plain OAuth redirect only proves *a* WABA was authorized, not which
+  one, when the owner's Business has several — this is why the JS-SDK popup flow is used, not a
+  redirect dialog). The popup's one-time `code` plus that `wabaId`/`phoneNumberId` go to
+  `connectWhatsAppAccount()` (`src/features/whatsapp/actions.ts`), which is the only place any of
+  it is trusted: it exchanges `code` for a token via Meta's Graph API itself, calls Meta again to
+  confirm that token actually covers the reported WABA/phone number, subscribes this app to the
+  WABA's webhooks, and only then stores the result — always against `ctx.organization.id` from
+  `getSessionContext()`, never any client-supplied org id (Feature 3's tenant-isolation
+  requirement, enforced the same way every other mutation in this app already is).
+- **Storage**: one `whatsapp_integrations` row per organization (unique `organization_id`;
+  `waba_id`/`phone_number_id` also unique app-wide, so a WABA/number can never end up attached to
+  two gyms). The access token is AES-256-GCM encrypted before it's written
+  (`src/core/crypto/secret-box.ts`, `WHATSAPP_TOKEN_ENCRYPTION_KEY`) and the column is never
+  selected by any query that feeds a page — `getWhatsAppIntegrationSummary()`
+  (`src/features/whatsapp/queries.ts`) explicitly lists only display-safe columns.
+- **Sending**: `sendWhatsAppMessage()` (`src/features/whatsapp/messaging-service.ts`) is the single
+  entry point — loads the caller's org's integration, checks it's `connected`, resolves credentials,
+  sends via Meta's Cloud API, and records the result in `whatsapp_messages` either way (sent or
+  failed, with a human-readable error). This is deliberately the *only* thing a future trigger
+  (membership expiring, payment success, etc. — see "Not built yet") will ever need to call; nothing
+  currently calls it, since no trigger exists yet (Feature 10's "don't hard-code triggers").
+  Credential resolution (`src/features/whatsapp/server/token.ts`) prefers one ISV-level
+  `WHATSAPP_SYSTEM_USER_TOKEN` when set — Meta's recommended "Tech Provider" pattern, one long-lived
+  token covering every connected gym's WABA once it's added under MyFitDesk's own Business, so
+  there's no per-gym token to refresh — and falls back to the gym's own encrypted stored token
+  otherwise.
+- **Templates**: a static registry (`src/features/whatsapp/templates.ts` —
+  `welcome_member`/`membership_renewal`/`membership_expiry`/`payment_success`/`payment_reminder`)
+  mapping to templates that must already be created and Meta-approved in the gym's WhatsApp
+  Manager; this app has no path to create or approve templates itself (WhatsApp Cloud API only
+  allows free-form text inside a 24h post-contact window — outside it, only an approved template is
+  deliverable). Sending an unapproved/nonexistent name surfaces as a clear "hasn't been approved
+  yet" error (`src/features/whatsapp/errors.ts`), not a raw Meta error payload.
+- **Webhooks**: `src/app/api/webhooks/whatsapp/route.ts` — `GET` answers Meta's verification
+  challenge against `META_VERIFY_TOKEN`; `POST` verifies the `X-Hub-Signature-256` HMAC against
+  `META_APP_SECRET` before touching anything, then updates `whatsapp_messages` delivery status
+  (sent/delivered/read/failed) and records that an inbound message happened (phone number + Meta
+  message id only — no message body stored). This route has no signed-in user, so — like
+  `dashboard/staff/actions.ts` — it lives outside `features/**` specifically to use the service
+  client; every event is routed to a tenant by looking up `phone_number_id` in
+  `whatsapp_integrations`, never by trusting anything else in the payload.
+- **Settings UI**: `WhatsAppSettingsCard.tsx`, rendered on `/dashboard/settings` (owner-only, same
+  gate as the rest of that page) — not-connected state shows the Connect button (or a "not
+  configured" note if the Meta env vars are unset); connected state shows business name/phone
+  number/WABA id/phone number id/status/connected date plus Test Connection and Disconnect
+  (`WhatsAppConnectedActions.tsx`), and the last 8 outbound messages if any exist.
+- **Rate limiting**: a best-effort in-memory limiter (`src/features/whatsapp/rate-limit.ts`) on
+  connect/test/send, per-organization — adequate for this app's current single-instance
+  deployment; would need a shared store before running multiple server instances.
+- **Meta configuration this needs, done once by a developer** (not doable from code — see the
+  in-code comments in `src/features/whatsapp/` for exactly where each piece is used): a Meta
+  Business + a Business-type Meta App with the WhatsApp product added; an Embedded Signup
+  configuration (→ `NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID`); a Facebook Login for Business valid OAuth
+  redirect domain for the deployed origin; a webhook subscription (`whatsapp_business_account` →
+  `messages`) pointed at `/api/webhooks/whatsapp` with a chosen verify token
+  (→ `META_VERIFY_TOKEN`); App Review approval for `whatsapp_business_management` +
+  `whatsapp_business_messaging` (Standard Access) before real gyms — not just admins/testers — can
+  connect; and, for production, registering as a Tech Provider and generating one long-lived System
+  User token (→ `WHATSAPP_SYSTEM_USER_TOKEN`) so gyms are added under MyFitDesk's own Business
+  rather than each needing their own refreshed token. Templates also need to be created and approved
+  in each gym's WhatsApp Manager before `sendWhatsAppMessage()` can use them.
+- **Verified by `tsc`/`eslint`/`next build` only** — same no-egress caveat as the rest of this file,
+  and doubly so here: this environment has no egress to `graph.facebook.com` either, so none of the
+  Embedded Signup flow, token exchange, message sending, or webhook delivery has run against Meta's
+  actual API. The Settings card, the connect popup wiring, and the DB/RLS layer are otherwise ready
+  to exercise once both a Meta App and network egress exist.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
@@ -359,7 +443,11 @@ above. Still to build:
 2. Multi-org staff invites (person already has a Supabase Auth account) and revoking an *accepted*
    staff member's access — see the "Known limitation" note on staff invites above.
 3. An actual notification/reminder system (scheduled jobs, sending messages) that the Settings
-   toggles could turn on — the toggles just save a preference today, see above.
+   toggles could turn on. The WhatsApp *sending* primitive now exists end-to-end
+   (`sendWhatsAppMessage()`, see "WhatsApp Business integration" above) — what's still missing is
+   anything that calls it: no scheduled jobs, and none of the trigger points (membership
+   created/expiring/expired, payment success/failed/reminder, birthday, attendance) are wired up
+   yet, on purpose (Feature 10 of that pass: don't hard-code triggers ahead of being asked).
 
 ## Known gotchas
 
@@ -382,6 +470,14 @@ above. Still to build:
   rather than claiming a feature is "verified" — the fix is on the environment's network egress
   allowlist (add the Supabase host), which only the project owner can change from the environment
   settings, not something to work around in code.
+- **Cloud/remote sessions may not have network egress to Meta's Graph API either.** Same shape as
+  the Supabase egress gotcha above, but for `graph.facebook.com`/`connect.facebook.net` — blocks
+  exercising Embedded Signup, sending a message, or receiving a webhook from a remote session. Add
+  those hosts to the environment's egress allowlist to test the WhatsApp integration live.
+- **The WhatsApp integration needs real values for six env vars to do anything** — see "Credentials"
+  above for the list and `.env.example` for what each is. Without them, `/dashboard/settings` shows
+  "WhatsApp isn't configured for this environment yet" instead of a Connect button; nothing else in
+  the app is affected (`src/core/config/{public,server}.ts` treat them as optional).
 - **Staff invite emails need a Supabase-dashboard config change, not just code.** `inviteUserByEmail`'s
   `redirectTo` (`{origin}/auth/callback`) must be on the project's Auth → URL Configuration →
   Redirect URLs allowlist or Supabase will reject/mishandle the invite link. Only the project owner

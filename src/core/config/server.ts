@@ -4,10 +4,32 @@ import { publicEnv } from "./public";
 
 const serverEnvSchema = z.object({
   SUPABASE_SECRET_KEY: z.string().min(1),
+  // All optional: the WhatsApp integration degrades to a clear "not
+  // configured" error at the point of use (see features/whatsapp) rather
+  // than failing the whole app's env validation for deployments that never
+  // set up Meta at all.
+  META_APP_SECRET: z.string().min(1).optional(),
+  META_VERIFY_TOKEN: z.string().min(1).optional(),
+  META_GRAPH_API_VERSION: z.string().min(1).optional(),
+  // Recommended production setup (Meta "Tech Provider"): one long-lived
+  // System User token on MyFitDesk's own Business, granted access to every
+  // connected gym's WABA through Embedded Signup. When set, this is used
+  // for every org instead of a per-gym stored token — no per-gym token
+  // refresh to manage. See CLAUDE.md for how to generate one.
+  WHATSAPP_SYSTEM_USER_TOKEN: z.string().min(1).optional(),
+  // 32 bytes, base64-encoded (e.g. `openssl rand -base64 32`). Only
+  // required when WHATSAPP_SYSTEM_USER_TOKEN is unset, since that's the
+  // only case where a per-gym access token is ever written to the database.
+  WHATSAPP_TOKEN_ENCRYPTION_KEY: z.string().min(1).optional(),
 });
 
 const parsed = serverEnvSchema.safeParse({
   SUPABASE_SECRET_KEY: process.env.SUPABASE_SECRET_KEY,
+  META_APP_SECRET: process.env.META_APP_SECRET,
+  META_VERIFY_TOKEN: process.env.META_VERIFY_TOKEN,
+  META_GRAPH_API_VERSION: process.env.META_GRAPH_API_VERSION,
+  WHATSAPP_SYSTEM_USER_TOKEN: process.env.WHATSAPP_SYSTEM_USER_TOKEN,
+  WHATSAPP_TOKEN_ENCRYPTION_KEY: process.env.WHATSAPP_TOKEN_ENCRYPTION_KEY,
 });
 
 if (!parsed.success) {
@@ -27,4 +49,9 @@ if (!parsed.success) {
 export const serverEnv = {
   SUPABASE_URL: publicEnv.NEXT_PUBLIC_SUPABASE_URL,
   SUPABASE_SECRET_KEY: parsed.data.SUPABASE_SECRET_KEY,
+  META_APP_SECRET: parsed.data.META_APP_SECRET,
+  META_VERIFY_TOKEN: parsed.data.META_VERIFY_TOKEN,
+  META_GRAPH_API_VERSION: parsed.data.META_GRAPH_API_VERSION,
+  WHATSAPP_SYSTEM_USER_TOKEN: parsed.data.WHATSAPP_SYSTEM_USER_TOKEN,
+  WHATSAPP_TOKEN_ENCRYPTION_KEY: parsed.data.WHATSAPP_TOKEN_ENCRYPTION_KEY,
 };
