@@ -35,6 +35,11 @@ ever change.
 fine — `src/core/config/{public,server}.ts` treat them as optional so the rest of the app runs
 without them; Settings just shows "not configured" instead of a Connect button.
 
+It also documents six more, all optional, for the Nodemailer-over-Resend-SMTP email integration (see
+"Email system" below): `RESEND_SMTP_HOST`, `RESEND_SMTP_PORT`, `RESEND_SMTP_USER`,
+`RESEND_SMTP_PASSWORD`, `EMAIL_FROM`, `EMAIL_FROM_NAME` — all server-only, never `NEXT_PUBLIC_*`.
+Same degrade-gracefully treatment: unset, and Settings' "Send test email" just returns an error.
+
 Demo login (seeded, no other data): `owner@fitdesk.demo` / `FitDesk-Demo-2026!`
 
 ## Run it
@@ -430,6 +435,94 @@ gym. Isolated entirely in `src/features/whatsapp/`, plus one Route Handler outsi
   actual API. The Settings card, the connect popup wiring, and the DB/RLS layer are otherwise ready
   to exercise once both a Meta App and network egress exist.
 
+### Email system (migration `0007`)
+
+Transactional application email — Nodemailer sending through Resend's SMTP relay (never Resend's
+own SDK/REST API, by explicit instruction), isolated in `src/features/email/`, mirroring the
+WhatsApp module's shape:
+
+- **Transport**: `transporter.ts` — one memoized Nodemailer transporter (`nodemailer.createTransport`
+  against `RESEND_SMTP_HOST`/`PORT`/`USER`/`PASSWORD`), created lazily and reused for the process's
+  lifetime rather than per-send.
+- **Sending**: `sendEmail()` (`email.service.ts`) is the single entry point the rest of the app
+  calls — `{to, subject, html, text?, replyTo?, organizationId, memberId?, emailType}`. Callers
+  never touch Nodemailer/SMTP/Resend. `from` is deliberately **not** a parameter — always the fixed
+  `EMAIL_FROM`/`EMAIL_FROM_NAME` (defaulting to `no-reply@myfitdesk.app` / `MyFitDesk` in code), so
+  no caller, let alone a frontend request, can send as an arbitrary address. Validates the
+  recipient, rate-limits per organization (`src/core/rate-limit.ts` — the same in-memory limiter
+  the WhatsApp module uses, moved there from `features/whatsapp/` once a second feature needed it),
+  and logs every attempt to `email_log` (sent or failed, with a human-readable error — see
+  `errors.ts`) either way.
+- **Templates**: `templates.ts` — subject/html/text built by typed TS functions, not a runtime
+  string-replace templating engine (no templating dependency added; every interpolated value is
+  escaped by construction via `escapeHtml()`, satisfying "sanitize dynamic HTML values" by
+  construction rather than by remembering to). One shared branded layout (plain inline-styled
+  HTML — table-based, not `<style>`-block-reliant, since Outlook desktop ignores most of that).
+  Ten template concepts as requested: 8 are actually sent by this app's code —
+  `welcome_member`, `membership_created`, `membership_renewal_reminder`, `membership_expired`,
+  `payment_successful`, `payment_failed`, `payment_receipt`, `gym_owner_notification` (plus a
+  `test` type for the test-email button) — and 2 (`email_verification`, `password_reset`) exist
+  only as **reference** HTML for pasting into Supabase's own Auth Email Templates editor, since
+  those must be sent by Supabase itself (see below), never by this app's Nodemailer path.
+- **Real triggers wired** (the only three — see "Not built yet" for what's deliberately still
+  unwired): `createMember` → `welcome_member` when the new member has an email;
+  `sellMembership` → `membership_created`; `recordPayment` (cash/card/bank_transfer/cheque, which
+  succeed immediately) and `confirmPayment` (UPI, once an owner confirms it) → `payment_receipt`,
+  via a shared `sendPaymentReceiptEmail()` helper in `src/features/payments/actions.ts`. Every
+  trigger silently no-ops when the member has no email on file — email is optional on `members`,
+  unlike phone.
+- **Non-blocking, no queue**: every trigger is scheduled with `after()` from `next/server` (Next.js
+  16 ships this; confirmed present in `node_modules`) rather than awaited inline — the
+  member/subscription/payment request returns as soon as its own database write succeeds, and
+  `after()` keeps the serverless function alive just long enough for the email to actually send
+  afterward. This is the correct primitive for "don't block on SMTP, but don't lose the send
+  either" on Vercel — no Redis/queue introduced, per instruction not to add one unless actually
+  needed.
+- **Logging**: `email_log` (migration `0007`) — one row per attempt, RLS-scoped exactly like every
+  other tenant table (`organization_id`, owner/staff read, insert only from an already-authenticated
+  server action — no service-client carve-out needed here, unlike the WhatsApp webhook, since
+  nothing sends application email without a signed-in user's request triggering it). Never logs
+  SMTP credentials, only `recipient`/`email_type`/`subject`/`status`/`provider_message_id`/
+  `error_message`.
+- **Test email**: `sendTestEmail()` (`actions.ts`) — a Server Action, not a public Route Handler;
+  owner-only, always sends to that owner's own signed-in account email (never an address supplied
+  in the call), so it can't become an open mail-relay endpoint. Wired to a "Send test email" button
+  in Settings' Account section (`SendTestEmailButton.tsx`).
+- **Supabase Auth emails stay on Supabase's own SMTP, not this module** — signup confirmation,
+  magic links, password reset, email-change confirmation are sent by Supabase itself
+  (`supabase.auth.signUp()`, `.admin.inviteUserByEmail()` in `src/features/auth/actions.ts` and
+  `src/app/dashboard/staff/actions.ts` already trigger these; nothing in code sends them via
+  Nodemailer, by explicit instruction). Configuring Supabase to use Resend SMTP for these is a
+  **Supabase-dashboard-only setting, not something any code change can do** — exact values:
+  - Project Settings → Authentication → SMTP Settings → enable Custom SMTP:
+    Sender email `no-reply@myfitdesk.app`, Sender name `MyFitDesk`, Host `smtp.resend.com`,
+    Port `465`, Username `resend`, Password = a Resend API key (same Resend account, a
+    separately-generated key so it can be rotated independently of `RESEND_SMTP_PASSWORD`).
+  - Authentication → URL Configuration: Site URL `https://myfitdesk.app`; Redirect URLs allowlist
+    must include `https://myfitdesk.app/auth/callback` (and, while both are live,
+    `https://myfitdesk.vercel.app/auth/callback` and `http://localhost:3000/auth/callback` for
+    preview/dev). This app's own `resolveOrigin()` (`src/core/http/resolve-origin.ts`) already
+    builds every `redirectTo`/`emailRedirectTo` it passes from the *current request's* host
+    dynamically — it never hardcodes `localhost` — so the only thing that can leave production
+    users with a broken/localhost link is this allowlist rejecting the real origin and Supabase
+    falling back to a misconfigured Site URL. No code change needed here beyond dashboard config.
+  - Authentication → Email Templates: paste `emailVerificationReferenceTemplate()`'s and
+    `passwordResetReferenceTemplate()`'s HTML (`src/features/email/templates.ts`) into "Confirm
+    signup" and "Reset Password" respectively, replacing the `{{CONFIRMATION_URL}}`/`{{RESET_URL}}`
+    placeholders with Supabase's own `{{ .ConfirmationURL }}` Go-template variable, so these two
+    match the branded look of every other MyFitDesk email.
+- **Vercel**: add `RESEND_SMTP_HOST`, `RESEND_SMTP_PORT`, `RESEND_SMTP_USER`, `RESEND_SMTP_PASSWORD`,
+  `EMAIL_FROM`, `EMAIL_FROM_NAME` as Production (and Preview, if you want test emails to work from
+  preview deployments too) Environment Variables in the Vercel project — same place the existing
+  `SUPABASE_*` vars already live. Nothing here needs a persistent process, local file, or local SMTP
+  server — `sendEmail()` opens one outbound SMTP connection per call from within the serverless
+  function itself, which is exactly what Vercel's model supports.
+- **Verified by `tsc`/`eslint`/`next build` only** — same no-egress caveat as the rest of this file;
+  this environment also has no egress to `smtp.resend.com`, so no email in this pass has actually
+  been sent. `myfitdesk.app` also isn't yet verified as a sending domain in Resend (Resend requires
+  DNS records — SPF/DKIM — added at your domain registrar before it will relay mail as
+  `no-reply@myfitdesk.app`; do that in Resend's dashboard under Domains before testing).
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
@@ -443,11 +536,13 @@ above. Still to build:
 2. Multi-org staff invites (person already has a Supabase Auth account) and revoking an *accepted*
    staff member's access — see the "Known limitation" note on staff invites above.
 3. An actual notification/reminder system (scheduled jobs, sending messages) that the Settings
-   toggles could turn on. The WhatsApp *sending* primitive now exists end-to-end
-   (`sendWhatsAppMessage()`, see "WhatsApp Business integration" above) — what's still missing is
-   anything that calls it: no scheduled jobs, and none of the trigger points (membership
-   created/expiring/expired, payment success/failed/reminder, birthday, attendance) are wired up
-   yet, on purpose (Feature 10 of that pass: don't hard-code triggers ahead of being asked).
+   toggles could turn on. The WhatsApp and email *sending* primitives now both exist end-to-end
+   (`sendWhatsAppMessage()`, `sendEmail()`) — what's still missing is anything that calls them on a
+   schedule: no scheduled jobs exist, so `membership_renewal_reminder`/`membership_expired` emails
+   and `payment_failed` (this schema has no failure state to trigger it from — no payment gateway)
+   are built as templates but never actually sent, and `gym_owner_notification` has no wired call
+   site yet either. On purpose — don't hard-code triggers ahead of the infrastructure (scheduled
+   jobs) that would actually run them.
 
 ## Known gotchas
 
@@ -482,6 +577,15 @@ above. Still to build:
   `redirectTo` (`{origin}/auth/callback`) must be on the project's Auth → URL Configuration →
   Redirect URLs allowlist or Supabase will reject/mishandle the invite link. Only the project owner
   can add this from the Supabase dashboard.
+- **The email integration needs real values for six env vars, a Resend account, and a verified
+  sending domain to do anything.** See "Credentials" above for the var list and `.env.example` for
+  what each is. Without them, `sendEmail()` (and the "Send test email" button) return a clear
+  "isn't configured" error; nothing else in the app is affected. Separately — even with the env
+  vars set — Resend will refuse to relay mail as `no-reply@myfitdesk.app` until `myfitdesk.app` is
+  added and DNS-verified (SPF/DKIM records) under Resend → Domains. Cloud/remote sessions also have
+  no network egress to `smtp.resend.com` by default, same shape as the Supabase/Meta egress
+  gotchas above — add that host to the environment's egress allowlist to send a real email from a
+  remote session.
 - Next.js 16 renamed `middleware.ts` → `proxy.ts` and the export from `middleware` → `proxy`. This
   project already uses the new convention (`src/proxy.ts`). Don't recreate `middleware.ts`.
 - `src/core/db/database.types.ts` is hand-authored, not generated. It must include `Views`,

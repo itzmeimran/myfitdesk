@@ -4,7 +4,7 @@ import { WHATSAPP_TEMPLATES, resolveTemplateVariables, type WhatsAppTemplateKey 
 import { MetaGraphError, sendTemplateMessage } from "@/features/whatsapp/server/graph-client";
 import { resolveSendCredentials } from "@/features/whatsapp/server/token";
 import { describeMetaError } from "@/features/whatsapp/errors";
-import { checkRateLimit } from "@/features/whatsapp/rate-limit";
+import { checkRateLimit } from "@/core/rate-limit";
 
 export type SendWhatsAppMessageInput = {
   /** Always the caller's own ctx.organization.id from getSessionContext() —

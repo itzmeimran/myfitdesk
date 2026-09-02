@@ -1,11 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
-import { toMinorUnits } from "@/core/money/format";
-import { addDaysToIsoDate } from "@/core/dates/add-days";
+import { toMinorUnits, formatMinor } from "@/core/money/format";
+import { addDaysToIsoDate, formatIsoDateForDisplay } from "@/core/dates/add-days";
+import { sendEmail } from "@/features/email/email.service";
+import { membershipCreatedEmail } from "@/features/email/templates";
 
 const sellMembershipSchema = z
   .object({
@@ -141,5 +144,40 @@ export async function sellMembership(
   revalidatePath(`/dashboard/members/${parsed.data.memberId}`);
   revalidatePath("/dashboard/members");
   revalidatePath("/dashboard");
+
+  const organizationId = ctx.organization.id;
+  const gymName = ctx.organization.name;
+  const memberId = parsed.data.memberId;
+  const startDate = parsed.data.startDate;
+  const emailAmount = formatMinor(agreedPriceMinor, currency);
+  after(async () => {
+    const { data: member } = await supabase
+      .from("members")
+      .select("email, first_name, last_name")
+      .eq("organization_id", organizationId)
+      .eq("id", memberId)
+      .maybeSingle();
+    if (!member?.email) return;
+
+    const memberName = [member.first_name, member.last_name].filter(Boolean).join(" ");
+    const { subject, html, text } = membershipCreatedEmail({
+      memberName,
+      gymName,
+      membershipName: planNameSnapshot,
+      startDate: formatIsoDateForDisplay(startDate),
+      expiryDate: formatIsoDateForDisplay(endDate),
+      amount: emailAmount,
+    });
+    await sendEmail({
+      to: member.email,
+      subject,
+      html,
+      text,
+      organizationId,
+      memberId,
+      emailType: "membership_created",
+    });
+  });
+
   return { error: null, subscriptionId: data.id, endDate };
 }

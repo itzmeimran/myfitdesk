@@ -7,6 +7,7 @@ import { ReminderPreferencesForm } from "@/features/settings/components/Reminder
 import { MembershipPolicyForm } from "@/features/settings/components/MembershipPolicyForm";
 import { getWhatsAppIntegrationSummary, listRecentWhatsAppMessages } from "@/features/whatsapp/queries";
 import { WhatsAppSettingsCard } from "@/features/whatsapp/components/WhatsAppSettingsCard";
+import { SendTestEmailButton } from "@/features/email/components/SendTestEmailButton";
 import { signOut } from "@/features/auth/actions";
 
 export default async function SettingsPage() {
@@ -91,6 +92,7 @@ export default async function SettingsPage() {
         >
           Export member data (CSV)
         </a>
+        <SendTestEmailButton />
         <form action={signOut}>
           <button
             type="submit"

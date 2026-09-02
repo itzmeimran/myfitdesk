@@ -362,6 +362,52 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["whatsapp_messages"]["Insert"]>;
         Relationships: [];
       };
+      email_log: {
+        Row: {
+          id: string;
+          organization_id: string;
+          member_id: string | null;
+          recipient: string;
+          email_type:
+            | "welcome_member"
+            | "membership_created"
+            | "membership_renewal_reminder"
+            | "membership_expired"
+            | "payment_successful"
+            | "payment_failed"
+            | "payment_receipt"
+            | "gym_owner_notification"
+            | "test";
+          subject: string;
+          status: "sent" | "failed";
+          provider_message_id: string | null;
+          error_message: string | null;
+          sent_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          member_id?: string | null;
+          recipient: string;
+          email_type:
+            | "welcome_member"
+            | "membership_created"
+            | "membership_renewal_reminder"
+            | "membership_expired"
+            | "payment_successful"
+            | "payment_failed"
+            | "payment_receipt"
+            | "gym_owner_notification"
+            | "test";
+          subject: string;
+          status: "sent" | "failed";
+          provider_message_id?: string | null;
+          error_message?: string | null;
+          sent_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["email_log"]["Insert"]>;
+        Relationships: [];
+      };
     };
     // postgrest-js's GenericSchema requires these keys to exist even when
     // empty — omitting them silently collapses every row type to `never`.

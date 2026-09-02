@@ -16,7 +16,7 @@ import {
 } from "@/features/whatsapp/server/graph-client";
 import { resolveSendCredentials } from "@/features/whatsapp/server/token";
 import { describeMetaError } from "@/features/whatsapp/errors";
-import { checkRateLimit } from "@/features/whatsapp/rate-limit";
+import { checkRateLimit } from "@/core/rate-limit";
 
 export type WhatsAppActionResult = { error: string | null };
 

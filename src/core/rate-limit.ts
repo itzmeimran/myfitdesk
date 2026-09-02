@@ -3,8 +3,10 @@ import "server-only";
 const buckets = new Map<string, { count: number; resetAt: number }>();
 
 /**
- * Best-effort in-memory rate limiter, keyed per-organization so one gym
- * can't burn through another's quota. Fine for this app's current
+ * Best-effort in-memory rate limiter, keyed however the caller likes (e.g.
+ * per-organization, so one tenant can't burn through another's quota).
+ * Shared by every feature that needs one (WhatsApp sending/connect, email
+ * sending) rather than each rolling its own. Fine for this app's current
  * single-instance deployment (see CLAUDE.md "deployed nowhere yet") —
  * revisit with a shared store (e.g. Redis) before running multiple server
  * instances, since counts reset per-process.

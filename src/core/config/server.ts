@@ -21,6 +21,17 @@ const serverEnvSchema = z.object({
   // required when WHATSAPP_SYSTEM_USER_TOKEN is unset, since that's the
   // only case where a per-gym access token is ever written to the database.
   WHATSAPP_TOKEN_ENCRYPTION_KEY: z.string().min(1).optional(),
+  // All optional, same "degrade to a clear not-configured error" reasoning
+  // as the WhatsApp vars above. Resend's SMTP credentials — see
+  // src/features/email/transporter.ts. Never NEXT_PUBLIC_*.
+  RESEND_SMTP_HOST: z.string().min(1).optional(),
+  RESEND_SMTP_PORT: z.coerce.number().int().positive().optional(),
+  RESEND_SMTP_USER: z.string().min(1).optional(),
+  RESEND_SMTP_PASSWORD: z.string().min(1).optional(),
+  // Both default in code (src/features/email/email.service.ts) to
+  // no-reply@myfitdesk.app / "MyFitDesk" — set here only to override.
+  EMAIL_FROM: z.string().min(1).optional(),
+  EMAIL_FROM_NAME: z.string().min(1).optional(),
 });
 
 const parsed = serverEnvSchema.safeParse({
@@ -30,6 +41,12 @@ const parsed = serverEnvSchema.safeParse({
   META_GRAPH_API_VERSION: process.env.META_GRAPH_API_VERSION,
   WHATSAPP_SYSTEM_USER_TOKEN: process.env.WHATSAPP_SYSTEM_USER_TOKEN,
   WHATSAPP_TOKEN_ENCRYPTION_KEY: process.env.WHATSAPP_TOKEN_ENCRYPTION_KEY,
+  RESEND_SMTP_HOST: process.env.RESEND_SMTP_HOST,
+  RESEND_SMTP_PORT: process.env.RESEND_SMTP_PORT,
+  RESEND_SMTP_USER: process.env.RESEND_SMTP_USER,
+  RESEND_SMTP_PASSWORD: process.env.RESEND_SMTP_PASSWORD,
+  EMAIL_FROM: process.env.EMAIL_FROM,
+  EMAIL_FROM_NAME: process.env.EMAIL_FROM_NAME,
 });
 
 if (!parsed.success) {
@@ -54,4 +71,10 @@ export const serverEnv = {
   META_GRAPH_API_VERSION: parsed.data.META_GRAPH_API_VERSION,
   WHATSAPP_SYSTEM_USER_TOKEN: parsed.data.WHATSAPP_SYSTEM_USER_TOKEN,
   WHATSAPP_TOKEN_ENCRYPTION_KEY: parsed.data.WHATSAPP_TOKEN_ENCRYPTION_KEY,
+  RESEND_SMTP_HOST: parsed.data.RESEND_SMTP_HOST,
+  RESEND_SMTP_PORT: parsed.data.RESEND_SMTP_PORT,
+  RESEND_SMTP_USER: parsed.data.RESEND_SMTP_USER,
+  RESEND_SMTP_PASSWORD: parsed.data.RESEND_SMTP_PASSWORD,
+  EMAIL_FROM: parsed.data.EMAIL_FROM,
+  EMAIL_FROM_NAME: parsed.data.EMAIL_FROM_NAME,
 };
