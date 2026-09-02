@@ -13,9 +13,12 @@ const sellMembershipSchema = z
     planId: z.string().uuid().optional().or(z.literal("")),
     startDate: z.string().min(1, "Pick a start date."),
     priceRupees: z.string().min(1, "Enter the price the member is paying."),
-    priceOverrideReason: z.string().trim().optional(),
-    planName: z.string().trim().optional(),
-    durationDays: z.string().optional(),
+    // .nullish() not .optional(): these inputs are conditionally rendered
+    // (only one of plan-vs-custom shows at a time), so FormData.get() returns
+    // null for the hidden one, not undefined — .optional() rejects null.
+    priceOverrideReason: z.string().trim().nullish(),
+    planName: z.string().trim().nullish(),
+    durationDays: z.string().nullish(),
   })
   .superRefine((val, ctx) => {
     if (!val.planId) {

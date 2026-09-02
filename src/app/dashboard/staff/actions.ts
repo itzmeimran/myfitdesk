@@ -16,7 +16,9 @@ import { resolveOrigin } from "@/core/http/resolve-origin";
 const inviteStaffSchema = z.object({
   email: z.string().trim().toLowerCase().email("Enter a valid email."),
   role: z.enum(["owner", "staff"]),
-  branchId: z.string().uuid().optional().or(z.literal("")),
+  // .nullish(): the branchId <select> only renders for role="staff", so
+  // FormData.get() returns null (not undefined) when role="owner" is picked.
+  branchId: z.string().uuid().nullish().or(z.literal("")),
 });
 
 export type InviteStaffState = { error: string | null };

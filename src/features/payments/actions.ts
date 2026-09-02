@@ -10,10 +10,12 @@ const PAYMENT_METHODS = ["cash", "upi", "card", "bank_transfer", "cheque"] as co
 
 const recordPaymentSchema = z.object({
   memberId: z.string().uuid(),
-  subscriptionId: z.string().uuid().optional().or(z.literal("")),
+  // .nullish(): the subscriptionId <select> only renders when the member has
+  // subscriptions, so FormData.get() returns null (not undefined) otherwise.
+  subscriptionId: z.string().uuid().nullish().or(z.literal("")),
   amountRupees: z.string().min(1, "Enter an amount."),
   method: z.enum(PAYMENT_METHODS),
-  reference: z.string().trim().optional(),
+  reference: z.string().trim().nullish(),
 });
 
 export type RecordPaymentState = { error: string | null };

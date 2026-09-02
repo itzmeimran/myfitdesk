@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { signOut } from "@/features/auth/actions";
 import { BranchSwitcher } from "@/features/branches/components/BranchSwitcher";
-import { DashboardNav, NAV_ITEMS } from "./dashboard-nav";
+import { DashboardNav } from "./dashboard-nav";
+import { NAV_ITEMS } from "./nav-items";
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const ctx = await getSessionContext();

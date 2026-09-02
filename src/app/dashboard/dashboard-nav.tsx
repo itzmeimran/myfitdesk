@@ -2,16 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-
-export const NAV_ITEMS = [
-  { href: "/dashboard", label: "Overview" },
-  { href: "/dashboard/members", label: "Members" },
-  { href: "/dashboard/payments", label: "Payments" },
-  { href: "/dashboard/plans", label: "Plans" },
-  { href: "/dashboard/branches", label: "Branches" },
-  { href: "/dashboard/staff", label: "Staff" },
-  { href: "/dashboard/settings", label: "Settings" },
-];
+import { NAV_ITEMS } from "./nav-items";
 
 /**
  * Carries the `?branch=` search param across nav clicks so the active branch
