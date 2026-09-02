@@ -42,7 +42,7 @@ export default async function MemberDetailPage({
       <div className="flex flex-col gap-1">
         <Link
           href={ctx.currentBranch ? `/dashboard/members?branch=${ctx.currentBranch.id}` : "/dashboard/members"}
-          className="text-[11px] font-bold text-mute"
+          className="text-[11px] font-bold text-mute transition-colors hover:text-ink"
         >
           ← Members
         </Link>

@@ -31,7 +31,7 @@ export function FinishSignupForm({ defaultGymName }: { defaultGymName: string })
       <button
         type="submit"
         disabled={pending}
-        className="mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi disabled:opacity-60"
+        className="mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
       >
         {pending ? "Setting up…" : "Finish setup"}
       </button>

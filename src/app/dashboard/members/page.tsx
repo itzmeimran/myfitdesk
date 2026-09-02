@@ -48,7 +48,7 @@ export default async function MembersPage({
                     ? `/dashboard/members/${m.id}?branch=${ctx.currentBranch.id}`
                     : `/dashboard/members/${m.id}`
                 }
-                className="flex items-center gap-3 border-b border-line py-3 hover:bg-sand/40"
+                className="flex items-center gap-3 border-b border-line py-3 transition-colors hover:bg-sand/40"
               >
                 <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center bg-sand text-[11.5px] font-bold">
                   {(m.first_name[0] ?? "").toUpperCase()}

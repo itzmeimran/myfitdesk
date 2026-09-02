@@ -49,7 +49,7 @@ export default async function PaymentsPage({
                       ? `/dashboard/members/${p.member_id}?branch=${ctx.currentBranch.id}`
                       : `/dashboard/members/${p.member_id}`
                   }
-                  className="text-[13px] font-bold hover:underline"
+                  className="text-[13px] font-bold transition-colors hover:text-accent hover:underline"
                 >
                   {formatMinor(p.amount_minor, p.currency)}
                 </Link>
@@ -70,7 +70,7 @@ export default async function PaymentsPage({
                       <input type="hidden" name="paymentId" value={p.id} />
                       <button
                         type="submit"
-                        className="border-[1.5px] border-ink bg-ink px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-hi"
+                        className="border-[1.5px] border-ink bg-ink px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.97]"
                       >
                         Confirm
                       </button>
@@ -79,7 +79,7 @@ export default async function PaymentsPage({
                       <input type="hidden" name="paymentId" value={p.id} />
                       <button
                         type="submit"
-                        className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute"
+                        className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
                       >
                         Reject
                       </button>

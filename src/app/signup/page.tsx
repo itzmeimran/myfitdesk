@@ -1,9 +1,9 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import { useActionState } from "react";
 import { signUpForGym, type SignUpState } from "@/features/auth/actions";
+import { BrandLockup } from "@/core/brand/BrandLockup";
 
 const initialState: SignUpState = { error: null, needsEmailConfirmation: false };
 
@@ -27,14 +27,7 @@ export default function SignUpPage() {
     <div className="flex min-h-screen items-center justify-center px-4 py-10">
       <div className="flex w-full max-w-sm flex-col overflow-hidden border-[1.5px] border-ink bg-paper">
         <div className="flex flex-col gap-4 bg-ink px-6 py-8 text-paper">
-          <Image
-            src="/brand/myfitdesk-lockup-dark.png"
-            alt="MyFitDesk"
-            width={1156}
-            height={404}
-            priority
-            className="h-7 w-auto"
-          />
+          <BrandLockup />
           <h1 className="font-display text-[28px] leading-[1.05] tracking-[-0.03em]">
             Set up your gym.
           </h1>
@@ -109,14 +102,14 @@ export default function SignUpPage() {
           <button
             type="submit"
             disabled={pending}
-            className="mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi disabled:opacity-60"
+            className="mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
           >
             {pending ? "Creating…" : "Create my gym"}
           </button>
 
           <Link
             href="/login"
-            className="text-center text-[11px] font-medium text-mute hover:text-ink"
+            className="text-center text-[11px] font-medium text-mute transition-colors hover:text-ink"
           >
             Already have an account? Sign in
           </Link>

@@ -59,7 +59,7 @@ export function CreatePlanForm() {
       <button
         type="submit"
         disabled={pending}
-        className="bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink disabled:opacity-60"
+        className="bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
       >
         {pending ? "Adding…" : "Add plan"}
       </button>

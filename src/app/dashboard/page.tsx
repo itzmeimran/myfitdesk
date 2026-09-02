@@ -68,7 +68,7 @@ export default async function OverviewPage({
           </p>
           <Link
             href={ctx.currentBranch ? `/dashboard/members?branch=${ctx.currentBranch.id}` : "/dashboard/members"}
-            className="mt-1 border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-hi"
+            className="mt-1 border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98]"
           >
             Add a member
           </Link>

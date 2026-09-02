@@ -62,7 +62,7 @@ export default async function PlansPage({
                       <input type="hidden" name="planId" value={p.id} />
                       <button
                         type="submit"
-                        className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute"
+                        className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
                       >
                         Archive
                       </button>

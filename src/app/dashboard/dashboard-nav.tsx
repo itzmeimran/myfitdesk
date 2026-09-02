@@ -20,7 +20,7 @@ export function DashboardNav() {
         <Link
           key={item.href}
           href={`${item.href}${suffix}`}
-          className="border-b-2 border-transparent px-3 py-3 text-[11.5px] font-bold uppercase tracking-[0.08em] text-mute hover:border-ink hover:text-ink"
+          className="border-b-2 border-transparent px-3 py-3 text-[11.5px] font-bold uppercase tracking-[0.08em] text-mute transition-colors hover:border-ink hover:text-ink"
         >
           {item.label}
         </Link>

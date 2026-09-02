@@ -32,7 +32,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         <form action={signOut}>
           <button
             type="submit"
-            className="flex-shrink-0 border-[1.5px] border-ink px-3 py-2 text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink"
+            className="flex-shrink-0 border-[1.5px] border-ink px-3 py-2 text-[10.5px] font-bold uppercase tracking-[0.1em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.98]"
           >
             Sign out
           </button>

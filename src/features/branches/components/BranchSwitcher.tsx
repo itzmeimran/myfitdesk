@@ -36,7 +36,7 @@ export function BranchSwitcher({ branches }: { branches: Branch[] }) {
         router.push(`${pathname}?${params.toString()}`);
       }}
       aria-label="Active branch"
-      className="max-w-full truncate border-none bg-transparent text-[13px] font-bold tracking-[-0.01em] text-ink outline-none"
+      className="max-w-full cursor-pointer truncate border-none bg-transparent text-[13px] font-bold tracking-[-0.01em] text-ink outline-none transition-colors hover:text-accent"
     >
       {branches.map((b) => (
         <option key={b.id} value={b.id}>

@@ -42,7 +42,7 @@ export default async function AcceptInvitePage() {
         <form action={signOut}>
           <button
             type="submit"
-            className="mt-1 border-[1.5px] border-ink px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-ink"
+            className="mt-1 border-[1.5px] border-ink px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.98]"
           >
             Sign out
           </button>

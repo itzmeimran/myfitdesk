@@ -43,7 +43,7 @@ export default async function FinishSignupPage() {
         </p>
         <Link
           href="/invite/accept"
-          className="mt-1 border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-hi"
+          className="mt-1 border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98]"
         >
           Accept invitation
         </Link>
@@ -72,7 +72,7 @@ export default async function FinishSignupPage() {
 
         <div className="px-6 pb-6">
           <form action={signOut}>
-            <button type="submit" className="text-[11px] font-medium text-mute hover:text-ink">
+            <button type="submit" className="text-[11px] font-medium text-mute transition-colors hover:text-ink">
               Sign out
             </button>
           </form>
