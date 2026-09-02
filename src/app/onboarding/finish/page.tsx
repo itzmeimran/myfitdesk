@@ -1,0 +1,83 @@
+import { redirect } from "next/navigation";
+import Link from "next/link";
+import { createClient } from "@/core/db/server-client";
+import { signOut } from "@/features/auth/actions";
+import { FinishSignupForm } from "@/features/onboarding/components/FinishSignupForm";
+
+export default async function FinishSignupPage() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  const { data: existingMembership } = await supabase
+    .from("staff_memberships")
+    .select("id")
+    .limit(1)
+    .maybeSingle();
+
+  if (existingMembership) {
+    redirect("/dashboard");
+  }
+
+  // If they were invited to an existing gym instead, send them there rather
+  // than letting them accidentally spin up a second, unrelated org.
+  const { data: invitation } = await supabase
+    .from("staff_invitations")
+    .select("*")
+    .eq("status", "pending")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (invitation) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-6 text-center">
+        <span className="font-display text-lg">You have an invitation</span>
+        <p className="max-w-sm text-[13px] leading-relaxed text-mute">
+          {invitation.email} has been invited to join {invitation.organization_name_snapshot}.
+        </p>
+        <Link
+          href="/invite/accept"
+          className="mt-1 border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-hi"
+        >
+          Accept invitation
+        </Link>
+      </div>
+    );
+  }
+
+  const pendingGymName =
+    typeof user.user_metadata?.pending_gym_name === "string"
+      ? user.user_metadata.pending_gym_name
+      : "";
+
+  return (
+    <div className="flex min-h-screen items-center justify-center px-4 py-10">
+      <div className="flex w-full max-w-sm flex-col overflow-hidden border-[1.5px] border-ink bg-paper">
+        <div className="flex flex-col gap-4 bg-ink px-6 py-8 text-paper">
+          <h1 className="font-display text-[26px] leading-[1.05] tracking-[-0.03em]">
+            Almost there.
+          </h1>
+          <p className="max-w-[260px] text-[12.5px] leading-relaxed text-mute3">
+            Confirm your gym&apos;s name to finish setting up your account.
+          </p>
+        </div>
+
+        <FinishSignupForm defaultGymName={pendingGymName} />
+
+        <div className="px-6 pb-6">
+          <form action={signOut}>
+            <button type="submit" className="text-[11px] font-medium text-mute hover:text-ink">
+              Sign out
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}

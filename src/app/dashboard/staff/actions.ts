@@ -1,11 +1,11 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { createServiceClient } from "@/core/db/service-client";
+import { resolveOrigin } from "@/core/http/resolve-origin";
 
 // This file lives outside src/features/** on purpose: sending an invite
 // needs supabase.auth.admin.inviteUserByEmail, which needs the service-role
@@ -20,15 +20,6 @@ const inviteStaffSchema = z.object({
 });
 
 export type InviteStaffState = { error: string | null };
-
-async function resolveOrigin(): Promise<string> {
-  const requestHeaders = await headers();
-  const host = requestHeaders.get("host");
-  const proto =
-    requestHeaders.get("x-forwarded-proto") ??
-    (process.env.NODE_ENV === "development" ? "http" : "https");
-  return `${proto}://${host}`;
-}
 
 export async function inviteStaff(
   _prev: InviteStaffState,

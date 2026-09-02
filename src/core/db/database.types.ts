@@ -267,7 +267,17 @@ export type Database = {
     // postgrest-js's GenericSchema requires these keys to exist even when
     // empty — omitting them silently collapses every row type to `never`.
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      complete_gym_signup: {
+        Args: {
+          p_org_name: string;
+          p_org_slug: string;
+          p_gym_name: string;
+          p_branch_name?: string;
+        };
+        Returns: string;
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };

@@ -54,9 +54,10 @@ export async function getSessionContext(requestedBranchId?: string): Promise<Ses
 
   const membership = memberships?.[0];
   if (!membership) {
-    throw new Error(
-      "This account has no staff membership yet. Run scripts/seed-demo.mjs, or ask an owner to invite this account.",
-    );
+    // Signed in but not part of any gym yet — mid-signup (see /onboarding),
+    // an unaccepted invite, or a seed/admin gap. /onboarding/finish sorts
+    // out which of those it is and what to show.
+    redirect("/onboarding/finish");
   }
 
   const { data: organization, error: orgError } = await supabase

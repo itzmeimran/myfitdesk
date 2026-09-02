@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useActionState } from "react";
 import { signIn, type SignInState } from "@/features/auth/actions";
 
@@ -71,6 +72,13 @@ export default function LoginPage() {
           >
             {pending ? "Signing in…" : "Sign in"}
           </button>
+
+          <Link
+            href="/signup"
+            className="text-center text-[11px] font-medium text-mute hover:text-ink"
+          >
+            New gym? Create an account
+          </Link>
         </form>
       </div>
     </div>

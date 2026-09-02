@@ -143,6 +143,35 @@ check for a TLS interception issue first (see Known gotchas below) before assumi
   dashboard header still shows the tenant's own initials (that's gym identity, not app branding),
   and in-app copy still says "FitDesk" in a few places (nav, dashboard header). Say the word if
   those should change too.
+- **Self-service signup** (`supabase/migrations/0004_gym_signup.sql`, `/signup`,
+  `src/features/onboarding/`): a first-time owner signs up with gym name + email + password and
+  lands on `/dashboard` with their own org/gym/branch already created. The org/gym/branch/
+  owner-membership creation is one atomic step, not four separate inserts from Next.js — a new
+  `complete_gym_signup` **SQL function** (`SECURITY DEFINER`, owned by `postgres` so it bypasses
+  RLS for this one narrow operation) does all four inserts in a single transaction. This is
+  plan.md §18.4's "signup RPC" carve-out, done as an actual Postgres RPC rather than a
+  service-role call from application code — no `src/core/db/service-client.ts` import anywhere in
+  this feature, so it needed no ESLint boundary exception and lives entirely inside
+  `src/features/**`. Guards against an existing member calling it to spawn a second org for
+  themselves (single-org assumption, same as everywhere else right now).
+  **Flow**: `signUpForGym` (`src/features/auth/actions.ts`) just calls `supabase.auth.signUp()`,
+  stashing the gym name in the new user's `user_metadata.pending_gym_name` (this is what survives
+  the gap if the Supabase project requires email confirmation — it works from any device, unlike a
+  cookie, since it's stored on the user's own account). If a session comes back immediately
+  (confirmation off), they're sent straight to `/onboarding/finish`; otherwise the page shows
+  "check your email" and `/auth/callback` (already built for staff invites, reused as-is) lands
+  them on `/onboarding/finish` once they click the link. That page reads back
+  `pending_gym_name`, shows it in an editable field, and `completeGymSignup` calls the RPC on
+  submit, then redirects to `/dashboard`. **`getSessionContext()` changed**: an authenticated user
+  with zero `staff_memberships` rows used to hard-`throw` (an ugly crash page) — it now
+  `redirect("/onboarding/finish")` instead, since "signed in, no membership yet" is now a normal
+  mid-onboarding state, not just an error condition. `/onboarding/finish` itself also checks for a
+  pending staff invitation first and points there instead, so someone who was invited to an
+  existing gym doesn't accidentally create an unrelated second one. Verified by
+  `tsc`/`eslint`/`next build` only — same no-egress caveat as the rest of this session's work, and
+  this one's especially unverified: it was never run against a real Supabase project, so whether
+  the project's actual email-confirmation setting (on vs. off) is handled correctly in practice is
+  unconfirmed, and the SQL function itself has never executed for real.
 
 ## Not built yet
 
