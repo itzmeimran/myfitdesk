@@ -222,13 +222,52 @@ these. Worth remembering next time something "passes every check" but hasn't bee
   the project's actual email-confirmation setting (on vs. off) is handled correctly in practice is
   unconfirmed, and the SQL function itself has never executed for real.
 
+### Design-critique-alignment pass (migration `0005`)
+
+A follow-up session re-fetched the original `Gym Owner Dashboard.dc.html` mockup via `DesignSync`
+and diffed every screen against the live build to close richness gaps the first pass left out.
+Added, all wired to real data (no fabricated numbers):
+- **Overview**: a "Collected this month" card (succeeded-this-month + pending-confirmation sums,
+  links to Payments), an "Across branches" strip (only shown with >1 branch), an "Expiring this
+  week" list with **Remind** (`wa.me` deep link, no backend needed), **Call** (`tel:` link) and
+  **Renew** (links to the member's detail page) actions, and a "Lapsed memberships" card with a
+  Review-list link. All computed by `src/features/dashboard/queries.ts`.
+- **Payments**: Collected/Pending summary tiles at the top of Transactions (same revenue query).
+- **Plans**: a share-of-members progress bar per plan (`countActiveSubscriptionsByPlan`).
+- **Member detail**: a lifetime-value figure under payment history.
+- **Roles** (renamed from "Staff" in the nav — same route, `/dashboard/staff`): role-description
+  cards (Owner/Staff/Trainer, with scope text + permission chips + live per-role headcount) above
+  the existing invite flow, matching the design's Roles screen.
+- **A third role, `trainer`**: added to `staff_memberships.role`/`staff_invitations.role` (was
+  `owner`/`staff` only). Trainers get the same branch-scoped read access as staff on
+  members/subscriptions but **no payment access at all** and no write access to
+  members/subscriptions (`app.is_owner_or_staff()` gates those in RLS) — matches the design's Roles
+  screen copy exactly. Per-member assignment ("sees *assigned* members") isn't built — attendance is
+  still deferred to MVP2 — so a trainer currently sees every member on their branch, same as staff.
+- **Settings**, expanded gym profile: timings (opens/closes), contact phone/email, street address,
+  country→state→city cascading selects with validation (`src/features/settings/geo.ts`, small
+  hardcoded India/UAE/Singapore list, mirrors the mockup's), postal code. Plus a third reminder
+  toggle (weekly owner digest) and a default-channel picker (WhatsApp/SMS), and a membership-policy
+  card (grace period, week-start day) — same "groundwork only, nothing acts on this yet" pattern as
+  the original two reminder toggles. An **Account** section was added too: email/role, a real
+  **Export member data (CSV)** button (`/dashboard/settings/export-members`, a Route Handler that
+  streams the current branch's members as CSV — genuinely functional, not a stub), and Sign out.
+- **Explicitly NOT built**, by deliberate decision against the mockup: the mockup's Settings screen
+  has a Billing section (GSTIN, invoice prefix, "Show GST on invoices" toggle) — skipped because tax
+  is explicitly out of MVP scope (see "Decisions already made" below); reversing that call would
+  need `tax_minor`-style schema work that hasn't happened.
+- Verified by `tsc`/`eslint`/`next build` only (this environment has no Supabase egress — see Known
+  gotchas). Migration `0005_trainer_role_and_gym_profile.sql` has never run against the live
+  project; nothing in this pass has been clicked through against real data.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
 `9e939f7d-a209-473d-8365-fee8b5d42f35`, file "Gym Owner Dashboard.dc.html" — re-fetchable via the
 `DesignSync` tool if useful for visual reference), every screen in that design
 (Login/Overview/Members/Payments/Plans/Branches/Staff/Settings) is now rebuilt against real data
-(see "What's built"). Still to build:
+(see "What's built"), including the richness gaps closed in the design-critique-alignment pass
+above. Still to build:
 
 1. Attendance — explicitly deferred to "MVP 2" per user instruction. Do not build unless asked.
 2. Multi-org staff invites (person already has a Supabase Auth account) and revoking an *accepted*
@@ -271,8 +310,10 @@ From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Des
 
 ## Decisions already made — don't re-litigate
 
-Roles: only Super User / Owner / Staff (not the 7-role RBAC in plan.md §5) — permission-key layer
-kept underneath so more roles are a data change later, but only two roles are seeded. Payments:
+Roles: Owner / Staff / Trainer (not the 7-role RBAC in plan.md §5) — permission-key layer kept
+underneath so further roles are still just a data change. Trainer was added in the
+design-critique-alignment pass (migration `0005`): branch-scoped read access, no payments, no
+member/subscription writes. Payments:
 offline recording only, UPI gets manual owner confirmation, no payment gateway. Tax: explicitly
 excluded from MVP — `tax_minor`-style columns are NOT even in this trimmed schema yet (add them
 when tax is actually built, per plan.md §12.3's reasoning). No dummy/mock business data anywhere —

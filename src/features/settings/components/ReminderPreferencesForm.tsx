@@ -11,9 +11,13 @@ const initialState: UpdateReminderPreferencesState = { error: null };
 export function ReminderPreferencesForm({
   renewalRemindersEnabled,
   paymentRemindersEnabled,
+  weeklyDigestEnabled,
+  defaultChannel,
 }: {
   renewalRemindersEnabled: boolean;
   paymentRemindersEnabled: boolean;
+  weeklyDigestEnabled: boolean;
+  defaultChannel: "WhatsApp" | "SMS";
 }) {
   const [state, formAction, pending] = useActionState(updateReminderPreferences, initialState);
 
@@ -45,6 +49,30 @@ export function ReminderPreferencesForm({
           defaultChecked={paymentRemindersEnabled}
           className="h-4 w-4"
         />
+      </label>
+
+      <label className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
+        <span className="text-[12.5px] font-bold">Weekly owner digest</span>
+        <input
+          type="checkbox"
+          name="weeklyDigestEnabled"
+          defaultChecked={weeklyDigestEnabled}
+          className="h-4 w-4"
+        />
+      </label>
+
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+          Default reminder channel
+        </span>
+        <select
+          name="defaultChannel"
+          defaultValue={defaultChannel}
+          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
+        >
+          <option value="WhatsApp">WhatsApp</option>
+          <option value="SMS">SMS</option>
+        </select>
       </label>
 
       {state.error ? (

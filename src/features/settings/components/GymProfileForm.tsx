@@ -1,20 +1,48 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { updateGymProfile, type UpdateGymProfileState } from "@/features/settings/actions";
+import { GEO, statesFor, citiesFor } from "@/features/settings/geo";
 
-const initialState: UpdateGymProfileState = { error: null };
+const initialState: UpdateGymProfileState = { fieldErrors: {}, formError: null };
+
+const inputClass = (hasError: boolean) =>
+  `border-[1.5px] px-3 py-2.5 text-[13px] font-body outline-none focus:border-ink ${
+    hasError ? "border-accent" : "border-line"
+  } bg-paper text-ink`;
 
 export function GymProfileForm({
   name,
   timezone,
   currency,
+  contactPhone,
+  contactEmail,
+  opensAt,
+  closesAt,
+  address,
+  country,
+  state,
+  city,
+  postalCode,
 }: {
   name: string;
   timezone: string;
   currency: string;
+  contactPhone: string | null;
+  contactEmail: string | null;
+  opensAt: string | null;
+  closesAt: string | null;
+  address: string | null;
+  country: string | null;
+  state: string | null;
+  city: string | null;
+  postalCode: string | null;
 }) {
-  const [state, formAction, pending] = useActionState(updateGymProfile, initialState);
+  const [formState, formAction, pending] = useActionState(updateGymProfile, initialState);
+  const [selectedCountry, setSelectedCountry] = useState(country ?? "");
+  const [selectedState, setSelectedState] = useState(state ?? "");
+  const [selectedCity, setSelectedCity] = useState(city ?? "");
+  const errors = formState.fieldErrors;
 
   return (
     <form action={formAction} className="flex flex-col gap-3 border-[1.5px] border-line p-4">
@@ -23,53 +51,165 @@ export function GymProfileForm({
       </span>
 
       <label className="flex flex-col gap-1.5">
-        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Name</span>
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Gym name</span>
         <input
           name="name"
           defaultValue={name}
           required
-          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
+          className={inputClass(!!errors.name)}
         />
+        {errors.name ? <span className="text-[10px] font-semibold text-accent">{errors.name}</span> : null}
       </label>
 
       <div className="grid grid-cols-2 gap-2.5">
         <label className="flex flex-col gap-1.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-            Timezone
-          </span>
-          <input
-            name="timezone"
-            defaultValue={timezone}
-            required
-            className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-          />
+          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Timezone</span>
+          <input name="timezone" defaultValue={timezone} required className={inputClass(!!errors.timezone)} />
         </label>
         <label className="flex flex-col gap-1.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-            Currency
-          </span>
+          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Currency</span>
           <input
             name="currency"
             defaultValue={currency}
             required
             maxLength={3}
-            className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] uppercase outline-none focus:border-ink"
+            className={`${inputClass(!!errors.currency)} uppercase`}
           />
         </label>
       </div>
 
-      {state.error ? (
+      <div className="grid grid-cols-2 gap-2.5">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Opens at</span>
+          <input type="time" name="opensAt" defaultValue={opensAt ?? ""} className={inputClass(false)} />
+        </label>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Closes at</span>
+          <input type="time" name="closesAt" defaultValue={closesAt ?? ""} className={inputClass(false)} />
+        </label>
+      </div>
+
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Contact number</span>
+        <input name="contactPhone" defaultValue={contactPhone ?? ""} className={inputClass(false)} />
+      </label>
+
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Email</span>
+        <input
+          type="email"
+          name="contactEmail"
+          defaultValue={contactEmail ?? ""}
+          className={inputClass(!!errors.contactEmail)}
+        />
+        {errors.contactEmail ? (
+          <span className="text-[10px] font-semibold text-accent">{errors.contactEmail}</span>
+        ) : null}
+      </label>
+
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Street address</span>
+        <textarea
+          name="address"
+          rows={2}
+          defaultValue={address ?? ""}
+          placeholder="2nd Floor, 100 Ft Road, Indiranagar"
+          className={`${inputClass(!!errors.address)} resize-none leading-relaxed`}
+        />
+        {errors.address ? <span className="text-[10px] font-semibold text-accent">{errors.address}</span> : null}
+      </label>
+
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Country</span>
+        <select
+          name="country"
+          value={selectedCountry}
+          onChange={(e) => {
+            setSelectedCountry(e.target.value);
+            setSelectedState("");
+            setSelectedCity("");
+          }}
+          className={inputClass(!!errors.country)}
+        >
+          <option value="">Select country</option>
+          {Object.keys(GEO).map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+        {errors.country ? <span className="text-[10px] font-semibold text-accent">{errors.country}</span> : null}
+      </label>
+
+      <div className="grid grid-cols-2 gap-2.5">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">State</span>
+          <select
+            name="state"
+            value={selectedState}
+            onChange={(e) => {
+              setSelectedState(e.target.value);
+              setSelectedCity("");
+            }}
+            disabled={!selectedCountry}
+            className={`${inputClass(!!errors.state)} disabled:opacity-50`}
+          >
+            <option value="">Select state</option>
+            {statesFor(selectedCountry).map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+          {errors.state ? <span className="text-[10px] font-semibold text-accent">{errors.state}</span> : null}
+        </label>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">City</span>
+          <select
+            name="city"
+            value={selectedCity}
+            onChange={(e) => setSelectedCity(e.target.value)}
+            disabled={!selectedState}
+            className={`${inputClass(!!errors.city)} disabled:opacity-50`}
+          >
+            <option value="">Select city</option>
+            {citiesFor(selectedCountry, selectedState).map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          {errors.city ? <span className="text-[10px] font-semibold text-accent">{errors.city}</span> : null}
+        </label>
+      </div>
+
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Postal code</span>
+        <input
+          name="postalCode"
+          defaultValue={postalCode ?? ""}
+          inputMode="numeric"
+          maxLength={6}
+          placeholder="560038"
+          className={`${inputClass(!!errors.postalCode)} tracking-[0.08em]`}
+        />
+        {errors.postalCode ? (
+          <span className="text-[10px] font-semibold text-accent">{errors.postalCode}</span>
+        ) : null}
+      </label>
+
+      {formState.formError ? (
         <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
-          {state.error}
+          {formState.formError}
         </p>
       ) : null}
 
       <button
         type="submit"
         disabled={pending}
-        className="bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink disabled:opacity-60"
+        className="mt-0.5 border-[1.5px] border-ink bg-ink py-2.5 text-[12px] font-bold uppercase tracking-[0.12em] text-hi disabled:opacity-60"
       >
-        {pending ? "Saving…" : "Save gym profile"}
+        {pending ? "Saving…" : "Save profile"}
       </button>
     </form>
   );
