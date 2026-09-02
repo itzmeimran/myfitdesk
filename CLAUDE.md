@@ -825,6 +825,78 @@ rather than fabricate one"). Closed at the source instead of continuing to paper
   migration has never run against the live project, so `complete_gym_signup`'s new signature and the
   invite-accept insert's two new columns are unexercised against real Postgres.
 
+### Add-member wizard / receipt sheet brought back in line with the design reference
+
+The user pointed out the live "New member" wizard and payment receipt sheet had drifted from the
+original `Gym Owner Dashboard.dc.html` mockup and attached fresh screenshots of the reference. Fixed
+without introducing any fabricated fields (still no invoice numbers or a payer's UPI VPA anywhere —
+neither exists in this schema):
+- **`AddMemberWizard.tsx` step 2** ("Plan & start"): the old "Custom fee — overrides the plan price"
+  text input (which folded a full price override into the same field the design doesn't have) is
+  replaced by an "Add joining fee" on/off toggle matching the mockup, revealing a one-time-amount
+  input when on. This is a real, user-entered add-on charged alongside the plan price — not a
+  hardcoded ₹1,500 like the mockup's static example — and it's kept out of `sellMembership`'s
+  `priceRupees` entirely (that still gets just the plan's real list price, unmodified) so a
+  membership's recorded price stays accurate; the fee only adds to the amount collected in step 3.
+- **Step 3** ("Payment"): the amount card is no longer a freeform editable total — it now shows a
+  real breakdown (`{plan} plan ₹X` + `Joining fee ₹Y` when set) summing to a computed, non-editable
+  total, matching the mockup. Payment-mode chips are now UPI/Cash/Card/**Pay later** (was
+  UPI/Cash/Card/Bank transfer plus a separate "Pay later" button below) — selecting Pay later turns
+  the single CTA into "Continue" and skips `recordPayment` entirely, matching the mockup's one-CTA
+  layout. A new Summary card (Name/Mobile/Branch/Plan/Period) was added below, built entirely from
+  values already held in the wizard's own state — no new data source needed.
+- **`ReceiptSheet.tsx`**: two of the mockup's receipt fields turned out to be real, already-stored
+  columns nobody had joined in — `payments.branch_id` and `payments.recorded_by` — so **Branch** and
+  **Collected by** rows are now genuinely shown (via `listStaffMemberships` + `displayName()` for the
+  latter), wired through `PaymentHistoryList`, the member-detail page, and the Payments page (each
+  builds a small id→name/branch map alongside its existing query). **Invoice number** and **paid
+  from** (the UPI payer's VPA) are still not shown — this schema has no invoicing sequence and never
+  captures a payer's VPA, so adding them would mean inventing data, which is against this project's
+  explicit "no dummy business data" rule. In their place, the mockup's "Share receipt"/"Download PDF"
+  buttons became one real **"Share receipt"** action (Web Share API, falling back to copy-to-
+  clipboard) — "Download PDF" was dropped rather than faked, since there's no PDF generation anywhere
+  in this app. "Send receipt to member" is now a real `wa.me` deep link (same pattern as every other
+  WhatsApp touchpoint in this app), shown only when the member has a phone on file. The Covers block
+  also moved out of the plain field-list into its own bordered box, matching the mockup.
+- Verified by `tsc`/`eslint`/`next build` only (all three clean) — same no-egress caveat as the rest
+  of this file; none of this has been clicked through against live data or a real device's Web Share
+  API.
+
+### Transactions list + receipt sheet, second alignment pass (owner confirm/reject moved into the sheet)
+
+The user sent two more reference screenshots — the Transactions list and a pending-payment receipt —
+and asked to keep fixing screens to match, while flagging one thing to hold the line on: the
+reference receipt shows a "Send payment link again" primary action plus "Instrument"/"Reference: Not
+generated" fields, which describe an online payment-gateway flow. This app deliberately has **no
+payment gateway** — offline recording + manual owner confirmation only (see "Decisions already
+made") — so building a fake "send payment link" button would be exactly the kind of fabricated
+capability this project's rules forbid. Real equivalent shipped instead:
+- **Transactions row** (`dashboard/payments/page.tsx`): rebuilt to match the mockup's layout —
+  title/subtitle on the left (`"{plan} renewal · {date} · {mode}"`, or `"{method} payment"` when the
+  payment isn't tied to a subscription — new shared `methodLabel()` in
+  `features/payments/method-label.ts`, also now used by the member-detail page instead of its own
+  copy), amount + a `›` chevron on the right, no separate status-badge chip. A pending payment's
+  amount renders in accent with a small "Due" tag under it, and its subtitle's third segment reads
+  "Awaiting" instead of the method — both real, since this app only ever puts UPI payments into
+  `pending_confirmation`. Needed one new bulk query (`member_subscriptions` by id, for
+  `plan_name_snapshot`) since the page didn't fetch subscriptions before.
+- **Confirm/Reject moved into `ReceiptSheet`**: previously two `SubmitButton`-wrapped forms sat
+  beside the row as siblings; the mockup's row has no inline actions, so they moved inside the sheet
+  itself (below Share/Send), gated behind new `canConfirm`/`paymentId`/`confirmAction`/`rejectAction`
+  props — `dashboard/payments/page.tsx` passes `confirmPayment`/`cancelPendingPayment` straight
+  through as the action props (Next allows forwarding a server action reference into a Client
+  Component as a prop). `canConfirm` is only ever `true` for an owner on a still-`pending_confirmation`
+  row, same gate as before. This is the real analogue of the mockup's "Send payment link again" for
+  an app with manual confirmation instead of a gateway — deliberately not a copy of that button's
+  wording or its (nonexistent here) capability.
+- **`ReceiptSheet` Mode row**: kept showing the real method (e.g. "UPI") rather than switching to
+  "Awaiting" the way the mockup's field-list does — this app's `pending_confirmation` status is only
+  ever reached via UPI, so echoing "Awaiting" there would just restate the Status row while hiding
+  which method was actually used. "Instrument" and "Reference: Not generated" aren't shown at all —
+  neither concept exists in this schema (still no invoicing sequence, no gateway response payload).
+- Verified by `tsc`/`eslint`/`next build` only (all three clean), same no-egress caveat as the rest of
+  this file — unexercised against live data.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

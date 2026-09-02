@@ -5,8 +5,10 @@ import { confirmPayment, cancelPendingPayment } from "@/features/payments/action
 import { ReceiptSheet } from "@/features/payments/components/ReceiptSheet";
 import { getRevenueSummary } from "@/features/dashboard/queries";
 import { formatMinor } from "@/core/money/format";
+import { methodLabel } from "@/features/payments/method-label";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { SubmitButton } from "@/components/SubmitButton";
+import { listStaffMemberships } from "@/features/staff/queries";
+import { displayName } from "@/core/text/display-name";
 
 export default async function PaymentsPage({
   searchParams,
@@ -24,19 +26,32 @@ export default async function PaymentsPage({
   }
 
   const supabase = await createClient();
-  const [payments, revenue] = await Promise.all([
+  const [payments, revenue, staff] = await Promise.all([
     listPaymentsForBranch(supabase, ctx.organization.id, ctx.currentBranch.id),
     getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id),
+    listStaffMemberships(supabase, ctx.organization.id),
   ]);
 
   const memberIds = [...new Set(payments.map((p) => p.member_id))];
   const { data: memberRows } =
     memberIds.length > 0
-      ? await supabase.from("members").select("id, first_name, last_name").in("id", memberIds)
-      : { data: [] as { id: string; first_name: string; last_name: string | null }[] };
+      ? await supabase.from("members").select("id, first_name, last_name, phone_e164").in("id", memberIds)
+      : { data: [] as { id: string; first_name: string; last_name: string | null; phone_e164: string | null }[] };
   const memberNames = new Map(
     (memberRows ?? []).map((m) => [m.id, `${m.first_name} ${m.last_name ?? ""}`.trim()]),
   );
+  const memberPhones = new Map((memberRows ?? []).map((m) => [m.id, m.phone_e164]));
+  const branchNamesById = new Map(ctx.branches.map((b) => [b.id, b.name]));
+  const staffNamesById = new Map(
+    staff.map((s) => [s.user_id, displayName({ firstName: s.first_name, lastName: s.last_name, email: s.email })]),
+  );
+
+  const subscriptionIds = [...new Set(payments.map((p) => p.subscription_id).filter((id): id is string => !!id))];
+  const { data: subscriptionRows } =
+    subscriptionIds.length > 0
+      ? await supabase.from("member_subscriptions").select("id, plan_name_snapshot").in("id", subscriptionIds)
+      : { data: [] as { id: string; plan_name_snapshot: string }[] };
+  const planNamesBySubscriptionId = new Map((subscriptionRows ?? []).map((s) => [s.id, s.plan_name_snapshot]));
 
   const isOwner = ctx.role === "owner";
 
@@ -72,57 +87,52 @@ export default async function PaymentsPage({
         </div>
       ) : (
         <div className="flex flex-col">
-          {payments.map((p) => (
-            <div key={p.id} className="flex items-center justify-between gap-3 border-b border-line py-3">
+          {payments.map((p) => {
+            const isPending = p.status === "pending_confirmation";
+            const planName = p.subscription_id ? planNamesBySubscriptionId.get(p.subscription_id) : null;
+            const title = planName ? `${planName} renewal` : `${methodLabel(p.method)} payment`;
+            const subtitle = `${title} · ${new Date(p.paid_at).toLocaleDateString("en-GB", {
+              day: "numeric",
+              month: "short",
+            })} · ${isPending ? "Awaiting" : methodLabel(p.method)}`;
+
+            return (
               <ReceiptSheet
-                className="flex min-w-0 flex-1 flex-col gap-0.5 text-left transition-colors hover:text-accent"
+                key={p.id}
+                className="flex w-full items-center gap-3 border-b border-line py-3 text-left hover:bg-sand/40"
                 memberName={memberNames.get(p.member_id) ?? "Member"}
+                memberPhone={memberPhones.get(p.member_id) ?? null}
                 amountMinor={p.amount_minor}
                 currency={p.currency}
                 method={p.method}
                 status={p.status}
                 reference={p.reference}
                 paidAt={p.paid_at}
+                branchName={branchNamesById.get(p.branch_id) ?? null}
+                collectedByName={p.recorded_by ? staffNamesById.get(p.recorded_by) ?? null : null}
+                paymentId={p.id}
+                canConfirm={isOwner && isPending}
+                confirmAction={confirmPayment}
+                rejectAction={cancelPendingPayment}
               >
-                <span className="truncate text-[13px] font-bold">
-                  {memberNames.get(p.member_id) ?? "Member"}
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="truncate text-[13px] font-bold">
+                    {memberNames.get(p.member_id) ?? "Member"}
+                  </span>
+                  <span className="text-[10.5px] text-mute">{subtitle}</span>
                 </span>
-                <span className="text-[10.5px] text-mute">
-                  {formatMinor(p.amount_minor, p.currency)} · {p.method} ·{" "}
-                  {new Date(p.paid_at).toLocaleDateString("en-GB")}
+                <span className="flex flex-shrink-0 flex-col items-end gap-0.5">
+                  <span className={`text-[13px] font-bold ${isPending ? "text-accent" : ""}`}>
+                    {formatMinor(p.amount_minor, p.currency)}
+                  </span>
+                  {isPending ? (
+                    <span className="text-[9px] font-bold uppercase tracking-[0.08em] text-accent">Due</span>
+                  ) : null}
                 </span>
+                <span className="flex-shrink-0 text-mute3">›</span>
               </ReceiptSheet>
-
-              <div className="flex flex-shrink-0 items-center gap-2">
-                <span className="bg-sand px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
-                  {p.status.replace("_", " ")}
-                </span>
-
-                {p.status === "pending_confirmation" && isOwner ? (
-                  <>
-                    <form action={confirmPayment}>
-                      <input type="hidden" name="paymentId" value={p.id} />
-                      <SubmitButton
-                        pendingLabel="Confirming…"
-                        className="border-[1.5px] border-ink bg-ink px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.97]"
-                      >
-                        Confirm
-                      </SubmitButton>
-                    </form>
-                    <form action={cancelPendingPayment}>
-                      <input type="hidden" name="paymentId" value={p.id} />
-                      <SubmitButton
-                        pendingLabel="Rejecting…"
-                        className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
-                      >
-                        Reject
-                      </SubmitButton>
-                    </form>
-                  </>
-                ) : null}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

@@ -15,6 +15,8 @@ export type PaymentHistoryEntry = {
   reference: string | null;
   paidAt: string;
   covers: string | null;
+  branchName: string | null;
+  collectedByName: string | null;
 };
 
 const PAGE_SIZES = [3, 5, 10];
@@ -25,10 +27,12 @@ const PAGE_SIZES = [3, 5, 10];
 export function PaymentHistoryList({
   entries,
   memberName,
+  memberPhone,
   defaultPageSize = 3,
 }: {
   entries: PaymentHistoryEntry[];
   memberName: string;
+  memberPhone?: string | null;
   defaultPageSize?: number;
 }) {
   const [pageSize, setPageSize] = useState(defaultPageSize);
@@ -47,6 +51,7 @@ export function PaymentHistoryList({
             key={entry.id}
             className="flex items-center gap-2.5 border-b border-line py-2.5 text-left hover:bg-sand/40"
             memberName={memberName}
+            memberPhone={memberPhone}
             amountMinor={entry.amountMinor}
             currency={entry.currency}
             method={entry.method}
@@ -54,6 +59,8 @@ export function PaymentHistoryList({
             reference={entry.reference}
             paidAt={entry.paidAt}
             covers={entry.covers}
+            branchName={entry.branchName}
+            collectedByName={entry.collectedByName}
           >
             <span
               className={`h-8 w-[3px] flex-shrink-0 ${
