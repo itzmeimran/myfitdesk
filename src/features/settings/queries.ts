@@ -5,11 +5,15 @@ import type { Database } from "@/core/db/database.types";
 export type NotificationPreferences = {
   renewalRemindersEnabled: boolean;
   paymentRemindersEnabled: boolean;
+  weeklyDigestEnabled: boolean;
+  defaultChannel: "WhatsApp" | "SMS";
 };
 
 const DEFAULT_PREFERENCES: NotificationPreferences = {
   renewalRemindersEnabled: false,
   paymentRemindersEnabled: false,
+  weeklyDigestEnabled: false,
+  defaultChannel: "WhatsApp",
 };
 
 // No row means the organization has never saved preferences yet — that's
@@ -35,5 +39,7 @@ export async function getNotificationPreferences(
   return {
     renewalRemindersEnabled: data.renewal_reminders_enabled,
     paymentRemindersEnabled: data.payment_reminders_enabled,
+    weeklyDigestEnabled: data.weekly_digest_enabled,
+    defaultChannel: data.default_channel,
   };
 }

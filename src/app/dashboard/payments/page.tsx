@@ -3,6 +3,7 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { listPaymentsForBranch } from "@/features/payments/queries";
 import { confirmPayment, cancelPendingPayment } from "@/features/payments/actions";
+import { getRevenueSummary } from "@/features/dashboard/queries";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 
@@ -22,11 +23,31 @@ export default async function PaymentsPage({
   }
 
   const supabase = await createClient();
-  const payments = await listPaymentsForBranch(supabase, ctx.organization.id, ctx.currentBranch.id);
+  const [payments, revenue] = await Promise.all([
+    listPaymentsForBranch(supabase, ctx.organization.id, ctx.currentBranch.id),
+    getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id),
+  ]);
   const isOwner = ctx.role === "owner";
 
   return (
     <div className="flex flex-col gap-5 px-4 py-5">
+      <h1 className="font-display text-2xl tracking-[-0.025em]">Transactions</h1>
+
+      <div className="flex gap-2.5">
+        <div className="flex flex-1 flex-col gap-1 border-[1.5px] border-line p-2.5">
+          <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">Collected</span>
+          <span className="font-display text-[17px] tracking-[-0.02em]">
+            {formatMinor(revenue.collectedMinor, revenue.currency)}
+          </span>
+        </div>
+        <div className="flex flex-1 flex-col gap-1 border-[1.5px] border-line p-2.5">
+          <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">Pending</span>
+          <span className="font-display text-[17px] tracking-[-0.02em] text-accent">
+            {formatMinor(revenue.pendingMinor, revenue.currency)}
+          </span>
+        </div>
+      </div>
+
       <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
         {payments.length} payment{payments.length === 1 ? "" : "s"}
       </span>

@@ -3,6 +3,8 @@ import { createClient } from "@/core/db/server-client";
 import { getNotificationPreferences } from "@/features/settings/queries";
 import { GymProfileForm } from "@/features/settings/components/GymProfileForm";
 import { ReminderPreferencesForm } from "@/features/settings/components/ReminderPreferencesForm";
+import { MembershipPolicyForm } from "@/features/settings/components/MembershipPolicyForm";
+import { signOut } from "@/features/auth/actions";
 
 export default async function SettingsPage() {
   const ctx = await getSessionContext();
@@ -24,21 +26,67 @@ export default async function SettingsPage() {
           </span>
         </div>
         <p className="text-[11.5px] text-mute">Only an owner can change these settings.</p>
+        <form action={signOut}>
+          <button
+            type="submit"
+            className="w-full border-[1.5px] border-accent py-2.5 text-[12px] font-bold text-accent hover:bg-accent hover:text-paper"
+          >
+            Sign out
+          </button>
+        </form>
       </div>
     );
   }
 
+  const org = ctx.organization;
+
   return (
     <div className="flex flex-col gap-5 px-4 py-5">
+      <h1 className="font-display text-2xl tracking-[-0.025em]">Settings</h1>
+
       <GymProfileForm
-        name={ctx.organization.name}
-        timezone={ctx.organization.default_timezone}
-        currency={ctx.organization.default_currency}
+        name={org.name}
+        timezone={org.default_timezone}
+        currency={org.default_currency}
+        contactPhone={org.contact_phone}
+        contactEmail={org.contact_email}
+        opensAt={org.opens_at}
+        closesAt={org.closes_at}
+        address={org.address_line}
+        country={org.country}
+        state={org.state}
+        city={org.city}
+        postalCode={org.postal_code}
       />
       <ReminderPreferencesForm
         renewalRemindersEnabled={preferences.renewalRemindersEnabled}
         paymentRemindersEnabled={preferences.paymentRemindersEnabled}
+        weeklyDigestEnabled={preferences.weeklyDigestEnabled}
+        defaultChannel={preferences.defaultChannel}
       />
+      <MembershipPolicyForm gracePeriodDays={org.grace_period_days} weekStart={org.week_start} />
+
+      <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
+        <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Account</span>
+        <div className="flex flex-col gap-0.5">
+          <span className="text-[12.5px] font-bold">{ctx.email}</span>
+          <span className="text-[10.5px] capitalize text-mute">{ctx.role}</span>
+        </div>
+        <a
+          href={ctx.currentBranch ? `/dashboard/settings/export-members?branch=${ctx.currentBranch.id}` : "#"}
+          className="border-[1.5px] border-ink py-2.5 text-center text-[12px] font-bold text-ink hover:bg-ink hover:text-paper"
+        >
+          Export member data (CSV)
+        </a>
+        <form action={signOut}>
+          <button
+            type="submit"
+            className="w-full border-[1.5px] border-accent py-2.5 text-[12px] font-bold text-accent hover:bg-accent hover:text-paper"
+          >
+            Sign out
+          </button>
+        </form>
+      </div>
     </div>
   );
 }

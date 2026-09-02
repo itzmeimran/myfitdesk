@@ -36,6 +36,10 @@ export default async function MemberDetailPage({
     listSubscriptionsForMember(supabase, ctx.organization.id, memberId),
     listPaymentsForMember(supabase, ctx.organization.id, memberId),
   ]);
+  const lifetimeValueMinor = payments
+    .filter((p) => p.status === "succeeded")
+    .reduce((sum, p) => sum + p.amount_minor, 0);
+  const ltvCurrency = payments[0]?.currency ?? ctx.organization.default_currency;
 
   return (
     <div className="flex flex-col gap-5 px-4 py-5">
@@ -98,21 +102,27 @@ export default async function MemberDetailPage({
             No payments recorded yet.
           </p>
         ) : (
-          <div className="flex flex-col">
-            {payments.map((p) => (
-              <div key={p.id} className="flex items-center justify-between gap-3 border-b border-line py-2.5">
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="text-[13px] font-bold">{formatMinor(p.amount_minor, p.currency)}</span>
-                  <span className="text-[10.5px] text-mute">
-                    {p.method} · {new Date(p.paid_at).toLocaleDateString("en-GB")}
+          <>
+            <div className="flex flex-col">
+              {payments.map((p) => (
+                <div key={p.id} className="flex items-center justify-between gap-3 border-b border-line py-2.5">
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className="text-[13px] font-bold">{formatMinor(p.amount_minor, p.currency)}</span>
+                    <span className="text-[10.5px] text-mute">
+                      {p.method} · {new Date(p.paid_at).toLocaleDateString("en-GB")}
+                    </span>
+                  </div>
+                  <span className="flex-shrink-0 bg-sand px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em]">
+                    {p.status.replace("_", " ")}
                   </span>
                 </div>
-                <span className="flex-shrink-0 bg-sand px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em]">
-                  {p.status.replace("_", " ")}
-                </span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+            <div className="flex justify-between pt-1.5">
+              <span className="text-[11.5px] text-mute">Lifetime value</span>
+              <span className="text-[12.5px] font-bold">{formatMinor(lifetimeValueMinor, ltvCurrency)}</span>
+            </div>
+          </>
         )}
       </div>
 

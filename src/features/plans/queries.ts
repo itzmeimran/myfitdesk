@@ -23,3 +23,28 @@ export async function listPlans(
 
   return data ?? [];
 }
+
+/** Active-subscription count per plan, across every branch in the org — the
+ * "N members on this plan" line and share-of-members bar on the Plans screen. */
+export async function countActiveSubscriptionsByPlan(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+): Promise<Map<string, number>> {
+  const { data, error } = await supabase
+    .from("member_subscriptions")
+    .select("plan_id")
+    .eq("organization_id", organizationId)
+    .eq("status", "active")
+    .not("plan_id", "is", null);
+
+  if (error) {
+    throw new Error(`Failed to load plan usage: ${error.message}`);
+  }
+
+  const counts = new Map<string, number>();
+  for (const row of data ?? []) {
+    if (!row.plan_id) continue;
+    counts.set(row.plan_id, (counts.get(row.plan_id) ?? 0) + 1);
+  }
+  return counts;
+}
