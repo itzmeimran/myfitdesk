@@ -132,6 +132,17 @@ check for a TLS interception issue first (see Known gotchas below) before assumi
   says so on-screen so it doesn't look broken. A non-owner sees the gym profile read-only and no
   reminder section at all. Verified by `tsc`/`eslint`/`next build` only, same no-egress caveat as
   the rest of this session's work.
+- **Branding**: real favicon/app icon from `Myfitdesk brand logo/assets/` via Next's file
+  convention — `src/app/icon.svg` (the barbell mark) and `src/app/apple-icon.png` (iOS home
+  screen); the old placeholder `src/app/favicon.ico` is deleted, so `icon.svg` is the only tab
+  icon now (fine — SVG favicons are broadly supported, and there was no brand `.ico` to use
+  instead). The login page's hand-built "FD" badge + "FitDesk Ops" text is replaced with the real
+  `myfitdesk-lockup-dark.png` wordmark (copied to `public/brand/`, rendered via `next/image`).
+  Root `<title>` changed from "FitDesk" to "MyFitDesk" to match. Scope was intentionally just the
+  favicon and this one login-page logo, not a full text rebrand — the per-org badge in the
+  dashboard header still shows the tenant's own initials (that's gym identity, not app branding),
+  and in-app copy still says "FitDesk" in a few places (nav, dashboard header). Say the word if
+  those should change too.
 
 ## Not built yet
 

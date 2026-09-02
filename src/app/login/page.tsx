@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useActionState } from "react";
 import { signIn, type SignInState } from "@/features/auth/actions";
 
@@ -12,14 +13,14 @@ export default function LoginPage() {
     <div className="flex min-h-screen items-center justify-center px-4 py-10">
       <div className="flex w-full max-w-sm flex-col overflow-hidden border-[1.5px] border-ink bg-paper">
         <div className="flex flex-col gap-4 bg-ink px-6 py-8 text-paper">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center bg-hi text-[11px] font-bold text-ink">
-              FD
-            </span>
-            <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-hi">
-              FitDesk Ops
-            </span>
-          </div>
+          <Image
+            src="/brand/myfitdesk-lockup-dark.png"
+            alt="MyFitDesk"
+            width={1156}
+            height={404}
+            priority
+            className="h-7 w-auto"
+          />
           <h1 className="font-display text-[28px] leading-[1.05] tracking-[-0.03em]">
             Run your floor.
           </h1>
