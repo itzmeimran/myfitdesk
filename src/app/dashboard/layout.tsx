@@ -3,6 +3,7 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { getBranchStrip } from "@/features/dashboard/queries";
 import { BranchSwitchSheet } from "@/features/branches/components/BranchSwitchSheet";
+import { NotificationsBell } from "@/features/notifications/components/NotificationsBell";
 import { DashboardChrome } from "./dashboard-chrome";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { BOTTOM_TABS } from "./nav-items";
@@ -73,6 +74,10 @@ export default async function DashboardLayout({ children }: { children: React.Re
             }
           >
             <BranchSwitchSheet organizationName={ctx.organization.name} branches={ctx.branches} stats={stats} />
+          </Suspense>
+
+          <Suspense fallback={<span className="h-[34px] w-[34px] flex-shrink-0" />}>
+            <NotificationsBell />
           </Suspense>
 
           <span className="flex h-[34px] w-[34px] flex-shrink-0 items-center justify-center border-[1.5px] border-ink text-[11px] font-bold md:hidden">

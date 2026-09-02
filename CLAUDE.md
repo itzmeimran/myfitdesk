@@ -701,6 +701,44 @@ Two bugs reported from real usage (not tsc/eslint/build — these needed live da
   Postgres returns for a missing WhatsApp/notification-preferences table is inferred from Postgres's
   standard `42P01` (`undefined_table`), not observed directly from these two bugs' original crash.
 
+### Notifications bell (`src/features/notifications/`)
+
+A bell in the header, reachable from every dashboard screen (not just Overview, which already shows
+its own "Expiring this week" list inline) — opens a sheet listing memberships expiring within 7 days
+and payments still waiting on owner/staff confirmation, with a badge count on the bell itself.
+No new schema — built entirely on data that already exists:
+- **`src/features/notifications/actions.ts`**: `getNotificationsSummary(branchId?)`, a Server Action
+  (not a query called from a Server Component prop) because the bell has to follow the active
+  `?branch=` scope and, like `BranchSwitchSheet`/`DashboardChrome`, layouts don't get `searchParams`
+  in this Next.js version. Reuses `getExpiringSoon`/`getOverviewStats`/`getRevenueSummary`
+  (`features/dashboard/queries.ts`) rather than duplicating that logic — the badge's true counts come
+  from `getOverviewStats().expiringIn7Days` and `getRevenueSummary().pendingCount` (uncapped), while
+  the sheet's list rows come from `getExpiringSoon` (limit 5) and the new
+  `listPendingConfirmationPayments` (`features/payments/queries.ts`, limit 5, oldest-waiting first).
+  Skips both payment queries entirely for a trainer — `payments_select`'s RLS policy already excludes
+  that role (see the trainer-role note above), so this just avoids calling a query that would only
+  come back empty (or error, if RLS were ever misconfigured) under that role.
+- **`src/features/notifications/components/NotificationsBell.tsx`**: a Client Component (same
+  imperative-server-action-call pattern as `AddMemberWizard`/`SendTestEmailButton` — calls
+  `getNotificationsSummary` directly as a function, not bound to a `<form>`) reading `?branch=` via
+  `useSearchParams()`. Fetches once on mount/branch-change so the badge count is accurate without
+  opening the sheet, and again every time the sheet is opened, since nothing here subscribes to
+  `router.refresh()` calls elsewhere in the app (confirming a payment or selling a membership from
+  another screen won't live-update an already-open bell — refresh on open is the deliberate
+  trade-off over adding a shared client-side data layer for one bell).
+  Renders as a plain hand-drawn SVG bell (matching the `EyeIcon`/`EyeOffIcon` pattern in
+  `CollectedCard.tsx`, not a Unicode/emoji glyph) with an accent-colored count badge, capped at "9+".
+  Wired into `dashboard/layout.tsx`'s header (its own `<Suspense>` boundary, same reasoning as the
+  other `useSearchParams()` header pieces), visible at every breakpoint including the tablet sidebar
+  layout — unlike the mobile-only hamburger/bottom-tabs and the md-only sidebar, exactly one bell
+  exists regardless of screen width.
+- Tapping a row or a "View all" link closes the sheet and navigates to the member/Payments page,
+  carrying `?branch=` forward — it doesn't duplicate Confirm/Reject or Remind/Call actions inline;
+  those stay on their existing pages.
+- Verified by `tsc`/`eslint`/`next build` only — same no-egress caveat as the rest of this file; this
+  has not been clicked through against live data, including whether the badge count and the "View
+  all N" links agree with what Payments/Members actually show.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
