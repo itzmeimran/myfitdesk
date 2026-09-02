@@ -237,6 +237,32 @@ these. Worth remembering next time something "passes every check" but hasn't bee
   the project's actual email-confirmation setting (on vs. off) is handled correctly in practice is
   unconfirmed, and the SQL function itself has never executed for real.
 
+### Email verification on signup (confirmation-link)
+
+The "check your email" state above was previously reachable but functionally inert — it depends
+entirely on a Supabase dashboard toggle that was never confirmed on, and there was no way to ask
+for another link if the first one didn't arrive. Two small changes close that gap:
+
+- **`resendConfirmationEmail`** (`src/features/auth/actions.ts`) — calls
+  `supabase.auth.resend({ type: "signup", email })` with the same `emailRedirectTo` as the original
+  signup, rate-limited per email (3 per 10 minutes, `src/core/rate-limit.ts`) on top of whatever
+  Supabase itself enforces, since this is reachable by anyone who knows an email address, signed in
+  or not. `SignUpState` now carries the submitted `email` back to the client so the "check your
+  email" screen (`src/app/signup/page.tsx`, now split out as `CheckYourEmail`) can show a "Resend
+  the link" button without asking the user to retype their address.
+- **This still requires one Supabase dashboard toggle that only the project owner can flip**:
+  Authentication → Sign In / Providers → Email → **"Confirm email"** must be **on**. With it off,
+  `supabase.auth.signUp()` returns a session immediately and the app skips straight to
+  `/onboarding/finish` — no confirmation step happens at all, silently. With it on, Resend must
+  also be wired as Supabase's SMTP provider (Authentication → SMTP Settings, exact values in
+  "Email system" above) or Supabase's default mailer sends it instead (works, but not from
+  `no-reply@myfitdesk.app` and subject to Supabase's own low default sending limits) — turning on
+  "Confirm email" and configuring SMTP are independent settings; both need to be done for
+  production-quality verification email.
+- Verified by `tsc`/`eslint`/`next build` only — same no-egress caveat as everything else here; the
+  "Confirm email" toggle's actual state in the live Supabase project is unconfirmed, and neither
+  the original confirmation email nor a resend has been sent for real.
+
 ### Design-critique-alignment pass (migration `0005`)
 
 A follow-up session re-fetched the original `Gym Owner Dashboard.dc.html` mockup via `DesignSync`
