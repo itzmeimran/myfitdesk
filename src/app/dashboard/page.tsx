@@ -9,7 +9,7 @@ import {
   getLapsedSummary,
 } from "@/features/dashboard/queries";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { formatMinor } from "@/core/money/format";
+import { CollectedCard } from "@/features/dashboard/components/CollectedCard";
 
 function waLink(phone: string, memberName: string): string {
   const digits = phone.replace(/[^0-9]/g, "");
@@ -120,32 +120,14 @@ export default async function OverviewPage({
         </div>
       ) : (
         <>
-          <div className="flex flex-col gap-2.5 bg-ink p-4 text-paper">
-            <div className="flex items-baseline justify-between gap-2.5">
-              <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-hi">
-                Collected this month
-              </span>
-            </div>
-            <span className="font-display text-[29px] tracking-[-0.02em]">
-              {formatMinor(revenue.collectedMinor, revenue.currency)}
-            </span>
-            <div className="flex h-1.5 bg-inkline">
-              <span className="bg-hi" style={{ width: `${collectedShare}%` }} />
-            </div>
-            <div className="flex items-center justify-between gap-2.5">
-              <span className="text-[10.5px] text-mute3">
-                {revenue.pendingMinor > 0
-                  ? `${formatMinor(revenue.pendingMinor, revenue.currency)} pending · ${revenue.pendingCount} payment${revenue.pendingCount === 1 ? "" : "s"}`
-                  : "Nothing pending confirmation"}
-              </span>
-              <Link
-                href={`/dashboard/payments${branchSuffix}`}
-                className="text-[11px] font-bold text-hi"
-              >
-                Chase dues →
-              </Link>
-            </div>
-          </div>
+          <CollectedCard
+            collectedMinor={revenue.collectedMinor}
+            currency={revenue.currency}
+            collectedShare={collectedShare}
+            pendingMinor={revenue.pendingMinor}
+            pendingCount={revenue.pendingCount}
+            paymentsHref={`/dashboard/payments${branchSuffix}`}
+          />
 
           {ctx.branches.length > 1 ? (
             <div className="flex flex-col gap-2.5">
