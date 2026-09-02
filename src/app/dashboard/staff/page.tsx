@@ -4,6 +4,7 @@ import { listStaffMemberships, listPendingInvitations } from "@/features/staff/q
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { InviteStaffForm } from "./InviteStaffForm";
 import { revokeInvitation } from "./actions";
+import { SubmitButton } from "@/components/SubmitButton";
 
 export default async function StaffPage({
   searchParams,
@@ -119,12 +120,12 @@ export default async function StaffPage({
                   </div>
                   <form action={revokeInvitation}>
                     <input type="hidden" name="invitationId" value={inv.id} />
-                    <button
-                      type="submit"
+                    <SubmitButton
+                      pendingLabel="Revoking…"
                       className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
                     >
                       Revoke
-                    </button>
+                    </SubmitButton>
                   </form>
                 </div>
               ))}

@@ -631,6 +631,37 @@ breakpoint:
   responsive mode. Sizing (breakpoint choice, sidebar width, sheet max-width) is a reasoned judgment
   call, not something clicked through.
 
+### Loading-indicator audit
+
+Route-level navigation (every `dashboard/**` screen) already had a `loading.tsx` skeleton from the
+nav-chrome pass, and every Client-Component form built on `useActionState` already disabled its
+submit button and swapped its label while `pending` (Sign in, Create plan, Sell membership, Record
+payment, Add branch, Invite staff, Accept invite, gym signup, the three Settings forms, the
+Add-member wizard, WhatsApp connect/test/disconnect, the RemindSheet SMS send, Send test email).
+What was missing: every plain `<form action={someServerAction}>` bound directly to a **void**
+server action from a **Server Component** page — these have no `pending` from `useActionState`
+(that hook needs a Client Component), so their submit buttons just sat there, indistinguishable
+from not-yet-clicked, for however long the mutation + `revalidatePath` took. Found and fixed 10
+instances across 8 files: all 6 "Sign out" forms (`dashboard-chrome.tsx`, `dashboard-sidebar.tsx`,
+`dashboard/settings/page.tsx` ×2, `onboarding/finish/page.tsx`, `invite/accept/page.tsx`), Plans'
+"Archive", Roles' "Revoke" (pending invitation), and Payments' "Confirm"/"Reject" (pending UPI
+confirmation).
+- **`src/components/SubmitButton.tsx`** (new): a small Client Component wrapping `useFormStatus()`
+  from `react-dom` — the one hook that reads pending state from an ambient `<form>` without the
+  form itself (or its Server Component parent) needing to become a Client Component. It has to
+  render as a descendant of the `<form>` it belongs to; the `<form action={...}>` element itself
+  stays exactly as it was, unchanged, in the Server Component. Every site above now passes its
+  label + a `pendingLabel` (e.g. "Archiving…", "Signing out…") through `SubmitButton` instead of a
+  bare `<button type="submit">`, matching the "Verb…" convention every other pending button in the
+  app already uses.
+- **Deliberately left alone**: the CSV export link on Settings (`<a href=...>`, a real file
+  download — the browser's own download UI is the feedback there, not something a page-side
+  spinner should duplicate) and every plain `<Link>`/branch-switch navigation (already covered by
+  the route's `loading.tsx`, not a plain form).
+- Verified by `tsc`/`eslint`/`next build` only, same no-display caveat as the rest of this file —
+  the pending states have not been watched in an actual slow-network browser session, only reasoned
+  from the same `useFormStatus` pattern React/Next document for this exact case.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { signOut } from "@/features/auth/actions";
+import { SubmitButton } from "@/components/SubmitButton";
 import { NAV_ITEMS, BOTTOM_TABS } from "./nav-items";
 
 /**
@@ -129,12 +130,12 @@ export function DashboardChrome({
                 </span>
               </div>
               <form action={signOut}>
-                <button
-                  type="submit"
+                <SubmitButton
+                  pendingLabel="Signing out…"
                   className="min-h-[38px] w-full border border-inkline text-[10.5px] font-bold text-mute3 hover:border-paper hover:text-paper"
                 >
                   Sign out
-                </button>
+                </SubmitButton>
               </form>
             </div>
           </nav>

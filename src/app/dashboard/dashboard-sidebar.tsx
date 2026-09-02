@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { signOut } from "@/features/auth/actions";
+import { SubmitButton } from "@/components/SubmitButton";
 import { NAV_ITEMS } from "./nav-items";
 
 /**
@@ -72,12 +73,12 @@ export function DashboardSidebar({
           </span>
         </div>
         <form action={signOut}>
-          <button
-            type="submit"
+          <SubmitButton
+            pendingLabel="Signing out…"
             className="min-h-[36px] w-full border border-inkline text-[10px] font-bold text-mute3 hover:border-paper hover:text-paper"
           >
             Sign out
-          </button>
+          </SubmitButton>
         </form>
       </div>
     </aside>

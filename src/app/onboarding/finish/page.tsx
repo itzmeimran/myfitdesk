@@ -3,6 +3,7 @@ import Link from "next/link";
 import { createClient } from "@/core/db/server-client";
 import { signOut } from "@/features/auth/actions";
 import { FinishSignupForm } from "@/features/onboarding/components/FinishSignupForm";
+import { SubmitButton } from "@/components/SubmitButton";
 
 export default async function FinishSignupPage() {
   const supabase = await createClient();
@@ -72,9 +73,12 @@ export default async function FinishSignupPage() {
 
         <div className="px-6 pb-6">
           <form action={signOut}>
-            <button type="submit" className="text-[11px] font-medium text-mute transition-colors hover:text-ink">
+            <SubmitButton
+              pendingLabel="Signing out…"
+              className="text-[11px] font-medium text-mute transition-colors hover:text-ink"
+            >
               Sign out
-            </button>
+            </SubmitButton>
           </form>
         </div>
       </div>

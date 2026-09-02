@@ -5,6 +5,7 @@ import { archivePlan } from "@/features/plans/actions";
 import { CreatePlanSheet } from "@/features/plans/components/CreatePlanSheet";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
+import { SubmitButton } from "@/components/SubmitButton";
 
 export default async function PlansPage({
   searchParams,
@@ -68,12 +69,12 @@ export default async function PlansPage({
                       {isOwner && p.status === "active" ? (
                         <form action={archivePlan}>
                           <input type="hidden" name="planId" value={p.id} />
-                          <button
-                            type="submit"
+                          <SubmitButton
+                            pendingLabel="Archiving…"
                             className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
                           >
                             Archive
-                          </button>
+                          </SubmitButton>
                         </form>
                       ) : null}
                     </div>
