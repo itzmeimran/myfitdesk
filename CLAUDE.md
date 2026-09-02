@@ -8,9 +8,10 @@ what's actually built vs. planned, exactly as of the last session.
 
 ## Stack
 
-Next.js 16 (App Router, Turbopack) + TypeScript + Tailwind v4, Supabase (Postgres/Auth), deployed
-nowhere yet (local dev only). Git repo is initialized and pushed to `origin/main` on GitHub
-(`itzmeimran/myfitdesk`).
+Next.js 16 (App Router, Turbopack) + TypeScript + Tailwind v4, Supabase (Postgres/Auth), deployed to
+Vercel at **https://myfitdesk.vercel.app** (project `myfitdesk` under the `itzmeimrans-projects`
+team, linked to this GitHub repo — auto-deploys on push to `main`). Git repo is initialized and
+pushed to `origin/main` on GitHub (`itzmeimran/myfitdesk`).
 
 ## Credentials
 
@@ -636,10 +637,17 @@ above. Still to build:
   above for the list and `.env.example` for what each is. Without them, `/dashboard/settings` shows
   "WhatsApp isn't configured for this environment yet" instead of a Connect button; nothing else in
   the app is affected (`src/core/config/{public,server}.ts` treat them as optional).
-- **Staff invite emails need a Supabase-dashboard config change, not just code.** `inviteUserByEmail`'s
-  `redirectTo` (`{origin}/auth/callback`) must be on the project's Auth → URL Configuration →
-  Redirect URLs allowlist or Supabase will reject/mishandle the invite link. Only the project owner
-  can add this from the Supabase dashboard.
+- **Staff invite emails and signup confirmation emails need a Supabase-dashboard config change, not
+  just code.** Both `inviteUserByEmail`'s `redirectTo` and `signUpForGym`'s `emailRedirectTo`
+  resolve to `{origin}/auth/callback` (see `src/core/http/resolve-origin.ts`), and Supabase only
+  honors that if it's on the project's Auth → URL Configuration → **Redirect URLs** allowlist —
+  otherwise it silently falls back to the dashboard's **Site URL**. Now that the app is deployed to
+  Vercel, `https://myfitdesk.vercel.app/auth/callback` needs to be on that allowlist (in addition
+  to whatever `localhost:3000` entry exists for local dev), or confirmation/invite links sent from
+  the deployed app will misbehave. Only the project owner can change this from the Supabase
+  dashboard. Separately: an email link always opens on whatever device the recipient clicks it on —
+  a signup done from `localhost:3000` sends a link that only works on that same machine, not on a
+  phone or another computer.
 - **The email integration needs real values for six env vars, a Resend account, and a verified
   sending domain to do anything.** See "Credentials" above for the var list and `.env.example` for
   what each is. Without them, `sendEmail()` (and the "Send test email" button) return a clear
