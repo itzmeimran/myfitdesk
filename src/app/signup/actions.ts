@@ -1,0 +1,201 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import { createClient } from "@/core/db/server-client";
+import { createServiceClient } from "@/core/db/service-client";
+import { resolveOrigin } from "@/core/http/resolve-origin";
+import { checkRateLimit } from "@/core/rate-limit";
+import { isEmailConfigured } from "@/features/email/transporter";
+import { sendSystemEmail } from "@/features/email/system-email";
+import { emailVerificationEmail } from "@/features/email/templates";
+
+// This file lives outside src/features/** on purpose, same reason as
+// dashboard/staff/actions.ts: sending our own branded confirmation email
+// instead of Supabase's needs supabase.auth.admin.generateLink(), which
+// needs the service-role key. features/** is lint-blocked from importing
+// that client so every feature mutation stays governed by RLS.
+//
+// Why not just fix this in the Supabase dashboard's Auth Email Templates
+// editor (the documented path in CLAUDE.md's "Email verification" section)?
+// That still only re-templates the email Supabase itself sends through
+// whatever SMTP it's configured with — if that's misconfigured or the
+// dashboard edit isn't taking effect, the only way to guarantee this app's
+// own branding is to stop asking Supabase to send this email at all and
+// send it ourselves, the same way every other MyFitDesk email already goes
+// out (Nodemailer over Resend SMTP, src/features/email/).
+//
+// The mechanism: supabase.auth.admin.generateLink({ type: "signup", ... })
+// creates the user (like signUp()) and returns a token_hash instead of
+// emailing anything — generateLink() never sends an email itself, by
+// design, which is exactly why it's the documented Supabase pattern for
+// "I want to send this email myself." We build our own confirmation URL
+// from that token_hash pointing at /auth/confirm (see that route's
+// comment for why it's a different route than /auth/callback), then send
+// it through sendSystemEmail() with our own branded template.
+//
+// Falls back to the old supabase.auth.signUp() path (Supabase's own email,
+// unbranded but functional) when Resend isn't configured on this
+// deployment — signup should still work, just without our branding, rather
+// than breaking entirely for a deployment that never set up email.
+
+const signUpSchema = z
+  .object({
+    firstName: z.string().trim().min(1, "Enter your first name."),
+    lastName: z.string().trim().nullish(),
+    gymName: z.string().trim().min(1, "Name your gym."),
+    email: z.string().trim().toLowerCase().email("Enter a valid email."),
+    password: z.string().min(8, "Use at least 8 characters."),
+    confirmPassword: z.string(),
+  })
+  .refine((val) => val.password === val.confirmPassword, {
+    message: "Passwords don't match.",
+    path: ["confirmPassword"],
+  });
+
+export type SignUpState = {
+  error: string | null;
+  needsEmailConfirmation: boolean;
+  /** The address a confirmation link was just sent to — carried into the
+   * "check your email" screen's resend form, since SignUpState is all that
+   * survives useActionState between submissions. */
+  email: string | null;
+};
+
+export async function signUpForGym(_prev: SignUpState, formData: FormData): Promise<SignUpState> {
+  const parsed = signUpSchema.safeParse({
+    firstName: formData.get("firstName"),
+    lastName: formData.get("lastName"),
+    gymName: formData.get("gymName"),
+    email: formData.get("email"),
+    password: formData.get("password"),
+    confirmPassword: formData.get("confirmPassword"),
+  });
+
+  if (!parsed.success) {
+    return {
+      error: parsed.error.issues[0]?.message ?? "Check the form and try again.",
+      needsEmailConfirmation: false,
+      email: null,
+    };
+  }
+
+  const userMetadata = {
+    pending_gym_name: parsed.data.gymName,
+    pending_first_name: parsed.data.firstName,
+    pending_last_name: parsed.data.lastName?.trim() || null,
+  };
+  const redirectTo = `${await resolveOrigin()}/onboarding/finish`;
+
+  if (!isEmailConfigured()) {
+    // No Resend SMTP on this deployment — fall back to Supabase's own
+    // signup email (unbranded, but at least the account isn't stranded).
+    const supabase = await createClient();
+    const { data, error } = await supabase.auth.signUp({
+      email: parsed.data.email,
+      password: parsed.data.password,
+      options: { data: userMetadata, emailRedirectTo: `${await resolveOrigin()}/auth/callback?next=/onboarding/finish` },
+    });
+    if (error) {
+      return { error: error.message, needsEmailConfirmation: false, email: null };
+    }
+    if (data.session) {
+      redirect("/onboarding/finish");
+    }
+    return { error: null, needsEmailConfirmation: true, email: parsed.data.email };
+  }
+
+  const serviceClient = createServiceClient();
+  const { data, error } = await serviceClient.auth.admin.generateLink({
+    type: "signup",
+    email: parsed.data.email,
+    password: parsed.data.password,
+    options: { data: userMetadata, redirectTo },
+  });
+
+  if (error) {
+    return { error: error.message, needsEmailConfirmation: false, email: null };
+  }
+
+  const confirmationUrl = `${await resolveOrigin()}/auth/confirm?token_hash=${encodeURIComponent(
+    data.properties.hashed_token,
+  )}&type=signup&next=${encodeURIComponent("/onboarding/finish")}`;
+
+  const { subject, html, text } = emailVerificationEmail({ confirmationUrl });
+  const sendResult = await sendSystemEmail({ to: parsed.data.email, subject, html, text });
+
+  if (!sendResult.ok) {
+    return {
+      error: `Your account was created, but the confirmation email couldn't be sent: ${sendResult.error} Use "Resend the link" once you're on the next screen.`,
+      needsEmailConfirmation: true,
+      email: parsed.data.email,
+    };
+  }
+
+  return { error: null, needsEmailConfirmation: true, email: parsed.data.email };
+}
+
+const resendConfirmationSchema = z.object({
+  email: z.string().trim().toLowerCase().email("Enter a valid email."),
+});
+
+export type ResendConfirmationState = { error: string | null; resent: boolean };
+
+/** Lets someone on the "check your email" screen ask for another
+ * confirmation link — the email may have landed in spam, expired (links
+ * expire), or never arrived. Rate-limited per email on top of whatever
+ * Supabase itself enforces, since this is reachable by anyone who knows an
+ * email address, signed in or not. Uses a "magiclink" link rather than
+ * generating another "signup" link — the user (and their password) already
+ * exist at this point, and magiclink needs only an email; clicking either
+ * link type confirms the email address as a side effect either way. */
+export async function resendConfirmationEmail(
+  _prev: ResendConfirmationState,
+  formData: FormData,
+): Promise<ResendConfirmationState> {
+  const parsed = resendConfirmationSchema.safeParse({ email: formData.get("email") });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Enter a valid email.", resent: false };
+  }
+
+  if (!checkRateLimit(`resend-confirmation:${parsed.data.email}`, 3, 10 * 60 * 1000)) {
+    return { error: "Too many requests. Wait a few minutes and try again.", resent: false };
+  }
+
+  const redirectTo = `${await resolveOrigin()}/onboarding/finish`;
+
+  if (!isEmailConfigured()) {
+    const supabase = await createClient();
+    const { error } = await supabase.auth.resend({
+      type: "signup",
+      email: parsed.data.email,
+      options: { emailRedirectTo: `${await resolveOrigin()}/auth/callback?next=/onboarding/finish` },
+    });
+    if (error) return { error: error.message, resent: false };
+    return { error: null, resent: true };
+  }
+
+  const serviceClient = createServiceClient();
+  const { data, error } = await serviceClient.auth.admin.generateLink({
+    type: "magiclink",
+    email: parsed.data.email,
+    options: { redirectTo },
+  });
+
+  if (error) {
+    return { error: error.message, resent: false };
+  }
+
+  const confirmationUrl = `${await resolveOrigin()}/auth/confirm?token_hash=${encodeURIComponent(
+    data.properties.hashed_token,
+  )}&type=magiclink&next=${encodeURIComponent("/onboarding/finish")}`;
+
+  const { subject, html, text } = emailVerificationEmail({ confirmationUrl });
+  const sendResult = await sendSystemEmail({ to: parsed.data.email, subject, html, text });
+
+  if (!sendResult.ok) {
+    return { error: sendResult.error, resent: false };
+  }
+
+  return { error: null, resent: true };
+}

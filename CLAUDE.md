@@ -240,29 +240,74 @@ these. Worth remembering next time something "passes every check" but hasn't bee
 
 ### Email verification on signup (confirmation-link)
 
-The "check your email" state above was previously reachable but functionally inert — it depends
+The "check your email" state above was previously reachable but functionally inert — it depended
 entirely on a Supabase dashboard toggle that was never confirmed on, and there was no way to ask
-for another link if the first one didn't arrive. Two small changes close that gap:
+for another link if the first one didn't arrive. A first pass added `resendConfirmationEmail` on
+top of `supabase.auth.signUp()`/`supabase.auth.resend()` — both still Supabase's own "Confirm
+signup" email, sent through whatever SMTP + dashboard template the project had configured. **This
+approach is superseded — see "Self-sent signup confirmation email" immediately below**, which
+replaced it after the user reported the confirmation email still showed Supabase's own default
+branding, not MyFitDesk's, even after trying to edit it from the Supabase dashboard.
 
-- **`resendConfirmationEmail`** (`src/features/auth/actions.ts`) — calls
-  `supabase.auth.resend({ type: "signup", email })` with the same `emailRedirectTo` as the original
-  signup, rate-limited per email (3 per 10 minutes, `src/core/rate-limit.ts`) on top of whatever
-  Supabase itself enforces, since this is reachable by anyone who knows an email address, signed in
-  or not. `SignUpState` now carries the submitted `email` back to the client so the "check your
-  email" screen (`src/app/signup/page.tsx`, now split out as `CheckYourEmail`) can show a "Resend
-  the link" button without asking the user to retype their address.
-- **This still requires one Supabase dashboard toggle that only the project owner can flip**:
-  Authentication → Sign In / Providers → Email → **"Confirm email"** must be **on**. With it off,
-  `supabase.auth.signUp()` returns a session immediately and the app skips straight to
-  `/onboarding/finish` — no confirmation step happens at all, silently. With it on, Resend must
-  also be wired as Supabase's SMTP provider (Authentication → SMTP Settings, exact values in
-  "Email system" above) or Supabase's default mailer sends it instead (works, but not from
-  `no-reply@myfitdesk.app` and subject to Supabase's own low default sending limits) — turning on
-  "Confirm email" and configuring SMTP are independent settings; both need to be done for
-  production-quality verification email.
-- Verified by `tsc`/`eslint`/`next build` only — same no-egress caveat as everything else here; the
-  "Confirm email" toggle's actual state in the live Supabase project is unconfirmed, and neither
-  the original confirmation email nor a resend has been sent for real.
+### Self-sent signup confirmation email (replaces the section above)
+
+The signup-confirmation email now bypasses Supabase's own sending entirely, rather than depending
+on the Supabase dashboard's Auth Email Templates editor + whatever SMTP is configured there (the
+documented path — pasting `emailVerificationReferenceTemplate()`'s HTML into "Confirm signup" —
+wasn't taking effect / wasn't reachable for this project). `src/app/signup/actions.ts` (new file,
+outside `src/features/**` for the same reason `dashboard/staff/actions.ts` is — it needs the
+service-role client) now owns both `signUpForGym` and `resendConfirmationEmail`, moved out of
+`src/features/auth/actions.ts` (which keeps only `signIn`/`signOut`, the two actions that don't
+need service-role):
+
+- **Mechanism**: `supabase.auth.admin.generateLink({ type: "signup", email, password, options: {
+  data, redirectTo } })` creates the user (like `signUp()` would) and returns a `hashed_token`
+  instead of emailing anything — `generateLink()` never sends an email itself by design, which is
+  exactly why it's Supabase's own documented pattern for "send this email yourself." This app builds
+  its own confirmation URL from that token — `{origin}/auth/confirm?token_hash=...&type=signup&next=
+  /onboarding/finish` — and emails it via `sendSystemEmail()` (`src/features/email/system-email.ts`,
+  new) using the same Nodemailer-over-Resend-SMTP pipeline every other MyFitDesk email already goes
+  through, with a new real (not reference-only) `emailVerificationEmail()` template
+  (`src/features/email/templates.ts`) carrying the same branded layout as every other email.
+- **Not `sendEmail()`** (`email.service.ts`) — that always logs to `email_log`, whose
+  `organization_id` is `not null` and RLS-gated to an org the caller already belongs to. Neither
+  holds mid-signup (no organization exists yet), so `sendSystemEmail()` is a separate, simpler
+  sender that skips `email_log` entirely rather than forcing a tenant-scoped log row onto an email
+  that isn't tenant-scoped.
+- **A new route, `src/app/auth/confirm/route.ts`** — deliberately not the same as the existing
+  `/auth/callback` (which exchanges a PKCE `?code=`, generated when a *browser* initiates a flow
+  with its own code verifier). An Admin-API-generated link has no such browser-held verifier —
+  Supabase's own docs note PKCE isn't available for admin-generated links — so `/auth/confirm`
+  instead redeems the `token_hash` via `supabase.auth.verifyOtp({ token_hash, type })`, which sets
+  the same session cookies `exchangeCodeForSession()` would. This is Supabase's documented pattern
+  specifically for a self-sent confirmation email, not something improvised.
+- **Resend** now generates a `"magiclink"` link (`options: { email, redirectTo }`, no password
+  needed) rather than another `"signup"` link — the account and its password already exist by then,
+  and clicking either link type confirms the email as a side effect either way.
+- **Graceful fallback**: if this deployment has no Resend SMTP configured
+  (`isEmailConfigured()` in `src/features/email/transporter.ts`, new — same three env vars as
+  everything else in "Email system" above), both `signUpForGym` and `resendConfirmationEmail` fall
+  back to the *old* `supabase.auth.signUp()`/`supabase.auth.resend()` path — unbranded, but signup
+  still works end-to-end rather than breaking outright on a deployment that never set up email.
+  This also means the "Confirm email" Supabase dashboard toggle described in the superseded section
+  above still matters, but only for that fallback path — the primary path always requires clicking
+  the emailed link, regardless of that toggle, since `generateLink`'s admin-created user is
+  unconfirmed until the token is redeemed.
+- **Related risk, not fixed here**: staff invites (`dashboard/staff/actions.ts`) use
+  `inviteUserByEmail()`, and Supabase's own type declarations say outright *"PKCE is not supported
+  when using `inviteUserByEmail`."* Since that flow's `redirectTo` points at `/auth/callback` (the
+  PKCE-only route), the invite email's link likely can't actually complete there — the same
+  underlying gap this pass just fixed for signup, but not yet ported to invites (CLAUDE.md's own
+  "Staff invites" section already flagged this flow as never tested against a real invite email).
+  Fixing it the same way would mean switching `inviteUserByEmail()` to
+  `generateLink({ type: "invite", ... })` + `sendSystemEmail()` + `/auth/confirm`, and building a
+  real (not reference-only) branded invite-email template — not done in this pass since it wasn't
+  what was reported broken.
+- Verified by `tsc`/`eslint`/`next build` only — same no-egress caveat as everything else here. The
+  `generateLink`/`verifyOtp` mechanism is Supabase's own documented API contract (not inferred), but
+  none of it — the generated link's exact shape, whether `/auth/confirm` actually receives and
+  redeems a real token, whether the fallback path still behaves as before — has been exercised
+  against a live Supabase project from this environment.
 
 ### Design-critique-alignment pass (migration `0005`)
 

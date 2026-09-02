@@ -289,6 +289,25 @@ export function gymOwnerNotificationEmail({
   return { subject, html, text };
 }
 
+/** Sent by src/app/signup/actions.ts via sendSystemEmail() — the branded
+ * replacement for Supabase's own "Confirm signup" email (see that file's
+ * comment for why Supabase's own dashboard-templated email couldn't be
+ * branded from here, and what sends this instead). Unlike every function
+ * above, this one is sent before any organization exists. */
+export function emailVerificationEmail({ confirmationUrl }: { confirmationUrl: string }): RenderedEmail {
+  const subject = "Confirm your email";
+  const html = layout({
+    title: subject,
+    previewText: "Confirm your email to finish setting up MyFitDesk.",
+    bodyHtml: `
+      <p style="margin:0 0 14px;">Confirm your email address to finish setting up your MyFitDesk account.</p>
+      <p style="margin:18px 0 0;">${ctaButton("Confirm email", confirmationUrl)}</p>
+      <p style="margin:18px 0 0;color:#8a8a85;font-size:11.5px;">This link expires soon. If you didn't try to create a MyFitDesk account, you can ignore this email.</p>`,
+  });
+  const text = `Confirm your email address to finish setting up your MyFitDesk account:\n\n${confirmationUrl}\n\nThis link expires soon. If you didn't try to create a MyFitDesk account, you can ignore this email.${textFooter()}`;
+  return { subject, html, text };
+}
+
 export function testEmail({ gymName }: { gymName: string }): RenderedEmail {
   const subject = "MyFitDesk test email";
   const html = layout({
@@ -311,7 +330,11 @@ export function testEmail({ gymName }: { gymName: string }): RenderedEmail {
 // ─────────────────────────────────────────────────────────────────────────
 
 /** Paste into Supabase Dashboard -> Authentication -> Email Templates ->
- * "Confirm signup". Replace {{CONFIRMATION_URL}} with `{{ .ConfirmationURL }}`. */
+ * "Confirm signup". Replace {{CONFIRMATION_URL}} with `{{ .ConfirmationURL }}`.
+ * Superseded for actual signup by emailVerificationEmail() above — this app
+ * no longer relies on Supabase's own template/SMTP for that email (see
+ * src/app/signup/actions.ts) — but kept as a fallback reference in case
+ * Supabase's own signup email is ever used again instead. */
 export function emailVerificationReferenceTemplate(): string {
   return layout({
     title: "Confirm your email",

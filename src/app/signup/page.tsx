@@ -7,7 +7,7 @@ import {
   resendConfirmationEmail,
   type SignUpState,
   type ResendConfirmationState,
-} from "@/features/auth/actions";
+} from "./actions";
 import { BrandLockup } from "@/core/brand/BrandLockup";
 
 const initialState: SignUpState = { error: null, needsEmailConfirmation: false, email: null };
