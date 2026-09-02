@@ -8,9 +8,10 @@ what's actually built vs. planned, exactly as of the last session.
 
 ## Stack
 
-Next.js 16 (App Router, Turbopack) + TypeScript + Tailwind v4, Supabase (Postgres/Auth), deployed
-nowhere yet (local dev only). Git repo is initialized and pushed to `origin/main` on GitHub
-(`itzmeimran/myfitdesk`).
+Next.js 16 (App Router, Turbopack) + TypeScript + Tailwind v4, Supabase (Postgres/Auth), deployed to
+Vercel at **https://myfitdesk.vercel.app** (project `myfitdesk` under the `itzmeimrans-projects`
+team, linked to this GitHub repo — auto-deploys on push to `main`). Git repo is initialized and
+pushed to `origin/main` on GitHub (`itzmeimran/myfitdesk`).
 
 ## Credentials
 
@@ -214,10 +215,17 @@ From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Des
   rather than claiming a feature is "verified" — the fix is on the environment's network egress
   allowlist (add the Supabase host), which only the project owner can change from the environment
   settings, not something to work around in code.
-- **Staff invite emails need a Supabase-dashboard config change, not just code.** `inviteUserByEmail`'s
-  `redirectTo` (`{origin}/auth/callback`) must be on the project's Auth → URL Configuration →
-  Redirect URLs allowlist or Supabase will reject/mishandle the invite link. Only the project owner
-  can add this from the Supabase dashboard.
+- **Staff invite emails and signup confirmation emails need a Supabase-dashboard config change, not
+  just code.** Both `inviteUserByEmail`'s `redirectTo` and `signUpForGym`'s `emailRedirectTo`
+  resolve to `{origin}/auth/callback` (see `src/core/http/resolve-origin.ts`), and Supabase only
+  honors that if it's on the project's Auth → URL Configuration → **Redirect URLs** allowlist —
+  otherwise it silently falls back to the dashboard's **Site URL**. Now that the app is deployed to
+  Vercel, `https://myfitdesk.vercel.app/auth/callback` needs to be on that allowlist (in addition
+  to whatever `localhost:3000` entry exists for local dev), or confirmation/invite links sent from
+  the deployed app will misbehave. Only the project owner can change this from the Supabase
+  dashboard. Separately: an email link always opens on whatever device the recipient clicks it on —
+  a signup done from `localhost:3000` sends a link that only works on that same machine, not on a
+  phone or another computer.
 - Next.js 16 renamed `middleware.ts` → `proxy.ts` and the export from `middleware` → `proxy`. This
   project already uses the new convention (`src/proxy.ts`). Don't recreate `middleware.ts`.
 - `src/core/db/database.types.ts` is hand-authored, not generated. It must include `Views`,
