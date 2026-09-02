@@ -30,7 +30,7 @@ export function Sheet({
         className="flex-1 cursor-pointer border-none bg-black/45"
       />
       <div
-        className={`flex flex-col gap-3.5 overflow-y-auto border-t-[1.5px] border-ink bg-paper p-4 ${maxHeightClassName}`}
+        className={`flex flex-col gap-3.5 overflow-y-auto border-t-[1.5px] border-ink bg-paper p-4 md:mx-auto md:w-full md:max-w-md md:border-x-[1.5px] ${maxHeightClassName}`}
       >
         <div className="flex items-start justify-between gap-3">
           <span className="flex flex-col gap-1">

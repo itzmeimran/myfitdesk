@@ -40,10 +40,10 @@ export default async function PaymentsPage({
   const isOwner = ctx.role === "owner";
 
   return (
-    <div className="flex flex-col gap-5 px-4 py-5">
+    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <h1 className="font-display text-2xl tracking-[-0.025em]">Transactions</h1>
 
-      <div className="flex gap-2.5">
+      <div className="flex gap-2.5 sm:max-w-sm">
         <div className="flex flex-1 flex-col gap-1 border-[1.5px] border-line p-2.5">
           <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">Collected</span>
           <span className="font-display text-[17px] tracking-[-0.02em]">

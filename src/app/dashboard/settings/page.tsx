@@ -23,7 +23,7 @@ export default async function SettingsPage() {
 
   if (!isOwner) {
     return (
-      <div className="flex flex-col gap-5 px-4 py-5">
+      <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
         <div className="flex flex-col gap-2 border-[1.5px] border-line p-4">
           <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
             Gym profile
@@ -49,7 +49,7 @@ export default async function SettingsPage() {
   const org = ctx.organization;
 
   return (
-    <div className="flex flex-col gap-5 px-4 py-5">
+    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <h1 className="font-display text-2xl tracking-[-0.025em]">Settings</h1>
 
       <GymProfileForm

@@ -587,6 +587,50 @@ The user has an MSG91 auth key and wants real SMS sending (not just device deep 
   environment also has no egress to `control.msg91.com`) — the actual MSG91 API call has never
   executed for real.
 
+### Tablet-responsiveness pass
+
+Everything up to this point was built and deliberately tuned to the mockup's phone chrome (bottom
+tab bar + hamburger side drawer, single-column screens with no width cap) — correct for phones, but
+on a tablet (768px+) it meant content stretching edge-to-edge and the bottom tabs spreading out with
+huge gaps. This pass adds a `md:` (768px+) layer on top without changing anything below that
+breakpoint:
+- **`src/app/dashboard/dashboard-sidebar.tsx`** (new): a persistent nav rail, `hidden` below `md`,
+  shown as a fixed-width `flex` column at `md:` and up — same visual language (dark `bg-ink` panel,
+  left-accent active state) and the same `NAV_ITEMS` as the phone drawer, plus the same
+  email/role/sign-out footer. It's its own Client Component (not folded into `DashboardChrome`)
+  because it needs to render as a flex sibling of the header+main column at the layout's top level,
+  not inside the header's own flex row the way the hamburger button does.
+- **`dashboard-chrome.tsx`**: the hamburger button and the fixed bottom-tab bar both gained
+  `md:hidden` — exactly one of {phone chrome, sidebar} is visible at any width. The drawer overlay
+  itself needs no change; nothing can trigger `menuOpen` once its only two triggers are hidden.
+- **`dashboard/layout.tsx`**: restructured from a single flex column to `flex-col md:flex-row`, with
+  the new sidebar (in its own `Suspense`, same reasoning as the existing chrome/branch-switcher
+  boundaries — it reads `useSearchParams()`) as the first child and the existing header+main as a
+  `flex-1` column beside it. `main`'s children are now wrapped in `mx-auto w-full md:max-w-4xl` so
+  page content gets a readable width and centers in the remaining space instead of stretching to
+  fill it; `pb-20` (reserved for the fixed bottom bar) relaxes to `md:pb-8` since the bar is hidden.
+  The header's own right-side avatar badge is `md:hidden` too — the sidebar footer already shows
+  email/role, so it'd be a duplicate at that width.
+- **Every dashboard page and its `loading.tsx`** (`Overview`, `Members`, `Payments`, `Plans`,
+  `Branches`, `Roles`, `Settings`, member detail): outer padding gained `md:px-8 md:py-8` to match
+  the wider canvas the sidebar leaves available. `SkelTileGrid` (`Skeleton.tsx`) and Overview's own
+  stat-tile grid both gained `sm:grid-cols-4` (from a flat `grid-cols-2`) so the four tiles form one
+  row instead of a tall 2×2 block once there's room. Plans and Roles' card lists gained
+  `md:grid md:grid-cols-2` / `md:grid-cols-3` for the same reason; Members/Branches/Staff's plain
+  row lists were left as single-column rows — full-width rows read fine at the capped content width,
+  and turning member rows into a card grid wasn't asked for.
+- **`src/components/Sheet.tsx`**: the bottom sheet every modal-style flow in the app is built on
+  (Add member, Create plan, Record payment, Sell/renew, Remind, Receipt, Switch branch) gained
+  `md:mx-auto md:w-full md:max-w-md md:border-x-[1.5px]` on its panel — it still slides up from the
+  bottom (unchanged sheet behavior, not converted to a centered dialog), just capped to a phone-ish
+  width and centered horizontally instead of spanning the full tablet viewport edge-to-edge.
+- Login/signup/onboarding screens were left untouched — they're already a centered `max-w-sm` card
+  and read fine at any width above that.
+- Verified by `tsc`/`eslint`/`next build` only (all three clean) — this environment has no display,
+  so nothing here has been visually checked in an actual tablet viewport or browser dev-tools
+  responsive mode. Sizing (breakpoint choice, sidebar width, sheet max-width) is a reasoned judgment
+  call, not something clicked through.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

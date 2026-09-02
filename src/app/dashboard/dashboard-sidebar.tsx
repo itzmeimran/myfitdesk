@@ -1,0 +1,85 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { signOut } from "@/features/auth/actions";
+import { NAV_ITEMS } from "./nav-items";
+
+/**
+ * Tablet/desktop (md+) persistent nav rail — replaces DashboardChrome's
+ * bottom-tab-bar + hamburger-drawer pattern once there's enough width for a
+ * fixed sidebar instead. Hidden below `md`; DashboardChrome's phone chrome
+ * is hidden at `md` and up, so exactly one of the two renders at a time.
+ */
+export function DashboardSidebar({
+  organizationName,
+  email,
+  role,
+}: {
+  organizationName: string;
+  email: string | null;
+  role: string;
+}) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const branchParam = searchParams.get("branch");
+  const suffix = branchParam ? `?branch=${encodeURIComponent(branchParam)}` : "";
+
+  const isActive = (href: string) =>
+    href === "/dashboard" ? pathname === href : pathname.startsWith(href);
+
+  return (
+    <aside className="hidden md:flex md:w-60 md:flex-shrink-0 md:flex-col md:justify-between md:border-r-[1.5px] md:border-ink md:bg-ink md:p-4 md:text-paper">
+      <div className="flex flex-col gap-6">
+        <span className="flex items-center gap-2.5 px-1.5">
+          <span className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center bg-hi text-[10.5px] font-bold text-ink">
+            {organizationName.slice(0, 2).toUpperCase()}
+          </span>
+          <span className="truncate text-[10.5px] font-bold uppercase tracking-[0.12em]">
+            {organizationName}
+          </span>
+        </span>
+
+        <nav className="flex flex-col gap-0.5">
+          {NAV_ITEMS.map((item) => {
+            const active = isActive(item.href);
+            return (
+              <Link
+                key={item.href}
+                href={`${item.href}${suffix}`}
+                className={`flex min-h-[42px] items-center gap-3 border-l-2 px-3 text-[13px] ${
+                  active
+                    ? "border-hi bg-[#302620] font-bold text-paper"
+                    : "border-transparent text-mute3 hover:bg-[#302620] hover:text-paper"
+                }`}
+              >
+                <span className="w-4 flex-shrink-0 text-center text-xs">{item.glyph}</span>
+                {item.label}
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
+
+      <div className="flex flex-col gap-3 border-t border-inkline px-1.5 pt-3.5">
+        <div className="flex items-center gap-2.5">
+          <span className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center bg-hi text-[10.5px] font-bold text-ink">
+            {(email ?? "??").slice(0, 2).toUpperCase()}
+          </span>
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span className="truncate text-[11.5px] font-bold">{email}</span>
+            <span className="truncate text-[10px] capitalize text-mute3">{role}</span>
+          </span>
+        </div>
+        <form action={signOut}>
+          <button
+            type="submit"
+            className="min-h-[36px] w-full border border-inkline text-[10px] font-bold text-mute3 hover:border-paper hover:text-paper"
+          >
+            Sign out
+          </button>
+        </form>
+      </div>
+    </aside>
+  );
+}

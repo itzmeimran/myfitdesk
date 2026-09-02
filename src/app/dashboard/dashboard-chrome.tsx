@@ -39,14 +39,14 @@ export function DashboardChrome({
         type="button"
         aria-label="Open menu"
         onClick={() => setMenuOpen(true)}
-        className="-ml-2 flex h-11 w-11 flex-shrink-0 flex-col items-center justify-center gap-1"
+        className="-ml-2 flex h-11 w-11 flex-shrink-0 flex-col items-center justify-center gap-1 md:hidden"
       >
         <span className="h-0.5 w-[18px] bg-ink" />
         <span className="h-0.5 w-[18px] bg-ink" />
         <span className="h-0.5 w-3 bg-ink" />
       </button>
 
-      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t-[1.5px] border-ink bg-paper">
+      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t-[1.5px] border-ink bg-paper md:hidden">
         {BOTTOM_TABS.map((tab) =>
           tab.href ? (
             <Link

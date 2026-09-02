@@ -47,7 +47,7 @@ export default async function StaffPage({
   ] as const;
 
   return (
-    <div className="flex flex-col gap-5 px-4 py-5">
+    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <div className="flex flex-col gap-1">
         <h1 className="font-display text-2xl tracking-[-0.025em]">Roles</h1>
         <p className="text-[11.5px] leading-relaxed text-mute">
@@ -55,7 +55,7 @@ export default async function StaffPage({
         </p>
       </div>
 
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-3 md:grid md:grid-cols-3">
         {ROLE_INFO.map((r) => (
           <div key={r.role} className="flex flex-col gap-2.5 border-[1.5px] border-line p-3.5">
             <div className="flex items-center justify-between gap-2.5">

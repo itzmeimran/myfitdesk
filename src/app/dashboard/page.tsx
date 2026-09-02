@@ -86,13 +86,13 @@ export default async function OverviewPage({
   const collectedShare = collectedTotal > 0 ? Math.round((revenue.collectedMinor / collectedTotal) * 100) : 0;
 
   return (
-    <div className="flex flex-col gap-6 px-4 py-5">
+    <div className="flex flex-col gap-6 px-4 py-5 md:px-8 md:py-8">
       <div className="flex flex-col gap-1">
         <h1 className="font-display text-2xl tracking-[-0.025em]">{greeting}</h1>
         <p className="text-xs text-mute">{today}</p>
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {tiles.map((t) => (
           <div key={t.label} className="flex min-h-[100px] flex-col gap-1.5 border-[1.5px] border-line p-3.5">
             <span className="text-[9px] font-bold uppercase tracking-[0.13em] leading-snug text-mute">
