@@ -1,0 +1,119 @@
+"use client";
+
+import { useState } from "react";
+import { ReceiptSheet } from "./ReceiptSheet";
+import { formatMinor } from "@/core/money/format";
+
+export type PaymentHistoryEntry = {
+  id: string;
+  title: string;
+  subtitle: string;
+  amountMinor: number;
+  currency: string;
+  method: string;
+  status: "pending_confirmation" | "succeeded" | "cancelled";
+  reference: string | null;
+  paidAt: string;
+  covers: string | null;
+};
+
+const PAGE_SIZES = [3, 5, 10];
+
+/** A member's payment history: each row opens the same receipt sheet used
+ * elsewhere, plus client-side pagination over the (already-fetched) list —
+ * there's no need for a real paged query at this scale. */
+export function PaymentHistoryList({
+  entries,
+  memberName,
+  defaultPageSize = 3,
+}: {
+  entries: PaymentHistoryEntry[];
+  memberName: string;
+  defaultPageSize?: number;
+}) {
+  const [pageSize, setPageSize] = useState(defaultPageSize);
+  const [page, setPage] = useState(0);
+
+  const totalPages = Math.max(1, Math.ceil(entries.length / pageSize));
+  const currentPage = Math.min(page, totalPages - 1);
+  const start = currentPage * pageSize;
+  const visible = entries.slice(start, start + pageSize);
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex flex-col">
+        {visible.map((entry) => (
+          <ReceiptSheet
+            key={entry.id}
+            className="flex items-center gap-2.5 border-b border-line py-2.5 text-left hover:bg-sand/40"
+            memberName={memberName}
+            amountMinor={entry.amountMinor}
+            currency={entry.currency}
+            method={entry.method}
+            status={entry.status}
+            reference={entry.reference}
+            paidAt={entry.paidAt}
+            covers={entry.covers}
+          >
+            <span
+              className={`h-8 w-[3px] flex-shrink-0 ${
+                entry.status === "pending_confirmation" ? "bg-accent" : "bg-ink"
+              }`}
+            />
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="truncate text-[13px] font-bold">{entry.title}</span>
+              <span className="text-[10.5px] text-mute">{entry.subtitle}</span>
+            </span>
+            <span className="flex-shrink-0 text-[13px] font-bold">
+              {formatMinor(entry.amountMinor, entry.currency)}
+            </span>
+            <span className="flex-shrink-0 text-mute3">›</span>
+          </ReceiptSheet>
+        ))}
+      </div>
+
+      {entries.length > 0 ? (
+        <div className="flex items-center justify-between gap-2.5 text-[11px] text-mute">
+          <span>
+            {start + 1}–{Math.min(start + pageSize, entries.length)} of {entries.length} payments
+          </span>
+          <div className="flex items-center gap-2">
+            <select
+              aria-label="Payments per page"
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setPage(0);
+              }}
+              className="border-none bg-transparent text-[11px] font-bold text-mute"
+            >
+              {PAGE_SIZES.map((size) => (
+                <option key={size} value={size}>
+                  {size} / page
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              disabled={currentPage === 0}
+              aria-label="Previous page"
+              className="flex h-7 w-7 items-center justify-center border-[1.5px] border-line text-ink disabled:opacity-30"
+            >
+              ‹
+            </button>
+            <button
+              type="button"
+              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+              disabled={currentPage >= totalPages - 1}
+              aria-label="Next page"
+              className="flex h-7 w-7 items-center justify-center border-[1.5px] border-line text-ink disabled:opacity-30"
+            >
+              ›
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}

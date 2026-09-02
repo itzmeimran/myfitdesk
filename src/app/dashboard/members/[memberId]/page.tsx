@@ -7,10 +7,27 @@ import { listActivePlans, listSubscriptionsForMember } from "@/features/subscrip
 import { listPaymentsForMember } from "@/features/payments/queries";
 import { SellMembershipSheet } from "@/features/subscriptions/components/SellMembershipSheet";
 import { RecordPaymentSheet } from "@/features/payments/components/RecordPaymentSheet";
-import { ReceiptSheet } from "@/features/payments/components/ReceiptSheet";
+import { PaymentHistoryList, type PaymentHistoryEntry } from "@/features/payments/components/PaymentHistoryList";
 import { RemindSheet } from "@/features/members/components/RemindSheet";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
+
+function methodLabel(method: string): string {
+  if (method === "upi") return "UPI";
+  if (method === "bank_transfer") return "Bank transfer";
+  return method.charAt(0).toUpperCase() + method.slice(1);
+}
+
+// `date`-only Postgres columns (no time component) — pin timeZone: "UTC" so
+// formatting can't shift the day depending on the server's local offset.
+function formatIsoDate(isoDate: string, withYear: boolean): string {
+  return new Date(isoDate).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: withYear ? "numeric" : undefined,
+    timeZone: "UTC",
+  });
+}
 
 export default async function MemberDetailPage({
   params,
@@ -45,109 +62,140 @@ export default async function MemberDetailPage({
   const memberName = `${member.first_name} ${member.last_name ?? ""}`.trim();
   const currentSub = subscriptions.find((s) => s.status === "active") ?? null;
 
+  const initials =
+    memberName
+      .split(" ")
+      .filter(Boolean)
+      .map((w) => w[0])
+      .join("")
+      .slice(0, 2)
+      .toUpperCase() || "?";
+
+  const joinedLabel = new Date(member.joined_on).toLocaleDateString("en-GB", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
+  const daysLeft = currentSub
+    ? Math.max(0, Math.round((new Date(currentSub.end_date).getTime() - new Date().getTime()) / 86_400_000))
+    : null;
+  const isExpiringSoon = daysLeft !== null && daysLeft <= 7;
+
+  const periodLabel = currentSub
+    ? `${formatIsoDate(currentSub.start_date, false)} – ${formatIsoDate(currentSub.end_date, true)}`
+    : null;
+
+  const extendLabel = currentSub
+    ? `Extend ${currentSub.plan_name_snapshot} — ${formatMinor(currentSub.agreed_price_minor, currentSub.currency)}`
+    : "Sell a membership";
+
+  const paymentEntries: PaymentHistoryEntry[] = payments.map((p) => {
+    const coveringSub = p.subscription_id ? subscriptions.find((s) => s.id === p.subscription_id) : null;
+    return {
+      id: p.id,
+      title: coveringSub ? `${coveringSub.plan_name_snapshot} renewal` : `${methodLabel(p.method)} payment`,
+      subtitle: `${new Date(p.paid_at).toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })} · ${methodLabel(p.method)}`,
+      amountMinor: p.amount_minor,
+      currency: p.currency,
+      method: p.method,
+      status: p.status,
+      reference: p.reference,
+      paidAt: p.paid_at,
+      covers: coveringSub
+        ? `${formatIsoDate(coveringSub.start_date, false)} – ${formatIsoDate(coveringSub.end_date, true)}`
+        : null,
+    };
+  });
+
   return (
     <div className="flex flex-col gap-5 px-4 py-5">
-      <div className="flex flex-col gap-1">
+      <div className="flex flex-col gap-3">
         <Link
-          href={ctx.currentBranch ? `/dashboard/members?branch=${ctx.currentBranch.id}` : "/dashboard/members"}
-          className="text-[11px] font-bold text-mute transition-colors hover:text-ink"
+          href={`/dashboard/members?branch=${ctx.currentBranch.id}`}
+          className="text-[11px] font-bold text-accent transition-colors hover:text-ink"
         >
-          ← Members
+          ← All members
         </Link>
-        <h1 className="font-display text-xl tracking-[-0.02em]">{memberName}</h1>
-        <span className="text-[11.5px] text-mute">
-          {member.phone_e164 ?? "no phone"} · {member.email ?? "no email"} ·{" "}
-          <span className="font-bold uppercase tracking-[0.08em]">{member.status}</span>
-        </span>
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-          Memberships
-        </span>
-        {subscriptions.length === 0 ? (
-          <p className="border-[1.5px] border-line px-4 py-6 text-center text-[12px] text-mute">
-            No memberships sold yet.
-          </p>
-        ) : (
-          <div className="flex flex-col">
-            {subscriptions.map((s) => (
-              <div key={s.id} className="flex items-center justify-between gap-3 border-b border-line py-2.5">
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="truncate text-[13px] font-bold">{s.plan_name_snapshot}</span>
-                  <span className="text-[10.5px] text-mute">
-                    {s.start_date} → {s.end_date}
-                  </span>
-                </div>
-                <div className="flex flex-shrink-0 flex-col items-end gap-0.5">
-                  <span className="text-[12px] font-bold">
-                    {formatMinor(s.agreed_price_minor, s.currency)}
-                  </span>
-                  <span className="bg-sand px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em]">
-                    {s.status}
-                  </span>
-                </div>
-              </div>
-            ))}
+        <div className="flex items-center gap-3">
+          <span className="flex h-[60px] w-[60px] flex-shrink-0 items-center justify-center bg-ink text-[17px] font-bold text-hi">
+            {initials}
+          </span>
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <h1 className="truncate font-display text-xl tracking-[-0.02em]">{memberName}</h1>
+            <span className="text-[11.5px] text-mute">
+              {member.phone_e164 ?? "no phone"} · member since {joinedLabel}
+            </span>
           </div>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <SellMembershipSheet
-          memberId={member.id}
-          plans={plans}
-          label={currentSub ? `Extend ${currentSub.plan_name_snapshot}` : "Sell a membership"}
-          variant="primary"
-        />
-        <div className="flex gap-2">
-          <RemindSheet name={memberName} phone={member.phone_e164} />
-          <RecordPaymentSheet memberId={member.id} subscriptions={subscriptions} />
         </div>
       </div>
 
-      <div className="flex flex-col gap-2">
-        <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-          Payments
-        </span>
-        {payments.length === 0 ? (
+      <div className="flex flex-col gap-3.5 border-[1.5px] border-ink p-4">
+        <div className="flex items-start justify-between gap-3">
+          <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-mute">Current plan</span>
+          {currentSub ? (
+            <span
+              className={`flex-shrink-0 px-2 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] ${
+                isExpiringSoon ? "bg-accent/8 text-accent" : "bg-sand text-ink"
+              }`}
+            >
+              {isExpiringSoon ? "Expiring" : currentSub.status}
+            </span>
+          ) : null}
+        </div>
+
+        {currentSub ? (
+          <>
+            <span className="font-display text-2xl tracking-[-0.02em]">{currentSub.plan_name_snapshot}</span>
+            <span className="text-[12px] text-mute">
+              {formatMinor(currentSub.agreed_price_minor, currentSub.currency)} · {ctx.currentBranch.name}
+            </span>
+
+            <div className="flex items-center justify-between border-t border-line pt-3">
+              <span className="text-[11px] text-mute">Current period</span>
+              <span className="text-[12.5px] font-bold">{periodLabel}</span>
+            </div>
+
+            <SellMembershipSheet memberId={member.id} plans={plans} label={extendLabel} variant="primary" />
+            <div className="flex gap-2">
+              <RemindSheet name={memberName} phone={member.phone_e164} />
+              <SellMembershipSheet memberId={member.id} plans={plans} label="Change plan" variant="secondary" />
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-[12.5px] text-mute">No active membership.</p>
+            <SellMembershipSheet memberId={member.id} plans={plans} label="Sell a membership" variant="primary" />
+            <div className="flex gap-2">
+              <RemindSheet name={memberName} phone={member.phone_e164} />
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2.5">
+          <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">Payment history</span>
+          <RecordPaymentSheet
+            memberId={member.id}
+            subscriptions={subscriptions}
+            label="+ Record payment"
+            variant="link"
+          />
+        </div>
+
+        {paymentEntries.length === 0 ? (
           <p className="border-[1.5px] border-line px-4 py-6 text-center text-[12px] text-mute">
             No payments recorded yet.
           </p>
         ) : (
           <>
-            <div className="flex flex-col">
-              {payments.map((p) => {
-                const coveringSub = p.subscription_id
-                  ? subscriptions.find((s) => s.id === p.subscription_id)
-                  : null;
-                return (
-                  <ReceiptSheet
-                    key={p.id}
-                    className="flex items-center justify-between gap-3 border-b border-line py-2.5 text-left hover:bg-sand/40"
-                    memberName={memberName}
-                    amountMinor={p.amount_minor}
-                    currency={p.currency}
-                    method={p.method}
-                    status={p.status}
-                    reference={p.reference}
-                    paidAt={p.paid_at}
-                    covers={coveringSub ? `${coveringSub.start_date} – ${coveringSub.end_date}` : null}
-                  >
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="text-[13px] font-bold">{formatMinor(p.amount_minor, p.currency)}</span>
-                      <span className="text-[10.5px] text-mute">
-                        {p.method} · {new Date(p.paid_at).toLocaleDateString("en-GB")}
-                      </span>
-                    </div>
-                    <span className="flex-shrink-0 bg-sand px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em]">
-                      {p.status.replace("_", " ")}
-                    </span>
-                  </ReceiptSheet>
-                );
-              })}
-            </div>
-            <div className="flex justify-between pt-1.5">
+            <PaymentHistoryList entries={paymentEntries} memberName={memberName} />
+            <div className="flex items-center justify-between border-t border-line pt-2.5">
               <span className="text-[11.5px] text-mute">Lifetime value</span>
               <span className="text-[12.5px] font-bold">{formatMinor(lifetimeValueMinor, ltvCurrency)}</span>
             </div>

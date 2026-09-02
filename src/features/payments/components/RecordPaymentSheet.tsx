@@ -8,20 +8,26 @@ import type { SubscriptionRow } from "@/features/subscriptions/queries";
 export function RecordPaymentSheet({
   memberId,
   subscriptions,
+  label = "Record a payment",
+  variant = "secondary",
 }: {
   memberId: string;
   subscriptions: SubscriptionRow[];
+  label?: string;
+  variant?: "primary" | "secondary" | "link";
 }) {
   const [open, setOpen] = useState(false);
+  const className =
+    variant === "primary"
+      ? "min-h-[46px] w-full border-none bg-hi text-[13px] font-bold text-ink hover:bg-ink hover:text-paper"
+      : variant === "secondary"
+        ? "min-h-[40px] flex-1 border-[1.5px] border-ink bg-transparent text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
+        : "flex-shrink-0 text-[11px] font-bold text-accent";
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="min-h-[40px] flex-1 border-[1.5px] border-ink bg-transparent text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
-      >
-        Record a payment
+      <button type="button" onClick={() => setOpen(true)} className={className}>
+        {label}
       </button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Payment" title="Record a payment">
