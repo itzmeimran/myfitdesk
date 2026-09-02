@@ -2,7 +2,7 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { listPlans, countActiveSubscriptionsByPlan } from "@/features/plans/queries";
 import { archivePlan } from "@/features/plans/actions";
-import { CreatePlanForm } from "@/features/plans/components/CreatePlanForm";
+import { CreatePlanSheet } from "@/features/plans/components/CreatePlanSheet";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 
@@ -31,19 +31,19 @@ export default async function PlansPage({
 
   return (
     <div className="flex flex-col gap-5 px-4 py-5">
-      {isOwner ? <CreatePlanForm /> : null}
-
-      <div className="flex flex-col">
-        <span className="mb-2 text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
           {plans.length} plan{plans.length === 1 ? "" : "s"}
         </span>
+      </div>
 
+      <div className="flex flex-col">
         {plans.length === 0 ? (
           <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
             <span className="font-display text-base">No plans yet</span>
             <p className="text-[12px] text-mute">
               {isOwner
-                ? "Add the first plan above."
+                ? "Create the first plan below."
                 : "Ask an owner to add a plan."}
             </p>
           </div>
@@ -90,6 +90,8 @@ export default async function PlansPage({
           </div>
         )}
       </div>
+
+      {isOwner ? <CreatePlanSheet /> : null}
     </div>
   );
 }

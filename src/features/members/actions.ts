@@ -13,7 +13,7 @@ const createMemberSchema = z.object({
   email: z.string().trim().email("Enter a valid email.").optional().or(z.literal("")),
 });
 
-export type CreateMemberState = { error: string | null };
+export type CreateMemberState = { error: string | null; memberId?: string };
 
 export async function createMember(
   _prev: CreateMemberState,
@@ -41,14 +41,18 @@ export async function createMember(
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.from("members").insert({
-    organization_id: ctx.organization.id,
-    branch_id: ctx.currentBranch.id,
-    first_name: parsed.data.firstName,
-    last_name: parsed.data.lastName || null,
-    phone_e164: phoneE164,
-    email: parsed.data.email || null,
-  });
+  const { data, error } = await supabase
+    .from("members")
+    .insert({
+      organization_id: ctx.organization.id,
+      branch_id: ctx.currentBranch.id,
+      first_name: parsed.data.firstName,
+      last_name: parsed.data.lastName || null,
+      phone_e164: phoneE164,
+      email: parsed.data.email || null,
+    })
+    .select("id")
+    .single();
 
   if (error) {
     // 23505 = unique_violation — most likely the per-org phone uniqueness constraint.
@@ -60,5 +64,5 @@ export async function createMember(
 
   revalidatePath("/dashboard/members");
   revalidatePath("/dashboard");
-  return { error: null };
+  return { error: null, memberId: data.id };
 }

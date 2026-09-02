@@ -1,8 +1,8 @@
-import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { listPaymentsForBranch } from "@/features/payments/queries";
 import { confirmPayment, cancelPendingPayment } from "@/features/payments/actions";
+import { ReceiptSheet } from "@/features/payments/components/ReceiptSheet";
 import { getRevenueSummary } from "@/features/dashboard/queries";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
@@ -27,6 +27,16 @@ export default async function PaymentsPage({
     listPaymentsForBranch(supabase, ctx.organization.id, ctx.currentBranch.id),
     getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id),
   ]);
+
+  const memberIds = [...new Set(payments.map((p) => p.member_id))];
+  const { data: memberRows } =
+    memberIds.length > 0
+      ? await supabase.from("members").select("id, first_name, last_name").in("id", memberIds)
+      : { data: [] as { id: string; first_name: string; last_name: string | null }[] };
+  const memberNames = new Map(
+    (memberRows ?? []).map((m) => [m.id, `${m.first_name} ${m.last_name ?? ""}`.trim()]),
+  );
+
   const isOwner = ctx.role === "owner";
 
   return (
@@ -63,22 +73,24 @@ export default async function PaymentsPage({
         <div className="flex flex-col">
           {payments.map((p) => (
             <div key={p.id} className="flex items-center justify-between gap-3 border-b border-line py-3">
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <Link
-                  href={
-                    ctx.currentBranch
-                      ? `/dashboard/members/${p.member_id}?branch=${ctx.currentBranch.id}`
-                      : `/dashboard/members/${p.member_id}`
-                  }
-                  className="text-[13px] font-bold hover:underline"
-                >
-                  {formatMinor(p.amount_minor, p.currency)}
-                </Link>
+              <ReceiptSheet
+                className="flex min-w-0 flex-1 flex-col gap-0.5 text-left"
+                memberName={memberNames.get(p.member_id) ?? "Member"}
+                amountMinor={p.amount_minor}
+                currency={p.currency}
+                method={p.method}
+                status={p.status}
+                reference={p.reference}
+                paidAt={p.paid_at}
+              >
+                <span className="truncate text-[13px] font-bold">
+                  {memberNames.get(p.member_id) ?? "Member"}
+                </span>
                 <span className="text-[10.5px] text-mute">
-                  {p.method} {p.reference ? `· ${p.reference}` : ""} ·{" "}
+                  {formatMinor(p.amount_minor, p.currency)} · {p.method} ·{" "}
                   {new Date(p.paid_at).toLocaleDateString("en-GB")}
                 </span>
-              </div>
+              </ReceiptSheet>
 
               <div className="flex flex-shrink-0 items-center gap-2">
                 <span className="bg-sand px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">

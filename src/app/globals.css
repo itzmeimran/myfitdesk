@@ -44,3 +44,17 @@ body {
   height: 0;
   display: none;
 }
+
+@keyframes shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+.skeleton-shimmer {
+  background: linear-gradient(90deg, var(--sand) 25%, var(--line) 50%, var(--sand) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}

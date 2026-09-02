@@ -7,7 +7,15 @@ import { todayIsoDate } from "@/core/dates/add-days";
 
 const initialState: SellMembershipState = { error: null };
 
-export function SellMembershipForm({ memberId, plans }: { memberId: string; plans: PlanRow[] }) {
+export function SellMembershipForm({
+  memberId,
+  plans,
+  onSuccess,
+}: {
+  memberId: string;
+  plans: PlanRow[];
+  onSuccess?: () => void;
+}) {
   const [state, formAction, pending] = useActionState(sellMembership, initialState);
   const formRef = useRef<HTMLFormElement>(null);
   const wasPending = useRef(false);
@@ -19,20 +27,13 @@ export function SellMembershipForm({ memberId, plans }: { memberId: string; plan
     if (wasPending.current && !pending && !state.error) {
       formRef.current?.reset();
       setSelectedPlanId("");
+      onSuccess?.();
     }
     wasPending.current = pending;
-  }, [pending, state.error]);
+  }, [pending, state.error, onSuccess]);
 
   return (
-    <form
-      ref={formRef}
-      action={formAction}
-      className="flex flex-col gap-3 border-[1.5px] border-line p-4"
-    >
-      <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-        Sell a membership
-      </span>
-
+    <form ref={formRef} action={formAction} className="flex flex-col gap-3">
       <input type="hidden" name="memberId" value={memberId} />
 
       <select
