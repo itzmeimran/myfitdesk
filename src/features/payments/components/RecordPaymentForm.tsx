@@ -17,9 +17,11 @@ const METHODS = [
 export function RecordPaymentForm({
   memberId,
   subscriptions,
+  onSuccess,
 }: {
   memberId: string;
   subscriptions: SubscriptionRow[];
+  onSuccess?: () => void;
 }) {
   const [state, formAction, pending] = useActionState(recordPayment, initialState);
   const formRef = useRef<HTMLFormElement>(null);
@@ -28,20 +30,13 @@ export function RecordPaymentForm({
   useEffect(() => {
     if (wasPending.current && !pending && !state.error) {
       formRef.current?.reset();
+      onSuccess?.();
     }
     wasPending.current = pending;
-  }, [pending, state.error]);
+  }, [pending, state.error, onSuccess]);
 
   return (
-    <form
-      ref={formRef}
-      action={formAction}
-      className="flex flex-col gap-3 border-[1.5px] border-line p-4"
-    >
-      <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-        Record a payment
-      </span>
-
+    <form ref={formRef} action={formAction} className="flex flex-col gap-3">
       <input type="hidden" name="memberId" value={memberId} />
 
       {subscriptions.length > 0 ? (

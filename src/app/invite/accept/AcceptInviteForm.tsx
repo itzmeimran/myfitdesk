@@ -10,7 +10,7 @@ export function AcceptInviteForm({
   role,
 }: {
   organizationName: string;
-  role: "owner" | "staff";
+  role: "owner" | "staff" | "trainer";
 }) {
   const [state, formAction, pending] = useActionState(acceptInvitation, initialState);
 
@@ -30,8 +30,8 @@ export function AcceptInviteForm({
             Join {organizationName}
           </h1>
           <p className="max-w-[260px] text-[12.5px] leading-relaxed text-mute3">
-            You&apos;ve been invited as {role === "owner" ? "an owner" : "staff"}. Set a password
-            to finish joining.
+            You&apos;ve been invited as {role === "owner" ? "an owner" : role === "trainer" ? "a trainer" : "staff"}.
+            Set a password to finish joining.
           </p>
         </div>
 

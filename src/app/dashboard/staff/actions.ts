@@ -15,9 +15,9 @@ import { resolveOrigin } from "@/core/http/resolve-origin";
 
 const inviteStaffSchema = z.object({
   email: z.string().trim().toLowerCase().email("Enter a valid email."),
-  role: z.enum(["owner", "staff"]),
-  // .nullish(): the branchId <select> only renders for role="staff", so
-  // FormData.get() returns null (not undefined) when role="owner" is picked.
+  role: z.enum(["owner", "staff", "trainer"]),
+  // .nullish(): the branchId <select> only renders for role="staff"/"trainer",
+  // so FormData.get() returns null (not undefined) when role="owner" is picked.
   branchId: z.string().uuid().nullish().or(z.literal("")),
 });
 
@@ -42,9 +42,9 @@ export async function inviteStaff(
     return { error: "Only an owner can invite staff." };
   }
 
-  const branchId = parsed.data.role === "staff" ? parsed.data.branchId || null : null;
-  if (parsed.data.role === "staff" && !branchId) {
-    return { error: "Pick a branch for this staff member." };
+  const branchId = parsed.data.role !== "owner" ? parsed.data.branchId || null : null;
+  if (parsed.data.role !== "owner" && !branchId) {
+    return { error: "Pick a branch for this person." };
   }
   if (branchId && !ctx.branches.some((b) => b.id === branchId)) {
     return { error: "That branch doesn't belong to this organization." };

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { GEO } from "@/features/settings/geo";
 
 const updateGymProfileSchema = z.object({
   name: z.string().trim().min(1, "Name this gym."),
@@ -13,9 +14,29 @@ const updateGymProfileSchema = z.object({
     .trim()
     .toUpperCase()
     .length(3, "Use a 3-letter currency code, e.g. INR."),
+  contactPhone: z.string().trim().nullish(),
+  contactEmail: z
+    .string()
+    .trim()
+    .email("Enter a valid email.")
+    .nullish()
+    .or(z.literal("")),
+  opensAt: z.string().trim().nullish(),
+  closesAt: z.string().trim().nullish(),
+  address: z
+    .string()
+    .trim()
+    .min(10, "Add a building or street for clarity."),
+  country: z.string().trim().min(1, "Select a country."),
+  state: z.string().trim().min(1, "Select a state."),
+  city: z.string().trim().min(1, "Select a city."),
+  postalCode: z.string().trim().regex(/^[0-9]{6}$/, "Enter 6 digits."),
 });
 
-export type UpdateGymProfileState = { error: string | null };
+export type UpdateGymProfileState = {
+  fieldErrors: Record<string, string>;
+  formError: string | null;
+};
 
 export async function updateGymProfile(
   _prev: UpdateGymProfileState,
@@ -25,15 +46,38 @@ export async function updateGymProfile(
     name: formData.get("name"),
     timezone: formData.get("timezone"),
     currency: formData.get("currency"),
+    contactPhone: formData.get("contactPhone"),
+    contactEmail: formData.get("contactEmail"),
+    opensAt: formData.get("opensAt"),
+    closesAt: formData.get("closesAt"),
+    address: formData.get("address"),
+    country: formData.get("country"),
+    state: formData.get("state"),
+    city: formData.get("city"),
+    postalCode: formData.get("postalCode"),
   });
 
   if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+    const fieldErrors: Record<string, string> = {};
+    for (const issue of parsed.error.issues) {
+      const key = issue.path[0];
+      if (typeof key === "string" && !fieldErrors[key]) fieldErrors[key] = issue.message;
+    }
+    return { fieldErrors, formError: null };
+  }
+
+  const { country, state, city } = parsed.data;
+  const states = GEO[country];
+  if (!states) return { fieldErrors: { country: "Select a country from the list." }, formError: null };
+  const cities = states[state];
+  if (!cities) return { fieldErrors: { state: "Select a state from the list." }, formError: null };
+  if (!cities.includes(city)) {
+    return { fieldErrors: { city: "Select a city from the list." }, formError: null };
   }
 
   const ctx = await getSessionContext();
   if (ctx.role !== "owner") {
-    return { error: "Only an owner can edit gym settings." };
+    return { fieldErrors: {}, formError: "Only an owner can edit gym settings." };
   }
 
   const supabase = await createClient();
@@ -43,20 +87,31 @@ export async function updateGymProfile(
       name: parsed.data.name,
       default_timezone: parsed.data.timezone,
       default_currency: parsed.data.currency,
+      contact_phone: parsed.data.contactPhone || null,
+      contact_email: parsed.data.contactEmail || null,
+      opens_at: parsed.data.opensAt || null,
+      closes_at: parsed.data.closesAt || null,
+      address_line: parsed.data.address,
+      country,
+      state,
+      city,
+      postal_code: parsed.data.postalCode,
     })
     .eq("id", ctx.organization.id);
 
   if (error) {
-    return { error: `Couldn't save these details: ${error.message}` };
+    return { fieldErrors: {}, formError: `Couldn't save these details: ${error.message}` };
   }
 
   revalidatePath("/dashboard", "layout");
-  return { error: null };
+  return { fieldErrors: {}, formError: null };
 }
 
 const updateReminderPreferencesSchema = z.object({
   renewalRemindersEnabled: z.coerce.boolean(),
   paymentRemindersEnabled: z.coerce.boolean(),
+  weeklyDigestEnabled: z.coerce.boolean(),
+  defaultChannel: z.enum(["WhatsApp", "SMS"]),
 });
 
 export type UpdateReminderPreferencesState = { error: string | null };
@@ -68,6 +123,8 @@ export async function updateReminderPreferences(
   const parsed = updateReminderPreferencesSchema.safeParse({
     renewalRemindersEnabled: formData.get("renewalRemindersEnabled") === "on",
     paymentRemindersEnabled: formData.get("paymentRemindersEnabled") === "on",
+    weeklyDigestEnabled: formData.get("weeklyDigestEnabled") === "on",
+    defaultChannel: formData.get("defaultChannel"),
   });
 
   if (!parsed.success) {
@@ -85,12 +142,56 @@ export async function updateReminderPreferences(
       organization_id: ctx.organization.id,
       renewal_reminders_enabled: parsed.data.renewalRemindersEnabled,
       payment_reminders_enabled: parsed.data.paymentRemindersEnabled,
+      weekly_digest_enabled: parsed.data.weeklyDigestEnabled,
+      default_channel: parsed.data.defaultChannel,
     },
     { onConflict: "organization_id" },
   );
 
   if (error) {
     return { error: `Couldn't save reminder settings: ${error.message}` };
+  }
+
+  revalidatePath("/dashboard/settings");
+  return { error: null };
+}
+
+const updateMembershipPolicySchema = z.object({
+  gracePeriodDays: z.coerce.number().int().min(0).max(30),
+  weekStart: z.enum(["Monday", "Sunday"]),
+});
+
+export type UpdateMembershipPolicyState = { error: string | null };
+
+export async function updateMembershipPolicy(
+  _prev: UpdateMembershipPolicyState,
+  formData: FormData,
+): Promise<UpdateMembershipPolicyState> {
+  const parsed = updateMembershipPolicySchema.safeParse({
+    gracePeriodDays: formData.get("gracePeriodDays"),
+    weekStart: formData.get("weekStart"),
+  });
+
+  if (!parsed.success) {
+    return { error: "Check the form and try again." };
+  }
+
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    return { error: "Only an owner can change membership policy." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("organizations")
+    .update({
+      grace_period_days: parsed.data.gracePeriodDays,
+      week_start: parsed.data.weekStart,
+    })
+    .eq("id", ctx.organization.id);
+
+  if (error) {
+    return { error: `Couldn't save membership policy: ${error.message}` };
   }
 
   revalidatePath("/dashboard/settings");

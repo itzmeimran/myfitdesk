@@ -5,7 +5,7 @@ import { createPlan, type CreatePlanState } from "@/features/plans/actions";
 
 const initialState: CreatePlanState = { error: null };
 
-export function CreatePlanForm() {
+export function CreatePlanForm({ onSuccess }: { onSuccess?: () => void } = {}) {
   const [state, formAction, pending] = useActionState(createPlan, initialState);
   const formRef = useRef<HTMLFormElement>(null);
   const wasPending = useRef(false);
@@ -13,20 +13,17 @@ export function CreatePlanForm() {
   useEffect(() => {
     if (wasPending.current && !pending && !state.error) {
       formRef.current?.reset();
+      onSuccess?.();
     }
     wasPending.current = pending;
-  }, [pending, state.error]);
+  }, [pending, state.error, onSuccess]);
 
   return (
     <form
       ref={formRef}
       action={formAction}
-      className="flex flex-col gap-3 border-[1.5px] border-line p-4"
+      className="flex flex-col gap-3"
     >
-      <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-        Add a plan
-      </span>
-
       <input
         name="name"
         placeholder="Plan name (e.g. Monthly, Quarterly)"
@@ -61,7 +58,7 @@ export function CreatePlanForm() {
         disabled={pending}
         className="bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
       >
-        {pending ? "Adding…" : "Add plan"}
+        {pending ? "Creating…" : "Create plan"}
       </button>
     </form>
   );

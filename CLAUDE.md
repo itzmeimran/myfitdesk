@@ -111,9 +111,11 @@ applied as of this pass (see "Not built yet" below for what that blocks).
   `searchParams` and passes `resolveBranchParam(await searchParams)` (`src/core/navigation/branch-param.ts`)
   through — layouts don't receive `searchParams` in this Next.js version (they don't rerender on
   navigation), so `dashboard/layout.tsx` can't resolve it itself. The header branch name/switcher
-  (`src/features/branches/components/BranchSwitcher.tsx`) and the nav bar
-  (`src/app/dashboard/dashboard-nav.tsx`) are Client Components reading `useSearchParams()` instead,
-  each wrapped in its own `<Suspense>` in the layout with a plausible static fallback. Internal links
+  and the nav bar were originally `BranchSwitcher.tsx` (a native `<select>`) and `dashboard-nav.tsx`
+  (a top link row) — both since replaced (see the nav-chrome and sheet-conversion passes below) by
+  `BranchSwitchSheet.tsx` and `dashboard-chrome.tsx`, but the underlying reason is unchanged: both
+  are Client Components reading `useSearchParams()`, each wrapped in its own `<Suspense>` in the
+  layout with a plausible static fallback. Internal links
   that cross screens (member rows, payments → member detail, the back-link on member detail, "Add a
   member") carry `?branch=` forward by hand; the nav bar carries it automatically. The Branches
   screen also has a per-row "Switch" link. **Verified live** (see Branches above) — the switcher
@@ -222,13 +224,136 @@ these. Worth remembering next time something "passes every check" but hasn't bee
   the project's actual email-confirmation setting (on vs. off) is handled correctly in practice is
   unconfirmed, and the SQL function itself has never executed for real.
 
+### Design-critique-alignment pass (migration `0005`)
+
+A follow-up session re-fetched the original `Gym Owner Dashboard.dc.html` mockup via `DesignSync`
+and diffed every screen against the live build to close richness gaps the first pass left out.
+Added, all wired to real data (no fabricated numbers):
+- **Overview**: a "Collected this month" card (succeeded-this-month + pending-confirmation sums,
+  links to Payments), an "Across branches" strip (only shown with >1 branch), an "Expiring this
+  week" list with **Remind** (`wa.me` deep link, no backend needed), **Call** (`tel:` link) and
+  **Renew** (links to the member's detail page) actions, and a "Lapsed memberships" card with a
+  Review-list link. All computed by `src/features/dashboard/queries.ts`.
+- **Payments**: Collected/Pending summary tiles at the top of Transactions (same revenue query).
+- **Plans**: a share-of-members progress bar per plan (`countActiveSubscriptionsByPlan`).
+- **Member detail**: a lifetime-value figure under payment history.
+- **Roles** (renamed from "Staff" in the nav — same route, `/dashboard/staff`): role-description
+  cards (Owner/Staff/Trainer, with scope text + permission chips + live per-role headcount) above
+  the existing invite flow, matching the design's Roles screen.
+- **A third role, `trainer`**: added to `staff_memberships.role`/`staff_invitations.role` (was
+  `owner`/`staff` only). Trainers get the same branch-scoped read access as staff on
+  members/subscriptions but **no payment access at all** and no write access to
+  members/subscriptions (`app.is_owner_or_staff()` gates those in RLS) — matches the design's Roles
+  screen copy exactly. Per-member assignment ("sees *assigned* members") isn't built — attendance is
+  still deferred to MVP2 — so a trainer currently sees every member on their branch, same as staff.
+- **Settings**, expanded gym profile: timings (opens/closes), contact phone/email, street address,
+  country→state→city cascading selects with validation (`src/features/settings/geo.ts`, small
+  hardcoded India/UAE/Singapore list, mirrors the mockup's), postal code. Plus a third reminder
+  toggle (weekly owner digest) and a default-channel picker (WhatsApp/SMS), and a membership-policy
+  card (grace period, week-start day) — same "groundwork only, nothing acts on this yet" pattern as
+  the original two reminder toggles. An **Account** section was added too: email/role, a real
+  **Export member data (CSV)** button (`/dashboard/settings/export-members`, a Route Handler that
+  streams the current branch's members as CSV — genuinely functional, not a stub), and Sign out.
+- **Explicitly NOT built**, by deliberate decision against the mockup: the mockup's Settings screen
+  has a Billing section (GSTIN, invoice prefix, "Show GST on invoices" toggle) — skipped because tax
+  is explicitly out of MVP scope (see "Decisions already made" below); reversing that call would
+  need `tax_minor`-style schema work that hasn't happened.
+- Verified by `tsc`/`eslint`/`next build` only (this environment has no Supabase egress — see Known
+  gotchas). Migration `0005_trainer_role_and_gym_profile.sql` has never run against the live
+  project; nothing in this pass has been clicked through against real data.
+
+### Navigation-chrome pass: bottom tabs, side drawer, loading skeletons
+
+The design-critique-alignment pass above deliberately replaced the mockup's phone-shaped chrome
+(bottom tab bar + hamburger side drawer) with a single desktop top-nav bar, reasoning it was a
+correct platform adaptation. The user pushed back — they want the actual chrome the mockup
+specifies, not a desktop reinterpretation of it. This pass rebuilds it faithfully instead:
+- **Bottom tab bar** (`src/app/dashboard/dashboard-chrome.tsx`, `fixed` to the viewport bottom): 5
+  tabs — Overview/Members/Pay/Plans/More — matching `BOTTOM_TABS` in `nav-items.ts`. "More" opens
+  the same side drawer as the header's hamburger button, rather than being its own screen.
+- **Side drawer**: triggered by a hamburger button now in the header (left of the org badge,
+  matching the mockup's position). Full-height dark (`bg-ink`) panel listing all 7 `NAV_ITEMS`
+  (Overview through Settings) with glyphs, active-item highlighting (left accent border + subtle
+  fill, matching the mockup), and a footer with email/role + sign out. The old horizontal top-nav
+  link row (`dashboard-nav.tsx`, this session's own invention, not in the original design) is
+  deleted outright rather than kept alongside the new chrome.
+- Both live in one Client Component, `DashboardChrome`, specifically so the hamburger button
+  (inline in the header) and the bottom bar's "More" tab (a fixed element elsewhere in the DOM) can
+  share one `menuOpen` state. It renders as a fragment — position:fixed elements don't care where
+  in the DOM tree they sit, so the bottom nav and drawer overlay can be siblings of the hamburger
+  button without needing to literally wrap the page content.
+- **Known simplification**: the mockup's drawer shows live badges next to Members/Payments (e.g.
+  "528", "31"). Those aren't wired up here — computing them needs the *current branch*, and
+  `dashboard/layout.tsx` structurally can't read `?branch=` (see the existing branch-switcher
+  comments on why layouts don't get `searchParams` in this Next.js version). Doing it right would
+  mean either duplicating branch-scoped queries into the layout on every navigation, or a separate
+  client-side fetch — judged not worth it for a nav badge; the drawer just shows labels+glyphs.
+- **Loading skeletons**: every dashboard route now has a real `loading.tsx` (Next's route-segment
+  Suspense convention) using shared shimmer primitives (`src/features/dashboard/components/
+  Skeleton.tsx`, `.skeleton-shimmer`/`@keyframes shimmer` in `globals.css`, mirrors the mockup's
+  `.iy-sk` shimmer exactly). Before this pass there were zero `loading.tsx` files anywhere, so
+  navigating between dashboard screens had no in-between state while the Server Component fetched.
+- **Then built in a follow-up pass** (see "Sheet-conversion pass" below): the Add-member wizard,
+  Create-plan, Remind, Renew, receipt, and branch-switch sheets flagged above as not-yet-built were
+  all converted to match the mockup.
+
+### Sheet-conversion pass: every modal-style flow rebuilt as a bottom sheet
+
+The previous pass flagged that several flows were built as inline/full-page forms instead of the
+mockup's bottom sheets. This pass converts all of them, on top of one new shared primitive,
+`src/components/Sheet.tsx` (+ `SheetRow`) — a dark backdrop and a panel sliding up from the screen
+bottom with an eyebrow/title header, matching the mockup's sheet chrome exactly. Every flow below
+is built on it:
+- **Add member** (`AddMemberWizard.tsx`, replaces the old `AddMemberForm`): the real 3-step wizard
+  from the mockup — Member details → Plan & start → Payment — chaining `createMember` →
+  `sellMembership` → `recordPayment` across steps. Both of the first two actions were changed to
+  return the created row's id (`memberId`/`subscriptionId`) so the wizard can chain them; this is
+  additive (existing callers only read `.error`, unaffected). Unlike every other sheet here, this
+  one calls the server actions directly as functions rather than binding them to a `<form action>`,
+  so — the one place in this codebase doing that — it has to call `router.refresh()` itself after
+  each successful step; form-bound actions get that refresh for free from Next, imperative calls
+  don't. "Send welcome message" fires a real `wa.me` deep link after the member is created (no
+  backend needed, same pattern as the Overview Remind links). No fabricated "joining fee" line —
+  there's no such concept in the schema; the amount field is just editable.
+- **Create a plan** (`CreatePlanSheet.tsx`): thin sheet wrapper around the existing `CreatePlanForm`
+  (now takes an `onSuccess` callback instead of a bespoke wrapper div).
+- **Record a payment** (`RecordPaymentSheet.tsx`) and **Sell/renew a membership**
+  (`SellMembershipSheet.tsx`): same wrapper pattern around the existing forms. The member-detail
+  page's "Extend {plan}" primary button and "Record a payment"/"Send reminder" secondary row
+  replace what used to be two always-visible inline forms.
+- **Send reminder** (`RemindSheet.tsx`, shared): WhatsApp/SMS/Call, each a real device deep link —
+  used from the member-detail page. The Overview "Expiring this week" list keeps its own direct
+  Remind/Call links rather than opening this sheet, matching the mockup (only the member-detail
+  page's reminder button is a 3-option sheet there too).
+- **Receipt** (`ReceiptSheet.tsx`, shared): tapping a payment row (Payments page, member-detail
+  payment history) now opens a sheet with the real fields this schema has — status, member, date,
+  mode, reference, and covers-period when the payment is tied to a subscription. Deliberately does
+  **not** show a fabricated invoice number or "collected by" name — neither exists in this schema —
+  and doesn't add "Share receipt"/"Download PDF" buttons the mockup has, since neither is a real
+  capability here. On the Payments page this replaces the row's previous "amount links to the
+  member" behavior — the whole row now opens the receipt instead, matching the mockup (its
+  Transactions rows open a receipt, not the member's profile); Confirm/Reject stay outside the
+  sheet's clickable area as sibling buttons, not nested inside it.
+- **Switch branch** (`BranchSwitchSheet.tsx`, replaces `BranchSwitcher`'s native `<select>`): the
+  full header org-badge/name/branch/chevron block is now one tap target opening a sheet listing
+  every branch with live active/expiring counts (`getBranchStrip`, already built for the Overview
+  strip — reused here since it doesn't need the *current* branch, just the full branch list, so it
+  sidesteps the "layouts can't read `?branch=`" constraint noted elsewhere in this file).
+- **Nav-chrome pass's known simplification still applies**: the side drawer still doesn't show live
+  Members/Payments badges, for the same reason (needs the current branch, which the layout
+  structurally can't read).
+- Verified by `tsc`/`eslint`/`next build` only, same no-egress caveat as the rest of this file —
+  none of these sheets have been clicked through against real data or on a real phone/small
+  viewport.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
 `9e939f7d-a209-473d-8365-fee8b5d42f35`, file "Gym Owner Dashboard.dc.html" — re-fetchable via the
 `DesignSync` tool if useful for visual reference), every screen in that design
 (Login/Overview/Members/Payments/Plans/Branches/Staff/Settings) is now rebuilt against real data
-(see "What's built"). Still to build:
+(see "What's built"), including the richness gaps closed in the design-critique-alignment pass
+above. Still to build:
 
 1. Attendance — explicitly deferred to "MVP 2" per user instruction. Do not build unless asked.
 2. Multi-org staff invites (person already has a Supabase Auth account) and revoking an *accepted*
@@ -271,8 +396,10 @@ From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Des
 
 ## Decisions already made — don't re-litigate
 
-Roles: only Super User / Owner / Staff (not the 7-role RBAC in plan.md §5) — permission-key layer
-kept underneath so more roles are a data change later, but only two roles are seeded. Payments:
+Roles: Owner / Staff / Trainer (not the 7-role RBAC in plan.md §5) — permission-key layer kept
+underneath so further roles are still just a data change. Trainer was added in the
+design-critique-alignment pass (migration `0005`): branch-scoped read access, no payments, no
+member/subscription writes. Payments:
 offline recording only, UPI gets manual owner confirmation, no payment gateway. Tax: explicitly
 excluded from MVP — `tax_minor`-style columns are NOT even in this trimmed schema yet (add them
 when tax is actually built, per plan.md §12.3's reasoning). No dummy/mock business data anywhere —

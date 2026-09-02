@@ -1,0 +1,151 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
+import { signOut } from "@/features/auth/actions";
+import { NAV_ITEMS, BOTTOM_TABS } from "./nav-items";
+
+/**
+ * The design's two navigation surfaces, bundled into one Client Component so
+ * the hamburger button (inline in the header) and the "More" tab (in the
+ * bottom bar) can share the same open/close state for the side drawer.
+ * Renders as a fragment: the hamburger button is meant to sit inline as the
+ * first child of the header's flex row; the bottom nav and drawer overlay
+ * are `position: fixed`, so where they land in the DOM doesn't affect their
+ * on-screen position.
+ */
+export function DashboardChrome({
+  organizationName,
+  email,
+  role,
+}: {
+  organizationName: string;
+  email: string | null;
+  role: string;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const branchParam = searchParams.get("branch");
+  const suffix = branchParam ? `?branch=${encodeURIComponent(branchParam)}` : "";
+
+  const isActive = (href: string) =>
+    href === "/dashboard" ? pathname === href : pathname.startsWith(href);
+
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Open menu"
+        onClick={() => setMenuOpen(true)}
+        className="-ml-2 flex h-11 w-11 flex-shrink-0 flex-col items-center justify-center gap-1"
+      >
+        <span className="h-0.5 w-[18px] bg-ink" />
+        <span className="h-0.5 w-[18px] bg-ink" />
+        <span className="h-0.5 w-3 bg-ink" />
+      </button>
+
+      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t-[1.5px] border-ink bg-paper">
+        {BOTTOM_TABS.map((tab) =>
+          tab.href ? (
+            <Link
+              key={tab.href}
+              href={`${tab.href}${suffix}`}
+              className={`flex min-h-[60px] flex-col items-center justify-center gap-1 ${
+                isActive(tab.href) ? "bg-ink text-hi" : "text-mute"
+              }`}
+            >
+              <span className="text-sm leading-none">{tab.glyph}</span>
+              <span className="text-[9.5px] font-bold">{tab.label}</span>
+            </Link>
+          ) : (
+            <button
+              key="more"
+              type="button"
+              onClick={() => setMenuOpen(true)}
+              className="flex min-h-[60px] flex-col items-center justify-center gap-1 text-mute"
+            >
+              <span className="text-sm leading-none">{tab.glyph}</span>
+              <span className="text-[9.5px] font-bold">{tab.label}</span>
+            </button>
+          ),
+        )}
+      </nav>
+
+      {menuOpen ? (
+        <div className="fixed inset-0 z-30 flex">
+          <nav className="flex w-[270px] flex-shrink-0 flex-col justify-between overflow-y-auto bg-ink p-3 text-paper">
+            <div className="flex flex-col gap-5">
+              <div className="flex items-center justify-between gap-2.5 px-1.5">
+                <span className="flex items-center gap-2.5">
+                  <span className="flex h-[30px] w-[30px] items-center justify-center bg-hi text-[10.5px] font-bold text-ink">
+                    {organizationName.slice(0, 2).toUpperCase()}
+                  </span>
+                  <span className="text-[10.5px] font-bold uppercase tracking-[0.12em]">
+                    {organizationName}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  aria-label="Close menu"
+                  onClick={() => setMenuOpen(false)}
+                  className="-mr-2 flex h-11 w-11 flex-shrink-0 items-center justify-center text-mute3"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <div className="flex flex-col gap-0.5">
+                {NAV_ITEMS.map((item) => {
+                  const active = isActive(item.href);
+                  return (
+                    <Link
+                      key={item.href}
+                      href={`${item.href}${suffix}`}
+                      onClick={() => setMenuOpen(false)}
+                      className={`flex min-h-[46px] items-center gap-3 border-l-2 px-3 text-[13px] ${
+                        active
+                          ? "border-hi bg-[#302620] font-bold text-paper"
+                          : "border-transparent text-mute3 hover:bg-[#302620] hover:text-paper"
+                      }`}
+                    >
+                      <span className="w-4 flex-shrink-0 text-center text-xs">{item.glyph}</span>
+                      {item.label}
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-3 border-t border-inkline px-2.5 pt-3.5">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-[34px] w-[34px] flex-shrink-0 items-center justify-center bg-hi text-[11px] font-bold text-ink">
+                  {(email ?? "??").slice(0, 2).toUpperCase()}
+                </span>
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <span className="truncate text-[12.5px] font-bold">{email}</span>
+                  <span className="truncate text-[10px] capitalize text-mute3">{role}</span>
+                </span>
+              </div>
+              <form action={signOut}>
+                <button
+                  type="submit"
+                  className="min-h-[38px] w-full border border-inkline text-[10.5px] font-bold text-mute3 hover:border-paper hover:text-paper"
+                >
+                  Sign out
+                </button>
+              </form>
+            </div>
+          </nav>
+          <button
+            type="button"
+            aria-label="Dismiss"
+            onClick={() => setMenuOpen(false)}
+            className="flex-1 cursor-pointer border-none bg-black/45"
+          />
+        </div>
+      ) : null}
+    </>
+  );
+}

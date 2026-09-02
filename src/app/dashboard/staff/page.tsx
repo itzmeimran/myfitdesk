@@ -22,13 +22,65 @@ export default async function StaffPage({
   const branchName = (branchId: string | null) =>
     branchId ? (ctx.branches.find((b) => b.id === branchId)?.name ?? "Unknown branch") : "All branches";
 
+  const roleCounts = { owner: 0, staff: 0, trainer: 0 } as Record<string, number>;
+  for (const s of staff) roleCounts[s.role] = (roleCounts[s.role] ?? 0) + 1;
+
+  const ROLE_INFO = [
+    {
+      role: "owner",
+      name: "Owner",
+      scope: "Full access across every branch, including billing and roles.",
+      perms: ["All branches", "Payments", "Roles", "Settings"],
+    },
+    {
+      role: "staff",
+      name: "Staff",
+      scope: "Front desk. Adds members, records payments, sends reminders for their branch.",
+      perms: ["One branch", "Members", "Payments", "Check-in"],
+    },
+    {
+      role: "trainer",
+      name: "Trainer",
+      scope: "Sees members on their branch. No payment access.",
+      perms: ["One branch", "Members (read-only)"],
+    },
+  ] as const;
+
   return (
     <div className="flex flex-col gap-5 px-4 py-5">
+      <div className="flex flex-col gap-1">
+        <h1 className="font-display text-2xl tracking-[-0.025em]">Roles</h1>
+        <p className="text-[11.5px] leading-relaxed text-mute">
+          Roles decide what each person sees. Access is granted per branch.
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-3">
+        {ROLE_INFO.map((r) => (
+          <div key={r.role} className="flex flex-col gap-2.5 border-[1.5px] border-line p-3.5">
+            <div className="flex items-center justify-between gap-2.5">
+              <span className="text-[14px] font-bold">{r.name}</span>
+              <span className="text-[9.5px] font-bold uppercase tracking-[0.1em] text-mute">
+                {roleCounts[r.role] ?? 0} {roleCounts[r.role] === 1 ? "person" : "people"}
+              </span>
+            </div>
+            <span className="text-[11.5px] leading-relaxed text-mute">{r.scope}</span>
+            <div className="flex flex-wrap gap-1.5">
+              {r.perms.map((p) => (
+                <span key={p} className="border border-line px-2 py-1 text-[10.5px] font-bold">
+                  {p}
+                </span>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+
       {isOwner ? <InviteStaffForm branches={ctx.branches} /> : null}
 
       <div className="flex flex-col">
         <span className="mb-2 text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-          {staff.length} staff member{staff.length === 1 ? "" : "s"}
+          {staff.length} {staff.length === 1 ? "person" : "people"}
         </span>
 
         <div className="flex flex-col">

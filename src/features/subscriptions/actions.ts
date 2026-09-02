@@ -36,7 +36,11 @@ const sellMembershipSchema = z
     }
   });
 
-export type SellMembershipState = { error: string | null };
+export type SellMembershipState = {
+  error: string | null;
+  subscriptionId?: string;
+  endDate?: string;
+};
 
 export async function sellMembership(
   _prev: SellMembershipState,
@@ -106,19 +110,23 @@ export async function sellMembership(
     endDate = addDaysToIsoDate(parsed.data.startDate, durationDays - 1);
   }
 
-  const { error } = await supabase.from("member_subscriptions").insert({
-    organization_id: ctx.organization.id,
-    member_id: parsed.data.memberId,
-    branch_id: ctx.currentBranch.id,
-    plan_id: parsed.data.planId || null,
-    plan_name_snapshot: planNameSnapshot,
-    start_date: parsed.data.startDate,
-    end_date: endDate,
-    agreed_price_minor: agreedPriceMinor,
-    list_price_minor: listPriceMinor,
-    currency,
-    price_override_reason: priceOverrideReason,
-  });
+  const { data, error } = await supabase
+    .from("member_subscriptions")
+    .insert({
+      organization_id: ctx.organization.id,
+      member_id: parsed.data.memberId,
+      branch_id: ctx.currentBranch.id,
+      plan_id: parsed.data.planId || null,
+      plan_name_snapshot: planNameSnapshot,
+      start_date: parsed.data.startDate,
+      end_date: endDate,
+      agreed_price_minor: agreedPriceMinor,
+      list_price_minor: listPriceMinor,
+      currency,
+      price_override_reason: priceOverrideReason,
+    })
+    .select("id")
+    .single();
 
   if (error) {
     if (error.code === "23P01") {
@@ -133,5 +141,5 @@ export async function sellMembership(
   revalidatePath(`/dashboard/members/${parsed.data.memberId}`);
   revalidatePath("/dashboard/members");
   revalidatePath("/dashboard");
-  return { error: null };
+  return { error: null, subscriptionId: data.id, endDate };
 }

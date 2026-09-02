@@ -12,7 +12,7 @@ export function InviteStaffForm({ branches }: { branches: Branch[] }) {
   const [state, formAction, pending] = useActionState(inviteStaff, initialState);
   const formRef = useRef<HTMLFormElement>(null);
   const wasPending = useRef(false);
-  const [role, setRole] = useState<"owner" | "staff">("staff");
+  const [role, setRole] = useState<"owner" | "staff" | "trainer">("staff");
 
   useEffect(() => {
     if (wasPending.current && !pending && !state.error) {
@@ -44,14 +44,15 @@ export function InviteStaffForm({ branches }: { branches: Branch[] }) {
         <select
           name="role"
           value={role}
-          onChange={(e) => setRole(e.target.value as "owner" | "staff")}
+          onChange={(e) => setRole(e.target.value as "owner" | "staff" | "trainer")}
           className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
         >
           <option value="staff">Staff</option>
+          <option value="trainer">Trainer</option>
           <option value="owner">Owner</option>
         </select>
 
-        {role === "staff" ? (
+        {role !== "owner" ? (
           <select
             name="branchId"
             required
