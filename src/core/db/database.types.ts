@@ -247,6 +247,22 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["payments"]["Insert"]>;
         Relationships: [];
       };
+      notification_preferences: {
+        Row: {
+          organization_id: string;
+          renewal_reminders_enabled: boolean;
+          payment_reminders_enabled: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          organization_id: string;
+          renewal_reminders_enabled?: boolean;
+          payment_reminders_enabled?: boolean;
+        };
+        Update: Partial<Database["public"]["Tables"]["notification_preferences"]["Insert"]>;
+        Relationships: [];
+      };
     };
     // postgrest-js's GenericSchema requires these keys to exist even when
     // empty — omitting them silently collapses every row type to `never`.

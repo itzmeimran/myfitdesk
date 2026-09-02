@@ -121,23 +121,31 @@ check for a TLS interception issue first (see Known gotchas below) before assumi
   (`{origin}/auth/callback`) also needs to be added to the project's Auth → URL Configuration →
   Redirect URLs allowlist in the Supabase dashboard before invites will work at all; nothing in code
   can do that.
+- **Settings** (`supabase/migrations/0003_notification_preferences.sql`, `/dashboard/settings`,
+  `src/features/settings/`): owner-only edit of gym profile (name/timezone/currency, straight
+  updates on `organizations` — no new table needed, its RLS already allowed owner updates) and two
+  reminder toggles (renewal reminders, payment-due reminders) backed by a new
+  `notification_preferences` table (one row per org, upserted on save). GST fields intentionally
+  **not built** — explicitly out of scope (plan.md §12.3). The toggles only save a yes/no value —
+  **owner decision confirmed**: build the groundwork now, no actual sending, since there's no
+  notification system yet (no scheduled jobs, no message-sending code) to act on them; the form
+  says so on-screen so it doesn't look broken. A non-owner sees the gym profile read-only and no
+  reminder section at all. Verified by `tsc`/`eslint`/`next build` only, same no-egress caveat as
+  the rest of this session's work.
 
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
 `9e939f7d-a209-473d-8365-fee8b5d42f35`, file "Gym Owner Dashboard.dc.html" — re-fetchable via the
-`DesignSync` tool if useful for visual reference), Login/Overview/Members/Payments/Plans/Branches
-are now rebuilt against real data (see "What's built"), and the branch switcher and staff invites
-too. Still to build:
+`DesignSync` tool if useful for visual reference), every screen in that design
+(Login/Overview/Members/Payments/Plans/Branches/Staff/Settings) is now rebuilt against real data
+(see "What's built"). Still to build:
 
-1. **Settings screen** — gym profile, reminder toggles, GST fields. GST is explicitly out of scope
-   (plan.md §12.3). "Reminder toggles" implies notification preferences, and there are no
-   notification tables in this schema at all yet — CLAUDE.md already hedges this one ("just the
-   toggle groundwork if built at all"), so it's being left for the owner to scope rather than guessed
-   at.
-2. Attendance — explicitly deferred to "MVP 2" per user instruction. Do not build unless asked.
-3. Multi-org staff invites (person already has a Supabase Auth account) and revoking an *accepted*
+1. Attendance — explicitly deferred to "MVP 2" per user instruction. Do not build unless asked.
+2. Multi-org staff invites (person already has a Supabase Auth account) and revoking an *accepted*
    staff member's access — see the "Known limitation" note on staff invites above.
+3. An actual notification/reminder system (scheduled jobs, sending messages) that the Settings
+   toggles could turn on — the toggles just save a preference today, see above.
 
 ## Known gotchas
 

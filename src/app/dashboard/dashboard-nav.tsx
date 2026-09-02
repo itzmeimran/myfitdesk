@@ -10,6 +10,7 @@ export const NAV_ITEMS = [
   { href: "/dashboard/plans", label: "Plans" },
   { href: "/dashboard/branches", label: "Branches" },
   { href: "/dashboard/staff", label: "Staff" },
+  { href: "/dashboard/settings", label: "Settings" },
 ];
 
 /**
