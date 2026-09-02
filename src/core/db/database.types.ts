@@ -73,6 +73,7 @@ export type Database = {
           user_id: string;
           branch_id: string | null;
           role: "owner" | "staff";
+          email: string;
           created_at: string;
         };
         Insert: {
@@ -81,8 +82,40 @@ export type Database = {
           user_id: string;
           branch_id?: string | null;
           role: "owner" | "staff";
+          email: string;
         };
         Update: Partial<Database["public"]["Tables"]["staff_memberships"]["Insert"]>;
+        Relationships: [];
+      };
+      staff_invitations: {
+        Row: {
+          id: string;
+          organization_id: string;
+          organization_name_snapshot: string;
+          branch_id: string | null;
+          email: string;
+          role: "owner" | "staff";
+          status: "pending" | "accepted" | "revoked";
+          invited_by: string;
+          expires_at: string;
+          created_at: string;
+          accepted_at: string | null;
+          revoked_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          organization_name_snapshot: string;
+          branch_id?: string | null;
+          email: string;
+          role: "owner" | "staff";
+          status?: "pending" | "accepted" | "revoked";
+          invited_by: string;
+          expires_at?: string;
+          accepted_at?: string | null;
+          revoked_at?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["staff_invitations"]["Insert"]>;
         Relationships: [];
       };
       members: {

@@ -90,31 +90,54 @@ check for a TLS interception issue first (see Known gotchas below) before assumi
   screen also has a per-row "Switch" link. Verified by `tsc`/`eslint`/`next build` only — this
   session had no Supabase network egress (see Known gotchas), so exercising the actual dropdown/link
   clicks in a browser against live data is still unverified.
+- **Staff invites** (`supabase/migrations/0002_staff_invitations.sql`, `/dashboard/staff`): owner
+  invites by email + role (+ branch if role is `staff`), matching plan.md §6.3 — invite-by-link,
+  never a generated password. The email itself is sent by
+  `supabase.auth.admin.inviteUserByEmail` from `src/app/dashboard/staff/actions.ts`, which lives
+  **outside `src/features/**`** specifically so it's allowed to import the service client (this was
+  the owner decision flagged in the previous "Not built yet" entry — confirmed, and built as a
+  colocated `page.tsx`/`actions.ts`/`InviteStaffForm.tsx` under `dashboard/staff/`, not a bare Route
+  Handler, so the form gets the same `useActionState` pending/error UX as every other form in the
+  app). A new `staff_invitations` table tracks who was invited to what role/branch and its status
+  (`pending`/`accepted`/`revoked`), with a partial unique index so only one pending invite per
+  email per org exists at a time. **Everything past sending the email stays inside RLS — no other
+  step needs the service client**: `src/app/auth/callback/route.ts` exchanges the PKCE code from
+  the invite link for a session (the `@supabase/ssr` clients use PKCE, so this hop is required —
+  see the file comment); `/invite/accept` (`src/app/invite/accept/`) then lets the invitee set a
+  password and self-inserts their own `staff_memberships` row — a new RLS policy
+  (`staff_memberships_insert_via_invite`) permits this only when it exactly matches a pending,
+  unexpired invitation addressed to their own JWT email, and a matching `staff_invitations` self-
+  select/self-accept policy lets them see and accept their own invitation before they have any org
+  membership at all. `staff_memberships` gained an `email` column (denormalized at accept time,
+  backfilled for the existing demo owner in the migration) so the Staff screen can show who's who
+  without querying `auth.users`, which isn't reachable through PostgREST/RLS anyway. **Known
+  limitation, not yet handled**: this only supports inviting an email that has no Supabase Auth
+  account yet — `inviteUserByEmail` errors on an already-registered user (surfaced as-is to the
+  owner), so a person who needs staff access at a *second* org (plan.md §6.4's "Owner of Org A,
+  Staff at Org B") isn't supported by this flow yet. **Also not built**: revoking an existing staff
+  member's access (plan.md §6.5) — only pending *invitations* can be revoked so far, not accepted
+  memberships. Verified by `tsc`/`eslint`/`next build` only, same network caveat as above, plus this
+  flow was never tested against Supabase's actual invite email (no egress) — the redirect URL
+  (`{origin}/auth/callback`) also needs to be added to the project's Auth → URL Configuration →
+  Redirect URLs allowlist in the Supabase dashboard before invites will work at all; nothing in code
+  can do that.
 
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
 `9e939f7d-a209-473d-8365-fee8b5d42f35`, file "Gym Owner Dashboard.dc.html" — re-fetchable via the
 `DesignSync` tool if useful for visual reference), Login/Overview/Members/Payments/Plans/Branches
-are now rebuilt against real data (see "What's built"), and the branch switcher too. Still to build:
+are now rebuilt against real data (see "What's built"), and the branch switcher and staff invites
+too. Still to build:
 
-1. **Roles/Staff screen** — invite staff, assign role. `staff_memberships` table exists (just
-   `role text check (role in ('owner','staff'))`, no `staff_invitations` table — that's the trimmed
-   MVP schema, not the full `staff_invitations`/`roles`/`role_permissions` design in plan.md §5–§6.3).
-   **Needs an owner decision before building**: plan.md §6.3 is explicit that staff must be invited
-   by link, never given a generated password — which means an email-invite flow via
-   `supabase.auth.admin.inviteUserByEmail`, which needs the *service-role* key. `features/**` is
-   lint-blocked from importing the service client on purpose (RLS must govern every feature
-   mutation); an invite flow would have to live in a Route Handler outside `features/**` instead,
-   closer to the "admin scripts / webhook handlers / signup RPC" carve-out the ESLint comment
-   already names. That's an architecture choice (plus a new `staff_invitations` table/migration for
-   expiry + revocation) the project owner should confirm before it's built, not something to infer.
-2. **Settings screen** — gym profile, reminder toggles, GST fields. GST is explicitly out of scope
+1. **Settings screen** — gym profile, reminder toggles, GST fields. GST is explicitly out of scope
    (plan.md §12.3). "Reminder toggles" implies notification preferences, and there are no
    notification tables in this schema at all yet — CLAUDE.md already hedges this one ("just the
    toggle groundwork if built at all"), so it's being left for the owner to scope rather than guessed
    at.
-3. Attendance — explicitly deferred to "MVP 2" per user instruction. Do not build unless asked.
+2. Attendance — explicitly deferred to "MVP 2" per user instruction. Do not build unless asked.
+3. Multi-org staff invites (person already has a Supabase Auth account) and revoking an *accepted*
+   staff member's access — see the "Known limitation" note on staff invites above.
 
 ## Known gotchas
 
@@ -137,6 +160,10 @@ are now rebuilt against real data (see "What's built"), and the branch switcher 
   rather than claiming a feature is "verified" — the fix is on the environment's network egress
   allowlist (add the Supabase host), which only the project owner can change from the environment
   settings, not something to work around in code.
+- **Staff invite emails need a Supabase-dashboard config change, not just code.** `inviteUserByEmail`'s
+  `redirectTo` (`{origin}/auth/callback`) must be on the project's Auth → URL Configuration →
+  Redirect URLs allowlist or Supabase will reject/mishandle the invite link. Only the project owner
+  can add this from the Supabase dashboard.
 - Next.js 16 renamed `middleware.ts` → `proxy.ts` and the export from `middleware` → `proxy`. This
   project already uses the new convention (`src/proxy.ts`). Don't recreate `middleware.ts`.
 - `src/core/db/database.types.ts` is hand-authored, not generated. It must include `Views`,
