@@ -23,7 +23,7 @@ const METHODS = [
   { value: "upi", label: "UPI" },
   { value: "cash", label: "Cash" },
   { value: "card", label: "Card" },
-  { value: "bank_transfer", label: "Bank transfer" },
+  { value: "pay_later", label: "Pay later" },
 ] as const;
 
 /** The design's 3-step "New member" sheet: details → plan & start →
@@ -58,15 +58,21 @@ export function AddMemberWizard({
 
   const [planId, setPlanId] = useState("");
   const [startDate, setStartDate] = useState(todayIsoDate());
-  const [customFeeRupees, setCustomFeeRupees] = useState("");
+  const [joiningFeeOn, setJoiningFeeOn] = useState(false);
+  const [joiningFeeRupees, setJoiningFeeRupees] = useState("");
   const [subscriptionId, setSubscriptionId] = useState<string | null>(null);
 
-  const [amountRupees, setAmountRupees] = useState("");
   const [method, setMethod] = useState<(typeof METHODS)[number]["value"]>("upi");
   const [paid, setPaid] = useState(false);
 
   const selectedPlan = plans.find((p) => p.id === planId) ?? null;
   const previewEnd = selectedPlan ? addDaysToIsoDate(startDate, selectedPlan.duration_days - 1) : null;
+
+  const planPriceMinor = selectedPlan?.list_price_minor ?? 0;
+  const joiningFeeMinor = joiningFeeOn ? toMinorUnits(joiningFeeRupees) ?? 0 : 0;
+  const totalMinor = planPriceMinor + joiningFeeMinor;
+  const totalRupees = (totalMinor / 100).toFixed(2);
+  const currency = selectedPlan?.currency ?? "INR";
 
   function reset() {
     setStep(1);
@@ -79,9 +85,9 @@ export function AddMemberWizard({
     setMemberId(null);
     setPlanId("");
     setStartDate(todayIsoDate());
-    setCustomFeeRupees("");
+    setJoiningFeeOn(false);
+    setJoiningFeeRupees("");
     setSubscriptionId(null);
-    setAmountRupees("");
     setMethod("upi");
     setPaid(false);
   }
@@ -141,23 +147,13 @@ export function AddMemberWizard({
       setStep(3);
       return;
     }
-    const trimmedFee = customFeeRupees.trim();
-    const customMinor = trimmedFee ? toMinorUnits(trimmedFee) : null;
-    if (trimmedFee && customMinor === null) {
-      setError("Enter a valid custom fee amount.");
-      return;
-    }
-    const priceRupees = trimmedFee || (selectedPlan.list_price_minor / 100).toFixed(2);
     setPending(true);
     setError(null);
     const fd = new FormData();
     fd.set("memberId", memberId!);
     fd.set("planId", selectedPlan.id);
     fd.set("startDate", startDate);
-    fd.set("priceRupees", priceRupees);
-    if (customMinor !== null && customMinor !== selectedPlan.list_price_minor) {
-      fd.set("priceOverrideReason", "Custom fee set at signup");
-    }
+    fd.set("priceRupees", (selectedPlan.list_price_minor / 100).toFixed(2));
     const result = await sellMembership({ error: null }, fd);
     setPending(false);
     if (result.error || !result.subscriptionId) {
@@ -165,18 +161,26 @@ export function AddMemberWizard({
       return;
     }
     setSubscriptionId(result.subscriptionId);
-    setAmountRupees(priceRupees);
     router.refresh();
     setStep(3);
   }
 
+  function handlePayLater() {
+    setPaid(false);
+    setStep(4);
+  }
+
   async function handleCollect() {
+    if (method === "pay_later") {
+      handlePayLater();
+      return;
+    }
     setPending(true);
     setError(null);
     const fd = new FormData();
     fd.set("memberId", memberId!);
     fd.set("subscriptionId", subscriptionId!);
-    fd.set("amountRupees", amountRupees);
+    fd.set("amountRupees", totalRupees);
     fd.set("method", method);
     const result = await recordPayment({ error: null }, fd);
     setPending(false);
@@ -186,11 +190,6 @@ export function AddMemberWizard({
     }
     setPaid(true);
     router.refresh();
-    setStep(4);
-  }
-
-  function handlePayLater() {
-    setPaid(false);
     setStep(4);
   }
 
@@ -346,21 +345,48 @@ export function AddMemberWizard({
                     <span className="text-[12.5px] font-bold">{formatIsoDate(previewEnd)}</span>
                   </div>
                 ) : null}
-                <label className="flex flex-col gap-1.5">
-                  <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
-                    Custom fee{" "}
-                    <span className="font-normal normal-case tracking-normal text-mute">
-                      — optional, overrides the plan price
-                    </span>
+                <div className="flex items-center gap-3">
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="text-[12.5px] font-bold">Add joining fee</span>
+                    <span className="text-[10.5px] text-mute">One-time, added to the first payment</span>
                   </span>
-                  <input
-                    value={customFeeRupees}
-                    onChange={(e) => setCustomFeeRupees(e.target.value)}
-                    placeholder={selectedPlan ? (selectedPlan.list_price_minor / 100).toFixed(2) : "Amount"}
-                    inputMode="decimal"
-                    className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-                  />
-                </label>
+                  <div className="flex flex-shrink-0 items-center gap-0.5 rounded-full border-[1.5px] border-ink p-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setJoiningFeeOn(true)}
+                      aria-pressed={joiningFeeOn}
+                      className={`rounded-full px-3 py-1 text-[9.5px] font-bold uppercase tracking-[0.08em] ${
+                        joiningFeeOn ? "bg-ink text-paper" : "text-mute"
+                      }`}
+                    >
+                      On
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setJoiningFeeOn(false)}
+                      aria-pressed={!joiningFeeOn}
+                      className={`rounded-full px-3 py-1 text-[9.5px] font-bold uppercase tracking-[0.08em] ${
+                        !joiningFeeOn ? "bg-ink text-paper" : "text-mute"
+                      }`}
+                    >
+                      Off
+                    </button>
+                  </div>
+                </div>
+                {joiningFeeOn ? (
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
+                      Joining fee (₹)
+                    </span>
+                    <input
+                      value={joiningFeeRupees}
+                      onChange={(e) => setJoiningFeeRupees(e.target.value)}
+                      placeholder="e.g. 1500"
+                      inputMode="decimal"
+                      className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
+                    />
+                  </label>
+                ) : null}
               </>
             ) : null}
           </div>
@@ -370,12 +396,19 @@ export function AddMemberWizard({
           <div className="flex flex-col gap-4">
             <div className="flex flex-col gap-2.5 bg-ink p-4 text-paper">
               <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-hi">Amount due</span>
-              <span className="font-display text-[28px] tracking-[-0.02em]">₹{amountRupees || "0"}</span>
-              <input
-                value={amountRupees}
-                onChange={(e) => setAmountRupees(e.target.value)}
-                className="border-[1.5px] border-inkline bg-transparent px-3 py-2 text-[13px] text-paper outline-none focus:border-hi"
-              />
+              <span className="font-display text-[28px] tracking-[-0.02em]">{formatMinor(totalMinor, currency)}</span>
+              <div className="flex flex-col gap-1 border-t border-inkline pt-2.5 text-[12px]">
+                <div className="flex items-center justify-between text-mute3">
+                  <span>{selectedPlan?.name ?? "Plan"} plan</span>
+                  <span>{formatMinor(planPriceMinor, currency)}</span>
+                </div>
+                {joiningFeeOn && joiningFeeMinor > 0 ? (
+                  <div className="flex items-center justify-between text-mute3">
+                    <span>Joining fee</span>
+                    <span>{formatMinor(joiningFeeMinor, currency)}</span>
+                  </div>
+                ) : null}
+              </div>
             </div>
             <div className="flex flex-col gap-2">
               <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Payment mode</span>
@@ -393,6 +426,30 @@ export function AddMemberWizard({
                   </button>
                 ))}
               </div>
+            </div>
+            <div className="flex flex-col gap-2 border-[1.5px] border-line p-3.5">
+              <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Summary</span>
+              {[
+                { k: "Name", v: fullName || "—" },
+                { k: "Mobile", v: phone || "—" },
+                { k: "Branch", v: branches.find((b) => b.id === branchId)?.name ?? "—" },
+                {
+                  k: "Plan",
+                  v: selectedPlan ? `${selectedPlan.name} · ${formatMinor(planPriceMinor, currency)}` : "—",
+                },
+                {
+                  k: "Period",
+                  v: previewEnd ? `${formatIsoDate(startDate)} – ${formatIsoDate(previewEnd)}` : "—",
+                },
+              ].map((r) => (
+                <div
+                  key={r.k}
+                  className="flex items-baseline justify-between gap-3 border-b border-line py-1.5 last:border-b-0 last:pb-0"
+                >
+                  <span className="text-[10.5px] text-mute">{r.k}</span>
+                  <span className="text-right text-[12px] font-bold">{r.v}</span>
+                </div>
+              ))}
             </div>
           </div>
         ) : null}
@@ -448,23 +505,14 @@ export function AddMemberWizard({
             </button>
           ) : null}
           {step === 3 ? (
-            <>
-              <button
-                type="button"
-                onClick={handlePayLater}
-                className="flex-1 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
-              >
-                Pay later
-              </button>
-              <button
-                type="button"
-                disabled={pending || !amountRupees}
-                onClick={handleCollect}
-                className="flex-[2] bg-hi py-3 text-[13px] font-bold text-ink disabled:opacity-60"
-              >
-                {pending ? "Collecting…" : `Collect ₹${amountRupees || "0"}`}
-              </button>
-            </>
+            <button
+              type="button"
+              disabled={pending}
+              onClick={handleCollect}
+              className="flex-[2] bg-hi py-3 text-[13px] font-bold text-ink disabled:opacity-60"
+            >
+              {pending ? "Collecting…" : method === "pay_later" ? "Continue" : `Collect ${formatMinor(totalMinor, currency)}`}
+            </button>
           ) : null}
           {step === 4 ? (
             <button type="button" onClick={close} className="flex-1 bg-hi py-3 text-[13px] font-bold text-ink">

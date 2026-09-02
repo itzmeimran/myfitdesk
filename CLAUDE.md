@@ -825,6 +825,43 @@ rather than fabricate one"). Closed at the source instead of continuing to paper
   migration has never run against the live project, so `complete_gym_signup`'s new signature and the
   invite-accept insert's two new columns are unexercised against real Postgres.
 
+### Add-member wizard / receipt sheet brought back in line with the design reference
+
+The user pointed out the live "New member" wizard and payment receipt sheet had drifted from the
+original `Gym Owner Dashboard.dc.html` mockup and attached fresh screenshots of the reference. Fixed
+without introducing any fabricated fields (still no invoice numbers or a payer's UPI VPA anywhere —
+neither exists in this schema):
+- **`AddMemberWizard.tsx` step 2** ("Plan & start"): the old "Custom fee — overrides the plan price"
+  text input (which folded a full price override into the same field the design doesn't have) is
+  replaced by an "Add joining fee" on/off toggle matching the mockup, revealing a one-time-amount
+  input when on. This is a real, user-entered add-on charged alongside the plan price — not a
+  hardcoded ₹1,500 like the mockup's static example — and it's kept out of `sellMembership`'s
+  `priceRupees` entirely (that still gets just the plan's real list price, unmodified) so a
+  membership's recorded price stays accurate; the fee only adds to the amount collected in step 3.
+- **Step 3** ("Payment"): the amount card is no longer a freeform editable total — it now shows a
+  real breakdown (`{plan} plan ₹X` + `Joining fee ₹Y` when set) summing to a computed, non-editable
+  total, matching the mockup. Payment-mode chips are now UPI/Cash/Card/**Pay later** (was
+  UPI/Cash/Card/Bank transfer plus a separate "Pay later" button below) — selecting Pay later turns
+  the single CTA into "Continue" and skips `recordPayment` entirely, matching the mockup's one-CTA
+  layout. A new Summary card (Name/Mobile/Branch/Plan/Period) was added below, built entirely from
+  values already held in the wizard's own state — no new data source needed.
+- **`ReceiptSheet.tsx`**: two of the mockup's receipt fields turned out to be real, already-stored
+  columns nobody had joined in — `payments.branch_id` and `payments.recorded_by` — so **Branch** and
+  **Collected by** rows are now genuinely shown (via `listStaffMemberships` + `displayName()` for the
+  latter), wired through `PaymentHistoryList`, the member-detail page, and the Payments page (each
+  builds a small id→name/branch map alongside its existing query). **Invoice number** and **paid
+  from** (the UPI payer's VPA) are still not shown — this schema has no invoicing sequence and never
+  captures a payer's VPA, so adding them would mean inventing data, which is against this project's
+  explicit "no dummy business data" rule. In their place, the mockup's "Share receipt"/"Download PDF"
+  buttons became one real **"Share receipt"** action (Web Share API, falling back to copy-to-
+  clipboard) — "Download PDF" was dropped rather than faked, since there's no PDF generation anywhere
+  in this app. "Send receipt to member" is now a real `wa.me` deep link (same pattern as every other
+  WhatsApp touchpoint in this app), shown only when the member has a phone on file. The Covers block
+  also moved out of the plain field-list into its own bordered box, matching the mockup.
+- Verified by `tsc`/`eslint`/`next build` only (all three clean) — same no-egress caveat as the rest
+  of this file; none of this has been clicked through against live data or a real device's Web Share
+  API.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

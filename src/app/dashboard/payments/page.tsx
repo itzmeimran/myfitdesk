@@ -7,6 +7,8 @@ import { getRevenueSummary } from "@/features/dashboard/queries";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { SubmitButton } from "@/components/SubmitButton";
+import { listStaffMemberships } from "@/features/staff/queries";
+import { displayName } from "@/core/text/display-name";
 
 export default async function PaymentsPage({
   searchParams,
@@ -24,18 +26,24 @@ export default async function PaymentsPage({
   }
 
   const supabase = await createClient();
-  const [payments, revenue] = await Promise.all([
+  const [payments, revenue, staff] = await Promise.all([
     listPaymentsForBranch(supabase, ctx.organization.id, ctx.currentBranch.id),
     getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id),
+    listStaffMemberships(supabase, ctx.organization.id),
   ]);
 
   const memberIds = [...new Set(payments.map((p) => p.member_id))];
   const { data: memberRows } =
     memberIds.length > 0
-      ? await supabase.from("members").select("id, first_name, last_name").in("id", memberIds)
-      : { data: [] as { id: string; first_name: string; last_name: string | null }[] };
+      ? await supabase.from("members").select("id, first_name, last_name, phone_e164").in("id", memberIds)
+      : { data: [] as { id: string; first_name: string; last_name: string | null; phone_e164: string | null }[] };
   const memberNames = new Map(
     (memberRows ?? []).map((m) => [m.id, `${m.first_name} ${m.last_name ?? ""}`.trim()]),
+  );
+  const memberPhones = new Map((memberRows ?? []).map((m) => [m.id, m.phone_e164]));
+  const branchNamesById = new Map(ctx.branches.map((b) => [b.id, b.name]));
+  const staffNamesById = new Map(
+    staff.map((s) => [s.user_id, displayName({ firstName: s.first_name, lastName: s.last_name, email: s.email })]),
   );
 
   const isOwner = ctx.role === "owner";
@@ -77,12 +85,15 @@ export default async function PaymentsPage({
               <ReceiptSheet
                 className="flex min-w-0 flex-1 flex-col gap-0.5 text-left transition-colors hover:text-accent"
                 memberName={memberNames.get(p.member_id) ?? "Member"}
+                memberPhone={memberPhones.get(p.member_id) ?? null}
                 amountMinor={p.amount_minor}
                 currency={p.currency}
                 method={p.method}
                 status={p.status}
                 reference={p.reference}
                 paidAt={p.paid_at}
+                branchName={branchNamesById.get(p.branch_id) ?? null}
+                collectedByName={p.recorded_by ? staffNamesById.get(p.recorded_by) ?? null : null}
               >
                 <span className="truncate text-[13px] font-bold">
                   {memberNames.get(p.member_id) ?? "Member"}
