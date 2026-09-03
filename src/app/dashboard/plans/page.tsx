@@ -3,6 +3,7 @@ import { createClient } from "@/core/db/server-client";
 import { listPlans, countActiveSubscriptionsByPlan } from "@/features/plans/queries";
 import { archivePlan } from "@/features/plans/actions";
 import { CreatePlanSheet } from "@/features/plans/components/CreatePlanSheet";
+import { EditPlanSheet } from "@/features/plans/components/EditPlanSheet";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -69,6 +70,14 @@ export default async function PlansPage({
                       >
                         {p.status}
                       </span>
+                      {isOwner ? (
+                        <EditPlanSheet
+                          planId={p.id}
+                          name={p.name}
+                          durationDays={p.duration_days}
+                          priceRupees={(p.list_price_minor / 100).toFixed(2)}
+                        />
+                      ) : null}
                       {isOwner && p.status === "active" ? (
                         <form action={archivePlan}>
                           <input type="hidden" name="planId" value={p.id} />

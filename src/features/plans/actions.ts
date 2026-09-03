@@ -59,6 +59,70 @@ export async function createPlan(
   return { error: null };
 }
 
+const updatePlanSchema = z.object({
+  planId: z.string().uuid(),
+  name: z.string().trim().min(1, "Name this plan."),
+  durationDays: z.coerce.number().int().positive("Enter how many days this plan runs for."),
+  priceRupees: z.string().min(1, "Enter a price."),
+});
+
+export type UpdatePlanState = { error: string | null };
+
+/**
+ * Edits the catalogue entry itself — name/duration/list price. Doesn't
+ * touch any existing member_subscriptions row: those already snapshot
+ * their own price/duration/name at the moment they were sold
+ * (plan_name_snapshot, price_minor, term dates — see the "Selling a
+ * membership" note in CLAUDE.md), so changing a plan here only affects
+ * what a *future* sale against this plan looks like. Allowed regardless
+ * of the plan's status (including archived) — this only corrects the
+ * catalogue entry, unlike archivePlan()/status, which controls whether
+ * it's offered for new sales.
+ */
+export async function updatePlan(
+  _prev: UpdatePlanState,
+  formData: FormData,
+): Promise<UpdatePlanState> {
+  const parsed = updatePlanSchema.safeParse({
+    planId: formData.get("planId"),
+    name: formData.get("name"),
+    durationDays: formData.get("durationDays"),
+    priceRupees: formData.get("priceRupees"),
+  });
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+  }
+
+  const listPriceMinor = toMinorUnits(parsed.data.priceRupees);
+  if (listPriceMinor === null || listPriceMinor < 0) {
+    return { error: "That doesn't look like a valid price." };
+  }
+
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    return { error: "Only an owner can manage plans." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("membership_plans")
+    .update({
+      name: parsed.data.name,
+      duration_days: parsed.data.durationDays,
+      list_price_minor: listPriceMinor,
+    })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", parsed.data.planId);
+
+  if (error) {
+    return { error: `Couldn't update this plan: ${error.message}` };
+  }
+
+  revalidatePath("/dashboard/plans");
+  return { error: null };
+}
+
 export async function archivePlan(formData: FormData): Promise<void> {
   const planId = z.string().uuid().parse(formData.get("planId"));
   const ctx = await getSessionContext();

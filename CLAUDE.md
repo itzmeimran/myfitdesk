@@ -1102,6 +1102,34 @@ two self-sent-email flows (signup confirmation, staff invites):
   fallback `resetPasswordForEmail()`, and `/auth/confirm` actually redeeming a real recovery token
   have not been exercised against a live project from this environment.
 
+### Edit plan
+
+Plans (`/dashboard/plans`) previously only supported Create and Archive — there was no way to fix a
+typo in a plan's name or change its duration/price once created, short of archiving it and creating
+a new one (which would also drop its "N members on this plan" usage history association). The user
+flagged the gap directly; Delete was deliberately left alone in the same conversation — it's an
+intentional design decision (plan.md §7.5's catalogue/contract separation, called out in this file's
+"Plans" section above: hard-deleting a plan would corrupt the historical `member_subscriptions` rows
+that reference it), not a missing feature, and archiving already covers "stop offering this."
+
+- **`updatePlan()`** added to `src/features/plans/actions.ts`, alongside the existing
+  `createPlan()`/`archivePlan()` — owner-only, updates `name`/`duration_days`/`list_price_minor` on
+  an existing `membership_plans` row. Safe against history for the same reason `sellMembership`
+  already is: every `member_subscriptions` row snapshots its own `plan_name_snapshot`/`price_minor`/
+  term dates at the moment it's sold (see "Selling a membership" above), so editing a plan's catalogue
+  entry only changes what a *future* sale looks like — it can't retroactively alter a membership
+  someone already bought. Allowed on a plan of any status, including `archived` — this only corrects
+  the catalogue entry, independent of `archivePlan()`'s separate "is this offered for new sales"
+  control.
+- **`EditPlanForm.tsx`/`EditPlanSheet.tsx`** (new, `src/features/plans/components/`): same
+  Sheet-based pattern as `CreatePlanForm`/`CreatePlanSheet`, prefilled with the plan's current values
+  (`list_price_minor` converted back to a rupee string via `(minor / 100).toFixed(2)` for the price
+  input). An "Edit" button now sits next to each plan card's status pill on `/dashboard/plans`
+  (owner-only, shown regardless of status — unlike "Archive", which only shows for an active plan).
+- Verified by `tsc`/`eslint`/`next build` all clean (same throwaway-`.env.local`-for-build-only
+  caveat as the forgot/reset-password pass above) — not exercised against live data from this
+  no-egress environment.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

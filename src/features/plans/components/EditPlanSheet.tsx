@@ -1,0 +1,41 @@
+"use client";
+
+import { useState } from "react";
+import { Sheet } from "@/components/Sheet";
+import { EditPlanForm } from "./EditPlanForm";
+
+export function EditPlanSheet({
+  planId,
+  name,
+  durationDays,
+  priceRupees,
+}: {
+  planId: string;
+  name: string;
+  durationDays: number;
+  priceRupees: string;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-ink hover:text-ink active:scale-[0.97]"
+      >
+        Edit
+      </button>
+
+      <Sheet open={open} onClose={() => setOpen(false)} eyebrow={name} title="Edit plan">
+        <EditPlanForm
+          planId={planId}
+          defaultName={name}
+          defaultDurationDays={durationDays}
+          defaultPriceRupees={priceRupees}
+          onSuccess={() => setOpen(false)}
+        />
+      </Sheet>
+    </>
+  );
+}
