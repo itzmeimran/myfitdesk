@@ -51,18 +51,17 @@ export default async function MembersPage({
   const branchSuffix = `?branch=${ctx.currentBranch.id}`;
 
   return (
-<<<<<<< Updated upstream
-    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-          {members.length} member{members.length === 1 ? "" : "s"}
-        </span>
-        <AddMemberWizard plans={plans} branches={ctx.branches} defaultBranchId={ctx.currentBranch.id} />
-      </div>
-=======
-    <div className="flex flex-col gap-4 px-4 py-5">
-      <MembersFilterBar addTrigger={<AddMemberWizard plans={plans} compact />} />
->>>>>>> Stashed changes
+    <div className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-8">
+      <MembersFilterBar
+        addTrigger={
+          <AddMemberWizard
+            plans={plans}
+            branches={ctx.branches}
+            defaultBranchId={ctx.currentBranch.id}
+            compact
+          />
+        }
+      />
 
       {allMembers.length === 0 ? (
         <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">

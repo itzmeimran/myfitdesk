@@ -32,19 +32,17 @@ const METHODS = [
  * every other sheet in this app — this component has to call
  * router.refresh() itself after a successful step; form-bound actions get
  * that for free from Next, imperative calls don't. */
-<<<<<<< Updated upstream
 export function AddMemberWizard({
   plans,
   branches,
   defaultBranchId,
+  compact = false,
 }: {
   plans: PlanRow[];
   branches: { id: string; name: string }[];
   defaultBranchId: string;
+  compact?: boolean;
 }) {
-=======
-export function AddMemberWizard({ plans, compact = false }: { plans: PlanRow[]; compact?: boolean }) {
->>>>>>> Stashed changes
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);

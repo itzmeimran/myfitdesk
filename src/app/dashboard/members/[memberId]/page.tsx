@@ -15,7 +15,6 @@ import { PaymentHistoryList, type PaymentHistoryEntry } from "@/features/payment
 import { RemindSheet } from "@/features/members/components/RemindSheet";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { statusPillClass } from "@/core/ui/status-style";
 
 // `date`-only Postgres columns (no time component) — pin timeZone: "UTC" so
 // formatting can't shift the day depending on the server's local offset.
@@ -178,7 +177,6 @@ export default async function MemberDetailPage({
             </div>
           </>
         ) : (
-<<<<<<< Updated upstream
           <>
             <p className="text-[12.5px] text-mute">No active membership.</p>
             <SellMembershipSheet memberId={member.id} plans={plans} label="Sell a membership" variant="primary" />
@@ -186,30 +184,6 @@ export default async function MemberDetailPage({
               <RemindSheet name={memberName} memberId={member.id} phone={member.phone_e164} />
             </div>
           </>
-=======
-          <div className="flex flex-col">
-            {subscriptions.map((s) => (
-              <div key={s.id} className="flex items-center justify-between gap-3 border-b border-line py-2.5">
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="truncate text-[13px] font-bold">{s.plan_name_snapshot}</span>
-                  <span className="text-[10.5px] text-mute">
-                    {s.start_date} → {s.end_date}
-                  </span>
-                </div>
-                <div className="flex flex-shrink-0 flex-col items-end gap-0.5">
-                  <span className="text-[12px] font-bold">
-                    {formatMinor(s.agreed_price_minor, s.currency)}
-                  </span>
-                  <span
-                    className={`px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(s.status)}`}
-                  >
-                    {s.status}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
->>>>>>> Stashed changes
         )}
       </div>
 
@@ -230,7 +204,6 @@ export default async function MemberDetailPage({
           </p>
         ) : (
           <>
-<<<<<<< Updated upstream
             <PaymentHistoryList
               entries={paymentEntries}
               memberName={memberName}
@@ -238,42 +211,6 @@ export default async function MemberDetailPage({
               gatewayConnected={paymentGateway?.status === "connected"}
             />
             <div className="flex items-center justify-between border-t border-line pt-2.5">
-=======
-            <div className="flex flex-col">
-              {payments.map((p) => {
-                const coveringSub = p.subscription_id
-                  ? subscriptions.find((s) => s.id === p.subscription_id)
-                  : null;
-                return (
-                  <ReceiptSheet
-                    key={p.id}
-                    className="flex items-center justify-between gap-3 border-b border-line py-2.5 text-left hover:bg-sand/40"
-                    memberName={memberName}
-                    amountMinor={p.amount_minor}
-                    currency={p.currency}
-                    method={p.method}
-                    status={p.status}
-                    reference={p.reference}
-                    paidAt={p.paid_at}
-                    covers={coveringSub ? `${coveringSub.start_date} – ${coveringSub.end_date}` : null}
-                  >
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="text-[13px] font-bold">{formatMinor(p.amount_minor, p.currency)}</span>
-                      <span className="text-[10.5px] text-mute">
-                        {p.method} · {new Date(p.paid_at).toLocaleDateString("en-GB")}
-                      </span>
-                    </div>
-                    <span
-                      className={`flex-shrink-0 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(p.status)}`}
-                    >
-                      {p.status.replace("_", " ")}
-                    </span>
-                  </ReceiptSheet>
-                );
-              })}
-            </div>
-            <div className="flex justify-between pt-1.5">
->>>>>>> Stashed changes
               <span className="text-[11.5px] text-mute">Lifetime value</span>
               <span className="text-[12.5px] font-bold">{formatMinor(lifetimeValueMinor, ltvCurrency)}</span>
             </div>

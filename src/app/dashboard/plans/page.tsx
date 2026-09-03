@@ -5,11 +5,8 @@ import { archivePlan } from "@/features/plans/actions";
 import { CreatePlanSheet } from "@/features/plans/components/CreatePlanSheet";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-<<<<<<< Updated upstream
 import { SubmitButton } from "@/components/SubmitButton";
-=======
 import { statusPillClass } from "@/core/ui/status-style";
->>>>>>> Stashed changes
 
 export default async function PlansPage({
   searchParams,

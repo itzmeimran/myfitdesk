@@ -1,18 +1,13 @@
 "use client";
 
 import Link from "next/link";
-<<<<<<< Updated upstream
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import {
   signUpForGym,
   resendConfirmationEmail,
   type SignUpState,
   type ResendConfirmationState,
 } from "./actions";
-=======
-import { useActionState, useState } from "react";
-import { signUpForGym, type SignUpState } from "@/features/auth/actions";
->>>>>>> Stashed changes
 import { BrandLockup } from "@/core/brand/BrandLockup";
 
 const initialState: SignUpState = { error: null, needsEmailConfirmation: false, email: null };
