@@ -1046,6 +1046,62 @@ covered already.
   of this file for anything involving an actual send; none of these six templates have been confirmed
   to render correctly inside Supabase's own template preview or in a real inbox.
 
+### Forgot/reset password flow
+
+Before this pass, `changePassword()` (Settings' Account section) only covered an already-signed-in
+user changing their own password — there was no self-service recovery path at all for someone who
+forgot it: no "Forgot password?" link anywhere, nothing that called
+`supabase.auth.resetPasswordForEmail()`. Built following the exact same shape as this app's other
+two self-sent-email flows (signup confirmation, staff invites):
+
+- **`src/app/forgot-password/actions.ts`** (new, outside `src/features/**` for the same reason
+  `src/app/signup/actions.ts` is — needs `supabase.auth.admin.generateLink()`, which needs the
+  service-role key): `requestPasswordReset()` generates a `type: "recovery"` link, builds a
+  `/auth/confirm?token_hash=...&type=recovery&next=/reset-password` URL from it (that route already
+  handled `"recovery"` in its `VALID_TYPES` list before this pass — it just had nothing pointing at
+  it yet), and sends it through `sendSystemEmail()` with the new `passwordResetEmail()` template.
+  Falls back to Supabase's own `resetPasswordForEmail()` (unbranded, via `/auth/callback`) when
+  Resend isn't configured, same fallback shape as signup/invite.
+  **Deliberately never reveals whether the submitted email belongs to an account** — every valid,
+  not-rate-limited submission returns the same `{ sent: true }` regardless of whether
+  `generateLink()` found a real user underneath, specifically so this can't become an
+  account-enumeration oracle on a public, signed-out page (rate-limited via the existing
+  `checkRateLimit()`, 3 requests per 15 minutes per email, same helper WhatsApp/email/signup-resend
+  already share).
+- **`src/app/forgot-password/page.tsx`** (new): email-only form, styled like every other auth screen
+  in the app; submitting always shows the same neutral "check your email" state (never "no account
+  found"), with a note pointing owner-provisioned username/password staff logins (see "Staff
+  invites"'s `createStaffLogin` — a synthetic `@staff.myfitdesk.internal` address, not a real inbox)
+  to ask their owner instead, since this flow only makes sense for a real email.
+- **`src/features/auth/actions.ts`**: `resetPassword()` added alongside the existing `signIn`/
+  `signOut` — no service client needed here (unlike the two files above), since by the time this
+  runs the caller already has a real session. That session comes from `/auth/confirm` redeeming the
+  `token_hash`, which `verifyOtp()` turns into a full sign-in the same way every other confirmation
+  link in this app already works — so this is just `supabase.auth.updateUser({ password })`, the same
+  one-liner `setInitialPassword()` (`src/features/onboarding/actions.ts`) already uses for the
+  owner-provisioned-login "set your own password" case, just redirecting to `/dashboard` instead of
+  clearing `must_change_password`.
+- **`src/app/reset-password/page.tsx`** + **`src/features/auth/components/ResetPasswordForm.tsx`**
+  (new): a Server Component that checks for a session via `supabase.auth.getUser()` and redirects to
+  `/forgot-password` if there isn't one (expired/reused/forged link, direct navigation), then renders
+  the new-password form — same two-field shape as `SetInitialPasswordForm`.
+  `passwordResetReferenceTemplate()`'s doc comment (see the paste-ready-templates pass above) is
+  updated to match: it's no longer a template with zero triggering code path, it's the fallback for
+  this new flow, same as `emailVerificationReferenceTemplate()`/`inviteReferenceTemplate()`.
+- **`LoginForm.tsx`**: a "Forgot password?" link next to the Password field header, pointing at
+  `/forgot-password`.
+- **Not covered**: owner-provisioned username/password staff/trainer logins (`createStaffLogin`, no
+  real email on file) have no self-service recovery — the forgot-password form's `.email()`
+  validation already rejects a bare username, and the UI says so. Only an owner re-provisioning that
+  person's login (not built as a distinct "reset this staff member's password" action — `createStaffLogin`
+  creates a new login, it doesn't reset an existing one) could help them today.
+- Verified by `tsc`/`eslint`/`next build` all clean (build required a temporary placeholder
+  `.env.local` in this no-egress environment purely to get past Zod's env-var validation at build
+  time — removed again immediately after, never committed) — same no-egress caveat as the rest of
+  this file for anything involving an actual Supabase call: `generateLink({type:"recovery"})`, the
+  fallback `resetPasswordForEmail()`, and `/auth/confirm` actually redeeming a real recovery token
+  have not been exercised against a live project from this environment.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

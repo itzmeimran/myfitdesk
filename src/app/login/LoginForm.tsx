@@ -45,8 +45,14 @@ export function LoginForm({ authErrorMessage }: { authErrorMessage: string | nul
           </label>
 
           <label className="flex flex-col gap-1.5">
-            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+            <span className="flex items-center justify-between text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
               Password
+              <Link
+                href="/forgot-password"
+                className="normal-case tracking-normal text-mute3 transition-colors hover:text-ink"
+              >
+                Forgot password?
+              </Link>
             </span>
             <input
               name="password"

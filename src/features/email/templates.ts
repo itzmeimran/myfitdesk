@@ -16,18 +16,18 @@ import type { RenderedEmail } from "@/features/email/types";
  * the project (see CLAUDE.md "Email system"). They exist here only as the
  * source of truth for the branded HTML to paste into Supabase Dashboard ->
  * Authentication -> Email Templates, converted to Supabase's
- * `{{ .ConfirmationURL }}`-style Go template syntax there. Two of the six
- * Supabase template slots (Confirm signup, Invite user) are only a
- * *fallback* in this app — the real sends for those go through this app's
- * own Resend-SMTP pipeline instead (see emailVerificationEmail/inviteEmail
- * below) and only fall back to Supabase's own template when Resend isn't
- * configured. The other four (Magic Link, Reset Password, Change Email
- * Address, Reauthentication) aren't triggered by any code path in this app
- * today — there's no "forgot password", magic-link sign-in, email-change,
- * or reauthentication flow built yet — but pasting these in now means
- * Supabase never falls back to its own unbranded default if one of those
- * flows gets built later, or if Supabase itself triggers one of these
- * (e.g. a dashboard-initiated password reset) in the meantime.
+ * `{{ .ConfirmationURL }}`-style Go template syntax there. Three of the six
+ * Supabase template slots (Confirm signup, Invite user, Reset Password) are
+ * only a *fallback* in this app — the real sends for those go through this
+ * app's own Resend-SMTP pipeline instead (see emailVerificationEmail/
+ * inviteEmail/passwordResetEmail below) and only fall back to Supabase's
+ * own template when Resend isn't configured. The other three (Magic Link,
+ * Change Email Address, Reauthentication) aren't triggered by any code path
+ * in this app today — there's no magic-link sign-in, email-change, or
+ * reauthentication flow built yet — but pasting these in now means Supabase
+ * never falls back to its own unbranded default if one of those flows gets
+ * built later, or if Supabase itself triggers one of these directly in the
+ * meantime.
  */
 
 /** Escapes a dynamic value before it's interpolated into HTML — every
@@ -384,6 +384,26 @@ export function inviteEmail({
   return { subject, html, text };
 }
 
+/** Sent by src/app/forgot-password/actions.ts (requestPasswordReset) via
+ * sendSystemEmail() — the branded replacement for Supabase's own "Reset
+ * Password" email, same generateLink()+sendSystemEmail()+/auth/confirm
+ * pattern as emailVerificationEmail()/inviteEmail() above. Sent before
+ * there's any signed-in session to attach an org-scoped sendEmail() call
+ * to, same reasoning as those two. */
+export function passwordResetEmail({ confirmationUrl }: { confirmationUrl: string }): RenderedEmail {
+  const subject = "Reset your MyFitDesk password";
+  const html = layout({
+    title: subject,
+    previewText: "Reset your MyFitDesk password.",
+    bodyHtml: `
+      <p style="margin:0 0 14px;">We received a request to reset your MyFitDesk password. If this wasn't you, you can ignore this email — your password won't change.</p>
+      <p style="margin:18px 0 0;">${ctaButton("Reset password", confirmationUrl)}</p>
+      <p style="margin:18px 0 0;color:#8a8a85;font-size:11.5px;">This link expires soon and can only be used once.</p>`,
+  });
+  const text = `We received a request to reset your MyFitDesk password. If this wasn't you, you can ignore this email -- your password won't change.\n\nReset your password:\n${confirmationUrl}\n\nThis link expires soon and can only be used once.${textFooter()}`;
+  return { subject, html, text };
+}
+
 // ─────────────────────────────────────────────────────────────────────────
 // Reference only — never sent by this app. Supabase Auth sends these itself
 // once Resend SMTP is configured in the Supabase dashboard (see CLAUDE.md).
@@ -410,11 +430,11 @@ export function emailVerificationReferenceTemplate(): string {
 
 /** Paste into Supabase Dashboard -> Authentication -> Email Templates ->
  * "Reset Password". Replace {{RESET_URL}} with `{{ .ConfirmationURL }}`.
- * Not wired to any code path yet — this app has no "forgot password" link
- * (see changePassword() in src/features/settings/account-actions.ts, which
- * only handles an already-signed-in user changing their own password) —
- * but pasted in now so a reset triggered directly from the Supabase
- * dashboard, or a future "forgot password" flow, isn't unbranded. */
+ * Fallback only, same shape as inviteReferenceTemplate() below —
+ * src/app/forgot-password/actions.ts (requestPasswordReset) sends its own
+ * branded email via passwordResetEmail() above whenever Resend SMTP is
+ * configured, and only falls back to Supabase's own
+ * resetPasswordForEmail() (and therefore this template) when it isn't. */
 export function passwordResetReferenceTemplate(): string {
   return layout({
     title: "Reset your password",
