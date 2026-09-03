@@ -61,6 +61,8 @@ export function AddMemberWizard({
   const [joiningFeeOn, setJoiningFeeOn] = useState(false);
   const [joiningFeeRupees, setJoiningFeeRupees] = useState("");
   const [subscriptionId, setSubscriptionId] = useState<string | null>(null);
+  const [soldPlanId, setSoldPlanId] = useState<string | null>(null);
+  const [soldStartDate, setSoldStartDate] = useState<string | null>(null);
 
   const [method, setMethod] = useState<(typeof METHODS)[number]["value"]>("upi");
   const [paid, setPaid] = useState(false);
@@ -88,6 +90,8 @@ export function AddMemberWizard({
     setJoiningFeeOn(false);
     setJoiningFeeRupees("");
     setSubscriptionId(null);
+    setSoldPlanId(null);
+    setSoldStartDate(null);
     setMethod("upi");
     setPaid(false);
   }
@@ -143,7 +147,11 @@ export function AddMemberWizard({
       setError("Choose a plan.");
       return;
     }
-    if (subscriptionId) {
+    if (joiningFeeOn && toMinorUnits(joiningFeeRupees.trim()) === null) {
+      setError("Enter a valid joining fee amount.");
+      return;
+    }
+    if (subscriptionId && soldPlanId === selectedPlan.id && soldStartDate === startDate) {
       setStep(3);
       return;
     }
@@ -161,6 +169,8 @@ export function AddMemberWizard({
       return;
     }
     setSubscriptionId(result.subscriptionId);
+    setSoldPlanId(selectedPlan.id);
+    setSoldStartDate(startDate);
     router.refresh();
     setStep(3);
   }
