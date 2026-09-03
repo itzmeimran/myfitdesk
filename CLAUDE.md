@@ -897,6 +897,109 @@ capability this project's rules forbid. Real equivalent shipped instead:
 - Verified by `tsc`/`eslint`/`next build` only (all three clean), same no-egress caveat as the rest of
   this file — unexercised against live data.
 
+### Real payment-gateway integration (migration `0009`) — Razorpay live, PhonePe stubbed, real invoice numbers
+
+The user pushed further on the "Instrument"/"Invoice"/"Send payment link" gaps flagged in the prior
+two passes: rather than keep omitting them, build them for real. Explicitly **not** a MyFitDesk-level
+payment facilitator — each gym connects its own gateway account (its own Key ID/Secret, its own
+webhook), same multi-tenant shape as the WhatsApp Business integration; money goes straight to the
+gym's own account, MyFitDesk never touches it. Whether to build Razorpay or PhonePe first, and how
+a gym connects (paste-your-own-keys vs. an OAuth "Connect" popup), were both explicit owner
+decisions — Razorpay's Payment Links API works with a plain Key ID/Key Secret pair (no partner
+approval needed), while PhonePe's link product needs prior approval from PhonePe's own business team
+and its current API generation couldn't be confirmed reliably from this no-egress environment — so
+Razorpay is fully wired, PhonePe is present in the data model/UI but its provider client
+(`src/features/payment-gateway/providers/phonepe.ts`) throws a clear "not available yet" on every
+entry point rather than guessing at a request shape or a checksum formula for code that moves real
+money. A full "connect with Razorpay OAuth" popup was considered and rejected for now — it requires
+MyFitDesk itself to become an approved Razorpay Partner/Marketplace app first, a business process
+outside of code, so the shipped flow is "paste your own Key ID/Key Secret/webhook secret," matching
+how this app's email (Resend SMTP) and SMS (MSG91) integrations already work.
+
+- **Schema** (`supabase/migrations/0009_payment_gateway.sql`) matches plan.md §12.4's already-reserved
+  shape almost exactly — this was designed well before this pass, just not yet built:
+  - `payment_gateway_integrations`: one row per org (unique `organization_id`), `provider`
+    (`'razorpay'|'phonepe'`), encrypted `key_secret_encrypted`/`webhook_secret_encrypted` (AES-256-GCM,
+    `src/core/crypto/secret-box.ts` — now generalized off `WHATSAPP_TOKEN_ENCRYPTION_KEY` to a neutral
+    `SECRET_ENCRYPTION_KEY`, falling back to the old var name so an existing deployment doesn't need a
+    second key). RLS: select is owner-or-staff (staff can already record UPI payments and needs to know
+    whether sending a link is available), connect/disconnect is owner-only.
+  - `payments` gained `provider`, `provider_payment_id`, `provider_metadata jsonb`, `payment_link_id`,
+    `payment_link_url`, `invoice_number` — all nullable, all `null` for every offline (cash/manually-
+    confirmed-UPI) payment. `provider_metadata` is what makes the receipt's real **Instrument**
+    ("UPI · priya@okhdfc", "Card · Visa •••• 4532", …) and **Paid from** rows possible — genuine gateway
+    response data, never shown for a payment that didn't go through a gateway.
+  - `document_sequences` + `public.next_invoice_number()` (plan.md §7.6.1): real, gapless invoice
+    numbers via a row-locked `insert ... on conflict do update set next_value = next_value + 1
+    returning next_value - 1`-shaped allocation, one counter per `(organization_id, branch_id)` —
+    **not** one counter per org, since two branches legitimately produce the same number
+    ("IY-2026-0001" each) the way two physical locations keep separate invoice books; the unique index
+    on `payments.invoice_number` is scoped to `(organization_id, branch_id, ...)` to match (an
+    org-wide unique index was the first cut and it rejected a second branch's very first invoice — caught
+    in review before merging). Allocated on every path that turns a payment `succeeded` —
+    `recordPayment`'s immediate methods, `confirmPayment`'s manual UPI confirm, and the gateway
+    webhook — via a shared `allocateInvoiceNumber()` (`src/features/payments/invoice-number.ts`).
+  - `payment_provider_events`: the webhook inbox, `unique (provider, provider_event_id)` is the entire
+    duplicate-delivery defence per plan.md §12.4. No RLS policies for `authenticated` at all — only the
+    service-role client (from the webhook Route Handler) ever touches it.
+- **`src/features/payment-gateway/`**: `provider.ts` (the `PaymentGatewayClient` interface — matches
+  plan.md §12.4's `PaymentProvider` shape), `providers/razorpay.ts` (real: `POST
+  api.razorpay.com/v1/payment_links` with Basic Auth, `X-Razorpay-Signature` HMAC-SHA256-over-raw-body
+  webhook verification), `providers/phonepe.ts` (the stub described above), `clients.ts` (dispatch by
+  provider), `server/credentials.ts` (decrypt + resolve per-org), `queries.ts` (display-safe summary,
+  same "never select the encrypted columns into anything returned to a page" pattern as WhatsApp),
+  `actions.ts` (`connectPaymentGateway` — owner-only, calls Razorpay to verify the keys actually
+  authenticate before saving, same reasoning as the WhatsApp connect flow; `disconnectPaymentGateway`;
+  `sendPaymentLink` — creates/regenerates a real Razorpay Payment Link for an existing
+  `pending_confirmation` payment and stores it, **never** touches `payments.status` itself), and
+  `instrument.ts` (`describeInstrument()`/`extractVpa()`, turning raw gateway metadata into the
+  receipt's human-readable rows).
+- **Webhook**: `src/app/api/webhooks/payments/[provider]/[organizationId]/route.ts` — lives outside
+  `src/features/**` for the same reason the WhatsApp webhook does (no signed-in user, needs the
+  service client). The URL embeds which org it's for (each gym pastes its own org-specific URL into
+  its own Razorpay dashboard, shown live in `PaymentGatewaySettingsCard`) — that id is only ever used
+  to look up *that org's own* webhook secret; a request whose HMAC doesn't match is rejected regardless
+  of what the URL claims. Follows plan.md §12.4's fixed rules exactly: raw body read and signature
+  verified before any parsing; dedupe via the webhook-inbox insert (zero rows = replay, return 200 and
+  stop); always 200 fast, since an error makes Razorpay retry forever; **only this verified webhook —
+  never the payment link's client-side redirect/callback — ever flips `payments.status`**. The
+  status-guarded update (`.eq("status", "pending_confirmation")`) runs *before* invoice allocation and
+  the receipt email, and only a row it actually touches gets either — an earlier draft allocated the
+  number first and could burn/orphan one on a no-op event (e.g. Razorpay sending both
+  `payment_link.paid` and `payment.captured` for the same transaction); caught in the same review pass
+  as the invoice-uniqueness bug above.
+- **`ReceiptSheet`**: gained real **Instrument**/**Paid from**/**Invoice** rows (shown only when the
+  underlying payment actually has `provider`/`provider_metadata`/`invoice_number` — never fabricated
+  for an offline payment) and a **Send payment link**/**Send payment link again** button, shown
+  whenever a payment is `pending_confirmation` **and** the org has a connected gateway — additive next
+  to the existing manual Confirm/Reject, not a replacement; an owner can still confirm a payment
+  collected the old-fashioned way. Calls `sendPaymentLink()` directly (imperative, like
+  `AddMemberWizard`'s pattern), then opens the same `wa.me` deep link this app uses everywhere else if
+  the member has a phone on file.
+- **`PaymentGatewaySettingsCard`** on `/dashboard/settings`, owner-only: not-connected state is a
+  provider picker (Razorpay/PhonePe — PhonePe shows "isn't available yet, pick Razorpay for now" and
+  hides the credential fields) plus Key ID/Key Secret/webhook-secret inputs and the exact webhook URL
+  to paste into Razorpay's dashboard; connected state shows provider/status/connected-date and
+  Disconnect. The webhook URL is built from `origin` passed down from the Server Component page
+  (`resolveOrigin()`), not read from `window.location` in the client component — an earlier draft did
+  that and would have shown a domain-less URL on the server-rendered first paint, then a different one
+  after hydration (a real hydration-mismatch bug, caught in review).
+- **Money-safety review pass, before merging**: a self-run code review over this diff (not just
+  `tsc`/`eslint`/`next build`) caught three real bugs beyond the ones already described above — the
+  webhook's invoice-allocation-before-guard ordering, the org-wide (should be branch-scoped) invoice
+  uniqueness index, and `confirmPayment` missing the same `pending_confirmation` re-entry guard the
+  webhook has (a double form-submit or a race with a gateway webhook would have silently reallocated
+  and overwritten an already-sent invoice number, and skipped nothing — it would have re-run the whole
+  confirm path). All three fixed before this pass shipped; flagging the review step itself here since
+  "wrote it and it typechecks" is not the same bar as "safe to run against real money," and this file
+  should keep recording when that extra pass happened, not just its output.
+- **Verified by `tsc`/`eslint`/`next build` only** — same no-egress caveat as the rest of this file,
+  and doubly so here: this environment has no egress to `api.razorpay.com` either, so the exact request/
+  response field names in `providers/razorpay.ts` (built from Razorpay's public docs, cross-checked via
+  web search, not exercised against a live account) need confirming against a real Razorpay account
+  before relying on this in production. Connect a real account, send a real payment link, and pay it
+  from a test UPI app to confirm end-to-end before advertising this to gym owners.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
@@ -981,7 +1084,11 @@ Roles: Owner / Staff / Trainer (not the 7-role RBAC in plan.md §5) — permissi
 underneath so further roles are still just a data change. Trainer was added in the
 design-critique-alignment pass (migration `0005`): branch-scoped read access, no payments, no
 member/subscription writes. Payments:
-offline recording only, UPI gets manual owner confirmation, no payment gateway. Tax: explicitly
+offline recording + manual owner confirmation stays the default path; a gym can *additionally*
+connect its own Razorpay account (migration `0009` — see "Real payment-gateway integration" below)
+to send real payment links for a pending UPI payment, with the gateway's own webhook — never a
+client callback — the only thing allowed to mark it succeeded. No shared MyFitDesk-level gateway
+account exists or is planned; every gym brings its own, same multi-tenant shape as WhatsApp. Tax: explicitly
 excluded from MVP — `tax_minor`-style columns are NOT even in this trimmed schema yet (add them
 when tax is actually built, per plan.md §12.3's reasoning). No dummy/mock business data anywhere —
 every screen must earn its data from a real write path, empty state until then.

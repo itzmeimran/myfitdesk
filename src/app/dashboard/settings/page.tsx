@@ -7,19 +7,24 @@ import { ReminderPreferencesForm } from "@/features/settings/components/Reminder
 import { MembershipPolicyForm } from "@/features/settings/components/MembershipPolicyForm";
 import { getWhatsAppIntegrationSummary, listRecentWhatsAppMessages } from "@/features/whatsapp/queries";
 import { WhatsAppSettingsCard } from "@/features/whatsapp/components/WhatsAppSettingsCard";
+import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
+import { PaymentGatewaySettingsCard } from "@/features/payment-gateway/components/PaymentGatewaySettingsCard";
 import { SendTestEmailButton } from "@/features/email/components/SendTestEmailButton";
 import { signOut } from "@/features/auth/actions";
 import { SubmitButton } from "@/components/SubmitButton";
+import { resolveOrigin } from "@/core/http/resolve-origin";
 
 export default async function SettingsPage() {
   const ctx = await getSessionContext();
   const isOwner = ctx.role === "owner";
 
   const supabase = await createClient();
-  const [preferences, whatsappIntegration, whatsappMessages] = await Promise.all([
+  const [preferences, whatsappIntegration, whatsappMessages, paymentGatewayIntegration, origin] = await Promise.all([
     getNotificationPreferences(supabase, ctx.organization.id),
     getWhatsAppIntegrationSummary(supabase, ctx.organization.id),
     listRecentWhatsAppMessages(supabase, ctx.organization.id),
+    getPaymentGatewayIntegrationSummary(supabase, ctx.organization.id),
+    resolveOrigin(),
   ]);
 
   if (!isOwner) {
@@ -78,6 +83,11 @@ export default async function SettingsPage() {
         recentMessages={whatsappMessages}
         appId={publicEnv.NEXT_PUBLIC_META_APP_ID ?? null}
         configId={publicEnv.NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID ?? null}
+      />
+      <PaymentGatewaySettingsCard
+        integration={paymentGatewayIntegration}
+        organizationId={ctx.organization.id}
+        origin={origin}
       />
       <MembershipPolicyForm gracePeriodDays={org.grace_period_days} weekStart={org.week_start} />
 

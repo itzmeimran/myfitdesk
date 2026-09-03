@@ -4,20 +4,26 @@ import { useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { SubmitButton } from "@/components/SubmitButton";
 import { formatMinor } from "@/core/money/format";
+import { sendPaymentLink } from "@/features/payment-gateway/actions";
+import { describeInstrument, extractVpa } from "@/features/payment-gateway/instrument";
 
 /** Wraps a transaction/payment row so tapping it opens a receipt sheet with
- * the real fields this app actually has — Branch and Collected by come from
- * payments.branch_id/recorded_by (real columns, just not previously joined
- * in); an invoice number and the payer's UPI VPA don't exist anywhere in
- * this schema, so they're still not fabricated here. Mode always shows the
- * real method (e.g. "UPI"), not a generic "Awaiting" — this app only ever
- * puts UPI payments into pending_confirmation, so the real method is more
+ * the real fields this app actually has. Branch, Collected by, Instrument,
+ * Paid from, and Invoice are all genuinely stored data — the first two on
+ * every payment (branch_id/recorded_by), the last three only once a
+ * connected payment gateway actually collected the money (payments.provider
+ * /provider_metadata/invoice_number — see migration 0009); none of them
+ * are ever shown for an offline cash/manually-confirmed-UPI payment, since
+ * that data genuinely doesn't exist for those. Mode always shows the real
+ * method (e.g. "UPI"), not a generic "Awaiting" — this app only ever puts
+ * UPI payments into pending_confirmation, so the real method is more
  * informative than restating the Status row.
  *
  * canConfirm + confirmAction/rejectAction let an owner resolve a pending UPI
- * payment right from the sheet — this app has no payment gateway (offline
- * recording + manual confirmation only, see CLAUDE.md), so this replaces the
- * mockup's "send payment link" concept with the real equivalent action. */
+ * payment manually. gatewayConnected additionally offers a real "Send
+ * payment link" action (src/features/payment-gateway/) that creates an
+ * actual Razorpay Payment Link and only the gateway's own verified webhook
+ * — never this button — ever marks the payment succeeded. */
 export function ReceiptSheet({
   children,
   className,
@@ -32,6 +38,11 @@ export function ReceiptSheet({
   covers,
   branchName,
   collectedByName,
+  provider,
+  providerMetadata,
+  invoiceNumber,
+  paymentLinkUrl,
+  gatewayConnected,
   paymentId,
   canConfirm,
   confirmAction,
@@ -50,6 +61,11 @@ export function ReceiptSheet({
   covers?: string | null;
   branchName?: string | null;
   collectedByName?: string | null;
+  provider?: "razorpay" | "phonepe" | null;
+  providerMetadata?: Record<string, unknown> | null;
+  invoiceNumber?: string | null;
+  paymentLinkUrl?: string | null;
+  gatewayConnected?: boolean;
   paymentId?: string;
   canConfirm?: boolean;
   confirmAction?: (formData: FormData) => void | Promise<void>;
@@ -57,6 +73,9 @@ export function ReceiptSheet({
 }) {
   const [open, setOpen] = useState(false);
   const [shareState, setShareState] = useState<"idle" | "copied">("idle");
+  const [linkPending, setLinkPending] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [linkUrl, setLinkUrl] = useState<string | null>(paymentLinkUrl ?? null);
 
   const dateLabel = new Date(paidAt).toLocaleString("en-GB", {
     day: "numeric",
@@ -68,6 +87,8 @@ export function ReceiptSheet({
   const statusLabel =
     status === "succeeded" ? "Paid" : status === "pending_confirmation" ? "Pending confirmation" : "Cancelled";
   const amountLabel = formatMinor(amountMinor, currency);
+  const instrument = provider ? describeInstrument(providerMetadata ?? null) : null;
+  const paidFrom = provider ? extractVpa(providerMetadata ?? null) : null;
 
   const rows: { k: string; v: string }[] = [
     { k: "Status", v: statusLabel },
@@ -75,9 +96,12 @@ export function ReceiptSheet({
     { k: "Date", v: dateLabel },
     { k: "Mode", v: method.replace("_", " ") },
   ];
+  if (instrument) rows.push({ k: "Instrument", v: instrument });
+  if (paidFrom) rows.push({ k: "Paid from", v: paidFrom });
   if (reference) rows.push({ k: method === "upi" ? "UPI ref" : "Reference", v: reference });
   if (collectedByName) rows.push({ k: "Collected by", v: collectedByName });
   if (branchName) rows.push({ k: "Branch", v: branchName });
+  if (invoiceNumber) rows.push({ k: "Invoice", v: invoiceNumber });
 
   async function handleShare() {
     const text = [
@@ -101,6 +125,26 @@ export function ReceiptSheet({
       await navigator.clipboard.writeText(text);
       setShareState("copied");
       setTimeout(() => setShareState("idle"), 1500);
+    }
+  }
+
+  async function handleSendLink() {
+    if (!paymentId) return;
+    setLinkPending(true);
+    setLinkError(null);
+    const result = await sendPaymentLink(paymentId);
+    setLinkPending(false);
+    if (result.error || !result.url) {
+      setLinkError(result.error ?? "Couldn't create a payment link.");
+      return;
+    }
+    setLinkUrl(result.url);
+    if (memberPhone) {
+      const digits = memberPhone.replace(/[^0-9]/g, "");
+      const text = `Hi ${memberName}, please pay ${amountLabel} using this link: ${result.url}`;
+      window.open(`https://wa.me/${digits}?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+    } else if (typeof navigator !== "undefined" && navigator.clipboard) {
+      await navigator.clipboard.writeText(result.url);
     }
   }
 
@@ -159,6 +203,24 @@ export function ReceiptSheet({
             </a>
           ) : null}
         </div>
+
+        {status === "pending_confirmation" && gatewayConnected && paymentId ? (
+          <div className="flex flex-col gap-1.5">
+            <button
+              type="button"
+              disabled={linkPending}
+              onClick={handleSendLink}
+              className="bg-hi py-3 text-[13px] font-bold text-ink transition hover:bg-ink hover:text-hi disabled:opacity-60"
+            >
+              {linkPending ? "Sending…" : linkUrl ? "Send payment link again" : "Send payment link"}
+            </button>
+            {linkError ? (
+              <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
+                {linkError}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
 
         {canConfirm && paymentId && confirmAction && rejectAction ? (
           <div className="flex gap-2">

@@ -17,6 +17,10 @@ export type PaymentHistoryEntry = {
   covers: string | null;
   branchName: string | null;
   collectedByName: string | null;
+  provider: "razorpay" | "phonepe" | null;
+  providerMetadata: Record<string, unknown> | null;
+  invoiceNumber: string | null;
+  paymentLinkUrl: string | null;
 };
 
 const PAGE_SIZES = [3, 5, 10];
@@ -28,11 +32,13 @@ export function PaymentHistoryList({
   entries,
   memberName,
   memberPhone,
+  gatewayConnected,
   defaultPageSize = 3,
 }: {
   entries: PaymentHistoryEntry[];
   memberName: string;
   memberPhone?: string | null;
+  gatewayConnected?: boolean;
   defaultPageSize?: number;
 }) {
   const [pageSize, setPageSize] = useState(defaultPageSize);
@@ -61,6 +67,12 @@ export function PaymentHistoryList({
             covers={entry.covers}
             branchName={entry.branchName}
             collectedByName={entry.collectedByName}
+            provider={entry.provider}
+            providerMetadata={entry.providerMetadata}
+            invoiceNumber={entry.invoiceNumber}
+            paymentLinkUrl={entry.paymentLinkUrl}
+            gatewayConnected={gatewayConnected}
+            paymentId={entry.id}
           >
             <span
               className={`h-8 w-[3px] flex-shrink-0 ${

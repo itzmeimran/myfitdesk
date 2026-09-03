@@ -9,6 +9,7 @@ import { methodLabel } from "@/features/payments/method-label";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { listStaffMemberships } from "@/features/staff/queries";
 import { displayName } from "@/core/text/display-name";
+import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
 
 export default async function PaymentsPage({
   searchParams,
@@ -26,11 +27,13 @@ export default async function PaymentsPage({
   }
 
   const supabase = await createClient();
-  const [payments, revenue, staff] = await Promise.all([
+  const [payments, revenue, staff, paymentGateway] = await Promise.all([
     listPaymentsForBranch(supabase, ctx.organization.id, ctx.currentBranch.id),
     getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id),
     listStaffMemberships(supabase, ctx.organization.id),
+    getPaymentGatewayIntegrationSummary(supabase, ctx.organization.id),
   ]);
+  const gatewayConnected = paymentGateway?.status === "connected";
 
   const memberIds = [...new Set(payments.map((p) => p.member_id))];
   const subscriptionIds = [...new Set(payments.map((p) => p.subscription_id).filter((id): id is string => !!id))];
@@ -109,6 +112,11 @@ export default async function PaymentsPage({
                 paidAt={p.paid_at}
                 branchName={branchNamesById.get(p.branch_id) ?? null}
                 collectedByName={p.recorded_by ? staffNamesById.get(p.recorded_by) ?? null : null}
+                provider={p.provider}
+                providerMetadata={p.provider_metadata}
+                invoiceNumber={p.invoice_number}
+                paymentLinkUrl={p.payment_link_url}
+                gatewayConnected={gatewayConnected}
                 paymentId={p.id}
                 canConfirm={isOwner && isPending}
                 confirmAction={confirmPayment}
