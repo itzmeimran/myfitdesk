@@ -6,6 +6,7 @@ import { CreatePlanSheet } from "@/features/plans/components/CreatePlanSheet";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { SubmitButton } from "@/components/SubmitButton";
+import { statusPillClass } from "@/core/ui/status-style";
 
 export default async function PlansPage({
   searchParams,
@@ -63,7 +64,9 @@ export default async function PlansPage({
                       </span>
                     </div>
                     <div className="flex flex-shrink-0 items-center gap-2">
-                      <span className="bg-sand px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
+                      <span
+                        className={`px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(p.status)}`}
+                      >
                         {p.status}
                       </span>
                       {isOwner && p.status === "active" ? (

@@ -171,6 +171,88 @@ export async function getBranchStrip(
   }));
 }
 
+export type BranchStatsItem = {
+  id: string;
+  name: string;
+  timezone: string;
+  currency: string;
+  active: number;
+  expiring: number;
+  revenueMinor: number;
+};
+
+/** Active/expiring-in-7-days counts plus this month's collected revenue for
+ * every branch in the org, for the Branches screen's stat cards. Like
+ * `getBranchStrip`, but adds revenue — kept separate rather than folding
+ * revenue into `getBranchStrip` itself, since the Overview strip and the
+ * branch-switch sheet that also call it don't need the extra query. */
+export async function getBranchStats(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branches: { id: string; name: string; timezone: string; currency: string }[],
+): Promise<BranchStatsItem[]> {
+  if (branches.length === 0) return [];
+
+  const branchIds = branches.map((b) => b.id);
+  const today = new Date();
+  const in7Days = new Date(today);
+  in7Days.setDate(in7Days.getDate() + 7);
+  const todayStr = isoDate(today);
+  const in7DaysStr = isoDate(in7Days);
+  const monthStart = isoDate(new Date(today.getFullYear(), today.getMonth(), 1));
+
+  const [activeRes, expiringRes, revenueRes] = await Promise.all([
+    supabase
+      .from("member_subscriptions")
+      .select("branch_id")
+      .eq("organization_id", organizationId)
+      .eq("status", "active")
+      .in("branch_id", branchIds),
+    supabase
+      .from("member_subscriptions")
+      .select("branch_id")
+      .eq("organization_id", organizationId)
+      .eq("status", "active")
+      .gte("end_date", todayStr)
+      .lte("end_date", in7DaysStr)
+      .in("branch_id", branchIds),
+    supabase
+      .from("payments")
+      .select("branch_id, amount_minor")
+      .eq("organization_id", organizationId)
+      .eq("status", "succeeded")
+      .gte("paid_at", monthStart)
+      .in("branch_id", branchIds),
+  ]);
+
+  if (activeRes.error) throw new Error(`Failed to load branch stats: ${activeRes.error.message}`);
+  if (expiringRes.error) throw new Error(`Failed to load branch stats: ${expiringRes.error.message}`);
+  if (revenueRes.error) throw new Error(`Failed to load branch stats: ${revenueRes.error.message}`);
+
+  const countBy = (rows: { branch_id: string }[]) => {
+    const counts = new Map<string, number>();
+    for (const row of rows) counts.set(row.branch_id, (counts.get(row.branch_id) ?? 0) + 1);
+    return counts;
+  };
+  const activeCounts = countBy(activeRes.data ?? []);
+  const expiringCounts = countBy(expiringRes.data ?? []);
+
+  const revenueByBranch = new Map<string, number>();
+  for (const p of revenueRes.data ?? []) {
+    revenueByBranch.set(p.branch_id, (revenueByBranch.get(p.branch_id) ?? 0) + p.amount_minor);
+  }
+
+  return branches.map((b) => ({
+    id: b.id,
+    name: b.name,
+    timezone: b.timezone,
+    currency: b.currency,
+    active: activeCounts.get(b.id) ?? 0,
+    expiring: expiringCounts.get(b.id) ?? 0,
+    revenueMinor: revenueByBranch.get(b.id) ?? 0,
+  }));
+}
+
 export type ExpiringSoonItem = {
   subscriptionId: string;
   memberId: string;

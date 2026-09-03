@@ -36,10 +36,12 @@ export function AddMemberWizard({
   plans,
   branches,
   defaultBranchId,
+  compact = false,
 }: {
   plans: PlanRow[];
   branches: { id: string; name: string }[];
   defaultBranchId: string;
+  compact?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -208,9 +210,14 @@ export function AddMemberWizard({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex-shrink-0 border-none bg-ink px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.1em] text-hi"
+        aria-label={compact ? "Add member" : undefined}
+        className={
+          compact
+            ? "flex h-11 w-11 flex-shrink-0 items-center justify-center border-none bg-ink text-[17px] font-bold text-hi transition hover:bg-accent hover:text-paper"
+            : "flex-shrink-0 border-none bg-ink px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.1em] text-hi"
+        }
       >
-        + Add member
+        {compact ? "+" : "+ Add member"}
       </button>
 
       <Sheet
