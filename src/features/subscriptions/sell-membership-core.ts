@@ -40,9 +40,26 @@ export async function sellMembershipCore(
     return { error: "That doesn't look like a valid price." };
   }
 
-  if (!ctx.currentBranch) {
-    return { error: "This organization has no branch to sell a membership from yet." };
+  // Always file the term under the *member's own* branch, not whichever
+  // branch happens to be selected in the caller's `?branch=` scope — a
+  // member detail page reached via a stale link, a bookmark, or another
+  // screen's branch context (the viewer's current branch and the member's
+  // home branch can legitimately differ) would otherwise silently sell a
+  // membership that vanishes from the member's own branch view and shows
+  // up as revenue on the wrong one. RLS (members_select) already limits
+  // this to a branch the caller can actually see.
+  const { data: member, error: memberError } = await supabase
+    .from("members")
+    .select("branch_id")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", input.memberId)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (memberError || !member) {
+    return { error: "Couldn't find this member." };
   }
+  const branchId = member.branch_id;
 
   let planNameSnapshot: string;
   let listPriceMinor: number;
@@ -111,7 +128,7 @@ export async function sellMembershipCore(
     .insert({
       organization_id: ctx.organization.id,
       member_id: input.memberId,
-      branch_id: ctx.currentBranch.id,
+      branch_id: branchId,
       plan_id: input.planId || null,
       plan_name_snapshot: planNameSnapshot,
       start_date: input.startDate,
@@ -152,7 +169,7 @@ export async function sellMembershipCore(
 
   await createNotification(supabase, {
     organizationId,
-    branchId: ctx.currentBranch.id,
+    branchId,
     type: "plan_changed",
     title: existing ? "Membership changed" : "Membership sold",
     description: `${planNameSnapshot} — ${emailAmount}`,

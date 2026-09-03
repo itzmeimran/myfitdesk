@@ -562,6 +562,10 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: undefined;
       };
+      request_own_staff_deletion: {
+        Args: Record<PropertyKey, never>;
+        Returns: undefined;
+      };
       complete_gym_signup: {
         Args: {
           p_org_name: string;

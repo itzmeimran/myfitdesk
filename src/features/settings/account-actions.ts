@@ -98,22 +98,20 @@ export async function requestAccountDeletion(
     return { error: "That password doesn't match your account." };
   }
 
-  const now = new Date().toISOString();
-
   if (ctx.role === "owner") {
     const { error } = await supabase
       .from("organizations")
-      .update({ deletion_requested_at: now })
+      .update({ deletion_requested_at: new Date().toISOString() })
       .eq("id", ctx.organization.id);
     if (error) {
       return { error: `Couldn't process this request: ${error.message}` };
     }
   } else {
-    const { error } = await supabase
-      .from("staff_memberships")
-      .update({ deletion_requested_at: now })
-      .eq("organization_id", ctx.organization.id)
-      .eq("user_id", ctx.userId);
+    // staff_memberships has no "update your own row" RLS policy (only the
+    // owner-scoped one) — a bare update here silently matches zero rows
+    // instead of erroring. Use the narrow SECURITY DEFINER RPC instead
+    // (migration 0018), same pattern as clear_must_change_password (0012).
+    const { error } = await supabase.rpc("request_own_staff_deletion");
     if (error) {
       return { error: `Couldn't process this request: ${error.message}` };
     }

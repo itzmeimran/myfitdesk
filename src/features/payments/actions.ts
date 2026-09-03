@@ -129,11 +129,32 @@ export async function cancelPendingPayment(formData: FormData): Promise<void> {
   const ctx = await getSessionContext();
   const supabase = await createClient();
 
+  const { data: payment } = await supabase
+    .from("payments")
+    .select("status")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", paymentId)
+    .maybeSingle();
+
+  if (!payment) {
+    throw new Error("Payment not found.");
+  }
+  // Already resolved — by this action on an earlier submit, another tab, or
+  // (if it went through a gateway) a webhook confirming it in the meantime.
+  // Rejecting an already-succeeded payment would erase real, already-
+  // receipted revenue, so this is a no-op rather than an error, mirroring
+  // confirmPayment's own re-entry guard.
+  if (payment.status !== "pending_confirmation") {
+    revalidatePath("/dashboard/payments");
+    return;
+  }
+
   const { error } = await supabase
     .from("payments")
     .update({ status: "cancelled", confirmed_by: ctx.userId, confirmed_at: new Date().toISOString() })
     .eq("organization_id", ctx.organization.id)
-    .eq("id", paymentId);
+    .eq("id", paymentId)
+    .eq("status", "pending_confirmation");
 
   if (error) {
     throw new Error(`Couldn't reject this payment: ${error.message}`);
