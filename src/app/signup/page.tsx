@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+<<<<<<< Updated upstream
 import { useActionState } from "react";
 import {
   signUpForGym,
@@ -8,6 +9,10 @@ import {
   type SignUpState,
   type ResendConfirmationState,
 } from "./actions";
+=======
+import { useActionState, useState } from "react";
+import { signUpForGym, type SignUpState } from "@/features/auth/actions";
+>>>>>>> Stashed changes
 import { BrandLockup } from "@/core/brand/BrandLockup";
 
 const initialState: SignUpState = { error: null, needsEmailConfirmation: false, email: null };
@@ -50,6 +55,9 @@ function CheckYourEmail({ email }: { email: string | null }) {
 
 export default function SignUpPage() {
   const [state, formAction, pending] = useActionState(signUpForGym, initialState);
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const passwordsMismatch = confirmPassword.length > 0 && password !== confirmPassword;
 
   if (state.needsEmailConfirmation) {
     return <CheckYourEmail email={state.email} />;
@@ -109,6 +117,18 @@ export default function SignUpPage() {
 
           <label className="flex flex-col gap-1.5">
             <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+              Your name
+            </span>
+            <input
+              name="ownerName"
+              placeholder="Priya Sharma"
+              required
+              className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
               Email
             </span>
             <input
@@ -117,6 +137,19 @@ export default function SignUpPage() {
               autoComplete="username"
               placeholder="you@yourgym.com"
               required
+              className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
+            />
+          </label>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+              Phone <span className="normal-case tracking-normal text-mute3">(optional)</span>
+            </span>
+            <input
+              name="phone"
+              type="tel"
+              autoComplete="tel"
+              placeholder="10 digits"
               className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
             />
           </label>
@@ -132,8 +165,11 @@ export default function SignUpPage() {
               placeholder="••••••••"
               minLength={8}
               required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
               className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
             />
+            <span className="text-[11px] text-mute">Minimum 8 characters.</span>
           </label>
 
           <label className="flex flex-col gap-1.5">
@@ -147,8 +183,16 @@ export default function SignUpPage() {
               placeholder="••••••••"
               minLength={8}
               required
-              className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              aria-invalid={passwordsMismatch}
+              className={`w-full border-[1.5px] bg-paper px-3 py-3 text-sm text-ink outline-none transition-colors ${
+                passwordsMismatch ? "border-accent" : "border-ink"
+              }`}
             />
+            {passwordsMismatch ? (
+              <span className="text-[11px] font-medium text-accent">Passwords don&apos;t match.</span>
+            ) : null}
           </label>
 
           {state.error ? (
@@ -159,7 +203,7 @@ export default function SignUpPage() {
 
           <button
             type="submit"
-            disabled={pending}
+            disabled={pending || passwordsMismatch}
             className="mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
           >
             {pending ? "Creating…" : "Create my gym"}

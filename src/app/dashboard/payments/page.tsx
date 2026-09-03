@@ -7,9 +7,13 @@ import { getRevenueSummary } from "@/features/dashboard/queries";
 import { formatMinor } from "@/core/money/format";
 import { methodLabel } from "@/features/payments/method-label";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
+<<<<<<< Updated upstream
 import { listStaffMemberships } from "@/features/staff/queries";
 import { displayName } from "@/core/text/display-name";
 import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
+=======
+import { statusPillClass } from "@/core/ui/status-style";
+>>>>>>> Stashed changes
 
 export default async function PaymentsPage({
   searchParams,
@@ -138,8 +142,44 @@ export default async function PaymentsPage({
                 </span>
                 <span className="flex-shrink-0 text-mute3">›</span>
               </ReceiptSheet>
+<<<<<<< Updated upstream
             );
           })}
+=======
+
+              <div className="flex flex-shrink-0 items-center gap-2">
+                <span
+                  className={`px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(p.status)}`}
+                >
+                  {p.status.replace("_", " ")}
+                </span>
+
+                {p.status === "pending_confirmation" && isOwner ? (
+                  <>
+                    <form action={confirmPayment}>
+                      <input type="hidden" name="paymentId" value={p.id} />
+                      <button
+                        type="submit"
+                        className="border-[1.5px] border-ink bg-ink px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.97]"
+                      >
+                        Confirm
+                      </button>
+                    </form>
+                    <form action={cancelPendingPayment}>
+                      <input type="hidden" name="paymentId" value={p.id} />
+                      <button
+                        type="submit"
+                        className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
+                      >
+                        Reject
+                      </button>
+                    </form>
+                  </>
+                ) : null}
+              </div>
+            </div>
+          ))}
+>>>>>>> Stashed changes
         </div>
       )}
     </div>

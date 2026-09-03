@@ -96,8 +96,13 @@ export type Database = {
           branch_id: string | null;
           role: "owner" | "staff" | "trainer";
           email: string;
+<<<<<<< Updated upstream
           first_name: string | null;
           last_name: string | null;
+=======
+          name: string | null;
+          phone_e164: string | null;
+>>>>>>> Stashed changes
           created_at: string;
         };
         Insert: {
@@ -107,8 +112,13 @@ export type Database = {
           branch_id?: string | null;
           role: "owner" | "staff" | "trainer";
           email: string;
+<<<<<<< Updated upstream
           first_name?: string | null;
           last_name?: string | null;
+=======
+          name?: string | null;
+          phone_e164?: string | null;
+>>>>>>> Stashed changes
         };
         Update: Partial<Database["public"]["Tables"]["staff_memberships"]["Insert"]>;
         Relationships: [];
@@ -521,6 +531,8 @@ export type Database = {
           p_first_name: string;
           p_last_name: string | null;
           p_branch_name?: string;
+          p_owner_name?: string | null;
+          p_owner_phone?: string | null;
         };
         Returns: string;
       };
