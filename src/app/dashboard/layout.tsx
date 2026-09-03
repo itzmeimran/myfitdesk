@@ -31,10 +31,12 @@ function BottomTabBarFallback() {
   );
 }
 
-// Mirrors DashboardSidebar's fixed width/border so the Suspense fallback
-// doesn't cause a layout shift once the client boundary resolves.
+// Mirrors DashboardSidebar's fixed width/border/position so the Suspense
+// fallback doesn't cause a layout shift once the client boundary resolves.
 function SidebarFallback() {
-  return <aside className="hidden md:block md:w-60 md:flex-shrink-0 md:border-r-[1.5px] md:border-ink md:bg-ink" />;
+  return (
+    <aside className="hidden md:fixed md:inset-y-0 md:left-0 md:z-10 md:block md:h-dvh md:w-60 md:flex-shrink-0 md:border-r-[1.5px] md:border-ink md:bg-ink" />
+  );
 }
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
@@ -44,7 +46,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const stats = new Map(branchStrip.map((b) => [b.id, { active: b.active, expiring: b.expiring }]));
 
   return (
-    <div className="flex min-h-screen flex-col md:flex-row">
+    <div className="flex h-dvh flex-col overflow-hidden md:flex-row">
       <Suspense fallback={<SidebarFallback />}>
         <DashboardSidebar
           organizationName={ctx.organization.name}
@@ -55,8 +57,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
         />
       </Suspense>
 
-      <div className="flex min-h-screen flex-1 flex-col md:min-w-0">
-        <header className="flex items-center gap-3 border-b-[1.5px] border-ink bg-paper px-4 py-3 md:px-6">
+      <div className="flex h-dvh flex-1 flex-col md:min-w-0 md:ml-60">
+        <header className="flex flex-shrink-0 items-center gap-3 border-b-[1.5px] border-ink bg-paper px-4 py-3 md:px-6">
           <Suspense
             fallback={
               <>
@@ -98,7 +100,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           </span>
         </header>
 
-        <main className="flex-1 bg-paper pb-20 md:pb-8">
+        <main className="flex-1 overflow-y-auto bg-paper pb-20 md:pb-8">
           <div className="mx-auto w-full md:max-w-4xl">{children}</div>
         </main>
       </div>

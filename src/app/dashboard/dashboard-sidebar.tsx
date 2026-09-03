@@ -37,7 +37,7 @@ export function DashboardSidebar({
     href === "/dashboard" ? pathname === href : pathname.startsWith(href);
 
   return (
-    <aside className="hidden md:flex md:w-60 md:flex-shrink-0 md:flex-col md:justify-between md:border-r-[1.5px] md:border-ink md:bg-ink md:p-4 md:text-paper">
+    <aside className="hidden md:fixed md:inset-y-0 md:left-0 md:z-10 md:flex md:h-dvh md:w-60 md:flex-shrink-0 md:flex-col md:justify-between md:overflow-y-auto md:border-r-[1.5px] md:border-ink md:bg-ink md:p-4 md:text-paper">
       <div className="flex flex-col gap-6">
         <span className="flex items-center gap-2.5 px-1.5">
           <span className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center bg-hi text-[10.5px] font-bold text-ink">
