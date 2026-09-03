@@ -62,6 +62,12 @@ export async function getSessionContext(requestedBranchId?: string): Promise<Ses
     redirect("/onboarding/finish");
   }
 
+  if (membership.must_change_password) {
+    // Owner-provisioned login (dashboard/staff/actions.ts, createStaffLogin)
+    // still on its temp password — force a real one before anything else.
+    redirect("/onboarding/set-password");
+  }
+
   const { data: organization, error: orgError } = await supabase
     .from("organizations")
     .select("*")

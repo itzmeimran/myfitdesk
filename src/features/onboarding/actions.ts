@@ -69,3 +69,46 @@ export async function completeGymSignup(
 
   return { error: "Couldn't create your gym — try again." };
 }
+
+const setInitialPasswordSchema = z
+  .object({
+    password: z.string().min(8, "Use at least 8 characters."),
+    confirmPassword: z.string(),
+  })
+  .refine((val) => val.password === val.confirmPassword, {
+    message: "Passwords don't match.",
+    path: ["confirmPassword"],
+  });
+
+export type SetInitialPasswordState = { error: string | null };
+
+/** For an owner-provisioned staff/trainer login (dashboard/staff/actions.ts,
+ * createStaffLogin) — replaces the temp password the owner set with one
+ * only this person knows, then clears must_change_password so future
+ * sign-ins land straight on the dashboard. */
+export async function setInitialPassword(
+  _prev: SetInitialPasswordState,
+  formData: FormData,
+): Promise<SetInitialPasswordState> {
+  const parsed = setInitialPasswordSchema.safeParse({
+    password: formData.get("password"),
+    confirmPassword: formData.get("confirmPassword"),
+  });
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+  }
+
+  const supabase = await createClient();
+  const { error: updateError } = await supabase.auth.updateUser({ password: parsed.data.password });
+  if (updateError) {
+    return { error: updateError.message };
+  }
+
+  const { error: rpcError } = await supabase.rpc("clear_must_change_password");
+  if (rpcError) {
+    return { error: rpcError.message };
+  }
+
+  redirect("/dashboard");
+}

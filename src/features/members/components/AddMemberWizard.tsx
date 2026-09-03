@@ -289,13 +289,13 @@ export function AddMemberWizard({
                 <span className="text-[12.5px] font-bold">Send welcome message</span>
                 <span className="text-[10.5px] text-mute">WhatsApp, opens after saving</span>
               </span>
-              <div className="flex flex-shrink-0 items-center gap-0.5 rounded-full border-[1.5px] border-ink p-0.5">
+              <div className="flex flex-shrink-0 items-center gap-0.5 rounded-full bg-sand p-0.5">
                 <button
                   type="button"
                   onClick={() => setWelcome(true)}
                   aria-pressed={welcome}
-                  className={`rounded-full px-3 py-1 text-[9.5px] font-bold uppercase tracking-[0.08em] ${
-                    welcome ? "bg-ink text-paper" : "text-mute"
+                  className={`rounded-full border-[1.5px] px-3 py-2 text-[9.5px] font-bold uppercase tracking-[0.08em] ${
+                    welcome ? "border-ink bg-paper text-ink" : "border-transparent text-mute2"
                   }`}
                 >
                   On
@@ -304,8 +304,8 @@ export function AddMemberWizard({
                   type="button"
                   onClick={() => setWelcome(false)}
                   aria-pressed={!welcome}
-                  className={`rounded-full px-3 py-1 text-[9.5px] font-bold uppercase tracking-[0.08em] ${
-                    !welcome ? "bg-ink text-paper" : "text-mute"
+                  className={`rounded-full border-[1.5px] px-3 py-2 text-[9.5px] font-bold uppercase tracking-[0.08em] ${
+                    !welcome ? "border-ink bg-paper text-ink" : "border-transparent text-mute2"
                   }`}
                 >
                   Off
@@ -367,13 +367,13 @@ export function AddMemberWizard({
                     <span className="text-[12.5px] font-bold">Add joining fee</span>
                     <span className="text-[10.5px] text-mute">One-time, added to the first payment</span>
                   </span>
-                  <div className="flex flex-shrink-0 items-center gap-0.5 rounded-full border-[1.5px] border-ink p-0.5">
+                  <div className="flex flex-shrink-0 items-center gap-0.5 rounded-full bg-sand p-0.5">
                     <button
                       type="button"
                       onClick={() => setJoiningFeeOn(true)}
                       aria-pressed={joiningFeeOn}
-                      className={`rounded-full px-3 py-1 text-[9.5px] font-bold uppercase tracking-[0.08em] ${
-                        joiningFeeOn ? "bg-ink text-paper" : "text-mute"
+                      className={`rounded-full border-[1.5px] px-3 py-2 text-[9.5px] font-bold uppercase tracking-[0.08em] ${
+                        joiningFeeOn ? "border-ink bg-paper text-ink" : "border-transparent text-mute2"
                       }`}
                     >
                       On
@@ -382,8 +382,8 @@ export function AddMemberWizard({
                       type="button"
                       onClick={() => setJoiningFeeOn(false)}
                       aria-pressed={!joiningFeeOn}
-                      className={`rounded-full px-3 py-1 text-[9.5px] font-bold uppercase tracking-[0.08em] ${
-                        !joiningFeeOn ? "bg-ink text-paper" : "text-mute"
+                      className={`rounded-full border-[1.5px] px-3 py-2 text-[9.5px] font-bold uppercase tracking-[0.08em] ${
+                        !joiningFeeOn ? "border-ink bg-paper text-ink" : "border-transparent text-mute2"
                       }`}
                     >
                       Off
@@ -506,7 +506,7 @@ export function AddMemberWizard({
               type="button"
               disabled={pending}
               onClick={handleDetailsNext}
-              className="flex-[2] bg-ink py-3 text-[13px] font-bold text-hi disabled:opacity-60"
+              className="flex-[2] bg-hi py-3 text-[13px] font-bold text-ink disabled:opacity-60"
             >
               {pending ? "Saving…" : "Continue"}
             </button>
@@ -516,7 +516,7 @@ export function AddMemberWizard({
               type="button"
               disabled={pending}
               onClick={handlePlanNext}
-              className="flex-[2] bg-ink py-3 text-[13px] font-bold text-hi disabled:opacity-60"
+              className="flex-[2] bg-hi py-3 text-[13px] font-bold text-ink disabled:opacity-60"
             >
               {pending ? "Saving…" : plans.length === 0 ? "Finish without a plan" : "Continue"}
             </button>
@@ -528,11 +528,15 @@ export function AddMemberWizard({
               onClick={handleCollect}
               className="flex-[2] bg-hi py-3 text-[13px] font-bold text-ink disabled:opacity-60"
             >
-              {pending ? "Collecting…" : method === "pay_later" ? "Continue" : `Collect ${formatMinor(totalMinor, currency)}`}
+              {pending
+                ? "Collecting…"
+                : method === "pay_later"
+                  ? "Add member, collect later"
+                  : `Collect ${formatMinor(totalMinor, currency)}`}
             </button>
           ) : null}
           {step === 4 ? (
-            <button type="button" onClick={close} className="flex-1 bg-hi py-3 text-[13px] font-bold text-ink">
+            <button type="button" onClick={close} className="flex-1 bg-ink py-3 text-[13px] font-bold text-hi">
               Done
             </button>
           ) : null}

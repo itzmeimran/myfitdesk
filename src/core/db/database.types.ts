@@ -99,6 +99,8 @@ export type Database = {
           first_name: string | null;
           last_name: string | null;
           phone_e164: string | null;
+          username: string | null;
+          must_change_password: boolean;
           created_at: string;
         };
         Insert: {
@@ -111,6 +113,8 @@ export type Database = {
           first_name?: string | null;
           last_name?: string | null;
           phone_e164?: string | null;
+          username?: string | null;
+          must_change_password?: boolean;
         };
         Update: Partial<Database["public"]["Tables"]["staff_memberships"]["Insert"]>;
         Relationships: [];
@@ -515,6 +519,10 @@ export type Database = {
     // empty — omitting them silently collapses every row type to `never`.
     Views: Record<string, never>;
     Functions: {
+      clear_must_change_password: {
+        Args: Record<PropertyKey, never>;
+        Returns: undefined;
+      };
       complete_gym_signup: {
         Args: {
           p_org_name: string;

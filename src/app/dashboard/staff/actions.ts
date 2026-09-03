@@ -6,6 +6,7 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { createServiceClient } from "@/core/db/service-client";
 import { resolveOrigin } from "@/core/http/resolve-origin";
+import { isValidUsername, usernameToSyntheticEmail } from "@/core/auth/staff-login";
 
 // This file lives outside src/features/** on purpose: sending an invite
 // needs supabase.auth.admin.inviteUserByEmail, which needs the service-role
@@ -109,4 +110,124 @@ export async function revokeInvitation(formData: FormData): Promise<void> {
   }
 
   revalidatePath("/dashboard/staff");
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+// Owner-provisioned login: staff/trainers who have no email and no SMS
+// route this app can reach them through (see CLAUDE.md's onboarding
+// discussion). No email is sent at all — the owner picks a username, this
+// generates a temp password, creates the auth.users row directly, and
+// hands both back once for the owner to relay however's convenient. The
+// account is marked must_change_password so the first sign-in forces a
+// real password before it can be used for anything else.
+
+const createStaffLoginSchema = z.object({
+  firstName: z.string().trim().min(1, "Enter their first name."),
+  lastName: z.string().trim().nullish(),
+  role: z.enum(["staff", "trainer"]),
+  branchId: z.string().uuid("Pick a branch."),
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(3, "Username needs at least 3 characters.")
+    .max(32, "Username can be at most 32 characters.")
+    .refine(isValidUsername, "Use only lowercase letters, numbers, dots, underscores or hyphens."),
+});
+
+export type CreateStaffLoginState = {
+  error: string | null;
+  created: { username: string; password: string; role: "staff" | "trainer" } | null;
+};
+
+/** Readable temp password: avoids visually-ambiguous characters (0/O, 1/l/I)
+ * since this is relayed verbally or copied off a screen, not autofilled. */
+function generateTempPassword(): string {
+  const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
+  let out = "";
+  for (let i = 0; i < 10; i++) {
+    out += alphabet[Math.floor(Math.random() * alphabet.length)];
+  }
+  return out;
+}
+
+export async function createStaffLogin(
+  _prev: CreateStaffLoginState,
+  formData: FormData,
+): Promise<CreateStaffLoginState> {
+  const parsed = createStaffLoginSchema.safeParse({
+    firstName: formData.get("firstName"),
+    lastName: formData.get("lastName"),
+    role: formData.get("role"),
+    branchId: formData.get("branchId"),
+    username: formData.get("username"),
+  });
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again.", created: null };
+  }
+
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    return { error: "Only an owner can create a staff login.", created: null };
+  }
+  if (!ctx.branches.some((b) => b.id === parsed.data.branchId)) {
+    return { error: "That branch doesn't belong to this organization.", created: null };
+  }
+
+  const email = usernameToSyntheticEmail(parsed.data.username);
+  const password = generateTempPassword();
+  const serviceClient = createServiceClient();
+
+  const { data: created, error: createError } = await serviceClient.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+    user_metadata: {
+      first_name: parsed.data.firstName,
+      last_name: parsed.data.lastName?.trim() || null,
+    },
+  });
+
+  if (createError || !created.user) {
+    if (createError?.code === "email_exists") {
+      return { error: "That username is already taken.", created: null };
+    }
+    return { error: `Couldn't create this login: ${createError?.message ?? "unknown error"}`, created: null };
+  }
+
+  const supabase = await createClient();
+  const { error: membershipError } = await supabase.from("staff_memberships").insert({
+    organization_id: ctx.organization.id,
+    user_id: created.user.id,
+    branch_id: parsed.data.branchId,
+    role: parsed.data.role,
+    email,
+    first_name: parsed.data.firstName,
+    last_name: parsed.data.lastName?.trim() || null,
+    username: parsed.data.username,
+    must_change_password: true,
+  });
+
+  if (membershipError) {
+    // Don't leave an orphaned auth user behind for a membership row that
+    // never landed — mirrors the rollback in inviteStaff above.
+    const { error: cleanupError } = await serviceClient.auth.admin.deleteUser(created.user.id);
+    if (cleanupError) {
+      return {
+        error: `Couldn't finish creating this login (${membershipError.message}), and cleanup also failed — a login for "${parsed.data.username}" may be stranded. Contact support.`,
+        created: null,
+      };
+    }
+    if (membershipError.code === "23505") {
+      return { error: "That username is already taken.", created: null };
+    }
+    return { error: `Couldn't finish creating this login: ${membershipError.message}`, created: null };
+  }
+
+  revalidatePath("/dashboard/staff");
+  return {
+    error: null,
+    created: { username: parsed.data.username, password, role: parsed.data.role },
+  };
 }

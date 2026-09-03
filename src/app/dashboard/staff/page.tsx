@@ -3,6 +3,7 @@ import { createClient } from "@/core/db/server-client";
 import { listStaffMemberships, listPendingInvitations } from "@/features/staff/queries";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { InviteStaffForm } from "./InviteStaffForm";
+import { CreateStaffLoginForm } from "./CreateStaffLoginForm";
 import { revokeInvitation } from "./actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { displayName } from "@/core/text/display-name";
@@ -79,7 +80,12 @@ export default async function StaffPage({
         ))}
       </div>
 
-      {isOwner ? <InviteStaffForm branches={ctx.branches} /> : null}
+      {isOwner ? (
+        <div className="flex flex-col gap-3 md:grid md:grid-cols-2">
+          <InviteStaffForm branches={ctx.branches} />
+          <CreateStaffLoginForm branches={ctx.branches} />
+        </div>
+      ) : null}
 
       <div className="flex flex-col">
         <span className="mb-2 text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
@@ -95,7 +101,7 @@ export default async function StaffPage({
                   <span className="truncate text-[13px] font-bold">{name}</span>
                   <span className="truncate text-[10.5px] text-mute">
                     {branchName(s.branch_id)}
-                    {name !== s.email ? ` · ${s.email}` : ""}
+                    {s.username ? ` · @${s.username}` : name !== s.email ? ` · ${s.email}` : ""}
                   </span>
                 </div>
                 <span className="flex-shrink-0 bg-sand px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
