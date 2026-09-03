@@ -13,6 +13,8 @@ import { SellMembershipSheet } from "@/features/subscriptions/components/SellMem
 import { RecordPaymentSheet } from "@/features/payments/components/RecordPaymentSheet";
 import { PaymentHistoryList, type PaymentHistoryEntry } from "@/features/payments/components/PaymentHistoryList";
 import { RemindSheet } from "@/features/members/components/RemindSheet";
+import { EditMemberSheet } from "@/features/members/components/EditMemberSheet";
+import { DeleteMemberSheet } from "@/features/members/components/DeleteMemberSheet";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 
@@ -85,6 +87,9 @@ export default async function MemberDetailPage({
     ? Math.max(0, Math.round((new Date(currentSub.end_date).getTime() - new Date().getTime()) / 86_400_000))
     : null;
   const isExpiringSoon = daysLeft !== null && daysLeft <= 7;
+  // Mirrors the members_update RLS policy (owner + staff, not trainer) — see
+  // CLAUDE.md's roles decision on why trainers stay read-only on members.
+  const canManageMember = ctx.role !== "trainer";
 
   const periodLabel = currentSub
     ? `${formatIsoDate(currentSub.start_date, false)} – ${formatIsoDate(currentSub.end_date, true)}`
@@ -135,12 +140,21 @@ export default async function MemberDetailPage({
           <span className="flex h-[60px] w-[60px] flex-shrink-0 items-center justify-center bg-ink text-[17px] font-bold text-hi">
             {initials}
           </span>
-          <div className="flex min-w-0 flex-col gap-0.5">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <h1 className="truncate font-display text-xl tracking-[-0.02em]">{memberName}</h1>
             <span className="text-[11.5px] text-mute">
               {member.phone_e164 ?? "no phone"} · member since {joinedLabel}
             </span>
           </div>
+          {canManageMember ? (
+            <EditMemberSheet
+              memberId={member.id}
+              firstName={member.first_name}
+              lastName={member.last_name}
+              phone={member.phone_e164}
+              email={member.email}
+            />
+          ) : null}
         </div>
       </div>
 
@@ -217,6 +231,13 @@ export default async function MemberDetailPage({
           </>
         )}
       </div>
+
+      {canManageMember ? (
+        <div className="flex items-center justify-between border-t border-line pt-4">
+          <span className="text-[11px] text-mute">Managing this member</span>
+          <DeleteMemberSheet memberId={member.id} memberName={memberName} branchId={ctx.currentBranch.id} />
+        </div>
+      ) : null}
     </div>
   );
 }

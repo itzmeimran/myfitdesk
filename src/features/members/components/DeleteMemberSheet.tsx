@@ -1,0 +1,74 @@
+"use client";
+
+import { useActionState, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Sheet } from "@/components/Sheet";
+import { deleteMember, type DeleteMemberState } from "@/features/members/actions";
+
+const initialState: DeleteMemberState = { error: null };
+
+export function DeleteMemberSheet({
+  memberId,
+  memberName,
+  branchId,
+}: {
+  memberId: string;
+  memberName: string;
+  branchId: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [state, formAction, pending] = useActionState(deleteMember, initialState);
+  const router = useRouter();
+  const wasPending = useRef(false);
+
+  useEffect(() => {
+    if (wasPending.current && !pending && !state.error) {
+      // The member is gone from every read path once deleted_at is set, so
+      // this detail page would 404 on its next load — leave it now.
+      router.push(`/dashboard/members?branch=${branchId}`);
+    }
+    wasPending.current = pending;
+  }, [pending, state.error, router, branchId]);
+
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="flex-shrink-0 text-[11px] font-bold text-accent">
+        Remove member
+      </button>
+
+      <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Members" title="Remove member?">
+        <p className="text-[12.5px] leading-relaxed text-mute">
+          {memberName} will no longer appear in Members, Payments or Overview. Their existing
+          payment and membership history is kept, not deleted.
+        </p>
+
+        <form action={formAction} className="flex flex-col gap-3">
+          <input type="hidden" name="memberId" value={memberId} />
+
+          {state.error ? (
+            <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
+              {state.error}
+            </p>
+          ) : null}
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              className="flex-1 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={pending}
+              className="flex-1 border-[1.5px] border-accent bg-transparent py-3 text-[12.5px] font-bold text-accent hover:bg-accent hover:text-paper disabled:pointer-events-none disabled:opacity-60"
+            >
+              {pending ? "Removing…" : "Remove member"}
+            </button>
+          </div>
+        </form>
+      </Sheet>
+    </>
+  );
+}

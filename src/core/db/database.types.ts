@@ -175,6 +175,7 @@ export type Database = {
           email?: string | null;
           status?: "active" | "inactive" | "left";
           joined_on?: string;
+          deleted_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["members"]["Insert"]>;
         Relationships: [];

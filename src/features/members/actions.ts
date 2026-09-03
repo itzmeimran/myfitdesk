@@ -95,6 +95,117 @@ export async function createMember(
   return { error: null, memberId: data.id };
 }
 
+const updateMemberSchema = z.object({
+  memberId: z.string().uuid(),
+  firstName: z.string().trim().min(1, "Enter a first name."),
+  lastName: z.string().trim().optional(),
+  phone: z.string().trim().min(1, "Enter a mobile number."),
+  email: z.string().trim().email("Enter a valid email.").optional().or(z.literal("")),
+});
+
+export type UpdateMemberState = { error: string | null; ok?: boolean };
+
+export async function updateMember(
+  _prev: UpdateMemberState,
+  formData: FormData,
+): Promise<UpdateMemberState> {
+  const parsed = updateMemberSchema.safeParse({
+    memberId: formData.get("memberId"),
+    firstName: formData.get("firstName"),
+    lastName: formData.get("lastName"),
+    phone: formData.get("phone"),
+    email: formData.get("email"),
+  });
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+  }
+
+  const phoneE164 = toE164(parsed.data.phone);
+  if (!phoneE164) {
+    return { error: "That doesn't look like a valid mobile number." };
+  }
+
+  const ctx = await getSessionContext();
+  // Mirrors the members_update RLS policy (app.is_owner_or_staff) — trainers
+  // have read-only access to members, by design (see CLAUDE.md's roles
+  // decision), so this is defense-in-depth, not the only gate.
+  if (ctx.role === "trainer") {
+    return { error: "Only an owner or staff member can edit members." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("members")
+    .update({
+      first_name: parsed.data.firstName,
+      last_name: parsed.data.lastName || null,
+      phone_e164: phoneE164,
+      email: parsed.data.email || null,
+    })
+    .eq("id", parsed.data.memberId)
+    .eq("organization_id", ctx.organization.id);
+
+  if (error) {
+    // 23505 = unique_violation — most likely the per-org phone uniqueness constraint.
+    if (error.code === "23505") {
+      return { error: "A member with this phone number already exists." };
+    }
+    return { error: `Couldn't update this member: ${error.message}` };
+  }
+
+  revalidatePath("/dashboard/members");
+  revalidatePath(`/dashboard/members/${parsed.data.memberId}`);
+  revalidatePath("/dashboard");
+
+  return { error: null, ok: true };
+}
+
+const deleteMemberSchema = z.object({
+  memberId: z.string().uuid(),
+});
+
+export type DeleteMemberState = { error: string | null; ok?: boolean };
+
+/**
+ * Soft-delete only — every FK into members (subscriptions, payments,
+ * whatsapp/email logs) is `on delete restrict`, so a real DELETE would fail
+ * anyway once a member has any history. Setting deleted_at is what every
+ * read path (listMembers, listMembersWithStatus, getMemberById) already
+ * filters on, so this makes the member disappear everywhere without losing
+ * their payment/membership records.
+ */
+export async function deleteMember(
+  _prev: DeleteMemberState,
+  formData: FormData,
+): Promise<DeleteMemberState> {
+  const parsed = deleteMemberSchema.safeParse({ memberId: formData.get("memberId") });
+  if (!parsed.success) {
+    return { error: "Couldn't remove this member." };
+  }
+
+  const ctx = await getSessionContext();
+  if (ctx.role === "trainer") {
+    return { error: "Only an owner or staff member can remove members." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("members")
+    .update({ status: "left", deleted_at: new Date().toISOString() })
+    .eq("id", parsed.data.memberId)
+    .eq("organization_id", ctx.organization.id);
+
+  if (error) {
+    return { error: `Couldn't remove this member: ${error.message}` };
+  }
+
+  revalidatePath("/dashboard/members");
+  revalidatePath("/dashboard");
+
+  return { error: null, ok: true };
+}
+
 const sendRenewalReminderSmsSchema = z.object({
   memberId: z.string().uuid(),
 });
