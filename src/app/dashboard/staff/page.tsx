@@ -6,6 +6,7 @@ import { InviteStaffForm } from "./InviteStaffForm";
 import { revokeInvitation } from "./actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { displayName } from "@/core/text/display-name";
+import { statusPillClass } from "@/core/ui/status-style";
 
 export default async function StaffPage({
   searchParams,
@@ -125,6 +126,11 @@ export default async function StaffPage({
                       {inv.role} · {branchName(inv.branch_id)}
                     </span>
                   </div>
+                  <span
+                    className={`flex-shrink-0 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(inv.status)}`}
+                  >
+                    {inv.status}
+                  </span>
                   <form action={revokeInvitation}>
                     <input type="hidden" name="invitationId" value={inv.id} />
                     <SubmitButton
