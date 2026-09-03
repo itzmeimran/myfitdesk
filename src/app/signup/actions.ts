@@ -6,6 +6,7 @@ import { createClient } from "@/core/db/server-client";
 import { createServiceClient } from "@/core/db/service-client";
 import { resolveOrigin } from "@/core/http/resolve-origin";
 import { checkRateLimit } from "@/core/rate-limit";
+import { toE164 } from "@/core/phone/normalize";
 import { isEmailConfigured } from "@/features/email/transporter";
 import { sendSystemEmail } from "@/features/email/system-email";
 import { emailVerificationEmail } from "@/features/email/templates";
@@ -44,6 +45,7 @@ const signUpSchema = z
     firstName: z.string().trim().min(1, "Enter your first name."),
     lastName: z.string().trim().nullish(),
     gymName: z.string().trim().min(1, "Name your gym."),
+    phone: z.string().trim().nullish(),
     email: z.string().trim().toLowerCase().email("Enter a valid email."),
     password: z.string().min(8, "Use at least 8 characters."),
     confirmPassword: z.string(),
@@ -67,6 +69,7 @@ export async function signUpForGym(_prev: SignUpState, formData: FormData): Prom
     firstName: formData.get("firstName"),
     lastName: formData.get("lastName"),
     gymName: formData.get("gymName"),
+    phone: formData.get("phone"),
     email: formData.get("email"),
     password: formData.get("password"),
     confirmPassword: formData.get("confirmPassword"),
@@ -80,10 +83,20 @@ export async function signUpForGym(_prev: SignUpState, formData: FormData): Prom
     };
   }
 
+  let ownerPhone: string | null = null;
+  const trimmedPhone = parsed.data.phone?.trim();
+  if (trimmedPhone) {
+    ownerPhone = toE164(trimmedPhone);
+    if (!ownerPhone) {
+      return { error: "Enter a valid phone number.", needsEmailConfirmation: false, email: null };
+    }
+  }
+
   const userMetadata = {
     pending_gym_name: parsed.data.gymName,
     pending_first_name: parsed.data.firstName,
     pending_last_name: parsed.data.lastName?.trim() || null,
+    pending_owner_phone: ownerPhone,
   };
   const redirectTo = `${await resolveOrigin()}/onboarding/finish`;
 

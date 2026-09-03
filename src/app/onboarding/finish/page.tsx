@@ -64,6 +64,10 @@ export default async function FinishSignupPage() {
     typeof user.user_metadata?.pending_last_name === "string"
       ? user.user_metadata.pending_last_name
       : "";
+  const pendingPhone =
+    typeof user.user_metadata?.pending_owner_phone === "string"
+      ? user.user_metadata.pending_owner_phone
+      : "";
 
   return (
     <div className="flex min-h-screen items-center justify-center px-4 py-10">
@@ -81,6 +85,7 @@ export default async function FinishSignupPage() {
           defaultGymName={pendingGymName}
           defaultFirstName={pendingFirstName}
           defaultLastName={pendingLastName}
+          defaultPhone={pendingPhone}
         />
 
         <div className="px-6 pb-6">

@@ -9,10 +9,12 @@ export function FinishSignupForm({
   defaultGymName,
   defaultFirstName,
   defaultLastName,
+  defaultPhone,
 }: {
   defaultGymName: string;
   defaultFirstName: string;
   defaultLastName: string;
+  defaultPhone: string;
 }) {
   const [state, formAction, pending] = useActionState(completeGymSignup, initialState);
 
@@ -52,6 +54,20 @@ export function FinishSignupForm({
           name="gymName"
           defaultValue={defaultGymName}
           required
+          className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
+        />
+      </label>
+
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+          Phone <span className="normal-case tracking-normal text-mute3">(optional)</span>
+        </span>
+        <input
+          name="phone"
+          type="tel"
+          defaultValue={defaultPhone}
+          autoComplete="tel"
+          placeholder="10 digits"
           className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
         />
       </label>

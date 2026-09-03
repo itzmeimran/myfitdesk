@@ -4,11 +4,13 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/core/db/server-client";
 import { slugify } from "@/core/text/slugify";
+import { toE164 } from "@/core/phone/normalize";
 
 const finishSignupSchema = z.object({
   firstName: z.string().trim().min(1, "Enter your first name."),
   lastName: z.string().trim().nullish(),
   gymName: z.string().trim().min(1, "Name your gym."),
+  phone: z.string().trim().nullish(),
 });
 
 export type FinishSignupState = { error: string | null };
@@ -25,10 +27,20 @@ export async function completeGymSignup(
     firstName: formData.get("firstName"),
     lastName: formData.get("lastName"),
     gymName: formData.get("gymName"),
+    phone: formData.get("phone"),
   });
 
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+  }
+
+  let ownerPhone: string | null = null;
+  const trimmedPhone = parsed.data.phone?.trim();
+  if (trimmedPhone) {
+    ownerPhone = toE164(trimmedPhone);
+    if (!ownerPhone) {
+      return { error: "Enter a valid phone number." };
+    }
   }
 
   const supabase = await createClient();
@@ -43,6 +55,7 @@ export async function completeGymSignup(
       p_first_name: parsed.data.firstName,
       p_last_name: parsed.data.lastName?.trim() || null,
       p_branch_name: "Main Branch",
+      p_owner_phone: ownerPhone,
     });
 
     if (!error) {
