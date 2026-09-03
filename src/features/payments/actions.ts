@@ -5,77 +5,9 @@ import { after } from "next/server";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
-import { toMinorUnits, formatMinor } from "@/core/money/format";
-import { formatIsoDateForDisplay } from "@/core/dates/add-days";
-import { sendEmail } from "@/features/email/email.service";
-import { paymentReceiptEmail } from "@/features/email/templates";
-import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/core/db/database.types";
-
-const PAYMENT_METHOD_LABEL: Record<string, string> = {
-  cash: "Cash",
-  upi: "UPI",
-  card: "Card",
-  bank_transfer: "Bank transfer",
-  cheque: "Cheque",
-};
-
-/** Sends the payment-receipt email for one succeeded payment, if the member
- * has an email on file. Shared by recordPayment (cash/card/etc. — succeeds
- * immediately) and confirmPayment (UPI — succeeds once the owner confirms
- * it), since both are "a payment just became succeeded" from the member's
- * point of view. */
-async function sendPaymentReceiptEmail(
-  supabase: SupabaseClient<Database>,
-  params: { organizationId: string; gymName: string; paymentId: string },
-): Promise<void> {
-  const { data: payment } = await supabase
-    .from("payments")
-    .select("member_id, amount_minor, currency, method, subscription_id, paid_at")
-    .eq("organization_id", params.organizationId)
-    .eq("id", params.paymentId)
-    .maybeSingle();
-  if (!payment) return;
-
-  const { data: member } = await supabase
-    .from("members")
-    .select("email, first_name, last_name")
-    .eq("organization_id", params.organizationId)
-    .eq("id", payment.member_id)
-    .maybeSingle();
-  if (!member?.email) return;
-
-  let membershipName: string | null = null;
-  if (payment.subscription_id) {
-    const { data: subscription } = await supabase
-      .from("member_subscriptions")
-      .select("plan_name_snapshot")
-      .eq("organization_id", params.organizationId)
-      .eq("id", payment.subscription_id)
-      .maybeSingle();
-    membershipName = subscription?.plan_name_snapshot ?? null;
-  }
-
-  const memberName = [member.first_name, member.last_name].filter(Boolean).join(" ");
-  const { subject, html, text } = paymentReceiptEmail({
-    memberName,
-    gymName: params.gymName,
-    amount: formatMinor(payment.amount_minor, payment.currency),
-    paymentId: params.paymentId,
-    method: PAYMENT_METHOD_LABEL[payment.method] ?? payment.method,
-    paidAt: formatIsoDateForDisplay(payment.paid_at.slice(0, 10)),
-    membershipName,
-  });
-  await sendEmail({
-    to: member.email,
-    subject,
-    html,
-    text,
-    organizationId: params.organizationId,
-    memberId: payment.member_id,
-    emailType: "payment_receipt",
-  });
-}
+import { toMinorUnits } from "@/core/money/format";
+import { allocateInvoiceNumber } from "@/features/payments/invoice-number";
+import { sendPaymentReceiptEmail } from "@/features/payments/receipt-email";
 
 const PAYMENT_METHODS = ["cash", "upi", "card", "bank_transfer", "cheque"] as const;
 
@@ -119,6 +51,9 @@ export async function recordPayment(
 
   const isImmediatelySucceeded = parsed.data.method !== "upi";
   const supabase = await createClient();
+  const invoiceNumber = isImmediatelySucceeded
+    ? await allocateInvoiceNumber(supabase, ctx.organization.id, ctx.currentBranch.id, ctx.organization.name)
+    : null;
   const { data, error } = await supabase
     .from("payments")
     .insert({
@@ -132,6 +67,7 @@ export async function recordPayment(
       status: isImmediatelySucceeded ? "succeeded" : "pending_confirmation",
       reference: parsed.data.reference || null,
       recorded_by: ctx.userId,
+      invoice_number: invoiceNumber,
     })
     .select("id")
     .single();
@@ -160,11 +96,42 @@ export async function confirmPayment(formData: FormData): Promise<void> {
   const ctx = await getSessionContext();
   const supabase = await createClient();
 
+  const { data: payment } = await supabase
+    .from("payments")
+    .select("branch_id, status")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", paymentId)
+    .maybeSingle();
+
+  if (!payment) {
+    throw new Error("Payment not found.");
+  }
+  // Already resolved — by this action on an earlier submit, another tab, or
+  // a gateway webhook. Re-confirming would burn a fresh invoice number and
+  // overwrite the one already sent on the original receipt email, so this
+  // is a no-op, not an error.
+  if (payment.status !== "pending_confirmation") {
+    revalidatePath("/dashboard/payments");
+    return;
+  }
+
+  const invoiceNumber = await allocateInvoiceNumber(supabase, ctx.organization.id, payment.branch_id, ctx.organization.name);
+
+  // The .eq("status", ...) guard is defense-in-depth against the narrow
+  // race between the check above and this write (e.g. a gateway webhook
+  // confirming the same payment in between) — the pre-check above is what
+  // actually stops the common case (a double form-submit).
   const { error } = await supabase
     .from("payments")
-    .update({ status: "succeeded", confirmed_by: ctx.userId, confirmed_at: new Date().toISOString() })
+    .update({
+      status: "succeeded",
+      confirmed_by: ctx.userId,
+      confirmed_at: new Date().toISOString(),
+      invoice_number: invoiceNumber,
+    })
     .eq("organization_id", ctx.organization.id)
-    .eq("id", paymentId);
+    .eq("id", paymentId)
+    .eq("status", "pending_confirmation");
 
   if (error) {
     throw new Error(`Couldn't confirm this payment: ${error.message}`);

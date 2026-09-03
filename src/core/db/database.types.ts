@@ -253,6 +253,12 @@ export type Database = {
           confirmed_by: string | null;
           confirmed_at: string | null;
           created_at: string;
+          provider: "razorpay" | "phonepe" | null;
+          provider_payment_id: string | null;
+          provider_metadata: Record<string, unknown> | null;
+          payment_link_id: string | null;
+          payment_link_url: string | null;
+          invoice_number: string | null;
         };
         Insert: {
           id?: string;
@@ -269,6 +275,12 @@ export type Database = {
           recorded_by?: string | null;
           confirmed_by?: string | null;
           confirmed_at?: string | null;
+          provider?: "razorpay" | "phonepe" | null;
+          provider_payment_id?: string | null;
+          provider_metadata?: Record<string, unknown> | null;
+          payment_link_id?: string | null;
+          payment_link_url?: string | null;
+          invoice_number?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["payments"]["Insert"]>;
         Relationships: [];
@@ -412,6 +424,90 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["email_log"]["Insert"]>;
         Relationships: [];
       };
+      payment_gateway_integrations: {
+        Row: {
+          id: string;
+          organization_id: string;
+          provider: "razorpay" | "phonepe";
+          status: "connected" | "disconnected" | "error";
+          key_id: string | null;
+          key_secret_encrypted: string | null;
+          webhook_secret_encrypted: string | null;
+          last_error: string | null;
+          connected_by: string | null;
+          connected_at: string | null;
+          disconnected_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          provider: "razorpay" | "phonepe";
+          status?: "connected" | "disconnected" | "error";
+          key_id?: string | null;
+          key_secret_encrypted?: string | null;
+          webhook_secret_encrypted?: string | null;
+          last_error?: string | null;
+          connected_by?: string | null;
+          connected_at?: string | null;
+          disconnected_at?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["payment_gateway_integrations"]["Insert"]>;
+        Relationships: [];
+      };
+      document_sequences: {
+        Row: {
+          organization_id: string;
+          branch_id: string;
+          doc_type: string;
+          period_key: string;
+          prefix: string;
+          next_value: number;
+          padding: number;
+        };
+        Insert: {
+          organization_id: string;
+          branch_id: string;
+          doc_type: string;
+          period_key?: string;
+          prefix: string;
+          next_value?: number;
+          padding?: number;
+        };
+        Update: Partial<Database["public"]["Tables"]["document_sequences"]["Insert"]>;
+        Relationships: [];
+      };
+      payment_provider_events: {
+        Row: {
+          id: string;
+          provider: string;
+          provider_event_id: string;
+          event_type: string;
+          payload: Record<string, unknown>;
+          signature_verified: boolean;
+          organization_id: string | null;
+          processed_at: string | null;
+          processing_error: string | null;
+          attempts: number;
+          received_at: string;
+        };
+        Insert: {
+          id?: string;
+          provider: string;
+          provider_event_id: string;
+          event_type: string;
+          payload: Record<string, unknown>;
+          signature_verified: boolean;
+          organization_id?: string | null;
+          processed_at?: string | null;
+          processing_error?: string | null;
+          attempts?: number;
+          received_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["payment_provider_events"]["Insert"]>;
+        Relationships: [];
+      };
     };
     // postgrest-js's GenericSchema requires these keys to exist even when
     // empty — omitting them silently collapses every row type to `never`.
@@ -425,6 +521,14 @@ export type Database = {
           p_first_name: string;
           p_last_name: string | null;
           p_branch_name?: string;
+        };
+        Returns: string;
+      };
+      next_invoice_number: {
+        Args: {
+          p_organization_id: string;
+          p_branch_id: string;
+          p_prefix: string;
         };
         Returns: string;
       };

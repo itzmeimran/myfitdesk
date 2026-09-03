@@ -21,6 +21,10 @@ const serverEnvSchema = z.object({
   // required when WHATSAPP_SYSTEM_USER_TOKEN is unset, since that's the
   // only case where a per-gym access token is ever written to the database.
   WHATSAPP_TOKEN_ENCRYPTION_KEY: z.string().min(1).optional(),
+  // Neutral-named encryption key for any other at-rest secret (currently:
+  // payment-gateway API credentials — see src/core/crypto/secret-box.ts).
+  // Falls back to WHATSAPP_TOKEN_ENCRYPTION_KEY if unset.
+  SECRET_ENCRYPTION_KEY: z.string().min(1).optional(),
   // All optional, same "degrade to a clear not-configured error" reasoning
   // as the WhatsApp vars above. Resend's SMTP credentials — see
   // src/features/email/transporter.ts. Never NEXT_PUBLIC_*.
@@ -41,6 +45,7 @@ const parsed = serverEnvSchema.safeParse({
   META_GRAPH_API_VERSION: process.env.META_GRAPH_API_VERSION,
   WHATSAPP_SYSTEM_USER_TOKEN: process.env.WHATSAPP_SYSTEM_USER_TOKEN,
   WHATSAPP_TOKEN_ENCRYPTION_KEY: process.env.WHATSAPP_TOKEN_ENCRYPTION_KEY,
+  SECRET_ENCRYPTION_KEY: process.env.SECRET_ENCRYPTION_KEY,
   RESEND_SMTP_HOST: process.env.RESEND_SMTP_HOST,
   RESEND_SMTP_PORT: process.env.RESEND_SMTP_PORT,
   RESEND_SMTP_USER: process.env.RESEND_SMTP_USER,
@@ -71,6 +76,7 @@ export const serverEnv = {
   META_GRAPH_API_VERSION: parsed.data.META_GRAPH_API_VERSION,
   WHATSAPP_SYSTEM_USER_TOKEN: parsed.data.WHATSAPP_SYSTEM_USER_TOKEN,
   WHATSAPP_TOKEN_ENCRYPTION_KEY: parsed.data.WHATSAPP_TOKEN_ENCRYPTION_KEY,
+  SECRET_ENCRYPTION_KEY: parsed.data.SECRET_ENCRYPTION_KEY,
   RESEND_SMTP_HOST: parsed.data.RESEND_SMTP_HOST,
   RESEND_SMTP_PORT: parsed.data.RESEND_SMTP_PORT,
   RESEND_SMTP_USER: parsed.data.RESEND_SMTP_USER,

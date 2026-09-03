@@ -8,6 +8,7 @@ import { listPaymentsForMember } from "@/features/payments/queries";
 import { listStaffMemberships } from "@/features/staff/queries";
 import { displayName } from "@/core/text/display-name";
 import { methodLabel } from "@/features/payments/method-label";
+import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
 import { SellMembershipSheet } from "@/features/subscriptions/components/SellMembershipSheet";
 import { RecordPaymentSheet } from "@/features/payments/components/RecordPaymentSheet";
 import { PaymentHistoryList, type PaymentHistoryEntry } from "@/features/payments/components/PaymentHistoryList";
@@ -47,11 +48,12 @@ export default async function MemberDetailPage({
     notFound();
   }
 
-  const [plans, subscriptions, payments, staff] = await Promise.all([
+  const [plans, subscriptions, payments, staff, paymentGateway] = await Promise.all([
     listActivePlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
     listSubscriptionsForMember(supabase, ctx.organization.id, memberId),
     listPaymentsForMember(supabase, ctx.organization.id, memberId),
     listStaffMemberships(supabase, ctx.organization.id),
+    getPaymentGatewayIntegrationSummary(supabase, ctx.organization.id),
   ]);
   const branchNamesById = new Map(ctx.branches.map((b) => [b.id, b.name]));
   const staffNamesById = new Map(
@@ -113,6 +115,10 @@ export default async function MemberDetailPage({
         : null,
       branchName: branchNamesById.get(p.branch_id) ?? null,
       collectedByName: p.recorded_by ? staffNamesById.get(p.recorded_by) ?? null : null,
+      provider: p.provider,
+      providerMetadata: p.provider_metadata,
+      invoiceNumber: p.invoice_number,
+      paymentLinkUrl: p.payment_link_url,
     };
   });
 
@@ -198,7 +204,12 @@ export default async function MemberDetailPage({
           </p>
         ) : (
           <>
-            <PaymentHistoryList entries={paymentEntries} memberName={memberName} memberPhone={member.phone_e164} />
+            <PaymentHistoryList
+              entries={paymentEntries}
+              memberName={memberName}
+              memberPhone={member.phone_e164}
+              gatewayConnected={paymentGateway?.status === "connected"}
+            />
             <div className="flex items-center justify-between border-t border-line pt-2.5">
               <span className="text-[11.5px] text-mute">Lifetime value</span>
               <span className="text-[12.5px] font-bold">{formatMinor(lifetimeValueMinor, ltvCurrency)}</span>
