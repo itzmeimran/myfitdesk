@@ -262,6 +262,19 @@ export function paymentReceiptEmail({
   return { subject, html, text };
 }
 
+export function passwordChangedEmail({ gymName }: { gymName: string }): RenderedEmail {
+  const subject = "Your MyFitDesk password was changed";
+  const html = layout({
+    title: subject,
+    previewText: `Your MyFitDesk password for ${gymName} was successfully changed.`,
+    bodyHtml: `
+      <p style="margin:0 0 14px;">Your MyFitDesk password was successfully changed.</p>
+      <p style="margin:0;color:#8a8a85;font-size:12.5px;">If you didn't make this change, contact your gym's account owner right away.</p>`,
+  });
+  const text = `Your MyFitDesk password was successfully changed.\n\nIf you didn't make this change, contact your gym's account owner right away.${textFooter()}`;
+  return { subject, html, text };
+}
+
 export function gymOwnerNotificationEmail({
   ownerName,
   gymName,
@@ -309,15 +322,52 @@ export function emailVerificationEmail({ confirmationUrl }: { confirmationUrl: s
 }
 
 export function testEmail({ gymName }: { gymName: string }): RenderedEmail {
-  const subject = "MyFitDesk test email";
+  const subject = `Your MyFitDesk emails are ready`;
   const html = layout({
     title: subject,
-    previewText: "Nodemailer via Resend SMTP is working.",
+    previewText: `Email notifications from ${gymName} are set up and working.`,
     bodyHtml: `
-      <p style="margin:0 0 14px;">This is a test email from <strong>${escapeHtml(gymName)}</strong>'s MyFitDesk account.</p>
-      <p style="margin:0;">If you're reading this, MyFitDesk → Nodemailer → Resend SMTP → your inbox is working end to end.</p>`,
+      <p style="margin:0 0 14px;">This is a quick confirmation from <strong>${escapeHtml(gymName)}</strong>.</p>
+      <p style="margin:0;">If you're reading this, your gym's email notifications — welcome messages, receipts, and reminders — are set up correctly and ready to reach your members.</p>`,
   });
-  const text = `This is a test email from ${gymName}'s MyFitDesk account.\n\nIf you're reading this, MyFitDesk -> Nodemailer -> Resend SMTP -> your inbox is working end to end.${textFooter()}`;
+  const text = `This is a quick confirmation from ${gymName}.\n\nIf you're reading this, your gym's email notifications -- welcome messages, receipts, and reminders -- are set up correctly and ready to reach your members.${textFooter()}`;
+  return { subject, html, text };
+}
+
+/** Sent by src/app/dashboard/staff/actions.ts (inviteStaff) via
+ * sendSystemEmail() — the branded replacement for Supabase's own generic
+ * invite email, same reasoning as emailVerificationEmail() above. Sent
+ * before the invitee has any staff_memberships row, so — like
+ * emailVerificationEmail — it can't go through the normal org-scoped
+ * sendEmail()/email_log path. */
+export function inviteEmail({
+  gymName,
+  role,
+  invitedByName,
+  confirmationUrl,
+}: {
+  gymName: string;
+  role: "owner" | "staff" | "trainer";
+  invitedByName: string;
+  confirmationUrl: string;
+}): RenderedEmail {
+  const roleLabel = role === "owner" ? "Owner" : role === "trainer" ? "Trainer" : "Staff";
+  const subject = `${invitedByName} invited you to join ${gymName} on MyFitDesk`;
+  const html = layout({
+    title: subject,
+    previewText: `Join ${gymName} as ${roleLabel} on MyFitDesk.`,
+    bodyHtml: `
+      <p style="margin:0 0 14px;">Hi,</p>
+      <p style="margin:0 0 14px;"><strong>${escapeHtml(invitedByName)}</strong> has invited you to join <strong>${escapeHtml(gymName)}</strong> on MyFitDesk as <strong>${escapeHtml(roleLabel)}</strong>.</p>
+      ${infoTable([
+        ["Gym", gymName],
+        ["Role", roleLabel],
+        ["Invited by", invitedByName],
+      ])}
+      <p style="margin:18px 0 0;">${ctaButton("Accept invitation", confirmationUrl)}</p>
+      <p style="margin:18px 0 0;color:#8a8a85;font-size:11.5px;">This link will ask you to set a password and takes you straight into MyFitDesk. It expires soon — if it's no longer valid, ask ${escapeHtml(invitedByName)} to send a new one. If you weren't expecting this, you can ignore this email.</p>`,
+  });
+  const text = `${invitedByName} has invited you to join ${gymName} on MyFitDesk as ${roleLabel}.\n\nAccept your invitation:\n${confirmationUrl}\n\nThis link will ask you to set a password and takes you straight into MyFitDesk. It expires soon -- if it's no longer valid, ask ${invitedByName} to send a new one. If you weren't expecting this, you can ignore this email.${textFooter()}`;
   return { subject, html, text };
 }
 

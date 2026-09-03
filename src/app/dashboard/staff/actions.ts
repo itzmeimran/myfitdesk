@@ -7,6 +7,10 @@ import { createClient } from "@/core/db/server-client";
 import { createServiceClient } from "@/core/db/service-client";
 import { resolveOrigin } from "@/core/http/resolve-origin";
 import { isValidUsername, usernameToSyntheticEmail } from "@/core/auth/staff-login";
+import { displayName } from "@/core/text/display-name";
+import { isEmailConfigured } from "@/features/email/transporter";
+import { sendSystemEmail } from "@/features/email/system-email";
+import { inviteEmail } from "@/features/email/templates";
 
 // This file lives outside src/features/** on purpose: sending an invite
 // needs supabase.auth.admin.inviteUserByEmail, which needs the service-role
@@ -68,22 +72,74 @@ export async function inviteStaff(
     return { error: `Couldn't create this invitation: ${insertError.message}` };
   }
 
-  const redirectTo = `${await resolveOrigin()}/auth/callback?next=/invite/accept`;
   const serviceClient = createServiceClient();
-  const { error: inviteError } = await serviceClient.auth.admin.inviteUserByEmail(
-    parsed.data.email,
-    { redirectTo },
-  );
+  const invitedByName = displayName({ firstName: ctx.firstName, lastName: ctx.lastName, email: ctx.email });
 
-  if (inviteError) {
-    // Don't leave a tracking row behind for an invite email that never went out.
-    await supabase
-      .from("staff_invitations")
-      .delete()
-      .eq("organization_id", ctx.organization.id)
-      .eq("email", parsed.data.email)
-      .eq("status", "pending");
-    return { error: `Couldn't send the invite email: ${inviteError.message}` };
+  // Supabase's own docs state PKCE isn't supported for admin-generated
+  // links — inviteUserByEmail's emailed link can't complete against
+  // /auth/callback (PKCE-only). So when Resend is configured, this uses the
+  // same generateLink()+sendSystemEmail()+/auth/confirm pattern this app
+  // already built for its own signup confirmation email (src/app/signup/
+  // actions.ts) — token_hash + verifyOtp(), no PKCE code_verifier needed.
+  // Falls back to inviteUserByEmail only when Resend isn't configured at
+  // all (no way to send our own branded email) — that fallback still
+  // carries the original PKCE risk, same documented tradeoff as signup's
+  // own fallback to supabase.auth.signUp().
+  if (isEmailConfigured()) {
+    const redirectTo = `${await resolveOrigin()}/invite/accept`;
+    const { data, error: linkError } = await serviceClient.auth.admin.generateLink({
+      type: "invite",
+      email: parsed.data.email,
+      options: { redirectTo },
+    });
+
+    if (linkError) {
+      await supabase
+        .from("staff_invitations")
+        .delete()
+        .eq("organization_id", ctx.organization.id)
+        .eq("email", parsed.data.email)
+        .eq("status", "pending");
+      return { error: `Couldn't create this invitation: ${linkError.message}` };
+    }
+
+    const confirmationUrl = `${await resolveOrigin()}/auth/confirm?token_hash=${encodeURIComponent(
+      data.properties.hashed_token,
+    )}&type=invite&next=${encodeURIComponent("/invite/accept")}`;
+
+    const { subject, html, text } = inviteEmail({
+      gymName: ctx.organization.name,
+      role: parsed.data.role,
+      invitedByName,
+      confirmationUrl,
+    });
+    const sendResult = await sendSystemEmail({ to: parsed.data.email, subject, html, text });
+
+    if (!sendResult.ok) {
+      await supabase
+        .from("staff_invitations")
+        .delete()
+        .eq("organization_id", ctx.organization.id)
+        .eq("email", parsed.data.email)
+        .eq("status", "pending");
+      return { error: `Couldn't send the invite email: ${sendResult.error}` };
+    }
+  } else {
+    const redirectTo = `${await resolveOrigin()}/auth/callback?next=/invite/accept`;
+    const { error: inviteError } = await serviceClient.auth.admin.inviteUserByEmail(parsed.data.email, {
+      redirectTo,
+    });
+
+    if (inviteError) {
+      // Don't leave a tracking row behind for an invite email that never went out.
+      await supabase
+        .from("staff_invitations")
+        .delete()
+        .eq("organization_id", ctx.organization.id)
+        .eq("email", parsed.data.email)
+        .eq("status", "pending");
+      return { error: `Couldn't send the invite email: ${inviteError.message}` };
+    }
   }
 
   revalidatePath("/dashboard/staff");

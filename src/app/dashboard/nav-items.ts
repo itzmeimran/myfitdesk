@@ -7,6 +7,7 @@
 // tsc/eslint/build, which are all silent about it).
 export const NAV_ITEMS = [
   { href: "/dashboard", label: "Overview", glyph: "◫" },
+  { href: "/dashboard/notifications", label: "Notifications", glyph: "◉" },
   { href: "/dashboard/members", label: "Members", glyph: "▤" },
   { href: "/dashboard/payments", label: "Payments", glyph: "₹" },
   { href: "/dashboard/plans", label: "Plans", glyph: "▥" },

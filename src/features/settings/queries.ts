@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
+import { isMissingTableError } from "@/core/db/missing-table";
 
 export type NotificationPreferences = {
   renewalRemindersEnabled: boolean;
@@ -29,10 +30,10 @@ export async function getNotificationPreferences(
     .maybeSingle();
 
   if (error) {
-    // 42P01 = undefined_table: this org's Supabase project hasn't had
-    // migration 0003 applied yet. Degrade to defaults rather than crashing
-    // the whole Settings page over a feature that just isn't provisioned.
-    if (error.code === "42P01") {
+    // migration 0003 may not be applied yet on this deployment. Degrade to
+    // defaults rather than crashing the whole Settings page over a feature
+    // that just isn't provisioned.
+    if (isMissingTableError(error)) {
       return DEFAULT_PREFERENCES;
     }
     throw new Error(`Failed to load reminder preferences: ${error.message}`);

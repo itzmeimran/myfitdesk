@@ -1,0 +1,108 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { getSessionContext } from "@/core/auth/get-session-context";
+import { createClient } from "@/core/db/server-client";
+import { toE164 } from "@/core/phone/normalize";
+import { createMemberSchema } from "@/features/members/member-schema";
+import { createNotification } from "@/features/notifications/create-notification";
+
+export type ImportRowInput = { firstName: string; lastName: string; phone: string; email: string };
+export type ImportRowResult = { row: number; ok: boolean; name: string; error: string | null };
+
+/**
+ * Imports one chunk of already-parsed CSV rows (the client parses the file
+ * and calls this in batches of ~25 for real incremental progress — see
+ * ImportMembersSheet.tsx). Held to the exact same validation as
+ * createMember (features/members/actions.ts) via the shared
+ * createMemberSchema, but resolves getSessionContext() once for the whole
+ * chunk instead of once per row. Deliberately doesn't send welcome emails
+ * per row — CLAUDE.md's welcome-email trigger is a nice-to-have for a
+ * single manual add, not something a 200-row import should fire off in
+ * bulk.
+ */
+export async function bulkImportMembers(
+  rows: ImportRowInput[],
+  branchId: string,
+  rowOffset: number,
+): Promise<{ results: ImportRowResult[] }> {
+  const ctx = await getSessionContext();
+  if (ctx.role === "trainer") {
+    return {
+      results: rows.map((r, i) => ({
+        row: rowOffset + i,
+        ok: false,
+        name: `${r.firstName} ${r.lastName}`.trim(),
+        error: "Only an owner or staff member can import members.",
+      })),
+    };
+  }
+  if (!ctx.branches.some((b) => b.id === branchId)) {
+    branchId = ctx.currentBranch?.id ?? branchId;
+  }
+
+  const supabase = await createClient();
+  const results: ImportRowResult[] = [];
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const rowNumber = rowOffset + i;
+    const name = `${row.firstName} ${row.lastName}`.trim() || "(unnamed)";
+
+    const parsed = createMemberSchema.safeParse({
+      firstName: row.firstName,
+      lastName: row.lastName,
+      phone: row.phone,
+      email: row.email,
+      branchId,
+    });
+    if (!parsed.success) {
+      results.push({ row: rowNumber, ok: false, name, error: parsed.error.issues[0]?.message ?? "Invalid row." });
+      continue;
+    }
+
+    const phoneE164 = toE164(parsed.data.phone);
+    if (!phoneE164) {
+      results.push({ row: rowNumber, ok: false, name, error: "Not a valid mobile number." });
+      continue;
+    }
+
+    const { error } = await supabase.from("members").insert({
+      organization_id: ctx.organization.id,
+      branch_id: branchId,
+      first_name: parsed.data.firstName,
+      last_name: parsed.data.lastName || null,
+      phone_e164: phoneE164,
+      email: parsed.data.email || null,
+    });
+
+    if (error) {
+      const message = error.code === "23505" ? "A member with this phone number already exists." : "Couldn't add this row.";
+      results.push({ row: rowNumber, ok: false, name, error: message });
+      continue;
+    }
+
+    results.push({ row: rowNumber, ok: true, name, error: null });
+  }
+
+  revalidatePath("/dashboard/members");
+  revalidatePath("/dashboard");
+
+  return { results };
+}
+
+/** Called once by the client after every chunk has finished (not per
+ * chunk) — a single summary notification for the whole import, not one per
+ * batch or per row. */
+export async function notifyCsvImportCompleted(successCount: number, failCount: number): Promise<void> {
+  const ctx = await getSessionContext();
+  const supabase = await createClient();
+  await createNotification(supabase, {
+    organizationId: ctx.organization.id,
+    branchId: ctx.currentBranch?.id ?? null,
+    type: "csv_import_completed",
+    title: "Member import completed",
+    description: `${successCount} added${failCount > 0 ? `, ${failCount} failed` : ""}`,
+    createdBy: ctx.userId,
+  });
+}

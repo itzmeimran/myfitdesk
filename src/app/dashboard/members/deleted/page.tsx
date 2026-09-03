@@ -1,0 +1,70 @@
+import Link from "next/link";
+import { getSessionContext } from "@/core/auth/get-session-context";
+import { createClient } from "@/core/db/server-client";
+import { listDeletedMembers } from "@/features/members/queries";
+import { restoreMember } from "@/features/members/actions";
+import { resolveBranchParam } from "@/core/navigation/branch-param";
+import { SubmitButton } from "@/components/SubmitButton";
+
+export default async function DeletedMembersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ branch?: string }>;
+}) {
+  const sp = await searchParams;
+  const ctx = await getSessionContext(resolveBranchParam(sp));
+
+  if (!ctx.currentBranch) {
+    return (
+      <div className="px-4 py-10 text-center text-sm text-mute">No branch to list members for yet.</div>
+    );
+  }
+
+  const supabase = await createClient();
+  const deleted = await listDeletedMembers(supabase, ctx.organization.id, ctx.currentBranch.id);
+  const branchSuffix = `?branch=${ctx.currentBranch.id}`;
+
+  return (
+    <div className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-8">
+      <div className="flex items-center justify-between">
+        <Link
+          href={`/dashboard/members${branchSuffix}`}
+          className="text-[11px] font-bold text-accent transition-colors hover:text-ink"
+        >
+          ← Members
+        </Link>
+      </div>
+      <h1 className="font-display text-xl tracking-[-0.02em]">Deleted members</h1>
+
+      {deleted.length === 0 ? (
+        <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
+          <span className="font-display text-base">Nothing here</span>
+          <p className="text-[12px] text-mute">Removed members will show up here and can be restored.</p>
+        </div>
+      ) : (
+        <div className="flex flex-col">
+          {deleted.map((m) => (
+            <div key={m.id} className="flex items-center gap-3 border-b border-line py-3">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="truncate text-[13px] font-bold">{m.name}</span>
+                <span className="text-[10.5px] text-mute">
+                  {m.phone ?? "no phone"} · removed{" "}
+                  {new Date(m.deletedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
+                </span>
+              </div>
+              <form action={restoreMember}>
+                <input type="hidden" name="memberId" value={m.id} />
+                <SubmitButton
+                  pendingLabel="Restoring…"
+                  className="flex-shrink-0 border-[1.5px] border-ink px-3 py-2 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition hover:bg-ink hover:text-hi disabled:pointer-events-none disabled:opacity-60"
+                >
+                  Restore
+                </SubmitButton>
+              </form>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

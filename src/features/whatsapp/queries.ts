@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
+import { isMissingTableError } from "@/core/db/missing-table";
 
 export type WhatsAppIntegrationSummary = {
   status: "connected" | "disconnected" | "error";
@@ -29,10 +30,9 @@ export async function getWhatsAppIntegrationSummary(
     .maybeSingle();
 
   if (error) {
-    // 42P01 = undefined_table: migration 0006 hasn't been applied to this
-    // org's Supabase project yet — treat it the same as "never connected"
-    // rather than crashing the whole Settings page.
-    if (error.code === "42P01") return null;
+    // migration 0006 may not be applied yet — treat it the same as "never
+    // connected" rather than crashing the whole Settings page.
+    if (isMissingTableError(error)) return null;
     throw new Error(`Failed to load the WhatsApp integration: ${error.message}`);
   }
   if (!data) return null;
@@ -74,7 +74,7 @@ export async function listRecentWhatsAppMessages(
 
   if (error) {
     // Same not-yet-migrated case as getWhatsAppIntegrationSummary above.
-    if (error.code === "42P01") return [];
+    if (isMissingTableError(error)) return [];
     throw new Error(`Failed to load WhatsApp message history: ${error.message}`);
   }
   const rows = data ?? [];

@@ -2,9 +2,11 @@ import { Suspense } from "react";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { getBranchStrip } from "@/features/dashboard/queries";
+import { countUnreadNotifications } from "@/features/notifications/queries";
 import { BranchSwitchSheet } from "@/features/branches/components/BranchSwitchSheet";
 import { NotificationsBell } from "@/features/notifications/components/NotificationsBell";
 import { initialsFor } from "@/core/text/display-name";
+import { ToastProvider } from "@/components/Toast";
 import { DashboardChrome } from "./dashboard-chrome";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { BOTTOM_TABS } from "./nav-items";
@@ -42,10 +44,14 @@ function SidebarFallback() {
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const ctx = await getSessionContext();
   const supabase = await createClient();
-  const branchStrip = await getBranchStrip(supabase, ctx.organization.id, ctx.branches);
+  const [branchStrip, unreadNotifications] = await Promise.all([
+    getBranchStrip(supabase, ctx.organization.id, ctx.branches),
+    countUnreadNotifications(supabase, ctx.organization.id),
+  ]);
   const stats = new Map(branchStrip.map((b) => [b.id, { active: b.active, expiring: b.expiring }]));
 
   return (
+    <ToastProvider>
     <div className="flex h-dvh flex-col overflow-hidden md:flex-row">
       <Suspense fallback={<SidebarFallback />}>
         <DashboardSidebar
@@ -54,6 +60,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           firstName={ctx.firstName}
           lastName={ctx.lastName}
           role={ctx.role}
+          unreadNotifications={unreadNotifications}
         />
       </Suspense>
 
@@ -73,6 +80,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
               firstName={ctx.firstName}
               lastName={ctx.lastName}
               role={ctx.role}
+              unreadNotifications={unreadNotifications}
             />
           </Suspense>
 
@@ -105,5 +113,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
         </main>
       </div>
     </div>
+    </ToastProvider>
   );
 }

@@ -11,6 +11,8 @@ import {
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { CollectedCard } from "@/features/dashboard/components/CollectedCard";
 import { displayName } from "@/core/text/display-name";
+import { RealtimeRefresher } from "@/components/RealtimeRefresher";
+import { AddPaymentGlobalSheet } from "@/features/payments/components/AddPaymentGlobalSheet";
 
 function waLink(phone: string, memberName: string): string {
   const digits = phone.replace(/[^0-9]/g, "");
@@ -78,9 +80,18 @@ export default async function OverviewPage({
 
   return (
     <div className="flex flex-col gap-6 px-4 py-5 md:px-8 md:py-8">
-      <div className="flex flex-col gap-1">
-        <h1 className="font-display text-2xl tracking-[-0.025em]">{greeting}</h1>
-        <p className="text-xs text-mute">{today}</p>
+      <RealtimeRefresher table="payments" filter={`branch_id=eq.${ctx.currentBranch.id}`} />
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h1 className="font-display text-2xl tracking-[-0.025em]">{greeting}</h1>
+          <p className="text-xs text-mute">{today}</p>
+        </div>
+        {ctx.role !== "trainer" ? (
+          <AddPaymentGlobalSheet
+            label="+ Payment"
+            className="flex-shrink-0 border-none bg-ink px-3 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-hi"
+          />
+        ) : null}
       </div>
 
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">

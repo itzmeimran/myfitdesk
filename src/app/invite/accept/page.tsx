@@ -1,8 +1,28 @@
 import { redirect } from "next/navigation";
+import Link from "next/link";
 import { createClient } from "@/core/db/server-client";
 import { signOut } from "@/features/auth/actions";
 import { AcceptInviteForm } from "./AcceptInviteForm";
 import { SubmitButton } from "@/components/SubmitButton";
+
+function ExpiredInviteNotice() {
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-6 text-center">
+      <span className="font-display text-lg">This invite link has expired</span>
+      <p className="max-w-sm text-[13px] leading-relaxed text-mute">
+        This invitation link is no longer valid — it may have already been used, or it&apos;s expired.
+        Ask whoever invited you to send a new invitation, or sign in if you already have an
+        account.
+      </p>
+      <Link
+        href="/login"
+        className="mt-1 border-[1.5px] border-ink px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.98]"
+      >
+        Go to sign in
+      </Link>
+    </div>
+  );
+}
 
 export default async function AcceptInvitePage() {
   const supabase = await createClient();
@@ -11,7 +31,11 @@ export default async function AcceptInvitePage() {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect("/login");
+    // No session means the invite link's token wasn't (or couldn't be)
+    // redeemed by /auth/confirm — most commonly because it already expired
+    // or was already used. Explain that instead of silently bouncing to a
+    // bare login page with no context.
+    return <ExpiredInviteNotice />;
   }
 
   const { data: existingMembership } = await supabase

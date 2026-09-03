@@ -10,6 +10,8 @@ import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { listStaffMemberships } from "@/features/staff/queries";
 import { displayName } from "@/core/text/display-name";
 import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
+import { RealtimeRefresher } from "@/components/RealtimeRefresher";
+import { AddPaymentGlobalSheet } from "@/features/payments/components/AddPaymentGlobalSheet";
 
 export default async function PaymentsPage({
   searchParams,
@@ -42,8 +44,8 @@ export default async function PaymentsPage({
       ? supabase.from("members").select("id, first_name, last_name, phone_e164").in("id", memberIds)
       : Promise.resolve({ data: [] as { id: string; first_name: string; last_name: string | null; phone_e164: string | null }[] }),
     subscriptionIds.length > 0
-      ? supabase.from("member_subscriptions").select("id, plan_name_snapshot").in("id", subscriptionIds)
-      : Promise.resolve({ data: [] as { id: string; plan_name_snapshot: string }[] }),
+      ? supabase.from("member_subscriptions").select("id, plan_name_snapshot, end_date").in("id", subscriptionIds)
+      : Promise.resolve({ data: [] as { id: string; plan_name_snapshot: string; end_date: string }[] }),
   ]);
   const memberNames = new Map(
     (memberRows ?? []).map((m) => [m.id, `${m.first_name} ${m.last_name ?? ""}`.trim()]),
@@ -54,12 +56,17 @@ export default async function PaymentsPage({
     staff.map((s) => [s.user_id, displayName({ firstName: s.first_name, lastName: s.last_name, email: s.email })]),
   );
   const planNamesBySubscriptionId = new Map((subscriptionRows ?? []).map((s) => [s.id, s.plan_name_snapshot]));
+  const planEndDateBySubscriptionId = new Map((subscriptionRows ?? []).map((s) => [s.id, s.end_date]));
 
   const isOwner = ctx.role === "owner";
 
   return (
     <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
-      <h1 className="font-display text-2xl tracking-[-0.025em]">Transactions</h1>
+      <RealtimeRefresher table="payments" filter={`branch_id=eq.${ctx.currentBranch.id}`} />
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="font-display text-2xl tracking-[-0.025em]">Transactions</h1>
+        <AddPaymentGlobalSheet />
+      </div>
 
       <div className="flex gap-2.5 sm:max-w-sm">
         <div className="flex flex-1 flex-col gap-1 border-[1.5px] border-line p-2.5">
@@ -101,7 +108,7 @@ export default async function PaymentsPage({
             return (
               <ReceiptSheet
                 key={p.id}
-                className="flex w-full items-center gap-3 border-b border-line py-3 text-left hover:bg-sand/40"
+                className="flex w-full items-center gap-3 border-b border-line py-3 text-left transition-colors hover:bg-sand/40"
                 memberName={memberNames.get(p.member_id) ?? "Member"}
                 memberPhone={memberPhones.get(p.member_id) ?? null}
                 amountMinor={p.amount_minor}
@@ -121,6 +128,11 @@ export default async function PaymentsPage({
                 canConfirm={isOwner && isPending}
                 confirmAction={confirmPayment}
                 rejectAction={cancelPendingPayment}
+                gymName={ctx.organization.name}
+                gymContactPhone={ctx.organization.contact_phone}
+                gymContactEmail={ctx.organization.contact_email}
+                planName={planName ?? null}
+                nextExpiryOn={p.subscription_id ? planEndDateBySubscriptionId.get(p.subscription_id) ?? null : null}
               >
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="truncate text-[13px] font-bold">

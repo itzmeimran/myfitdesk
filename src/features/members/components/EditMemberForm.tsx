@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useRef } from "react";
 import { updateMember, type UpdateMemberState } from "@/features/members/actions";
+import { PhoneInputIN } from "@/components/PhoneInputIN";
 
 const initialState: UpdateMemberState = { error: null };
 
@@ -55,12 +56,7 @@ export function EditMemberForm({
       </label>
       <label className="flex flex-col gap-1.5">
         <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Mobile number</span>
-        <input
-          name="phone"
-          defaultValue={phone ?? ""}
-          required
-          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-        />
+        <PhoneInputIN name="phone" defaultValue={phone ?? ""} required />
       </label>
       <label className="flex flex-col gap-1.5">
         <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">

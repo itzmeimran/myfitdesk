@@ -23,7 +23,7 @@ export function SubmitButton({
     <button
       type="submit"
       disabled={pending}
-      className={`${className} disabled:pointer-events-none disabled:opacity-60`}
+      className={`press-scale ${className} disabled:pointer-events-none disabled:opacity-60`}
     >
       {pending ? pendingLabel : children}
     </button>

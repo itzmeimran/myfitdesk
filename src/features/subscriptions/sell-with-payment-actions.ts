@@ -1,0 +1,127 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { getSessionContext } from "@/core/auth/get-session-context";
+import { createClient } from "@/core/db/server-client";
+import { sellMembershipCore } from "@/features/subscriptions/sell-membership-core";
+import { recordPaymentCore, PAYMENT_METHODS } from "@/features/payments/record-payment-core";
+
+const sellWithPaymentSchema = z
+  .object({
+    memberId: z.string().uuid(),
+    planId: z.string().uuid().optional().or(z.literal("")),
+    startDate: z.string().min(1, "Pick a start date."),
+    priceRupees: z.string().min(1, "Enter the price the member is paying."),
+    priceOverrideReason: z.string().trim().nullish(),
+    planName: z.string().trim().nullish(),
+    durationDays: z.string().nullish(),
+    trainerId: z.string().uuid().nullish().or(z.literal("")),
+    // Null/omitted when the member picked "Pay later" in the wizard.
+    paymentMethod: z.enum(PAYMENT_METHODS).nullish(),
+    paymentReference: z.string().trim().nullish(),
+  })
+  .superRefine((val, ctx) => {
+    if (!val.planId) {
+      if (!val.planName?.trim()) {
+        ctx.addIssue({ code: "custom", path: ["planName"], message: "Name this membership." });
+      }
+      const days = Number(val.durationDays);
+      if (!val.durationDays || !Number.isInteger(days) || days <= 0) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["durationDays"],
+          message: "Enter how many days this membership runs for.",
+        });
+      }
+    }
+  });
+
+export type SellMembershipWithPaymentState = {
+  error: string | null;
+  subscriptionId?: string;
+  endDate?: string;
+  paymentRecorded?: boolean;
+};
+
+/**
+ * Combines sellMembershipCore + recordPaymentCore behind one
+ * getSessionContext() resolution and one round trip, for the Add-Member
+ * wizard's "Plan & start" + "Payment" steps — see CLAUDE.md's Add-Member
+ * performance note (this collapses what was 2 of the wizard's 3 round
+ * trips / session resolutions into 1). `amountRupees` is the wizard's
+ * already-computed total (plan price + optional joining fee), which can
+ * differ from the plan's own price, so it's collected separately here
+ * rather than reusing `priceRupees` (the membership's own agreed price).
+ */
+export async function sellMembershipWithPayment(
+  _prev: SellMembershipWithPaymentState,
+  formData: FormData,
+): Promise<SellMembershipWithPaymentState> {
+  const parsed = sellWithPaymentSchema.safeParse({
+    memberId: formData.get("memberId"),
+    planId: formData.get("planId"),
+    startDate: formData.get("startDate"),
+    priceRupees: formData.get("priceRupees"),
+    priceOverrideReason: formData.get("priceOverrideReason"),
+    planName: formData.get("planName"),
+    durationDays: formData.get("durationDays"),
+    trainerId: formData.get("trainerId"),
+    paymentMethod: formData.get("paymentMethod"),
+    paymentReference: formData.get("paymentReference"),
+  });
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+  }
+
+  const ctx = await getSessionContext();
+  const supabase = await createClient();
+
+  const sellResult = await sellMembershipCore(supabase, ctx, {
+    memberId: parsed.data.memberId,
+    planId: parsed.data.planId || null,
+    startDate: parsed.data.startDate,
+    priceRupees: parsed.data.priceRupees,
+    priceOverrideReason: parsed.data.priceOverrideReason ?? null,
+    planName: parsed.data.planName ?? null,
+    durationDays: parsed.data.durationDays ?? null,
+    trainerId: parsed.data.trainerId || null,
+  });
+
+  if (sellResult.error !== null) {
+    return { error: sellResult.error };
+  }
+
+  let paymentRecorded = false;
+  if (parsed.data.paymentMethod) {
+    const amountRupees = formData.get("amountRupees");
+    const paymentResult = await recordPaymentCore(supabase, ctx, {
+      memberId: parsed.data.memberId,
+      subscriptionId: sellResult.subscriptionId,
+      amountRupees: typeof amountRupees === "string" && amountRupees ? amountRupees : parsed.data.priceRupees,
+      method: parsed.data.paymentMethod,
+      reference: parsed.data.paymentReference ?? null,
+    });
+
+    if (paymentResult.error) {
+      // The membership itself was sold successfully — don't lose that
+      // progress over a payment-recording failure; surface it so the
+      // wizard can let the owner record the payment separately instead.
+      return {
+        error: `Membership sold, but the payment couldn't be recorded: ${paymentResult.error}`,
+        subscriptionId: sellResult.subscriptionId,
+        endDate: sellResult.endDate,
+        paymentRecorded: false,
+      };
+    }
+    paymentRecorded = true;
+  }
+
+  revalidatePath(`/dashboard/members/${parsed.data.memberId}`);
+  revalidatePath("/dashboard/members");
+  revalidatePath("/dashboard/payments");
+  revalidatePath("/dashboard");
+
+  return { error: null, subscriptionId: sellResult.subscriptionId, endDate: sellResult.endDate, paymentRecorded };
+}

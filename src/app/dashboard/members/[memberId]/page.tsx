@@ -17,6 +17,8 @@ import { EditMemberSheet } from "@/features/members/components/EditMemberSheet";
 import { DeleteMemberSheet } from "@/features/members/components/DeleteMemberSheet";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
+import { deriveMembershipStatus } from "@/core/membership/status";
+import { Avatar } from "@/components/Avatar";
 
 // `date`-only Postgres columns (no time component) — pin timeZone: "UTC" so
 // formatting can't shift the day depending on the server's local offset.
@@ -68,25 +70,15 @@ export default async function MemberDetailPage({
   const memberName = `${member.first_name} ${member.last_name ?? ""}`.trim();
   const currentSub = subscriptions.find((s) => s.status === "active") ?? null;
 
-  const initials =
-    memberName
-      .split(" ")
-      .filter(Boolean)
-      .map((w) => w[0])
-      .join("")
-      .slice(0, 2)
-      .toUpperCase() || "?";
-
   const joinedLabel = new Date(member.joined_on).toLocaleDateString("en-GB", {
     month: "short",
     year: "numeric",
     timeZone: "UTC",
   });
 
-  const daysLeft = currentSub
-    ? Math.max(0, Math.round((new Date(currentSub.end_date).getTime() - new Date().getTime()) / 86_400_000))
-    : null;
-  const isExpiringSoon = daysLeft !== null && daysLeft <= 7;
+  const membershipStatus = deriveMembershipStatus(
+    currentSub ? { status: currentSub.status, end_date: currentSub.end_date } : null,
+  );
   // Mirrors the members_update RLS policy (owner + staff, not trainer) — see
   // CLAUDE.md's roles decision on why trainers stay read-only on members.
   const canManageMember = ctx.role !== "trainer";
@@ -124,6 +116,8 @@ export default async function MemberDetailPage({
       providerMetadata: p.provider_metadata,
       invoiceNumber: p.invoice_number,
       paymentLinkUrl: p.payment_link_url,
+      planName: coveringSub?.plan_name_snapshot ?? null,
+      nextExpiryOn: coveringSub?.end_date ?? null,
     };
   });
 
@@ -137,9 +131,7 @@ export default async function MemberDetailPage({
           ← All members
         </Link>
         <div className="flex items-center gap-3">
-          <span className="flex h-[60px] w-[60px] flex-shrink-0 items-center justify-center bg-ink text-[17px] font-bold text-hi">
-            {initials}
-          </span>
+          <Avatar url={member.avatar_url ?? null} name={memberName} size={60} dark />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <h1 className="truncate font-display text-xl tracking-[-0.02em]">{memberName}</h1>
             <span className="text-[11.5px] text-mute">
@@ -164,10 +156,12 @@ export default async function MemberDetailPage({
           {currentSub ? (
             <span
               className={`flex-shrink-0 px-2 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] ${
-                isExpiringSoon ? "bg-accent/8 text-accent" : "bg-sand text-ink"
+                membershipStatus === "Expiring" || membershipStatus === "Expired"
+                  ? "bg-accent/8 text-accent"
+                  : "bg-sand text-ink"
               }`}
             >
-              {isExpiringSoon ? "Expiring" : currentSub.status}
+              {membershipStatus}
             </span>
           ) : null}
         </div>
@@ -223,6 +217,9 @@ export default async function MemberDetailPage({
               memberName={memberName}
               memberPhone={member.phone_e164}
               gatewayConnected={paymentGateway?.status === "connected"}
+              gymName={ctx.organization.name}
+              gymContactPhone={ctx.organization.contact_phone}
+              gymContactEmail={ctx.organization.contact_email}
             />
             <div className="flex items-center justify-between border-t border-line pt-2.5">
               <span className="text-[11.5px] text-mute">Lifetime value</span>

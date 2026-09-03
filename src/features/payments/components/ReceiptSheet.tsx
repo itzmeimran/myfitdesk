@@ -6,6 +6,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { formatMinor } from "@/core/money/format";
 import { sendPaymentLink } from "@/features/payment-gateway/actions";
 import { describeInstrument, extractVpa } from "@/features/payment-gateway/instrument";
+import { buildReceiptMessage } from "@/features/payments/receipt-message";
 
 /** Wraps a transaction/payment row so tapping it opens a receipt sheet with
  * the real fields this app actually has. Branch, Collected by, Instrument,
@@ -47,6 +48,11 @@ export function ReceiptSheet({
   canConfirm,
   confirmAction,
   rejectAction,
+  gymName,
+  gymContactPhone,
+  gymContactEmail,
+  planName,
+  nextExpiryOn,
 }: {
   children: React.ReactNode;
   className?: string;
@@ -70,6 +76,15 @@ export function ReceiptSheet({
   canConfirm?: boolean;
   confirmAction?: (formData: FormData) => void | Promise<void>;
   rejectAction?: (formData: FormData) => void | Promise<void>;
+  /** Gym profile fields for the customer-facing receipt text (name, contact
+   * details) — see buildReceiptMessage. Falls back to "MyFitDesk" if the
+   * caller doesn't have the org loaded (should always be provided in
+   * practice; every real call site has ctx.organization on hand). */
+  gymName?: string;
+  gymContactPhone?: string | null;
+  gymContactEmail?: string | null;
+  planName?: string | null;
+  nextExpiryOn?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const [shareState, setShareState] = useState<"idle" | "copied">("idle");
@@ -103,15 +118,32 @@ export function ReceiptSheet({
   if (branchName) rows.push({ k: "Branch", v: branchName });
   if (invoiceNumber) rows.push({ k: "Invoice", v: invoiceNumber });
 
+  const nextExpiryLabel = nextExpiryOn
+    ? new Date(`${nextExpiryOn}T00:00:00.000Z`).toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      })
+    : null;
+
+  const receiptText = buildReceiptMessage({
+    gymName: gymName ?? "MyFitDesk",
+    gymContactPhone,
+    gymContactEmail,
+    receiptNumber: invoiceNumber,
+    memberName,
+    memberPhone,
+    amountLabel,
+    dateLabel,
+    method: method.replace("_", " "),
+    planName,
+    statusLabel,
+    nextExpiryLabel,
+  });
+
   async function handleShare() {
-    const text = [
-      `Payment received: ${amountLabel}`,
-      `${memberName} · ${method.replace("_", " ")}${reference ? ` · ref ${reference}` : ""}`,
-      dateLabel,
-      covers ? `Covers ${covers}` : null,
-    ]
-      .filter(Boolean)
-      .join("\n");
+    const text = receiptText;
 
     if (typeof navigator !== "undefined" && navigator.share) {
       try {
@@ -149,9 +181,7 @@ export function ReceiptSheet({
   }
 
   const waHref = memberPhone
-    ? `https://wa.me/${memberPhone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(
-        `Hi ${memberName}, here's your receipt: ${amountLabel} received on ${dateLabel}${covers ? ` (covers ${covers})` : ""}.`,
-      )}`
+    ? `https://wa.me/${memberPhone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(receiptText)}`
     : null;
 
   return (

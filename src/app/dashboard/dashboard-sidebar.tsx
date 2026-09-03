@@ -19,12 +19,14 @@ export function DashboardSidebar({
   firstName,
   lastName,
   role,
+  unreadNotifications = 0,
 }: {
   organizationName: string;
   email: string | null;
   firstName: string | null;
   lastName: string | null;
   role: string;
+  unreadNotifications?: number;
 }) {
   const name = displayName({ firstName, lastName, email });
   const initials = initialsFor({ firstName, lastName, email });
@@ -62,7 +64,12 @@ export function DashboardSidebar({
                 }`}
               >
                 <span className="w-4 flex-shrink-0 text-center text-xs">{item.glyph}</span>
-                {item.label}
+                <span className="flex-1">{item.label}</span>
+                {item.href === "/dashboard/notifications" && unreadNotifications > 0 ? (
+                  <span className="flex h-[17px] min-w-[17px] flex-shrink-0 items-center justify-center bg-accent px-1 text-[9px] font-bold text-paper">
+                    {unreadNotifications > 9 ? "9+" : unreadNotifications}
+                  </span>
+                ) : null}
               </Link>
             );
           })}

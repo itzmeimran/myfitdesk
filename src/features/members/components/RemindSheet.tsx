@@ -2,45 +2,37 @@
 
 import { useState } from "react";
 import { Sheet, SheetRow } from "@/components/Sheet";
-import { sendRenewalReminderSms } from "@/features/members/actions";
+// SMS sending (sendRenewalReminderSms, MSG91) is temporarily disabled below
+// — no DLT template is configured yet, so every send would just surface a
+// "not configured" error. Not deleted: the action and its wiring in
+// features/members/actions.ts still work as-is; re-enable by restoring the
+// import and the SMS SheetRow below once a real template is set up.
+// import { sendRenewalReminderSms } from "@/features/members/actions";
 
-/** Send-reminder sheet: WhatsApp / SMS / Call — matches the design's remind
- * sheet. WhatsApp and Call are device deep links (no backend needed); SMS
- * sends a real message through MSG91 rather than opening the phone's own
- * SMS app, so it works even from a desktop browser. */
+/** Send-reminder sheet: WhatsApp / Call — matches the design's remind
+ * sheet, minus the SMS row (see comment above). Both are device deep links,
+ * no backend needed. */
 export function RemindSheet({
   name,
-  memberId,
   phone,
   triggerLabel = "Send reminder",
   variant = "secondary",
 }: {
   name: string;
+  // Kept in the public prop signature (unused here right now) so every
+  // call site doesn't need to change when SMS — which needs it — comes
+  // back; see the comment above about why SMS is disabled.
   memberId: string;
   phone: string | null;
   triggerLabel?: string;
   variant?: "primary" | "secondary";
 }) {
   const [open, setOpen] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
 
   if (!phone) return null;
 
   const digits = phone.replace(/[^0-9]/g, "");
   const message = `Hi ${name}, your membership is expiring soon — reply here to renew.`;
-
-  async function handleSendSms() {
-    setSending(true);
-    setFeedback(null);
-    const fd = new FormData();
-    fd.set("memberId", memberId);
-    const result = await sendRenewalReminderSms({ error: null }, fd);
-    setSending(false);
-    setFeedback(
-      result.error ? { ok: false, message: result.error } : { ok: true, message: "SMS sent." },
-    );
-  }
 
   return (
     <>
@@ -58,10 +50,7 @@ export function RemindSheet({
 
       <Sheet
         open={open}
-        onClose={() => {
-          setOpen(false);
-          setFeedback(null);
-        }}
+        onClose={() => setOpen(false)}
         eyebrow="Send reminder"
         title={name}
       >
@@ -80,14 +69,6 @@ export function RemindSheet({
             }}
           />
           <SheetRow
-            label={sending ? "Sending…" : "SMS"}
-            hint="Sent via MSG91, no device SMS app needed"
-            right="→"
-            onClick={() => {
-              if (!sending) void handleSendSms();
-            }}
-          />
-          <SheetRow
             label="Call now"
             hint="Opens the dialler"
             right="→"
@@ -97,17 +78,6 @@ export function RemindSheet({
             }}
           />
         </div>
-        {feedback ? (
-          <p
-            className={`border-[1.5px] px-3 py-2 text-[12px] font-medium ${
-              feedback.ok
-                ? "border-ink bg-sand text-ink"
-                : "border-accent bg-accent/8 text-accent"
-            }`}
-          >
-            {feedback.message}
-          </p>
-        ) : null}
       </Sheet>
     </>
   );

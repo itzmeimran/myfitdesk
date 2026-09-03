@@ -1,9 +1,12 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { getExpiringSoon, getOverviewStats, getRevenueSummary, type ExpiringSoonItem } from "@/features/dashboard/queries";
 import { listPendingConfirmationPayments, type PendingConfirmationPayment } from "@/features/payments/queries";
+import { countUnreadNotifications } from "@/features/notifications/queries";
+import { isMissingTableError } from "@/core/db/missing-table";
 
 export type NotificationsSummary = {
   branchName: string | null;
@@ -56,4 +59,54 @@ export async function getNotificationsSummary(branchId?: string | null): Promise
     pendingPayments,
     pendingTotal: revenue.pendingCount,
   };
+}
+
+/** Backs the header bell's badge count — org-scoped (not branch-scoped),
+ * so it works from a place layouts don't get `?branch=` (see
+ * getNotificationsSummary's own comment for why that matters here). */
+export async function getUnreadNotificationCount(): Promise<number> {
+  const ctx = await getSessionContext();
+  const supabase = await createClient();
+  return countUnreadNotifications(supabase, ctx.organization.id);
+}
+
+/** Marks every currently-unread notification as read — the "clear the
+ * badge" action on /dashboard/notifications. Shared team inbox (see
+ * migration 0016's RLS comment): any org member marking read clears it for
+ * everyone, same as the rest of this app's shared-state tables. */
+export async function markAllNotificationsRead(): Promise<void> {
+  const ctx = await getSessionContext();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from("notifications")
+    .update({ read_at: new Date().toISOString() })
+    .eq("organization_id", ctx.organization.id)
+    .is("read_at", null);
+
+  if (error && !isMissingTableError(error)) {
+    throw new Error(`Couldn't mark notifications read: ${error.message}`);
+  }
+
+  revalidatePath("/dashboard/notifications");
+  revalidatePath("/dashboard");
+}
+
+export async function markNotificationRead(notificationId: string): Promise<void> {
+  const ctx = await getSessionContext();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from("notifications")
+    .update({ read_at: new Date().toISOString() })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", notificationId)
+    .is("read_at", null);
+
+  if (error && !isMissingTableError(error)) {
+    throw new Error(`Couldn't mark this notification read: ${error.message}`);
+  }
+
+  revalidatePath("/dashboard/notifications");
+  revalidatePath("/dashboard");
 }

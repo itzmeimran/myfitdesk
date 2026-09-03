@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
+import { addDaysIso, EXPIRING_SOON_DAYS, todayIsoDate } from "@/core/membership/status";
 
 export type OverviewStats = {
   activeMembers: number;
@@ -22,12 +23,15 @@ export async function getOverviewStats(
     return { activeMembers: 0, totalMembers: 0, expiringIn7Days: 0, expiredCount: 0 };
   }
 
-  const today = new Date();
-  const in7Days = new Date(today);
-  in7Days.setDate(in7Days.getDate() + 7);
-  const todayStr = today.toISOString().slice(0, 10);
-  const in7DaysStr = in7Days.toISOString().slice(0, 10);
+  const todayStr = todayIsoDate();
+  const in7DaysStr = addDaysIso(todayStr, EXPIRING_SOON_DAYS);
 
+  // Nothing ever flips `member_subscriptions.status` from `active` to
+  // `expired` (no cron/trigger exists), so "expired" is derived from
+  // `end_date` here rather than trusted from the stored status — see
+  // src/core/membership/status.ts, the single source of truth this mirrors.
+  // "Active" is the live-membership total (includes the Expiring subset);
+  // "Expiring"/"Expired" are the two disjoint highlighted slices of it.
   const [totalMembers, activeSubs, expiringSubs, expiredSubs] = await Promise.all([
     supabase
       .from("members")
@@ -40,13 +44,14 @@ export async function getOverviewStats(
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .eq("status", "active"),
+      .in("status", ["active", "frozen"])
+      .gte("end_date", todayStr),
     supabase
       .from("member_subscriptions")
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .eq("status", "active")
+      .in("status", ["active", "frozen"])
       .gte("end_date", todayStr)
       .lte("end_date", in7DaysStr),
     supabase
@@ -54,7 +59,8 @@ export async function getOverviewStats(
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .eq("status", "expired"),
+      .in("status", ["active", "frozen"])
+      .lt("end_date", todayStr),
   ]);
 
   return {
@@ -129,24 +135,22 @@ export async function getBranchStrip(
   if (branches.length === 0) return [];
 
   const branchIds = branches.map((b) => b.id);
-  const today = new Date();
-  const in7Days = new Date(today);
-  in7Days.setDate(in7Days.getDate() + 7);
-  const todayStr = isoDate(today);
-  const in7DaysStr = isoDate(in7Days);
+  const todayStr = todayIsoDate();
+  const in7DaysStr = addDaysIso(todayStr, EXPIRING_SOON_DAYS);
 
   const [activeRes, expiringRes] = await Promise.all([
     supabase
       .from("member_subscriptions")
       .select("branch_id")
       .eq("organization_id", organizationId)
-      .eq("status", "active")
+      .in("status", ["active", "frozen"])
+      .gte("end_date", todayStr)
       .in("branch_id", branchIds),
     supabase
       .from("member_subscriptions")
       .select("branch_id")
       .eq("organization_id", organizationId)
-      .eq("status", "active")
+      .in("status", ["active", "frozen"])
       .gte("end_date", todayStr)
       .lte("end_date", in7DaysStr)
       .in("branch_id", branchIds),
@@ -195,10 +199,8 @@ export async function getBranchStats(
 
   const branchIds = branches.map((b) => b.id);
   const today = new Date();
-  const in7Days = new Date(today);
-  in7Days.setDate(in7Days.getDate() + 7);
-  const todayStr = isoDate(today);
-  const in7DaysStr = isoDate(in7Days);
+  const todayStr = todayIsoDate();
+  const in7DaysStr = addDaysIso(todayStr, EXPIRING_SOON_DAYS);
   const monthStart = isoDate(new Date(today.getFullYear(), today.getMonth(), 1));
 
   const [activeRes, expiringRes, revenueRes] = await Promise.all([
@@ -206,13 +208,14 @@ export async function getBranchStats(
       .from("member_subscriptions")
       .select("branch_id")
       .eq("organization_id", organizationId)
-      .eq("status", "active")
+      .in("status", ["active", "frozen"])
+      .gte("end_date", todayStr)
       .in("branch_id", branchIds),
     supabase
       .from("member_subscriptions")
       .select("branch_id")
       .eq("organization_id", organizationId)
-      .eq("status", "active")
+      .in("status", ["active", "frozen"])
       .gte("end_date", todayStr)
       .lte("end_date", in7DaysStr)
       .in("branch_id", branchIds),
@@ -273,18 +276,15 @@ export async function getExpiringSoon(
 ): Promise<ExpiringSoonItem[]> {
   if (!branchId) return [];
 
-  const today = new Date();
-  const in7Days = new Date(today);
-  in7Days.setDate(in7Days.getDate() + 7);
-  const todayStr = isoDate(today);
-  const in7DaysStr = isoDate(in7Days);
+  const todayStr = todayIsoDate();
+  const in7DaysStr = addDaysIso(todayStr, EXPIRING_SOON_DAYS);
 
   const { data: subs, error } = await supabase
     .from("member_subscriptions")
     .select("id, member_id, end_date, plan_name_snapshot")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
-    .eq("status", "active")
+    .in("status", ["active", "frozen"])
     .gte("end_date", todayStr)
     .lte("end_date", in7DaysStr)
     .order("end_date", { ascending: true })
@@ -307,9 +307,10 @@ export async function getExpiringSoon(
 
   return subs.map((s) => {
     const m = byId.get(s.member_id);
-    const daysLeft = Math.max(
-      0,
-      Math.round((new Date(s.end_date).getTime() - today.getTime()) / 86_400_000),
+    // Query is already bounded to [todayStr, in7DaysStr], so this is always >= 0.
+    const daysLeft = Math.round(
+      (new Date(`${s.end_date}T00:00:00.000Z`).getTime() - new Date(`${todayStr}T00:00:00.000Z`).getTime()) /
+        86_400_000,
     );
     return {
       subscriptionId: s.id,
@@ -333,9 +334,8 @@ export async function getLapsedSummary(
 ): Promise<LapsedSummary> {
   if (!branchId) return { total: 0, last30Days: 0 };
 
-  const thirtyDaysAgo = new Date();
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-  const cutoff = isoDate(thirtyDaysAgo);
+  const todayStr = todayIsoDate();
+  const cutoff = addDaysIso(todayStr, -30);
 
   const [totalRes, recentRes] = await Promise.all([
     supabase
@@ -343,13 +343,15 @@ export async function getLapsedSummary(
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .eq("status", "expired"),
+      .in("status", ["active", "frozen"])
+      .lt("end_date", todayStr),
     supabase
       .from("member_subscriptions")
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .eq("status", "expired")
+      .in("status", ["active", "frozen"])
+      .lt("end_date", todayStr)
       .gte("end_date", cutoff),
   ]);
 

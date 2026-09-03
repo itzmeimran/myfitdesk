@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
+import { isMissingTableError } from "@/core/db/missing-table";
 
 export type PaymentGatewayIntegrationSummary = {
   provider: "razorpay" | "phonepe";
@@ -24,11 +25,10 @@ export async function getPaymentGatewayIntegrationSummary(
     .maybeSingle();
 
   if (error) {
-    // 42P01 = undefined_table: migration 0009 hasn't been applied to this
-    // org's Supabase project yet — degrade to "not connected" rather than
-    // crashing the whole Settings/Payments page, same pattern as every
-    // other optional integration in this app.
-    if (error.code === "42P01") return null;
+    // migration 0009 may not be applied yet — degrade to "not connected"
+    // rather than crashing the whole Settings/Payments page, same pattern
+    // as every other optional integration in this app.
+    if (isMissingTableError(error)) return null;
     throw new Error(`Failed to load the payment gateway integration: ${error.message}`);
   }
   if (!data) return null;

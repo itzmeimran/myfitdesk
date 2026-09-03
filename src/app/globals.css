@@ -58,3 +58,81 @@ body {
   background-size: 200% 100%;
   animation: shimmer 1.4s linear infinite;
 }
+
+/* Shared tasteful micro-interactions — kept in one place and gated behind
+   prefers-reduced-motion here (rather than per-component) so every consumer
+   respects it automatically without remembering to. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes slide-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .toast-in {
+    animation: toast-in 0.22s ease-out;
+  }
+  .fade-in {
+    animation: fade-in 0.18s ease-out;
+  }
+  .scale-in {
+    animation: scale-in 0.16s ease-out;
+  }
+  .sheet-slide-up {
+    animation: slide-up 0.22s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .press-scale {
+    transition: transform 0.1s ease-out;
+  }
+  .press-scale:active {
+    transform: scale(0.97);
+  }
+}
+
+/* Global safety net for prefers-reduced-motion — covers every animation/
+   transition in the app, including Tailwind utilities used directly in
+   components (active:scale-*, transition-colors, hover states, etc.) that
+   aren't routed through the .press-scale/.fade-in/etc. classes above. This
+   is the standard universal pattern for honoring the OS-level preference
+   without having to audit every component individually. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+

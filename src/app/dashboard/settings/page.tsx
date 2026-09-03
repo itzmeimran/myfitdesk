@@ -1,31 +1,33 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
-import { publicEnv } from "@/core/config/public";
 import { getNotificationPreferences } from "@/features/settings/queries";
 import { GymProfileForm } from "@/features/settings/components/GymProfileForm";
 import { ReminderPreferencesForm } from "@/features/settings/components/ReminderPreferencesForm";
 import { MembershipPolicyForm } from "@/features/settings/components/MembershipPolicyForm";
-import { getWhatsAppIntegrationSummary, listRecentWhatsAppMessages } from "@/features/whatsapp/queries";
-import { WhatsAppSettingsCard } from "@/features/whatsapp/components/WhatsAppSettingsCard";
-import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
-import { PaymentGatewaySettingsCard } from "@/features/payment-gateway/components/PaymentGatewaySettingsCard";
 import { SendTestEmailButton } from "@/features/email/components/SendTestEmailButton";
+import { ExportMembersButton } from "@/features/settings/components/ExportMembersButton";
+import { ChangePasswordForm } from "@/features/settings/components/ChangePasswordForm";
+import { DeleteAccountSheet } from "@/features/settings/components/DeleteAccountSheet";
 import { signOut } from "@/features/auth/actions";
 import { SubmitButton } from "@/components/SubmitButton";
-import { resolveOrigin } from "@/core/http/resolve-origin";
+
+// WhatsApp Business messaging and the Razorpay payment-gateway connection
+// are temporarily hidden from Settings — see the requirement to keep
+// unimplemented communication channels out of the UI until they're
+// actually usable by most gyms (WhatsApp needs Meta App Review; Razorpay
+// needs a gym's own keys). Not deleted: WhatsAppSettingsCard,
+// PaymentGatewaySettingsCard, and their queries (getWhatsAppIntegrationSummary,
+// listRecentWhatsAppMessages, getPaymentGatewayIntegrationSummary) are all
+// still fully implemented in src/features/whatsapp/ and
+// src/features/payment-gateway/ — re-enable by restoring their imports and
+// JSX below, and the Promise.all fetches they need.
 
 export default async function SettingsPage() {
   const ctx = await getSessionContext();
   const isOwner = ctx.role === "owner";
 
   const supabase = await createClient();
-  const [preferences, whatsappIntegration, whatsappMessages, paymentGatewayIntegration, origin] = await Promise.all([
-    getNotificationPreferences(supabase, ctx.organization.id),
-    getWhatsAppIntegrationSummary(supabase, ctx.organization.id),
-    listRecentWhatsAppMessages(supabase, ctx.organization.id),
-    getPaymentGatewayIntegrationSummary(supabase, ctx.organization.id),
-    resolveOrigin(),
-  ]);
+  const preferences = await getNotificationPreferences(supabase, ctx.organization.id);
 
   if (!isOwner) {
     return (
@@ -40,14 +42,21 @@ export default async function SettingsPage() {
           </span>
         </div>
         <p className="text-[11.5px] text-mute">Only an owner can change these settings.</p>
-        <form action={signOut}>
-          <SubmitButton
-            pendingLabel="Signing out…"
-            className="w-full border-[1.5px] border-accent py-2.5 text-[12px] font-bold text-accent hover:bg-accent hover:text-paper"
-          >
-            Sign out
-          </SubmitButton>
-        </form>
+
+        <ChangePasswordForm />
+
+        <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
+          <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Account</span>
+          <form action={signOut}>
+            <SubmitButton
+              pendingLabel="Signing out…"
+              className="w-full border-[1.5px] border-accent py-2.5 text-[12px] font-bold text-accent hover:bg-accent hover:text-paper"
+            >
+              Sign out
+            </SubmitButton>
+          </form>
+          <DeleteAccountSheet isOwner={false} />
+        </div>
       </div>
     );
   }
@@ -78,18 +87,9 @@ export default async function SettingsPage() {
         weeklyDigestEnabled={preferences.weeklyDigestEnabled}
         defaultChannel={preferences.defaultChannel}
       />
-      <WhatsAppSettingsCard
-        integration={whatsappIntegration}
-        recentMessages={whatsappMessages}
-        appId={publicEnv.NEXT_PUBLIC_META_APP_ID ?? null}
-        configId={publicEnv.NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID ?? null}
-      />
-      <PaymentGatewaySettingsCard
-        integration={paymentGatewayIntegration}
-        organizationId={ctx.organization.id}
-        origin={origin}
-      />
       <MembershipPolicyForm gracePeriodDays={org.grace_period_days} weekStart={org.week_start} />
+
+      <ChangePasswordForm />
 
       <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
         <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Account</span>
@@ -97,12 +97,7 @@ export default async function SettingsPage() {
           <span className="text-[12.5px] font-bold">{ctx.email}</span>
           <span className="text-[10.5px] capitalize text-mute">{ctx.role}</span>
         </div>
-        <a
-          href={ctx.currentBranch ? `/dashboard/settings/export-members?branch=${ctx.currentBranch.id}` : "#"}
-          className="border-[1.5px] border-ink py-2.5 text-center text-[12px] font-bold text-ink hover:bg-ink hover:text-paper"
-        >
-          Export member data (CSV)
-        </a>
+        <ExportMembersButton branchId={ctx.currentBranch?.id ?? null} />
         <SendTestEmailButton />
         <form action={signOut}>
           <SubmitButton
@@ -112,6 +107,7 @@ export default async function SettingsPage() {
             Sign out
           </SubmitButton>
         </form>
+        <DeleteAccountSheet isOwner={isOwner} />
       </div>
     </div>
   );

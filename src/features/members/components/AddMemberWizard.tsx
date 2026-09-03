@@ -1,14 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createMember } from "@/features/members/actions";
-import { sellMembership } from "@/features/subscriptions/actions";
-import { recordPayment } from "@/features/payments/actions";
+import { createMember, setMemberAvatar } from "@/features/members/actions";
+import { sellMembershipWithPayment, type SellMembershipWithPaymentState } from "@/features/subscriptions/sell-with-payment-actions";
 import { addDaysToIsoDate, todayIsoDate } from "@/core/dates/add-days";
 import { formatMinor, toMinorUnits } from "@/core/money/format";
 import type { PlanRow } from "@/features/subscriptions/queries";
 import { Sheet } from "@/components/Sheet";
+import { PhoneInputIN } from "@/components/PhoneInputIN";
+import { Toggle } from "@/components/Toggle";
+import { Avatar } from "@/components/Avatar";
+import { uploadMemberAvatar } from "@/core/storage/upload-member-avatar";
 
 function formatIsoDate(isoDate: string): string {
   return new Date(isoDate).toLocaleDateString("en-GB", {
@@ -20,27 +23,39 @@ function formatIsoDate(isoDate: string): string {
 }
 
 const METHODS = [
-  { value: "upi", label: "UPI" },
   { value: "cash", label: "Cash" },
+  { value: "upi", label: "UPI" },
   { value: "card", label: "Card" },
   { value: "pay_later", label: "Pay later" },
 ] as const;
 
-/** The design's 3-step "New member" sheet: details → plan & start →
- * payment, chaining createMember → sellMembership → recordPayment. Each
- * server action is called directly (not bound to a <form>), so — unlike
- * every other sheet in this app — this component has to call
- * router.refresh() itself after a successful step; form-bound actions get
- * that for free from Next, imperative calls don't. */
+const emptyWithPaymentState: SellMembershipWithPaymentState = { error: null };
+
+/**
+ * The 3-step "New member" sheet: Basic info → Plan & start → Payment.
+ * Step 1 only calls createMember (so a memberId exists for the "welcome"
+ * WhatsApp link) — everything else is deferred to one combined
+ * sellMembershipWithPayment call fired by the final "Collect"/"Add member"
+ * action in step 3, so choosing a plan and stepping through the wizard
+ * doesn't itself hit the network, and the whole flow is 2 server round
+ * trips instead of 3 (see CLAUDE.md's Add-Member performance note). Each
+ * server action is called directly (not bound to a <form>), so this
+ * component calls router.refresh() itself after a successful step —
+ * form-bound actions get that for free from Next, imperative calls don't.
+ */
 export function AddMemberWizard({
   plans,
   branches,
   defaultBranchId,
+  trainers,
+  organizationId,
   compact = false,
 }: {
   plans: PlanRow[];
   branches: { id: string; name: string }[];
   defaultBranchId: string;
+  trainers: { id: string; name: string; branchId: string }[];
+  organizationId: string;
   compact?: boolean;
 }) {
   const router = useRouter();
@@ -53,24 +68,27 @@ export function AddMemberWizard({
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [branchId, setBranchId] = useState(defaultBranchId);
-  const [welcome, setWelcome] = useState(true);
+  const [welcome, setWelcome] = useState(false);
   const [doneName, setDoneName] = useState("");
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
 
   const [memberId, setMemberId] = useState<string | null>(null);
 
   const [planId, setPlanId] = useState("");
   const [startDate, setStartDate] = useState(todayIsoDate());
+  const [trainerId, setTrainerId] = useState("");
   const [joiningFeeOn, setJoiningFeeOn] = useState(false);
   const [joiningFeeRupees, setJoiningFeeRupees] = useState("");
   const [subscriptionId, setSubscriptionId] = useState<string | null>(null);
-  const [soldPlanId, setSoldPlanId] = useState<string | null>(null);
-  const [soldStartDate, setSoldStartDate] = useState<string | null>(null);
 
-  const [method, setMethod] = useState<(typeof METHODS)[number]["value"]>("upi");
+  const [method, setMethod] = useState<(typeof METHODS)[number]["value"]>("cash");
   const [paid, setPaid] = useState(false);
 
   const selectedPlan = plans.find((p) => p.id === planId) ?? null;
   const previewEnd = selectedPlan ? addDaysToIsoDate(startDate, selectedPlan.duration_days - 1) : null;
+  const branchTrainers = trainers.filter((t) => t.branchId === branchId);
 
   const planPriceMinor = selectedPlan?.list_price_minor ?? 0;
   const joiningFeeMinor = joiningFeeOn ? toMinorUnits(joiningFeeRupees) ?? 0 : 0;
@@ -85,16 +103,17 @@ export function AddMemberWizard({
     setPhone("");
     setEmail("");
     setBranchId(defaultBranchId);
-    setWelcome(true);
+    setWelcome(false);
+    setAvatarFile(null);
+    setAvatarPreviewUrl(null);
     setMemberId(null);
     setPlanId("");
     setStartDate(todayIsoDate());
+    setTrainerId("");
     setJoiningFeeOn(false);
     setJoiningFeeRupees("");
     setSubscriptionId(null);
-    setSoldPlanId(null);
-    setSoldStartDate(null);
-    setMethod("upi");
+    setMethod("cash");
     setPaid(false);
   }
 
@@ -124,23 +143,32 @@ export function AddMemberWizard({
     fd.set("email", email);
     fd.set("branchId", branchId);
     const result = await createMember({ error: null }, fd);
-    setPending(false);
     if (result.error || !result.memberId) {
+      setPending(false);
       setError(result.error ?? "Couldn't add this member.");
       return;
     }
     setMemberId(result.memberId);
+    // Uploaded only now that a real memberId exists (the storage path and
+    // setMemberAvatar both need one) — the file was already picked and
+    // previewed locally in step 1, this is just the deferred network part.
+    if (avatarFile) {
+      const uploadResult = await uploadMemberAvatar(avatarFile, organizationId, result.memberId);
+      if (uploadResult.url) {
+        await setMemberAvatar(result.memberId, uploadResult.url);
+      }
+    }
+    setPending(false);
     setDoneName(trimmedName);
     router.refresh();
     if (welcome && phone.trim()) {
-      const digits = phone.replace(/[^0-9]/g, "");
       const text = `Hi ${firstName}, welcome! We'll share your plan and payment details shortly.`;
-      window.open(`https://wa.me/${digits}?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+      window.open(`https://wa.me/91${phone}?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
     }
     setStep(2);
   }
 
-  async function handlePlanNext() {
+  function handlePlanContinue() {
     if (plans.length === 0) {
       setStep(4);
       return;
@@ -153,8 +181,15 @@ export function AddMemberWizard({
       setError("Enter a valid joining fee amount.");
       return;
     }
-    if (subscriptionId && soldPlanId === selectedPlan.id && soldStartDate === startDate) {
-      setStep(3);
+    setError(null);
+    setStep(3);
+  }
+
+  async function handleCollect() {
+    if (!selectedPlan) {
+      // No plan was ever chosen (plans.length === 0 branch) — nothing to
+      // sell, the member alone is the whole flow.
+      setStep(4);
       return;
     }
     setPending(true);
@@ -164,43 +199,19 @@ export function AddMemberWizard({
     fd.set("planId", selectedPlan.id);
     fd.set("startDate", startDate);
     fd.set("priceRupees", (selectedPlan.list_price_minor / 100).toFixed(2));
-    const result = await sellMembership({ error: null }, fd);
-    setPending(false);
-    if (result.error || !result.subscriptionId) {
-      setError(result.error ?? "Couldn't sell this membership.");
-      return;
+    if (trainerId) fd.set("trainerId", trainerId);
+    if (method !== "pay_later") {
+      fd.set("paymentMethod", method);
+      fd.set("amountRupees", totalRupees);
     }
-    setSubscriptionId(result.subscriptionId);
-    setSoldPlanId(selectedPlan.id);
-    setSoldStartDate(startDate);
-    router.refresh();
-    setStep(3);
-  }
-
-  function handlePayLater() {
-    setPaid(false);
-    setStep(4);
-  }
-
-  async function handleCollect() {
-    if (method === "pay_later") {
-      handlePayLater();
-      return;
-    }
-    setPending(true);
-    setError(null);
-    const fd = new FormData();
-    fd.set("memberId", memberId!);
-    fd.set("subscriptionId", subscriptionId!);
-    fd.set("amountRupees", totalRupees);
-    fd.set("method", method);
-    const result = await recordPayment({ error: null }, fd);
+    const result = await sellMembershipWithPayment(emptyWithPaymentState, fd);
     setPending(false);
     if (result.error) {
       setError(result.error);
       return;
     }
-    setPaid(true);
+    setSubscriptionId(result.subscriptionId ?? null);
+    setPaid(!!result.paymentRecorded);
     router.refresh();
     setStep(4);
   }
@@ -213,8 +224,8 @@ export function AddMemberWizard({
         aria-label={compact ? "Add member" : undefined}
         className={
           compact
-            ? "flex h-11 w-11 flex-shrink-0 items-center justify-center border-none bg-ink text-[17px] font-bold text-hi transition hover:bg-accent hover:text-paper"
-            : "flex-shrink-0 border-none bg-ink px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.1em] text-hi"
+            ? "press-scale flex h-11 w-11 flex-shrink-0 items-center justify-center border-none bg-ink text-[17px] font-bold text-hi transition hover:bg-accent hover:text-paper"
+            : "press-scale flex-shrink-0 border-none bg-ink px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.1em] text-hi"
         }
       >
         {compact ? "+" : "+ Add member"}
@@ -236,6 +247,27 @@ export function AddMemberWizard({
 
         {step === 1 ? (
           <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-3">
+              <Avatar url={avatarPreviewUrl} name={fullName || "?"} size={52} />
+              <button
+                type="button"
+                onClick={() => avatarInputRef.current?.click()}
+                className="text-[11.5px] font-bold text-accent"
+              >
+                {avatarPreviewUrl ? "Change photo" : "Add photo"}
+              </button>
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] ?? null;
+                  setAvatarFile(file);
+                  setAvatarPreviewUrl(file ? URL.createObjectURL(file) : null);
+                }}
+              />
+            </div>
             <label className="flex flex-col gap-1.5">
               <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Full name</span>
               <input
@@ -247,12 +279,7 @@ export function AddMemberWizard({
             </label>
             <label className="flex flex-col gap-1.5">
               <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Mobile number</span>
-              <input
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="10 digits"
-                className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-              />
+              <PhoneInputIN name="phone" value={phone} onChange={setPhone} />
             </label>
             <label className="flex flex-col gap-1.5">
               <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
@@ -284,33 +311,16 @@ export function AddMemberWizard({
                 </div>
               </div>
             ) : null}
-            <div className="flex items-center gap-3">
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-[12.5px] font-bold">Send welcome message</span>
-                <span className="text-[10.5px] text-mute">WhatsApp, opens after saving</span>
-              </span>
-              <div className="flex flex-shrink-0 items-center gap-0.5 rounded-full bg-sand p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setWelcome(true)}
-                  aria-pressed={welcome}
-                  className={`rounded-full border-[1.5px] px-3 py-2 text-[9.5px] font-bold uppercase tracking-[0.08em] ${
-                    welcome ? "border-ink bg-paper text-ink" : "border-transparent text-mute2"
-                  }`}
-                >
-                  On
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setWelcome(false)}
-                  aria-pressed={!welcome}
-                  className={`rounded-full border-[1.5px] px-3 py-2 text-[9.5px] font-bold uppercase tracking-[0.08em] ${
-                    !welcome ? "border-ink bg-paper text-ink" : "border-transparent text-mute2"
-                  }`}
-                >
-                  Off
-                </button>
-              </div>
+
+            {/* Low-emphasis on purpose, off by default — this is a nice-to-have,
+                not the point of the step (requirement #19). */}
+            <div className="flex items-center gap-3 border-t border-line pt-3">
+              <Toggle
+                checked={welcome}
+                onChange={setWelcome}
+                label="Send welcome message"
+                hint="WhatsApp, opens after saving"
+              />
             </div>
           </div>
         ) : null}
@@ -362,33 +372,34 @@ export function AddMemberWizard({
                     <span className="text-[12.5px] font-bold">{formatIsoDate(previewEnd)}</span>
                   </div>
                 ) : null}
+
+                {branchTrainers.length > 0 ? (
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
+                      Trainer <span className="font-normal normal-case tracking-normal text-mute">— optional, for personal coaching</span>
+                    </span>
+                    <select
+                      value={trainerId}
+                      onChange={(e) => setTrainerId(e.target.value)}
+                      className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
+                    >
+                      <option value="">No trainer</option>
+                      {branchTrainers.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+
                 <div className="flex items-center gap-3">
-                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="text-[12.5px] font-bold">Add joining fee</span>
-                    <span className="text-[10.5px] text-mute">One-time, added to the first payment</span>
-                  </span>
-                  <div className="flex flex-shrink-0 items-center gap-0.5 rounded-full bg-sand p-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setJoiningFeeOn(true)}
-                      aria-pressed={joiningFeeOn}
-                      className={`rounded-full border-[1.5px] px-3 py-2 text-[9.5px] font-bold uppercase tracking-[0.08em] ${
-                        joiningFeeOn ? "border-ink bg-paper text-ink" : "border-transparent text-mute2"
-                      }`}
-                    >
-                      On
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setJoiningFeeOn(false)}
-                      aria-pressed={!joiningFeeOn}
-                      className={`rounded-full border-[1.5px] px-3 py-2 text-[9.5px] font-bold uppercase tracking-[0.08em] ${
-                        !joiningFeeOn ? "border-ink bg-paper text-ink" : "border-transparent text-mute2"
-                      }`}
-                    >
-                      Off
-                    </button>
-                  </div>
+                  <Toggle
+                    checked={joiningFeeOn}
+                    onChange={setJoiningFeeOn}
+                    label="Add joining fee"
+                    hint="One-time, added to the first payment"
+                  />
                 </div>
                 {joiningFeeOn ? (
                   <label className="flex flex-col gap-1.5">
@@ -448,7 +459,7 @@ export function AddMemberWizard({
               <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Summary</span>
               {[
                 { k: "Name", v: fullName || "—" },
-                { k: "Mobile", v: phone || "—" },
+                { k: "Mobile", v: phone ? `+91 ${phone}` : "—" },
                 { k: "Branch", v: branches.find((b) => b.id === branchId)?.name ?? "—" },
                 {
                   k: "Plan",
@@ -458,6 +469,9 @@ export function AddMemberWizard({
                   k: "Period",
                   v: previewEnd ? `${formatIsoDate(startDate)} – ${formatIsoDate(previewEnd)}` : "—",
                 },
+                ...(trainerId
+                  ? [{ k: "Trainer", v: branchTrainers.find((t) => t.id === trainerId)?.name ?? "—" }]
+                  : []),
               ].map((r) => (
                 <div
                   key={r.k}
@@ -472,7 +486,7 @@ export function AddMemberWizard({
         ) : null}
 
         {step === 4 ? (
-          <div className="flex flex-col items-center gap-3 py-6 text-center">
+          <div className="scale-in flex flex-col items-center gap-3 py-6 text-center">
             <span className="flex h-14 w-14 items-center justify-center bg-hi text-2xl text-ink">✓</span>
             <span className="font-display text-lg">{doneName || "Member"} is in</span>
             <p className="max-w-[260px] text-[12.5px] leading-relaxed text-mute">
@@ -515,10 +529,10 @@ export function AddMemberWizard({
             <button
               type="button"
               disabled={pending}
-              onClick={handlePlanNext}
+              onClick={handlePlanContinue}
               className="flex-[2] bg-hi py-3 text-[13px] font-bold text-ink disabled:opacity-60"
             >
-              {pending ? "Saving…" : plans.length === 0 ? "Finish without a plan" : "Continue"}
+              {plans.length === 0 ? "Finish without a plan" : "Continue"}
             </button>
           ) : null}
           {step === 3 ? (

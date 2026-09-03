@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { completeGymSignup, type FinishSignupState } from "@/features/onboarding/actions";
+import { PhoneInputIN } from "@/components/PhoneInputIN";
 
 const initialState: FinishSignupState = { error: null };
 
@@ -62,13 +63,11 @@ export function FinishSignupForm({
         <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
           Phone <span className="normal-case tracking-normal text-mute3">(optional)</span>
         </span>
-        <input
+        <PhoneInputIN
           name="phone"
-          type="tel"
           defaultValue={defaultPhone}
-          autoComplete="tel"
-          placeholder="10 digits"
-          className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
+          prefixClassName="flex flex-shrink-0 items-center border-[1.5px] border-r-0 border-ink bg-sand px-3 text-sm font-bold text-mute"
+          inputClassName="min-w-0 flex-1 border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
         />
       </label>
 

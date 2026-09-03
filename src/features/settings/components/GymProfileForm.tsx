@@ -2,7 +2,14 @@
 
 import { useActionState, useState } from "react";
 import { updateGymProfile, type UpdateGymProfileState } from "@/features/settings/actions";
-import { GEO, statesFor, citiesFor } from "@/features/settings/geo";
+import {
+  GEO,
+  statesFor,
+  citiesFor,
+  pincodeForCity,
+  stateCityForPincode,
+  isValidIndianPincode,
+} from "@/features/settings/geo";
 
 const initialState: UpdateGymProfileState = { fieldErrors: {}, formError: null };
 
@@ -39,10 +46,30 @@ export function GymProfileForm({
   postalCode: string | null;
 }) {
   const [formState, formAction, pending] = useActionState(updateGymProfile, initialState);
-  const [selectedCountry, setSelectedCountry] = useState(country ?? "");
+  // Defaults to India per requirement #17 when this org has no country set yet.
+  const [selectedCountry, setSelectedCountry] = useState(country ?? "India");
   const [selectedState, setSelectedState] = useState(state ?? "");
   const [selectedCity, setSelectedCity] = useState(city ?? "");
+  const [pincode, setPincode] = useState(postalCode ?? "");
   const errors = formState.fieldErrors;
+
+  function handleCityChange(nextCity: string) {
+    setSelectedCity(nextCity);
+    const autoPin = pincodeForCity(selectedCountry, selectedState, nextCity);
+    if (autoPin) setPincode(autoPin);
+  }
+
+  function handlePincodeChange(nextPincode: string) {
+    const digitsOnly = nextPincode.replace(/\D/g, "").slice(0, 6);
+    setPincode(digitsOnly);
+    if (selectedCountry === "India" && digitsOnly.length === 6) {
+      const match = stateCityForPincode(selectedCountry, digitsOnly);
+      if (match) {
+        setSelectedState(match.state);
+        setSelectedCity(match.city);
+      }
+    }
+  }
 
   return (
     <form action={formAction} className="flex flex-col gap-3 border-[1.5px] border-line p-4">
@@ -168,7 +195,7 @@ export function GymProfileForm({
           <select
             name="city"
             value={selectedCity}
-            onChange={(e) => setSelectedCity(e.target.value)}
+            onChange={(e) => handleCityChange(e.target.value)}
             disabled={!selectedState}
             className={`${inputClass(!!errors.city)} disabled:opacity-50`}
           >
@@ -187,14 +214,17 @@ export function GymProfileForm({
         <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Postal code</span>
         <input
           name="postalCode"
-          defaultValue={postalCode ?? ""}
+          value={pincode}
+          onChange={(e) => handlePincodeChange(e.target.value)}
           inputMode="numeric"
           maxLength={6}
           placeholder="560038"
-          className={`${inputClass(!!errors.postalCode)} tracking-[0.08em]`}
+          className={`${inputClass(!!errors.postalCode || (pincode.length === 6 && !isValidIndianPincode(pincode)))} tracking-[0.08em]`}
         />
         {errors.postalCode ? (
           <span className="text-[10px] font-semibold text-accent">{errors.postalCode}</span>
+        ) : pincode.length === 6 && !isValidIndianPincode(pincode) && selectedCountry === "India" ? (
+          <span className="text-[10px] font-semibold text-accent">That doesn&apos;t look like a valid PIN code.</span>
         ) : null}
       </label>
 

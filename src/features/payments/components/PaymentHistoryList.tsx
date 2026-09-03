@@ -21,6 +21,8 @@ export type PaymentHistoryEntry = {
   providerMetadata: Record<string, unknown> | null;
   invoiceNumber: string | null;
   paymentLinkUrl: string | null;
+  planName: string | null;
+  nextExpiryOn: string | null;
 };
 
 const PAGE_SIZES = [3, 5, 10];
@@ -34,12 +36,18 @@ export function PaymentHistoryList({
   memberPhone,
   gatewayConnected,
   defaultPageSize = 3,
+  gymName,
+  gymContactPhone,
+  gymContactEmail,
 }: {
   entries: PaymentHistoryEntry[];
   memberName: string;
   memberPhone?: string | null;
   gatewayConnected?: boolean;
   defaultPageSize?: number;
+  gymName?: string;
+  gymContactPhone?: string | null;
+  gymContactEmail?: string | null;
 }) {
   const [pageSize, setPageSize] = useState(defaultPageSize);
   const [page, setPage] = useState(0);
@@ -55,7 +63,7 @@ export function PaymentHistoryList({
         {visible.map((entry) => (
           <ReceiptSheet
             key={entry.id}
-            className="flex items-center gap-2.5 border-b border-line py-2.5 text-left hover:bg-sand/40"
+            className="flex items-center gap-2.5 border-b border-line py-2.5 text-left transition-colors hover:bg-sand/40"
             memberName={memberName}
             memberPhone={memberPhone}
             amountMinor={entry.amountMinor}
@@ -73,6 +81,11 @@ export function PaymentHistoryList({
             paymentLinkUrl={entry.paymentLinkUrl}
             gatewayConnected={gatewayConnected}
             paymentId={entry.id}
+            gymName={gymName}
+            gymContactPhone={gymContactPhone}
+            gymContactEmail={gymContactEmail}
+            planName={entry.planName}
+            nextExpiryOn={entry.nextExpiryOn}
           >
             <span
               className={`h-8 w-[3px] flex-shrink-0 ${

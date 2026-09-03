@@ -1,0 +1,113 @@
+"use client";
+
+import { useActionState, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Sheet } from "@/components/Sheet";
+import { requestAccountDeletion, type DeleteAccountState } from "@/features/settings/account-actions";
+
+const initialState: DeleteAccountState = { error: null };
+
+/**
+ * Deactivation/deletion-request flow (requirement #13) — confirm → enter
+ * current password → confirm again → mark deletion-requested. Never hard-
+ * deletes anything itself; see account-actions.ts's own comment on why.
+ */
+export function DeleteAccountSheet({ isOwner }: { isOwner: boolean }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [step, setStep] = useState<1 | 2>(1);
+  const [state, formAction, pending] = useActionState(requestAccountDeletion, initialState);
+
+  useEffect(() => {
+    if (state.ok) {
+      router.push("/login");
+    }
+  }, [state.ok, router]);
+
+  function close() {
+    setOpen(false);
+    setStep(1);
+  }
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="text-[11.5px] font-bold text-accent underline underline-offset-2"
+      >
+        Delete account
+      </button>
+
+      <Sheet open={open} onClose={close} eyebrow="Account" title="Delete account?">
+        {step === 1 ? (
+          <div className="flex flex-col gap-3">
+            <p className="text-[12.5px] leading-relaxed text-mute">
+              {isOwner
+                ? "This deactivates your entire gym account for every staff member, effective immediately. Your data isn't erased right away — it's kept for review before final deletion."
+                : "This deactivates your own login, effective immediately. Your gym's other data isn't affected."}
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={close}
+                className="flex-1 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => setStep(2)}
+                className="flex-[2] border-[1.5px] border-accent bg-transparent py-3 text-[12.5px] font-bold text-accent hover:bg-accent hover:text-paper"
+              >
+                Continue
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form action={formAction} className="flex flex-col gap-3">
+            <p className="text-[12.5px] leading-relaxed text-mute">
+              Enter your current password to confirm. This can&apos;t be undone from within
+              MyFitDesk — contact support to reactivate.
+            </p>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
+                Current password
+              </span>
+              <input
+                type="password"
+                name="currentPassword"
+                required
+                autoComplete="current-password"
+                className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
+              />
+            </label>
+
+            {state.error ? (
+              <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
+                {state.error}
+              </p>
+            ) : null}
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setStep(1)}
+                className="flex-1 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
+              >
+                Back
+              </button>
+              <button
+                type="submit"
+                disabled={pending}
+                className="flex-[2] bg-accent py-3 text-[12.5px] font-bold text-paper disabled:opacity-60"
+              >
+                {pending ? "Deleting…" : "Confirm deletion"}
+              </button>
+            </div>
+          </form>
+        )}
+      </Sheet>
+    </>
+  );
+}

@@ -10,14 +10,8 @@ import { isSmsConfigured, smsEnv } from "@/core/sms/config";
 import { sendTemplateSms } from "@/core/sms/msg91";
 import { sendEmail } from "@/features/email/email.service";
 import { welcomeMemberEmail } from "@/features/email/templates";
-
-const createMemberSchema = z.object({
-  firstName: z.string().trim().min(1, "Enter a first name."),
-  lastName: z.string().trim().optional(),
-  phone: z.string().trim().min(1, "Enter a mobile number."),
-  email: z.string().trim().email("Enter a valid email.").optional().or(z.literal("")),
-  branchId: z.string().uuid().nullish(),
-});
+import { createMemberSchema } from "@/features/members/member-schema";
+import { createNotification } from "@/features/notifications/create-notification";
 
 export type CreateMemberState = { error: string | null; memberId?: string };
 
@@ -75,6 +69,18 @@ export async function createMember(
 
   revalidatePath("/dashboard/members");
   revalidatePath("/dashboard");
+
+  const memberFullName = [parsed.data.firstName, parsed.data.lastName].filter(Boolean).join(" ");
+  await createNotification(supabase, {
+    organizationId: ctx.organization.id,
+    branchId,
+    type: "member_added",
+    title: "New member added",
+    description: memberFullName,
+    entityType: "member",
+    entityId: data.id,
+    createdBy: ctx.userId,
+  });
 
   if (parsed.data.email) {
     const memberName = [parsed.data.firstName, parsed.data.lastName].filter(Boolean).join(" ");
@@ -161,6 +167,47 @@ export async function updateMember(
   return { error: null, ok: true };
 }
 
+/**
+ * Persists the URL after the browser has already uploaded the file directly
+ * to Storage (src/core/storage/upload-member-avatar.ts) — this action only
+ * writes the resulting URL onto the member row, same permission gate as
+ * updateMember. Splitting it this way keeps the actual file bytes off the
+ * server action's request body (Server Actions have a request-size limit
+ * more suited to form fields than images).
+ */
+const setMemberAvatarSchema = z.object({
+  memberId: z.string().uuid(),
+  avatarUrl: z.string().url().nullable(),
+});
+
+export async function setMemberAvatar(memberId: string, avatarUrl: string | null): Promise<{ error: string | null }> {
+  const parsed = setMemberAvatarSchema.safeParse({ memberId, avatarUrl });
+  if (!parsed.success) {
+    return { error: "Couldn't save this photo." };
+  }
+
+  const ctx = await getSessionContext();
+  if (ctx.role === "trainer") {
+    return { error: "Only an owner or staff member can edit members." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("members")
+    .update({ avatar_url: parsed.data.avatarUrl })
+    .eq("id", parsed.data.memberId)
+    .eq("organization_id", ctx.organization.id);
+
+  if (error) {
+    return { error: `Couldn't save this photo: ${error.message}` };
+  }
+
+  revalidatePath("/dashboard/members");
+  revalidatePath(`/dashboard/members/${parsed.data.memberId}`);
+
+  return { error: null };
+}
+
 const deleteMemberSchema = z.object({
   memberId: z.string().uuid(),
 });
@@ -204,6 +251,33 @@ export async function deleteMember(
   revalidatePath("/dashboard");
 
   return { error: null, ok: true };
+}
+
+/** Undoes deleteMember — clears deleted_at and puts the member back to
+ * "active" so every read path (which all filter deleted_at is null) picks
+ * them back up. Their payment/membership history was never touched by the
+ * soft-delete in the first place. */
+export async function restoreMember(formData: FormData): Promise<void> {
+  const memberId = z.string().uuid().parse(formData.get("memberId"));
+  const ctx = await getSessionContext();
+  if (ctx.role === "trainer") {
+    throw new Error("Only an owner or staff member can restore members.");
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("members")
+    .update({ status: "active", deleted_at: null })
+    .eq("id", memberId)
+    .eq("organization_id", ctx.organization.id);
+
+  if (error) {
+    throw new Error(`Couldn't restore this member: ${error.message}`);
+  }
+
+  revalidatePath("/dashboard/members");
+  revalidatePath("/dashboard/members/deleted");
+  revalidatePath("/dashboard");
 }
 
 const sendRenewalReminderSmsSchema = z.object({

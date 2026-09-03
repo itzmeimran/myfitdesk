@@ -5,11 +5,11 @@ import { after } from "next/server";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
-import { toMinorUnits } from "@/core/money/format";
 import { allocateInvoiceNumber } from "@/features/payments/invoice-number";
 import { sendPaymentReceiptEmail } from "@/features/payments/receipt-email";
-
-const PAYMENT_METHODS = ["cash", "upi", "card", "bank_transfer", "cheque"] as const;
+import { recordPaymentCore, PAYMENT_METHODS } from "@/features/payments/record-payment-core";
+import { createNotification } from "@/features/notifications/create-notification";
+import { formatMinor } from "@/core/money/format";
 
 const recordPaymentSchema = z.object({
   memberId: z.string().uuid(),
@@ -39,54 +39,23 @@ export async function recordPayment(
     return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
   }
 
-  const amountMinor = toMinorUnits(parsed.data.amountRupees);
-  if (amountMinor === null || amountMinor <= 0) {
-    return { error: "Enter a valid amount greater than zero." };
-  }
-
   const ctx = await getSessionContext();
-  if (!ctx.currentBranch) {
-    return { error: "This organization has no branch to record a payment against yet." };
-  }
-
-  const isImmediatelySucceeded = parsed.data.method !== "upi";
   const supabase = await createClient();
-  const invoiceNumber = isImmediatelySucceeded
-    ? await allocateInvoiceNumber(supabase, ctx.organization.id, ctx.currentBranch.id, ctx.organization.name)
-    : null;
-  const { data, error } = await supabase
-    .from("payments")
-    .insert({
-      organization_id: ctx.organization.id,
-      branch_id: ctx.currentBranch.id,
-      member_id: parsed.data.memberId,
-      subscription_id: parsed.data.subscriptionId || null,
-      amount_minor: amountMinor,
-      currency: ctx.organization.default_currency,
-      method: parsed.data.method,
-      status: isImmediatelySucceeded ? "succeeded" : "pending_confirmation",
-      reference: parsed.data.reference || null,
-      recorded_by: ctx.userId,
-      invoice_number: invoiceNumber,
-    })
-    .select("id")
-    .single();
 
-  if (error) {
-    return { error: `Couldn't record this payment: ${error.message}` };
+  const result = await recordPaymentCore(supabase, ctx, {
+    memberId: parsed.data.memberId,
+    subscriptionId: parsed.data.subscriptionId || null,
+    amountRupees: parsed.data.amountRupees,
+    method: parsed.data.method,
+    reference: parsed.data.reference ?? null,
+  });
+
+  if (result.error) {
+    return { error: result.error };
   }
 
   revalidatePath(`/dashboard/members/${parsed.data.memberId}`);
   revalidatePath("/dashboard/payments");
-
-  // UPI payments email their receipt from confirmPayment() instead, once an
-  // owner actually confirms them — they aren't "succeeded" yet at this point.
-  if (isImmediatelySucceeded) {
-    const organizationId = ctx.organization.id;
-    const gymName = ctx.organization.name;
-    const paymentId = data.id;
-    after(() => sendPaymentReceiptEmail(supabase, { organizationId, gymName, paymentId }));
-  }
 
   return { error: null };
 }
@@ -98,7 +67,7 @@ export async function confirmPayment(formData: FormData): Promise<void> {
 
   const { data: payment } = await supabase
     .from("payments")
-    .select("branch_id, status")
+    .select("branch_id, status, amount_minor, currency")
     .eq("organization_id", ctx.organization.id)
     .eq("id", paymentId)
     .maybeSingle();
@@ -138,6 +107,17 @@ export async function confirmPayment(formData: FormData): Promise<void> {
   }
 
   revalidatePath("/dashboard/payments");
+
+  await createNotification(supabase, {
+    organizationId: ctx.organization.id,
+    branchId: payment.branch_id,
+    type: "payment_received",
+    title: "Payment confirmed",
+    description: formatMinor(payment.amount_minor, payment.currency),
+    entityType: "payment",
+    entityId: paymentId,
+    createdBy: ctx.userId,
+  });
 
   const organizationId = ctx.organization.id;
   const gymName = ctx.organization.name;

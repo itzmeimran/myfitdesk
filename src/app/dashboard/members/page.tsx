@@ -3,11 +3,17 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { listMembersWithStatus } from "@/features/members/queries";
 import { listActivePlans } from "@/features/subscriptions/queries";
+import { listStaffMemberships } from "@/features/staff/queries";
+import { displayName } from "@/core/text/display-name";
 import { AddMemberWizard } from "@/features/members/components/AddMemberWizard";
+import { ImportMembersSheet } from "@/features/members/components/ImportMembersSheet";
 import { MembersFilterBar } from "@/features/members/components/MembersFilterBar";
 import { MembersPager } from "@/features/members/components/MembersPager";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { statusPillClass } from "@/core/ui/status-style";
+import { RealtimeRefresher } from "@/components/RealtimeRefresher";
+import { Highlight } from "@/components/Highlight";
+import { Avatar } from "@/components/Avatar";
 
 const STATUSES: readonly string[] = ["Active", "Expiring", "Expired"];
 const PAGE_SIZES = [3, 5, 6, 10, 25];
@@ -35,10 +41,18 @@ export default async function MembersPage({
   }
 
   const supabase = await createClient();
-  const [allMembers, plans] = await Promise.all([
+  const [allMembers, plans, staff] = await Promise.all([
     listMembersWithStatus(supabase, ctx.organization.id, ctx.currentBranch.id, sp.q),
     listActivePlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
+    listStaffMemberships(supabase, ctx.organization.id),
   ]);
+  const trainers = staff
+    .filter((s) => s.role === "trainer" && s.branch_id)
+    .map((s) => ({
+      id: s.id,
+      name: displayName({ firstName: s.first_name, lastName: s.last_name, email: s.email }),
+      branchId: s.branch_id as string,
+    }));
 
   const statusFilter = sp.status && STATUSES.includes(sp.status) ? sp.status : null;
   const filtered = statusFilter ? allMembers.filter((m) => m.status === statusFilter) : allMembers;
@@ -52,16 +66,25 @@ export default async function MembersPage({
 
   return (
     <div className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-8">
+      <RealtimeRefresher table="member_subscriptions" filter={`branch_id=eq.${ctx.currentBranch.id}`} />
       <MembersFilterBar
         addTrigger={
           <AddMemberWizard
             plans={plans}
             branches={ctx.branches}
             defaultBranchId={ctx.currentBranch.id}
+            trainers={trainers}
+            organizationId={ctx.organization.id}
             compact
           />
         }
       />
+
+      {ctx.role !== "trainer" ? (
+        <div className="flex justify-end">
+          <ImportMembersSheet branchId={ctx.currentBranch.id} />
+        </div>
+      ) : null}
 
       {allMembers.length === 0 ? (
         <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
@@ -82,13 +105,14 @@ export default async function MembersPage({
                 href={`/dashboard/members/${m.id}${branchSuffix}`}
                 className="flex items-center gap-3 border-b border-line py-3 transition-colors hover:bg-sand/40"
               >
-                <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center bg-sand text-[11.5px] font-bold">
-                  {m.initials}
-                </span>
+                <Avatar url={m.avatarUrl} name={m.name} size={36} />
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="truncate text-[13px] font-bold">{m.name}</span>
+                  <span className="truncate text-[13px] font-bold">
+                    <Highlight text={m.name} query={sp.q ?? ""} />
+                  </span>
                   <span className="text-[10.5px] text-mute">
-                    {m.planName ?? "No plan"} · {m.phone ?? "no phone"}
+                    {m.planName ?? "No plan"} ·{" "}
+                    {m.phone ? <Highlight text={m.phone} query={sp.q ?? ""} /> : "no phone"}
                   </span>
                 </div>
                 <div className="flex flex-shrink-0 flex-col items-end gap-1">
@@ -110,6 +134,13 @@ export default async function MembersPage({
           <MembersPager total={filtered.length} page={page} pageSize={pageSize} unit="members" />
         </>
       )}
+
+      <Link
+        href={`/dashboard/members/deleted${branchSuffix}`}
+        className="self-start text-[10.5px] font-bold text-mute transition-colors hover:text-ink"
+      >
+        Deleted members
+      </Link>
     </div>
   );
 }

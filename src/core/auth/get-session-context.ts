@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/core/db/server-client";
 import type { Database } from "@/core/db/database.types";
@@ -33,8 +34,16 @@ export type SessionContext = {
  * Single-org assumption for now (the demo seeds exactly one). Once a user
  * can belong to multiple organizations, this becomes an org picker plus a
  * scope resolved from the URL rather than "take the first one".
+ *
+ * Wrapped in React's `cache()` below: within one request/render pass (e.g.
+ * `dashboard/layout.tsx` and a `dashboard/**\/page.tsx` both resolving the
+ * session for the same navigation), this dedupes what would otherwise be
+ * the same 4 sequential Supabase round trips run twice. It does NOT dedupe
+ * across separate Server Action invocations — each is its own request — so
+ * a multi-step flow calling it more than once still pays for each call;
+ * that's addressed separately by collapsing steps into fewer actions.
  */
-export async function getSessionContext(requestedBranchId?: string): Promise<SessionContext> {
+async function getSessionContextUncached(requestedBranchId?: string): Promise<SessionContext> {
   const supabase = await createClient();
 
   const {
@@ -68,6 +77,14 @@ export async function getSessionContext(requestedBranchId?: string): Promise<Ses
     redirect("/onboarding/set-password");
   }
 
+  if (membership.deletion_requested_at) {
+    // Staff/trainer requested account deletion (settings/account-actions.ts)
+    // — sign them out of the session that got them here and explain why,
+    // rather than letting a still-valid cookie keep granting access.
+    await supabase.auth.signOut();
+    redirect("/account-deactivated");
+  }
+
   const { data: organization, error: orgError } = await supabase
     .from("organizations")
     .select("*")
@@ -76,6 +93,13 @@ export async function getSessionContext(requestedBranchId?: string): Promise<Ses
 
   if (orgError || !organization) {
     throw new Error(`Failed to load organization: ${orgError?.message ?? "not found"}`);
+  }
+
+  if (organization.deletion_requested_at) {
+    // The owner requested deletion for the whole organization — blocks
+    // every member's access, not just the owner's own session.
+    await supabase.auth.signOut();
+    redirect("/account-deactivated");
   }
 
   const { data: branches, error: branchesError } = await supabase
@@ -104,3 +128,5 @@ export async function getSessionContext(requestedBranchId?: string): Promise<Ses
     currentBranch,
   };
 }
+
+export const getSessionContext = cache(getSessionContextUncached);

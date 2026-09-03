@@ -24,6 +24,7 @@ export type Database = {
           postal_code: string | null;
           grace_period_days: number;
           week_start: "Monday" | "Sunday";
+          deletion_requested_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -44,6 +45,7 @@ export type Database = {
           postal_code?: string | null;
           grace_period_days?: number;
           week_start?: "Monday" | "Sunday";
+          deletion_requested_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["organizations"]["Insert"]>;
         Relationships: [];
@@ -101,6 +103,7 @@ export type Database = {
           phone_e164: string | null;
           username: string | null;
           must_change_password: boolean;
+          deletion_requested_at: string | null;
           created_at: string;
         };
         Insert: {
@@ -115,6 +118,7 @@ export type Database = {
           phone_e164?: string | null;
           username?: string | null;
           must_change_password?: boolean;
+          deletion_requested_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["staff_memberships"]["Insert"]>;
         Relationships: [];
@@ -161,6 +165,7 @@ export type Database = {
           email: string | null;
           status: "active" | "inactive" | "left";
           joined_on: string;
+          avatar_url: string | null;
           created_at: string;
           updated_at: string;
           deleted_at: string | null;
@@ -175,6 +180,7 @@ export type Database = {
           email?: string | null;
           status?: "active" | "inactive" | "left";
           joined_on?: string;
+          avatar_url?: string | null;
           deleted_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["members"]["Insert"]>;
@@ -221,6 +227,7 @@ export type Database = {
           list_price_minor: number;
           currency: string;
           price_override_reason: string | null;
+          trainer_id: string | null;
           created_at: string;
           updated_at: string;
           deleted_at: string | null;
@@ -239,6 +246,7 @@ export type Database = {
           list_price_minor: number;
           currency?: string;
           price_override_reason?: string | null;
+          trainer_id?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["member_subscriptions"]["Insert"]>;
         Relationships: [];
@@ -429,6 +437,36 @@ export type Database = {
           sent_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["email_log"]["Insert"]>;
+        Relationships: [];
+      };
+      notifications: {
+        Row: {
+          id: string;
+          organization_id: string;
+          branch_id: string | null;
+          type: string;
+          title: string;
+          description: string | null;
+          entity_type: string | null;
+          entity_id: string | null;
+          created_by: string | null;
+          read_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          branch_id?: string | null;
+          type: string;
+          title: string;
+          description?: string | null;
+          entity_type?: string | null;
+          entity_id?: string | null;
+          created_by?: string | null;
+          read_at?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["notifications"]["Insert"]>;
         Relationships: [];
       };
       payment_gateway_integrations: {

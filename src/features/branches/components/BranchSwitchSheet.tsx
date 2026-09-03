@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { Sheet } from "@/components/Sheet";
 import type { Database } from "@/core/db/database.types";
 
@@ -25,6 +25,8 @@ export function BranchSwitchSheet({
   stats: Map<string, BranchStat>;
 }) {
   const [open, setOpen] = useState(false);
+  const [switchingTo, setSwitchingTo] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -80,30 +82,47 @@ export function BranchSwitchSheet({
         <div className="flex flex-col gap-1.5">
           {branches.map((b) => {
             const active = b.id === current.id;
+            const isSwitchingToThis = isPending && switchingTo === b.id;
             const s = stats.get(b.id);
             return (
               <button
                 key={b.id}
                 type="button"
+                disabled={isPending}
                 onClick={() => {
                   const params = new URLSearchParams(searchParams.toString());
                   params.set("branch", b.id);
-                  router.push(`${pathname}?${params.toString()}`);
-                  setOpen(false);
+                  setSwitchingTo(b.id);
+                  // Closing the sheet is part of the same transition as the
+                  // navigation — React keeps showing the sheet (with this
+                  // row's "Switching…" state) until the new branch's data is
+                  // actually ready, then commits both changes together,
+                  // rather than the sheet vanishing immediately into a blank
+                  // page while data loads.
+                  startTransition(() => {
+                    router.push(`${pathname}?${params.toString()}`);
+                    setOpen(false);
+                  });
                 }}
-                className={`flex items-center justify-between gap-3 border-[1.5px] px-3.5 py-3 text-left ${
+                className={`press-scale flex items-center justify-between gap-3 border-[1.5px] px-3.5 py-3 text-left disabled:pointer-events-none disabled:opacity-60 ${
                   active ? "border-ink bg-ink text-paper" : "border-line bg-transparent text-ink"
                 }`}
               >
                 <span className="flex flex-col gap-0.5">
-                  <span className="text-[13px] font-bold">{b.name}</span>
+                  <span className="text-[13px] font-bold">
+                    {isSwitchingToThis ? "Switching…" : b.name}
+                  </span>
                   {s ? (
                     <span className={`text-[10.5px] ${active ? "text-mute3" : "text-mute"}`}>
                       {s.active} active · {s.expiring} expiring
                     </span>
                   ) : null}
                 </span>
-                {active ? <span className="text-sm">✓</span> : null}
+                {isSwitchingToThis ? (
+                  <span className="text-sm">…</span>
+                ) : active ? (
+                  <span className="text-sm">✓</span>
+                ) : null}
               </button>
             );
           })}

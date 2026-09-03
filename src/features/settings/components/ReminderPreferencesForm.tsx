@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import {
   updateReminderPreferences,
   type UpdateReminderPreferencesState,
 } from "@/features/settings/actions";
+import { Toggle } from "@/components/Toggle";
 
 const initialState: UpdateReminderPreferencesState = { error: null };
 
@@ -17,49 +18,67 @@ export function ReminderPreferencesForm({
   renewalRemindersEnabled: boolean;
   paymentRemindersEnabled: boolean;
   weeklyDigestEnabled: boolean;
-  defaultChannel: "WhatsApp" | "SMS";
+  /** Channel picker is temporarily hidden — see the comment below. Kept in
+   * the prop signature so the caller (and the DB row/column it reads)
+   * doesn't need to change; just unused here for now. */
+  defaultChannel?: "WhatsApp" | "SMS";
 }) {
   const [state, formAction, pending] = useActionState(updateReminderPreferences, initialState);
+  const [renewal, setRenewal] = useState(renewalRemindersEnabled);
+  const [paymentDue, setPaymentDue] = useState(paymentRemindersEnabled);
+  const [weeklyDigest, setWeeklyDigest] = useState(weeklyDigestEnabled);
 
   return (
     <form action={formAction} className="flex flex-col gap-3 border-[1.5px] border-line p-4">
+      {/* The picker below is hidden (see comment further down), but
+          updateReminderPreferences still requires this field — carry the
+          existing value through unchanged rather than losing it. */}
+      <input type="hidden" name="defaultChannel" value={defaultChannel ?? "WhatsApp"} />
       <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
         Reminders
       </span>
       <p className="text-[11.5px] leading-relaxed text-mute">
-        These just save your preference for now — nothing sends yet, there&apos;s no reminder
-        system built.
+        When enabled, a reminder shows up here in MyFitDesk for the owner, and emails the member
+        directly if they have an email on file.
       </p>
 
-      <label className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
-        <span className="text-[12.5px] font-bold">Membership renewal reminders</span>
-        <input
-          type="checkbox"
+      <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
+        <Toggle
           name="renewalRemindersEnabled"
-          defaultChecked={renewalRemindersEnabled}
-          className="h-4 w-4"
+          checked={renewal}
+          onChange={setRenewal}
+          label="Membership renewal reminders"
         />
-      </label>
+      </div>
 
-      <label className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
-        <span className="text-[12.5px] font-bold">Payment due reminders</span>
-        <input
-          type="checkbox"
+      <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
+        <Toggle
           name="paymentRemindersEnabled"
-          defaultChecked={paymentRemindersEnabled}
-          className="h-4 w-4"
+          checked={paymentDue}
+          onChange={setPaymentDue}
+          label="Payment due reminders"
         />
-      </label>
+      </div>
 
-      <label className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
-        <span className="text-[12.5px] font-bold">Weekly owner digest</span>
-        <input
-          type="checkbox"
+      <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
+        <Toggle
           name="weeklyDigestEnabled"
-          defaultChecked={weeklyDigestEnabled}
-          className="h-4 w-4"
+          checked={weeklyDigest}
+          onChange={setWeeklyDigest}
+          label="Weekly owner digest"
         />
-      </label>
+      </div>
+
+      {/*
+        Default Reminder Channel (WhatsApp/SMS) is temporarily hidden — SMS
+        has no approved DLT template configured yet and WhatsApp Business
+        messaging isn't connected for most gyms yet (see WhatsAppSettingsCard,
+        also hidden). Reminders still work via in-app + email above; this
+        picker chose between two channels neither of which can actually send
+        right now. Not deleted — the `defaultChannel` prop, the DB column,
+        and updateReminderPreferences all still round-trip it unchanged, so
+        re-enabling this is just uncommenting the block below once a channel
+        actually sends.
 
       <label className="flex flex-col gap-1.5">
         <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
@@ -74,6 +93,7 @@ export function ReminderPreferencesForm({
           <option value="SMS">SMS</option>
         </select>
       </label>
+      */}
 
       {state.error ? (
         <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
@@ -84,7 +104,7 @@ export function ReminderPreferencesForm({
       <button
         type="submit"
         disabled={pending}
-        className="bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
+        className="press-scale bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi disabled:pointer-events-none disabled:opacity-60"
       >
         {pending ? "Saving…" : "Save reminder settings"}
       </button>

@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
+import { deriveMembershipStatus } from "@/core/membership/status";
 
 export type MemberRow = Database["public"]["Tables"]["members"]["Row"];
 
@@ -33,6 +34,7 @@ export type MemberListItem = {
   status: "Active" | "Expiring" | "Expired" | "No plan";
   planName: string | null;
   endsOn: string | null;
+  avatarUrl: string | null;
 };
 
 /**
@@ -48,23 +50,41 @@ export async function listMembersWithStatus(
   branchId: string,
   search?: string,
 ): Promise<MemberListItem[]> {
+  const trimmed = search?.trim().replace(/[%,]/g, "");
+  const searchFilter = trimmed
+    ? `first_name.ilike.%${trimmed}%,last_name.ilike.%${trimmed}%,phone_e164.ilike.%${trimmed}%`
+    : null;
+
   let query = supabase
     .from("members")
-    .select("id, first_name, last_name, phone_e164")
+    .select("id, first_name, last_name, phone_e164, avatar_url")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .is("deleted_at", null)
     .order("created_at", { ascending: false })
     .limit(500);
+  if (searchFilter) query = query.or(searchFilter);
 
-  const trimmed = search?.trim().replace(/[%,]/g, "");
-  if (trimmed) {
-    query = query.or(
-      `first_name.ilike.%${trimmed}%,last_name.ilike.%${trimmed}%,phone_e164.ilike.%${trimmed}%`,
-    );
+  let { data: members, error } = await query;
+
+  if (error?.code === "42703") {
+    // migration 0015 (adds members.avatar_url) not applied yet on this
+    // deployment — degrade to no photos rather than breaking the whole
+    // list, same pattern as the Settings-page 42P01 fallback.
+    let fallbackQuery = supabase
+      .from("members")
+      .select("id, first_name, last_name, phone_e164")
+      .eq("organization_id", organizationId)
+      .eq("branch_id", branchId)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (searchFilter) fallbackQuery = fallbackQuery.or(searchFilter);
+    const fallback = await fallbackQuery;
+    members = fallback.data?.map((m) => ({ ...m, avatar_url: null as string | null })) ?? null;
+    error = fallback.error;
   }
 
-  const { data: members, error } = await query;
   if (error) {
     throw new Error(`Failed to load members: ${error.message}`);
   }
@@ -97,17 +117,9 @@ export async function listMembersWithStatus(
     }
   }
 
-  const in7Days = new Date();
-  in7Days.setDate(in7Days.getDate() + 7);
-
   return members.map((m) => {
     const sub = currentByMember.get(m.id) ?? null;
-    let status: MemberListItem["status"] = "No plan";
-    if (sub?.status === "active") {
-      status = new Date(sub.end_date) <= in7Days ? "Expiring" : "Active";
-    } else if (sub?.status === "expired") {
-      status = "Expired";
-    }
+    const status = deriveMembershipStatus(sub);
     return {
       id: m.id,
       name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
@@ -116,8 +128,44 @@ export async function listMembersWithStatus(
       status,
       planName: sub?.plan_name_snapshot ?? null,
       endsOn: sub?.end_date ?? null,
+      avatarUrl: m.avatar_url,
     };
   });
+}
+
+export type DeletedMemberItem = {
+  id: string;
+  name: string;
+  phone: string | null;
+  deletedAt: string;
+};
+
+/** Soft-deleted members for the "Deleted members" restore view — mirror
+ * image of listMembers's `is("deleted_at", null)` filter. */
+export async function listDeletedMembers(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+): Promise<DeletedMemberItem[]> {
+  const { data, error } = await supabase
+    .from("members")
+    .select("id, first_name, last_name, phone_e164, deleted_at")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .not("deleted_at", "is", null)
+    .order("deleted_at", { ascending: false })
+    .limit(100);
+
+  if (error) {
+    throw new Error(`Failed to load deleted members: ${error.message}`);
+  }
+
+  return (data ?? []).map((m) => ({
+    id: m.id,
+    name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
+    phone: m.phone_e164,
+    deletedAt: m.deleted_at as string,
+  }));
 }
 
 export async function getMemberById(
