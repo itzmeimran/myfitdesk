@@ -33,10 +33,15 @@ export default async function PaymentsPage({
   ]);
 
   const memberIds = [...new Set(payments.map((p) => p.member_id))];
-  const { data: memberRows } =
+  const subscriptionIds = [...new Set(payments.map((p) => p.subscription_id).filter((id): id is string => !!id))];
+  const [{ data: memberRows }, { data: subscriptionRows }] = await Promise.all([
     memberIds.length > 0
-      ? await supabase.from("members").select("id, first_name, last_name, phone_e164").in("id", memberIds)
-      : { data: [] as { id: string; first_name: string; last_name: string | null; phone_e164: string | null }[] };
+      ? supabase.from("members").select("id, first_name, last_name, phone_e164").in("id", memberIds)
+      : Promise.resolve({ data: [] as { id: string; first_name: string; last_name: string | null; phone_e164: string | null }[] }),
+    subscriptionIds.length > 0
+      ? supabase.from("member_subscriptions").select("id, plan_name_snapshot").in("id", subscriptionIds)
+      : Promise.resolve({ data: [] as { id: string; plan_name_snapshot: string }[] }),
+  ]);
   const memberNames = new Map(
     (memberRows ?? []).map((m) => [m.id, `${m.first_name} ${m.last_name ?? ""}`.trim()]),
   );
@@ -45,12 +50,6 @@ export default async function PaymentsPage({
   const staffNamesById = new Map(
     staff.map((s) => [s.user_id, displayName({ firstName: s.first_name, lastName: s.last_name, email: s.email })]),
   );
-
-  const subscriptionIds = [...new Set(payments.map((p) => p.subscription_id).filter((id): id is string => !!id))];
-  const { data: subscriptionRows } =
-    subscriptionIds.length > 0
-      ? await supabase.from("member_subscriptions").select("id, plan_name_snapshot").in("id", subscriptionIds)
-      : { data: [] as { id: string; plan_name_snapshot: string }[] };
   const planNamesBySubscriptionId = new Map((subscriptionRows ?? []).map((s) => [s.id, s.plan_name_snapshot]));
 
   const isOwner = ctx.role === "owner";
