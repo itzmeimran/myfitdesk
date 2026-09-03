@@ -8,13 +8,26 @@ import type { RenderedEmail } from "@/features/email/types";
  * every value is escaped by construction (see escapeHtml below) rather
  * than by remembering to sanitize a template string each time.
  *
- * Two of these — emailVerificationReferenceTemplate and
- * passwordResetReferenceTemplate — are never sent by this app's code.
- * Supabase Auth sends those itself through its own SMTP configuration
- * (see CLAUDE.md "Email system"); they exist here only as the source of
- * truth for the branded HTML to paste into Supabase's Auth Email
- * Templates editor, converted to Supabase's `{{ .ConfirmationURL }}`-style
- * Go template syntax there.
+ * The *ReferenceTemplate functions (emailVerificationReferenceTemplate,
+ * passwordResetReferenceTemplate, inviteReferenceTemplate,
+ * magicLinkReferenceTemplate, emailChangeReferenceTemplate,
+ * reauthenticationReferenceTemplate) are never sent by this app's code —
+ * Supabase Auth sends those itself, through whatever SMTP is configured on
+ * the project (see CLAUDE.md "Email system"). They exist here only as the
+ * source of truth for the branded HTML to paste into Supabase Dashboard ->
+ * Authentication -> Email Templates, converted to Supabase's
+ * `{{ .ConfirmationURL }}`-style Go template syntax there. Two of the six
+ * Supabase template slots (Confirm signup, Invite user) are only a
+ * *fallback* in this app — the real sends for those go through this app's
+ * own Resend-SMTP pipeline instead (see emailVerificationEmail/inviteEmail
+ * below) and only fall back to Supabase's own template when Resend isn't
+ * configured. The other four (Magic Link, Reset Password, Change Email
+ * Address, Reauthentication) aren't triggered by any code path in this app
+ * today — there's no "forgot password", magic-link sign-in, email-change,
+ * or reauthentication flow built yet — but pasting these in now means
+ * Supabase never falls back to its own unbranded default if one of those
+ * flows gets built later, or if Supabase itself triggers one of these
+ * (e.g. a dashboard-initiated password reset) in the meantime.
  */
 
 /** Escapes a dynamic value before it's interpolated into HTML — every
@@ -396,13 +409,91 @@ export function emailVerificationReferenceTemplate(): string {
 }
 
 /** Paste into Supabase Dashboard -> Authentication -> Email Templates ->
- * "Reset Password". Replace {{RESET_URL}} with `{{ .ConfirmationURL }}`. */
+ * "Reset Password". Replace {{RESET_URL}} with `{{ .ConfirmationURL }}`.
+ * Not wired to any code path yet — this app has no "forgot password" link
+ * (see changePassword() in src/features/settings/account-actions.ts, which
+ * only handles an already-signed-in user changing their own password) —
+ * but pasted in now so a reset triggered directly from the Supabase
+ * dashboard, or a future "forgot password" flow, isn't unbranded. */
 export function passwordResetReferenceTemplate(): string {
   return layout({
     title: "Reset your password",
     previewText: "Reset your MyFitDesk password.",
     bodyHtml: `
       <p style="margin:0 0 14px;">We received a request to reset your MyFitDesk password. If this wasn't you, you can ignore this email.</p>
-      <p style="margin:18px 0 0;">${ctaButton("Reset password", "{{RESET_URL}}")}</p>`,
+      <p style="margin:18px 0 0;">${ctaButton("Reset password", "{{RESET_URL}}")}</p>
+      <p style="margin:18px 0 0;color:#8a8a85;font-size:11.5px;">This link expires soon.</p>`,
+  });
+}
+
+/** Paste into Supabase Dashboard -> Authentication -> Email Templates ->
+ * "Invite user". Replace {{CONFIRMATION_URL}} with `{{ .ConfirmationURL }}`.
+ * Fallback only — src/app/dashboard/staff/actions.ts (inviteStaff) sends
+ * its own branded email via inviteEmail() above whenever Resend SMTP is
+ * configured, and only falls back to Supabase's own inviteUserByEmail (and
+ * therefore this template) when it isn't. Kept generic (no gym name/role/
+ * inviter, unlike inviteEmail()) since Supabase's own template variables
+ * don't expose any of that — only {{ .Email }} and {{ .ConfirmationURL }}. */
+export function inviteReferenceTemplate(): string {
+  return layout({
+    title: "You've been invited to MyFitDesk",
+    previewText: "You've been invited to join a gym on MyFitDesk.",
+    bodyHtml: `
+      <p style="margin:0 0 14px;">You've been invited to join a gym's team on MyFitDesk.</p>
+      <p style="margin:18px 0 0;">${ctaButton("Accept invitation", "{{CONFIRMATION_URL}}")}</p>
+      <p style="margin:18px 0 0;color:#8a8a85;font-size:11.5px;">This link will ask you to set a password. It expires soon — if you weren't expecting this, you can ignore this email.</p>`,
+  });
+}
+
+/** Paste into Supabase Dashboard -> Authentication -> Email Templates ->
+ * "Magic Link". Replace {{CONFIRMATION_URL}} with `{{ .ConfirmationURL }}`.
+ * Not wired to any code path — this app only signs in with email+password
+ * or username+password (see src/features/auth/actions.ts), never
+ * supabase.auth.signInWithOtp() — but pasted in for the same "don't leave
+ * an unbranded default lying around" reasoning as the reset-password one
+ * above. */
+export function magicLinkReferenceTemplate(): string {
+  return layout({
+    title: "Your MyFitDesk sign-in link",
+    previewText: "Use this link to sign in to MyFitDesk.",
+    bodyHtml: `
+      <p style="margin:0 0 14px;">Use the button below to sign in to MyFitDesk.</p>
+      <p style="margin:18px 0 0;">${ctaButton("Sign in", "{{CONFIRMATION_URL}}")}</p>
+      <p style="margin:18px 0 0;color:#8a8a85;font-size:11.5px;">This link expires soon. If you didn't request it, you can ignore this email.</p>`,
+  });
+}
+
+/** Paste into Supabase Dashboard -> Authentication -> Email Templates ->
+ * "Change Email Address". Replace {{CONFIRMATION_URL}} with
+ * `{{ .ConfirmationURL }}`. Not wired to any code path — nothing in this
+ * app calls supabase.auth.updateUser({ email }) yet (Settings' Account
+ * section has no "change email" field) — pasted in for the same reason as
+ * the two above. */
+export function emailChangeReferenceTemplate(): string {
+  return layout({
+    title: "Confirm your new email",
+    previewText: "Confirm your new email address for MyFitDesk.",
+    bodyHtml: `
+      <p style="margin:0 0 14px;">Confirm this email address to finish updating your MyFitDesk account's email.</p>
+      <p style="margin:18px 0 0;">${ctaButton("Confirm new email", "{{CONFIRMATION_URL}}")}</p>
+      <p style="margin:18px 0 0;color:#8a8a85;font-size:11.5px;">This link expires soon. If you didn't request this change, contact your gym owner.</p>`,
+  });
+}
+
+/** Paste into Supabase Dashboard -> Authentication -> Email Templates ->
+ * "Reauthentication". Replace {{TOKEN}} with `{{ .Token }}` — unlike every
+ * other template here, Supabase sends this one as a 6-digit code the user
+ * types back into the app, not a link, so there's no CTA button. Not wired
+ * to any code path — this app never calls a reauthentication-gated Admin
+ * API method from the client — pasted in for the same reason as the other
+ * unused-but-branded templates above. */
+export function reauthenticationReferenceTemplate(): string {
+  return layout({
+    title: "Your MyFitDesk confirmation code",
+    previewText: "Your MyFitDesk confirmation code.",
+    bodyHtml: `
+      <p style="margin:0 0 14px;">Use this code to confirm it's really you:</p>
+      <p style="margin:18px 0;font-size:28px;font-weight:800;letter-spacing:0.08em;color:#111111;">{{TOKEN}}</p>
+      <p style="margin:18px 0 0;color:#8a8a85;font-size:11.5px;">This code expires soon. If you didn't request it, you can ignore this email.</p>`,
   });
 }

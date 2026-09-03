@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "templates:auth-email": "node scripts/generate-auth-email-templates.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.5",

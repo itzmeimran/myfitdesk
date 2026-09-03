@@ -1000,6 +1000,52 @@ how this app's email (Resend SMTP) and SMS (MSG91) integrations already work.
   before relying on this in production. Connect a real account, send a real payment link, and pay it
   from a test UPI app to confirm end-to-end before advertising this to gym owners.
 
+### Paste-ready templates for every Supabase Auth email slot
+
+Before this pass, `src/features/email/templates.ts` only had reference HTML for two of Supabase's
+six Auth Email Template slots (Confirm signup, Reset Password) — and even those were TS source you'd
+have to mentally render, not something you could copy straight into the Supabase dashboard. Now that
+Resend SMTP is wired into the Supabase project's own dashboard (Project Settings → Authentication →
+SMTP Settings, per the "Supabase Auth emails stay on Supabase's own SMTP" note under "Email system"
+above), every Auth email Supabase can send should be branded, not just the two that happened to be
+covered already.
+
+- **Four new reference template functions** added to `templates.ts`: `inviteReferenceTemplate()`,
+  `magicLinkReferenceTemplate()`, `emailChangeReferenceTemplate()`,
+  `reauthenticationReferenceTemplate()` — same shared `layout()`/`ctaButton()` styling as every other
+  email in the app, following the existing two functions' pattern exactly.
+  `reauthenticationReferenceTemplate()` is the one exception: Supabase sends that one as a 6-digit
+  `{{ .Token }}` code the user types back into the app, not a link, so it renders the code instead of
+  a CTA button. Of the six, only two are ever actually reachable by this app's own code today, and
+  only as a **fallback**: Confirm signup and Invite user both normally send this app's own branded
+  email straight through Resend SMTP via Nodemailer (`emailVerificationEmail()`/`inviteEmail()`,
+  see "Email system" and "Self-sent signup confirmation email" above) and only fall back to
+  Supabase's own template + this app's dashboard-pasted version when `RESEND_SMTP_*` isn't configured.
+  The other four (Magic Link, Reset Password, Change Email Address, Reauthentication) have **no
+  triggering code path in this app at all** — no "forgot password" link, no `signInWithOtp()`, no
+  `updateUser({ email })`, no reauthentication-gated Admin API call from the client — they're pasted
+  in purely so Supabase never falls back to its own unbranded default if one of those flows gets
+  built later, or if Supabase itself ever triggers one of these directly from its own dashboard.
+- **`scripts/generate-auth-email-templates.mjs`** (new, run via `npm run templates:auth-email`):
+  writes all six templates as actual `.html` files to `supabase/email-templates/` — open a file, copy
+  the whole thing, paste into Supabase Dashboard → Authentication → Email Templates → the slot named
+  in a comment at the top of this section (also printed by the script). This is a **plain-JS mirror**
+  of `templates.ts`'s `layout()`/`ctaButton()`/`escapeHtml()` helpers, not an `import` of that file —
+  `templates.ts` is TypeScript with a `@/` path alias and this project has no `tsx`/`ts-node`
+  installed, so a bare `.mjs` script can't load it directly without adding a new build dependency for
+  a one-off generator. **If the shared branding/layout in `templates.ts` ever changes, update the
+  copies in this script to match and re-run it** — the two are not automatically kept in sync.
+  `supabase/email-templates/*.html` is committed (not `.gitignore`d) so the rendered output is
+  reviewable in a diff, same reasoning as `database.types.ts` being hand-authored and committed
+  rather than generated at build time.
+- Pasting the six files into the Supabase dashboard is a manual, dashboard-only step — no code change
+  can do it. This pass only produced the paste-ready HTML; whether it's actually been pasted in yet is
+  unknown to any session that can't reach the Supabase dashboard itself.
+- Verified by `tsc`/`eslint` only (both clean, `node scripts/generate-auth-email-templates.mjs` also
+  run successfully to confirm the six files render without error) — same no-egress caveat as the rest
+  of this file for anything involving an actual send; none of these six templates have been confirmed
+  to render correctly inside Supabase's own template preview or in a real inbox.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
