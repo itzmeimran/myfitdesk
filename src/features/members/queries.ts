@@ -25,6 +25,101 @@ export async function listMembers(
   return data ?? [];
 }
 
+export type MemberListItem = {
+  id: string;
+  name: string;
+  initials: string;
+  phone: string | null;
+  status: "Active" | "Expiring" | "Expired" | "No plan";
+  planName: string | null;
+  endsOn: string | null;
+};
+
+/**
+ * Members for a branch, each annotated with a display status derived from
+ * their current membership term — mirrors the Active/Expiring(≤7d)/Expired
+ * split `getOverviewStats` already uses, so the Members list and the
+ * Overview tiles agree on what "expiring" means. A member with no term at
+ * all (or only a frozen/cancelled one) falls back to "No plan".
+ */
+export async function listMembersWithStatus(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+  search?: string,
+): Promise<MemberListItem[]> {
+  let query = supabase
+    .from("members")
+    .select("id, first_name, last_name, phone_e164")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false })
+    .limit(500);
+
+  const trimmed = search?.trim().replace(/[%,]/g, "");
+  if (trimmed) {
+    query = query.or(
+      `first_name.ilike.%${trimmed}%,last_name.ilike.%${trimmed}%,phone_e164.ilike.%${trimmed}%`,
+    );
+  }
+
+  const { data: members, error } = await query;
+  if (error) {
+    throw new Error(`Failed to load members: ${error.message}`);
+  }
+  if (!members || members.length === 0) return [];
+
+  const { data: subs, error: subsError } = await supabase
+    .from("member_subscriptions")
+    .select("member_id, plan_name_snapshot, end_date, status")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .is("deleted_at", null)
+    .in(
+      "member_id",
+      members.map((m) => m.id),
+    )
+    .order("end_date", { ascending: false });
+
+  if (subsError) {
+    throw new Error(`Failed to load memberships: ${subsError.message}`);
+  }
+
+  const currentByMember = new Map<
+    string,
+    { plan_name_snapshot: string; end_date: string; status: string }
+  >();
+  for (const s of subs ?? []) {
+    const existing = currentByMember.get(s.member_id);
+    if (!existing || (existing.status !== "active" && s.status === "active")) {
+      currentByMember.set(s.member_id, s);
+    }
+  }
+
+  const in7Days = new Date();
+  in7Days.setDate(in7Days.getDate() + 7);
+
+  return members.map((m) => {
+    const sub = currentByMember.get(m.id) ?? null;
+    let status: MemberListItem["status"] = "No plan";
+    if (sub?.status === "active") {
+      status = new Date(sub.end_date) <= in7Days ? "Expiring" : "Active";
+    } else if (sub?.status === "expired") {
+      status = "Expired";
+    }
+    return {
+      id: m.id,
+      name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
+      initials: `${m.first_name[0] ?? ""}${m.last_name?.[0] ?? ""}`.toUpperCase(),
+      phone: m.phone_e164,
+      status,
+      planName: sub?.plan_name_snapshot ?? null,
+      endsOn: sub?.end_date ?? null,
+    };
+  });
+}
+
 export async function getMemberById(
   supabase: SupabaseClient<Database>,
   organizationId: string,

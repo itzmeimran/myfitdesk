@@ -6,6 +6,7 @@ import { ReceiptSheet } from "@/features/payments/components/ReceiptSheet";
 import { getRevenueSummary } from "@/features/dashboard/queries";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
+import { statusPillClass } from "@/core/ui/status-style";
 
 export default async function PaymentsPage({
   searchParams,
@@ -93,7 +94,9 @@ export default async function PaymentsPage({
               </ReceiptSheet>
 
               <div className="flex flex-shrink-0 items-center gap-2">
-                <span className="bg-sand px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
+                <span
+                  className={`px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(p.status)}`}
+                >
                   {p.status.replace("_", " ")}
                 </span>
 

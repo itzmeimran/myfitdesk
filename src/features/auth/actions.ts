@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/core/db/server-client";
 import { resolveOrigin } from "@/core/http/resolve-origin";
+import { toE164 } from "@/core/phone/normalize";
 
 const signInSchema = z.object({
   email: z.string().min(1, "Enter your email."),
@@ -41,6 +42,8 @@ export async function signOut() {
 const signUpSchema = z
   .object({
     gymName: z.string().trim().min(1, "Name your gym."),
+    ownerName: z.string().trim().min(1, "Enter your name."),
+    phone: z.string().trim().optional(),
     email: z.string().trim().toLowerCase().email("Enter a valid email."),
     password: z.string().min(8, "Use at least 8 characters."),
     confirmPassword: z.string(),
@@ -62,6 +65,8 @@ export async function signUpForGym(
 ): Promise<SignUpState> {
   const parsed = signUpSchema.safeParse({
     gymName: formData.get("gymName"),
+    ownerName: formData.get("ownerName"),
+    phone: formData.get("phone"),
     email: formData.get("email"),
     password: formData.get("password"),
     confirmPassword: formData.get("confirmPassword"),
@@ -74,14 +79,27 @@ export async function signUpForGym(
     };
   }
 
+  let ownerPhone: string | null = null;
+  if (parsed.data.phone) {
+    ownerPhone = toE164(parsed.data.phone);
+    if (!ownerPhone) {
+      return { error: "Enter a valid phone number.", needsEmailConfirmation: false };
+    }
+  }
+
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
     email: parsed.data.email,
     password: parsed.data.password,
     options: {
-      // Carries the gym name across the email-confirmation gap — read back
-      // from user_metadata on /onboarding/finish, works from any device.
-      data: { pending_gym_name: parsed.data.gymName },
+      // Carries the gym name and owner identity across the
+      // email-confirmation gap — read back from user_metadata on
+      // /onboarding/finish, works from any device.
+      data: {
+        pending_gym_name: parsed.data.gymName,
+        pending_owner_name: parsed.data.ownerName,
+        pending_owner_phone: ownerPhone,
+      },
       emailRedirectTo: `${await resolveOrigin()}/auth/callback?next=/onboarding/finish`,
     },
   });

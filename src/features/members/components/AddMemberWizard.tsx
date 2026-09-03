@@ -23,7 +23,7 @@ const METHODS = [
  * every other sheet in this app — this component has to call
  * router.refresh() itself after a successful step; form-bound actions get
  * that for free from Next, imperative calls don't. */
-export function AddMemberWizard({ plans }: { plans: PlanRow[] }) {
+export function AddMemberWizard({ plans, compact = false }: { plans: PlanRow[]; compact?: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
@@ -166,9 +166,14 @@ export function AddMemberWizard({ plans }: { plans: PlanRow[] }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex-shrink-0 border-none bg-ink px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.1em] text-hi"
+        aria-label={compact ? "Add member" : undefined}
+        className={
+          compact
+            ? "flex h-11 w-11 flex-shrink-0 items-center justify-center border-none bg-ink text-[17px] font-bold text-hi transition hover:bg-accent hover:text-paper"
+            : "flex-shrink-0 border-none bg-ink px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.1em] text-hi"
+        }
       >
-        + Add member
+        {compact ? "+" : "+ Add member"}
       </button>
 
       <Sheet

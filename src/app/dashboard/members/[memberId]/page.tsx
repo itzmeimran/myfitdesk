@@ -11,6 +11,7 @@ import { ReceiptSheet } from "@/features/payments/components/ReceiptSheet";
 import { RemindSheet } from "@/features/members/components/RemindSheet";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
+import { statusPillClass } from "@/core/ui/status-style";
 
 export default async function MemberDetailPage({
   params,
@@ -83,7 +84,9 @@ export default async function MemberDetailPage({
                   <span className="text-[12px] font-bold">
                     {formatMinor(s.agreed_price_minor, s.currency)}
                   </span>
-                  <span className="bg-sand px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em]">
+                  <span
+                    className={`px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(s.status)}`}
+                  >
                     {s.status}
                   </span>
                 </div>
@@ -140,7 +143,9 @@ export default async function MemberDetailPage({
                         {p.method} · {new Date(p.paid_at).toLocaleDateString("en-GB")}
                       </span>
                     </div>
-                    <span className="flex-shrink-0 bg-sand px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em]">
+                    <span
+                      className={`flex-shrink-0 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(p.status)}`}
+                    >
                       {p.status.replace("_", " ")}
                     </span>
                   </ReceiptSheet>

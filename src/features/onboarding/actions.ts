@@ -27,6 +27,18 @@ export async function completeGymSignup(
 
   const supabase = await createClient();
 
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const ownerName =
+    typeof user?.user_metadata?.pending_owner_name === "string"
+      ? user.user_metadata.pending_owner_name
+      : null;
+  const ownerPhone =
+    typeof user?.user_metadata?.pending_owner_phone === "string"
+      ? user.user_metadata.pending_owner_phone
+      : null;
+
   // slugify() appends a random suffix each call, so retrying on a collision
   // just needs a fresh call — no extra bookkeeping.
   for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -35,6 +47,8 @@ export async function completeGymSignup(
       p_org_slug: slugify(parsed.data.gymName),
       p_gym_name: parsed.data.gymName,
       p_branch_name: "Main Branch",
+      p_owner_name: ownerName,
+      p_owner_phone: ownerPhone,
     });
 
     if (!error) {
