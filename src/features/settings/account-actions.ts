@@ -117,6 +117,11 @@ export async function requestAccountDeletion(
     }
   }
 
-  await supabase.auth.signOut();
+  // Deliberately doesn't sign out here — /account-deactivated (which
+  // getSessionContext now sends every request to while this flag is set)
+  // needs a still-authenticated session to offer its "cancel this
+  // request" action (migration 0021). Signing out is that page's own
+  // explicit button now, not an automatic side effect of requesting
+  // deletion.
   return { error: null, ok: true };
 }

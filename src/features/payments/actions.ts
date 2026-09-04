@@ -173,3 +173,60 @@ export async function cancelPendingPayment(formData: FormData): Promise<void> {
 
   revalidatePath("/dashboard/payments");
 }
+
+/**
+ * Marks a succeeded payment refunded — real accounting/reporting state,
+ * not a fabricated one: `refunded` is a genuine payments.status value
+ * (migration 0022), distinct from `cancelled` (a payment that never
+ * actually succeeded, e.g. a rejected pending UPI transfer). Deliberately
+ * scoped to just this payment row — it does not touch the membership
+ * term that payment was for; adjusting or cancelling that, if the owner
+ * wants that too, is a separate action via the existing sell/cancel
+ * flows, not an automatic side effect of a refund.
+ */
+export async function refundPayment(formData: FormData): Promise<void> {
+  const paymentId = z.string().uuid().parse(formData.get("paymentId"));
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    throw new Error("Only an owner can refund a payment.");
+  }
+
+  const supabase = await createClient();
+  const { data: payment, error: loadError } = await supabase
+    .from("payments")
+    .select("branch_id, status, amount_minor, currency")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", paymentId)
+    .maybeSingle();
+
+  if (loadError || !payment) {
+    throw new Error("Payment not found.");
+  }
+  if (payment.status !== "succeeded") {
+    throw new Error("Only a succeeded payment can be refunded.");
+  }
+
+  const { error } = await supabase
+    .from("payments")
+    .update({ status: "refunded", refunded_by: ctx.userId, refunded_at: new Date().toISOString() })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", paymentId)
+    .eq("status", "succeeded");
+
+  if (error) {
+    throw new Error(`Couldn't refund this payment: ${error.message}`);
+  }
+
+  revalidatePath("/dashboard/payments");
+
+  await createNotification(supabase, {
+    organizationId: ctx.organization.id,
+    branchId: payment.branch_id,
+    type: "payment_refunded",
+    title: "Payment refunded",
+    description: formatMinor(payment.amount_minor, payment.currency),
+    entityType: "payment",
+    entityId: paymentId,
+    createdBy: ctx.userId,
+  });
+}

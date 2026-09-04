@@ -41,8 +41,8 @@ export default async function MembersPage({
   }
 
   const supabase = await createClient();
-  const [allMembers, plans, staff] = await Promise.all([
-    listMembersWithStatus(supabase, ctx.organization.id, ctx.currentBranch.id, sp.q),
+  const [{ items: allMembers, truncated }, plans, staff] = await Promise.all([
+    listMembersWithStatus(supabase, ctx.organization.id, ctx.currentBranch.id, sp.q, ctx.organization.grace_period_days),
     listActivePlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
     listStaffMemberships(supabase, ctx.organization.id),
   ]);
@@ -71,7 +71,7 @@ export default async function MembersPage({
         addTrigger={
           <AddMemberWizard
             plans={plans}
-            branches={ctx.branches}
+            branches={ctx.branches.filter((b) => b.status === "active")}
             defaultBranchId={ctx.currentBranch.id}
             trainers={trainers}
             organizationId={ctx.organization.id}
@@ -84,6 +84,12 @@ export default async function MembersPage({
         <div className="flex justify-end">
           <ImportMembersSheet branchId={ctx.currentBranch.id} />
         </div>
+      ) : null}
+
+      {truncated ? (
+        <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[11.5px] font-medium text-accent">
+          This branch has more members than can be shown at once — use search to narrow the list.
+        </p>
       ) : null}
 
       {allMembers.length === 0 ? (

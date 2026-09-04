@@ -5,6 +5,8 @@ import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { InviteStaffForm } from "./InviteStaffForm";
 import { CreateStaffLoginForm } from "./CreateStaffLoginForm";
 import { revokeInvitation, removeStaffMember } from "./actions";
+import { EditStaffMemberSheet } from "./EditStaffMemberSheet";
+import { ResetStaffLoginPasswordSheet } from "./ResetStaffLoginPasswordSheet";
 import { SubmitButton } from "@/components/SubmitButton";
 import { displayName } from "@/core/text/display-name";
 import { statusPillClass } from "@/core/ui/status-style";
@@ -82,8 +84,8 @@ export default async function StaffPage({
 
       {isOwner ? (
         <div className="flex flex-col gap-3 md:grid md:grid-cols-2">
-          <InviteStaffForm branches={ctx.branches} />
-          <CreateStaffLoginForm branches={ctx.branches} />
+          <InviteStaffForm branches={ctx.branches.filter((b) => b.status === "active")} />
+          <CreateStaffLoginForm branches={ctx.branches.filter((b) => b.status === "active")} />
         </div>
       ) : null}
 
@@ -108,15 +110,29 @@ export default async function StaffPage({
                   {s.role}
                 </span>
                 {isOwner && s.user_id !== ctx.userId ? (
-                  <form action={removeStaffMember}>
-                    <input type="hidden" name="membershipId" value={s.id} />
-                    <SubmitButton
-                      pendingLabel="Removing…"
-                      className="flex-shrink-0 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
-                    >
-                      Remove
-                    </SubmitButton>
-                  </form>
+                  <div className="flex flex-shrink-0 items-center gap-2">
+                    <EditStaffMemberSheet
+                      membershipId={s.id}
+                      name={name}
+                      role={s.role}
+                      branchId={s.branch_id}
+                      // Include this person's current branch even if it's
+                      // since been archived, so editing their role doesn't
+                      // silently drop or swap their existing assignment —
+                      // an owner who wants to move them off it still can.
+                      branches={ctx.branches.filter((b) => b.status === "active" || b.id === s.branch_id)}
+                    />
+                    {s.username ? <ResetStaffLoginPasswordSheet membershipId={s.id} name={name} /> : null}
+                    <form action={removeStaffMember}>
+                      <input type="hidden" name="membershipId" value={s.id} />
+                      <SubmitButton
+                        pendingLabel="Removing…"
+                        className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
+                      >
+                        Remove
+                      </SubmitButton>
+                    </form>
+                  </div>
                 ) : null}
               </div>
             );

@@ -79,9 +79,11 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
 
   if (membership.deletion_requested_at) {
     // Staff/trainer requested account deletion (settings/account-actions.ts)
-    // — sign them out of the session that got them here and explain why,
-    // rather than letting a still-valid cookie keep granting access.
-    await supabase.auth.signOut();
+    // — block dashboard access, but deliberately don't sign them out here:
+    // /account-deactivated needs a still-authenticated session to offer a
+    // real "cancel this request" action (migration 0021's
+    // clear_own_staff_deletion RPC). Signing out is that page's own
+    // explicit button, not something every blocked request should do.
     redirect("/account-deactivated");
   }
 
@@ -97,8 +99,9 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
 
   if (organization.deletion_requested_at) {
     // The owner requested deletion for the whole organization — blocks
-    // every member's access, not just the owner's own session.
-    await supabase.auth.signOut();
+    // every member's access, not just the owner's own session. Same
+    // "don't sign out here" reasoning as the staff/trainer branch above —
+    // only the owner can cancel it, and only while still authenticated.
     redirect("/account-deactivated");
   }
 
@@ -112,8 +115,17 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
     throw new Error(`Failed to load branches: ${branchesError.message}`);
   }
 
+  // A requested (or defaulted) branch must be `active` to become the
+  // working branch — an archived one (migration 0020) is kept in
+  // `branches` for historical name lookups elsewhere, but shouldn't be
+  // selectable to add members/sell/pay against going forward. Falls back
+  // to any branch (any status) only if the org somehow has zero active
+  // branches, so the app degrades rather than hard-breaking — archiving
+  // the last active branch is blocked at the source (see archiveBranch).
+  const activeBranches = branches?.filter((b) => b.status === "active") ?? [];
   const currentBranch =
-    (requestedBranchId ? branches?.find((b) => b.id === requestedBranchId) : undefined) ??
+    (requestedBranchId ? activeBranches.find((b) => b.id === requestedBranchId) : undefined) ??
+    activeBranches[0] ??
     branches?.[0] ??
     null;
 

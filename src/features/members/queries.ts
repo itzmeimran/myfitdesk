@@ -32,11 +32,23 @@ export type MemberListItem = {
   name: string;
   initials: string;
   phone: string | null;
-  status: "Active" | "Expiring" | "Expired" | "No plan";
+  status: "Active" | "Expiring" | "Expired" | "Frozen" | "No plan";
   planName: string | null;
   endsOn: string | null;
   avatarUrl: string | null;
 };
+
+export type MembersWithStatusResult = { items: MemberListItem[]; truncated: boolean };
+
+// Status (Active/Expiring/Expired/Frozen) is derived from each member's
+// current subscription, not a stored column — so it can't be filtered or
+// paginated at the database level the way a plain column could. This app
+// picks correctness over an arbitrarily high ceiling instead: fetch up to
+// this many members (previously a silent 500, which just dropped anything
+// past it with no indication), and if a branch is ever large enough to
+// hit this cap, surface `truncated: true` so the page can say so rather
+// than silently showing an incomplete list.
+const MAX_MEMBERS_FETCH = 2000;
 
 /**
  * Members for a branch, each annotated with a display status derived from
@@ -50,7 +62,8 @@ export async function listMembersWithStatus(
   organizationId: string,
   branchId: string,
   search?: string,
-): Promise<MemberListItem[]> {
+  gracePeriodDays = 0,
+): Promise<MembersWithStatusResult> {
   // Strip % so a search term can't inject its own ILIKE wildcard — the
   // literal %…% wrapper below is the only wildcarding this search does.
   // Reserved PostgREST filter characters (`,`, `.`, `(`, `)`) are handled
@@ -71,7 +84,7 @@ export async function listMembersWithStatus(
     .eq("branch_id", branchId)
     .is("deleted_at", null)
     .order("created_at", { ascending: false })
-    .limit(500);
+    .limit(MAX_MEMBERS_FETCH);
   if (searchFilter) query = query.or(searchFilter);
 
   let { data: members, error } = await query;
@@ -87,7 +100,7 @@ export async function listMembersWithStatus(
       .eq("branch_id", branchId)
       .is("deleted_at", null)
       .order("created_at", { ascending: false })
-      .limit(500);
+      .limit(MAX_MEMBERS_FETCH);
     if (searchFilter) fallbackQuery = fallbackQuery.or(searchFilter);
     const fallback = await fallbackQuery;
     members = fallback.data?.map((m) => ({ ...m, avatar_url: null as string | null })) ?? null;
@@ -97,7 +110,8 @@ export async function listMembersWithStatus(
   if (error) {
     throw new Error(`Failed to load members: ${error.message}`);
   }
-  if (!members || members.length === 0) return [];
+  if (!members || members.length === 0) return { items: [], truncated: false };
+  const truncated = members.length >= MAX_MEMBERS_FETCH;
 
   const { data: subs, error: subsError } = await supabase
     .from("member_subscriptions")
@@ -115,20 +129,26 @@ export async function listMembersWithStatus(
     throw new Error(`Failed to load memberships: ${subsError.message}`);
   }
 
+  const isLive = (status: string) => status === "active" || status === "frozen";
   const currentByMember = new Map<
     string,
     { plan_name_snapshot: string; end_date: string; status: string }
   >();
   for (const s of subs ?? []) {
     const existing = currentByMember.get(s.member_id);
-    if (!existing || (existing.status !== "active" && s.status === "active")) {
+    // Prefer a live (active/frozen) row over a cancelled/expired one even
+    // if it doesn't have the latest end_date (subs are ordered by end_date
+    // descending above) — a frozen term keeps its pre-freeze end_date
+    // until unfrozen, so it can sort behind an older cancelled/expired
+    // row that happens to have a later end_date.
+    if (!existing || (!isLive(existing.status) && isLive(s.status))) {
       currentByMember.set(s.member_id, s);
     }
   }
 
-  return members.map((m) => {
+  const items = members.map((m) => {
     const sub = currentByMember.get(m.id) ?? null;
-    const status = deriveMembershipStatus(sub);
+    const status = deriveMembershipStatus(sub, undefined, gracePeriodDays);
     return {
       id: m.id,
       name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
@@ -140,6 +160,8 @@ export async function listMembersWithStatus(
       avatarUrl: m.avatar_url,
     };
   });
+
+  return { items, truncated };
 }
 
 export type DeletedMemberItem = {

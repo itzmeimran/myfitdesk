@@ -1,7 +1,7 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { listPaymentsForBranch } from "@/features/payments/queries";
-import { confirmPayment, cancelPendingPayment } from "@/features/payments/actions";
+import { confirmPayment, cancelPendingPayment, refundPayment } from "@/features/payments/actions";
 import { ReceiptSheet } from "@/features/payments/components/ReceiptSheet";
 import { getRevenueSummary } from "@/features/dashboard/queries";
 import { formatMinor } from "@/core/money/format";
@@ -12,13 +12,17 @@ import { displayName } from "@/core/text/display-name";
 import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { AddPaymentGlobalSheet } from "@/features/payments/components/AddPaymentGlobalSheet";
+import { MembersPager } from "@/features/members/components/MembersPager";
+
+const PAGE_SIZES = [10, 25, 50, 100];
 
 export default async function PaymentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ branch?: string }>;
+  searchParams: Promise<{ branch?: string; page?: string; pageSize?: string }>;
 }) {
-  const ctx = await getSessionContext(resolveBranchParam(await searchParams));
+  const sp = await searchParams;
+  const ctx = await getSessionContext(resolveBranchParam(sp));
 
   if (!ctx.currentBranch) {
     return (
@@ -28,9 +32,12 @@ export default async function PaymentsPage({
     );
   }
 
+  const pageSize = PAGE_SIZES.includes(Number(sp.pageSize)) ? Number(sp.pageSize) : 25;
+  const page = Math.max(1, Number(sp.page) || 1);
+
   const supabase = await createClient();
-  const [payments, revenue, staff, paymentGateway] = await Promise.all([
-    listPaymentsForBranch(supabase, ctx.organization.id, ctx.currentBranch.id),
+  const [{ payments, total }, revenue, staff, paymentGateway] = await Promise.all([
+    listPaymentsForBranch(supabase, ctx.organization.id, ctx.currentBranch.id, page, pageSize),
     getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id, ctx.organization.default_timezone),
     listStaffMemberships(supabase, ctx.organization.id),
     getPaymentGatewayIntegrationSummary(supabase, ctx.organization.id),
@@ -84,7 +91,7 @@ export default async function PaymentsPage({
       </div>
 
       <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-        {payments.length} payment{payments.length === 1 ? "" : "s"}
+        {total} payment{total === 1 ? "" : "s"}
       </span>
 
       {payments.length === 0 ? (
@@ -128,6 +135,8 @@ export default async function PaymentsPage({
                 canConfirm={isOwner && isPending}
                 confirmAction={confirmPayment}
                 rejectAction={cancelPendingPayment}
+                canRefund={isOwner}
+                refundAction={refundPayment}
                 gymName={ctx.organization.name}
                 gymContactPhone={ctx.organization.contact_phone}
                 gymContactEmail={ctx.organization.contact_email}
@@ -154,6 +163,8 @@ export default async function PaymentsPage({
           })}
         </div>
       )}
+
+      <MembersPager total={total} page={page} pageSize={pageSize} unit="payments" pageSizes={PAGE_SIZES} />
     </div>
   );
 }

@@ -4,24 +4,37 @@ import type { Database } from "@/core/db/database.types";
 
 export type PaymentRow = Database["public"]["Tables"]["payments"]["Row"];
 
+export type PaginatedPayments = { payments: PaymentRow[]; total: number };
+
+/**
+ * DB-level paginated (not the old hard `.limit(100)`, which silently
+ * dropped every payment past the 100th with no way to see them) — `page`
+ * is 1-indexed, matching MembersPager's own convention (features/members/
+ * components/MembersPager.tsx), reused as-is for the Payments page.
+ */
 export async function listPaymentsForBranch(
   supabase: SupabaseClient<Database>,
   organizationId: string,
   branchId: string,
-): Promise<PaymentRow[]> {
-  const { data, error } = await supabase
+  page = 1,
+  pageSize = 25,
+): Promise<PaginatedPayments> {
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+
+  const { data, error, count } = await supabase
     .from("payments")
-    .select("*")
+    .select("*", { count: "exact" })
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .order("paid_at", { ascending: false })
-    .limit(100);
+    .range(from, to);
 
   if (error) {
     throw new Error(`Failed to load payments: ${error.message}`);
   }
 
-  return data ?? [];
+  return { payments: data ?? [], total: count ?? 0 };
 }
 
 export async function listPaymentsForMember(

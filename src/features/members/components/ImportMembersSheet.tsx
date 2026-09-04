@@ -19,6 +19,12 @@ type PreviewRow = {
 
 const CHUNK_SIZE = 25;
 const EXPECTED_HEADERS = ["name", "phone", "email"];
+// No cap existed before this — a huge CSV would parse fine client-side but
+// then fire hundreds of sequential 25-row server-action calls, tying up
+// the browser tab and the DB for however long that takes with no way to
+// cancel. Comfortably above any real single-branch member count while
+// still bounding the worst case.
+const MAX_IMPORT_ROWS = 2000;
 
 function splitName(fullName: string): { firstName: string; lastName: string } {
   const [firstName, ...rest] = fullName.trim().split(/\s+/);
@@ -74,6 +80,13 @@ export function ImportMembersSheet({ branchId }: { branchId: string }) {
     }
 
     const dataRows = parsedRows.slice(1);
+    if (dataRows.length > MAX_IMPORT_ROWS) {
+      setFileError(
+        `This file has ${dataRows.length} rows — imports are capped at ${MAX_IMPORT_ROWS} at a time. Split it into smaller files.`,
+      );
+      return;
+    }
+
     const preview: PreviewRow[] = dataRows.map((cells, i) => {
       const { firstName, lastName } = splitName(cells[nameIdx] ?? "");
       const phone = cells[phoneIdx] ?? "";

@@ -45,7 +45,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const ctx = await getSessionContext();
   const supabase = await createClient();
   const [branchStrip, unreadNotifications] = await Promise.all([
-    getBranchStrip(supabase, ctx.organization.id, ctx.branches),
+    getBranchStrip(supabase, ctx.organization.id, ctx.branches.filter((b) => b.status === "active")),
     countUnreadNotifications(supabase, ctx.organization.id),
   ]);
   const stats = new Map(branchStrip.map((b) => [b.id, { active: b.active, expiring: b.expiring }]));
@@ -96,7 +96,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
               </span>
             }
           >
-            <BranchSwitchSheet organizationName={ctx.organization.name} branches={ctx.branches} stats={stats} />
+            <BranchSwitchSheet
+              organizationName={ctx.organization.name}
+              branches={ctx.branches.filter((b) => b.status === "active")}
+              stats={stats}
+            />
           </Suspense>
 
           <Suspense fallback={<span className="h-[34px] w-[34px] flex-shrink-0" />}>

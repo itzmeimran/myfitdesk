@@ -4,7 +4,7 @@ import { serverEnv } from "@/core/config/server";
 import { isMissingTableError } from "@/core/db/missing-table";
 import { getTransporter, isEmailConfigured } from "@/features/email/transporter";
 import { describeEmailError } from "@/features/email/errors";
-import { membershipRenewalReminderEmail, membershipExpiredEmail } from "@/features/email/templates";
+import { membershipRenewalReminderEmail, membershipExpiredEmail, gymContactInfoFromOrg } from "@/features/email/templates";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { addDaysIso, todayIsoDate } from "@/core/membership/status";
 
@@ -92,37 +92,50 @@ export async function GET(request: NextRequest) {
 
   const { data: orgs, error: orgsError } = await supabase
     .from("organizations")
-    .select("id, name")
+    .select(
+      "id, name, grace_period_days, address_line, city, state, postal_code, contact_phone, contact_email, opens_at, closes_at",
+    )
     .in("id", enabledOrgIds);
   if (orgsError) {
     return NextResponse.json({ error: orgsError.message }, { status: 500 });
   }
   const gymNameByOrg = new Map((orgs ?? []).map((o) => [o.id, o.name]));
+  const gymInfoByOrg = new Map((orgs ?? []).map((o) => [o.id, gymContactInfoFromOrg(o)]));
 
   const todayStr = todayIsoDate();
   const renewalDate = addDaysIso(todayStr, RENEWAL_LEAD_DAYS);
-  const expiredDate = addDaysIso(todayStr, -1);
 
   const subscriptionColumns = "id, member_id, organization_id, plan_name_snapshot, end_date";
-  const [renewalRes, expiredRes] = await Promise.all([
-    supabase
-      .from("member_subscriptions")
-      .select(subscriptionColumns)
-      .in("organization_id", enabledOrgIds)
-      .in("status", ["active", "frozen"])
-      .is("deleted_at", null)
-      .eq("end_date", renewalDate),
-    supabase
-      .from("member_subscriptions")
-      .select(subscriptionColumns)
-      .in("organization_id", enabledOrgIds)
-      .in("status", ["active", "frozen"])
-      .is("deleted_at", null)
-      .eq("end_date", expiredDate),
-  ]);
+  const renewalRes = await supabase
+    .from("member_subscriptions")
+    .select(subscriptionColumns)
+    .in("organization_id", enabledOrgIds)
+    .eq("status", "active")
+    .is("deleted_at", null)
+    .eq("end_date", renewalDate);
 
   if (renewalRes.error) return NextResponse.json({ error: renewalRes.error.message }, { status: 500 });
-  if (expiredRes.error) return NextResponse.json({ error: expiredRes.error.message }, { status: 500 });
+
+  // Queried per org (not batched with one shared expiredDate) because
+  // organizations.grace_period_days shifts when a lapsed term actually
+  // counts as "expired" — sending the expired-notice email during a gym's
+  // own grace period would contradict deriveMembershipStatus, which still
+  // shows that member as "Expiring" (not "Expired") until grace elapses.
+  const expiredResults = await Promise.all(
+    (orgs ?? []).map((o) =>
+      supabase
+        .from("member_subscriptions")
+        .select(subscriptionColumns)
+        .eq("organization_id", o.id)
+        .eq("status", "active")
+        .is("deleted_at", null)
+        .eq("end_date", addDaysIso(todayStr, -1 - o.grace_period_days)),
+    ),
+  );
+  for (const r of expiredResults) {
+    if (r.error) return NextResponse.json({ error: r.error.message }, { status: 500 });
+  }
+  const expiredRes = { data: expiredResults.flatMap((r) => r.data ?? []) };
 
   const renewalSubs = renewalRes.data ?? [];
   const expiredSubs = expiredRes.data ?? [];
@@ -152,8 +165,20 @@ export async function GET(request: NextRequest) {
     const expiryDate = formatIsoDateForDisplay(sub.end_date);
     const { subject, html, text } =
       kind === "membership_renewal_reminder"
-        ? membershipRenewalReminderEmail({ memberName, gymName, membershipName: sub.plan_name_snapshot, expiryDate })
-        : membershipExpiredEmail({ memberName, gymName, membershipName: sub.plan_name_snapshot, expiryDate });
+        ? membershipRenewalReminderEmail({
+            memberName,
+            gymName,
+            membershipName: sub.plan_name_snapshot,
+            expiryDate,
+            gymInfo: gymInfoByOrg.get(sub.organization_id),
+          })
+        : membershipExpiredEmail({
+            memberName,
+            gymName,
+            membershipName: sub.plan_name_snapshot,
+            expiryDate,
+            gymInfo: gymInfoByOrg.get(sub.organization_id),
+          });
 
     try {
       const info = await transporter.sendMail({

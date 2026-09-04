@@ -61,3 +61,108 @@ export async function createBranch(
   revalidatePath("/dashboard/branches");
   return { error: null };
 }
+
+const updateBranchSchema = z.object({
+  branchId: z.string().uuid(),
+  name: z.string().trim().min(1, "Name this branch."),
+});
+
+export type UpdateBranchState = { error: string | null };
+
+export async function updateBranch(
+  _prev: UpdateBranchState,
+  formData: FormData,
+): Promise<UpdateBranchState> {
+  const parsed = updateBranchSchema.safeParse({
+    branchId: formData.get("branchId"),
+    name: formData.get("name"),
+  });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+  }
+
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    return { error: "Only an owner can rename branches." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("branches")
+    .update({ name: parsed.data.name })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", parsed.data.branchId);
+
+  if (error) {
+    return { error: `Couldn't rename this branch: ${error.message}` };
+  }
+
+  revalidatePath("/dashboard/branches");
+  return { error: null };
+}
+
+/**
+ * Marks a branch archived — it's never hard-deleted (every tenant table
+ * has a restrict-on-delete FK to it), just stops being offered as a
+ * working branch: getSessionContext() won't resolve an archived branch as
+ * `currentBranch` (falls back to the first active one instead), and every
+ * branch-picker in the app (BranchSwitchSheet, the Add-member wizard,
+ * staff assignment) is filtered to active branches at its call site.
+ * Blocks archiving the last active branch — same reasoning as not being
+ * able to remove the org's only owner: it would leave nothing to work
+ * from until a new branch is created.
+ */
+export async function archiveBranch(formData: FormData): Promise<void> {
+  const branchId = z.string().uuid().parse(formData.get("branchId"));
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    throw new Error("Only an owner can archive branches.");
+  }
+
+  const supabase = await createClient();
+  const { count, error: countError } = await supabase
+    .from("branches")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", ctx.organization.id)
+    .eq("status", "active")
+    .neq("id", branchId);
+  if (countError) {
+    throw new Error(`Couldn't check the remaining branches: ${countError.message}`);
+  }
+  if (!count) {
+    throw new Error("Can't archive the only active branch — add another branch first.");
+  }
+
+  const { error } = await supabase
+    .from("branches")
+    .update({ status: "archived" })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", branchId);
+
+  if (error) {
+    throw new Error(`Couldn't archive this branch: ${error.message}`);
+  }
+
+  revalidatePath("/dashboard/branches");
+}
+
+export async function unarchiveBranch(formData: FormData): Promise<void> {
+  const branchId = z.string().uuid().parse(formData.get("branchId"));
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    throw new Error("Only an owner can unarchive branches.");
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("branches")
+    .update({ status: "active" })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", branchId);
+
+  if (error) {
+    throw new Error(`Couldn't unarchive this branch: ${error.message}`);
+  }
+
+  revalidatePath("/dashboard/branches");
+}

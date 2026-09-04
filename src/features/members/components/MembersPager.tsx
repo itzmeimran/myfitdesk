@@ -2,20 +2,24 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
-const PAGE_SIZES = [3, 5, 6, 10, 25];
+const DEFAULT_PAGE_SIZES = [3, 5, 6, 10, 25];
 
 /** Page-size select + prev/next, matching the design's pager. Hidden below
- * 3 results, same threshold the mockup uses. */
+ * 3 results, same threshold the mockup uses. `pageSizes` defaults to the
+ * Members page's own options — pass a different list (e.g. Payments'
+ * larger page sizes) for another screen reusing this same component. */
 export function MembersPager({
   total,
   page,
   pageSize,
   unit,
+  pageSizes = DEFAULT_PAGE_SIZES,
 }: {
   total: number;
   page: number;
   pageSize: number;
   unit: string;
+  pageSizes?: number[];
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -44,7 +48,7 @@ export function MembersPager({
           onChange={(e) => pushParams({ pageSize: e.target.value, page: "1" })}
           className="border-none bg-transparent text-[10.5px] text-mute outline-none"
         >
-          {PAGE_SIZES.map((s) => (
+          {pageSizes.map((s) => (
             <option key={s} value={s}>
               {s} / page
             </option>

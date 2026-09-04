@@ -2,7 +2,7 @@
 
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { sendEmail } from "@/features/email/email.service";
-import { testEmail } from "@/features/email/templates";
+import { testEmail, gymContactInfoFromOrg } from "@/features/email/templates";
 import { checkRateLimit } from "@/core/rate-limit";
 
 export type SendTestEmailResult = { error: string | null };
@@ -26,7 +26,10 @@ export async function sendTestEmail(): Promise<SendTestEmailResult> {
     return { error: "Too many test emails sent. Wait a few minutes and try again." };
   }
 
-  const { subject, html, text } = testEmail({ gymName: ctx.organization.name });
+  const { subject, html, text } = testEmail({
+    gymName: ctx.organization.name,
+    gymInfo: gymContactInfoFromOrg(ctx.organization),
+  });
   const result = await sendEmail({
     to: ctx.email,
     subject,

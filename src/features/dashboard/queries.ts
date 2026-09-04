@@ -12,6 +12,21 @@ export type OverviewStats = {
 };
 
 /**
+ * `status = "active"` throughout this file (not `.in("status", ["active",
+ * "frozen"])`, which every count here used before freeze/unfreeze existed)
+ * deliberately excludes frozen memberships — a paused membership isn't
+ * live, so it shouldn't count as Active, show up as Expiring, or trigger a
+ * renewal reminder. The one place that still includes "frozen" is the
+ * overlap check in sellMembershipCore, where a frozen term still
+ * legitimately occupies its date range.
+ *
+ * None of the counts in this file account for organizations.
+ * grace_period_days (unlike deriveMembershipStatus and the cron's expired-
+ * notice email, which both do) — whether a dashboard tile's "Active"/
+ * "Expired" definition should shift with the grace period is a product
+ * call, not a bug fix, so it was deliberately left alone here rather than
+ * guessed at across five call sites.
+ *
  * All counts run through the caller's RLS-scoped client — a branch this
  * user can't see contributes nothing, same as any other query in the app.
  */
@@ -45,14 +60,14 @@ export async function getOverviewStats(
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .gte("end_date", todayStr),
     supabase
       .from("member_subscriptions")
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .gte("end_date", todayStr)
       .lte("end_date", in7DaysStr),
     supabase
@@ -60,7 +75,7 @@ export async function getOverviewStats(
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .lt("end_date", todayStr),
   ]);
 
@@ -142,14 +157,14 @@ export async function getBranchStrip(
       .from("member_subscriptions")
       .select("branch_id")
       .eq("organization_id", organizationId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .gte("end_date", todayStr)
       .in("branch_id", branchIds),
     supabase
       .from("member_subscriptions")
       .select("branch_id")
       .eq("organization_id", organizationId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .gte("end_date", todayStr)
       .lte("end_date", in7DaysStr)
       .in("branch_id", branchIds),
@@ -211,14 +226,14 @@ export async function getBranchStats(
       .from("member_subscriptions")
       .select("branch_id")
       .eq("organization_id", organizationId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .gte("end_date", todayStr)
       .in("branch_id", branchIds),
     supabase
       .from("member_subscriptions")
       .select("branch_id")
       .eq("organization_id", organizationId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .gte("end_date", todayStr)
       .lte("end_date", in7DaysStr)
       .in("branch_id", branchIds),
@@ -295,7 +310,7 @@ export async function getExpiringSoon(
     .select("id, member_id, end_date, plan_name_snapshot")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
-    .in("status", ["active", "frozen"])
+    .eq("status", "active")
     .gte("end_date", todayStr)
     .lte("end_date", in7DaysStr)
     .order("end_date", { ascending: true })
@@ -354,14 +369,14 @@ export async function getLapsedSummary(
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .lt("end_date", todayStr),
     supabase
       .from("member_subscriptions")
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .lt("end_date", todayStr)
       .gte("end_date", cutoff),
   ]);

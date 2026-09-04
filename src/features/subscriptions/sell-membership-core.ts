@@ -6,7 +6,7 @@ import type { Database } from "@/core/db/database.types";
 import { toMinorUnits, formatMinor } from "@/core/money/format";
 import { addDaysToIsoDate, formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { sendEmail } from "@/features/email/email.service";
-import { membershipCreatedEmail } from "@/features/email/templates";
+import { membershipCreatedEmail, gymContactInfoFromOrg } from "@/features/email/templates";
 import { createNotification } from "@/features/notifications/create-notification";
 
 export type SellMembershipInput = {
@@ -211,6 +211,7 @@ export async function sellMembershipCore(
       startDate: formatIsoDateForDisplay(startDate),
       expiryDate: formatIsoDateForDisplay(endDate),
       amount: emailAmount,
+      gymInfo: gymContactInfoFromOrg(ctx.organization),
     });
     await sendEmail({
       to: member.email,

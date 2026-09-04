@@ -30,6 +30,85 @@ import type { RenderedEmail } from "@/features/email/types";
  * meantime.
  */
 
+/**
+ * The gym-profile fields Settings collects (migration 0005:
+ * contact_phone/contact_email/opens_at/closes_at/address_line/city/state/
+ * postal_code) but that, before this, were shown almost nowhere — only two
+ * of them reached the payment receipt sheet. Every tenant-scoped email
+ * below optionally takes this and renders it in the footer, so a member
+ * actually sees how to reach or find their gym instead of just its name.
+ * All fields optional/nullable — a gym that hasn't filled these in still
+ * gets a normal footer, just without this block.
+ */
+export type GymContactInfo = {
+  addressLine?: string | null;
+  city?: string | null;
+  state?: string | null;
+  postalCode?: string | null;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
+  opensAt?: string | null;
+  closesAt?: string | null;
+};
+
+/** Maps an `organizations` row (or any subset of it with these columns) to
+ * GymContactInfo — one shared mapping so every call site doesn't repeat
+ * the same six-field pluck. */
+export function gymContactInfoFromOrg(org: {
+  address_line?: string | null;
+  city?: string | null;
+  state?: string | null;
+  postal_code?: string | null;
+  contact_phone?: string | null;
+  contact_email?: string | null;
+  opens_at?: string | null;
+  closes_at?: string | null;
+}): GymContactInfo {
+  return {
+    addressLine: org.address_line,
+    city: org.city,
+    state: org.state,
+    postalCode: org.postal_code,
+    contactPhone: org.contact_phone,
+    contactEmail: org.contact_email,
+    opensAt: org.opens_at,
+    closesAt: org.closes_at,
+  };
+}
+
+/** "09:00:00" (Postgres `time`) -> "9:00 AM". Falls back to the raw value
+ * if it doesn't match the expected shape rather than throwing on it. */
+function formatTimeOfDay(value: string): string {
+  const match = /^(\d{1,2}):(\d{2})/.exec(value);
+  if (!match) return value;
+  const hour24 = Number(match[1]);
+  const minute = match[2];
+  const period = hour24 >= 12 ? "PM" : "AM";
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return minute === "00" ? `${hour12} ${period}` : `${hour12}:${minute} ${period}`;
+}
+
+/** Builds the gym-info footer lines from whichever fields are actually
+ * set — an address line, then hours/phone/email on their own line — never
+ * fabricating a field that's null, and returns "" (renders nothing) when
+ * every field is empty. */
+function gymContactLines(info: GymContactInfo | undefined): string[] {
+  if (!info) return [];
+  const addressParts = [info.addressLine, info.city, info.state, info.postalCode].filter(Boolean);
+  const lines: string[] = [];
+  if (addressParts.length > 0) lines.push(addressParts.join(", "));
+
+  const details: string[] = [];
+  if (info.opensAt && info.closesAt) {
+    details.push(`Open ${formatTimeOfDay(info.opensAt)}–${formatTimeOfDay(info.closesAt)}`);
+  }
+  if (info.contactPhone) details.push(info.contactPhone);
+  if (info.contactEmail) details.push(info.contactEmail);
+  if (details.length > 0) lines.push(details.join(" · "));
+
+  return lines;
+}
+
 /** Escapes a dynamic value before it's interpolated into HTML — every
  * template variable here is tenant- or member-controlled text (a gym name,
  * a member's name, a payment reference), never literal markup this app
@@ -64,7 +143,20 @@ function infoTable(rows: Array<[string, string]>): string {
  * footer. Table-based/inline-styled throughout, since that's what actually
  * renders consistently across email clients (Outlook desktop in
  * particular ignores most `<style>`-block CSS). */
-function layout({ title, bodyHtml, previewText }: { title: string; bodyHtml: string; previewText: string }): string {
+function layout({
+  title,
+  bodyHtml,
+  previewText,
+  gymInfo,
+}: {
+  title: string;
+  bodyHtml: string;
+  previewText: string;
+  gymInfo?: GymContactInfo;
+}): string {
+  const gymLinesHtml = gymContactLines(gymInfo)
+    .map((line) => `<p style="margin:0 0 4px;">${escapeHtml(line)}</p>`)
+    .join("");
   return `<!doctype html>
 <html>
   <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>${escapeHtml(title)}</title></head>
@@ -79,6 +171,7 @@ function layout({ title, bodyHtml, previewText }: { title: string; bodyHtml: str
           ${bodyHtml}
         </div>
         <div style="padding:18px 28px;border-top:1px solid #e5e5e0;color:#8a8a85;font-size:11.5px;line-height:1.6;">
+          ${gymLinesHtml}
           <p style="margin:0 0 4px;">MyFitDesk · <a href="https://myfitdesk.app" style="color:#8a8a85;">myfitdesk.app</a></p>
           <p style="margin:0;">This is an automated message. For questions, contact your gym directly.</p>
         </div>
@@ -88,25 +181,36 @@ function layout({ title, bodyHtml, previewText }: { title: string; bodyHtml: str
 </html>`;
 }
 
-function textFooter(): string {
-  return "\n\n—\nMyFitDesk · https://myfitdesk.app\nThis is an automated message. For questions, contact your gym directly.";
+function textFooter(gymInfo?: GymContactInfo): string {
+  const gymLines = gymContactLines(gymInfo);
+  const gymBlock = gymLines.length > 0 ? `\n${gymLines.join("\n")}` : "";
+  return `${gymBlock}\n\n—\nMyFitDesk · https://myfitdesk.app\nThis is an automated message. For questions, contact your gym directly.`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────
 // Sent by this app via sendEmail() (src/features/email/email.service.ts)
 // ─────────────────────────────────────────────────────────────────────────
 
-export function welcomeMemberEmail({ memberName, gymName }: { memberName: string; gymName: string }): RenderedEmail {
+export function welcomeMemberEmail({
+  memberName,
+  gymName,
+  gymInfo,
+}: {
+  memberName: string;
+  gymName: string;
+  gymInfo?: GymContactInfo;
+}): RenderedEmail {
   const subject = `Welcome to ${gymName}!`;
   const html = layout({
     title: subject,
     previewText: `${memberName}, you're all set at ${gymName}.`,
+    gymInfo,
     bodyHtml: `
       <p style="margin:0 0 14px;">Hi ${escapeHtml(memberName)},</p>
       <p style="margin:0 0 14px;">Welcome to <strong>${escapeHtml(gymName)}</strong> — we're glad to have you as a member.</p>
       <p style="margin:0;">If anything looks off, just reach out to the front desk.</p>`,
   });
-  const text = `Hi ${memberName},\n\nWelcome to ${gymName} — we're glad to have you as a member.\n\nIf anything looks off, just reach out to the front desk.${textFooter()}`;
+  const text = `Hi ${memberName},\n\nWelcome to ${gymName} — we're glad to have you as a member.\n\nIf anything looks off, just reach out to the front desk.${textFooter(gymInfo)}`;
   return { subject, html, text };
 }
 
@@ -117,6 +221,7 @@ export function membershipCreatedEmail({
   startDate,
   expiryDate,
   amount,
+  gymInfo,
 }: {
   memberName: string;
   gymName: string;
@@ -124,11 +229,13 @@ export function membershipCreatedEmail({
   startDate: string;
   expiryDate: string;
   amount: string;
+  gymInfo?: GymContactInfo;
 }): RenderedEmail {
   const subject = `Your ${membershipName} membership is active`;
   const html = layout({
     title: subject,
     previewText: `Active through ${expiryDate} at ${gymName}.`,
+    gymInfo,
     bodyHtml: `
       <p style="margin:0 0 14px;">Hi ${escapeHtml(memberName)},</p>
       <p style="margin:0 0 4px;">Your <strong>${escapeHtml(membershipName)}</strong> membership at ${escapeHtml(gymName)} is now active.</p>
@@ -138,7 +245,7 @@ export function membershipCreatedEmail({
         ["Amount", amount],
       ])}`,
   });
-  const text = `Hi ${memberName},\n\nYour ${membershipName} membership at ${gymName} is now active.\n\nStarts: ${startDate}\nExpires: ${expiryDate}\nAmount: ${amount}${textFooter()}`;
+  const text = `Hi ${memberName},\n\nYour ${membershipName} membership at ${gymName} is now active.\n\nStarts: ${startDate}\nExpires: ${expiryDate}\nAmount: ${amount}${textFooter(gymInfo)}`;
   return { subject, html, text };
 }
 
@@ -147,21 +254,24 @@ export function membershipRenewalReminderEmail({
   gymName,
   membershipName,
   expiryDate,
+  gymInfo,
 }: {
   memberName: string;
   gymName: string;
   membershipName: string;
   expiryDate: string;
+  gymInfo?: GymContactInfo;
 }): RenderedEmail {
   const subject = `Your membership at ${gymName} expires soon`;
   const html = layout({
     title: subject,
     previewText: `${membershipName} expires on ${expiryDate}.`,
+    gymInfo,
     bodyHtml: `
       <p style="margin:0 0 14px;">Hi ${escapeHtml(memberName)},</p>
       <p style="margin:0;">Your <strong>${escapeHtml(membershipName)}</strong> membership at ${escapeHtml(gymName)} expires on <strong>${escapeHtml(expiryDate)}</strong>. Renew at the front desk to keep your access uninterrupted.</p>`,
   });
-  const text = `Hi ${memberName},\n\nYour ${membershipName} membership at ${gymName} expires on ${expiryDate}. Renew at the front desk to keep your access uninterrupted.${textFooter()}`;
+  const text = `Hi ${memberName},\n\nYour ${membershipName} membership at ${gymName} expires on ${expiryDate}. Renew at the front desk to keep your access uninterrupted.${textFooter(gymInfo)}`;
   return { subject, html, text };
 }
 
@@ -170,21 +280,24 @@ export function membershipExpiredEmail({
   gymName,
   membershipName,
   expiryDate,
+  gymInfo,
 }: {
   memberName: string;
   gymName: string;
   membershipName: string;
   expiryDate: string;
+  gymInfo?: GymContactInfo;
 }): RenderedEmail {
   const subject = `Your membership at ${gymName} has expired`;
   const html = layout({
     title: subject,
     previewText: `${membershipName} expired on ${expiryDate}.`,
+    gymInfo,
     bodyHtml: `
       <p style="margin:0 0 14px;">Hi ${escapeHtml(memberName)},</p>
       <p style="margin:0;">Your <strong>${escapeHtml(membershipName)}</strong> membership at ${escapeHtml(gymName)} expired on <strong>${escapeHtml(expiryDate)}</strong>. Visit the front desk to renew and continue your membership.</p>`,
   });
-  const text = `Hi ${memberName},\n\nYour ${membershipName} membership at ${gymName} expired on ${expiryDate}. Visit the front desk to renew and continue your membership.${textFooter()}`;
+  const text = `Hi ${memberName},\n\nYour ${membershipName} membership at ${gymName} expired on ${expiryDate}. Visit the front desk to renew and continue your membership.${textFooter(gymInfo)}`;
   return { subject, html, text };
 }
 
@@ -193,22 +306,25 @@ export function paymentSuccessfulEmail({
   gymName,
   amount,
   paymentId,
+  gymInfo,
 }: {
   memberName: string;
   gymName: string;
   amount: string;
   paymentId: string;
+  gymInfo?: GymContactInfo;
 }): RenderedEmail {
   const subject = `Payment received — ${gymName}`;
   const html = layout({
     title: subject,
     previewText: `We've received your payment of ${amount}.`,
+    gymInfo,
     bodyHtml: `
       <p style="margin:0 0 14px;">Hi ${escapeHtml(memberName)},</p>
       <p style="margin:0 0 4px;">We've received your payment of <strong>${escapeHtml(amount)}</strong> at ${escapeHtml(gymName)}. Thank you!</p>
       ${infoTable([["Payment ID", paymentId]])}`,
   });
-  const text = `Hi ${memberName},\n\nWe've received your payment of ${amount} at ${gymName}. Thank you!\n\nPayment ID: ${paymentId}${textFooter()}`;
+  const text = `Hi ${memberName},\n\nWe've received your payment of ${amount} at ${gymName}. Thank you!\n\nPayment ID: ${paymentId}${textFooter(gymInfo)}`;
   return { subject, html, text };
 }
 
@@ -217,23 +333,26 @@ export function paymentFailedEmail({
   gymName,
   amount,
   reason,
+  gymInfo,
 }: {
   memberName: string;
   gymName: string;
   amount: string;
   reason?: string | null;
+  gymInfo?: GymContactInfo;
 }): RenderedEmail {
   const subject = `We couldn't process your payment`;
   const reasonLine = reason ? `<p style="margin:14px 0 0;color:#8a8a85;font-size:12.5px;">${escapeHtml(reason)}</p>` : "";
   const html = layout({
     title: subject,
     previewText: `Your payment of ${amount} at ${gymName} didn't go through.`,
+    gymInfo,
     bodyHtml: `
       <p style="margin:0 0 14px;">Hi ${escapeHtml(memberName)},</p>
       <p style="margin:0;">Your payment of <strong>${escapeHtml(amount)}</strong> at ${escapeHtml(gymName)} didn't go through. Please try again or speak to the front desk.</p>
       ${reasonLine}`,
   });
-  const text = `Hi ${memberName},\n\nYour payment of ${amount} at ${gymName} didn't go through. Please try again or speak to the front desk.${reason ? `\n\n${reason}` : ""}${textFooter()}`;
+  const text = `Hi ${memberName},\n\nYour payment of ${amount} at ${gymName} didn't go through. Please try again or speak to the front desk.${reason ? `\n\n${reason}` : ""}${textFooter(gymInfo)}`;
   return { subject, html, text };
 }
 
@@ -245,6 +364,7 @@ export function paymentReceiptEmail({
   method,
   paidAt,
   membershipName,
+  gymInfo,
 }: {
   memberName: string;
   gymName: string;
@@ -253,6 +373,7 @@ export function paymentReceiptEmail({
   method: string;
   paidAt: string;
   membershipName?: string | null;
+  gymInfo?: GymContactInfo;
 }): RenderedEmail {
   const subject = `Your receipt from ${gymName}`;
   const rows: Array<[string, string]> = [
@@ -266,12 +387,13 @@ export function paymentReceiptEmail({
   const html = layout({
     title: subject,
     previewText: `Receipt for ${amount} at ${gymName}.`,
+    gymInfo,
     bodyHtml: `
       <p style="margin:0 0 14px;">Hi ${escapeHtml(memberName)},</p>
       <p style="margin:0;">Here's your receipt from <strong>${escapeHtml(gymName)}</strong>.</p>
       ${infoTable(rows)}`,
   });
-  const text = `Hi ${memberName},\n\nHere's your receipt from ${gymName}.\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}${textFooter()}`;
+  const text = `Hi ${memberName},\n\nHere's your receipt from ${gymName}.\n\n${rows.map(([k, v]) => `${k}: ${v}`).join("\n")}${textFooter(gymInfo)}`;
   return { subject, html, text };
 }
 
@@ -294,24 +416,27 @@ export function gymOwnerNotificationEmail({
   message,
   ctaLabel,
   ctaUrl,
+  gymInfo,
 }: {
   ownerName: string;
   gymName: string;
   message: string;
   ctaLabel?: string;
   ctaUrl?: string;
+  gymInfo?: GymContactInfo;
 }): RenderedEmail {
   const subject = `Update from ${gymName} on MyFitDesk`;
   const cta = ctaLabel && ctaUrl ? `<p style="margin:18px 0 0;">${ctaButton(ctaLabel, ctaUrl)}</p>` : "";
   const html = layout({
     title: subject,
     previewText: message,
+    gymInfo,
     bodyHtml: `
       <p style="margin:0 0 14px;">Hi ${escapeHtml(ownerName)},</p>
       <p style="margin:0;">${escapeHtml(message)}</p>
       ${cta}`,
   });
-  const text = `Hi ${ownerName},\n\n${message}${ctaLabel && ctaUrl ? `\n\n${ctaLabel}: ${ctaUrl}` : ""}${textFooter()}`;
+  const text = `Hi ${ownerName},\n\n${message}${ctaLabel && ctaUrl ? `\n\n${ctaLabel}: ${ctaUrl}` : ""}${textFooter(gymInfo)}`;
   return { subject, html, text };
 }
 
@@ -334,16 +459,17 @@ export function emailVerificationEmail({ confirmationUrl }: { confirmationUrl: s
   return { subject, html, text };
 }
 
-export function testEmail({ gymName }: { gymName: string }): RenderedEmail {
+export function testEmail({ gymName, gymInfo }: { gymName: string; gymInfo?: GymContactInfo }): RenderedEmail {
   const subject = `Your MyFitDesk emails are ready`;
   const html = layout({
     title: subject,
     previewText: `Email notifications from ${gymName} are set up and working.`,
+    gymInfo,
     bodyHtml: `
       <p style="margin:0 0 14px;">This is a quick confirmation from <strong>${escapeHtml(gymName)}</strong>.</p>
-      <p style="margin:0;">If you're reading this, your gym's email notifications — welcome messages, receipts, and reminders — are set up correctly and ready to reach your members.</p>`,
+      <p style="margin:0;">If you're reading this, your gym's email notifications — welcome messages, receipts, and reminders — are set up correctly and ready to reach your members. The footer below shows your gym's contact details exactly as members will see them.</p>`,
   });
-  const text = `This is a quick confirmation from ${gymName}.\n\nIf you're reading this, your gym's email notifications -- welcome messages, receipts, and reminders -- are set up correctly and ready to reach your members.${textFooter()}`;
+  const text = `This is a quick confirmation from ${gymName}.\n\nIf you're reading this, your gym's email notifications -- welcome messages, receipts, and reminders -- are set up correctly and ready to reach your members.${textFooter(gymInfo)}`;
   return { subject, html, text };
 }
 
@@ -358,17 +484,20 @@ export function inviteEmail({
   role,
   invitedByName,
   confirmationUrl,
+  gymInfo,
 }: {
   gymName: string;
   role: "owner" | "staff" | "trainer";
   invitedByName: string;
   confirmationUrl: string;
+  gymInfo?: GymContactInfo;
 }): RenderedEmail {
   const roleLabel = role === "owner" ? "Owner" : role === "trainer" ? "Trainer" : "Staff";
   const subject = `${invitedByName} invited you to join ${gymName} on MyFitDesk`;
   const html = layout({
     title: subject,
     previewText: `Join ${gymName} as ${roleLabel} on MyFitDesk.`,
+    gymInfo,
     bodyHtml: `
       <p style="margin:0 0 14px;">Hi,</p>
       <p style="margin:0 0 14px;"><strong>${escapeHtml(invitedByName)}</strong> has invited you to join <strong>${escapeHtml(gymName)}</strong> on MyFitDesk as <strong>${escapeHtml(roleLabel)}</strong>.</p>
@@ -380,7 +509,7 @@ export function inviteEmail({
       <p style="margin:18px 0 0;">${ctaButton("Accept invitation", confirmationUrl)}</p>
       <p style="margin:18px 0 0;color:#8a8a85;font-size:11.5px;">This link will ask you to set a password and takes you straight into MyFitDesk. It expires soon — if it's no longer valid, ask ${escapeHtml(invitedByName)} to send a new one. If you weren't expecting this, you can ignore this email.</p>`,
   });
-  const text = `${invitedByName} has invited you to join ${gymName} on MyFitDesk as ${roleLabel}.\n\nAccept your invitation:\n${confirmationUrl}\n\nThis link will ask you to set a password and takes you straight into MyFitDesk. It expires soon -- if it's no longer valid, ask ${invitedByName} to send a new one. If you weren't expecting this, you can ignore this email.${textFooter()}`;
+  const text = `${invitedByName} has invited you to join ${gymName} on MyFitDesk as ${roleLabel}.\n\nAccept your invitation:\n${confirmationUrl}\n\nThis link will ask you to set a password and takes you straight into MyFitDesk. It expires soon -- if it's no longer valid, ask ${invitedByName} to send a new one. If you weren't expecting this, you can ignore this email.${textFooter(gymInfo)}`;
   return { subject, html, text };
 }
 

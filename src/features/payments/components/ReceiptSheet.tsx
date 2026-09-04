@@ -48,6 +48,8 @@ export function ReceiptSheet({
   canConfirm,
   confirmAction,
   rejectAction,
+  canRefund,
+  refundAction,
   gymName,
   gymContactPhone,
   gymContactEmail,
@@ -61,7 +63,7 @@ export function ReceiptSheet({
   amountMinor: number;
   currency: string;
   method: string;
-  status: "pending_confirmation" | "succeeded" | "cancelled";
+  status: "pending_confirmation" | "succeeded" | "cancelled" | "refunded";
   reference: string | null;
   paidAt: string;
   covers?: string | null;
@@ -76,6 +78,8 @@ export function ReceiptSheet({
   canConfirm?: boolean;
   confirmAction?: (formData: FormData) => void | Promise<void>;
   rejectAction?: (formData: FormData) => void | Promise<void>;
+  canRefund?: boolean;
+  refundAction?: (formData: FormData) => void | Promise<void>;
   /** Gym profile fields for the customer-facing receipt text (name, contact
    * details) — see buildReceiptMessage. Falls back to "MyFitDesk" if the
    * caller doesn't have the org loaded (should always be provided in
@@ -100,7 +104,13 @@ export function ReceiptSheet({
     minute: "2-digit",
   });
   const statusLabel =
-    status === "succeeded" ? "Paid" : status === "pending_confirmation" ? "Pending confirmation" : "Cancelled";
+    status === "succeeded"
+      ? "Paid"
+      : status === "pending_confirmation"
+        ? "Pending confirmation"
+        : status === "refunded"
+          ? "Refunded"
+          : "Cancelled";
   const amountLabel = formatMinor(amountMinor, currency);
   const instrument = provider ? describeInstrument(providerMetadata ?? null) : null;
   const paidFrom = provider ? extractVpa(providerMetadata ?? null) : null;
@@ -193,7 +203,15 @@ export function ReceiptSheet({
       <Sheet
         open={open}
         onClose={() => setOpen(false)}
-        eyebrow={status === "succeeded" ? "Payment received" : status === "pending_confirmation" ? "Payment pending" : "Payment cancelled"}
+        eyebrow={
+          status === "succeeded"
+            ? "Payment received"
+            : status === "pending_confirmation"
+              ? "Payment pending"
+              : status === "refunded"
+                ? "Payment refunded"
+                : "Payment cancelled"
+        }
         title={amountLabel}
       >
         <div className="flex flex-col">
@@ -273,6 +291,18 @@ export function ReceiptSheet({
               </SubmitButton>
             </form>
           </div>
+        ) : null}
+
+        {canRefund && status === "succeeded" && paymentId && refundAction ? (
+          <form action={refundAction}>
+            <input type="hidden" name="paymentId" value={paymentId} />
+            <SubmitButton
+              pendingLabel="Refunding…"
+              className="w-full border-[1.5px] border-line py-3 text-[12.5px] font-bold text-mute transition hover:border-accent hover:text-accent"
+            >
+              Refund payment
+            </SubmitButton>
+          </form>
         ) : null}
       </Sheet>
     </>

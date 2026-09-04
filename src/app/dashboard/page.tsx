@@ -43,7 +43,7 @@ export default async function OverviewPage({
   const [stats, revenue, branchStrip, expiringSoon, lapsed] = await Promise.all([
     getOverviewStats(supabase, ctx.organization.id, branchId),
     getRevenueSummary(supabase, ctx.organization.id, branchId, ctx.organization.default_timezone),
-    getBranchStrip(supabase, ctx.organization.id, ctx.branches),
+    getBranchStrip(supabase, ctx.organization.id, ctx.branches.filter((b) => b.status === "active")),
     getExpiringSoon(supabase, ctx.organization.id, branchId),
     getLapsedSummary(supabase, ctx.organization.id, branchId),
   ]);

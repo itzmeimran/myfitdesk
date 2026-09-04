@@ -1,0 +1,14 @@
+-- Freeze/pause a membership. member_subscriptions.status has allowed
+-- 'frozen' since migration 0001 (it's in the no_overlapping_terms
+-- exclusion constraint and every status filter throughout the app), but
+-- nothing has ever set it — no freeze/unfreeze action or UI existed.
+-- deriveMembershipStatus (src/core/membership/status.ts) also used to
+-- treat 'frozen' identically to 'active' for the Active/Expiring/Expired
+-- countdown, which is wrong for a genuinely paused membership: the whole
+-- point of freezing is that the clock stops.
+--
+-- frozen_at records when the freeze started, so unfreezing can shift
+-- end_date forward by exactly the number of days the membership was
+-- paused — the member gets back every day they didn't use, rather than
+-- losing paused time off their term.
+alter table public.member_subscriptions add column frozen_at date;
