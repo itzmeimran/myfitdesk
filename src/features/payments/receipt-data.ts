@@ -58,8 +58,37 @@ export type ReceiptData = {
     nextExpiryLabel: string | null;
     branchName: string | null;
     collectedByName: string | null;
+    /** The single line-item label sitting above the detail rows. The plan
+     * the money was actually for, or a neutral fallback — deliberately
+     * never the payment method, which has its own row directly below it
+     * (using it here printed the same word twice: a "Cash / \u20b91,800.00"
+     * line item stacked on a "Payment method / Cash" row). */
+    lineItemLabel: string;
+    /** The ordered label/value rows under "Payment details", assembled
+     * once here so the in-app receipt and the exported PNG iterate the
+     * same list and can't drift apart — each renderer used to build its
+     * own. Only rows backed by real stored data are included; a row is
+     * omitted entirely rather than shown empty or invented. */
+    detailRows: { label: string; value: string }[];
   };
 };
+
+/** Two-letter monogram for a gym name — the initials of its first two
+ * significant words ("The Oxygen Gym" -> "OG"), falling back to the first
+ * two characters for a single-word name ("MyFitDesk" -> "MY"). A blind
+ * two-character slice used to render "The Oxygen Gym" as "TH", which is
+ * what the design's own badge shows this should be. */
+function monogramFor(name: string): string {
+  const words = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .filter((word, index, all) => !(index === 0 && all.length > 1 && /^(the|a|an)$/i.test(word)));
+  const letters = words
+    .map((word) => [...word].find((ch) => /\p{L}|\p{N}/u.test(ch)))
+    .filter((ch): ch is string => Boolean(ch));
+  if (letters.length >= 2) return (letters[0] + letters[1]).toUpperCase();
+  return name.slice(0, 2).toUpperCase();
+}
 
 export function buildReceiptData(input: {
   gymName: string;
@@ -119,10 +148,27 @@ export function buildReceiptData(input: {
       })
     : null;
 
+  const resolvedMethodLabel = methodLabel(input.method);
+  const branchName = input.branchName ?? null;
+  const collectedByName = input.collectedByName ?? null;
+  const covers = input.covers ?? null;
+
+  const detailRows: { label: string; value: string }[] = [
+    { label: "Payment method", value: resolvedMethodLabel },
+  ];
+  if (instrument) detailRows.push({ label: "Instrument", value: instrument });
+  if (paidFrom) detailRows.push({ label: "Paid from", value: paidFrom });
+  if (input.reference) {
+    detailRows.push({ label: input.method === "upi" ? "UPI ref" : "Reference", value: input.reference });
+  }
+  if (covers) detailRows.push({ label: "Covers", value: covers });
+  if (branchName) detailRows.push({ label: "Branch", value: branchName });
+  if (collectedByName) detailRows.push({ label: "Collected by", value: collectedByName });
+
   return {
     gym: {
       name: gymName,
-      initials: gymName.slice(0, 2).toUpperCase(),
+      initials: monogramFor(gymName),
       logoUrl: input.gymLogoUrl ?? null,
       contactPhone: input.gymContactPhone ?? null,
       contactEmail: input.gymContactEmail ?? null,
@@ -138,7 +184,7 @@ export function buildReceiptData(input: {
       currency: input.currency,
       amountLabel: formatMinor(input.amountMinor, input.currency),
       method: input.method,
-      methodLabel: methodLabel(input.method),
+      methodLabel: resolvedMethodLabel,
       status: input.status,
       statusLabel,
       dateLabel: paidAt.toLocaleString("en-GB", {
@@ -158,10 +204,12 @@ export function buildReceiptData(input: {
       instrument,
       paidFrom,
       planName: input.planName ?? null,
-      covers: input.covers ?? null,
+      covers,
       nextExpiryLabel,
-      branchName: input.branchName ?? null,
-      collectedByName: input.collectedByName ?? null,
+      branchName,
+      collectedByName,
+      lineItemLabel: input.planName ?? "Membership fee",
+      detailRows,
     },
   };
 }

@@ -54,8 +54,11 @@ function isUserCancelled(err: unknown): boolean {
  * UPI payments into pending_confirmation, so the real method is more
  * informative than restating the Status row.
  *
- * The header card (ReceiptPreview) + "Share receipt"/"Send receipt to
- * member" now generate a real branded receipt image client-side
+ * ReceiptPreview renders the whole receipt document (the design imported
+ * from the Claude Design project "Payment receipt redesign"), so this sheet
+ * no longer repeats those same fields as a separate label/value list
+ * underneath it — it contributes only the actions below. "Share receipt"/
+ * "Send receipt to member" generate a real branded receipt image client-side
  * (receipt-image.ts, plain Canvas 2D — no new dependency, no server round
  * trip) instead of a plain-text-only message. Both actions prefer the Web
  * Share API when this browser can actually hand it a file — letting the
@@ -213,20 +216,6 @@ export function ReceiptSheet({
     ],
   );
 
-  const rows: { k: string; v: string }[] = [
-    { k: "Member", v: data.member.name },
-    { k: "Date", v: data.payment.dateLabel },
-    { k: "Mode", v: data.payment.methodLabel },
-  ];
-  if (data.payment.instrument) rows.push({ k: "Instrument", v: data.payment.instrument });
-  if (data.payment.paidFrom) rows.push({ k: "Paid from", v: data.payment.paidFrom });
-  if (data.payment.reference) {
-    rows.push({ k: method === "upi" ? "UPI ref" : "Reference", v: data.payment.reference });
-  }
-  if (data.payment.collectedByName) rows.push({ k: "Collected by", v: data.payment.collectedByName });
-  if (data.payment.branchName) rows.push({ k: "Branch", v: data.payment.branchName });
-  if (data.payment.invoiceNumber) rows.push({ k: "Invoice", v: data.payment.invoiceNumber });
-
   /** Generates the receipt image. Never regenerates from scratch inside a
    * single click — each handler calls this once — and always surfaces a
    * clean message on failure rather than a raw error. */
@@ -337,27 +326,9 @@ export function ReceiptSheet({
                 ? "Payment refunded"
                 : "Payment cancelled"
         }
-        title={data.payment.amountLabel}
+        title="Receipt"
       >
         <ReceiptPreview data={data} />
-
-        <div className="flex flex-col">
-          {rows.map((r) => (
-            <div key={r.k} className="flex items-baseline justify-between gap-3.5 border-b border-line py-2.5">
-              <span className="flex-shrink-0 text-[10px] font-bold uppercase tracking-[0.11em] text-mute">
-                {r.k}
-              </span>
-              <span className="text-right text-[12px] font-bold capitalize">{r.v}</span>
-            </div>
-          ))}
-        </div>
-
-        {data.payment.covers ? (
-          <div className="flex flex-col gap-1 border-[1.5px] border-line bg-sand/60 px-3.5 py-3">
-            <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Covers</span>
-            <span className="text-[13px] font-bold">{data.payment.covers}</span>
-          </div>
-        ) : null}
 
         <div className="flex flex-col gap-2">
           <button

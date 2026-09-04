@@ -12,6 +12,14 @@
   --accent: #bf3b15;
   --hi: #f2c14e;
   --inkline: #3c332c;
+  /* Imported with the Payment Receipt design (Claude Design project
+     "Payment receipt redesign", terracotta palette) — its --c-ink-2,
+     --c-placeholder, --c-on-secondary and --c-on-primary. The rest of that
+     palette was already identical to the tokens above. */
+  --ink2: #302620;
+  --faint: #a9a69b;
+  --on-hi: #6b3b10;
+  --on-accent: #f7d6c6;
 }
 
 @theme inline {
@@ -25,6 +33,10 @@
   --color-accent: var(--accent);
   --color-hi: var(--hi);
   --color-inkline: var(--inkline);
+  --color-ink2: var(--ink2);
+  --color-faint: var(--faint);
+  --color-on-hi: var(--on-hi);
+  --color-on-accent: var(--on-accent);
   --font-display: var(--font-archivo-black);
   --font-body: var(--font-space-grotesk);
 }
