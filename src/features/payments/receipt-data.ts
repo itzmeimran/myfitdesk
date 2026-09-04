@@ -3,7 +3,7 @@ import { formatE164ForDisplay } from "@/core/phone/normalize";
 import { methodLabel } from "@/features/payments/method-label";
 import { describeInstrument, extractVpa } from "@/features/payment-gateway/instrument";
 
-export type ReceiptStatus = "pending_confirmation" | "succeeded" | "cancelled";
+export type ReceiptStatus = "pending_confirmation" | "succeeded" | "cancelled" | "refunded";
 
 /**
  * Everything the professional receipt (in-sheet preview, generated image,
@@ -103,7 +103,9 @@ export function buildReceiptData(input: {
       ? "Paid"
       : input.status === "pending_confirmation"
         ? "Pending confirmation"
-        : "Cancelled";
+        : input.status === "refunded"
+          ? "Refunded"
+          : "Cancelled";
 
   const instrument = input.provider ? describeInstrument(input.providerMetadata ?? null) : null;
   const paidFrom = input.provider ? extractVpa(input.providerMetadata ?? null) : null;

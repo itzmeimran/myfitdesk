@@ -19,6 +19,7 @@ export function statusPillClass(status: string): string {
     case "frozen":
       return "bg-accent/8 text-accent";
     case "cancelled":
+    case "refunded":
     case "archived":
     case "revoked":
     case "no_plan":

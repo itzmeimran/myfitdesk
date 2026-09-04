@@ -36,6 +36,12 @@ const serverEnvSchema = z.object({
   // no-reply@myfitdesk.app / "MyFitDesk" — set here only to override.
   EMAIL_FROM: z.string().min(1).optional(),
   EMAIL_FROM_NAME: z.string().min(1).optional(),
+  // Shared secret for the reminder cron (src/app/api/cron/reminders) —
+  // Vercel Cron sends this as `Authorization: Bearer <value>` when it's
+  // set as a project env var named exactly CRON_SECRET (Vercel's own
+  // documented convention). Optional: unset, the route just refuses every
+  // request rather than failing the whole app's env validation.
+  CRON_SECRET: z.string().min(1).optional(),
 });
 
 const parsed = serverEnvSchema.safeParse({
@@ -52,6 +58,7 @@ const parsed = serverEnvSchema.safeParse({
   RESEND_SMTP_PASSWORD: process.env.RESEND_SMTP_PASSWORD,
   EMAIL_FROM: process.env.EMAIL_FROM,
   EMAIL_FROM_NAME: process.env.EMAIL_FROM_NAME,
+  CRON_SECRET: process.env.CRON_SECRET,
 });
 
 if (!parsed.success) {
@@ -83,4 +90,5 @@ export const serverEnv = {
   RESEND_SMTP_PASSWORD: parsed.data.RESEND_SMTP_PASSWORD,
   EMAIL_FROM: parsed.data.EMAIL_FROM,
   EMAIL_FROM_NAME: parsed.data.EMAIL_FROM_NAME,
+  CRON_SECRET: parsed.data.CRON_SECRET,
 };

@@ -32,13 +32,13 @@ export default async function NotificationsPage({
   const canSeePayments = ctx.role !== "trainer";
 
   const [activity, expiring, pendingPayments, revenue] = await Promise.all([
-    listNotifications(supabase, ctx.organization.id),
+    listNotifications(supabase, ctx.organization.id, branchId),
     getExpiringSoon(supabase, ctx.organization.id, branchId),
     canSeePayments
       ? listPendingConfirmationPayments(supabase, ctx.organization.id, branchId ?? "")
       : Promise.resolve([]),
     canSeePayments
-      ? getRevenueSummary(supabase, ctx.organization.id, branchId)
+      ? getRevenueSummary(supabase, ctx.organization.id, branchId, ctx.organization.default_timezone)
       : Promise.resolve({ pendingCount: 0, collectedMinor: 0, pendingMinor: 0, currency: "INR" }),
   ]);
 

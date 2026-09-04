@@ -93,6 +93,8 @@ export function ReceiptSheet({
   canConfirm,
   confirmAction,
   rejectAction,
+  canRefund,
+  refundAction,
   gymName,
   gymLogoUrl,
   gymContactPhone,
@@ -112,7 +114,7 @@ export function ReceiptSheet({
   amountMinor: number;
   currency: string;
   method: string;
-  status: "pending_confirmation" | "succeeded" | "cancelled";
+  status: "pending_confirmation" | "succeeded" | "cancelled" | "refunded";
   reference: string | null;
   paidAt: string;
   covers?: string | null;
@@ -127,6 +129,8 @@ export function ReceiptSheet({
   canConfirm?: boolean;
   confirmAction?: (formData: FormData) => void | Promise<void>;
   rejectAction?: (formData: FormData) => void | Promise<void>;
+  canRefund?: boolean;
+  refundAction?: (formData: FormData) => void | Promise<void>;
   /** Gym profile fields for the branded receipt (name, contact, address) —
    * see receipt-data.ts. Falls back to "MyFitDesk" if the caller doesn't
    * have the org loaded (should always be provided in practice; every real
@@ -324,7 +328,15 @@ export function ReceiptSheet({
       <Sheet
         open={open}
         onClose={() => setOpen(false)}
-        eyebrow={status === "succeeded" ? "Payment received" : status === "pending_confirmation" ? "Payment pending" : "Payment cancelled"}
+        eyebrow={
+          status === "succeeded"
+            ? "Payment received"
+            : status === "pending_confirmation"
+              ? "Payment pending"
+              : status === "refunded"
+                ? "Payment refunded"
+                : "Payment cancelled"
+        }
         title={data.payment.amountLabel}
       >
         <ReceiptPreview data={data} />
@@ -407,6 +419,18 @@ export function ReceiptSheet({
               </SubmitButton>
             </form>
           </div>
+        ) : null}
+
+        {canRefund && status === "succeeded" && paymentId && refundAction ? (
+          <form action={refundAction}>
+            <input type="hidden" name="paymentId" value={paymentId} />
+            <SubmitButton
+              pendingLabel="Refunding…"
+              className="w-full border-[1.5px] border-line py-3 text-[12.5px] font-bold text-mute transition hover:border-accent hover:text-accent"
+            >
+              Refund payment
+            </SubmitButton>
+          </form>
         ) : null}
       </Sheet>
     </>

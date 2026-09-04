@@ -10,6 +10,12 @@ import { createNotification } from "@/features/notifications/create-notification
 export type ImportRowInput = { firstName: string; lastName: string; phone: string; email: string };
 export type ImportRowResult = { row: number; ok: boolean; name: string; error: string | null };
 
+// The trusted client (ImportMembersSheet.tsx) always calls this in chunks
+// of 25 and caps a whole file at 2000 rows — this is defense-in-depth
+// against a direct call to this action bypassing that UI, not the primary
+// guard against a huge import.
+const MAX_ROWS_PER_CALL = 100;
+
 /**
  * Imports one chunk of already-parsed CSV rows (the client parses the file
  * and calls this in batches of ~25 for real incremental progress — see
@@ -26,6 +32,17 @@ export async function bulkImportMembers(
   branchId: string,
   rowOffset: number,
 ): Promise<{ results: ImportRowResult[] }> {
+  if (rows.length > MAX_ROWS_PER_CALL) {
+    return {
+      results: rows.map((r, i) => ({
+        row: rowOffset + i,
+        ok: false,
+        name: `${r.firstName} ${r.lastName}`.trim(),
+        error: `Too many rows in one request (max ${MAX_ROWS_PER_CALL}).`,
+      })),
+    };
+  }
+
   const ctx = await getSessionContext();
   if (ctx.role === "trainer") {
     return {
@@ -37,7 +54,7 @@ export async function bulkImportMembers(
       })),
     };
   }
-  if (!ctx.branches.some((b) => b.id === branchId)) {
+  if (!ctx.branches.some((b) => b.id === branchId && b.status === "active")) {
     branchId = ctx.currentBranch?.id ?? branchId;
   }
 

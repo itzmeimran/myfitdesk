@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { addDaysIso, EXPIRING_SOON_DAYS, todayIsoDate } from "@/core/membership/status";
+import { startOfMonthUtcIso } from "@/core/dates/timezone";
 
 export type OverviewStats = {
   activeMembers: number;
@@ -11,6 +12,21 @@ export type OverviewStats = {
 };
 
 /**
+ * `status = "active"` throughout this file (not `.in("status", ["active",
+ * "frozen"])`, which every count here used before freeze/unfreeze existed)
+ * deliberately excludes frozen memberships — a paused membership isn't
+ * live, so it shouldn't count as Active, show up as Expiring, or trigger a
+ * renewal reminder. The one place that still includes "frozen" is the
+ * overlap check in sellMembershipCore, where a frozen term still
+ * legitimately occupies its date range.
+ *
+ * None of the counts in this file account for organizations.
+ * grace_period_days (unlike deriveMembershipStatus and the cron's expired-
+ * notice email, which both do) — whether a dashboard tile's "Active"/
+ * "Expired" definition should shift with the grace period is a product
+ * call, not a bug fix, so it was deliberately left alone here rather than
+ * guessed at across five call sites.
+ *
  * All counts run through the caller's RLS-scoped client — a branch this
  * user can't see contributes nothing, same as any other query in the app.
  */
@@ -44,14 +60,14 @@ export async function getOverviewStats(
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .gte("end_date", todayStr),
     supabase
       .from("member_subscriptions")
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .gte("end_date", todayStr)
       .lte("end_date", in7DaysStr),
     supabase
@@ -59,7 +75,7 @@ export async function getOverviewStats(
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .lt("end_date", todayStr),
   ]);
 
@@ -71,10 +87,6 @@ export async function getOverviewStats(
   };
 }
 
-function isoDate(d: Date): string {
-  return d.toISOString().slice(0, 10);
-}
-
 export type RevenueSummary = {
   collectedMinor: number;
   pendingMinor: number;
@@ -83,18 +95,20 @@ export type RevenueSummary = {
 };
 
 /** Sums this calendar month's succeeded payments plus everything still
- * pending confirmation, for the Overview/Payments "Collected" cards. */
+ * pending confirmation, for the Overview/Payments "Collected" cards.
+ * `timeZone` should be the org's own (organizations.default_timezone) —
+ * "this month" is evaluated in the gym's timezone, not the server's. */
 export async function getRevenueSummary(
   supabase: SupabaseClient<Database>,
   organizationId: string,
   branchId: string | null,
+  timeZone: string,
 ): Promise<RevenueSummary> {
   if (!branchId) {
     return { collectedMinor: 0, pendingMinor: 0, pendingCount: 0, currency: "INR" };
   }
 
-  const now = new Date();
-  const monthStart = isoDate(new Date(now.getFullYear(), now.getMonth(), 1));
+  const monthStart = startOfMonthUtcIso(timeZone);
 
   const [succeeded, pending] = await Promise.all([
     supabase
@@ -143,14 +157,14 @@ export async function getBranchStrip(
       .from("member_subscriptions")
       .select("branch_id")
       .eq("organization_id", organizationId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .gte("end_date", todayStr)
       .in("branch_id", branchIds),
     supabase
       .from("member_subscriptions")
       .select("branch_id")
       .eq("organization_id", organizationId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .gte("end_date", todayStr)
       .lte("end_date", in7DaysStr)
       .in("branch_id", branchIds),
@@ -198,39 +212,47 @@ export async function getBranchStats(
   if (branches.length === 0) return [];
 
   const branchIds = branches.map((b) => b.id);
-  const today = new Date();
   const todayStr = todayIsoDate();
   const in7DaysStr = addDaysIso(todayStr, EXPIRING_SOON_DAYS);
-  const monthStart = isoDate(new Date(today.getFullYear(), today.getMonth(), 1));
 
-  const [activeRes, expiringRes, revenueRes] = await Promise.all([
+  // Revenue is queried per branch (not batched with one shared monthStart
+  // like active/expiring below) because "this month" has to be evaluated
+  // in *that branch's own* timezone — branches can have distinct
+  // timezones (branches.timezone, independently editable from the org
+  // default), so a single shared boundary would misattribute a payment
+  // taken near midnight for any branch not on that one timezone.
+  const [activeRes, expiringRes, ...revenueResults] = await Promise.all([
     supabase
       .from("member_subscriptions")
       .select("branch_id")
       .eq("organization_id", organizationId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .gte("end_date", todayStr)
       .in("branch_id", branchIds),
     supabase
       .from("member_subscriptions")
       .select("branch_id")
       .eq("organization_id", organizationId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .gte("end_date", todayStr)
       .lte("end_date", in7DaysStr)
       .in("branch_id", branchIds),
-    supabase
-      .from("payments")
-      .select("branch_id, amount_minor")
-      .eq("organization_id", organizationId)
-      .eq("status", "succeeded")
-      .gte("paid_at", monthStart)
-      .in("branch_id", branchIds),
+    ...branches.map((b) =>
+      supabase
+        .from("payments")
+        .select("amount_minor")
+        .eq("organization_id", organizationId)
+        .eq("branch_id", b.id)
+        .eq("status", "succeeded")
+        .gte("paid_at", startOfMonthUtcIso(b.timezone)),
+    ),
   ]);
 
   if (activeRes.error) throw new Error(`Failed to load branch stats: ${activeRes.error.message}`);
   if (expiringRes.error) throw new Error(`Failed to load branch stats: ${expiringRes.error.message}`);
-  if (revenueRes.error) throw new Error(`Failed to load branch stats: ${revenueRes.error.message}`);
+  for (const r of revenueResults) {
+    if (r.error) throw new Error(`Failed to load branch stats: ${r.error.message}`);
+  }
 
   const countBy = (rows: { branch_id: string }[]) => {
     const counts = new Map<string, number>();
@@ -241,9 +263,13 @@ export async function getBranchStats(
   const expiringCounts = countBy(expiringRes.data ?? []);
 
   const revenueByBranch = new Map<string, number>();
-  for (const p of revenueRes.data ?? []) {
-    revenueByBranch.set(p.branch_id, (revenueByBranch.get(p.branch_id) ?? 0) + p.amount_minor);
-  }
+  branches.forEach((b, i) => {
+    const rows = revenueResults[i].data ?? [];
+    revenueByBranch.set(
+      b.id,
+      rows.reduce((sum, p) => sum + p.amount_minor, 0),
+    );
+  });
 
   return branches.map((b) => ({
     id: b.id,
@@ -284,7 +310,7 @@ export async function getExpiringSoon(
     .select("id, member_id, end_date, plan_name_snapshot")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
-    .in("status", ["active", "frozen"])
+    .eq("status", "active")
     .gte("end_date", todayStr)
     .lte("end_date", in7DaysStr)
     .order("end_date", { ascending: true })
@@ -343,14 +369,14 @@ export async function getLapsedSummary(
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .lt("end_date", todayStr),
     supabase
       .from("member_subscriptions")
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .in("status", ["active", "frozen"])
+      .eq("status", "active")
       .lt("end_date", todayStr)
       .gte("end_date", cutoff),
   ]);

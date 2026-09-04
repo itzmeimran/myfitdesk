@@ -7,6 +7,7 @@ export type NotificationType =
   | "member_added"
   | "plan_changed"
   | "payment_received"
+  | "payment_refunded"
   | "branch_added"
   | "csv_import_completed";
 

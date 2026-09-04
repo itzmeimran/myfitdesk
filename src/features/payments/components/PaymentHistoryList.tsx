@@ -11,7 +11,7 @@ export type PaymentHistoryEntry = {
   amountMinor: number;
   currency: string;
   method: string;
-  status: "pending_confirmation" | "succeeded" | "cancelled";
+  status: "pending_confirmation" | "succeeded" | "cancelled" | "refunded";
   reference: string | null;
   paidAt: string;
   covers: string | null;

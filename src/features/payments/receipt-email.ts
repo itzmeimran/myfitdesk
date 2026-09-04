@@ -4,7 +4,7 @@ import type { Database } from "@/core/db/database.types";
 import { formatMinor } from "@/core/money/format";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { sendEmail } from "@/features/email/email.service";
-import { paymentReceiptEmail } from "@/features/email/templates";
+import { paymentReceiptEmail, gymContactInfoFromOrg } from "@/features/email/templates";
 
 const PAYMENT_METHOD_LABEL: Record<string, string> = {
   cash: "Cash",
@@ -52,6 +52,16 @@ export async function sendPaymentReceiptEmail(
     membershipName = subscription?.plan_name_snapshot ?? null;
   }
 
+  // Queried here (not threaded through `params`) so every caller — the
+  // RLS-scoped record-payment-core.ts/confirmPayment paths and the
+  // service-client payment-gateway webhook alike — gets the gym's contact
+  // info without each needing to load and pass the full organizations row.
+  const { data: org } = await supabase
+    .from("organizations")
+    .select("address_line, city, state, postal_code, contact_phone, contact_email, opens_at, closes_at")
+    .eq("id", params.organizationId)
+    .maybeSingle();
+
   const memberName = [member.first_name, member.last_name].filter(Boolean).join(" ");
   const { subject, html, text } = paymentReceiptEmail({
     memberName,
@@ -61,6 +71,7 @@ export async function sendPaymentReceiptEmail(
     method: PAYMENT_METHOD_LABEL[payment.method] ?? payment.method,
     paidAt: formatIsoDateForDisplay(payment.paid_at.slice(0, 10)),
     membershipName,
+    gymInfo: org ? gymContactInfoFromOrg(org) : undefined,
   });
   await sendEmail({
     to: member.email,

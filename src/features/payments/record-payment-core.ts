@@ -38,23 +38,54 @@ export async function recordPaymentCore(
     return { error: "Enter a valid amount greater than zero." };
   }
 
-  if (!ctx.currentBranch) {
-    return { error: "This organization has no branch to record a payment against yet." };
+  // File the payment under the *member's own* branch, not whichever branch
+  // happens to be selected in the caller's `?branch=` scope — see the
+  // matching comment in sellMembershipCore. A member detail page reached
+  // via a stale link or another screen's branch context could otherwise
+  // silently record a payment under the wrong branch's revenue/invoice
+  // sequence. RLS (members_select) already limits this to a branch the
+  // caller can actually see.
+  const { data: member, error: memberError } = await supabase
+    .from("members")
+    .select("branch_id")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", input.memberId)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (memberError || !member) {
+    return { error: "Couldn't find this member." };
   }
+  const branchId = member.branch_id;
+
+  // branches.currency (set at creation from the org's default, but
+  // independently editable per plan.md — see createBranch) is the real
+  // currency for this branch's money, not organizations.default_currency,
+  // which is only a *default* for new branches.
+  const { data: branch, error: branchError } = await supabase
+    .from("branches")
+    .select("currency")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", branchId)
+    .maybeSingle();
+  if (branchError || !branch) {
+    return { error: "Couldn't find this member's branch." };
+  }
+  const currency = branch.currency;
 
   const isImmediatelySucceeded = input.method !== "upi";
   const invoiceNumber = isImmediatelySucceeded
-    ? await allocateInvoiceNumber(supabase, ctx.organization.id, ctx.currentBranch.id, ctx.organization.name)
+    ? await allocateInvoiceNumber(supabase, ctx.organization.id, branchId, ctx.organization.name)
     : null;
   const { data, error } = await supabase
     .from("payments")
     .insert({
       organization_id: ctx.organization.id,
-      branch_id: ctx.currentBranch.id,
+      branch_id: branchId,
       member_id: input.memberId,
       subscription_id: input.subscriptionId || null,
       amount_minor: amountMinor,
-      currency: ctx.organization.default_currency,
+      currency,
       method: input.method,
       status: isImmediatelySucceeded ? "succeeded" : "pending_confirmation",
       reference: input.reference || null,
@@ -71,10 +102,10 @@ export async function recordPaymentCore(
   if (isImmediatelySucceeded) {
     await createNotification(supabase, {
       organizationId: ctx.organization.id,
-      branchId: ctx.currentBranch.id,
+      branchId,
       type: "payment_received",
       title: "Payment received",
-      description: formatMinor(amountMinor, ctx.organization.default_currency),
+      description: formatMinor(amountMinor, currency),
       entityType: "payment",
       entityId: data.id,
       createdBy: ctx.userId,

@@ -9,7 +9,7 @@ import { toE164 } from "@/core/phone/normalize";
 import { isSmsConfigured, smsEnv } from "@/core/sms/config";
 import { sendTemplateSms } from "@/core/sms/msg91";
 import { sendEmail } from "@/features/email/email.service";
-import { welcomeMemberEmail } from "@/features/email/templates";
+import { welcomeMemberEmail, gymContactInfoFromOrg } from "@/features/email/templates";
 import { createMemberSchema } from "@/features/members/member-schema";
 import { createNotification } from "@/features/notifications/create-notification";
 
@@ -40,10 +40,13 @@ export async function createMember(
   if (!ctx.currentBranch) {
     return { error: "This organization has no branch to add a member to yet." };
   }
-  // A forged/unknown branchId falls back to the caller's current branch,
-  // same resolution pattern as getSessionContext's own ?branch= handling.
+  // A forged/unknown/archived branchId falls back to the caller's current
+  // (already-active) branch, same resolution pattern as
+  // getSessionContext's own ?branch= handling — a new member should never
+  // be added to an archived branch.
   const branchId =
-    ctx.branches.find((b) => b.id === parsed.data.branchId)?.id ?? ctx.currentBranch.id;
+    ctx.branches.find((b) => b.id === parsed.data.branchId && b.status === "active")?.id ??
+    ctx.currentBranch.id;
 
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -93,7 +96,11 @@ export async function createMember(
     // send to finish, without making the member-creation request wait on
     // SMTP (Feature: don't block important requests on email).
     after(async () => {
-      const { subject, html, text } = welcomeMemberEmail({ memberName, gymName });
+      const { subject, html, text } = welcomeMemberEmail({
+        memberName,
+        gymName,
+        gymInfo: gymContactInfoFromOrg(ctx.organization),
+      });
       await sendEmail({ to: email, subject, html, text, organizationId, memberId, emailType: "welcome_member" });
     });
   }

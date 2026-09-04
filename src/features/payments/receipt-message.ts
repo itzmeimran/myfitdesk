@@ -17,6 +17,8 @@ export function buildReceiptMessage(data: ReceiptData, opts?: { attached?: boole
     lines.push(`Your payment of ${payment.amountLabel} has been successfully received by ${gym.name}.`);
   } else if (payment.status === "pending_confirmation") {
     lines.push(`Your payment of ${payment.amountLabel} to ${gym.name} is awaiting confirmation.`);
+  } else if (payment.status === "refunded") {
+    lines.push(`Your payment of ${payment.amountLabel} to ${gym.name} has been refunded.`);
   } else {
     lines.push(`Your payment of ${payment.amountLabel} to ${gym.name} was cancelled.`);
   }

@@ -63,6 +63,12 @@ export async function recordPayment(
 export async function confirmPayment(formData: FormData): Promise<void> {
   const paymentId = z.string().uuid().parse(formData.get("paymentId"));
   const ctx = await getSessionContext();
+  // Mirrors the payments_confirm_owner RLS policy — defense-in-depth, not
+  // the only gate, so a non-owner gets a clear message instead of an
+  // opaque RLS-filtered-to-zero-rows failure.
+  if (ctx.role !== "owner") {
+    throw new Error("Only an owner can confirm a payment.");
+  }
   const supabase = await createClient();
 
   const { data: payment } = await supabase
@@ -127,17 +133,100 @@ export async function confirmPayment(formData: FormData): Promise<void> {
 export async function cancelPendingPayment(formData: FormData): Promise<void> {
   const paymentId = z.string().uuid().parse(formData.get("paymentId"));
   const ctx = await getSessionContext();
+  // Mirrors the payments_confirm_owner RLS policy (rejecting is a status
+  // change same as confirming) — defense-in-depth, not the only gate.
+  if (ctx.role !== "owner") {
+    throw new Error("Only an owner can reject a payment.");
+  }
   const supabase = await createClient();
+
+  const { data: payment } = await supabase
+    .from("payments")
+    .select("status")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", paymentId)
+    .maybeSingle();
+
+  if (!payment) {
+    throw new Error("Payment not found.");
+  }
+  // Already resolved — by this action on an earlier submit, another tab, or
+  // (if it went through a gateway) a webhook confirming it in the meantime.
+  // Rejecting an already-succeeded payment would erase real, already-
+  // receipted revenue, so this is a no-op rather than an error, mirroring
+  // confirmPayment's own re-entry guard.
+  if (payment.status !== "pending_confirmation") {
+    revalidatePath("/dashboard/payments");
+    return;
+  }
 
   const { error } = await supabase
     .from("payments")
     .update({ status: "cancelled", confirmed_by: ctx.userId, confirmed_at: new Date().toISOString() })
     .eq("organization_id", ctx.organization.id)
-    .eq("id", paymentId);
+    .eq("id", paymentId)
+    .eq("status", "pending_confirmation");
 
   if (error) {
     throw new Error(`Couldn't reject this payment: ${error.message}`);
   }
 
   revalidatePath("/dashboard/payments");
+}
+
+/**
+ * Marks a succeeded payment refunded — real accounting/reporting state,
+ * not a fabricated one: `refunded` is a genuine payments.status value
+ * (migration 0023), distinct from `cancelled` (a payment that never
+ * actually succeeded, e.g. a rejected pending UPI transfer). Deliberately
+ * scoped to just this payment row — it does not touch the membership
+ * term that payment was for; adjusting or cancelling that, if the owner
+ * wants that too, is a separate action via the existing sell/cancel
+ * flows, not an automatic side effect of a refund.
+ */
+export async function refundPayment(formData: FormData): Promise<void> {
+  const paymentId = z.string().uuid().parse(formData.get("paymentId"));
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    throw new Error("Only an owner can refund a payment.");
+  }
+
+  const supabase = await createClient();
+  const { data: payment, error: loadError } = await supabase
+    .from("payments")
+    .select("branch_id, status, amount_minor, currency")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", paymentId)
+    .maybeSingle();
+
+  if (loadError || !payment) {
+    throw new Error("Payment not found.");
+  }
+  if (payment.status !== "succeeded") {
+    throw new Error("Only a succeeded payment can be refunded.");
+  }
+
+  const { error } = await supabase
+    .from("payments")
+    .update({ status: "refunded", refunded_by: ctx.userId, refunded_at: new Date().toISOString() })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", paymentId)
+    .eq("status", "succeeded");
+
+  if (error) {
+    throw new Error(`Couldn't refund this payment: ${error.message}`);
+  }
+
+  revalidatePath("/dashboard/payments");
+
+  await createNotification(supabase, {
+    organizationId: ctx.organization.id,
+    branchId: payment.branch_id,
+    type: "payment_refunded",
+    title: "Payment refunded",
+    description: formatMinor(payment.amount_minor, payment.currency),
+    entityType: "payment",
+    entityId: paymentId,
+    createdBy: ctx.userId,
+  });
 }

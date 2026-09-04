@@ -20,7 +20,10 @@ export function DeleteAccountSheet({ isOwner }: { isOwner: boolean }) {
 
   useEffect(() => {
     if (state.ok) {
-      router.push("/login");
+      // Not /login — the session is deliberately left intact so this page
+      // can offer a real "cancel this request" action (see account-
+      // deactivated/actions.ts), not just a dead end.
+      router.push("/account-deactivated");
     }
   }, [state.ok, router]);
 
@@ -67,8 +70,8 @@ export function DeleteAccountSheet({ isOwner }: { isOwner: boolean }) {
         ) : (
           <form action={formAction} className="flex flex-col gap-3">
             <p className="text-[12.5px] leading-relaxed text-mute">
-              Enter your current password to confirm. This can&apos;t be undone from within
-              MyFitDesk — contact support to reactivate.
+              Enter your current password to confirm. You&apos;ll get a chance to cancel this
+              request on the next screen if you change your mind.
             </p>
             <label className="flex flex-col gap-1.5">
               <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">

@@ -78,6 +78,7 @@ export type Database = {
           name: string;
           timezone: string;
           currency: string;
+          status: "active" | "archived";
           created_at: string;
           updated_at: string;
         };
@@ -88,6 +89,7 @@ export type Database = {
           name: string;
           timezone?: string;
           currency?: string;
+          status?: "active" | "archived";
         };
         Update: Partial<Database["public"]["Tables"]["branches"]["Insert"]>;
         Relationships: [];
@@ -230,6 +232,7 @@ export type Database = {
           currency: string;
           price_override_reason: string | null;
           trainer_id: string | null;
+          frozen_at: string | null;
           created_at: string;
           updated_at: string;
           deleted_at: string | null;
@@ -249,6 +252,7 @@ export type Database = {
           currency?: string;
           price_override_reason?: string | null;
           trainer_id?: string | null;
+          frozen_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["member_subscriptions"]["Insert"]>;
         Relationships: [];
@@ -263,12 +267,14 @@ export type Database = {
           amount_minor: number;
           currency: string;
           method: "cash" | "upi" | "card" | "bank_transfer" | "cheque";
-          status: "pending_confirmation" | "succeeded" | "cancelled";
+          status: "pending_confirmation" | "succeeded" | "cancelled" | "refunded";
           reference: string | null;
           paid_at: string;
           recorded_by: string | null;
           confirmed_by: string | null;
           confirmed_at: string | null;
+          refunded_by: string | null;
+          refunded_at: string | null;
           created_at: string;
           provider: "razorpay" | "phonepe" | null;
           provider_payment_id: string | null;
@@ -286,12 +292,14 @@ export type Database = {
           amount_minor: number;
           currency?: string;
           method: "cash" | "upi" | "card" | "bank_transfer" | "cheque";
-          status?: "pending_confirmation" | "succeeded" | "cancelled";
+          status?: "pending_confirmation" | "succeeded" | "cancelled" | "refunded";
           reference?: string | null;
           paid_at?: string;
           recorded_by?: string | null;
           confirmed_by?: string | null;
           confirmed_at?: string | null;
+          refunded_by?: string | null;
+          refunded_at?: string | null;
           provider?: "razorpay" | "phonepe" | null;
           provider_payment_id?: string | null;
           provider_metadata?: Record<string, unknown> | null;
@@ -561,6 +569,14 @@ export type Database = {
     Views: Record<string, never>;
     Functions: {
       clear_must_change_password: {
+        Args: Record<PropertyKey, never>;
+        Returns: undefined;
+      };
+      request_own_staff_deletion: {
+        Args: Record<PropertyKey, never>;
+        Returns: undefined;
+      };
+      clear_own_staff_deletion: {
         Args: Record<PropertyKey, never>;
         Returns: undefined;
       };

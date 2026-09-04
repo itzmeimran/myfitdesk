@@ -19,6 +19,9 @@ import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { deriveMembershipStatus } from "@/core/membership/status";
 import { Avatar } from "@/components/Avatar";
+import { freezeSubscription, unfreezeSubscription } from "@/features/subscriptions/actions";
+import { SubmitButton } from "@/components/SubmitButton";
+import { statusPillClass } from "@/core/ui/status-style";
 
 // `date`-only Postgres columns (no time component) — pin timeZone: "UTC" so
 // formatting can't shift the day depending on the server's local offset.
@@ -68,7 +71,9 @@ export default async function MemberDetailPage({
     .reduce((sum, p) => sum + p.amount_minor, 0);
   const ltvCurrency = payments[0]?.currency ?? ctx.organization.default_currency;
   const memberName = `${member.first_name} ${member.last_name ?? ""}`.trim();
-  const currentSub = subscriptions.find((s) => s.status === "active") ?? null;
+  // "frozen" is a live term too (paused, not gone) — same isLive reasoning
+  // as listMembersWithStatus (features/members/queries.ts).
+  const currentSub = subscriptions.find((s) => s.status === "active" || s.status === "frozen") ?? null;
 
   const joinedLabel = new Date(member.joined_on).toLocaleDateString("en-GB", {
     month: "short",
@@ -78,6 +83,8 @@ export default async function MemberDetailPage({
 
   const membershipStatus = deriveMembershipStatus(
     currentSub ? { status: currentSub.status, end_date: currentSub.end_date } : null,
+    undefined,
+    ctx.organization.grace_period_days,
   );
   // Mirrors the members_update RLS policy (owner + staff, not trainer) — see
   // CLAUDE.md's roles decision on why trainers stay read-only on members.
@@ -155,11 +162,7 @@ export default async function MemberDetailPage({
           <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-mute">Current plan</span>
           {currentSub ? (
             <span
-              className={`flex-shrink-0 px-2 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] ${
-                membershipStatus === "Expiring" || membershipStatus === "Expired"
-                  ? "bg-accent/8 text-accent"
-                  : "bg-sand text-ink"
-              }`}
+              className={`flex-shrink-0 px-2 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] ${statusPillClass(membershipStatus)}`}
             >
               {membershipStatus}
             </span>
@@ -183,6 +186,17 @@ export default async function MemberDetailPage({
               <RemindSheet name={memberName} memberId={member.id} phone={member.phone_e164} />
               <SellMembershipSheet memberId={member.id} plans={plans} label="Change plan" variant="secondary" />
             </div>
+            {canManageMember ? (
+              <form action={currentSub.status === "frozen" ? unfreezeSubscription : freezeSubscription}>
+                <input type="hidden" name="subscriptionId" value={currentSub.id} />
+                <SubmitButton
+                  pendingLabel={currentSub.status === "frozen" ? "Unfreezing…" : "Freezing…"}
+                  className="w-full border-[1.5px] border-line px-3 py-2 text-[11px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
+                >
+                  {currentSub.status === "frozen" ? "Unfreeze membership" : "Freeze membership"}
+                </SubmitButton>
+              </form>
+            ) : null}
           </>
         ) : (
           <>

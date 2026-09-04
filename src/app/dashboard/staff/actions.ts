@@ -10,7 +10,7 @@ import { isValidUsername, usernameToSyntheticEmail } from "@/core/auth/staff-log
 import { displayName } from "@/core/text/display-name";
 import { isEmailConfigured } from "@/features/email/transporter";
 import { sendSystemEmail } from "@/features/email/system-email";
-import { inviteEmail } from "@/features/email/templates";
+import { inviteEmail, gymContactInfoFromOrg } from "@/features/email/templates";
 
 // This file lives outside src/features/** on purpose: sending an invite
 // needs supabase.auth.admin.inviteUserByEmail, which needs the service-role
@@ -51,8 +51,8 @@ export async function inviteStaff(
   if (parsed.data.role !== "owner" && !branchId) {
     return { error: "Pick a branch for this person." };
   }
-  if (branchId && !ctx.branches.some((b) => b.id === branchId)) {
-    return { error: "That branch doesn't belong to this organization." };
+  if (branchId && !ctx.branches.some((b) => b.id === branchId && b.status === "active")) {
+    return { error: "That branch doesn't belong to this organization, or has been archived." };
   }
 
   const supabase = await createClient();
@@ -112,6 +112,7 @@ export async function inviteStaff(
       role: parsed.data.role,
       invitedByName,
       confirmationUrl,
+      gymInfo: gymContactInfoFromOrg(ctx.organization),
     });
     const sendResult = await sendSystemEmail({ to: parsed.data.email, subject, html, text });
 
@@ -227,8 +228,8 @@ export async function createStaffLogin(
   if (ctx.role !== "owner") {
     return { error: "Only an owner can create a staff login.", created: null };
   }
-  if (!ctx.branches.some((b) => b.id === parsed.data.branchId)) {
-    return { error: "That branch doesn't belong to this organization.", created: null };
+  if (!ctx.branches.some((b) => b.id === parsed.data.branchId && b.status === "active")) {
+    return { error: "That branch doesn't belong to this organization, or has been archived.", created: null };
   }
 
   const email = usernameToSyntheticEmail(parsed.data.username);
@@ -286,4 +287,218 @@ export async function createStaffLogin(
     error: null,
     created: { username: parsed.data.username, password, role: parsed.data.role },
   };
+}
+
+/**
+ * Removes an already-accepted staff/trainer's access outright — the gap
+ * flagged in CLAUDE.md's staff invites section: only a *pending
+ * invitation* could be revoked before this, with no way to take access
+ * away from someone who'd already accepted. Hard-deletes the
+ * staff_memberships row (RLS already allows this: staff_memberships_write_owner
+ * is `for all`, i.e. it already covers delete, not just update — this
+ * action was the only missing piece). Safe against history: nothing else
+ * has an `on delete restrict` FK to staff_memberships — payments.recorded_by/
+ * confirmed_by reference auth.users directly, and member_subscriptions.trainer_id
+ * is `on delete set null`.
+ */
+export async function removeStaffMember(formData: FormData): Promise<void> {
+  const membershipId = z.string().uuid().parse(formData.get("membershipId"));
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    throw new Error("Only an owner can remove someone's access.");
+  }
+
+  const supabase = await createClient();
+  const { data: target, error: loadError } = await supabase
+    .from("staff_memberships")
+    .select("id, user_id, role")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", membershipId)
+    .maybeSingle();
+
+  if (loadError || !target) {
+    throw new Error("Couldn't find this person.");
+  }
+  if (target.user_id === ctx.userId) {
+    throw new Error("You can't remove your own access — ask another owner, or delete your account from Settings instead.");
+  }
+
+  if (target.role === "owner") {
+    const { count, error: countError } = await supabase
+      .from("staff_memberships")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", ctx.organization.id)
+      .eq("role", "owner")
+      .neq("id", membershipId);
+    if (countError) {
+      throw new Error(`Couldn't check the remaining owners: ${countError.message}`);
+    }
+    if (!count) {
+      throw new Error("Can't remove the only owner — promote someone else first.");
+    }
+  }
+
+  const { error } = await supabase
+    .from("staff_memberships")
+    .delete()
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", membershipId);
+
+  if (error) {
+    throw new Error(`Couldn't remove this person: ${error.message}`);
+  }
+
+  revalidatePath("/dashboard/staff");
+}
+
+const updateStaffMemberSchema = z.object({
+  membershipId: z.string().uuid(),
+  role: z.enum(["owner", "staff", "trainer"]),
+  // .nullish(): the branchId <select> only renders for role="staff"/"trainer",
+  // same FormData.get()-returns-null-not-undefined reasoning as inviteStaff.
+  branchId: z.string().uuid().nullish().or(z.literal("")),
+});
+
+export type UpdateStaffMemberState = { error: string | null; ok?: boolean };
+
+/**
+ * Changes an existing staff/trainer/owner's role and/or branch — the
+ * counterpart to removeStaffMember above, so an owner can correct a
+ * mis-set role or move someone to a different branch without removing and
+ * re-inviting them. Same last-owner and "not yourself" guards as
+ * removeStaffMember, for the same reason: this could otherwise strand the
+ * org with no owner, or let someone accidentally lock themselves out.
+ */
+export async function updateStaffMember(
+  _prev: UpdateStaffMemberState,
+  formData: FormData,
+): Promise<UpdateStaffMemberState> {
+  const parsed = updateStaffMemberSchema.safeParse({
+    membershipId: formData.get("membershipId"),
+    role: formData.get("role"),
+    branchId: formData.get("branchId"),
+  });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+  }
+
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    return { error: "Only an owner can edit someone's role." };
+  }
+
+  const supabase = await createClient();
+  const { data: target, error: loadError } = await supabase
+    .from("staff_memberships")
+    .select("id, user_id, role, branch_id")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", parsed.data.membershipId)
+    .maybeSingle();
+
+  if (loadError || !target) {
+    return { error: "Couldn't find this person." };
+  }
+  if (target.user_id === ctx.userId) {
+    return { error: "You can't change your own role — ask another owner to do it." };
+  }
+
+  if (target.role === "owner" && parsed.data.role !== "owner") {
+    const { count, error: countError } = await supabase
+      .from("staff_memberships")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", ctx.organization.id)
+      .eq("role", "owner")
+      .neq("id", parsed.data.membershipId);
+    if (countError) {
+      return { error: `Couldn't check the remaining owners: ${countError.message}` };
+    }
+    if (!count) {
+      return { error: "Can't demote the only owner — promote someone else first." };
+    }
+  }
+
+  const branchId = parsed.data.role === "owner" ? null : parsed.data.branchId || null;
+  if (parsed.data.role !== "owner" && !branchId) {
+    return { error: "Pick a branch for this role." };
+  }
+  // Allow keeping this person's existing branch even if it's since been
+  // archived (matches the Roles page's own EditStaffMemberSheet options —
+  // see the comment there), but any *new* branch must be active.
+  if (branchId && branchId !== target.branch_id && !ctx.branches.some((b) => b.id === branchId && b.status === "active")) {
+    return { error: "That branch doesn't belong to this organization, or has been archived." };
+  }
+
+  const { error } = await supabase
+    .from("staff_memberships")
+    .update({ role: parsed.data.role, branch_id: branchId })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", parsed.data.membershipId);
+
+  if (error) {
+    return { error: `Couldn't update this person: ${error.message}` };
+  }
+
+  revalidatePath("/dashboard/staff");
+  return { error: null, ok: true };
+}
+
+export type ResetStaffLoginPasswordState = {
+  error: string | null;
+  reset: { username: string; password: string } | null;
+};
+
+/**
+ * An owner-provisioned username login (createStaffLogin above) has no
+ * real email or phone this app can send a reset link to — the forgot-
+ * password flow's `.email()` validation already rejects a bare username,
+ * so there's no self-service path for someone who's forgotten it. This is
+ * the practical alternative: an owner generates a fresh temp password the
+ * same way createStaffLogin does, shown once, and the account is marked
+ * must_change_password again so the next sign-in forces a real one.
+ */
+export async function resetStaffLoginPassword(
+  _prev: ResetStaffLoginPasswordState,
+  formData: FormData,
+): Promise<ResetStaffLoginPasswordState> {
+  const membershipId = z.string().uuid().parse(formData.get("membershipId"));
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    return { error: "Only an owner can reset someone's password.", reset: null };
+  }
+
+  const supabase = await createClient();
+  const { data: target, error: loadError } = await supabase
+    .from("staff_memberships")
+    .select("user_id, username")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", membershipId)
+    .maybeSingle();
+
+  if (loadError || !target) {
+    return { error: "Couldn't find this person.", reset: null };
+  }
+  if (!target.username) {
+    return {
+      error: "This person signs in with their own email — they can use \"Forgot password?\" on the sign-in page instead.",
+      reset: null,
+    };
+  }
+
+  const password = generateTempPassword();
+  const serviceClient = createServiceClient();
+  const { error: updateError } = await serviceClient.auth.admin.updateUserById(target.user_id, { password });
+  if (updateError) {
+    return { error: `Couldn't reset this password: ${updateError.message}`, reset: null };
+  }
+
+  const { error: membershipError } = await supabase
+    .from("staff_memberships")
+    .update({ must_change_password: true })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", membershipId);
+  if (membershipError) {
+    return { error: `Password was reset, but couldn't flag it for change: ${membershipError.message}`, reset: null };
+  }
+
+  return { error: null, reset: { username: target.username, password } };
 }

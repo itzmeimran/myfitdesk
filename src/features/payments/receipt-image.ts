@@ -329,7 +329,9 @@ function renderLayout(
       ? "✓ PAID"
       : data.payment.status === "pending_confirmation"
         ? "PENDING CONFIRMATION"
-        : "CANCELLED";
+        : data.payment.status === "refunded"
+          ? "REFUNDED"
+          : "CANCELLED";
   const badgeColor = data.payment.status === "succeeded" ? COLOR.ink : COLOR.accent;
   const badgeTextColor = data.payment.status === "succeeded" ? COLOR.hi : COLOR.accent;
 

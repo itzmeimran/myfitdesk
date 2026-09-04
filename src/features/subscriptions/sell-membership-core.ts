@@ -6,7 +6,7 @@ import type { Database } from "@/core/db/database.types";
 import { toMinorUnits, formatMinor } from "@/core/money/format";
 import { addDaysToIsoDate, formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { sendEmail } from "@/features/email/email.service";
-import { membershipCreatedEmail } from "@/features/email/templates";
+import { membershipCreatedEmail, gymContactInfoFromOrg } from "@/features/email/templates";
 import { createNotification } from "@/features/notifications/create-notification";
 
 export type SellMembershipInput = {
@@ -40,8 +40,41 @@ export async function sellMembershipCore(
     return { error: "That doesn't look like a valid price." };
   }
 
-  if (!ctx.currentBranch) {
-    return { error: "This organization has no branch to sell a membership from yet." };
+  // Always file the term under the *member's own* branch, not whichever
+  // branch happens to be selected in the caller's `?branch=` scope — a
+  // member detail page reached via a stale link, a bookmark, or another
+  // screen's branch context (the viewer's current branch and the member's
+  // home branch can legitimately differ) would otherwise silently sell a
+  // membership that vanishes from the member's own branch view and shows
+  // up as revenue on the wrong one. RLS (members_select) already limits
+  // this to a branch the caller can actually see.
+  const { data: member, error: memberError } = await supabase
+    .from("members")
+    .select("branch_id")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", input.memberId)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (memberError || !member) {
+    return { error: "Couldn't find this member." };
+  }
+  const branchId = member.branch_id;
+
+  // Only needed for a fully-custom membership (no plan) below — a plan
+  // already carries its own currency snapshot. Fetched unconditionally
+  // here so the "member not found" and "branch not found" errors both
+  // surface before any plan lookup, same ordering as before this branch
+  // fix (custom currency previously defaulted to
+  // organizations.default_currency, ignoring the branch's own currency).
+  const { data: branch, error: branchError } = await supabase
+    .from("branches")
+    .select("currency")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", branchId)
+    .maybeSingle();
+  if (branchError || !branch) {
+    return { error: "Couldn't find this member's branch." };
   }
 
   let planNameSnapshot: string;
@@ -78,7 +111,7 @@ export async function sellMembershipCore(
     const durationDays = Number(input.durationDays);
     planNameSnapshot = input.planName!.trim();
     listPriceMinor = agreedPriceMinor;
-    currency = ctx.organization.default_currency;
+    currency = branch.currency;
     endDate = addDaysToIsoDate(input.startDate, durationDays - 1);
   }
 
@@ -111,7 +144,7 @@ export async function sellMembershipCore(
     .insert({
       organization_id: ctx.organization.id,
       member_id: input.memberId,
-      branch_id: ctx.currentBranch.id,
+      branch_id: branchId,
       plan_id: input.planId || null,
       plan_name_snapshot: planNameSnapshot,
       start_date: input.startDate,
@@ -152,7 +185,7 @@ export async function sellMembershipCore(
 
   await createNotification(supabase, {
     organizationId,
-    branchId: ctx.currentBranch.id,
+    branchId,
     type: "plan_changed",
     title: existing ? "Membership changed" : "Membership sold",
     description: `${planNameSnapshot} — ${emailAmount}`,
@@ -178,6 +211,7 @@ export async function sellMembershipCore(
       startDate: formatIsoDateForDisplay(startDate),
       expiryDate: formatIsoDateForDisplay(endDate),
       amount: emailAmount,
+      gymInfo: gymContactInfoFromOrg(ctx.organization),
     });
     await sendEmail({
       to: member.email,

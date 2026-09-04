@@ -5,6 +5,8 @@ import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { sellMembershipCore } from "@/features/subscriptions/sell-membership-core";
+import { addDaysToIsoDate } from "@/core/dates/add-days";
+import { daysBetweenIso, todayIsoDate } from "@/core/membership/status";
 
 const sellMembershipSchema = z
   .object({
@@ -82,4 +84,90 @@ export async function sellMembership(
   revalidatePath("/dashboard");
 
   return { error: null, subscriptionId: result.subscriptionId, endDate: result.endDate };
+}
+
+const subscriptionIdSchema = z.object({ subscriptionId: z.string().uuid() });
+
+/**
+ * Pauses an active membership's countdown. See core/membership/status.ts's
+ * deriveMembershipStatus for how "frozen" is displayed (as "Frozen",
+ * unconditionally — never Expiring/Expired while paused) and
+ * unfreezeSubscription below for how the paused days are given back.
+ */
+export async function freezeSubscription(formData: FormData): Promise<void> {
+  const parsed = subscriptionIdSchema.parse({ subscriptionId: formData.get("subscriptionId") });
+  const ctx = await getSessionContext();
+  // Mirrors the subscriptions_update RLS policy (app.is_owner_or_staff) —
+  // trainers have read-only access to subscriptions, same gate as
+  // sellMembership/recordPayment elsewhere in this app.
+  if (ctx.role === "trainer") {
+    throw new Error("Only an owner or staff member can freeze a membership.");
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("member_subscriptions")
+    .update({ status: "frozen", frozen_at: todayIsoDate() })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", parsed.subscriptionId)
+    .eq("status", "active");
+
+  if (error) {
+    throw new Error(`Couldn't freeze this membership: ${error.message}`);
+  }
+
+  revalidatePath("/dashboard/members");
+  revalidatePath("/dashboard");
+}
+
+/**
+ * Resumes a frozen membership — shifts end_date forward by exactly the
+ * number of days it was frozen, so the member gets back every paused day
+ * rather than losing it off their term. Guarded by the same
+ * .eq("status", "frozen") pattern confirmPayment/cancelPendingPayment use
+ * elsewhere, so a double-submit can't shift end_date twice.
+ */
+export async function unfreezeSubscription(formData: FormData): Promise<void> {
+  const parsed = subscriptionIdSchema.parse({ subscriptionId: formData.get("subscriptionId") });
+  const ctx = await getSessionContext();
+  if (ctx.role === "trainer") {
+    throw new Error("Only an owner or staff member can unfreeze a membership.");
+  }
+
+  const supabase = await createClient();
+  const { data: sub, error: loadError } = await supabase
+    .from("member_subscriptions")
+    .select("end_date, frozen_at, status")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", parsed.subscriptionId)
+    .maybeSingle();
+
+  if (loadError || !sub) {
+    throw new Error("Couldn't find this membership.");
+  }
+  if (sub.status !== "frozen") {
+    // Already resolved by an earlier submit or another tab — no-op, same
+    // reasoning as confirmPayment's re-entry guard.
+    return;
+  }
+
+  const daysFrozen = sub.frozen_at ? Math.max(0, daysBetweenIso(sub.frozen_at, todayIsoDate())) : 0;
+  const newEndDate = addDaysToIsoDate(sub.end_date, daysFrozen);
+
+  const { error } = await supabase
+    .from("member_subscriptions")
+    .update({ status: "active", frozen_at: null, end_date: newEndDate })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", parsed.subscriptionId)
+    .eq("status", "frozen");
+
+  if (error) {
+    if (error.code === "23P01") {
+      throw new Error("Extending this membership would overlap another active term for this member.");
+    }
+    throw new Error(`Couldn't unfreeze this membership: ${error.message}`);
+  }
+
+  revalidatePath("/dashboard/members");
+  revalidatePath("/dashboard");
 }
