@@ -755,17 +755,16 @@ export function inviteEmail({
     previewText: `Join ${gymName} as ${roleLabel} on MyFitDesk.`,
     gymInfo,
     bodyHtml: `
-      <p style="margin:0 0 14px;">Hi,</p>
-      <p style="margin:0 0 14px;"><strong>${escapeHtml(invitedByName)}</strong> has invited you to join <strong>${escapeHtml(gymName)}</strong> on MyFitDesk as <strong>${escapeHtml(roleLabel)}</strong>.</p>
+      <p style="margin:0 0 14px;"><strong>${escapeHtml(invitedByName)}</strong> has invited you to join <strong>${escapeHtml(gymName)}</strong> on MyFitDesk as <strong>${escapeHtml(roleLabel)}</strong>. Follow the link below to set a password and finish setting up your account.</p>
       ${infoTable([
         ["Gym", gymName],
         ["Role", roleLabel],
         ["Invited by", invitedByName],
       ])}
       ${ctaButton("Accept invitation", confirmationUrl)}
-      <p style="margin:18px 0 0;color:#6f6259;font-size:11.5px;">This link will ask you to set a password and takes you straight into MyFitDesk. It expires soon — if it's no longer valid, ask ${escapeHtml(invitedByName)} to send a new one. If you weren't expecting this, you can ignore this email.</p>`,
+      <p style="margin:18px 0 0;color:#6f6259;font-size:11.5px;">This link expires soon — if it's no longer valid, ask ${escapeHtml(invitedByName)} to send a new one. If you weren't expecting this, you can ignore this email.</p>`,
   });
-  const text = `${invitedByName} has invited you to join ${gymName} on MyFitDesk as ${roleLabel}.\n\nAccept your invitation:\n${confirmationUrl}\n\nThis link will ask you to set a password and takes you straight into MyFitDesk. It expires soon -- if it's no longer valid, ask ${invitedByName} to send a new one. If you weren't expecting this, you can ignore this email.${textFooter(gymInfo)}`;
+  const text = `${invitedByName} has invited you to join ${gymName} on MyFitDesk as ${roleLabel}.\n\nFollow the link below to set a password and finish setting up your account:\n${confirmationUrl}\n\nThis link expires soon -- if it's no longer valid, ask ${invitedByName} to send a new one. If you weren't expecting this, you can ignore this email.${textFooter(gymInfo)}`;
   return { subject, html, text };
 }
 

@@ -1000,6 +1000,40 @@ how this app's email (Resend SMTP) and SMS (MSG91) integrations already work.
   before relying on this in production. Connect a real account, send a real payment link, and pay it
   from a test UPI app to confirm end-to-end before advertising this to gym owners.
 
+### OPEN: the email layout in this repo and the one pasted into Supabase have drifted
+
+Not a bug to fix blindly — an unresolved decision, recorded here so it isn't lost. Two different
+branded email designs currently exist:
+
+- **In this repo** (`layout()` in `src/features/email/templates.ts`, since the "Rebuild receipt email
+  as the receipt design; make all emails responsive" pass): a 560px card on `#ede4d6`, Space
+  Grotesk / Archivo Black webfonts with system fallbacks, a plain "MyFitDesk" wordmark, `.fd-*`
+  responsive classes, and gym contact lines in the footer (`gymInfo`). It has **no** header-label /
+  eyebrow / heading / footer-override slots — every email is header + body + footer.
+- **Pasted into the Supabase dashboard** (Authentication → Email Templates → Confirm signup): the
+  *previous* design — a 600px card on `#e8e0d3`, Arial throughout, the MYFIT/DESK bookend wordmark,
+  an "ACCOUNT SETUP" header label, a "STEP 1 OF 2" accent eyebrow, a 30px headline, and an ink CTA
+  block with `#f2c14e` text.
+
+So a signup confirmation sent by **this app** (the primary path, `emailVerificationEmail()` over
+Resend) looks different from one sent by **Supabase** (the no-Resend fallback, using the pasted
+template). `npm run templates:auth-email` regenerates `supabase/email-templates/*.html` from the
+*current* repo layout, so re-pasting those six files is what would converge the two — on the newer
+design. Converging on the older one instead would mean reverting the layout half of that rebuild
+pass, which would also lose its responsive and webfont work.
+
+**Nothing here is broken** — both designs render correctly and every link works. It is purely a
+consistency question, and which design wins is a product call that hasn't been made. Don't
+"fix" it by quietly changing one side.
+
+Related: an earlier local commit tried to close this by filling the *old* layout's
+header-label/eyebrow/heading slots for `inviteEmail()`. It could not be rebased once the layout was
+rewritten (those slots no longer exist) and was deliberately not replayed — replaying it would have
+reverted the rebuild. It is preserved in full on the `backup/invite-email-old-layout` branch
+(commit `17dbdab`) rather than dropped. What *was* portable from it — dropping a redundant "Hi,"
+opener and folding the call to action into the lead sentence — is applied to `inviteEmail()` on the
+current layout.
+
 ### Paste-ready templates for every Supabase Auth email slot
 
 Before this pass, `src/features/email/templates.ts` only had reference HTML for two of Supabase's
