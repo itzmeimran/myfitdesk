@@ -1,8 +1,123 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { addDaysIso, EXPIRING_SOON_DAYS, todayIsoDate } from "@/core/membership/status";
 import { startOfMonthUtcIso } from "@/core/dates/timezone";
+import {
+  addDaysIso,
+  COUNTABLE_TERM_STATUSES,
+  daysBetweenIso,
+  EXPIRING_SOON_DAYS,
+  LIVE_TERM_STATUSES,
+  todayIsoInTimeZone,
+} from "@/core/membership/status";
+
+/**
+ * Every count below is a count of *members*, never of subscription rows.
+ *
+ * A member legitimately owns several rows at once — the term they're using
+ * now, a renewal booked to start when it ends, and every term they've
+ * already burned through. Counting rows made one member show up twice in
+ * "Active", and made members who had already renewed keep counting in
+ * "Expired" alongside their new term (verified against live data: two
+ * members on the Fitness centre branch were being counted as Active *and*
+ * Expired simultaneously). Three further rules the row-counting version
+ * got wrong, all fixed here:
+ *
+ *  - soft-deleted members must contribute nothing. Their subscription rows
+ *    survive deletion by design (P0.4 — history is never destroyed), so
+ *    they have to be filtered out at read time. That's the `members!inner`
+ *    embed plus `members.deleted_at=is.null`, which makes Postgres do the
+ *    join rather than costing a second round trip.
+ *  - a term that hasn't started yet is a booking, not a live membership.
+ *  - a row explicitly marked `expired` is expired, even though the old
+ *    `status in ('active','frozen')` filter dropped those rows entirely.
+ *
+ * "Today" always comes from the branch's own timezone, never UTC — see
+ * todayIsoInTimeZone.
+ */
+/** Subscription rows joined to a non-deleted member. Selecting the embed
+ * with `!inner` turns it into an inner join, so a row whose member is
+ * soft-deleted never comes back at all. */
+const MEMBER_SCOPED_SELECT = "member_id, start_date, end_date, status, members!inner(deleted_at)";
+
+type ScopedTermRow = {
+  member_id: string;
+  start_date: string;
+  end_date: string;
+  status: string;
+};
+
+/** Pulls every subscription row for a branch that belongs to a member who
+ * still exists, in one round trip, paginating past PostgREST's row cap so
+ * a large gym isn't silently truncated to the first page. */
+async function fetchScopedTerms(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchIds: string[],
+): Promise<(ScopedTermRow & { branch_id: string })[]> {
+  const PAGE = 1000;
+  const rows: (ScopedTermRow & { branch_id: string })[] = [];
+
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from("member_subscriptions")
+      .select(`branch_id, ${MEMBER_SCOPED_SELECT}`)
+      .eq("organization_id", organizationId)
+      .in("branch_id", branchIds)
+      .in("status", [...COUNTABLE_TERM_STATUSES])
+      .is("deleted_at", null)
+      .is("members.deleted_at", null)
+      .range(from, from + PAGE - 1);
+
+    if (error) throw new Error(`Failed to load memberships: ${error.message}`);
+    const page = (data ?? []) as unknown as (ScopedTermRow & { branch_id: string })[];
+    rows.push(...page);
+    if (page.length < PAGE) break;
+  }
+
+  return rows;
+}
+
+export type MembershipTally = {
+  activeMembers: number;
+  expiringMembers: number;
+  expiredMembers: number;
+};
+
+/**
+ * Folds a branch's terms into per-member counts.
+ *
+ * Active is the set of members holding a live term today; Expiring is the
+ * subset of those whose term runs out within the next 7 days; Expired is
+ * every member whose term has lapsed *and* who has not since renewed —
+ * disjoint from Active by construction, which is what stops one member
+ * being counted in both.
+ */
+export function tallyMembership(terms: ScopedTermRow[], todayIso: string): MembershipTally {
+  const cutoff = addDaysIso(todayIso, EXPIRING_SOON_DAYS);
+  const live = new Set<string>();
+  const expiringSet = new Set<string>();
+  const lapsed = new Set<string>();
+
+  for (const t of terms) {
+    const isLiveStatus = (LIVE_TERM_STATUSES as readonly string[]).includes(t.status);
+    if (isLiveStatus && t.start_date <= todayIso && t.end_date >= todayIso) {
+      live.add(t.member_id);
+      if (t.end_date <= cutoff) expiringSet.add(t.member_id);
+    } else if (t.status === "expired" || (isLiveStatus && t.end_date < todayIso)) {
+      lapsed.add(t.member_id);
+    }
+  }
+
+  let expiredMembers = 0;
+  for (const id of lapsed) if (!live.has(id)) expiredMembers += 1;
+
+  return {
+    activeMembers: live.size,
+    expiringMembers: [...expiringSet].filter((id) => live.has(id)).length,
+    expiredMembers,
+  };
+}
 
 export type OverviewStats = {
   activeMembers: number;
@@ -34,56 +149,33 @@ export async function getOverviewStats(
   supabase: SupabaseClient<Database>,
   organizationId: string,
   branchId: string | null,
+  timezone: string,
 ): Promise<OverviewStats> {
   if (!branchId) {
     return { activeMembers: 0, totalMembers: 0, expiringIn7Days: 0, expiredCount: 0 };
   }
 
-  const todayStr = todayIsoDate();
-  const in7DaysStr = addDaysIso(todayStr, EXPIRING_SOON_DAYS);
+  const todayStr = todayIsoInTimeZone(timezone);
 
-  // Nothing ever flips `member_subscriptions.status` from `active` to
-  // `expired` (no cron/trigger exists), so "expired" is derived from
-  // `end_date` here rather than trusted from the stored status — see
-  // src/core/membership/status.ts, the single source of truth this mirrors.
-  // "Active" is the live-membership total (includes the Expiring subset);
-  // "Expiring"/"Expired" are the two disjoint highlighted slices of it.
-  const [totalMembers, activeSubs, expiringSubs, expiredSubs] = await Promise.all([
+  const [totalMembers, terms] = await Promise.all([
     supabase
       .from("members")
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
       .is("deleted_at", null),
-    supabase
-      .from("member_subscriptions")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", organizationId)
-      .eq("branch_id", branchId)
-      .eq("status", "active")
-      .gte("end_date", todayStr),
-    supabase
-      .from("member_subscriptions")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", organizationId)
-      .eq("branch_id", branchId)
-      .eq("status", "active")
-      .gte("end_date", todayStr)
-      .lte("end_date", in7DaysStr),
-    supabase
-      .from("member_subscriptions")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", organizationId)
-      .eq("branch_id", branchId)
-      .eq("status", "active")
-      .lt("end_date", todayStr),
+    fetchScopedTerms(supabase, organizationId, [branchId]),
   ]);
+
+  if (totalMembers.error) throw new Error(`Failed to count members: ${totalMembers.error.message}`);
+
+  const tally = tallyMembership(terms, todayStr);
 
   return {
     totalMembers: totalMembers.count ?? 0,
-    activeMembers: activeSubs.count ?? 0,
-    expiringIn7Days: expiringSubs.count ?? 0,
-    expiredCount: expiredSubs.count ?? 0,
+    activeMembers: tally.activeMembers,
+    expiringIn7Days: tally.expiringMembers,
+    expiredCount: tally.expiredMembers,
   };
 }
 
@@ -94,19 +186,34 @@ export type RevenueSummary = {
   currency: string;
 };
 
-/** Sums this calendar month's succeeded payments plus everything still
+export const EMPTY_REVENUE: RevenueSummary = {
+  collectedMinor: 0,
+  pendingMinor: 0,
+  pendingCount: 0,
+  currency: "INR",
+};
+
+/**
+ * Sums this calendar month's succeeded payments plus everything still
  * pending confirmation, for the Overview/Payments "Collected" cards.
- * `timeZone` should be the org's own (organizations.default_timezone) —
- * "this month" is evaluated in the gym's timezone, not the server's. */
+ *
+ * Financial totals are owner-only (P0.2), so this is never called for a
+ * staff or trainer session — see `canSeeFinancialReports` in
+ * src/core/auth/permissions.ts and the callers that gate on it. RLS is the
+ * real boundary; this is the second lock, not the only one.
+ *
+ * `timeZone` should be the gym's own (organizations.default_timezone, or
+ * the branch's) — "this month" is evaluated as that gym observes it, and
+ * resolved to a real instant, since `paid_at` is a timestamptz and a bare
+ * date string would be read as midnight UTC. See startOfMonthUtcIso.
+ */
 export async function getRevenueSummary(
   supabase: SupabaseClient<Database>,
   organizationId: string,
   branchId: string | null,
   timeZone: string,
 ): Promise<RevenueSummary> {
-  if (!branchId) {
-    return { collectedMinor: 0, pendingMinor: 0, pendingCount: 0, currency: "INR" };
-  }
+  if (!branchId) return EMPTY_REVENUE;
 
   const monthStart = startOfMonthUtcIso(timeZone);
 
@@ -139,54 +246,38 @@ export async function getRevenueSummary(
 
 export type BranchStripItem = { id: string; name: string; active: number; expiring: number };
 
-/** Active + expiring-in-7-days counts for every branch in the org, for the
- * Overview "Across branches" strip. */
+/** Active + expiring-in-7-days member counts for every branch in the org,
+ * for the Overview "Across branches" strip. One query for all branches,
+ * tallied per branch through the same `tallyMembership` the Overview tiles
+ * use, so a branch card and that branch's own Overview can never disagree. */
 export async function getBranchStrip(
   supabase: SupabaseClient<Database>,
   organizationId: string,
-  branches: { id: string; name: string }[],
+  branches: { id: string; name: string; timezone: string }[],
 ): Promise<BranchStripItem[]> {
   if (branches.length === 0) return [];
 
-  const branchIds = branches.map((b) => b.id);
-  const todayStr = todayIsoDate();
-  const in7DaysStr = addDaysIso(todayStr, EXPIRING_SOON_DAYS);
+  const terms = await fetchScopedTerms(
+    supabase,
+    organizationId,
+    branches.map((b) => b.id),
+  );
+  const byBranch = groupByBranch(terms);
 
-  const [activeRes, expiringRes] = await Promise.all([
-    supabase
-      .from("member_subscriptions")
-      .select("branch_id")
-      .eq("organization_id", organizationId)
-      .eq("status", "active")
-      .gte("end_date", todayStr)
-      .in("branch_id", branchIds),
-    supabase
-      .from("member_subscriptions")
-      .select("branch_id")
-      .eq("organization_id", organizationId)
-      .eq("status", "active")
-      .gte("end_date", todayStr)
-      .lte("end_date", in7DaysStr)
-      .in("branch_id", branchIds),
-  ]);
+  return branches.map((b) => {
+    const tally = tallyMembership(byBranch.get(b.id) ?? [], todayIsoInTimeZone(b.timezone));
+    return { id: b.id, name: b.name, active: tally.activeMembers, expiring: tally.expiringMembers };
+  });
+}
 
-  if (activeRes.error) throw new Error(`Failed to load branch stats: ${activeRes.error.message}`);
-  if (expiringRes.error) throw new Error(`Failed to load branch stats: ${expiringRes.error.message}`);
-
-  const countBy = (rows: { branch_id: string }[]) => {
-    const counts = new Map<string, number>();
-    for (const row of rows) counts.set(row.branch_id, (counts.get(row.branch_id) ?? 0) + 1);
-    return counts;
-  };
-  const activeCounts = countBy(activeRes.data ?? []);
-  const expiringCounts = countBy(expiringRes.data ?? []);
-
-  return branches.map((b) => ({
-    id: b.id,
-    name: b.name,
-    active: activeCounts.get(b.id) ?? 0,
-    expiring: expiringCounts.get(b.id) ?? 0,
-  }));
+function groupByBranch<T extends { branch_id: string }>(rows: T[]): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const r of rows) {
+    const list = map.get(r.branch_id);
+    if (list) list.push(r);
+    else map.set(r.branch_id, [r]);
+  }
+  return map;
 }
 
 export type BranchStatsItem = {
@@ -199,87 +290,67 @@ export type BranchStatsItem = {
   revenueMinor: number;
 };
 
-/** Active/expiring-in-7-days counts plus this month's collected revenue for
- * every branch in the org, for the Branches screen's stat cards. Like
- * `getBranchStrip`, but adds revenue — kept separate rather than folding
- * revenue into `getBranchStrip` itself, since the Overview strip and the
- * branch-switch sheet that also call it don't need the extra query. */
+/** Like `getBranchStrip`, plus this month's collected revenue — the
+ * Branches screen's stat cards. Kept separate so the Overview strip and the
+ * branch-switch sheet don't pay for the extra payments query (which they
+ * also must not run at all for a non-owner — see the `includeRevenue`
+ * flag, set by the caller from `ctx.role`). */
 export async function getBranchStats(
   supabase: SupabaseClient<Database>,
   organizationId: string,
   branches: { id: string; name: string; timezone: string; currency: string }[],
+  includeRevenue: boolean,
 ): Promise<BranchStatsItem[]> {
   if (branches.length === 0) return [];
 
   const branchIds = branches.map((b) => b.id);
-  const todayStr = todayIsoDate();
-  const in7DaysStr = addDaysIso(todayStr, EXPIRING_SOON_DAYS);
-
   // Revenue is queried per branch (not batched with one shared monthStart
-  // like active/expiring below) because "this month" has to be evaluated
-  // in *that branch's own* timezone — branches can have distinct
-  // timezones (branches.timezone, independently editable from the org
-  // default), so a single shared boundary would misattribute a payment
-  // taken near midnight for any branch not on that one timezone.
-  const [activeRes, expiringRes, ...revenueResults] = await Promise.all([
-    supabase
-      .from("member_subscriptions")
-      .select("branch_id")
-      .eq("organization_id", organizationId)
-      .eq("status", "active")
-      .gte("end_date", todayStr)
-      .in("branch_id", branchIds),
-    supabase
-      .from("member_subscriptions")
-      .select("branch_id")
-      .eq("organization_id", organizationId)
-      .eq("status", "active")
-      .gte("end_date", todayStr)
-      .lte("end_date", in7DaysStr)
-      .in("branch_id", branchIds),
+  // like the terms above) because "this month" has to be evaluated in
+  // *that branch's own* timezone — branches can have distinct timezones
+  // (branches.timezone, independently editable from the org default), so a
+  // single shared boundary would misattribute a payment taken near
+  // midnight for any branch not on that one timezone.
+  const [terms, ...revenueResults] = await Promise.all([
+    fetchScopedTerms(supabase, organizationId, branchIds),
     ...branches.map((b) =>
-      supabase
-        .from("payments")
-        .select("amount_minor")
-        .eq("organization_id", organizationId)
-        .eq("branch_id", b.id)
-        .eq("status", "succeeded")
-        .gte("paid_at", startOfMonthUtcIso(b.timezone)),
+      includeRevenue
+        ? supabase
+            .from("payments")
+            .select("amount_minor")
+            .eq("organization_id", organizationId)
+            .eq("branch_id", b.id)
+            .eq("status", "succeeded")
+            .gte("paid_at", startOfMonthUtcIso(b.timezone))
+        : Promise.resolve({ data: [], error: null }),
     ),
   ]);
 
-  if (activeRes.error) throw new Error(`Failed to load branch stats: ${activeRes.error.message}`);
-  if (expiringRes.error) throw new Error(`Failed to load branch stats: ${expiringRes.error.message}`);
   for (const r of revenueResults) {
     if (r.error) throw new Error(`Failed to load branch stats: ${r.error.message}`);
   }
 
-  const countBy = (rows: { branch_id: string }[]) => {
-    const counts = new Map<string, number>();
-    for (const row of rows) counts.set(row.branch_id, (counts.get(row.branch_id) ?? 0) + 1);
-    return counts;
-  };
-  const activeCounts = countBy(activeRes.data ?? []);
-  const expiringCounts = countBy(expiringRes.data ?? []);
-
+  const byBranch = groupByBranch(terms);
   const revenueByBranch = new Map<string, number>();
   branches.forEach((b, i) => {
     const rows = revenueResults[i].data ?? [];
     revenueByBranch.set(
       b.id,
-      rows.reduce((sum, p) => sum + p.amount_minor, 0),
+      rows.reduce((sum, r) => sum + r.amount_minor, 0),
     );
   });
 
-  return branches.map((b) => ({
-    id: b.id,
-    name: b.name,
-    timezone: b.timezone,
-    currency: b.currency,
-    active: activeCounts.get(b.id) ?? 0,
-    expiring: expiringCounts.get(b.id) ?? 0,
-    revenueMinor: revenueByBranch.get(b.id) ?? 0,
-  }));
+  return branches.map((b) => {
+    const tally = tallyMembership(byBranch.get(b.id) ?? [], todayIsoInTimeZone(b.timezone));
+    return {
+      id: b.id,
+      name: b.name,
+      timezone: b.timezone,
+      currency: b.currency,
+      active: tally.activeMembers,
+      expiring: tally.expiringMembers,
+      revenueMinor: revenueByBranch.get(b.id) ?? 0,
+    };
+  });
 }
 
 export type ExpiringSoonItem = {
@@ -292,25 +363,31 @@ export type ExpiringSoonItem = {
   daysLeft: number;
 };
 
-/** The soonest-expiring active subscriptions on this branch, for the
- * Overview "Expiring this week" list. */
+/** The soonest-expiring live memberships on this branch, for the Overview
+ * "Expiring this week" list. Bounded to terms that have actually started
+ * and to members who still exist, so it lists exactly the members the
+ * "Expiring in 7 days" tile counts. */
 export async function getExpiringSoon(
   supabase: SupabaseClient<Database>,
   organizationId: string,
   branchId: string | null,
+  timezone: string,
   limit = 5,
 ): Promise<ExpiringSoonItem[]> {
   if (!branchId) return [];
 
-  const todayStr = todayIsoDate();
+  const todayStr = todayIsoInTimeZone(timezone);
   const in7DaysStr = addDaysIso(todayStr, EXPIRING_SOON_DAYS);
 
   const { data: subs, error } = await supabase
     .from("member_subscriptions")
-    .select("id, member_id, end_date, plan_name_snapshot")
+    .select("id, member_id, end_date, plan_name_snapshot, members!inner(deleted_at)")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
-    .eq("status", "active")
+    .in("status", [...LIVE_TERM_STATUSES])
+    .is("deleted_at", null)
+    .is("members.deleted_at", null)
+    .lte("start_date", todayStr)
     .gte("end_date", todayStr)
     .lte("end_date", in7DaysStr)
     .order("end_date", { ascending: true })
@@ -333,11 +410,6 @@ export async function getExpiringSoon(
 
   return subs.map((s) => {
     const m = byId.get(s.member_id);
-    // Query is already bounded to [todayStr, in7DaysStr], so this is always >= 0.
-    const daysLeft = Math.round(
-      (new Date(`${s.end_date}T00:00:00.000Z`).getTime() - new Date(`${todayStr}T00:00:00.000Z`).getTime()) /
-        86_400_000,
-    );
     return {
       subscriptionId: s.id,
       memberId: s.member_id,
@@ -345,44 +417,53 @@ export async function getExpiringSoon(
       phone: m?.phone_e164 ?? null,
       plan: s.plan_name_snapshot,
       endsOn: s.end_date,
-      daysLeft,
+      // Query is already bounded to [todayStr, in7DaysStr], so this is >= 0.
+      daysLeft: daysBetweenIso(todayStr, s.end_date),
     };
   });
 }
 
 export type LapsedSummary = { total: number; last30Days: number };
 
-/** Expired-subscription counts for the Overview "Lapsed memberships" card. */
+/** Expired-*member* counts for the Overview "Lapsed memberships" card —
+ * members whose term ran out and who haven't renewed since. `total` is the
+ * same number as the Expired tile by construction (both come from
+ * `tallyMembership`), which it previously wasn't. */
 export async function getLapsedSummary(
   supabase: SupabaseClient<Database>,
   organizationId: string,
   branchId: string | null,
+  timezone: string,
 ): Promise<LapsedSummary> {
   if (!branchId) return { total: 0, last30Days: 0 };
 
-  const todayStr = todayIsoDate();
+  const todayStr = todayIsoInTimeZone(timezone);
   const cutoff = addDaysIso(todayStr, -30);
+  const terms = await fetchScopedTerms(supabase, organizationId, [branchId]);
 
-  const [totalRes, recentRes] = await Promise.all([
-    supabase
-      .from("member_subscriptions")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", organizationId)
-      .eq("branch_id", branchId)
-      .eq("status", "active")
-      .lt("end_date", todayStr),
-    supabase
-      .from("member_subscriptions")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", organizationId)
-      .eq("branch_id", branchId)
-      .eq("status", "active")
-      .lt("end_date", todayStr)
-      .gte("end_date", cutoff),
-  ]);
+  const live = new Set<string>();
+  for (const t of terms) {
+    if (
+      (LIVE_TERM_STATUSES as readonly string[]).includes(t.status) &&
+      t.start_date <= todayStr &&
+      t.end_date >= todayStr
+    ) {
+      live.add(t.member_id);
+    }
+  }
 
-  if (totalRes.error) throw new Error(`Failed to load lapsed memberships: ${totalRes.error.message}`);
-  if (recentRes.error) throw new Error(`Failed to load lapsed memberships: ${recentRes.error.message}`);
+  const lapsedEnd = new Map<string, string>();
+  for (const t of terms) {
+    const lapsed =
+      t.status === "expired" ||
+      ((LIVE_TERM_STATUSES as readonly string[]).includes(t.status) && t.end_date < todayStr);
+    if (!lapsed || live.has(t.member_id)) continue;
+    const prev = lapsedEnd.get(t.member_id);
+    if (!prev || t.end_date > prev) lapsedEnd.set(t.member_id, t.end_date);
+  }
 
-  return { total: totalRes.count ?? 0, last30Days: recentRes.count ?? 0 };
+  let last30Days = 0;
+  for (const end of lapsedEnd.values()) if (end >= cutoff) last30Days += 1;
+
+  return { total: lapsedEnd.size, last30Days };
 }

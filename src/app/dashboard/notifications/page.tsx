@@ -2,7 +2,8 @@ import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { listNotifications } from "@/features/notifications/queries";
-import { getExpiringSoon, getRevenueSummary } from "@/features/dashboard/queries";
+import { getExpiringSoon, getRevenueSummary, EMPTY_REVENUE } from "@/features/dashboard/queries";
+import { canHandlePayments } from "@/core/auth/permissions";
 import { listPendingConfirmationPayments } from "@/features/payments/queries";
 import { markAllNotificationsRead } from "@/features/notifications/actions";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
@@ -29,20 +30,21 @@ export default async function NotificationsPage({
   const ctx = await getSessionContext(resolveBranchParam(await searchParams));
   const supabase = await createClient();
   const branchId = ctx.currentBranch?.id ?? null;
-  const canSeePayments = ctx.role !== "trainer";
+  const tz = ctx.currentBranch?.timezone ?? ctx.organization.default_timezone;
+  const canSeePayments = canHandlePayments(ctx.role);
 
   const [activity, expiring, pendingPayments, revenue] = await Promise.all([
-    listNotifications(supabase, ctx.organization.id, branchId),
-    getExpiringSoon(supabase, ctx.organization.id, branchId),
+    listNotifications(supabase, ctx.organization.id, ctx.userId, branchId),
+    getExpiringSoon(supabase, ctx.organization.id, branchId, tz),
     canSeePayments
       ? listPendingConfirmationPayments(supabase, ctx.organization.id, branchId ?? "")
       : Promise.resolve([]),
     canSeePayments
-      ? getRevenueSummary(supabase, ctx.organization.id, branchId, ctx.organization.default_timezone)
-      : Promise.resolve({ pendingCount: 0, collectedMinor: 0, pendingMinor: 0, currency: "INR" }),
+      ? getRevenueSummary(supabase, ctx.organization.id, branchId, tz)
+      : Promise.resolve(EMPTY_REVENUE),
   ]);
 
-  const unread = activity.filter((n) => !n.read_at);
+  const unread = activity.filter((n) => !n.readAt);
   const branchSuffix = branchId ? `?branch=${branchId}` : "";
   const needsAttentionCount = expiring.length + (canSeePayments ? revenue.pendingCount : 0);
 
@@ -121,10 +123,10 @@ export default async function NotificationsPage({
               <div
                 key={n.id}
                 className={`flex items-start gap-3 border-b border-line py-3 last:border-b-0 ${
-                  n.read_at ? "" : "bg-hi/10"
+                  n.readAt ? "" : "bg-hi/10"
                 }`}
               >
-                <span className={`mt-1.5 h-1.5 w-1.5 flex-shrink-0 rounded-full ${n.read_at ? "bg-line" : "bg-accent"}`} />
+                <span className={`mt-1.5 h-1.5 w-1.5 flex-shrink-0 rounded-full ${n.readAt ? "bg-line" : "bg-accent"}`} />
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="text-[13px] font-bold">{n.title}</span>
                   {n.description ? <span className="text-[11.5px] text-mute">{n.description}</span> : null}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, useTransition, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 const FILTERS = ["All", "Active", "Expiring", "Expired"] as const;
@@ -19,6 +19,16 @@ export function MembersFilterBar({ addTrigger }: { addTrigger: ReactNode }) {
   const [query, setQuery] = useState(urlQuery);
   const [syncedQuery, setSyncedQuery] = useState(urlQuery);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Drives the spinner in the search field. Wrapping the navigation in a
+  // transition also makes stale results a non-issue: if the user keeps
+  // typing, React abandons the in-flight render for the newer one instead
+  // of letting an older response land last and overwrite the list.
+  const [isSearching, startTransition] = useTransition();
+  // True only while the typed query is ahead of what the URL (and so the
+  // rendered list) reflects — covers the debounce window as well as the
+  // request itself, so the indicator appears on the first keystroke rather
+  // than 300ms later.
+  const pending = isSearching || query !== urlQuery;
 
   // Adjust local state during render when the URL changes elsewhere (e.g. a
   // filter chip resets ?q=) — the React-recommended alternative to
@@ -35,7 +45,9 @@ export function MembersFilterBar({ addTrigger }: { addTrigger: ReactNode }) {
       else params.set(key, value);
     }
     params.delete("page");
-    router.push(`${pathname}?${params.toString()}`);
+    startTransition(() => {
+      router.push(`${pathname}?${params.toString()}`);
+    });
   }
 
   function onQueryChange(value: string) {
@@ -53,8 +65,29 @@ export function MembersFilterBar({ addTrigger }: { addTrigger: ReactNode }) {
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
             placeholder="Search name or phone"
+            aria-busy={pending}
             className="min-h-[44px] w-full min-w-0 border-none bg-transparent text-[13px] text-ink outline-none placeholder:text-mute"
           />
+          {pending ? (
+            <span
+              aria-label="Searching"
+              role="status"
+              className="h-3.5 w-3.5 flex-shrink-0 animate-spin rounded-full border-[1.5px] border-line border-t-accent"
+            />
+          ) : query ? (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => {
+                setQuery("");
+                if (debounceRef.current) clearTimeout(debounceRef.current);
+                pushParams({ q: null });
+              }}
+              className="flex-shrink-0 px-1 text-[13px] leading-none text-mute hover:text-ink"
+            >
+              ×
+            </button>
+          ) : null}
         </label>
         {addTrigger}
       </div>

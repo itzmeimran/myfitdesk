@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
+import { todayIsoInTimeZone } from "@/core/membership/status";
 import { createClient } from "@/core/db/server-client";
 import { listMembersWithStatus } from "@/features/members/queries";
 import { listActivePlans } from "@/features/subscriptions/queries";
@@ -40,9 +41,17 @@ export default async function MembersPage({
     );
   }
 
+  const todayIso = todayIsoInTimeZone(ctx.currentBranch.timezone);
   const supabase = await createClient();
   const [{ items: allMembers, truncated }, plans, staff] = await Promise.all([
-    listMembersWithStatus(supabase, ctx.organization.id, ctx.currentBranch.id, sp.q, ctx.organization.grace_period_days),
+    listMembersWithStatus(
+      supabase,
+      ctx.organization.id,
+      ctx.currentBranch.id,
+      todayIso,
+      sp.q,
+      ctx.organization.grace_period_days,
+    ),
     listActivePlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
     listStaffMemberships(supabase, ctx.organization.id),
   ]);

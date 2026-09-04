@@ -43,3 +43,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Ad-hoc rendered email previews (scratch output, regenerate as needed)
+.email-preview/

@@ -1,7 +1,6 @@
 import { Suspense } from "react";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
-import { getBranchStrip } from "@/features/dashboard/queries";
 import { countUnreadNotifications } from "@/features/notifications/queries";
 import { BranchSwitchSheet } from "@/features/branches/components/BranchSwitchSheet";
 import { NotificationsBell } from "@/features/notifications/components/NotificationsBell";
@@ -44,11 +43,11 @@ function SidebarFallback() {
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const ctx = await getSessionContext();
   const supabase = await createClient();
-  const [branchStrip, unreadNotifications] = await Promise.all([
-    getBranchStrip(supabase, ctx.organization.id, ctx.branches.filter((b) => b.status === "active")),
-    countUnreadNotifications(supabase, ctx.organization.id),
-  ]);
-  const stats = new Map(branchStrip.map((b) => [b.id, { active: b.active, expiring: b.expiring }]));
+  // The only query this layout still runs. The per-branch counts that used
+  // to be computed here on every navigation now load when the branch-switch
+  // sheet is actually opened (getBranchSwitchStats), and the bell no longer
+  // re-fetches this number client-side on top of it.
+  const unreadNotifications = await countUnreadNotifications(supabase, ctx.organization.id);
 
   return (
     <ToastProvider>
@@ -99,12 +98,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
             <BranchSwitchSheet
               organizationName={ctx.organization.name}
               branches={ctx.branches.filter((b) => b.status === "active")}
-              stats={stats}
             />
           </Suspense>
 
           <Suspense fallback={<span className="h-[34px] w-[34px] flex-shrink-0" />}>
-            <NotificationsBell />
+            <NotificationsBell initialCount={unreadNotifications} />
           </Suspense>
 
           <span className="flex h-[34px] w-[34px] flex-shrink-0 items-center justify-center border-[1.5px] border-ink text-[11px] font-bold md:hidden">

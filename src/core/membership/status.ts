@@ -3,28 +3,116 @@ export type MembershipStatus = "Active" | "Expiring" | "Expired" | "Frozen" | "N
 /** How many days out a still-live membership counts as "expiring soon". */
 export const EXPIRING_SOON_DAYS = 7;
 
-function isoDateOnly(date: Date): string {
-  return date.toISOString().slice(0, 10);
+/** Statuses whose `end_date` still describes a real term the member holds.
+ * `cancelled` terms are superseded (see sellMembership) and never counted;
+ * `expired` is honoured wherever it appears, even though nothing in this
+ * app sets it today. */
+export const LIVE_TERM_STATUSES = ["active", "frozen"] as const;
+export const COUNTABLE_TERM_STATUSES = ["active", "frozen", "expired"] as const;
+
+/**
+ * "Today" as the gym experiences it, not as UTC does.
+ *
+ * Every date this app compares against (`start_date`, `end_date`) is a
+ * plain Postgres `date` written in the gym's own local terms. Deriving
+ * today from `new Date().toISOString()` instead put the whole app on the
+ * UTC date, so for an Asia/Kolkata gym every day between 00:00 and 05:30
+ * IST the dashboard was still answering for *yesterday* — a membership
+ * that lapsed overnight kept counting as active until half past five in
+ * the morning. `en-CA` formats as YYYY-MM-DD, which is exactly the ISO
+ * date shape the rest of this module compares lexicographically.
+ */
+export function todayIsoInTimeZone(timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
 }
 
+/** UTC fallback for the few call sites with no branch/org timezone in hand.
+ * Prefer `todayIsoInTimeZone` wherever a timezone is available. */
 export function todayIsoDate(): string {
-  return isoDateOnly(new Date());
+  return new Date().toISOString().slice(0, 10);
 }
 
 export function addDaysIso(iso: string, days: number): string {
   const d = new Date(`${iso}T00:00:00.000Z`);
   d.setUTCDate(d.getUTCDate() + days);
-  return isoDateOnly(d);
+  return d.toISOString().slice(0, 10);
 }
 
-/** Whole calendar days between two ISO dates (`to` − `from`). Used to work
- * out how many days a frozen membership was paused for, so unfreezing can
- * shift end_date forward by exactly that many days. */
-export function daysBetweenIso(from: string, to: string): number {
-  const a = new Date(`${from}T00:00:00.000Z`).getTime();
-  const b = new Date(`${to}T00:00:00.000Z`).getTime();
-  return Math.round((b - a) / 86_400_000);
+/** Whole days from `fromIso` to `toIso` (negative if `toIso` is earlier).
+ * Also used to work out how many days a frozen membership was paused for,
+ * so unfreezing can shift end_date forward by exactly that many days. */
+export function daysBetweenIso(fromIso: string, toIso: string): number {
+  return Math.round(
+    (new Date(`${toIso}T00:00:00.000Z`).getTime() - new Date(`${fromIso}T00:00:00.000Z`).getTime()) /
+      86_400_000,
+  );
 }
+
+export type TermLike = {
+  status: string;
+  start_date?: string | null;
+  end_date: string;
+};
+
+/** A term the member holds *right now* — started on or before today, not
+ * yet ended. A term that hasn't started yet is a future booking, not a
+ * live membership, and must never count toward "active". */
+export function isLiveTerm(sub: TermLike, todayIso: string): boolean {
+  if (!(LIVE_TERM_STATUSES as readonly string[]).includes(sub.status)) return false;
+  if (sub.start_date && sub.start_date > todayIso) return false;
+  return sub.end_date >= todayIso;
+}
+
+/** A term that has already run out. Includes rows explicitly marked
+ * `expired`, which the previous `status in ('active','frozen')` filter
+ * silently dropped from the Expired tile entirely. */
+export function isLapsedTerm(sub: TermLike, todayIso: string): boolean {
+  if (!(COUNTABLE_TERM_STATUSES as readonly string[]).includes(sub.status)) return false;
+  if (sub.status === "expired") return true;
+  return sub.end_date < todayIso;
+}
+
+/**
+ * The one term that represents a member's membership right now.
+ *
+ * A member legitimately has several rows — a renewal booked to start when
+ * the current one ends, plus every term they've already used up. Order of
+ * preference: the live term (latest-ending if somehow more than one), then
+ * the soonest upcoming term, then the most recently lapsed one. Picking
+ * "highest end_date" instead — what the members list used to do — surfaced
+ * a renewal that hasn't started yet as the member's current plan.
+ */
+export function pickCurrentTerm<T extends TermLike>(subs: T[], todayIso: string): T | null {
+  if (subs.length === 0) return null;
+
+  const live = subs.filter((s) => isLiveTerm(s, todayIso));
+  if (live.length > 0) {
+    return live.reduce((best, s) => (s.end_date > best.end_date ? s : best));
+  }
+
+  const upcoming = subs.filter(
+    (s) =>
+      (LIVE_TERM_STATUSES as readonly string[]).includes(s.status) &&
+      s.start_date != null &&
+      s.start_date > todayIso,
+  );
+  if (upcoming.length > 0) {
+    return upcoming.reduce((best, s) => ((s.start_date ?? "") < (best.start_date ?? "") ? s : best));
+  }
+
+  const lapsed = subs.filter((s) => isLapsedTerm(s, todayIso));
+  if (lapsed.length > 0) {
+    return lapsed.reduce((best, s) => (s.end_date > best.end_date ? s : best));
+  }
+
+  return null;
+}
+
 
 /**
  * Single source of truth for Active/Expiring/Expired/Frozen.
@@ -32,10 +120,10 @@ export function daysBetweenIso(from: string, to: string): number {
  * Nothing in this app ever flips `member_subscriptions.status` from
  * `active` to `expired` (no cron/trigger exists — see "Not built yet" in
  * CLAUDE.md), so the stored DB status can't be trusted for a lapsed term.
- * Status is derived from `end_date` at read time for `active` rows. Dates
- * are compared as plain ISO (`date`-only) strings — lexicographic
- * comparison is equivalent to date comparison and sidesteps any timezone
- * drift from parsing through `new Date()`.
+ * Status is derived from the dates at read time for live rows. Dates are
+ * compared as plain ISO (`date`-only) strings — lexicographic comparison is
+ * equivalent to date comparison and sidesteps any timezone drift from
+ * parsing through `new Date()`.
  *
  * A `frozen` row is reported as "Frozen" unconditionally, regardless of
  * `end_date` — freezing pauses the clock (see freezeSubscription/
@@ -57,14 +145,17 @@ export function daysBetweenIso(from: string, to: string): number {
  * tile's definition is more of a product call than a bug fix.
  */
 export function deriveMembershipStatus(
-  sub: { status: string; end_date: string } | null | undefined,
+  sub: TermLike | null | undefined,
   todayIso: string = todayIsoDate(),
   gracePeriodDays = 0,
 ): MembershipStatus {
   if (!sub) return "No plan";
   if (sub.status === "frozen") return "Frozen";
   if (sub.status === "expired") return "Expired"; // defensive: honor it if anything ever sets this directly
-  if (sub.status !== "active") return "No plan"; // cancelled, or unknown
+  if (!(LIVE_TERM_STATUSES as readonly string[]).includes(sub.status)) return "No plan"; // cancelled, or unknown
+
+  // Booked but not started — the member holds no membership today.
+  if (sub.start_date && sub.start_date > todayIso) return "No plan";
 
   const graceEndIso = addDaysIso(sub.end_date, gracePeriodDays);
   if (graceEndIso < todayIso) return "Expired";
@@ -72,4 +163,14 @@ export function deriveMembershipStatus(
 
   const cutoff = addDaysIso(todayIso, EXPIRING_SOON_DAYS);
   return sub.end_date <= cutoff ? "Expiring" : "Active";
+}
+
+/** Status for a member from their full set of terms — resolves which term
+ * counts first, so callers can't disagree about that. */
+export function deriveMemberStatus(
+  subs: TermLike[],
+  todayIso: string,
+  gracePeriodDays = 0,
+): MembershipStatus {
+  return deriveMembershipStatus(pickCurrentTerm(subs, todayIso), todayIso, gracePeriodDays);
 }

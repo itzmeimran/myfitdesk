@@ -1,9 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { getUnreadNotificationCount } from "@/features/notifications/actions";
 
 /**
  * Header bell — now a plain link to /dashboard/notifications instead of
@@ -15,14 +14,15 @@ import { getUnreadNotificationCount } from "@/features/notifications/actions";
  * org-scoped, not branch-scoped, so it's really just re-checking on every
  * navigation rather than reacting to `?branch=` specifically.
  */
-export function NotificationsBell() {
+export function NotificationsBell({ initialCount }: { initialCount: number }) {
   const searchParams = useSearchParams();
   const branchId = searchParams.get("branch");
-  const [count, setCount] = useState(0);
-
-  useEffect(() => {
-    void getUnreadNotificationCount().then(setCount);
-  }, [branchId]);
+  // Seeded from the layout, which already had to compute this number for
+  // the sidebar and drawer badges. The previous version ignored that and
+  // re-fetched it through a Server Action on every navigation — a second
+  // full round trip for a number the server had already sent down. Live
+  // updates arrive via realtime instead (see P2), not by polling on mount.
+  const [count] = useState(initialCount);
 
   const branchSuffix = branchId ? `?branch=${encodeURIComponent(branchId)}` : "";
 

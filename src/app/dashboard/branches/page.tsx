@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
+import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { createClient } from "@/core/db/server-client";
 import { getBranchStats } from "@/features/dashboard/queries";
 import { CreateBranchForm } from "@/features/branches/components/CreateBranchForm";
@@ -18,7 +19,12 @@ export default async function BranchesPage({
   const isOwner = ctx.role === "owner";
 
   const supabase = await createClient();
-  const stats = await getBranchStats(supabase, ctx.organization.id, ctx.branches);
+  const stats = await getBranchStats(
+    supabase,
+    ctx.organization.id,
+    ctx.branches,
+    canSeeFinancialReports(ctx.role),
+  );
   const statusById = new Map(ctx.branches.map((b) => [b.id, b.status]));
 
   return (

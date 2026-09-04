@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { deriveMembershipStatus } from "@/core/membership/status";
+import { deriveMemberStatus, pickCurrentTerm } from "@/core/membership/status";
 import { quoteOrFilterValue } from "@/core/db/or-filter";
 
 export type MemberRow = Database["public"]["Tables"]["members"]["Row"];
@@ -61,6 +61,7 @@ export async function listMembersWithStatus(
   supabase: SupabaseClient<Database>,
   organizationId: string,
   branchId: string,
+  todayIso: string,
   search?: string,
   gracePeriodDays = 0,
 ): Promise<MembersWithStatusResult> {
@@ -115,7 +116,7 @@ export async function listMembersWithStatus(
 
   const { data: subs, error: subsError } = await supabase
     .from("member_subscriptions")
-    .select("member_id, plan_name_snapshot, end_date, status")
+    .select("member_id, plan_name_snapshot, start_date, end_date, status")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .is("deleted_at", null)
@@ -129,26 +130,27 @@ export async function listMembersWithStatus(
     throw new Error(`Failed to load memberships: ${subsError.message}`);
   }
 
-  const isLive = (status: string) => status === "active" || status === "frozen";
-  const currentByMember = new Map<
+  // Group every term per member and let `pickCurrentTerm` decide which one
+  // counts, rather than "highest end_date wins" — that surfaced a renewal
+  // booked for next month as the member's current plan, and disagreed with
+  // the Overview tiles about who is active. It also subsumes the older
+  // "prefer a live row over a cancelled/expired one" heuristic this
+  // replaced: a frozen term keeps its pre-freeze end_date, so it could sort
+  // behind an older cancelled row with a later end_date.
+  const termsByMember = new Map<
     string,
-    { plan_name_snapshot: string; end_date: string; status: string }
+    { plan_name_snapshot: string; start_date: string; end_date: string; status: string }[]
   >();
   for (const s of subs ?? []) {
-    const existing = currentByMember.get(s.member_id);
-    // Prefer a live (active/frozen) row over a cancelled/expired one even
-    // if it doesn't have the latest end_date (subs are ordered by end_date
-    // descending above) — a frozen term keeps its pre-freeze end_date
-    // until unfrozen, so it can sort behind an older cancelled/expired
-    // row that happens to have a later end_date.
-    if (!existing || (!isLive(existing.status) && isLive(s.status))) {
-      currentByMember.set(s.member_id, s);
-    }
+    const list = termsByMember.get(s.member_id);
+    if (list) list.push(s);
+    else termsByMember.set(s.member_id, [s]);
   }
 
   const items = members.map((m) => {
-    const sub = currentByMember.get(m.id) ?? null;
-    const status = deriveMembershipStatus(sub, undefined, gracePeriodDays);
+    const terms = termsByMember.get(m.id) ?? [];
+    const sub = pickCurrentTerm(terms, todayIso);
+    const status = deriveMemberStatus(terms, todayIso, gracePeriodDays);
     return {
       id: m.id,
       name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
