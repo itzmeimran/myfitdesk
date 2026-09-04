@@ -4,7 +4,7 @@ import { listStaffMemberships, listPendingInvitations } from "@/features/staff/q
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { InviteStaffForm } from "./InviteStaffForm";
 import { CreateStaffLoginForm } from "./CreateStaffLoginForm";
-import { revokeInvitation } from "./actions";
+import { revokeInvitation, removeStaffMember } from "./actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { displayName } from "@/core/text/display-name";
 import { statusPillClass } from "@/core/ui/status-style";
@@ -107,6 +107,17 @@ export default async function StaffPage({
                 <span className="flex-shrink-0 bg-sand px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
                   {s.role}
                 </span>
+                {isOwner && s.user_id !== ctx.userId ? (
+                  <form action={removeStaffMember}>
+                    <input type="hidden" name="membershipId" value={s.id} />
+                    <SubmitButton
+                      pendingLabel="Removing…"
+                      className="flex-shrink-0 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
+                    >
+                      Remove
+                    </SubmitButton>
+                  </form>
+                ) : null}
               </div>
             );
           })}

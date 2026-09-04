@@ -287,3 +287,65 @@ export async function createStaffLogin(
     created: { username: parsed.data.username, password, role: parsed.data.role },
   };
 }
+
+/**
+ * Removes an already-accepted staff/trainer's access outright — the gap
+ * flagged in CLAUDE.md's staff invites section: only a *pending
+ * invitation* could be revoked before this, with no way to take access
+ * away from someone who'd already accepted. Hard-deletes the
+ * staff_memberships row (RLS already allows this: staff_memberships_write_owner
+ * is `for all`, i.e. it already covers delete, not just update — this
+ * action was the only missing piece). Safe against history: nothing else
+ * has an `on delete restrict` FK to staff_memberships — payments.recorded_by/
+ * confirmed_by reference auth.users directly, and member_subscriptions.trainer_id
+ * is `on delete set null`.
+ */
+export async function removeStaffMember(formData: FormData): Promise<void> {
+  const membershipId = z.string().uuid().parse(formData.get("membershipId"));
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    throw new Error("Only an owner can remove someone's access.");
+  }
+
+  const supabase = await createClient();
+  const { data: target, error: loadError } = await supabase
+    .from("staff_memberships")
+    .select("id, user_id, role")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", membershipId)
+    .maybeSingle();
+
+  if (loadError || !target) {
+    throw new Error("Couldn't find this person.");
+  }
+  if (target.user_id === ctx.userId) {
+    throw new Error("You can't remove your own access — ask another owner, or delete your account from Settings instead.");
+  }
+
+  if (target.role === "owner") {
+    const { count, error: countError } = await supabase
+      .from("staff_memberships")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", ctx.organization.id)
+      .eq("role", "owner")
+      .neq("id", membershipId);
+    if (countError) {
+      throw new Error(`Couldn't check the remaining owners: ${countError.message}`);
+    }
+    if (!count) {
+      throw new Error("Can't remove the only owner — promote someone else first.");
+    }
+  }
+
+  const { error } = await supabase
+    .from("staff_memberships")
+    .delete()
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", membershipId);
+
+  if (error) {
+    throw new Error(`Couldn't remove this person: ${error.message}`);
+  }
+
+  revalidatePath("/dashboard/staff");
+}

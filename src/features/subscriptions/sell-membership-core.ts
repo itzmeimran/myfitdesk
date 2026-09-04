@@ -61,6 +61,22 @@ export async function sellMembershipCore(
   }
   const branchId = member.branch_id;
 
+  // Only needed for a fully-custom membership (no plan) below — a plan
+  // already carries its own currency snapshot. Fetched unconditionally
+  // here so the "member not found" and "branch not found" errors both
+  // surface before any plan lookup, same ordering as before this branch
+  // fix (custom currency previously defaulted to
+  // organizations.default_currency, ignoring the branch's own currency).
+  const { data: branch, error: branchError } = await supabase
+    .from("branches")
+    .select("currency")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", branchId)
+    .maybeSingle();
+  if (branchError || !branch) {
+    return { error: "Couldn't find this member's branch." };
+  }
+
   let planNameSnapshot: string;
   let listPriceMinor: number;
   let currency: string;
@@ -95,7 +111,7 @@ export async function sellMembershipCore(
     const durationDays = Number(input.durationDays);
     planNameSnapshot = input.planName!.trim();
     listPriceMinor = agreedPriceMinor;
-    currency = ctx.organization.default_currency;
+    currency = branch.currency;
     endDate = addDaysToIsoDate(input.startDate, durationDays - 1);
   }
 

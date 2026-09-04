@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { deriveMembershipStatus } from "@/core/membership/status";
+import { quoteOrFilterValue } from "@/core/db/or-filter";
 
 export type MemberRow = Database["public"]["Tables"]["members"]["Row"];
 
@@ -50,9 +51,17 @@ export async function listMembersWithStatus(
   branchId: string,
   search?: string,
 ): Promise<MemberListItem[]> {
-  const trimmed = search?.trim().replace(/[%,]/g, "");
+  // Strip % so a search term can't inject its own ILIKE wildcard — the
+  // literal %…% wrapper below is the only wildcarding this search does.
+  // Reserved PostgREST filter characters (`,`, `.`, `(`, `)`) are handled
+  // by quoting the value (quoteOrFilterValue), not by denylisting them
+  // here — a denylist is easy to leave incomplete.
+  const trimmed = search?.trim().replace(/%/g, "");
   const searchFilter = trimmed
-    ? `first_name.ilike.%${trimmed}%,last_name.ilike.%${trimmed}%,phone_e164.ilike.%${trimmed}%`
+    ? (() => {
+        const quoted = quoteOrFilterValue(`%${trimmed}%`);
+        return `first_name.ilike.${quoted},last_name.ilike.${quoted},phone_e164.ilike.${quoted}`;
+      })()
     : null;
 
   let query = supabase

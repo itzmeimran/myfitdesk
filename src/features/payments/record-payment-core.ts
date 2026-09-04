@@ -58,6 +58,21 @@ export async function recordPaymentCore(
   }
   const branchId = member.branch_id;
 
+  // branches.currency (set at creation from the org's default, but
+  // independently editable per plan.md — see createBranch) is the real
+  // currency for this branch's money, not organizations.default_currency,
+  // which is only a *default* for new branches.
+  const { data: branch, error: branchError } = await supabase
+    .from("branches")
+    .select("currency")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", branchId)
+    .maybeSingle();
+  if (branchError || !branch) {
+    return { error: "Couldn't find this member's branch." };
+  }
+  const currency = branch.currency;
+
   const isImmediatelySucceeded = input.method !== "upi";
   const invoiceNumber = isImmediatelySucceeded
     ? await allocateInvoiceNumber(supabase, ctx.organization.id, branchId, ctx.organization.name)
@@ -70,7 +85,7 @@ export async function recordPaymentCore(
       member_id: input.memberId,
       subscription_id: input.subscriptionId || null,
       amount_minor: amountMinor,
-      currency: ctx.organization.default_currency,
+      currency,
       method: input.method,
       status: isImmediatelySucceeded ? "succeeded" : "pending_confirmation",
       reference: input.reference || null,
@@ -90,7 +105,7 @@ export async function recordPaymentCore(
       branchId,
       type: "payment_received",
       title: "Payment received",
-      description: formatMinor(amountMinor, ctx.organization.default_currency),
+      description: formatMinor(amountMinor, currency),
       entityType: "payment",
       entityId: data.id,
       createdBy: ctx.userId,

@@ -2,6 +2,7 @@
 
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { quoteOrFilterValue } from "@/core/db/or-filter";
 import { listSubscriptionsForMember, type SubscriptionRow } from "@/features/subscriptions/queries";
 
 export type MemberSearchResult = { id: string; name: string; phone: string | null };
@@ -12,8 +13,11 @@ export type MemberSearchResult = { id: string; name: string; phone: string | nul
 export async function searchMembersForPayment(query: string): Promise<MemberSearchResult[]> {
   const ctx = await getSessionContext();
   if (!ctx.currentBranch) return [];
-  const trimmed = query.trim().replace(/[%,]/g, "");
+  // See listMembersWithStatus (features/members/queries.ts) for why % is
+  // stripped but reserved filter characters are quoted, not denylisted.
+  const trimmed = query.trim().replace(/%/g, "");
   if (!trimmed) return [];
+  const quoted = quoteOrFilterValue(`%${trimmed}%`);
 
   const supabase = await createClient();
   const { data, error } = await supabase
@@ -22,7 +26,7 @@ export async function searchMembersForPayment(query: string): Promise<MemberSear
     .eq("organization_id", ctx.organization.id)
     .eq("branch_id", ctx.currentBranch.id)
     .is("deleted_at", null)
-    .or(`first_name.ilike.%${trimmed}%,last_name.ilike.%${trimmed}%,phone_e164.ilike.%${trimmed}%`)
+    .or(`first_name.ilike.${quoted},last_name.ilike.${quoted},phone_e164.ilike.${quoted}`)
     .limit(8);
 
   if (error) throw new Error(`Couldn't search members: ${error.message}`);

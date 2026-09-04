@@ -48,7 +48,7 @@ export async function getNotificationsSummary(branchId?: string | null): Promise
       ? listPendingConfirmationPayments(supabase, ctx.organization.id, ctx.currentBranch.id)
       : Promise.resolve([]),
     canSeePayments
-      ? getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id)
+      ? getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id, ctx.organization.default_timezone)
       : Promise.resolve({ pendingCount: 0, collectedMinor: 0, pendingMinor: 0, currency: "INR" }),
   ]);
 

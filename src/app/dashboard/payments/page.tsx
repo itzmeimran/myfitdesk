@@ -31,7 +31,7 @@ export default async function PaymentsPage({
   const supabase = await createClient();
   const [payments, revenue, staff, paymentGateway] = await Promise.all([
     listPaymentsForBranch(supabase, ctx.organization.id, ctx.currentBranch.id),
-    getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id),
+    getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id, ctx.organization.default_timezone),
     listStaffMemberships(supabase, ctx.organization.id),
     getPaymentGatewayIntegrationSummary(supabase, ctx.organization.id),
   ]);

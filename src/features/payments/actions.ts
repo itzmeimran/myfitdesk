@@ -63,6 +63,12 @@ export async function recordPayment(
 export async function confirmPayment(formData: FormData): Promise<void> {
   const paymentId = z.string().uuid().parse(formData.get("paymentId"));
   const ctx = await getSessionContext();
+  // Mirrors the payments_confirm_owner RLS policy — defense-in-depth, not
+  // the only gate, so a non-owner gets a clear message instead of an
+  // opaque RLS-filtered-to-zero-rows failure.
+  if (ctx.role !== "owner") {
+    throw new Error("Only an owner can confirm a payment.");
+  }
   const supabase = await createClient();
 
   const { data: payment } = await supabase
@@ -127,6 +133,11 @@ export async function confirmPayment(formData: FormData): Promise<void> {
 export async function cancelPendingPayment(formData: FormData): Promise<void> {
   const paymentId = z.string().uuid().parse(formData.get("paymentId"));
   const ctx = await getSessionContext();
+  // Mirrors the payments_confirm_owner RLS policy (rejecting is a status
+  // change same as confirming) — defense-in-depth, not the only gate.
+  if (ctx.role !== "owner") {
+    throw new Error("Only an owner can reject a payment.");
+  }
   const supabase = await createClient();
 
   const { data: payment } = await supabase

@@ -126,6 +126,9 @@ export async function updatePlan(
 export async function archivePlan(formData: FormData): Promise<void> {
   const planId = z.string().uuid().parse(formData.get("planId"));
   const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    throw new Error("Only an owner can manage plans.");
+  }
   const supabase = await createClient();
 
   const { error } = await supabase
@@ -136,6 +139,31 @@ export async function archivePlan(formData: FormData): Promise<void> {
 
   if (error) {
     throw new Error(`Couldn't archive this plan: ${error.message}`);
+  }
+
+  revalidatePath("/dashboard/plans");
+}
+
+/** Undoes archivePlan — puts a plan back to "active" so it's offered for
+ * new sales again. Doesn't touch any existing member_subscriptions row,
+ * same reasoning as updatePlan: those already snapshotted their own
+ * price/duration/name at sale time. */
+export async function unarchivePlan(formData: FormData): Promise<void> {
+  const planId = z.string().uuid().parse(formData.get("planId"));
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    throw new Error("Only an owner can manage plans.");
+  }
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from("membership_plans")
+    .update({ status: "active" })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", planId);
+
+  if (error) {
+    throw new Error(`Couldn't unarchive this plan: ${error.message}`);
   }
 
   revalidatePath("/dashboard/plans");
