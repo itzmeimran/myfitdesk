@@ -1186,6 +1186,22 @@ next/font. Only four of its tokens were missing and were added to `globals.css`:
   treatments (gold filled / terracotta filled / outlined). `tsc`/`eslint`/`next build` all clean.
   **Not verified:** anything against live Supabase data (no egress, as everywhere else in this file),
   and no real device's share sheet.
+- **Made fluid for phones (follow-up pass).** The first cut was fluid in *width* (`w-full max-w-[460px]`)
+  but not in composition, and it broke on a phone: measured in Chromium at 320/360/390px inside a
+  real Sheet-width container, the total amount **overflowed and was silently clipped** (`\u20b924,99` at
+  360px) because the card is `overflow-hidden`, the gym name broke onto three lines, the address onto
+  five, and the date and mobile number both wrapped. Fixed with **container queries** (`@container`
+  on the card + `@sm:` variants), not viewport media queries — the receipt's width comes from the
+  Sheet (full-width on mobile, `md:max-w-lg` above), so viewport breakpoints would misjudge it.
+  Below `@sm` (384px container): grids collapse to one column, card padding drops 28px -> 20px, the
+  header's duplicate receipt number is hidden (the "Receipt no" cell right below already shows it),
+  and the total block stacks label / pill / amount. The gym name and total use `clamp()` with `cqw`
+  units, and the amount can wrap, so clipping is now impossible at any width. Verified at 320/360/390
+  (zero horizontal overflow, down from two clipped elements) and at 560 to confirm the wide layout
+  still matches the design. One accepted edge case: a long "PENDING CONFIRMATION" pill wraps to two
+  lines beside a large amount — the amount keeps its line, which is the right priority; "PAID" never
+  wraps. **The exported PNG was deliberately not changed** — it is a fixed-width image that scales to
+  fit whatever displays it, so it has no responsive problem to solve.
 - **Known, deliberately left alone:** the design shows the receipt number twice (header right *and*
   the "Receipt no" meta cell) — implemented as designed, but it is redundant. "Collected by" can
   still print an email-derived login like `Ikik790` on a customer-facing document; that comes from

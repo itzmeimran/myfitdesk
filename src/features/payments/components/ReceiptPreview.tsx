@@ -80,10 +80,10 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
 
   return (
     <div className="bg-[#14100e] p-3">
-      <div className="mx-auto w-full max-w-[460px]">
+      <div className="@container mx-auto w-full max-w-[460px]">
         <div className="overflow-hidden rounded-t-md bg-paper">
           {/* Issuer band */}
-          <div className="flex items-start gap-4 bg-ink px-7 pb-6 pt-[26px]">
+          <div className="flex items-start gap-3 bg-ink px-5 pb-6 pt-[26px] @sm:gap-4 @sm:px-7">
             <span className="flex h-[52px] w-[52px] flex-none items-center justify-center overflow-hidden rounded bg-paper font-display text-[19px] tracking-[-0.02em] text-ink">
               {gym.logoUrl ? (
                 <img src={gym.logoUrl} alt={`${gym.name} logo`} className="h-full w-full object-contain" />
@@ -92,7 +92,7 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
               )}
             </span>
             <div className="min-w-0 flex-1">
-              <div className="font-display text-[21px] leading-[1.15] tracking-[-0.01em] text-paper">
+              <div className="font-display text-[clamp(17px,5.2cqw,21px)] leading-[1.15] tracking-[-0.01em] text-paper">
                 {gym.name}
               </div>
               {gym.addressLabel ? (
@@ -100,16 +100,16 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
               ) : null}
             </div>
             {payment.invoiceNumber ? (
-              <div className="flex-none text-right">
+              <div className="hidden flex-none text-right @sm:block">
                 <div className="text-[9.5px] uppercase tracking-[0.18em] text-mute3">Receipt</div>
                 <div className="mt-[5px] font-mono text-[12px] text-hi">{payment.invoiceNumber}</div>
               </div>
             ) : null}
           </div>
 
-          <div className="px-7 pt-[22px]">
+          <div className="px-5 pt-[22px] @sm:px-7">
             {/* Meta */}
-            <div className={`grid gap-[18px] ${payment.invoiceNumber ? "grid-cols-2" : "grid-cols-1"}`}>
+            <div className={`grid gap-[18px] ${payment.invoiceNumber ? "@sm:grid-cols-2" : "grid-cols-1"}`}>
               {payment.invoiceNumber ? (
                 <Field label="Receipt no" value={payment.invoiceNumber} mono />
               ) : null}
@@ -120,7 +120,7 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
 
             {/* Member */}
             <Eyebrow>Member details</Eyebrow>
-            <div className="mt-3 grid grid-cols-2 gap-[18px]">
+            <div className="mt-3 grid gap-[18px] @sm:grid-cols-2">
               <Field label="Name" value={member.name || "Walk-in member"} />
               {member.phoneDisplay ? <Field label="Mobile" value={member.phoneDisplay} mono /> : null}
             </div>
@@ -138,34 +138,34 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
               {payment.detailRows.map((row) => (
                 <div key={row.label} className="flex items-baseline justify-between gap-4">
                   <span className="flex-none text-[13px] text-mute">{row.label}</span>
-                  <span className="text-right text-[13px] text-ink2">{row.value}</span>
+                  <span className="min-w-0 break-words text-right text-[13px] text-ink2">{row.value}</span>
                 </div>
               ))}
             </div>
           </div>
 
           {/* Total */}
-          <div className="mx-7 mt-6 flex items-end justify-between gap-4 rounded bg-ink px-[22px] py-5">
-            <div>
-              <div className="text-[9.5px] uppercase tracking-[0.18em] text-mute3">
-                {totalLabelFor(payment.status)}
-              </div>
-              <div
-                className={`mt-2.5 inline-flex items-center gap-[7px] rounded-full py-1 text-[10.5px] font-bold uppercase tracking-[0.12em] ${pillClass} ${
+          <div className="mx-5 mt-6 grid gap-3 rounded bg-ink px-[18px] py-5 @sm:mx-7 @sm:grid-cols-[1fr_auto] @sm:items-end @sm:gap-4 @sm:px-[22px]">
+            <div className="text-[9.5px] uppercase tracking-[0.18em] text-mute3 @sm:col-start-1 @sm:row-start-1">
+              {totalLabelFor(payment.status)}
+            </div>
+            <div className="@sm:col-start-1 @sm:row-start-2">
+              <span
+                className={`inline-flex items-center gap-[7px] rounded-full py-1 text-[10.5px] font-bold uppercase tracking-[0.12em] ${pillClass} ${
                   isPaid ? "pl-[9px] pr-[11px]" : "px-[11px]"
                 }`}
               >
                 {isPaid ? <CheckMark /> : null}
                 {isPaid ? "Paid" : payment.statusLabel}
-              </div>
+              </span>
             </div>
-            <div className="flex-none font-display text-[32px] leading-none tracking-[-0.02em] text-paper">
+            <div className="min-w-0 break-words font-display text-[clamp(25px,8cqw,32px)] leading-none tracking-[-0.02em] text-paper @sm:col-start-2 @sm:row-span-2 @sm:row-start-1 @sm:self-end @sm:justify-self-end">
               {payment.amountLabel}
             </div>
           </div>
 
           {/* Footer */}
-          <div className="px-7 pb-[30px] pt-[26px] text-center">
+          <div className="px-5 pb-[30px] pt-[26px] text-center @sm:px-7">
             <div className="text-[13px] text-ink2">Thank you for choosing us</div>
             <div className="mt-[3px] text-[13px] font-medium text-ink">{gym.name}</div>
             {contact ? <div className="mt-1.5 font-mono text-[12px] text-mute">{contact}</div> : null}
