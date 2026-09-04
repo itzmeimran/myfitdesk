@@ -80,11 +80,55 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
   return lines;
 }
 
+/** Loads a gym's uploaded logo for drawing into the canvas. Resolves to
+ * null (never rejects) on any failure — a missing file, a network error,
+ * or a cross-origin load Canvas won't let us read back — so a broken logo
+ * URL degrades to the initials monogram instead of failing the whole
+ * receipt. `crossOrigin` is required for `canvas.toBlob()` to be able to
+ * read the pixels back afterward; Supabase Storage's public buckets (the
+ * gym-logos bucket included — see migration 0018) serve permissive CORS
+ * headers, which is what makes this work in practice. */
+function loadImage(url: string): Promise<HTMLImageElement | null> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+/** Draws `img` centered in a `size`×`size` square at (x, y), scaled down
+ * (never up) to fit within `size - inset * 2` on its longer side —
+ * standard "object-fit: contain" behavior, since a gym's uploaded logo can
+ * be any aspect ratio and shouldn't be stretched or cropped. */
+function drawContainedImage(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  size: number,
+  inset: number,
+) {
+  const box = size - inset * 2;
+  const scale = Math.min(1, box / img.width, box / img.height);
+  const w = img.width * scale;
+  const h = img.height * scale;
+  ctx.drawImage(img, x + size / 2 - w / 2, y + size / 2 - h / 2, w, h);
+}
+
 /** Renders the same layout twice — once to measure the total height, once
  * to actually draw at that height — so the exported canvas is exactly as
  * tall as its content, never clipped or padded with dead space. Both
- * passes run the identical sequence of layout calls; only `mode` differs. */
-function renderLayout(ctx: CanvasRenderingContext2D, data: ReceiptData, mode: Mode): number {
+ * passes run the identical sequence of layout calls; only `mode` differs.
+ * `logoImage` is only ever read in the draw pass (the header badge is a
+ * fixed-size slot either way, so it can't affect the measured height). */
+function renderLayout(
+  ctx: CanvasRenderingContext2D,
+  data: ReceiptData,
+  mode: Mode,
+  logoImage: HTMLImageElement | null,
+): number {
   let y = 0;
   const centerX = WIDTH / 2;
   const draw = mode === "draw";
@@ -163,19 +207,34 @@ function renderLayout(ctx: CanvasRenderingContext2D, data: ReceiptData, mode: Mo
     text(value, { size: 16, weight: 700, color: COLOR.ink, maxWidth: CONTENT_WIDTH });
   }
 
-  // ── Header: monogram, gym name, address ──────────────────────────────
+  // ── Header: logo (or initials monogram), gym name, address ───────────
   space(PAD);
   const badgeSize = 64;
   if (draw) {
-    ctx.fillStyle = COLOR.ink;
-    roundRectPath(ctx, centerX - badgeSize / 2, y, badgeSize, badgeSize, 10);
-    ctx.fill();
-    setFont(22, 800);
-    ctx.fillStyle = COLOR.hi;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(data.gym.initials, centerX, y + badgeSize / 2 + 1);
-    ctx.textBaseline = "alphabetic";
+    if (logoImage) {
+      ctx.fillStyle = COLOR.paper;
+      roundRectPath(ctx, centerX - badgeSize / 2, y, badgeSize, badgeSize, 10);
+      ctx.fill();
+      ctx.strokeStyle = COLOR.ink;
+      ctx.lineWidth = 1.5;
+      roundRectPath(ctx, centerX - badgeSize / 2, y, badgeSize, badgeSize, 10);
+      ctx.stroke();
+      ctx.save();
+      roundRectPath(ctx, centerX - badgeSize / 2, y, badgeSize, badgeSize, 10);
+      ctx.clip();
+      drawContainedImage(ctx, logoImage, centerX - badgeSize / 2, y, badgeSize, 7);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = COLOR.ink;
+      roundRectPath(ctx, centerX - badgeSize / 2, y, badgeSize, badgeSize, 10);
+      ctx.fill();
+      setFont(22, 800);
+      ctx.fillStyle = COLOR.hi;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(data.gym.initials, centerX, y + badgeSize / 2 + 1);
+      ctx.textBaseline = "alphabetic";
+    }
   }
   space(badgeSize + 20);
 
@@ -337,10 +396,12 @@ export async function renderReceiptPng(data: ReceiptData): Promise<RenderedRecei
     throw new Error("Receipt image generation is only available in the browser.");
   }
 
+  const logoImage = data.gym.logoUrl ? await loadImage(data.gym.logoUrl) : null;
+
   const measureCanvas = document.createElement("canvas");
   const measureCtx = measureCanvas.getContext("2d");
   if (!measureCtx) throw new Error("Canvas 2D context is unavailable.");
-  const height = Math.ceil(renderLayout(measureCtx, data, "measure"));
+  const height = Math.ceil(renderLayout(measureCtx, data, "measure", logoImage));
 
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH * SCALE;
@@ -355,7 +416,7 @@ export async function renderReceiptPng(data: ReceiptData): Promise<RenderedRecei
   ctx.lineWidth = 2;
   ctx.strokeRect(1, 1, WIDTH - 2, height - 2);
 
-  renderLayout(ctx, data, "draw");
+  renderLayout(ctx, data, "draw", logoImage);
 
   const blob: Blob | null = await new Promise((resolve) => canvas.toBlob(resolve, "image/png", 0.95));
   if (!blob) throw new Error("Couldn't export the receipt image.");

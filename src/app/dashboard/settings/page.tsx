@@ -2,6 +2,7 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { getNotificationPreferences } from "@/features/settings/queries";
 import { GymProfileForm } from "@/features/settings/components/GymProfileForm";
+import { GymLogoUpload } from "@/features/settings/components/GymLogoUpload";
 import { ReminderPreferencesForm } from "@/features/settings/components/ReminderPreferencesForm";
 import { MembershipPolicyForm } from "@/features/settings/components/MembershipPolicyForm";
 import { SendTestEmailButton } from "@/features/email/components/SendTestEmailButton";
@@ -66,6 +67,8 @@ export default async function SettingsPage() {
   return (
     <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <h1 className="font-display text-2xl tracking-[-0.025em]">Settings</h1>
+
+      <GymLogoUpload organizationId={org.id} gymName={org.name} logoUrl={org.logo_url} />
 
       <GymProfileForm
         name={org.name}

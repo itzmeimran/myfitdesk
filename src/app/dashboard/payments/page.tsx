@@ -129,6 +129,7 @@ export default async function PaymentsPage({
                 confirmAction={confirmPayment}
                 rejectAction={cancelPendingPayment}
                 gymName={ctx.organization.name}
+                gymLogoUrl={ctx.organization.logo_url}
                 gymContactPhone={ctx.organization.contact_phone}
                 gymContactEmail={ctx.organization.contact_email}
                 gymAddressLine={ctx.organization.address_line}

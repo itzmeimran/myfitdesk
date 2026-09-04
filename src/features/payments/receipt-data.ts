@@ -17,9 +17,14 @@ export type ReceiptData = {
   gym: {
     name: string;
     /** Two-letter monogram, same convention as the header's org badge
-     * (BranchSwitchSheet) — this app has no gym-logo field, so the
-     * monogram *is* the logo fallback everywhere, not just here. */
+     * (BranchSwitchSheet) — shown whenever logoUrl is null (no logo
+     * uploaded yet, or it failed to load) so a gym never renders without
+     * some form of "logo" on its receipt. */
     initials: string;
+    /** A gym-uploaded logo (Settings → Gym logo, migration 0018) — null
+     * until the owner uploads one, in which case every render surface
+     * falls back to the initials monogram above. */
+    logoUrl: string | null;
     contactPhone: string | null;
     contactEmail: string | null;
     /** Street/city/state/postcode/country joined into one display line,
@@ -58,6 +63,7 @@ export type ReceiptData = {
 
 export function buildReceiptData(input: {
   gymName: string;
+  gymLogoUrl?: string | null;
   gymContactPhone?: string | null;
   gymContactEmail?: string | null;
   gymAddressLine?: string | null;
@@ -115,6 +121,7 @@ export function buildReceiptData(input: {
     gym: {
       name: gymName,
       initials: gymName.slice(0, 2).toUpperCase(),
+      logoUrl: input.gymLogoUrl ?? null,
       contactPhone: input.gymContactPhone ?? null,
       contactEmail: input.gymContactEmail ?? null,
       addressLabel: addressParts.length > 0 ? addressParts.join(", ") : null,

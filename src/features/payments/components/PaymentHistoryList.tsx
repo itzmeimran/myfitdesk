@@ -37,6 +37,7 @@ export function PaymentHistoryList({
   gatewayConnected,
   defaultPageSize = 3,
   gymName,
+  gymLogoUrl,
   gymContactPhone,
   gymContactEmail,
   gymAddressLine,
@@ -51,6 +52,7 @@ export function PaymentHistoryList({
   gatewayConnected?: boolean;
   defaultPageSize?: number;
   gymName?: string;
+  gymLogoUrl?: string | null;
   gymContactPhone?: string | null;
   gymContactEmail?: string | null;
   gymAddressLine?: string | null;
@@ -92,6 +94,7 @@ export function PaymentHistoryList({
             gatewayConnected={gatewayConnected}
             paymentId={entry.id}
             gymName={gymName}
+            gymLogoUrl={gymLogoUrl}
             gymContactPhone={gymContactPhone}
             gymContactEmail={gymContactEmail}
             gymAddressLine={gymAddressLine}

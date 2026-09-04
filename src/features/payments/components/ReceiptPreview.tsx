@@ -17,8 +17,12 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
 
   return (
     <div className="flex flex-col items-center gap-2.5 border-[1.5px] border-ink bg-paper px-4 py-5 text-center">
-      <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center bg-ink text-[15px] font-bold text-hi">
-        {gym.initials}
+      <span className="flex h-12 w-12 flex-shrink-0 items-center justify-center overflow-hidden border-[1.5px] border-ink bg-ink text-[15px] font-bold text-hi">
+        {gym.logoUrl ? (
+          <img src={gym.logoUrl} alt={`${gym.name} logo`} className="h-full w-full object-contain bg-paper" />
+        ) : (
+          gym.initials
+        )}
       </span>
       <span className="flex flex-col gap-0.5">
         <span className="font-display text-[17px] leading-tight tracking-[-0.02em]">{gym.name}</span>

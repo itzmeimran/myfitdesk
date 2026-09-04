@@ -25,6 +25,7 @@ export type Database = {
           grace_period_days: number;
           week_start: "Monday" | "Sunday";
           deletion_requested_at: string | null;
+          logo_url: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -46,6 +47,7 @@ export type Database = {
           grace_period_days?: number;
           week_start?: "Monday" | "Sunday";
           deletion_requested_at?: string | null;
+          logo_url?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["organizations"]["Insert"]>;
         Relationships: [];

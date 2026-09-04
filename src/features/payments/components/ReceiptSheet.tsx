@@ -94,6 +94,7 @@ export function ReceiptSheet({
   confirmAction,
   rejectAction,
   gymName,
+  gymLogoUrl,
   gymContactPhone,
   gymContactEmail,
   gymAddressLine,
@@ -131,6 +132,7 @@ export function ReceiptSheet({
    * have the org loaded (should always be provided in practice; every real
    * call site has ctx.organization on hand). */
   gymName?: string;
+  gymLogoUrl?: string | null;
   gymContactPhone?: string | null;
   gymContactEmail?: string | null;
   gymAddressLine?: string | null;
@@ -153,6 +155,7 @@ export function ReceiptSheet({
     () =>
       buildReceiptData({
         gymName: gymName ?? "MyFitDesk",
+        gymLogoUrl,
         gymContactPhone,
         gymContactEmail,
         gymAddressLine,
@@ -179,6 +182,7 @@ export function ReceiptSheet({
       }),
     [
       gymName,
+      gymLogoUrl,
       gymContactPhone,
       gymContactEmail,
       gymAddressLine,

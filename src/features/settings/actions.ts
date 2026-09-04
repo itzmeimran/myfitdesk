@@ -107,6 +107,43 @@ export async function updateGymProfile(
   return { fieldErrors: {}, formError: null };
 }
 
+const setGymLogoSchema = z.object({
+  logoUrl: z.string().url().nullable(),
+});
+
+/** Persists the public URL uploadGymLogo() already wrote to Supabase
+ * Storage — the upload itself happens client-side (see
+ * src/core/storage/upload-gym-logo.ts), this just records it on the org
+ * row. Owner-only, same gate as every other gym-profile field
+ * (updateGymProfile above); also enforced at the storage layer itself by
+ * the gym-logos bucket's own RLS policies (migration 0018), so a
+ * non-owner can't upload a replacement file even if they called the
+ * storage API directly. Pass null to remove an existing logo. */
+export async function setGymLogo(logoUrl: string | null): Promise<{ error: string | null }> {
+  const parsed = setGymLogoSchema.safeParse({ logoUrl });
+  if (!parsed.success) {
+    return { error: "Couldn't save this logo." };
+  }
+
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    return { error: "Only an owner can change the gym's logo." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("organizations")
+    .update({ logo_url: parsed.data.logoUrl })
+    .eq("id", ctx.organization.id);
+
+  if (error) {
+    return { error: `Couldn't save this logo: ${error.message}` };
+  }
+
+  revalidatePath("/dashboard", "layout");
+  return { error: null };
+}
+
 const updateReminderPreferencesSchema = z.object({
   renewalRemindersEnabled: z.coerce.boolean(),
   paymentRemindersEnabled: z.coerce.boolean(),

@@ -218,6 +218,7 @@ export default async function MemberDetailPage({
               memberPhone={member.phone_e164}
               gatewayConnected={paymentGateway?.status === "connected"}
               gymName={ctx.organization.name}
+              gymLogoUrl={ctx.organization.logo_url}
               gymContactPhone={ctx.organization.contact_phone}
               gymContactEmail={ctx.organization.contact_email}
               gymAddressLine={ctx.organization.address_line}

@@ -1,0 +1,126 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useToast } from "@/components/Toast";
+import { uploadGymLogo } from "@/core/storage/upload-gym-logo";
+import { setGymLogo } from "@/features/settings/actions";
+
+/**
+ * Owner-only gym logo uploader for Settings — same two-step pattern as
+ * AddMemberWizard's photo picker (upload to Storage client-side, then a
+ * Server Action just persists the returned URL), except immediate rather
+ * than deferred: the organization row already exists here, so there's no
+ * "wait for a real id first" step to defer past. Falls back to the same
+ * ink/hi monogram badge every other gym-initials spot in this app uses
+ * (BranchSwitchSheet's header badge, ReceiptPreview) when no logo is set —
+ * this component's preview is just that same convention made editable.
+ */
+export function GymLogoUpload({
+  organizationId,
+  gymName,
+  logoUrl,
+}: {
+  organizationId: string;
+  gymName: string;
+  logoUrl: string | null;
+}) {
+  const toast = useToast();
+  const router = useRouter();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(logoUrl);
+
+  const initials = gymName.slice(0, 2).toUpperCase();
+
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    e.target.value = "";
+    if (!file || pending) return;
+
+    setPending(true);
+    const localPreview = URL.createObjectURL(file);
+    setPreviewUrl(localPreview);
+
+    try {
+      const uploadResult = await uploadGymLogo(file, organizationId);
+      if (uploadResult.error || !uploadResult.url) {
+        throw new Error(uploadResult.error ?? "Couldn't upload this logo.");
+      }
+      const saveResult = await setGymLogo(uploadResult.url);
+      if (saveResult.error) {
+        throw new Error(saveResult.error);
+      }
+      toast.success("Logo updated.");
+      router.refresh();
+    } catch (err) {
+      setPreviewUrl(logoUrl);
+      toast.error(err instanceof Error ? err.message : "Couldn't update the logo. Please try again.");
+    } finally {
+      URL.revokeObjectURL(localPreview);
+      setPending(false);
+    }
+  }
+
+  async function handleRemove() {
+    if (pending) return;
+    setPending(true);
+    const previous = previewUrl;
+    setPreviewUrl(null);
+    try {
+      const result = await setGymLogo(null);
+      if (result.error) throw new Error(result.error);
+      toast.success("Logo removed.");
+      router.refresh();
+    } catch (err) {
+      setPreviewUrl(previous);
+      toast.error(err instanceof Error ? err.message : "Couldn't remove the logo. Please try again.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="flex items-center gap-3.5 border-[1.5px] border-line p-4">
+      <span className="flex h-14 w-14 flex-shrink-0 items-center justify-center overflow-hidden border-[1.5px] border-ink bg-ink text-[16px] font-bold text-hi">
+        {previewUrl ? (
+          <img src={previewUrl} alt={`${gymName} logo`} className="h-full w-full object-contain bg-paper" />
+        ) : (
+          initials
+        )}
+      </span>
+      <div className="flex flex-1 flex-col gap-1">
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Gym logo</span>
+        <p className="text-[11px] text-mute2">
+          Shown on receipts in place of the initials badge. PNG or JPG works best.
+        </p>
+        <div className="mt-1 flex items-center gap-3">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => inputRef.current?.click()}
+            className="text-[11.5px] font-bold text-accent disabled:pointer-events-none disabled:opacity-60"
+          >
+            {pending ? "Uploading…" : previewUrl ? "Change logo" : "Upload logo"}
+          </button>
+          {previewUrl && !pending ? (
+            <button
+              type="button"
+              onClick={handleRemove}
+              className="text-[11.5px] font-bold text-mute hover:text-accent"
+            >
+              Remove
+            </button>
+          ) : null}
+        </div>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={handleFileChange}
+        />
+      </div>
+    </div>
+  );
+}
