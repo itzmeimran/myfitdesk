@@ -39,6 +39,11 @@ export function PaymentHistoryList({
   gymName,
   gymContactPhone,
   gymContactEmail,
+  gymAddressLine,
+  gymCity,
+  gymState,
+  gymPostalCode,
+  gymCountry,
 }: {
   entries: PaymentHistoryEntry[];
   memberName: string;
@@ -48,6 +53,11 @@ export function PaymentHistoryList({
   gymName?: string;
   gymContactPhone?: string | null;
   gymContactEmail?: string | null;
+  gymAddressLine?: string | null;
+  gymCity?: string | null;
+  gymState?: string | null;
+  gymPostalCode?: string | null;
+  gymCountry?: string | null;
 }) {
   const [pageSize, setPageSize] = useState(defaultPageSize);
   const [page, setPage] = useState(0);
@@ -84,6 +94,11 @@ export function PaymentHistoryList({
             gymName={gymName}
             gymContactPhone={gymContactPhone}
             gymContactEmail={gymContactEmail}
+            gymAddressLine={gymAddressLine}
+            gymCity={gymCity}
+            gymState={gymState}
+            gymPostalCode={gymPostalCode}
+            gymCountry={gymCountry}
             planName={entry.planName}
             nextExpiryOn={entry.nextExpiryOn}
           >

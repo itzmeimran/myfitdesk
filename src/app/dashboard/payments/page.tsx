@@ -131,6 +131,11 @@ export default async function PaymentsPage({
                 gymName={ctx.organization.name}
                 gymContactPhone={ctx.organization.contact_phone}
                 gymContactEmail={ctx.organization.contact_email}
+                gymAddressLine={ctx.organization.address_line}
+                gymCity={ctx.organization.city}
+                gymState={ctx.organization.state}
+                gymPostalCode={ctx.organization.postal_code}
+                gymCountry={ctx.organization.country}
                 planName={planName ?? null}
                 nextExpiryOn={p.subscription_id ? planEndDateBySubscriptionId.get(p.subscription_id) ?? null : null}
               >

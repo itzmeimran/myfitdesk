@@ -220,6 +220,11 @@ export default async function MemberDetailPage({
               gymName={ctx.organization.name}
               gymContactPhone={ctx.organization.contact_phone}
               gymContactEmail={ctx.organization.contact_email}
+              gymAddressLine={ctx.organization.address_line}
+              gymCity={ctx.organization.city}
+              gymState={ctx.organization.state}
+              gymPostalCode={ctx.organization.postal_code}
+              gymCountry={ctx.organization.country}
             />
             <div className="flex items-center justify-between border-t border-line pt-2.5">
               <span className="text-[11.5px] text-mute">Lifetime value</span>

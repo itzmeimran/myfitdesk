@@ -1,12 +1,46 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { SubmitButton } from "@/components/SubmitButton";
-import { formatMinor } from "@/core/money/format";
+import { useToast } from "@/components/Toast";
 import { sendPaymentLink } from "@/features/payment-gateway/actions";
-import { describeInstrument, extractVpa } from "@/features/payment-gateway/instrument";
+import { buildReceiptData, type ReceiptData } from "@/features/payments/receipt-data";
 import { buildReceiptMessage } from "@/features/payments/receipt-message";
+import { renderReceiptPng } from "@/features/payments/receipt-image";
+import { ReceiptPreview } from "@/features/payments/components/ReceiptPreview";
+
+/** Triggers a browser download of a generated file — the universal
+ * fallback whenever the Web Share API isn't available or doesn't support
+ * files (most desktop browsers). No library needed: an off-DOM anchor with
+ * a blob: URL, clicked programmatically, is the standard technique. */
+function downloadFile(file: File) {
+  const url = URL.createObjectURL(file);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = file.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/** True only when this browser can actually hand the given file to its
+ * native share sheet — checked explicitly rather than inferred from a
+ * try/catch, since some browsers implement `share()` for text/links only
+ * and throw a plain TypeError (not a cancellation) for files. */
+function canShareFile(file: File): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    typeof navigator.share === "function" &&
+    typeof navigator.canShare === "function" &&
+    navigator.canShare({ files: [file] })
+  );
+}
+
+function isUserCancelled(err: unknown): boolean {
+  return err instanceof DOMException && err.name === "AbortError";
+}
 
 /** Wraps a transaction/payment row so tapping it opens a receipt sheet with
  * the real fields this app actually has. Branch, Collected by, Instrument,
@@ -19,6 +53,17 @@ import { buildReceiptMessage } from "@/features/payments/receipt-message";
  * method (e.g. "UPI"), not a generic "Awaiting" — this app only ever puts
  * UPI payments into pending_confirmation, so the real method is more
  * informative than restating the Status row.
+ *
+ * The header card (ReceiptPreview) + "Share receipt"/"Send receipt to
+ * member" now generate a real branded receipt image client-side
+ * (receipt-image.ts, plain Canvas 2D — no new dependency, no server round
+ * trip) instead of a plain-text-only message. Both actions prefer the Web
+ * Share API when this browser can actually hand it a file — letting the
+ * visitor pick WhatsApp (or anything else) from their own OS share sheet —
+ * and fall back to downloading the PNG (plus, for "Send to member", opening
+ * a wa.me deep link with a short prefilled message) everywhere else. Never
+ * claims WhatsApp received an attachment unless the share sheet actually
+ * accepted the file.
  *
  * canConfirm + confirmAction/rejectAction let an owner resolve a pending UPI
  * payment manually. gatewayConnected additionally offers a real "Send
@@ -51,6 +96,11 @@ export function ReceiptSheet({
   gymName,
   gymContactPhone,
   gymContactEmail,
+  gymAddressLine,
+  gymCity,
+  gymState,
+  gymPostalCode,
+  gymCountry,
   planName,
   nextExpiryOn,
 }: {
@@ -76,87 +126,168 @@ export function ReceiptSheet({
   canConfirm?: boolean;
   confirmAction?: (formData: FormData) => void | Promise<void>;
   rejectAction?: (formData: FormData) => void | Promise<void>;
-  /** Gym profile fields for the customer-facing receipt text (name, contact
-   * details) — see buildReceiptMessage. Falls back to "MyFitDesk" if the
-   * caller doesn't have the org loaded (should always be provided in
-   * practice; every real call site has ctx.organization on hand). */
+  /** Gym profile fields for the branded receipt (name, contact, address) —
+   * see receipt-data.ts. Falls back to "MyFitDesk" if the caller doesn't
+   * have the org loaded (should always be provided in practice; every real
+   * call site has ctx.organization on hand). */
   gymName?: string;
   gymContactPhone?: string | null;
   gymContactEmail?: string | null;
+  gymAddressLine?: string | null;
+  gymCity?: string | null;
+  gymState?: string | null;
+  gymPostalCode?: string | null;
+  gymCountry?: string | null;
   planName?: string | null;
   nextExpiryOn?: string | null;
 }) {
+  const toast = useToast();
   const [open, setOpen] = useState(false);
-  const [shareState, setShareState] = useState<"idle" | "copied">("idle");
+  const [sharePending, setSharePending] = useState(false);
+  const [sendPending, setSendPending] = useState(false);
   const [linkPending, setLinkPending] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [linkUrl, setLinkUrl] = useState<string | null>(paymentLinkUrl ?? null);
 
-  const dateLabel = new Date(paidAt).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  const statusLabel =
-    status === "succeeded" ? "Paid" : status === "pending_confirmation" ? "Pending confirmation" : "Cancelled";
-  const amountLabel = formatMinor(amountMinor, currency);
-  const instrument = provider ? describeInstrument(providerMetadata ?? null) : null;
-  const paidFrom = provider ? extractVpa(providerMetadata ?? null) : null;
+  const data: ReceiptData = useMemo(
+    () =>
+      buildReceiptData({
+        gymName: gymName ?? "MyFitDesk",
+        gymContactPhone,
+        gymContactEmail,
+        gymAddressLine,
+        gymCity,
+        gymState,
+        gymPostalCode,
+        gymCountry,
+        memberName,
+        memberPhone,
+        amountMinor,
+        currency,
+        method,
+        status,
+        reference,
+        paidAt,
+        covers,
+        branchName,
+        collectedByName,
+        provider,
+        providerMetadata,
+        invoiceNumber,
+        planName,
+        nextExpiryOn,
+      }),
+    [
+      gymName,
+      gymContactPhone,
+      gymContactEmail,
+      gymAddressLine,
+      gymCity,
+      gymState,
+      gymPostalCode,
+      gymCountry,
+      memberName,
+      memberPhone,
+      amountMinor,
+      currency,
+      method,
+      status,
+      reference,
+      paidAt,
+      covers,
+      branchName,
+      collectedByName,
+      provider,
+      providerMetadata,
+      invoiceNumber,
+      planName,
+      nextExpiryOn,
+    ],
+  );
 
   const rows: { k: string; v: string }[] = [
-    { k: "Status", v: statusLabel },
-    { k: "Member", v: memberName },
-    { k: "Date", v: dateLabel },
-    { k: "Mode", v: method.replace("_", " ") },
+    { k: "Member", v: data.member.name },
+    { k: "Date", v: data.payment.dateLabel },
+    { k: "Mode", v: data.payment.methodLabel },
   ];
-  if (instrument) rows.push({ k: "Instrument", v: instrument });
-  if (paidFrom) rows.push({ k: "Paid from", v: paidFrom });
-  if (reference) rows.push({ k: method === "upi" ? "UPI ref" : "Reference", v: reference });
-  if (collectedByName) rows.push({ k: "Collected by", v: collectedByName });
-  if (branchName) rows.push({ k: "Branch", v: branchName });
-  if (invoiceNumber) rows.push({ k: "Invoice", v: invoiceNumber });
+  if (data.payment.instrument) rows.push({ k: "Instrument", v: data.payment.instrument });
+  if (data.payment.paidFrom) rows.push({ k: "Paid from", v: data.payment.paidFrom });
+  if (data.payment.reference) {
+    rows.push({ k: method === "upi" ? "UPI ref" : "Reference", v: data.payment.reference });
+  }
+  if (data.payment.collectedByName) rows.push({ k: "Collected by", v: data.payment.collectedByName });
+  if (data.payment.branchName) rows.push({ k: "Branch", v: data.payment.branchName });
+  if (data.payment.invoiceNumber) rows.push({ k: "Invoice", v: data.payment.invoiceNumber });
 
-  const nextExpiryLabel = nextExpiryOn
-    ? new Date(`${nextExpiryOn}T00:00:00.000Z`).toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-        timeZone: "UTC",
-      })
-    : null;
-
-  const receiptText = buildReceiptMessage({
-    gymName: gymName ?? "MyFitDesk",
-    gymContactPhone,
-    gymContactEmail,
-    receiptNumber: invoiceNumber,
-    memberName,
-    memberPhone,
-    amountLabel,
-    dateLabel,
-    method: method.replace("_", " "),
-    planName,
-    statusLabel,
-    nextExpiryLabel,
-  });
+  /** Generates the receipt image. Never regenerates from scratch inside a
+   * single click — each handler calls this once — and always surfaces a
+   * clean message on failure rather than a raw error. */
+  async function prepareReceiptFile(): Promise<File> {
+    // Yield one frame first so the "Preparing…" label actually paints
+    // before the (fast, but synchronous) canvas draw runs.
+    await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
+    const rendered = await renderReceiptPng(data);
+    return new File([rendered.blob], rendered.filename, { type: "image/png" });
+  }
 
   async function handleShare() {
-    const text = receiptText;
+    if (sharePending) return;
+    setSharePending(true);
+    try {
+      const file = await prepareReceiptFile();
+      const text = buildReceiptMessage(data, { attached: true });
 
-    if (typeof navigator !== "undefined" && navigator.share) {
-      try {
-        await navigator.share({ title: "Payment receipt", text });
-      } catch {
-        // User dismissed the share sheet — nothing to do.
+      if (canShareFile(file)) {
+        try {
+          await navigator.share({ files: [file], title: "Payment receipt", text });
+          toast.success("Receipt shared.");
+        } catch (err) {
+          if (isUserCancelled(err)) return;
+          downloadFile(file);
+          toast.success("Receipt downloaded.");
+        }
+      } else {
+        downloadFile(file);
+        toast.success("Receipt downloaded.");
       }
+    } catch {
+      toast.error("Unable to generate receipt. Please try again.");
+    } finally {
+      setSharePending(false);
+    }
+  }
+
+  async function handleSendToMember() {
+    if (sendPending) return;
+    if (!memberPhone) {
+      toast.error("Member does not have a valid phone number.");
       return;
     }
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      await navigator.clipboard.writeText(text);
-      setShareState("copied");
-      setTimeout(() => setShareState("idle"), 1500);
+    setSendPending(true);
+    try {
+      const file = await prepareReceiptFile();
+      const shareText = buildReceiptMessage(data, { attached: true });
+
+      if (canShareFile(file)) {
+        try {
+          await navigator.share({ files: [file], title: "Payment receipt", text: shareText });
+          toast.success("Receipt shared with the member.");
+          return;
+        } catch (err) {
+          if (isUserCancelled(err)) return;
+          // Fall through to the download + WhatsApp deep-link fallback below.
+        }
+      }
+
+      downloadFile(file);
+      const waText = buildReceiptMessage(data, { attached: false });
+      const digits = memberPhone.replace(/[^0-9]/g, "");
+      window.open(`https://wa.me/${digits}?text=${encodeURIComponent(waText)}`, "_blank", "noopener,noreferrer");
+      toast.success("Receipt downloaded — attach it in the WhatsApp chat that just opened.");
+    } catch {
+      toast.error("Unable to generate receipt. Please try again.");
+    } finally {
+      setSendPending(false);
     }
   }
 
@@ -173,16 +304,12 @@ export function ReceiptSheet({
     setLinkUrl(result.url);
     if (memberPhone) {
       const digits = memberPhone.replace(/[^0-9]/g, "");
-      const text = `Hi ${memberName}, please pay ${amountLabel} using this link: ${result.url}`;
+      const text = `Hi ${memberName}, please pay ${data.payment.amountLabel} using this link: ${result.url}`;
       window.open(`https://wa.me/${digits}?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
     } else if (typeof navigator !== "undefined" && navigator.clipboard) {
       await navigator.clipboard.writeText(result.url);
     }
   }
-
-  const waHref = memberPhone
-    ? `https://wa.me/${memberPhone.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(receiptText)}`
-    : null;
 
   return (
     <>
@@ -194,8 +321,10 @@ export function ReceiptSheet({
         open={open}
         onClose={() => setOpen(false)}
         eyebrow={status === "succeeded" ? "Payment received" : status === "pending_confirmation" ? "Payment pending" : "Payment cancelled"}
-        title={amountLabel}
+        title={data.payment.amountLabel}
       >
+        <ReceiptPreview data={data} />
+
         <div className="flex flex-col">
           {rows.map((r) => (
             <div key={r.k} className="flex items-baseline justify-between gap-3.5 border-b border-line py-2.5">
@@ -207,30 +336,31 @@ export function ReceiptSheet({
           ))}
         </div>
 
-        {covers ? (
+        {data.payment.covers ? (
           <div className="flex flex-col gap-1 border-[1.5px] border-line bg-sand/60 px-3.5 py-3">
             <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Covers</span>
-            <span className="text-[13px] font-bold">{covers}</span>
+            <span className="text-[13px] font-bold">{data.payment.covers}</span>
           </div>
         ) : null}
 
         <div className="flex flex-col gap-2">
           <button
             type="button"
+            disabled={sharePending}
             onClick={handleShare}
-            className="border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
+            className="press-scale border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink disabled:pointer-events-none disabled:opacity-60"
           >
-            {shareState === "copied" ? "Copied to clipboard" : "Share receipt"}
+            {sharePending ? "Preparing receipt…" : "Share receipt"}
           </button>
-          {waHref ? (
-            <a
-              href={waHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-center text-[11.5px] font-bold text-accent underline underline-offset-2"
+          {memberPhone ? (
+            <button
+              type="button"
+              disabled={sendPending}
+              onClick={handleSendToMember}
+              className="press-scale py-1 text-center text-[11.5px] font-bold text-accent underline underline-offset-2 disabled:pointer-events-none disabled:opacity-60"
             >
-              Send receipt to member
-            </a>
+              {sendPending ? "Preparing receipt…" : "Send receipt to member"}
+            </button>
           ) : null}
         </div>
 

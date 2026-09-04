@@ -1,0 +1,158 @@
+import { formatMinor } from "@/core/money/format";
+import { formatE164ForDisplay } from "@/core/phone/normalize";
+import { methodLabel } from "@/features/payments/method-label";
+import { describeInstrument, extractVpa } from "@/features/payment-gateway/instrument";
+
+export type ReceiptStatus = "pending_confirmation" | "succeeded" | "cancelled";
+
+/**
+ * Everything the professional receipt (in-sheet preview, generated image,
+ * and WhatsApp message) is built from — assembled once here so all three
+ * render surfaces stay in sync and none of them re-derive a label/format
+ * differently. Every field is either a real stored value or explicitly
+ * null/omitted; nothing here is fabricated (no invented tagline, no GST —
+ * this schema has neither, see CLAUDE.md "Decisions already made").
+ */
+export type ReceiptData = {
+  gym: {
+    name: string;
+    /** Two-letter monogram, same convention as the header's org badge
+     * (BranchSwitchSheet) — this app has no gym-logo field, so the
+     * monogram *is* the logo fallback everywhere, not just here. */
+    initials: string;
+    contactPhone: string | null;
+    contactEmail: string | null;
+    /** Street/city/state/postcode/country joined into one display line,
+     * or null when the gym hasn't filled in an address yet. */
+    addressLabel: string | null;
+  };
+  member: {
+    name: string;
+    phoneE164: string | null;
+    phoneDisplay: string | null;
+  };
+  payment: {
+    amountMinor: number;
+    currency: string;
+    amountLabel: string;
+    method: string;
+    methodLabel: string;
+    status: ReceiptStatus;
+    statusLabel: string;
+    /** Full date+time, for the in-app preview and the generated image. */
+    dateLabel: string;
+    /** Date only, for the short WhatsApp message (matches the reference
+     * format: "03 Sep 2026", no time). */
+    dateShortLabel: string;
+    reference: string | null;
+    invoiceNumber: string | null;
+    instrument: string | null;
+    paidFrom: string | null;
+    planName: string | null;
+    covers: string | null;
+    nextExpiryLabel: string | null;
+    branchName: string | null;
+    collectedByName: string | null;
+  };
+};
+
+export function buildReceiptData(input: {
+  gymName: string;
+  gymContactPhone?: string | null;
+  gymContactEmail?: string | null;
+  gymAddressLine?: string | null;
+  gymCity?: string | null;
+  gymState?: string | null;
+  gymPostalCode?: string | null;
+  gymCountry?: string | null;
+  memberName: string;
+  memberPhone?: string | null;
+  amountMinor: number;
+  currency: string;
+  method: string;
+  status: ReceiptStatus;
+  reference: string | null;
+  paidAt: string;
+  covers?: string | null;
+  branchName?: string | null;
+  collectedByName?: string | null;
+  provider?: "razorpay" | "phonepe" | null;
+  providerMetadata?: Record<string, unknown> | null;
+  invoiceNumber?: string | null;
+  planName?: string | null;
+  nextExpiryOn?: string | null;
+}): ReceiptData {
+  const gymName = input.gymName || "MyFitDesk";
+  const paidAt = new Date(input.paidAt);
+
+  const addressParts = [
+    input.gymAddressLine,
+    [input.gymCity, input.gymState].filter(Boolean).join(", "),
+    input.gymPostalCode,
+    input.gymCountry,
+  ].filter((part): part is string => Boolean(part && part.trim()));
+
+  const statusLabel =
+    input.status === "succeeded"
+      ? "Paid"
+      : input.status === "pending_confirmation"
+        ? "Pending confirmation"
+        : "Cancelled";
+
+  const instrument = input.provider ? describeInstrument(input.providerMetadata ?? null) : null;
+  const paidFrom = input.provider ? extractVpa(input.providerMetadata ?? null) : null;
+
+  const nextExpiryLabel = input.nextExpiryOn
+    ? new Date(`${input.nextExpiryOn}T00:00:00.000Z`).toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      })
+    : null;
+
+  return {
+    gym: {
+      name: gymName,
+      initials: gymName.slice(0, 2).toUpperCase(),
+      contactPhone: input.gymContactPhone ?? null,
+      contactEmail: input.gymContactEmail ?? null,
+      addressLabel: addressParts.length > 0 ? addressParts.join(", ") : null,
+    },
+    member: {
+      name: input.memberName,
+      phoneE164: input.memberPhone ?? null,
+      phoneDisplay: input.memberPhone ? formatE164ForDisplay(input.memberPhone) : null,
+    },
+    payment: {
+      amountMinor: input.amountMinor,
+      currency: input.currency,
+      amountLabel: formatMinor(input.amountMinor, input.currency),
+      method: input.method,
+      methodLabel: methodLabel(input.method),
+      status: input.status,
+      statusLabel,
+      dateLabel: paidAt.toLocaleString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      }),
+      dateShortLabel: paidAt.toLocaleDateString("en-GB", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      }),
+      reference: input.reference,
+      invoiceNumber: input.invoiceNumber ?? null,
+      instrument,
+      paidFrom,
+      planName: input.planName ?? null,
+      covers: input.covers ?? null,
+      nextExpiryLabel,
+      branchName: input.branchName ?? null,
+      collectedByName: input.collectedByName ?? null,
+    },
+  };
+}

@@ -1,41 +1,37 @@
+import type { ReceiptData } from "@/features/payments/receipt-data";
+
 /**
- * Builds the customer-facing WhatsApp receipt text — shared by "Share
- * receipt" and "Send receipt to member" so both stay in sync. Deliberately
- * plain, jargon-free, and limited to fields this schema actually has (no
- * invented invoice-sequence-free "invoice number", no fabricated "paid
- * from" VPA) — see ReceiptSheet.tsx's own comment for which fields are
- * real vs. gateway-only.
+ * Builds the short, professional WhatsApp message that accompanies a
+ * receipt — shared by "Share receipt" and "Send receipt to member" so both
+ * stay in sync. Deliberately concise: this is the chat message, not the
+ * receipt itself (see receipt-image.ts for the actual branded receipt) —
+ * it doesn't repeat every field, matching the "keep it short" brief.
  */
-export function buildReceiptMessage(input: {
-  gymName: string;
-  gymContactPhone?: string | null;
-  gymContactEmail?: string | null;
-  receiptNumber?: string | null;
-  memberName: string;
-  memberPhone?: string | null;
-  amountLabel: string;
-  dateLabel: string;
-  method: string;
-  planName?: string | null;
-  statusLabel: string;
-  nextExpiryLabel?: string | null;
-}): string {
-  const lines: string[] = [`*${input.gymName}*`, ""];
+export function buildReceiptMessage(data: ReceiptData, opts?: { attached?: boolean }): string {
+  const { gym, member, payment } = data;
+  const lines: string[] = ["🧾 *Payment Receipt*", ""];
 
-  if (input.receiptNumber) lines.push(`Receipt: ${input.receiptNumber}`);
-  lines.push(`Member: ${input.memberName}`);
-  if (input.memberPhone) lines.push(`Mobile: ${input.memberPhone}`);
-  lines.push(`Date: ${input.dateLabel}`);
-  lines.push(`Amount: ${input.amountLabel}`);
-  lines.push(`Method: ${input.method}`);
-  if (input.planName) lines.push(`Plan: ${input.planName}`);
-  lines.push(`Status: ${input.statusLabel}`);
-  if (input.nextExpiryLabel) lines.push(`Valid until: ${input.nextExpiryLabel}`);
+  lines.push(`Hi ${member.name || "there"},`, "");
 
-  lines.push("", "Thank you for being with us!");
+  if (payment.status === "succeeded") {
+    lines.push(`Your payment of ${payment.amountLabel} has been successfully received by ${gym.name}.`);
+  } else if (payment.status === "pending_confirmation") {
+    lines.push(`Your payment of ${payment.amountLabel} to ${gym.name} is awaiting confirmation.`);
+  } else {
+    lines.push(`Your payment of ${payment.amountLabel} to ${gym.name} was cancelled.`);
+  }
+  lines.push("");
 
-  const contact = [input.gymContactPhone, input.gymContactEmail].filter(Boolean).join(" · ");
-  if (contact) lines.push(contact);
+  if (payment.invoiceNumber) lines.push(`Receipt No: ${payment.invoiceNumber}`);
+  lines.push(`Payment Method: ${payment.methodLabel}`);
+  lines.push(`Date: ${payment.dateShortLabel}`);
+  lines.push("");
+
+  lines.push(`Thank you for choosing ${gym.name}! 💪`);
+
+  if (opts?.attached) {
+    lines.push("", "Your payment receipt is attached.");
+  }
 
   return lines.join("\n");
 }
