@@ -30,8 +30,53 @@ function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+/**
+ * Brand palette, taken from the Claude Design source files
+ * ("Confirm Email.html" / "Welcome Email.html", project
+ * 54b8424c-457b-4b04-a67b-9cd6089b0fa5). Kept as named constants so every
+ * template below reads the same values rather than repeating raw hexes.
+ */
+const C = {
+  page: "#e8e0d3",
+  card: "#f7f2ea",
+  ink: "#1b1512",
+  accent: "#bf3b15",
+  ctaText: "#f2c14e",
+  body: "#302620",
+  muted: "#6f6259",
+  rule: "#e4dacb",
+  subtle: "#8a7f74",
+  headerLabel: "#b3a99d",
+} as const;
+
+const SANS = "Arial,Helvetica,sans-serif";
+
+/** The wordmark from the design's header: a cream "bookend" mark with an
+ * accent bar through it, then MYFIT/DESK. Built out of nested tables with
+ * explicit widths/heights because an email client can't be relied on for
+ * anything else (no background images, no SVG, no flexbox). */
+function logoBlock(): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr>
+                      <td valign="middle" style="padding-right:15px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr>
+                        <td width="10" height="22" style="width:10px; height:22px; background-color:${C.card}; font-size:0; line-height:0;">&nbsp;</td>
+                        <td width="18" height="22" style="width:18px; height:22px; font-size:0; line-height:0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="18" height="22" style="width:18px; height:22px; border-collapse:collapse;"><tr><td height="8" style="height:8px; font-size:0; line-height:0;">&nbsp;</td></tr><tr><td height="6" style="height:6px; background-color:${C.accent}; font-size:0; line-height:0;">&nbsp;</td></tr><tr><td height="8" style="height:8px; font-size:0; line-height:0;">&nbsp;</td></tr></table></td>
+                        <td width="10" height="22" style="width:10px; height:22px; background-color:${C.card}; font-size:0; line-height:0;">&nbsp;</td>
+                      </tr></table></td>
+                      <td valign="middle" class="wordmark" style="font-family:Arial Black,Arial,Helvetica,sans-serif; font-size:26px; font-weight:bold; letter-spacing:0.5px; color:${C.card}; mso-line-height-rule:exactly; line-height:28px;">MYFIT<span style="color:${C.accent};">DESK</span></td>
+                    </tr></table>`;
+}
+
+/** The design's primary action: a full-width ink block with the accent-yellow
+ * label. Renders as a block-level table, so it must NOT be nested inside a
+ * `<p>` — callers place it on its own. */
 function ctaButton(label: string, url: string): string {
-  return `<a href="${escapeHtml(url)}" style="display:inline-block;background:#111111;color:#ffffff;text-decoration:none;font-weight:700;font-size:13px;padding:12px 22px;margin-top:4px;border-radius:2px;">${escapeHtml(label)}</a>`;
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:${C.ink};margin-top:12px;">
+              <tr>
+                <td align="center" style="padding:15px 28px; mso-line-height-rule:exactly; line-height:20px;">
+                  <a href="${escapeHtml(url)}" style="display:block; color:${C.ctaText}; text-decoration:none; font-family:${SANS}; font-size:15px; font-weight:bold;">${escapeHtml(label)}</a>
+                </td>
+              </tr>
+            </table>`;
 }
 
 function infoTable(rows: Array<[string, string]>): string {
@@ -39,39 +84,152 @@ function infoTable(rows: Array<[string, string]>): string {
     .map(
       ([label, value]) => `
         <tr>
-          <td style="padding:7px 0;color:#8a8a85;font-size:12.5px;">${escapeHtml(label)}</td>
-          <td style="padding:7px 0;color:#111111;font-size:12.5px;font-weight:700;text-align:right;">${escapeHtml(value)}</td>
+          <td style="padding:7px 0;color:${C.muted};font-size:12.5px;">${escapeHtml(label)}</td>
+          <td style="padding:7px 0;color:${C.ink};font-size:12.5px;font-weight:700;text-align:right;">${escapeHtml(value)}</td>
         </tr>`,
     )
     .join("");
-  return `<table role="presentation" width="100%" style="border-collapse:collapse;border-top:1px solid #e5e5e0;margin-top:16px;">${rowsHtml}</table>`;
+  return `<table role="presentation" width="100%" style="border-collapse:collapse;border-top:1px solid ${C.rule};margin-top:16px;">${rowsHtml}</table>`;
 }
 
 /** The shared shell every email is rendered inside — branding, typography,
  * footer. Table-based/inline-styled throughout, since that's what actually
  * renders consistently across email clients (Outlook desktop in
- * particular ignores most `<style>`-block CSS). */
-function layout({ title, bodyHtml, previewText }: { title: string; bodyHtml: string; previewText: string }): string {
-  return `<!doctype html>
-<html>
-  <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>${escapeHtml(title)}</title></head>
-  <body style="margin:0;padding:0;background:#f4f4f2;">
-    <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${escapeHtml(previewText)}</div>
-    <div style="background:#f4f4f2;padding:32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-      <div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #e5e5e0;">
-        <div style="padding:22px 28px;border-bottom:1px solid #e5e5e0;">
-          <span style="font-size:17px;font-weight:800;letter-spacing:-0.02em;color:#111111;">MyFitDesk</span>
-        </div>
-        <div style="padding:28px;color:#222222;font-size:14px;line-height:1.6;">
-          ${bodyHtml}
-        </div>
-        <div style="padding:18px 28px;border-top:1px solid #e5e5e0;color:#8a8a85;font-size:11.5px;line-height:1.6;">
-          <p style="margin:0 0 4px;">MyFitDesk · <a href="https://myfitdesk.app" style="color:#8a8a85;">myfitdesk.app</a></p>
-          <p style="margin:0;">This is an automated message. For questions, contact your gym directly.</p>
-        </div>
-      </div>
-    </div>
-  </body>
+ * particular ignores most `<style>`-block CSS).
+ *
+ * The structure mirrors the design source files exactly: cream page, ink
+ * header carrying the wordmark and a right-aligned section label, an
+ * optional accent eyebrow + headline, the body, a hairline rule, the
+ * in-card footer, and a detached sub-footer below the card.
+ *
+ * `bodyHtml` inherits the content cell's font/size/colour, so callers only
+ * need margins on their `<p>` tags.
+ *
+ * FLUID FIRST — every width here is `width:100%` capped by `max-width`,
+ * never a fixed pixel width. `max-width` can only cap a width, not shrink
+ * one that's already set, so `width:600px; max-width:600px` (the shape the
+ * design source files ship) stays 600px on a phone and overflows: clients
+ * that auto-scale then render the whole email zoomed out, and the mobile
+ * `@media` rules below never do anything. The `width="600"` HTML attribute
+ * is kept alongside it purely for Outlook, which ignores CSS widths on
+ * tables. Keep any new row inside this shell fluid the same way. */
+function layout({
+  title,
+  bodyHtml,
+  previewText,
+  headerLabel,
+  eyebrow,
+  heading,
+  footerHtml,
+  subFooterHtml,
+}: {
+  title: string;
+  bodyHtml: string;
+  previewText: string;
+  /** Right-aligned uppercase label in the ink header ("Membership"). */
+  headerLabel?: string;
+  /** Small accent line above the headline ("Step 1 of 2"). */
+  eyebrow?: string;
+  /** Large headline. Omit for emails that open straight into "Hi X,". */
+  heading?: string;
+  /** Overrides the in-card footer copy (already-escaped HTML). */
+  footerHtml?: string;
+  /** Overrides the detached sub-footer copy (already-escaped HTML). */
+  subFooterHtml?: string;
+}): string {
+  const headingBlock = heading
+    ? `
+        <tr>
+          <td class="px" style="padding:40px 40px 0 40px;">
+            ${eyebrow ? `<div style="font-family:${SANS}; font-size:10px; letter-spacing:2px; text-transform:uppercase; color:${C.accent}; mso-line-height-rule:exactly; line-height:14px;">${escapeHtml(eyebrow)}</div>` : ""}
+            <div class="h1" style="font-family:${SANS}; font-size:30px; font-weight:bold; letter-spacing:-0.6px; color:${C.ink}; mso-line-height-rule:exactly; line-height:36px;${eyebrow ? " padding-top:12px;" : ""}">${escapeHtml(heading)}</div>
+          </td>
+        </tr>`
+    : "";
+
+  const footer =
+    footerHtml ??
+    `MyFitDesk &middot; <a href="https://myfitdesk.app" style="color:${C.accent}; text-decoration:underline;">myfitdesk.app</a><br>
+            This is an automated message. For questions, contact your gym directly.`;
+
+  const subFooter =
+    subFooterHtml ??
+    `Transactional message &middot; no unsubscribe required<br>
+            <a href="https://myfitdesk.app/preferences" style="color:${C.subtle}; text-decoration:underline;">Email preferences</a>`;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>${escapeHtml(title)}</title>
+<style>
+  @media only screen and (max-width: 600px) {
+    .px { padding-left: 24px !important; padding-right: 24px !important; }
+    .h1 { font-size: 24px !important; }
+    /* The wordmark and the header's section label can't both fit a phone
+       row: shrink the first, drop the second. A client that ignores media
+       queries keeps the desktop header, which still renders correctly. */
+    .wordmark { font-size: 20px !important; letter-spacing: 0.3px !important; }
+    .hide-sm { display: none !important; }
+    .gutter { padding-left: 8px !important; padding-right: 8px !important; }
+  }
+</style>
+</head>
+<body style="margin:0; padding:0; background-color:${C.page};">
+<span style="display:none; font-size:1px; color:${C.page}; line-height:1px; max-height:0; max-width:0; opacity:0; overflow:hidden;">${escapeHtml(previewText)}</span>
+
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background-color:${C.page};">
+  <tr>
+    <td align="center" class="gutter" style="padding:32px 12px;">
+
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="600" style="width:100%; max-width:600px; background-color:${C.card};">
+
+        <tr>
+          <td class="px" style="background-color:${C.ink}; padding:22px 40px;">
+            <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">
+              <tr>
+                <td align="left" valign="middle">
+                    ${logoBlock()}
+                  </td>
+                <td align="right" class="hide-sm" style="font-family:${SANS}; font-size:10px; letter-spacing:2px; text-transform:uppercase; color:${C.headerLabel}; mso-line-height-rule:exactly; line-height:26px;">${escapeHtml(headerLabel ?? "")}</td>
+              </tr>
+            </table>
+          </td>
+        </tr>
+${headingBlock}
+        <tr>
+          <td class="px" style="padding:${heading ? "20px" : "40px"} 40px 0 40px; font-family:${SANS}; font-size:16px; color:${C.body}; mso-line-height-rule:exactly; line-height:26px;">
+            ${bodyHtml}
+          </td>
+        </tr>
+
+        <tr>
+          <td class="px" style="padding:32px 40px 0 40px;">
+            <div style="height:1px; background-color:${C.rule}; font-size:0; line-height:1px;">&nbsp;</div>
+          </td>
+        </tr>
+
+        <tr>
+          <td class="px" style="padding:20px 40px 40px 40px; font-family:${SANS}; font-size:12px; color:${C.muted}; mso-line-height-rule:exactly; line-height:20px;">
+            ${footer}
+          </td>
+        </tr>
+      </table>
+
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="600" style="width:100%; max-width:600px;">
+        <tr>
+          <td align="center" style="padding:18px 24px 0 24px; font-family:${SANS}; font-size:11px; color:${C.subtle}; mso-line-height-rule:exactly; line-height:18px;">
+            ${subFooter}
+          </td>
+        </tr>
+      </table>
+
+    </td>
+  </tr>
+</table>
+</body>
 </html>`;
 }
 
@@ -83,17 +241,34 @@ function textFooter(): string {
 // Sent by this app via sendEmail() (src/features/email/email.service.ts)
 // ─────────────────────────────────────────────────────────────────────────
 
-export function welcomeMemberEmail({ memberName, gymName }: { memberName: string; gymName: string }): RenderedEmail {
+/** The onboarding/welcome email — "Welcome Email.html" from the design
+ * project, with the gym name and member name as the only variables (the
+ * design's "Pumping Iron" / "Mohammad" are its sample values, not copy). */
+export function welcomeMemberEmail({
+  memberName,
+  gymName,
+  appUrl = "https://myfitdesk.app",
+}: {
+  memberName: string;
+  gymName: string;
+  appUrl?: string;
+}): RenderedEmail {
   const subject = `Welcome to ${gymName}!`;
   const html = layout({
     title: subject,
-    previewText: `${memberName}, you're all set at ${gymName}.`,
+    headerLabel: "Membership",
+    eyebrow: "Welcome aboard",
+    heading: subject,
+    previewText: `You're in. Your ${gymName} membership is active — here's what to know before your first session.`,
     bodyHtml: `
-      <p style="margin:0 0 14px;">Hi ${escapeHtml(memberName)},</p>
-      <p style="margin:0 0 14px;">Welcome to <strong>${escapeHtml(gymName)}</strong> — we're glad to have you as a member.</p>
-      <p style="margin:0;">If anything looks off, just reach out to the front desk.</p>`,
+      <p style="margin:4px 0 16px;">Hi ${escapeHtml(memberName)},</p>
+      <p style="margin:0 0 16px;">Welcome to <strong style="color:${C.ink};">${escapeHtml(gymName)}</strong> — we're glad to have you as a member.</p>
+      <p style="margin:0;">If anything looks off, just reach out to the front desk.</p>
+      ${ctaButton("Open MyFitDesk", appUrl)}`,
+    subFooterHtml: `Sent by MyFitDesk on behalf of ${escapeHtml(gymName)}<br>
+            <a href="https://myfitdesk.app/preferences" style="color:${C.subtle}; text-decoration:underline;">Email preferences</a>`,
   });
-  const text = `Hi ${memberName},\n\nWelcome to ${gymName} — we're glad to have you as a member.\n\nIf anything looks off, just reach out to the front desk.${textFooter()}`;
+  const text = `Hi ${memberName},\n\nWelcome to ${gymName} — we're glad to have you as a member.\n\nIf anything looks off, just reach out to the front desk.\n\nOpen MyFitDesk: ${appUrl}${textFooter()}`;
   return { subject, html, text };
 }
 
@@ -289,7 +464,7 @@ export function gymOwnerNotificationEmail({
   ctaUrl?: string;
 }): RenderedEmail {
   const subject = `Update from ${gymName} on MyFitDesk`;
-  const cta = ctaLabel && ctaUrl ? `<p style="margin:18px 0 0;">${ctaButton(ctaLabel, ctaUrl)}</p>` : "";
+  const cta = ctaLabel && ctaUrl ? ctaButton(ctaLabel, ctaUrl) : "";
   const html = layout({
     title: subject,
     previewText: message,
@@ -308,17 +483,33 @@ export function gymOwnerNotificationEmail({
  * branded from here, and what sends this instead). Unlike every function
  * above, this one is sent before any organization exists. */
 export function emailVerificationEmail({ confirmationUrl }: { confirmationUrl: string }): RenderedEmail {
-  const subject = "Confirm your email";
+  const subject = "Confirm your email address";
   const html = layout({
     title: subject,
-    previewText: "Confirm your email to finish setting up MyFitDesk.",
-    bodyHtml: `
-      <p style="margin:0 0 14px;">Confirm your email address to finish setting up your MyFitDesk account.</p>
-      <p style="margin:18px 0 0;">${ctaButton("Confirm email", confirmationUrl)}</p>
-      <p style="margin:18px 0 0;color:#8a8a85;font-size:11.5px;">This link expires soon. If you didn't try to create a MyFitDesk account, you can ignore this email.</p>`,
+    ...confirmEmailShell(confirmationUrl),
   });
-  const text = `Confirm your email address to finish setting up your MyFitDesk account:\n\n${confirmationUrl}\n\nThis link expires soon. If you didn't try to create a MyFitDesk account, you can ignore this email.${textFooter()}`;
+  const text = `Follow the link below to confirm this email address and finish signing up.\n\n${confirmationUrl}\n\nThe link expires in 24 hours. If you didn't create a MyFitDesk account, you can ignore this email.${textFooter()}`;
   return { subject, html, text };
+}
+
+/** The confirm-email design ("Confirm Email.html"), shared by the email this
+ * app sends itself (emailVerificationEmail) and the reference HTML pasted
+ * into Supabase's own "Confirm signup" template — so the two can't drift
+ * apart. The only difference between them is the link: a real URL here, a
+ * `{{ .ConfirmationURL }}` Go-template placeholder there. */
+function confirmEmailShell(confirmationUrl: string) {
+  return {
+    headerLabel: "Account setup",
+    eyebrow: "Step 1 of 2",
+    heading: "Confirm your email address",
+    previewText: "One tap to confirm your address and finish setting up your MyFitDesk account.",
+    bodyHtml: `
+      <p style="margin:0;">Follow the link below to confirm this email address and finish signing up.</p>
+      ${ctaButton("Confirm email address", confirmationUrl)}
+      <p style="margin:18px 0 0; font-size:12px; color:${C.muted}; mso-line-height-rule:exactly; line-height:20px;">The link expires in 24 hours. If you didn't create a MyFitDesk account, you can ignore this email.</p>`,
+    footerHtml: `You're receiving this email because you signed up for MyFitDesk.<br>
+            MyFitDesk &middot; <a href="https://myfitdesk.app" style="color:${C.accent}; text-decoration:underline;">myfitdesk.app</a>`,
+  };
 }
 
 export function testEmail({ gymName }: { gymName: string }): RenderedEmail {
@@ -355,19 +546,27 @@ export function inviteEmail({
   const subject = `${invitedByName} invited you to join ${gymName} on MyFitDesk`;
   const html = layout({
     title: subject,
+    // Fills the same header-label / eyebrow / heading / footer slots the
+    // confirm-signup email does (confirmEmailShell above — the same HTML
+    // pasted into Supabase's own "Confirm signup" template), so an invite
+    // and a signup confirmation render as one email design, not two shapes.
+    headerLabel: "Account setup",
+    eyebrow: "Step 1 of 2",
+    heading: `Join ${gymName} on MyFitDesk`,
     previewText: `Join ${gymName} as ${roleLabel} on MyFitDesk.`,
     bodyHtml: `
-      <p style="margin:0 0 14px;">Hi,</p>
-      <p style="margin:0 0 14px;"><strong>${escapeHtml(invitedByName)}</strong> has invited you to join <strong>${escapeHtml(gymName)}</strong> on MyFitDesk as <strong>${escapeHtml(roleLabel)}</strong>.</p>
+      <p style="margin:0;"><strong>${escapeHtml(invitedByName)}</strong> has invited you to join <strong>${escapeHtml(gymName)}</strong> on MyFitDesk as <strong>${escapeHtml(roleLabel)}</strong>. Follow the link below to set a password and finish setting up your account.</p>
       ${infoTable([
         ["Gym", gymName],
         ["Role", roleLabel],
         ["Invited by", invitedByName],
       ])}
-      <p style="margin:18px 0 0;">${ctaButton("Accept invitation", confirmationUrl)}</p>
-      <p style="margin:18px 0 0;color:#8a8a85;font-size:11.5px;">This link will ask you to set a password and takes you straight into MyFitDesk. It expires soon — if it's no longer valid, ask ${escapeHtml(invitedByName)} to send a new one. If you weren't expecting this, you can ignore this email.</p>`,
+      ${ctaButton("Accept invitation", confirmationUrl)}
+      <p style="margin:18px 0 0; font-size:12px; color:${C.muted}; mso-line-height-rule:exactly; line-height:20px;">The link expires in 24 hours — if it's no longer valid, ask ${escapeHtml(invitedByName)} to send a new one. If you weren't expecting this, you can ignore this email.</p>`,
+    footerHtml: `You're receiving this email because you were invited to join ${escapeHtml(gymName)} on MyFitDesk.<br>
+            MyFitDesk &middot; <a href="https://myfitdesk.app" style="color:${C.accent}; text-decoration:underline;">myfitdesk.app</a>`,
   });
-  const text = `${invitedByName} has invited you to join ${gymName} on MyFitDesk as ${roleLabel}.\n\nAccept your invitation:\n${confirmationUrl}\n\nThis link will ask you to set a password and takes you straight into MyFitDesk. It expires soon -- if it's no longer valid, ask ${invitedByName} to send a new one. If you weren't expecting this, you can ignore this email.${textFooter()}`;
+  const text = `${invitedByName} has invited you to join ${gymName} on MyFitDesk as ${roleLabel}.\n\nFollow the link below to set a password and finish setting up your account:\n${confirmationUrl}\n\nThe link expires in 24 hours -- if it's no longer valid, ask ${invitedByName} to send a new one. If you weren't expecting this, you can ignore this email.${textFooter()}`;
   return { subject, html, text };
 }
 
@@ -380,29 +579,32 @@ export function inviteEmail({
 // ─────────────────────────────────────────────────────────────────────────
 
 /** Paste into Supabase Dashboard -> Authentication -> Email Templates ->
- * "Confirm signup". Replace {{CONFIRMATION_URL}} with `{{ .ConfirmationURL }}`.
+ * "Confirm signup". The Go-template variable `{{ .ConfirmationURL }}` is
+ * already baked into the output — paste it as-is, no substitution needed.
  * Superseded for actual signup by emailVerificationEmail() above — this app
  * no longer relies on Supabase's own template/SMTP for that email (see
  * src/app/signup/actions.ts) — but kept as a fallback reference in case
  * Supabase's own signup email is ever used again instead. */
 export function emailVerificationReferenceTemplate(): string {
   return layout({
-    title: "Confirm your email",
-    previewText: "Confirm your email to finish setting up MyFitDesk.",
-    bodyHtml: `
-      <p style="margin:0 0 14px;">Confirm your email address to finish setting up your MyFitDesk account.</p>
-      <p style="margin:18px 0 0;">${ctaButton("Confirm email", "{{CONFIRMATION_URL}}")}</p>`,
+    title: "Confirm your email address",
+    ...confirmEmailShell("{{ .ConfirmationURL }}"),
   });
 }
 
 /** Paste into Supabase Dashboard -> Authentication -> Email Templates ->
- * "Reset Password". Replace {{RESET_URL}} with `{{ .ConfirmationURL }}`. */
+ * "Reset Password". The Go-template variable `{{ .ConfirmationURL }}` is
+ * already baked into the output — paste it as-is, no substitution needed. */
 export function passwordResetReferenceTemplate(): string {
   return layout({
     title: "Reset your password",
+    headerLabel: "Account security",
+    eyebrow: "Password reset",
+    heading: "Reset your password",
     previewText: "Reset your MyFitDesk password.",
     bodyHtml: `
-      <p style="margin:0 0 14px;">We received a request to reset your MyFitDesk password. If this wasn't you, you can ignore this email.</p>
-      <p style="margin:18px 0 0;">${ctaButton("Reset password", "{{RESET_URL}}")}</p>`,
+      <p style="margin:0;">We received a request to reset your MyFitDesk password. Follow the link below to choose a new one.</p>
+      ${ctaButton("Reset password", "{{ .ConfirmationURL }}")}
+      <p style="margin:18px 0 0; font-size:12px; color:${C.muted}; mso-line-height-rule:exactly; line-height:20px;">The link expires in 24 hours. If you didn't ask to reset your password, you can ignore this email.</p>`,
   });
 }
