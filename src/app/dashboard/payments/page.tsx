@@ -3,7 +3,8 @@ import { createClient } from "@/core/db/server-client";
 import { listPaymentsForBranch } from "@/features/payments/queries";
 import { confirmPayment, cancelPendingPayment } from "@/features/payments/actions";
 import { ReceiptSheet } from "@/features/payments/components/ReceiptSheet";
-import { getRevenueSummary } from "@/features/dashboard/queries";
+import { getRevenueSummary, EMPTY_REVENUE } from "@/features/dashboard/queries";
+import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { formatMinor } from "@/core/money/format";
 import { methodLabel } from "@/features/payments/method-label";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
@@ -29,9 +30,17 @@ export default async function PaymentsPage({
   }
 
   const supabase = await createClient();
+  // P0.2: the Collected/Pending summary tiles are financial reporting —
+  // owner-only. The transaction list itself stays available to staff, who
+  // need it to record and reconcile payments; RLS (migration 0018) is what
+  // actually enforces both halves.
+  const showFinancials = canSeeFinancialReports(ctx.role);
+  const tz = ctx.currentBranch.timezone;
   const [payments, revenue, staff, paymentGateway] = await Promise.all([
     listPaymentsForBranch(supabase, ctx.organization.id, ctx.currentBranch.id),
-    getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id),
+    showFinancials
+      ? getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id, tz)
+      : Promise.resolve(EMPTY_REVENUE),
     listStaffMemberships(supabase, ctx.organization.id),
     getPaymentGatewayIntegrationSummary(supabase, ctx.organization.id),
   ]);
@@ -68,20 +77,30 @@ export default async function PaymentsPage({
         <AddPaymentGlobalSheet />
       </div>
 
-      <div className="flex gap-2.5 sm:max-w-sm">
-        <div className="flex flex-1 flex-col gap-1 border-[1.5px] border-line p-2.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">Collected</span>
-          <span className="font-display text-[17px] tracking-[-0.02em]">
-            {formatMinor(revenue.collectedMinor, revenue.currency)}
-          </span>
+      {showFinancials ? (
+        <div className="flex gap-2.5 sm:max-w-sm">
+          <div className="flex flex-1 flex-col gap-1 border-[1.5px] border-line p-2.5">
+            <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">Collected</span>
+            <span className="font-display text-[17px] tracking-[-0.02em]">
+              {formatMinor(revenue.collectedMinor, revenue.currency)}
+            </span>
+          </div>
+          <div className="flex flex-1 flex-col gap-1 border-[1.5px] border-line p-2.5">
+            <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">Pending</span>
+            <span className="font-display text-[17px] tracking-[-0.02em] text-accent">
+              {formatMinor(revenue.pendingMinor, revenue.currency)}
+            </span>
+          </div>
         </div>
-        <div className="flex flex-1 flex-col gap-1 border-[1.5px] border-line p-2.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">Pending</span>
-          <span className="font-display text-[17px] tracking-[-0.02em] text-accent">
-            {formatMinor(revenue.pendingMinor, revenue.currency)}
-          </span>
-        </div>
-      </div>
+      ) : (
+        // Staff see only the payments they recorded (migration 0019), so a
+        // "Collected" total here would be a fraction of the branch's real
+        // takings shown as if it were the whole. Say what the list is
+        // instead of showing a number that means something else.
+        <p className="border-[1.5px] border-line p-2.5 text-[11px] leading-relaxed text-mute sm:max-w-sm">
+          Payments you recorded. Branch totals are visible to the gym owner.
+        </p>
+      )}
 
       <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
         {payments.length} payment{payments.length === 1 ? "" : "s"}

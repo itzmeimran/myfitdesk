@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
+import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { createClient } from "@/core/db/server-client";
 import { getBranchStats } from "@/features/dashboard/queries";
 import { CreateBranchForm } from "@/features/branches/components/CreateBranchForm";
@@ -15,7 +16,7 @@ export default async function BranchesPage({
   const isOwner = ctx.role === "owner";
 
   const supabase = await createClient();
-  const stats = await getBranchStats(supabase, ctx.organization.id, ctx.branches);
+  const stats = await getBranchStats(supabase, ctx.organization.id, ctx.branches, canSeeFinancialReports(ctx.role));
 
   return (
     <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">

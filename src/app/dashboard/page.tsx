@@ -7,10 +7,12 @@ import {
   getBranchStrip,
   getExpiringSoon,
   getLapsedSummary,
+  EMPTY_REVENUE,
 } from "@/features/dashboard/queries";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { CollectedCard } from "@/features/dashboard/components/CollectedCard";
 import { displayName } from "@/core/text/display-name";
+import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { AddPaymentGlobalSheet } from "@/features/payments/components/AddPaymentGlobalSheet";
 
@@ -39,13 +41,22 @@ export default async function OverviewPage({
   const ctx = await getSessionContext(resolveBranchParam(await searchParams));
   const supabase = await createClient();
   const branchId = ctx.currentBranch?.id ?? null;
+  // Every count is resolved against the branch's own timezone, not UTC —
+  // see todayIsoInTimeZone. Falls back to the org default for the
+  // no-branch-yet case, where the counts are all zero anyway.
+  const tz = ctx.currentBranch?.timezone ?? ctx.organization.default_timezone;
+  // P0.2: revenue is owner-only. Staff and trainers never issue the query
+  // at all, so there is nothing for a tampered client to read back.
+  const showFinancials = canSeeFinancialReports(ctx.role);
 
   const [stats, revenue, branchStrip, expiringSoon, lapsed] = await Promise.all([
-    getOverviewStats(supabase, ctx.organization.id, branchId),
-    getRevenueSummary(supabase, ctx.organization.id, branchId),
+    getOverviewStats(supabase, ctx.organization.id, branchId, tz),
+    showFinancials
+      ? getRevenueSummary(supabase, ctx.organization.id, branchId, tz)
+      : Promise.resolve(EMPTY_REVENUE),
     getBranchStrip(supabase, ctx.organization.id, ctx.branches),
-    getExpiringSoon(supabase, ctx.organization.id, branchId),
-    getLapsedSummary(supabase, ctx.organization.id, branchId),
+    getExpiringSoon(supabase, ctx.organization.id, branchId, tz),
+    getLapsedSummary(supabase, ctx.organization.id, branchId, tz),
   ]);
 
   if (!ctx.currentBranch) {
@@ -122,6 +133,7 @@ export default async function OverviewPage({
         </div>
       ) : (
         <>
+          {showFinancials ? (
           <CollectedCard
             collectedMinor={revenue.collectedMinor}
             currency={revenue.currency}
@@ -130,6 +142,7 @@ export default async function OverviewPage({
             pendingCount={revenue.pendingCount}
             paymentsHref={`/dashboard/payments${branchSuffix}`}
           />
+          ) : null}
 
           {ctx.branches.length > 1 ? (
             <div className="flex flex-col gap-2.5">

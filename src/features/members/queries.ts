@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { deriveMembershipStatus } from "@/core/membership/status";
+import { deriveMemberStatus, pickCurrentTerm } from "@/core/membership/status";
 
 export type MemberRow = Database["public"]["Tables"]["members"]["Row"];
 
@@ -48,6 +48,7 @@ export async function listMembersWithStatus(
   supabase: SupabaseClient<Database>,
   organizationId: string,
   branchId: string,
+  todayIso: string,
   search?: string,
 ): Promise<MemberListItem[]> {
   const trimmed = search?.trim().replace(/[%,]/g, "");
@@ -92,7 +93,7 @@ export async function listMembersWithStatus(
 
   const { data: subs, error: subsError } = await supabase
     .from("member_subscriptions")
-    .select("member_id, plan_name_snapshot, end_date, status")
+    .select("member_id, plan_name_snapshot, start_date, end_date, status")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .is("deleted_at", null)
@@ -106,20 +107,24 @@ export async function listMembersWithStatus(
     throw new Error(`Failed to load memberships: ${subsError.message}`);
   }
 
-  const currentByMember = new Map<
+  // Group every term per member and let `pickCurrentTerm` decide which one
+  // counts, rather than "highest end_date wins" — that surfaced a renewal
+  // booked for next month as the member's current plan, and disagreed with
+  // the Overview tiles about who is active.
+  const termsByMember = new Map<
     string,
-    { plan_name_snapshot: string; end_date: string; status: string }
+    { plan_name_snapshot: string; start_date: string; end_date: string; status: string }[]
   >();
   for (const s of subs ?? []) {
-    const existing = currentByMember.get(s.member_id);
-    if (!existing || (existing.status !== "active" && s.status === "active")) {
-      currentByMember.set(s.member_id, s);
-    }
+    const list = termsByMember.get(s.member_id);
+    if (list) list.push(s);
+    else termsByMember.set(s.member_id, [s]);
   }
 
   return members.map((m) => {
-    const sub = currentByMember.get(m.id) ?? null;
-    const status = deriveMembershipStatus(sub);
+    const terms = termsByMember.get(m.id) ?? [];
+    const sub = pickCurrentTerm(terms, todayIso);
+    const status = deriveMemberStatus(terms, todayIso);
     return {
       id: m.id,
       name: `${m.first_name} ${m.last_name ?? ""}`.trim(),

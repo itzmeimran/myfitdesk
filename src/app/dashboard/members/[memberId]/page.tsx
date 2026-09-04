@@ -7,6 +7,7 @@ import { listActivePlans, listSubscriptionsForMember } from "@/features/subscrip
 import { listPaymentsForMember } from "@/features/payments/queries";
 import { listStaffMemberships } from "@/features/staff/queries";
 import { displayName } from "@/core/text/display-name";
+import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { methodLabel } from "@/features/payments/method-label";
 import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
 import { SellMembershipSheet } from "@/features/subscriptions/components/SellMembershipSheet";
@@ -17,7 +18,7 @@ import { EditMemberSheet } from "@/features/members/components/EditMemberSheet";
 import { DeleteMemberSheet } from "@/features/members/components/DeleteMemberSheet";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { deriveMembershipStatus } from "@/core/membership/status";
+import { deriveMembershipStatus, pickCurrentTerm, todayIsoInTimeZone } from "@/core/membership/status";
 import { Avatar } from "@/components/Avatar";
 
 // `date`-only Postgres columns (no time component) — pin timeZone: "UTC" so
@@ -63,12 +64,24 @@ export default async function MemberDetailPage({
   const staffNamesById = new Map(
     staff.map((s) => [s.user_id, displayName({ firstName: s.first_name, lastName: s.last_name, email: s.email })]),
   );
+  // P0.2: lifetime value is a financial total, so it is owner-only. It
+  // would also be *wrong* to show a staff member, whose RLS scope is now
+  // limited to payments they recorded themselves (migration 0019) — the
+  // sum they'd see is a fraction of the member's real history presented as
+  // the whole of it. Better to omit the figure than to show a partial one
+  // labelled "Lifetime value".
+  const showFinancials = canSeeFinancialReports(ctx.role);
   const lifetimeValueMinor = payments
     .filter((p) => p.status === "succeeded")
     .reduce((sum, p) => sum + p.amount_minor, 0);
   const ltvCurrency = payments[0]?.currency ?? ctx.organization.default_currency;
   const memberName = `${member.first_name} ${member.last_name ?? ""}`.trim();
-  const currentSub = subscriptions.find((s) => s.status === "active") ?? null;
+  // The member's term *today* — not simply the first row that happens to
+  // say "active", which on a member with a renewal already booked was the
+  // upcoming term rather than the one they're actually using. Resolved in
+  // the branch's own timezone, same as every other count in the app.
+  const todayIso = todayIsoInTimeZone(ctx.currentBranch?.timezone ?? ctx.organization.default_timezone);
+  const currentSub = pickCurrentTerm(subscriptions, todayIso);
 
   const joinedLabel = new Date(member.joined_on).toLocaleDateString("en-GB", {
     month: "short",
@@ -76,9 +89,7 @@ export default async function MemberDetailPage({
     timeZone: "UTC",
   });
 
-  const membershipStatus = deriveMembershipStatus(
-    currentSub ? { status: currentSub.status, end_date: currentSub.end_date } : null,
-  );
+  const membershipStatus = deriveMembershipStatus(currentSub, todayIso);
   // Mirrors the members_update RLS policy (owner + staff, not trainer) — see
   // CLAUDE.md's roles decision on why trainers stay read-only on members.
   const canManageMember = ctx.role !== "trainer";
@@ -221,10 +232,16 @@ export default async function MemberDetailPage({
               gymContactPhone={ctx.organization.contact_phone}
               gymContactEmail={ctx.organization.contact_email}
             />
-            <div className="flex items-center justify-between border-t border-line pt-2.5">
-              <span className="text-[11.5px] text-mute">Lifetime value</span>
-              <span className="text-[12.5px] font-bold">{formatMinor(lifetimeValueMinor, ltvCurrency)}</span>
-            </div>
+            {showFinancials ? (
+              <div className="flex items-center justify-between border-t border-line pt-2.5">
+                <span className="text-[11.5px] text-mute">Lifetime value</span>
+                <span className="text-[12.5px] font-bold">{formatMinor(lifetimeValueMinor, ltvCurrency)}</span>
+              </div>
+            ) : (
+              <p className="border-t border-line pt-2.5 text-[11px] leading-relaxed text-mute">
+                Showing payments you recorded. Ask an owner for this member&apos;s full history.
+              </p>
+            )}
           </>
         )}
       </div>

@@ -469,6 +469,32 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["notifications"]["Insert"]>;
         Relationships: [];
       };
+      notification_reads: {
+        Row: {
+          notification_id: string;
+          user_id: string;
+          read_at: string;
+        };
+        Insert: {
+          notification_id: string;
+          user_id: string;
+          read_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["notification_reads"]["Insert"]>;
+        // The FK has to be described here (not left as []) or postgrest-js
+        // can't resolve the `notifications -> notification_reads` embed and
+        // collapses the row type to `never` — see CLAUDE.md's note on this
+        // file being hand-authored.
+        Relationships: [
+          {
+            foreignKeyName: "notification_reads_notification_id_fkey";
+            columns: ["notification_id"];
+            isOneToOne: false;
+            referencedRelation: "notifications";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       payment_gateway_integrations: {
         Row: {
           id: string;
@@ -573,6 +599,10 @@ export type Database = {
           p_owner_phone?: string | null;
         };
         Returns: string;
+      };
+      unread_notification_count: {
+        Args: { p_org: string };
+        Returns: number;
       };
       next_invoice_number: {
         Args: {

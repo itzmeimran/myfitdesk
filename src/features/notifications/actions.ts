@@ -3,10 +3,11 @@
 import { revalidatePath } from "next/cache";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
-import { getExpiringSoon, getOverviewStats, getRevenueSummary, type ExpiringSoonItem } from "@/features/dashboard/queries";
+import { getExpiringSoon, getOverviewStats, getRevenueSummary, EMPTY_REVENUE, type ExpiringSoonItem } from "@/features/dashboard/queries";
 import { listPendingConfirmationPayments, type PendingConfirmationPayment } from "@/features/payments/queries";
 import { countUnreadNotifications } from "@/features/notifications/queries";
 import { isMissingTableError } from "@/core/db/missing-table";
+import { canHandlePayments } from "@/core/auth/permissions";
 
 export type NotificationsSummary = {
   branchName: string | null;
@@ -38,18 +39,19 @@ export async function getNotificationsSummary(branchId?: string | null): Promise
 
   // Trainers have no payment access at all (payments_select RLS excludes
   // them) — skip those two queries rather than let them fail under RLS.
-  const canSeePayments = ctx.role !== "trainer";
+  const canSeePayments = canHandlePayments(ctx.role);
 
   const supabase = await createClient();
+  const tz = ctx.currentBranch.timezone;
   const [expiring, stats, pendingPayments, revenue] = await Promise.all([
-    getExpiringSoon(supabase, ctx.organization.id, ctx.currentBranch.id),
-    getOverviewStats(supabase, ctx.organization.id, ctx.currentBranch.id),
+    getExpiringSoon(supabase, ctx.organization.id, ctx.currentBranch.id, tz),
+    getOverviewStats(supabase, ctx.organization.id, ctx.currentBranch.id, tz),
     canSeePayments
       ? listPendingConfirmationPayments(supabase, ctx.organization.id, ctx.currentBranch.id)
       : Promise.resolve([]),
     canSeePayments
-      ? getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id)
-      : Promise.resolve({ pendingCount: 0, collectedMinor: 0, pendingMinor: 0, currency: "INR" }),
+      ? getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id, tz)
+      : Promise.resolve(EMPTY_REVENUE),
   ]);
 
   return {
@@ -61,28 +63,58 @@ export async function getNotificationsSummary(branchId?: string | null): Promise
   };
 }
 
-/** Backs the header bell's badge count — org-scoped (not branch-scoped),
- * so it works from a place layouts don't get `?branch=` (see
- * getNotificationsSummary's own comment for why that matters here). */
+/** Backs the header bell's badge count — this user's own unread total,
+ * org-scoped (not branch-scoped) so it works from a place layouts don't get
+ * `?branch=` (see getNotificationsSummary's own comment for why). */
 export async function getUnreadNotificationCount(): Promise<number> {
   const ctx = await getSessionContext();
   const supabase = await createClient();
   return countUnreadNotifications(supabase, ctx.organization.id);
 }
 
-/** Marks every currently-unread notification as read — the "clear the
- * badge" action on /dashboard/notifications. Shared team inbox (see
- * migration 0016's RLS comment): any org member marking read clears it for
- * everyone, same as the rest of this app's shared-state tables. */
+/**
+ * Marks every notification this user hasn't read as read — *for them only*.
+ *
+ * Read state is per (notification, user) since migration 0018, so this
+ * writes one read mark per unread row for the calling user and leaves
+ * every other user's badge exactly where it was. `upsert` with
+ * ignoreDuplicates keeps it idempotent against a double-click or a race
+ * with the realtime refresh.
+ */
 export async function markAllNotificationsRead(): Promise<void> {
   const ctx = await getSessionContext();
   const supabase = await createClient();
 
-  const { error } = await supabase
+  const { data: unread, error: readError } = await supabase
     .from("notifications")
-    .update({ read_at: new Date().toISOString() })
+    .select("id, notification_reads!left(user_id)")
     .eq("organization_id", ctx.organization.id)
-    .is("read_at", null);
+    .eq("notification_reads.user_id", ctx.userId)
+    .limit(500);
+
+  if (readError) {
+    if (isMissingTableError(readError)) return;
+    throw new Error(`Couldn't mark notifications read: ${readError.message}`);
+  }
+
+  const ids = (unread ?? [])
+    .filter((n) => {
+      const reads = (n as { notification_reads?: { user_id: string }[] | null }).notification_reads;
+      return !reads || reads.length === 0;
+    })
+    .map((n) => n.id);
+
+  if (ids.length === 0) {
+    revalidatePath("/dashboard/notifications");
+    return;
+  }
+
+  const { error } = await supabase
+    .from("notification_reads")
+    .upsert(
+      ids.map((id) => ({ notification_id: id, user_id: ctx.userId })),
+      { onConflict: "notification_id,user_id", ignoreDuplicates: true },
+    );
 
   if (error && !isMissingTableError(error)) {
     throw new Error(`Couldn't mark notifications read: ${error.message}`);
@@ -92,16 +124,17 @@ export async function markAllNotificationsRead(): Promise<void> {
   revalidatePath("/dashboard");
 }
 
+/** Marks one notification read for the calling user only. */
 export async function markNotificationRead(notificationId: string): Promise<void> {
   const ctx = await getSessionContext();
   const supabase = await createClient();
 
   const { error } = await supabase
-    .from("notifications")
-    .update({ read_at: new Date().toISOString() })
-    .eq("organization_id", ctx.organization.id)
-    .eq("id", notificationId)
-    .is("read_at", null);
+    .from("notification_reads")
+    .upsert(
+      { notification_id: notificationId, user_id: ctx.userId },
+      { onConflict: "notification_id,user_id", ignoreDuplicates: true },
+    );
 
   if (error && !isMissingTableError(error)) {
     throw new Error(`Couldn't mark this notification read: ${error.message}`);

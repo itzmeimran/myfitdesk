@@ -1000,6 +1000,196 @@ how this app's email (Resend SMTP) and SMS (MSG91) integrations already work.
   before relying on this in production. Connect a real account, send a real payment link, and pay it
   from a test UPI app to confirm end-to-end before advertising this to gym owners.
 
+### P0 pass — data correctness and role security (migrations `0018`, `0019`)
+
+A prioritised P0→P4 remediation pass. P0 only, so far. Unlike most earlier
+entries in this file, **this work was verified against the live Supabase
+project and in a real browser**, not just `tsc`/`eslint`/`next build` —
+egress to `pgedlnxuuelmtpmbkdwm.supabase.co` works from this machine when
+`NODE_EXTRA_CA_CERTS` points at the AVG cert (see Known gotchas).
+
+**P0.1 — membership counts were wrong in five distinct ways.** Every tile,
+strip and list counted *subscription rows* rather than *members*, and the
+live database had all five failure shapes present at once. Measured against
+real records (Demo Gym / Main Branch and Oxygen Gym / Fitness centre):
+Active read 10 when the truth was 8, Expired read 0 when it was 1, and on
+the other branch Active read 10 vs 9 and Expired 5 vs 3, with two members
+(Farah, Salman) counted as Active *and* Expired simultaneously. Causes:
+  1. soft-deleted members' subscription rows still counted (their rows
+     survive deletion by design — see P0.4 — so they must be excluded at
+     read time). Now an inner-join embed, `members!inner(deleted_at)` +
+     `members.deleted_at=is.null`, so Postgres does it in one round trip.
+  2. rows explicitly marked `status='expired'` were dropped entirely by the
+     `status in ('active','frozen')` filter, so a genuinely expired member
+     counted as nothing at all.
+  3. future-dated terms (a renewal booked to start next month) counted as
+     live memberships today. Now requires `start_date <= today`.
+  4. counting rows, not distinct members — one member with a current term
+     *and* a lapsed one landed in both Active and Expired. `tallyMembership`
+     (`src/features/dashboard/queries.ts`) now folds terms into per-member
+     sets, with Expired disjoint from Active by construction.
+  5. "today" came from `new Date().toISOString()`, i.e. UTC. For an
+     Asia/Kolkata gym that put the whole app on *yesterday's* date between
+     00:00 and 05:30 IST every single day. `todayIsoInTimeZone` resolves it
+     in the branch's own timezone; `src/core/dates/zoned.ts` does the same
+     for the `paid_at` timestamptz month boundary, which had the matching
+     bug at the other end (payments in the first 5½ hours of the month fell
+     into the wrong month).
+`pickCurrentTerm` in `src/core/membership/status.ts` is now the single
+resolver for "which of this member's terms counts right now" — the members
+list previously used "highest end_date wins", which surfaced a booked
+renewal as the member's current plan.
+**Verified**: `scripts/`-style harness recomputed every branch's counts by
+brute force from raw rows and compared against the exact queries the new
+code issues — all four branches PASS — then confirmed in the browser
+(Active 8, Total 10, Expiring 1, Expired 1; Collected ₹17,580.00 reconciled
+by hand against the raw payment rows).
+
+**P0.2 — a real privilege-escalation bug, plus the financial boundary.**
+`getSessionContext` selected the caller's membership with
+`.from("staff_memberships").select("*").limit(1)` and **no `user_id`
+filter**. `staff_memberships_select` deliberately exposes every membership
+row in the org (the Roles screen lists them), so that returned an arbitrary
+colleague's row — in practice the owner's. **Every staff and trainer
+session was running with the owner's role and branch scope.** Confirmed by
+signing in as a real staff user and seeing "Owner" in the sidebar and the
+revenue card on Overview; no type or build check could have caught it.
+Fixed with `.eq("user_id", user.id)`.
+On top of that, financial *reporting* is now owner-only in the app
+(`src/core/auth/permissions.ts` — `canSeeFinancialReports`), gating the
+Overview Collected card, the Payments summary tiles, per-branch revenue and
+member lifetime value. Where a staff member would otherwise see a partial
+figure presented as a whole, the UI says so in words instead of showing the
+number.
+Migration `0019` is the half that actually enforces it: `payments_select`
+narrows to *owner sees everything, staff sees only rows they recorded
+(`recorded_by = auth.uid()`), trainer sees none*, and `payments_insert`
+gains a matching guard so staff can only ever write payments as themselves.
+Owner decision — staff keep the recording workflow, they just lose gym-wide
+takings. **Measured before/after**: with only the UI gating in place, the
+QA staff account still read all 14 payments (₹24,790) straight from
+PostgREST. `scripts/verify-role-access.mjs` reproduces that test on demand
+and reports whether 0019 is live.
+
+**P0.3 — notification read state is now per user.** Migration `0016` put a
+single `read_at` column on the notification row and called it a shared team
+inbox; in practice the owner opening Notifications cleared every staff
+member's badge, and nobody could tell what *they* had seen. Migration `0018`
+moves read state into `notification_reads (notification_id, user_id,
+read_at)` — absence of a row means unread, so existing notifications
+correctly start unread for everyone and a newly-invited staff member
+doesn't inherit someone else's read history. RLS restricts every user to
+their own read marks, so isolation survives a direct API call, and
+`unread_notification_count(p_org)` keeps the badge one round trip.
+`notifications.read_at` is deliberately left in place (unused) rather than
+dropped, so a still-deployed older build can't break mid-rollout.
+
+**P0.4 — verified, no change needed.** Deleting a member is a soft delete
+(`deleted_at` + `status='left'`); payments, subscriptions and transactions
+are never touched. Confirmed against live data: on Main Branch, 7 deleted
+members retain 1 payment (₹2,800, still counted in branch revenue) and 2
+membership terms. Revenue queries filter by branch and status only, never
+by `member.deleted_at`, so history stays intact — while P0.1's counts
+correctly exclude those same members from Active/Expiring/Expired.
+
+**Both migrations have been applied to the live project** (by the owner via
+the SQL Editor — this environment has REST access to Supabase but no DDL
+path: no database password, no Management API token) **and re-verified
+afterwards against real sessions**:
+  - P0.2: the same staff account that previously read all 14 payments
+    (₹24,790) straight from PostgREST now reads **0**; the owner still reads
+    14; the trainer still reads 0. Re-run any time with
+    `node scripts/verify-role-access.mjs <owner> <staff> <trainer>`.
+  - P0.3: owner marks both notifications read → owner unread 0, **staff
+    still 2**; staff then reads one → **owner stays 0**, staff 1. A staff
+    session attempting to write a read mark as the owner is refused with
+    **403**, and reads back **0** of anyone else's read marks.
+
+The code still carries its graceful fallbacks for a deployment where these
+haven't run (notifications degrade to the old shared read state rather than
+erroring) — that path was exercised in the browser before the migrations
+went in, and the page rendered rather than crashing.
+
+Two throwaway QA accounts (`qa-staff@fitdesk.test`,
+`qa-trainer@fitdesk.test`, both staff/trainer in Demo Gym) were created for
+this role testing and are still present — delete them when they're no
+longer wanted for P3/P4 role checks.
+
+### P1 pass — navigation performance (measured, not estimated)
+
+The complaint was that every navigation felt like a full page load. It was:
+a warm dashboard route took **~950ms of server render time**, near-identical
+on every screen, which is the signature of fixed per-request overhead rather
+than any one slow page. Measured with a warmed dev server, median of 5 RSC
+fetches per route, and confirmed by reverting the fix and re-measuring.
+
+**Root cause: five sequential Supabase round trips before a page began its
+own work.** Round-trip latency to this project measures ~350–450ms cold and
+~80–150ms warm, and these ran strictly one after another:
+`proxy.ts` → `auth.getUser()`; then `getSessionContext` → `auth.getUser()`,
+→ `staff_memberships`, → `organizations`, → `branches`. Every one of those
+is on the critical path of *every* request, including the layout's.
+
+Fixes, in order of how much they bought:
+- **`auth.getUser()` → `auth.getClaims()`** in both `src/proxy.ts` and
+  `get-session-context.ts`. `getUser()` is a network call to the auth server
+  on every request; `getClaims()` verifies the access token's signature
+  locally against the project's cached JWKS. This project signs with
+  **ES256**, so that is a real cryptographic verification, not an unchecked
+  decode — and `getClaims()` falls back to a network call on its own if the
+  project ever moves to a symmetric secret, so it stays correct either way.
+  Measured on this project: **getUser 399ms vs getClaims 0.9ms**, twice per
+  request.
+- **4 sequential session queries → 1 parallel pair.** The organization is
+  now embedded in the membership row (`staff_memberships.organization_id` is
+  a real FK, so PostgREST can do it). Branches can *not* be embedded —
+  `branches.organization_id` has no direct FK to `organizations`, only a
+  composite one to `gyms`, and PostgREST rejects the embed (PGRST200) — but
+  they don't need to wait either: `branches_select` already restricts the
+  caller to exactly the branches they may see, so that query fires in
+  parallel and is filtered to the resolved org afterwards.
+- **The layout stopped computing per-branch counts on every navigation.**
+  `getBranchStrip` ran in `dashboard/layout.tsx` purely to populate the
+  branch-switch sheet — a scan of every branch's subscription rows, on every
+  screen, for a sheet most navigations never open. It now loads when the
+  sheet is opened (`getBranchSwitchStats`). Trade-off: the counts appear a
+  beat after the sheet does, rather than being there instantly.
+- **Removed a duplicate round trip on the notifications bell.** The layout
+  computed the unread count for the sidebar/drawer badges *and*
+  `NotificationsBell` fetched the same number again through a Server Action
+  on mount. It is now seeded from the layout's value.
+
+**Result** (warm dev server, median of 5, same method before and after):
+
+| Route | Before | After |
+| --- | --- | --- |
+| `/dashboard` | 944ms | **438ms** |
+| `/dashboard/members` | 975ms | **301ms** |
+| `/dashboard/payments` | 965ms | **376ms** |
+| `/dashboard/plans` | 952ms | **331ms** |
+
+**Already correct, deliberately left alone** (checked, not assumed):
+- *Caching* — `next.config.ts` already sets `experimental.staleTimes`
+  (`dynamic: 20`), so a revisit inside that window is served from the client
+  Router Cache with no server request. No competing client cache library was
+  introduced, per the instruction not to add one.
+- *Query invalidation* — every mutation already calls targeted
+  `revalidatePath` for the routes it affects (members, payments, plans,
+  branches, notifications, settings). Nothing reloads the whole app.
+- *Search* — already debounced at 300ms, already searches as you type with
+  no Enter, and already highlights the matched substring
+  (`src/components/Highlight.tsx`). What was missing was any indication that
+  a search was in flight, so `MembersFilterBar` now wraps the navigation in
+  `useTransition`: that drives a spinner in the field *and* makes stale
+  responses a non-issue, since React abandons a superseded render rather
+  than letting an older response land last. A clear (×) button replaces the
+  spinner when idle.
+
+Known limit, unchanged: `listMembersWithStatus` still pulls up to 500
+members and filters status in the app, because status is derived at read
+time and can't be expressed as a SQL filter. Fine at this data size; would
+need a materialised status column or an RPC before it isn't.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

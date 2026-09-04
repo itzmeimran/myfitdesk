@@ -1,9 +1,10 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Sheet } from "@/components/Sheet";
 import type { Database } from "@/core/db/database.types";
+import { getBranchSwitchStats } from "@/features/branches/actions-stats";
 
 type Branch = Database["public"]["Tables"]["branches"]["Row"];
 type BranchStat = { active: number; expiring: number };
@@ -18,13 +19,30 @@ type BranchStat = { active: number; expiring: number };
 export function BranchSwitchSheet({
   organizationName,
   branches,
-  stats,
 }: {
   organizationName: string;
   branches: Branch[];
-  stats: Map<string, BranchStat>;
 }) {
   const [open, setOpen] = useState(false);
+  // Per-branch counts are fetched when the sheet is first opened, not
+  // handed down from the layout — see getBranchSwitchStats for why. Until
+  // they arrive the rows render without the count line rather than
+  // blocking the sheet from opening.
+  const [stats, setStats] = useState<Map<string, BranchStat>>(new Map());
+  const [statsLoaded, setStatsLoaded] = useState(false);
+
+  useEffect(() => {
+    if (!open || statsLoaded) return;
+    let cancelled = false;
+    void getBranchSwitchStats().then((rows) => {
+      if (cancelled) return;
+      setStats(new Map(rows.map((r) => [r.id, { active: r.active, expiring: r.expiring }])));
+      setStatsLoaded(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, statsLoaded]);
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const router = useRouter();

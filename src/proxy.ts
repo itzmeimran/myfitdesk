@@ -30,9 +30,13 @@ export async function proxy(request: NextRequest) {
     },
   );
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // Local signature check against the cached JWKS instead of a network
+  // round trip to the auth server on every single request — see the same
+  // swap (and the measurement behind it) in get-session-context.ts. This
+  // runs on every matched route, so it was the single most-repeated ~400ms
+  // in the app.
+  const { data: claims } = await supabase.auth.getClaims();
+  const user = claims?.claims?.sub ? { id: claims.claims.sub } : null;
 
   const isAuthRoute =
     request.nextUrl.pathname.startsWith("/login") ||

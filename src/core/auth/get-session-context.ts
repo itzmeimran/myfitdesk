@@ -46,18 +46,53 @@ export type SessionContext = {
 async function getSessionContextUncached(requestedBranchId?: string): Promise<SessionContext> {
   const supabase = await createClient();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  // `getUser()` costs a full network round trip to the auth server on
+  // *every* request (measured: ~400ms from this machine). `getClaims()`
+  // verifies the access token's signature locally against the project's
+  // cached JWKS — this project signs with ES256, so that is a real
+  // cryptographic verification, not an unchecked decode — and comes back in
+  // under a millisecond. It falls back to a network call by itself if the
+  // project ever moves to a symmetric (HS256) secret, so this stays correct
+  // either way.
+  const { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
+  const userId = claimsData?.claims?.sub;
 
-  if (!user) {
+  if (claimsError || !userId) {
     redirect("/login");
   }
 
-  const { data: memberships, error: membershipsError } = await supabase
-    .from("staff_memberships")
-    .select("*")
-    .limit(1);
+  // Two queries, issued together rather than one after another.
+  //
+  // The membership row carries the organization with it (`staff_memberships
+  // .organization_id` is a real FK, so PostgREST can embed it) — that folds
+  // what used to be a separate organizations round trip into this one.
+  // Branches can't be embedded the same way: `branches.organization_id` has
+  // no direct FK to `organizations` (only a composite one to `gyms`), so
+  // PostgREST refuses the embed. They don't need to wait for the membership
+  // either, though — `branches_select` already restricts the caller to
+  // exactly the branches they may see, so the query is safe to fire in
+  // parallel and filter to the resolved org afterwards.
+  //
+  // Net effect: 4 sequential round trips (~1.6s at this project's measured
+  // ~400ms latency) become 1 (~400ms).
+  //
+  // The `user_id` filter is load-bearing. `staff_memberships_select`
+  // deliberately exposes every membership row in the org (the Roles screen
+  // lists them), so an unfiltered `.limit(1)` returns an *arbitrary*
+  // colleague's row — in practice the owner's, since it is usually the
+  // oldest. That handed every staff and trainer session the owner's role
+  // and branch scope. Caught by signing in as a real staff user, not by any
+  // type or build check.
+  const [membershipResult, branchesResult] = await Promise.all([
+    supabase
+      .from("staff_memberships")
+      .select("*, organization:organizations(*)")
+      .eq("user_id", userId)
+      .limit(1),
+    supabase.from("branches").select("*").order("created_at", { ascending: true }),
+  ]);
+
+  const { data: memberships, error: membershipsError } = membershipResult;
 
   if (membershipsError) {
     throw new Error(`Failed to load staff membership: ${membershipsError.message}`);
@@ -85,14 +120,11 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
     redirect("/account-deactivated");
   }
 
-  const { data: organization, error: orgError } = await supabase
-    .from("organizations")
-    .select("*")
-    .eq("id", membership.organization_id)
-    .single();
+  const organization = (membership as typeof membership & { organization: Organization | null })
+    .organization;
 
-  if (orgError || !organization) {
-    throw new Error(`Failed to load organization: ${orgError?.message ?? "not found"}`);
+  if (!organization) {
+    throw new Error("Failed to load organization: not found");
   }
 
   if (organization.deletion_requested_at) {
@@ -102,29 +134,31 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
     redirect("/account-deactivated");
   }
 
-  const { data: branches, error: branchesError } = await supabase
-    .from("branches")
-    .select("*")
-    .eq("organization_id", membership.organization_id)
-    .order("created_at", { ascending: true });
-
-  if (branchesError) {
-    throw new Error(`Failed to load branches: ${branchesError.message}`);
+  if (branchesResult.error) {
+    throw new Error(`Failed to load branches: ${branchesResult.error.message}`);
   }
 
+  // RLS already limits this to branches the caller may see; the org filter
+  // is belt-and-braces for the day a user belongs to more than one
+  // organization (see the single-org note above).
+  const branches = (branchesResult.data ?? []).filter(
+    (b) => b.organization_id === membership.organization_id,
+  );
+
   const currentBranch =
-    (requestedBranchId ? branches?.find((b) => b.id === requestedBranchId) : undefined) ??
-    branches?.[0] ??
+    (requestedBranchId ? branches.find((b) => b.id === requestedBranchId) : undefined) ??
+    branches[0] ??
     null;
 
   return {
-    userId: user.id,
-    email: user.email ?? null,
+    userId,
+    // The email is a claim on the verified token, so it needs no lookup.
+    email: (claimsData?.claims?.email as string | undefined) ?? membership.email ?? null,
     firstName: membership.first_name,
     lastName: membership.last_name,
     organization,
     role: membership.role,
-    branches: branches ?? [],
+    branches,
     currentBranch,
   };
 }
