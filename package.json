@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "templates:auth-email": "node scripts/generate-auth-email-templates.mjs"
+    "templates:auth-email": "node --experimental-strip-types scripts/generate-auth-email-templates.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.5",
