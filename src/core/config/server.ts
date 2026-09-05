@@ -42,6 +42,15 @@ const serverEnvSchema = z.object({
   // documented convention). Optional: unset, the route just refuses every
   // request rather than failing the whole app's env validation.
   CRON_SECRET: z.string().min(1).optional(),
+  // Optional DEVELOPMENT-ONLY Razorpay keys. Production always uses the
+  // gym's own connected account (payment_gateway_integrations) — see
+  // features/payment-gateway/server/credentials.ts, which ignores these
+  // outright when NODE_ENV is production or the key isn't a test key.
+  // A shared key here in production would route every gym's money into
+  // one account, so this is deliberately not a general-purpose fallback.
+  RAZORPAY_KEY_ID: z.string().min(1).optional(),
+  RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
+  RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),
 });
 
 const parsed = serverEnvSchema.safeParse({
@@ -59,6 +68,9 @@ const parsed = serverEnvSchema.safeParse({
   EMAIL_FROM: process.env.EMAIL_FROM,
   EMAIL_FROM_NAME: process.env.EMAIL_FROM_NAME,
   CRON_SECRET: process.env.CRON_SECRET,
+  RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID,
+  RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET,
+  RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET,
 });
 
 if (!parsed.success) {
@@ -91,4 +103,7 @@ export const serverEnv = {
   EMAIL_FROM: parsed.data.EMAIL_FROM,
   EMAIL_FROM_NAME: parsed.data.EMAIL_FROM_NAME,
   CRON_SECRET: parsed.data.CRON_SECRET,
+  RAZORPAY_KEY_ID: parsed.data.RAZORPAY_KEY_ID,
+  RAZORPAY_KEY_SECRET: parsed.data.RAZORPAY_KEY_SECRET,
+  RAZORPAY_WEBHOOK_SECRET: parsed.data.RAZORPAY_WEBHOOK_SECRET,
 };

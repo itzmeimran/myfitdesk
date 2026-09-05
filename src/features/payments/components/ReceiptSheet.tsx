@@ -5,6 +5,7 @@ import { Sheet } from "@/components/Sheet";
 import { SubmitButton } from "@/components/SubmitButton";
 import { useToast } from "@/components/Toast";
 import { sendPaymentLink } from "@/features/payment-gateway/actions";
+import { RazorpayCheckoutButton } from "@/features/payment-gateway/components/RazorpayCheckoutButton";
 import { buildReceiptData, type ReceiptData } from "@/features/payments/receipt-data";
 import { buildReceiptMessage } from "@/features/payments/receipt-message";
 import { renderReceiptPng } from "@/features/payments/receipt-image";
@@ -350,6 +351,18 @@ export function ReceiptSheet({
             </button>
           ) : null}
         </div>
+
+        {status === "pending_confirmation" && gatewayConnected && paymentId && canConfirm ? (
+          // Collect now, in the room: Standard Checkout's modal. Owner-only,
+          // because settling it writes to payments, which RLS restricts to
+          // an owner (payments_confirm_owner, migration 0025) — staff use
+          // the payment link below instead, which the webhook settles.
+          <RazorpayCheckoutButton
+            paymentId={paymentId}
+            amountLabel={data.payment.amountLabel}
+            onSettled={() => setOpen(false)}
+          />
+        ) : null}
 
         {status === "pending_confirmation" && gatewayConnected && paymentId ? (
           <div className="flex flex-col gap-1.5">

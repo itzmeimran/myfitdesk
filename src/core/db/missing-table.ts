@@ -16,3 +16,16 @@
 export function isMissingTableError(error: { code?: string | null } | null | undefined): boolean {
   return error?.code === "PGRST205" || error?.code === "42P01";
 }
+
+/**
+ * True when an error means "this *column* doesn't exist yet on this
+ * deployment" — the column-level twin of the check above, for a migration
+ * that adds a column to an existing table (e.g. 0027's
+ * payments.provider_order_id). `PGRST204` is what PostgREST returns when a
+ * write names a column its schema cache has never seen; `42703`
+ * (undefined_column) is Postgres's own code, kept as the defensive
+ * fallback for a request that reaches the database directly.
+ */
+export function isMissingColumnError(error: { code?: string | null } | null | undefined): boolean {
+  return error?.code === "PGRST204" || error?.code === "42703";
+}

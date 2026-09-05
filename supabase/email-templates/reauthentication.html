@@ -9,14 +9,14 @@
     <title>Your MyFitDesk confirmation code</title>
     <style>
       @import url('https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@400;500;700&display=swap');
-      :root { color-scheme: light; supported-color-schemes: light; }
+      :root { color-scheme: only light; supported-color-schemes: light; }
       body { margin:0; padding:0; width:100% !important; -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%; }
       table { border-collapse:collapse; mso-table-lspace:0pt; mso-table-rspace:0pt; }
       img { border:0; line-height:100%; outline:none; text-decoration:none; -ms-interpolation-mode:bicubic; }
       /* Ignored by Outlook desktop, which is why none of the layout depends
          on it — this only tightens things up on a phone. */
       @media only screen and (max-width: 600px) {
-        .fd-card { width:100% !important; }
+        .fd-card, .fd-w { width:100% !important; }
         .fd-pad { padding-left:20px !important; padding-right:20px !important; }
         .fd-head { padding:18px 20px !important; }
         .fd-btn { width:100% !important; }
@@ -24,23 +24,96 @@
         .fd-label, .fd-value { display:block !important; width:100% !important; text-align:left !important; }
         .fd-label { padding:10px 0 1px !important; }
         .fd-value { padding:0 0 10px !important; }
+        /* The wordmark and the header's section label can't both fit a
+           phone row, so the label goes and the wordmark shrinks. */
+        .fd-wordmark { font-size:18px !important; }
+        .fd-hide-sm { display:none !important; }
+        .fd-h1 { font-size:24px !important; line-height:30px !important; }
       }
+
+      /* ── Forced dark mode ────────────────────────────────────────────
+         A phone set to dark will otherwise have its mail client recolour
+         this email: cream grounds go dark, ink text goes light, and the
+         cream bookend cells in the wordmark disappear into the ink header.
+         Three layers of defence, because no single one covers every client:
+           1. color-scheme: only light + the two <meta> tags — the standards
+              opt-out. Apple Mail (macOS/iOS) honours it and leaves the
+              email alone entirely; this is the one that actually works.
+           2. prefers-color-scheme re-asserts every colour on its own class
+              with !important, for clients that flip the media query rather
+              than rewriting styles (Apple Mail, Outlook.com).
+           3. [data-ogsc]/[data-ogsb] — the attributes Outlook stamps on
+              elements whose colour/background it rewrote; targeting them
+              puts the original values back.
+         What none of this fixes: the Gmail app on iOS/Android inverts
+         algorithmically, supports no opt-out, and ignores all three. The
+         palette is deliberately off-white/near-black rather than pure
+         #fff/#000, which is what keeps Gmail's inverted rendering legible
+         instead of harsh — that is the mitigation there, not a fix. */
+      @media (prefers-color-scheme: dark) {
+        body, .fd-bg { background:#ede4d6 !important; }
+        .fd-card { background:#f7f2ea !important; border-color:#1b1512 !important; }
+        .fd-head { background:#1b1512 !important; }
+        .fd-mark { background:#f7f2ea !important; }
+        .fd-accent { background:#bf3b15 !important; }
+        .fd-wordmark { color:#f7f2ea !important; }
+        .fd-wm-accent { color:#bf3b15 !important; }
+        .fd-headlabel { color:#b3a99d !important; }
+        .fd-eyebrow { color:#bf3b15 !important; }
+        .fd-h1 { color:#1b1512 !important; }
+        .fd-body, .fd-body p, .fd-body div, .fd-body td { color:#302620 !important; }
+        .fd-body strong { color:#1b1512 !important; }
+        .fd-label { color:#6f6259 !important; }
+        .fd-value { color:#1b1512 !important; }
+        .fd-foot, .fd-foot p, .fd-foot a { color:#6f6259 !important; }
+        .fd-sub { color:#8a7f74 !important; }
+        .fd-btn td { background:#1b1512 !important; }
+        .fd-btn a { color:#f2c14e !important; }
+      }
+      [data-ogsb] body, [data-ogsb] .fd-bg { background:#ede4d6 !important; }
+      [data-ogsb] .fd-card { background:#f7f2ea !important; }
+      [data-ogsb] .fd-head, [data-ogsb] .fd-btn td { background:#1b1512 !important; }
+      [data-ogsb] .fd-mark { background:#f7f2ea !important; }
+      [data-ogsb] .fd-accent { background:#bf3b15 !important; }
+      [data-ogsc] .fd-wordmark { color:#f7f2ea !important; }
+      [data-ogsc] .fd-wm-accent { color:#bf3b15 !important; }
+      [data-ogsc] .fd-headlabel { color:#b3a99d !important; }
+      [data-ogsc] .fd-eyebrow { color:#bf3b15 !important; }
+      [data-ogsc] .fd-h1 { color:#1b1512 !important; }
+      [data-ogsc] .fd-body, [data-ogsc] .fd-body p, [data-ogsc] .fd-body div { color:#302620 !important; }
+      [data-ogsc] .fd-body strong { color:#1b1512 !important; }
+      [data-ogsc] .fd-foot, [data-ogsc] .fd-foot p, [data-ogsc] .fd-foot a { color:#6f6259 !important; }
+      [data-ogsc] .fd-sub { color:#8a7f74 !important; }
+      [data-ogsc] .fd-btn a { color:#f2c14e !important; }
     </style>
   </head>
-  <body style="margin:0;padding:0;background:#ede4d6;">
+  <body class="fd-bg" style="margin:0;padding:0;background:#ede4d6;">
     <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">Your MyFitDesk confirmation code.</div>
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#ede4d6;">
+    <table role="presentation" class="fd-bg" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ede4d6" style="background:#ede4d6;">
       <tr>
         <td align="center" style="padding:28px 12px;">
           <!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-          <table role="presentation" class="fd-card" width="560" cellpadding="0" cellspacing="0" border="0" style="width:560px;max-width:560px;background:#f7f2ea;border:1px solid #1b1512;">
+          <table role="presentation" class="fd-card" width="560" cellpadding="0" cellspacing="0" border="0" bgcolor="#f7f2ea" style="width:560px;max-width:560px;background:#f7f2ea;border:1px solid #1b1512;">
             <tr>
-              <td class="fd-head" style="background:#1b1512;padding:22px 28px;">
-                <span style="font-family:'Archivo Black','Arial Black',Helvetica,Arial,sans-serif;font-size:18px;letter-spacing:-0.01em;color:#f7f2ea;">MyFitDesk</span>
+              <td class="fd-head" bgcolor="#1b1512" style="background:#1b1512;padding:22px 28px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td align="left" valign="middle"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr>
+                    <td valign="middle" style="padding-right:13px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr>
+                      <td class="fd-mark" width="9" height="20" bgcolor="#f7f2ea" style="width:9px;height:20px;background:#f7f2ea;font-size:0;line-height:0;">&nbsp;</td>
+                      <td width="16" height="20" style="width:16px;height:20px;font-size:0;line-height:0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="16" height="20" style="width:16px;height:20px;border-collapse:collapse;"><tr><td height="7" style="height:7px;font-size:0;line-height:0;">&nbsp;</td></tr><tr><td class="fd-accent" height="6" bgcolor="#bf3b15" style="height:6px;background:#bf3b15;font-size:0;line-height:0;">&nbsp;</td></tr><tr><td height="7" style="height:7px;font-size:0;line-height:0;">&nbsp;</td></tr></table></td>
+                      <td class="fd-mark" width="9" height="20" bgcolor="#f7f2ea" style="width:9px;height:20px;background:#f7f2ea;font-size:0;line-height:0;">&nbsp;</td>
+                    </tr></table></td>
+                    <td valign="middle" class="fd-wordmark" style="font-family:'Archivo Black','Arial Black',Helvetica,Arial,sans-serif;font-size:22px;letter-spacing:0.02em;color:#f7f2ea;mso-line-height-rule:exactly;line-height:24px;">MYFIT<span class="fd-wm-accent" style="color:#bf3b15;">DESK</span></td>
+                  </tr></table></td>
+                    
+                  </tr>
+                </table>
               </td>
             </tr>
+
             <tr>
-              <td class="fd-pad" style="padding:28px;font-family:'Space Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#302620;font-size:14px;line-height:1.65;">
+              <td class="fd-pad fd-body" style="padding:28px 28px 28px;font-family:'Space Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#302620;font-size:14px;line-height:1.65;">
                 
       <p style="margin:0 0 14px;">Use this code to confirm it's really you:</p>
       <p style="margin:18px 0;font-size:28px;font-weight:800;letter-spacing:0.08em;color:#1b1512;">{{ .Token }}</p>
@@ -48,7 +121,7 @@
               </td>
             </tr>
             <tr>
-              <td class="fd-pad" style="padding:18px 28px 22px;border-top:1px solid #e4dacb;font-family:'Space Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#6f6259;font-size:11.5px;line-height:1.6;">
+              <td class="fd-pad fd-foot" style="padding:18px 28px 22px;border-top:1px solid #e4dacb;font-family:'Space Grotesk',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#6f6259;font-size:11.5px;line-height:1.6;">
                 
                 <p style="margin:0 0 4px;">MyFitDesk &middot; <a href="https://myfitdesk.app" style="color:#6f6259;">myfitdesk.app</a></p>
                 <p style="margin:0;">This is an automated message. For questions, contact your gym directly.</p>
@@ -56,6 +129,7 @@
             </tr>
           </table>
           <!--[if mso]></td></tr></table><![endif]-->
+
         </td>
       </tr>
     </table>

@@ -278,6 +278,7 @@ export type Database = {
           created_at: string;
           provider: "razorpay" | "phonepe" | null;
           provider_payment_id: string | null;
+          provider_order_id: string | null;
           provider_metadata: Record<string, unknown> | null;
           payment_link_id: string | null;
           payment_link_url: string | null;
@@ -302,6 +303,7 @@ export type Database = {
           refunded_at?: string | null;
           provider?: "razorpay" | "phonepe" | null;
           provider_payment_id?: string | null;
+          provider_order_id?: string | null;
           provider_metadata?: Record<string, unknown> | null;
           payment_link_id?: string | null;
           payment_link_url?: string | null;

@@ -1,17 +1,35 @@
 import "server-only";
 import crypto from "node:crypto";
 import type {
+  CheckoutSignatureInput,
+  CreateCheckoutOrderInput,
+  CreateCheckoutOrderResult,
   CreatePaymentLinkInput,
   CreatePaymentLinkResult,
   GatewayCredentials,
+  GatewayPaymentSnapshot,
   PaymentGatewayClient,
   VerifiedWebhookEvent,
 } from "@/features/payment-gateway/provider";
 
 /**
- * Razorpay Payment Links — https://api.razorpay.com/v1/payment_links,
- * Basic Auth with the gym's own Key ID/Key Secret (never MyFitDesk's own —
- * there is no MyFitDesk-level Razorpay account; each gym brings its own).
+ * Razorpay — Basic Auth against https://api.razorpay.com/v1 with the gym's
+ * own Key ID/Key Secret (never MyFitDesk's own — there is no
+ * MyFitDesk-level Razorpay account; each gym brings its own). Two
+ * collection flows share this one client and one webhook:
+ *   - Payment Links (/payment_links) — the gym sends a link, the member
+ *     pays out of band, whenever.
+ *   - Standard Checkout (/orders + checkout.js) — an order is created
+ *     server-side and the member pays there and then in the modal.
+ * Neither ever marks a payment succeeded on its own: the browser's
+ * checkout response is only believed after its signature verifies AND the
+ * payment is re-read from this API (see fetchPayment), and the webhook is
+ * the backstop for when that browser never comes back.
+ *
+ * Called with plain fetch rather than the `razorpay` npm SDK — the Orders,
+ * Payments and Payment Links endpoints this app touches are three REST
+ * calls with Basic Auth, and the signature checks are one node:crypto HMAC
+ * each. Adding the SDK would duplicate code that already works here.
  *
  * IMPORTANT: this is built from Razorpay's public documentation, not
  * exercised against a live Razorpay account — this environment has no
@@ -25,14 +43,68 @@ import type {
  * contract can drift from what's written here.
  */
 
+/** `kind` exists so a caller can tell a rejected credential apart from a
+ * bad request apart from Razorpay being down, without string-matching a
+ * message. Actions map it to what the operator should actually do. */
+export type RazorpayErrorKind = "unauthorized" | "invalid_request" | "gateway";
+
 export class RazorpayError extends Error {
-  constructor(message: string) {
+  readonly kind: RazorpayErrorKind;
+  readonly httpStatus: number | null;
+
+  constructor(message: string, kind: RazorpayErrorKind = "gateway", httpStatus: number | null = null) {
     super(message);
     this.name = "RazorpayError";
+    this.kind = kind;
+    this.httpStatus = httpStatus;
   }
 }
 
 const API_BASE = "https://api.razorpay.com/v1";
+
+/** Razorpay's own floor for a live order: ₹1.00. Checked here as well as in
+ * the action so no caller can slip under it. */
+export const MIN_AMOUNT_MINOR = 100;
+
+function classify(status: number): RazorpayErrorKind {
+  if (status === 401 || status === 403) return "unauthorized";
+  if (status === 400) return "invalid_request";
+  return "gateway";
+}
+
+/** One place that turns a Razorpay HTTP response into either parsed JSON or
+ * a classified RazorpayError — so every endpoint reports failures the same
+ * way instead of each inventing its own message. */
+async function razorpayFetch<T>(
+  credentials: GatewayCredentials,
+  path: string,
+  init?: { method?: string; body?: unknown },
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method: init?.method ?? "GET",
+      headers: authHeader(credentials),
+      body: init?.body === undefined ? undefined : JSON.stringify(init.body),
+    });
+  } catch {
+    // Network-level failure (DNS, TLS, timeout) — never a credential problem.
+    throw new RazorpayError("Couldn't reach Razorpay. Check the connection and try again.", "gateway", null);
+  }
+
+  const json = (await response.json().catch(() => ({}))) as T & { error?: { description?: string } };
+
+  if (!response.ok) {
+    const kind = classify(response.status);
+    const message =
+      kind === "unauthorized"
+        ? "Razorpay rejected these API keys. Reconnect the gateway in Settings with a valid Key ID and Key Secret."
+        : (json.error?.description ?? `Razorpay request failed (HTTP ${response.status}).`);
+    throw new RazorpayError(message, kind, response.status);
+  }
+
+  return json;
+}
 
 function authHeader(credentials: GatewayCredentials): Record<string, string> {
   const basic = Buffer.from(`${credentials.keyId}:${credentials.keySecret}`).toString("base64");
@@ -43,10 +115,9 @@ async function createPaymentLink(
   credentials: GatewayCredentials,
   input: CreatePaymentLinkInput,
 ): Promise<CreatePaymentLinkResult> {
-  const response = await fetch(`${API_BASE}/payment_links`, {
+  const json = await razorpayFetch<{ id?: string; short_url?: string }>(credentials, "/payment_links", {
     method: "POST",
-    headers: authHeader(credentials),
-    body: JSON.stringify({
+    body: {
       amount: input.amountMinor,
       currency: input.currency,
       description: input.description,
@@ -59,31 +130,106 @@ async function createPaymentLink(
       reference_id: input.referenceId,
       callback_url: input.callbackUrl,
       callback_method: "get",
-    }),
+    },
   });
 
-  const json = (await response.json().catch(() => ({}))) as {
-    id?: string;
-    short_url?: string;
-    error?: { description?: string };
-  };
-
-  if (!response.ok) {
-    throw new RazorpayError(json.error?.description ?? `Razorpay request failed (HTTP ${response.status}).`);
-  }
   if (!json.id || !json.short_url) {
     throw new RazorpayError("Razorpay didn't return a payment link.");
   }
   return { linkId: json.id, shortUrl: json.short_url };
 }
 
+/** Step 1 of Standard Checkout: create the order the modal will collect
+ * against. The amount comes from the caller (which reads it off the
+ * payments row), never from the browser. */
+async function createCheckoutOrder(
+  credentials: GatewayCredentials,
+  input: CreateCheckoutOrderInput,
+): Promise<CreateCheckoutOrderResult> {
+  if (!Number.isInteger(input.amountMinor) || input.amountMinor < MIN_AMOUNT_MINOR) {
+    throw new RazorpayError(
+      `Razorpay needs at least ${MIN_AMOUNT_MINOR / 100} ${input.currency} to take a payment.`,
+      "invalid_request",
+    );
+  }
+
+  const json = await razorpayFetch<{ id?: string; amount?: number; currency?: string }>(credentials, "/orders", {
+    method: "POST",
+    body: {
+      amount: input.amountMinor,
+      currency: input.currency,
+      // Razorpay rejects a receipt longer than 40 characters.
+      receipt: input.receipt.slice(0, 40),
+      notes: input.notes,
+    },
+  });
+
+  if (!json.id) {
+    throw new RazorpayError("Razorpay didn't return an order.");
+  }
+  return {
+    orderId: json.id,
+    // Trust Razorpay's echo of what it actually booked over what we asked
+    // for — the settle step compares this against the payments row.
+    amountMinor: typeof json.amount === "number" ? json.amount : input.amountMinor,
+    currency: json.currency ?? input.currency,
+  };
+}
+
+/** Step 3 of Standard Checkout. Razorpay signs `order_id|payment_id` with
+ * the key secret, so a browser can't forge a success it didn't get — but
+ * see fetchPayment: this proves the ids are genuine, not that money moved. */
+function verifyCheckoutSignature(credentials: GatewayCredentials, input: CheckoutSignatureInput): boolean {
+  if (!input.orderId || !input.providerPaymentId || !input.signature) return false;
+  const expected = crypto
+    .createHmac("sha256", credentials.keySecret)
+    .update(`${input.orderId}|${input.providerPaymentId}`)
+    .digest("hex");
+  return timingSafeEqualHex(input.signature, expected);
+}
+
+/** Reads the payment back from Razorpay server-to-server. This is what
+ * turns "the browser says it paid" into "Razorpay says it captured this
+ * amount, in this currency, against this order". */
+async function fetchPayment(
+  credentials: GatewayCredentials,
+  providerPaymentId: string,
+): Promise<GatewayPaymentSnapshot> {
+  const entity = await razorpayFetch<Record<string, unknown>>(
+    credentials,
+    `/payments/${encodeURIComponent(providerPaymentId)}`,
+  );
+
+  const id = entity.id as string | undefined;
+  if (!id) {
+    throw new RazorpayError("Razorpay didn't return that payment.");
+  }
+  return {
+    providerPaymentId: id,
+    orderId: (entity.order_id as string | null) ?? null,
+    amountMinor: typeof entity.amount === "number" ? entity.amount : 0,
+    currency: (entity.currency as string | undefined) ?? "",
+    status: (entity.status as string | undefined) ?? "unknown",
+    captured: entity.captured === true,
+    metadata: entity,
+  };
+}
+
 /** A cheap, side-effect-free call to confirm a Key ID/Key Secret pair
  * actually authenticates, before storing them — same reasoning as the
  * WhatsApp connect flow confirming the token against Meta before saving. */
 async function verifyCredentials(credentials: GatewayCredentials): Promise<void> {
-  const response = await fetch(`${API_BASE}/payment_links?count=1`, { headers: authHeader(credentials) });
-  if (!response.ok) {
-    throw new RazorpayError("Couldn't verify these Razorpay keys — check the Key ID and Key Secret and try again.");
+  try {
+    await razorpayFetch(credentials, "/payment_links?count=1");
+  } catch (err) {
+    if (err instanceof RazorpayError && err.kind === "unauthorized") {
+      throw new RazorpayError(
+        "Couldn't verify these Razorpay keys — check the Key ID and Key Secret and try again.",
+        "unauthorized",
+        err.httpStatus,
+      );
+    }
+    throw err;
   }
 }
 
@@ -94,7 +240,10 @@ function timingSafeEqualHex(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-const SUCCESS_EVENTS = new Set(["payment_link.paid", "payment.captured"]);
+// order.paid is Standard Checkout's success event; the other two belong to
+// the Payment Links flow. All three can legitimately arrive for one
+// payment, which is why the settle step is status-guarded and idempotent.
+const SUCCESS_EVENTS = new Set(["payment_link.paid", "payment.captured", "order.paid"]);
 const FAILURE_EVENTS = new Set(["payment.failed", "payment_link.expired", "payment_link.cancelled"]);
 
 function verifyAndParseWebhook(
@@ -121,18 +270,36 @@ function verifyAndParseWebhook(
   if (!eventType) return null;
 
   const nested = payload.payload as
-    | { payment?: { entity?: Record<string, unknown> }; payment_link?: { entity?: Record<string, unknown> } }
+    | {
+        payment?: { entity?: Record<string, unknown> };
+        payment_link?: { entity?: Record<string, unknown> };
+        order?: { entity?: Record<string, unknown> };
+      }
     | undefined;
   const paymentEntity = nested?.payment?.entity;
   const linkEntity = nested?.payment_link?.entity;
+  const orderEntity = nested?.order?.entity;
+
+  const orderId = (paymentEntity?.order_id as string | undefined) ?? (orderEntity?.id as string | undefined) ?? null;
+
+  // Our own payments.id, whichever way this gateway echoed it back. Only
+  // ever used to look up a row inside the org this webhook already
+  // authenticated as — the HMAC above is what makes it trustworthy.
+  const notesOf = (entity: Record<string, unknown> | undefined): string | null => {
+    const notes = entity?.notes as Record<string, unknown> | undefined;
+    const value = notes?.fitdesk_payment_id;
+    return typeof value === "string" && value.length > 0 ? value : null;
+  };
+  const referenceId =
+    (linkEntity?.reference_id as string | undefined) ?? notesOf(orderEntity) ?? notesOf(paymentEntity) ?? null;
 
   // Razorpay's webhook payload doesn't document a single guaranteed unique
   // event id in every event shape, so build a stable one from data that's
   // identical across retried deliveries of the same event (a real retry
   // resends the exact same payload).
-  const eventId = `${eventType}:${(paymentEntity?.id as string) ?? (linkEntity?.id as string) ?? "unknown"}:${
-    (payload.created_at as number | string | undefined) ?? "unknown"
-  }`;
+  const eventId = `${eventType}:${
+    (paymentEntity?.id as string) ?? (linkEntity?.id as string) ?? (orderEntity?.id as string) ?? "unknown"
+  }:${(payload.created_at as number | string | undefined) ?? "unknown"}`;
 
   let status: "succeeded" | "failed" | null = null;
   if (SUCCESS_EVENTS.has(eventType)) status = "succeeded";
@@ -143,6 +310,8 @@ function verifyAndParseWebhook(
     eventType,
     paymentLinkId: (linkEntity?.id as string) ?? null,
     providerPaymentId: (paymentEntity?.id as string) ?? null,
+    orderId,
+    referenceId,
     status,
     metadata: paymentEntity ?? {},
   };
@@ -151,6 +320,9 @@ function verifyAndParseWebhook(
 export const razorpayClient: PaymentGatewayClient = {
   provider: "razorpay",
   createPaymentLink,
+  createCheckoutOrder,
+  verifyCheckoutSignature,
+  fetchPayment,
   verifyCredentials,
   verifyAndParseWebhook,
 };

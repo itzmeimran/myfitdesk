@@ -8,7 +8,7 @@ import { encryptSecret } from "@/core/crypto/secret-box";
 import { checkRateLimit } from "@/core/rate-limit";
 import { resolveOrigin } from "@/core/http/resolve-origin";
 import { getGatewayClient } from "@/features/payment-gateway/clients";
-import { resolveGatewayCredentials } from "@/features/payment-gateway/server/credentials";
+import { resolveOrgGateway } from "@/features/payment-gateway/server/credentials";
 import { PhonePeNotSupportedError } from "@/features/payment-gateway/providers/phonepe";
 
 export type PaymentGatewayActionResult = { error: string | null };
@@ -148,7 +148,11 @@ export async function sendPaymentLink(paymentId: string): Promise<SendPaymentLin
     .eq("organization_id", ctx.organization.id)
     .maybeSingle();
   if (integrationError) return { error: `Couldn't load the payment gateway: ${integrationError.message}` };
-  if (!integration || integration.status !== "connected") {
+
+  // Same resolution the checkout flow uses, so both collection paths agree
+  // on which account a gym is collecting through.
+  const gateway = resolveOrgGateway(integration ?? null);
+  if (!gateway) {
     return { error: "Connect a payment gateway in Settings first." };
   }
 
@@ -161,10 +165,10 @@ export async function sendPaymentLink(paymentId: string): Promise<SendPaymentLin
   if (memberError) return { error: `Couldn't load the member: ${memberError.message}` };
   if (!member) return { error: "Member not found." };
 
-  const client = getGatewayClient(integration.provider);
+  const client = getGatewayClient(gateway.provider);
 
   try {
-    const credentials = resolveGatewayCredentials(integration);
+    const credentials = gateway.credentials;
     const memberName = [member.first_name, member.last_name].filter(Boolean).join(" ");
     const origin = await resolveOrigin();
     const result = await client.createPaymentLink(credentials, {
@@ -183,7 +187,7 @@ export async function sendPaymentLink(paymentId: string): Promise<SendPaymentLin
     const { error: updateError } = await supabase
       .from("payments")
       .update({
-        provider: integration.provider,
+        provider: gateway.provider,
         payment_link_id: result.linkId,
         payment_link_url: result.shortUrl,
       })

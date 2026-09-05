@@ -23,6 +23,20 @@ async function createPaymentLink(): Promise<never> {
   throw new PhonePeNotSupportedError();
 }
 
+async function createCheckoutOrder(): Promise<never> {
+  throw new PhonePeNotSupportedError();
+}
+
+/** Never verifiable here for the same reason the webhook isn't: there is no
+ * implemented signature scheme, so "false" is the only honest answer. */
+function verifyCheckoutSignature(): boolean {
+  return false;
+}
+
+async function fetchPayment(): Promise<never> {
+  throw new PhonePeNotSupportedError();
+}
+
 async function verifyCredentials(): Promise<never> {
   throw new PhonePeNotSupportedError();
 }
@@ -37,6 +51,9 @@ function verifyAndParseWebhook(): null {
 export const phonepeClient: PaymentGatewayClient = {
   provider: "phonepe",
   createPaymentLink,
+  createCheckoutOrder,
+  verifyCheckoutSignature,
+  fetchPayment,
   verifyCredentials,
   verifyAndParseWebhook,
 };

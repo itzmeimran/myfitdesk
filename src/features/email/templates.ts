@@ -137,10 +137,26 @@ const FONT_DISPLAY = "'Archivo Black','Arial Black',Helvetica,Arial,sans-serif";
  * full-width below 600px so it stays an easy tap target. */
 function ctaButton(label: string, url: string): string {
   return `<table role="presentation" class="fd-btn" cellpadding="0" cellspacing="0" border="0" style="margin:20px 0 0;border-collapse:collapse;">
-        <tr><td align="center" bgcolor="#f2c14e" style="border-radius:2px;">
-          <a href="${escapeHtml(url)}" style="display:inline-block;padding:13px 26px;font-family:${FONT_BODY};font-size:14px;font-weight:700;line-height:1.2;color:#1b1512;text-decoration:none;border-radius:2px;">${escapeHtml(label)}</a>
+        <tr><td align="center" bgcolor="#1b1512" style="border-radius:2px;">
+          <a href="${escapeHtml(url)}" style="display:inline-block;padding:13px 26px;font-family:${FONT_BODY};font-size:14px;font-weight:700;line-height:1.2;color:#f2c14e;text-decoration:none;border-radius:2px;">${escapeHtml(label)}</a>
         </td></tr>
       </table>`;
+}
+
+/** The design's header wordmark: a cream "bookend" mark with an accent bar
+ * through it, then MYFIT/DESK two-tone. Nested fixed-size tables because an
+ * email client gives you no SVG, no background images and no flexbox. Uses
+ * FONT_DISPLAY (not the design's raw Arial Black) so the brand webfont still
+ * applies wherever the @import survives. */
+function wordmark(): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr>
+                    <td valign="middle" style="padding-right:13px;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr>
+                      <td class="fd-mark" width="9" height="20" bgcolor="#f7f2ea" style="width:9px;height:20px;background:#f7f2ea;font-size:0;line-height:0;">&nbsp;</td>
+                      <td width="16" height="20" style="width:16px;height:20px;font-size:0;line-height:0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="16" height="20" style="width:16px;height:20px;border-collapse:collapse;"><tr><td height="7" style="height:7px;font-size:0;line-height:0;">&nbsp;</td></tr><tr><td class="fd-accent" height="6" bgcolor="#bf3b15" style="height:6px;background:#bf3b15;font-size:0;line-height:0;">&nbsp;</td></tr><tr><td height="7" style="height:7px;font-size:0;line-height:0;">&nbsp;</td></tr></table></td>
+                      <td class="fd-mark" width="9" height="20" bgcolor="#f7f2ea" style="width:9px;height:20px;background:#f7f2ea;font-size:0;line-height:0;">&nbsp;</td>
+                    </tr></table></td>
+                    <td valign="middle" class="fd-wordmark" style="font-family:${FONT_DISPLAY};font-size:22px;letter-spacing:0.02em;color:#f7f2ea;mso-line-height-rule:exactly;line-height:24px;">MYFIT<span class="fd-wm-accent" style="color:#bf3b15;">DESK</span></td>
+                  </tr></table>`;
 }
 
 function infoTable(rows: Array<[string, string]>): string {
@@ -165,15 +181,49 @@ function layout({
   bodyHtml,
   previewText,
   gymInfo,
+  headerLabel,
+  eyebrow,
+  heading,
+  subFooterHtml,
 }: {
   title: string;
   bodyHtml: string;
   previewText: string;
   gymInfo?: GymContactInfo;
+  /** Right-aligned uppercase label in the ink header ("Account setup"). */
+  headerLabel?: string;
+  /** Small accent line above the headline ("Step 1 of 2"). */
+  eyebrow?: string;
+  /** Large headline. Omit for emails that open straight into "Hi X,". */
+  heading?: string;
+  /** Detached line below the card. Already-escaped HTML. */
+  subFooterHtml?: string;
 }): string {
   const gymLinesHtml = gymContactLines(gymInfo)
     .map((line) => `<p style="margin:0 0 4px;">${escapeHtml(line)}</p>`)
     .join("");
+
+  const headingBlock = heading
+    ? `            <tr>
+              <td class="fd-pad" style="padding:28px 28px 0;">
+                ${
+                  eyebrow
+                    ? `<div class="fd-eyebrow" style="font-family:${FONT_BODY};font-size:10px;letter-spacing:0.2em;text-transform:uppercase;color:#bf3b15;mso-line-height-rule:exactly;line-height:14px;">${escapeHtml(eyebrow)}</div>`
+                    : ""
+                }
+                <div class="fd-h1" style="${eyebrow ? "margin-top:12px;" : ""}font-family:${FONT_DISPLAY};font-size:29px;letter-spacing:-0.02em;color:#1b1512;mso-line-height-rule:exactly;line-height:35px;">${escapeHtml(heading)}</div>
+              </td>
+            </tr>`
+    : "";
+
+  const subFooter = subFooterHtml
+    ? `          <table role="presentation" class="fd-w" width="560" cellpadding="0" cellspacing="0" border="0" style="width:560px;max-width:560px;">
+            <tr>
+              <td class="fd-sub" align="center" style="padding:16px 20px 0;font-family:${FONT_BODY};font-size:11px;line-height:1.6;color:#8a7f74;">${subFooterHtml}</td>
+            </tr>
+          </table>`
+    : "";
+
   return `<!doctype html>
 <html lang="en">
   <head>
@@ -185,14 +235,14 @@ function layout({
     <title>${escapeHtml(title)}</title>
     <style>
       @import url('https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@400;500;700&display=swap');
-      :root { color-scheme: light; supported-color-schemes: light; }
+      :root { color-scheme: only light; supported-color-schemes: light; }
       body { margin:0; padding:0; width:100% !important; -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%; }
       table { border-collapse:collapse; mso-table-lspace:0pt; mso-table-rspace:0pt; }
       img { border:0; line-height:100%; outline:none; text-decoration:none; -ms-interpolation-mode:bicubic; }
       /* Ignored by Outlook desktop, which is why none of the layout depends
          on it — this only tightens things up on a phone. */
       @media only screen and (max-width: 600px) {
-        .fd-card { width:100% !important; }
+        .fd-card, .fd-w { width:100% !important; }
         .fd-pad { padding-left:20px !important; padding-right:20px !important; }
         .fd-head { padding:18px 20px !important; }
         .fd-btn { width:100% !important; }
@@ -200,28 +250,98 @@ function layout({
         .fd-label, .fd-value { display:block !important; width:100% !important; text-align:left !important; }
         .fd-label { padding:10px 0 1px !important; }
         .fd-value { padding:0 0 10px !important; }
+        /* The wordmark and the header's section label can't both fit a
+           phone row, so the label goes and the wordmark shrinks. */
+        .fd-wordmark { font-size:18px !important; }
+        .fd-hide-sm { display:none !important; }
+        .fd-h1 { font-size:24px !important; line-height:30px !important; }
       }
+
+      /* ── Forced dark mode ────────────────────────────────────────────
+         A phone set to dark will otherwise have its mail client recolour
+         this email: cream grounds go dark, ink text goes light, and the
+         cream bookend cells in the wordmark disappear into the ink header.
+         Three layers of defence, because no single one covers every client:
+           1. color-scheme: only light + the two <meta> tags — the standards
+              opt-out. Apple Mail (macOS/iOS) honours it and leaves the
+              email alone entirely; this is the one that actually works.
+           2. prefers-color-scheme re-asserts every colour on its own class
+              with !important, for clients that flip the media query rather
+              than rewriting styles (Apple Mail, Outlook.com).
+           3. [data-ogsc]/[data-ogsb] — the attributes Outlook stamps on
+              elements whose colour/background it rewrote; targeting them
+              puts the original values back.
+         What none of this fixes: the Gmail app on iOS/Android inverts
+         algorithmically, supports no opt-out, and ignores all three. The
+         palette is deliberately off-white/near-black rather than pure
+         #fff/#000, which is what keeps Gmail's inverted rendering legible
+         instead of harsh — that is the mitigation there, not a fix. */
+      @media (prefers-color-scheme: dark) {
+        body, .fd-bg { background:#ede4d6 !important; }
+        .fd-card { background:#f7f2ea !important; border-color:#1b1512 !important; }
+        .fd-head { background:#1b1512 !important; }
+        .fd-mark { background:#f7f2ea !important; }
+        .fd-accent { background:#bf3b15 !important; }
+        .fd-wordmark { color:#f7f2ea !important; }
+        .fd-wm-accent { color:#bf3b15 !important; }
+        .fd-headlabel { color:#b3a99d !important; }
+        .fd-eyebrow { color:#bf3b15 !important; }
+        .fd-h1 { color:#1b1512 !important; }
+        .fd-body, .fd-body p, .fd-body div, .fd-body td { color:#302620 !important; }
+        .fd-body strong { color:#1b1512 !important; }
+        .fd-label { color:#6f6259 !important; }
+        .fd-value { color:#1b1512 !important; }
+        .fd-foot, .fd-foot p, .fd-foot a { color:#6f6259 !important; }
+        .fd-sub { color:#8a7f74 !important; }
+        .fd-btn td { background:#1b1512 !important; }
+        .fd-btn a { color:#f2c14e !important; }
+      }
+      [data-ogsb] body, [data-ogsb] .fd-bg { background:#ede4d6 !important; }
+      [data-ogsb] .fd-card { background:#f7f2ea !important; }
+      [data-ogsb] .fd-head, [data-ogsb] .fd-btn td { background:#1b1512 !important; }
+      [data-ogsb] .fd-mark { background:#f7f2ea !important; }
+      [data-ogsb] .fd-accent { background:#bf3b15 !important; }
+      [data-ogsc] .fd-wordmark { color:#f7f2ea !important; }
+      [data-ogsc] .fd-wm-accent { color:#bf3b15 !important; }
+      [data-ogsc] .fd-headlabel { color:#b3a99d !important; }
+      [data-ogsc] .fd-eyebrow { color:#bf3b15 !important; }
+      [data-ogsc] .fd-h1 { color:#1b1512 !important; }
+      [data-ogsc] .fd-body, [data-ogsc] .fd-body p, [data-ogsc] .fd-body div { color:#302620 !important; }
+      [data-ogsc] .fd-body strong { color:#1b1512 !important; }
+      [data-ogsc] .fd-foot, [data-ogsc] .fd-foot p, [data-ogsc] .fd-foot a { color:#6f6259 !important; }
+      [data-ogsc] .fd-sub { color:#8a7f74 !important; }
+      [data-ogsc] .fd-btn a { color:#f2c14e !important; }
     </style>
   </head>
-  <body style="margin:0;padding:0;background:#ede4d6;">
+  <body class="fd-bg" style="margin:0;padding:0;background:#ede4d6;">
     <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${escapeHtml(previewText)}</div>
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#ede4d6;">
+    <table role="presentation" class="fd-bg" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#ede4d6" style="background:#ede4d6;">
       <tr>
         <td align="center" style="padding:28px 12px;">
           <!--[if mso]><table role="presentation" width="560" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-          <table role="presentation" class="fd-card" width="560" cellpadding="0" cellspacing="0" border="0" style="width:560px;max-width:560px;background:#f7f2ea;border:1px solid #1b1512;">
+          <table role="presentation" class="fd-card" width="560" cellpadding="0" cellspacing="0" border="0" bgcolor="#f7f2ea" style="width:560px;max-width:560px;background:#f7f2ea;border:1px solid #1b1512;">
             <tr>
-              <td class="fd-head" style="background:#1b1512;padding:22px 28px;">
-                <span style="font-family:${FONT_DISPLAY};font-size:18px;letter-spacing:-0.01em;color:#f7f2ea;">MyFitDesk</span>
+              <td class="fd-head" bgcolor="#1b1512" style="background:#1b1512;padding:22px 28px;">
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+                  <tr>
+                    <td align="left" valign="middle">${wordmark()}</td>
+                    ${
+                      headerLabel
+                        ? `<td class="fd-hide-sm fd-headlabel" align="right" valign="middle" style="font-family:${FONT_BODY};font-size:10px;letter-spacing:0.2em;text-transform:uppercase;color:#b3a99d;white-space:nowrap;padding-left:12px;">${escapeHtml(headerLabel)}</td>`
+                        : ""
+                    }
+                  </tr>
+                </table>
               </td>
             </tr>
+${headingBlock}
             <tr>
-              <td class="fd-pad" style="padding:28px;font-family:${FONT_BODY};color:#302620;font-size:14px;line-height:1.65;">
+              <td class="fd-pad fd-body" style="padding:${heading ? "18px" : "28px"} 28px 28px;font-family:${FONT_BODY};color:#302620;font-size:14px;line-height:1.65;">
                 ${bodyHtml}
               </td>
             </tr>
             <tr>
-              <td class="fd-pad" style="padding:18px 28px 22px;border-top:1px solid #e4dacb;font-family:${FONT_BODY};color:#6f6259;font-size:11.5px;line-height:1.6;">
+              <td class="fd-pad fd-foot" style="padding:18px 28px 22px;border-top:1px solid #e4dacb;font-family:${FONT_BODY};color:#6f6259;font-size:11.5px;line-height:1.6;">
                 ${gymLinesHtml}
                 <p style="margin:0 0 4px;">MyFitDesk &middot; <a href="https://myfitdesk.app" style="color:#6f6259;">myfitdesk.app</a></p>
                 <p style="margin:0;">This is an automated message. For questions, contact your gym directly.</p>
@@ -229,6 +349,7 @@ function layout({
             </tr>
           </table>
           <!--[if mso]></td></tr></table><![endif]-->
+${subFooter}
         </td>
       </tr>
     </table>
@@ -256,16 +377,22 @@ export function welcomeMemberEmail({
   gymInfo?: GymContactInfo;
 }): RenderedEmail {
   const subject = `Welcome to ${gymName}!`;
+  const appUrl = "https://myfitdesk.app";
   const html = layout({
     title: subject,
-    previewText: `${memberName}, you're all set at ${gymName}.`,
+    headerLabel: "Membership",
+    eyebrow: "Welcome aboard",
+    heading: subject,
+    previewText: `You are in. Your ${gymName} membership is active.`,
     gymInfo,
     bodyHtml: `
       <p style="margin:0 0 14px;">Hi ${escapeHtml(memberName)},</p>
-      <p style="margin:0 0 14px;">Welcome to <strong>${escapeHtml(gymName)}</strong> — we're glad to have you as a member.</p>
-      <p style="margin:0;">If anything looks off, just reach out to the front desk.</p>`,
+      <p style="margin:0 0 14px;">Welcome to <strong style="color:#1b1512;">${escapeHtml(gymName)}</strong> — we're glad to have you as a member.</p>
+      <p style="margin:0;">If anything looks off, just reach out to the front desk.</p>
+      ${ctaButton("Open MyFitDesk", appUrl)}`,
+    subFooterHtml: `Sent by MyFitDesk on behalf of ${escapeHtml(gymName)}`,
   });
-  const text = `Hi ${memberName},\n\nWelcome to ${gymName} — we're glad to have you as a member.\n\nIf anything looks off, just reach out to the front desk.${textFooter(gymInfo)}`;
+  const text = `Hi ${memberName},\n\nWelcome to ${gymName} — we're glad to have you as a member.\n\nIf anything looks off, just reach out to the front desk.\n\nOpen MyFitDesk: ${appUrl}${textFooter(gymInfo)}`;
   return { subject, html, text };
 }
 
@@ -451,6 +578,14 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
           ? "Total refunded"
           : "Total";
 
+  // The pill is the one element whose colours vary by status, so a single
+  // dark-mode rule can't pin it — it carries a per-status class instead.
+  const pillClass =
+    payment.status === "succeeded"
+      ? "fd-pill-paid"
+      : payment.status === "pending_confirmation"
+        ? "fd-pill-due"
+        : "fd-pill-other";
   const pillBg =
     payment.status === "succeeded" ? "#f2c14e" : payment.status === "pending_confirmation" ? "#bf3b15" : "#3c332c";
   const pillFg =
@@ -458,25 +593,25 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
   const pillText = payment.status === "succeeded" ? "Paid" : payment.statusLabel;
 
   const eyebrow = (text: string, color: string) =>
-    `<div style="font-family:${FONT_BODY};font-size:9.5px;letter-spacing:0.16em;text-transform:uppercase;color:${color};">${escapeHtml(text)}</div>`;
+    `<div class="fd-eyebrow" style="font-family:${FONT_BODY};font-size:9.5px;letter-spacing:0.16em;text-transform:uppercase;color:${color};">${escapeHtml(text)}</div>`;
 
   const gridCell = (label: string, value: string, mono: boolean) =>
     `<td class="fd-col" width="50%" valign="top" style="width:50%;padding:0 0 2px;">
-              <div style="font-family:${FONT_BODY};font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:#a9a69b;">${escapeHtml(label)}</div>
-              <div style="margin-top:4px;font-family:${mono ? "'Space Grotesk',Consolas,monospace" : FONT_BODY};font-size:${mono ? "14px" : "15px"};font-weight:${mono ? "400" : "500"};color:#1b1512;word-break:break-word;">${escapeHtml(value)}</div>
+              <div class="fd-lbl" style="font-family:${FONT_BODY};font-size:10px;letter-spacing:0.1em;text-transform:uppercase;color:#a9a69b;">${escapeHtml(label)}</div>
+              <div class="fd-val" style="margin-top:4px;font-family:${mono ? "'Space Grotesk',Consolas,monospace" : FONT_BODY};font-size:${mono ? "14px" : "15px"};font-weight:${mono ? "400" : "500"};color:#1b1512;word-break:break-word;">${escapeHtml(value)}</div>
             </td>`;
 
   const detailRowsHtml = payment.detailRows
     .map(
       (row) => `
           <tr>
-            <td style="padding:5px 0;font-family:${FONT_BODY};font-size:13px;color:#6f6259;">${escapeHtml(row.label)}</td>
-            <td align="right" style="padding:5px 0;font-family:${FONT_BODY};font-size:13px;color:#302620;text-align:right;word-break:break-word;">${escapeHtml(row.value)}</td>
+            <td class="fd-drow-l" style="padding:5px 0;font-family:${FONT_BODY};font-size:13px;color:#6f6259;">${escapeHtml(row.label)}</td>
+            <td class="fd-drow-v" align="right" style="padding:5px 0;font-family:${FONT_BODY};font-size:13px;color:#302620;text-align:right;word-break:break-word;">${escapeHtml(row.value)}</td>
           </tr>`,
     )
     .join("");
 
-  const rule = `<div style="height:1px;line-height:1px;font-size:0;background:#e4dacb;margin:22px 0;">&nbsp;</div>`;
+  const rule = `<div class="fd-rule" style="height:1px;line-height:1px;font-size:0;background:#e4dacb;margin:22px 0;">&nbsp;</div>`;
 
   const html = `<!doctype html>
 <html lang="en">
@@ -489,7 +624,7 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
     <title>${escapeHtml(subject)}</title>
     <style>
       @import url('https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@400;500;700&display=swap');
-      :root { color-scheme: light; supported-color-schemes: light; }
+      :root { color-scheme: only light; supported-color-schemes: light; }
       body { margin:0; padding:0; width:100% !important; -webkit-text-size-adjust:100%; -ms-text-size-adjust:100%; }
       table { border-collapse:collapse; mso-table-lspace:0pt; mso-table-rspace:0pt; }
       img { border:0; line-height:100%; outline:none; text-decoration:none; -ms-interpolation-mode:bicubic; }
@@ -505,23 +640,72 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
         /* The number is repeated in the "Receipt no" cell directly below. */
         .fd-hide-sm { display:none !important; }
       }
+
+      /* ── Forced dark mode ────────────────────────────────────────────
+         Same three-layer defence as layout(): color-scheme:only light (the
+         real opt-out, honoured by Apple Mail), prefers-color-scheme
+         re-asserting every colour on its own class, and [data-ogsc]/
+         [data-ogsb] for Outlook. This receipt is the harder case of the
+         two — its page ground is already dark (#14100e) behind a cream
+         card, so an inverting client flips *both* and the contrast between
+         them collapses. The Gmail app still inverts regardless; nothing
+         here can stop that. */
+      @media (prefers-color-scheme: dark) {
+        body, .fd-bg { background:#14100e !important; }
+        .fd-card { background:#f7f2ea !important; }
+        .fd-head, .fd-total-box { background:#1b1512 !important; }
+        .fd-badge { background:#f7f2ea !important; color:#1b1512 !important; }
+        .fd-gym { color:#f7f2ea !important; }
+        .fd-onink { color:#b3a99d !important; }
+        .fd-inv { color:#f2c14e !important; }
+        .fd-eyebrow { color:#6f6259 !important; }
+        .fd-lbl { color:#a9a69b !important; }
+        .fd-val, .fd-amt { color:#1b1512 !important; }
+        .fd-item, .fd-drow-v { color:#302620 !important; }
+        .fd-drow-l { color:#6f6259 !important; }
+        .fd-rule { background:#e4dacb !important; }
+        .fd-total { color:#f7f2ea !important; }
+        .fd-sub { color:#6a615a !important; }
+        .fd-pill-paid { background:#f2c14e !important; color:#6b3b10 !important; }
+        .fd-pill-due { background:#bf3b15 !important; color:#f7d6c6 !important; }
+        .fd-pill-other { background:#3c332c !important; color:#b3a99d !important; }
+      }
+      [data-ogsb] body, [data-ogsb] .fd-bg { background:#14100e !important; }
+      [data-ogsb] .fd-card { background:#f7f2ea !important; }
+      [data-ogsb] .fd-head, [data-ogsb] .fd-total-box { background:#1b1512 !important; }
+      [data-ogsb] .fd-badge { background:#f7f2ea !important; }
+      [data-ogsb] .fd-rule { background:#e4dacb !important; }
+      [data-ogsb] .fd-pill-paid { background:#f2c14e !important; }
+      [data-ogsb] .fd-pill-due { background:#bf3b15 !important; }
+      [data-ogsb] .fd-pill-other { background:#3c332c !important; }
+      [data-ogsc] .fd-badge, [data-ogsc] .fd-val, [data-ogsc] .fd-amt { color:#1b1512 !important; }
+      [data-ogsc] .fd-gym, [data-ogsc] .fd-total { color:#f7f2ea !important; }
+      [data-ogsc] .fd-onink { color:#b3a99d !important; }
+      [data-ogsc] .fd-inv { color:#f2c14e !important; }
+      [data-ogsc] .fd-eyebrow, [data-ogsc] .fd-drow-l { color:#6f6259 !important; }
+      [data-ogsc] .fd-lbl { color:#a9a69b !important; }
+      [data-ogsc] .fd-item, [data-ogsc] .fd-drow-v { color:#302620 !important; }
+      [data-ogsc] .fd-sub { color:#6a615a !important; }
+      [data-ogsc] .fd-pill-paid { color:#6b3b10 !important; }
+      [data-ogsc] .fd-pill-due { color:#f7d6c6 !important; }
+      [data-ogsc] .fd-pill-other { color:#b3a99d !important; }
     </style>
   </head>
-  <body style="margin:0;padding:0;background:#14100e;">
+  <body class="fd-bg" style="margin:0;padding:0;background:#14100e;">
     <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${escapeHtml(previewText)}</div>
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#14100e;">
+    <table role="presentation" class="fd-bg" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#14100e" style="background:#14100e;">
       <tr>
         <td align="center" style="padding:24px 12px 32px;">
           <!--[if mso]><table role="presentation" width="460" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
-          <table role="presentation" class="fd-card" width="460" cellpadding="0" cellspacing="0" border="0" style="width:460px;max-width:460px;background:#f7f2ea;">
+          <table role="presentation" class="fd-card" width="460" cellpadding="0" cellspacing="0" border="0" bgcolor="#f7f2ea" style="width:460px;max-width:460px;background:#f7f2ea;">
 
             <tr>
-              <td class="fd-head" style="background:#1b1512;padding:26px 28px 24px;">
+              <td class="fd-head" bgcolor="#1b1512" style="background:#1b1512;padding:26px 28px 24px;">
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                   <tr>
                     <td width="52" valign="top" style="width:52px;">
                       <table role="presentation" width="52" cellpadding="0" cellspacing="0" border="0" style="width:52px;">
-                        <tr><td align="center" valign="middle" height="52" bgcolor="#f7f2ea" style="width:52px;height:52px;background:#f7f2ea;border-radius:4px;font-family:${FONT_DISPLAY};font-size:19px;color:#1b1512;">${
+                        <tr><td class="fd-badge" align="center" valign="middle" height="52" bgcolor="#f7f2ea" style="width:52px;height:52px;background:#f7f2ea;border-radius:4px;font-family:${FONT_DISPLAY};font-size:19px;color:#1b1512;">${
                           gym.logoUrl
                             ? `<img src="${escapeHtml(gym.logoUrl)}" width="42" alt="${escapeHtml(gym.name)}" style="display:block;max-width:42px;max-height:42px;margin:0 auto;" />`
                             : escapeHtml(gym.initials)
@@ -530,18 +714,18 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
                     </td>
                     <td width="16" style="width:16px;font-size:0;line-height:0;">&nbsp;</td>
                     <td valign="top">
-                      <div style="font-family:${FONT_DISPLAY};font-size:20px;line-height:1.15;color:#f7f2ea;">${escapeHtml(gym.name)}</div>
+                      <div class="fd-gym" style="font-family:${FONT_DISPLAY};font-size:20px;line-height:1.15;color:#f7f2ea;">${escapeHtml(gym.name)}</div>
                       ${
                         gym.addressLabel
-                          ? `<div style="margin-top:6px;font-family:${FONT_BODY};font-size:11.5px;line-height:1.5;color:#b3a99d;">${escapeHtml(gym.addressLabel)}</div>`
+                          ? `<div class="fd-onink" style="margin-top:6px;font-family:${FONT_BODY};font-size:11.5px;line-height:1.5;color:#b3a99d;">${escapeHtml(gym.addressLabel)}</div>`
                           : ""
                       }
                     </td>
                     ${
                       payment.invoiceNumber
                         ? `<td class="fd-hide-sm" valign="top" align="right" style="padding-left:12px;">
-                      <div style="font-family:${FONT_BODY};font-size:9.5px;letter-spacing:0.18em;text-transform:uppercase;color:#b3a99d;white-space:nowrap;">Receipt</div>
-                      <div style="margin-top:5px;font-family:'Space Grotesk',Consolas,monospace;font-size:12px;color:#f2c14e;white-space:nowrap;">${escapeHtml(payment.invoiceNumber)}</div>
+                      <div class="fd-onink" style="font-family:${FONT_BODY};font-size:9.5px;letter-spacing:0.18em;text-transform:uppercase;color:#b3a99d;white-space:nowrap;">Receipt</div>
+                      <div class="fd-inv" style="margin-top:5px;font-family:'Space Grotesk',Consolas,monospace;font-size:12px;color:#f2c14e;white-space:nowrap;">${escapeHtml(payment.invoiceNumber)}</div>
                     </td>`
                         : ""
                     }
@@ -574,10 +758,10 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
                 ${eyebrow("Payment details", "#6f6259")}
                 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:14px;">
                   <tr>
-                    <td style="padding:0 0 10px;font-family:${FONT_BODY};font-size:14px;color:#302620;">${escapeHtml(payment.lineItemLabel)}</td>
-                    <td align="right" style="padding:0 0 10px;font-family:'Space Grotesk',Consolas,monospace;font-size:14px;color:#1b1512;text-align:right;white-space:nowrap;">${escapeHtml(payment.amountLabel)}</td>
+                    <td class="fd-item" style="padding:0 0 10px;font-family:${FONT_BODY};font-size:14px;color:#302620;">${escapeHtml(payment.lineItemLabel)}</td>
+                    <td class="fd-amt" align="right" style="padding:0 0 10px;font-family:'Space Grotesk',Consolas,monospace;font-size:14px;color:#1b1512;text-align:right;white-space:nowrap;">${escapeHtml(payment.amountLabel)}</td>
                   </tr>
-                  <tr><td colspan="2" style="height:1px;line-height:1px;font-size:0;background:#e4dacb;padding:0;">&nbsp;</td></tr>
+                  <tr><td class="fd-rule" colspan="2" style="height:1px;line-height:1px;font-size:0;background:#e4dacb;padding:0;">&nbsp;</td></tr>
                   <tr><td colspan="2" style="height:6px;line-height:6px;font-size:0;">&nbsp;</td></tr>
                   ${detailRowsHtml}
                 </table>
@@ -586,15 +770,15 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
 
             <tr>
               <td class="fd-pad" style="padding:24px 28px 0;">
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#1b1512" style="background:#1b1512;border-radius:4px;">
+                <table role="presentation" class="fd-total-box" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#1b1512" style="background:#1b1512;border-radius:4px;">
                   <tr>
                     <td style="padding:20px 22px;">
                       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
                         <tr>
                           <td class="fd-col" valign="bottom">
-                            <div style="font-family:${FONT_BODY};font-size:9.5px;letter-spacing:0.18em;text-transform:uppercase;color:#b3a99d;">${escapeHtml(totalLabel)}</div>
+                            <div class="fd-onink" style="font-family:${FONT_BODY};font-size:9.5px;letter-spacing:0.18em;text-transform:uppercase;color:#b3a99d;">${escapeHtml(totalLabel)}</div>
                             <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:10px;">
-                              <tr><td bgcolor="${pillBg}" style="background:${pillBg};border-radius:999px;padding:5px 12px;font-family:${FONT_BODY};font-size:10.5px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:${pillFg};white-space:nowrap;">${escapeHtml(pillText)}</td></tr>
+                              <tr><td class="${pillClass}" bgcolor="${pillBg}" style="background:${pillBg};border-radius:999px;padding:5px 12px;font-family:${FONT_BODY};font-size:10.5px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:${pillFg};white-space:nowrap;">${escapeHtml(pillText)}</td></tr>
                             </table>
                           </td>
                           <td class="fd-col fd-total" valign="bottom" align="right" style="font-family:${FONT_DISPLAY};font-size:31px;line-height:1;color:#f7f2ea;text-align:right;white-space:nowrap;">${escapeHtml(payment.amountLabel)}</td>
@@ -608,11 +792,11 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
 
             <tr>
               <td class="fd-pad" align="center" style="padding:26px 28px 30px;text-align:center;">
-                <div style="font-family:${FONT_BODY};font-size:13px;color:#302620;">Thank you for choosing us</div>
-                <div style="margin-top:3px;font-family:${FONT_BODY};font-size:13px;font-weight:500;color:#1b1512;">${escapeHtml(gym.name)}</div>
+                <div class="fd-item" style="font-family:${FONT_BODY};font-size:13px;color:#302620;">Thank you for choosing us</div>
+                <div class="fd-amt" style="margin-top:3px;font-family:${FONT_BODY};font-size:13px;font-weight:500;color:#1b1512;">${escapeHtml(gym.name)}</div>
                 ${
                   [gym.contactPhone, gym.contactEmail].filter(Boolean).length > 0
-                    ? `<div style="margin-top:6px;font-family:'Space Grotesk',Consolas,monospace;font-size:12px;color:#6f6259;word-break:break-word;">${escapeHtml([gym.contactPhone, gym.contactEmail].filter(Boolean).join(" · "))}</div>`
+                    ? `<div class="fd-drow-l" style="margin-top:6px;font-family:'Space Grotesk',Consolas,monospace;font-size:12px;color:#6f6259;word-break:break-word;">${escapeHtml([gym.contactPhone, gym.contactEmail].filter(Boolean).join(" · "))}</div>`
                     : ""
                 }
               </td>
@@ -620,7 +804,7 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
           </table>
           <!--[if mso]></td></tr></table><![endif]-->
 
-          <div style="margin-top:18px;font-family:${FONT_BODY};font-size:10.5px;letter-spacing:0.16em;text-transform:uppercase;color:#6a615a;">Generated by MyFitDesk</div>
+          <div class="fd-sub" style="margin-top:18px;font-family:${FONT_BODY};font-size:10.5px;letter-spacing:0.16em;text-transform:uppercase;color:#6a615a;">Generated by MyFitDesk</div>
         </td>
       </tr>
     </table>
@@ -702,17 +886,29 @@ export function gymOwnerNotificationEmail({
  * branded from here, and what sends this instead). Unlike every function
  * above, this one is sent before any organization exists. */
 export function emailVerificationEmail({ confirmationUrl }: { confirmationUrl: string }): RenderedEmail {
-  const subject = "Confirm your email";
-  const html = layout({
-    title: subject,
-    previewText: "Confirm your email to finish setting up MyFitDesk.",
-    bodyHtml: `
-      <p style="margin:0 0 14px;">Confirm your email address to finish setting up your MyFitDesk account.</p>
-      ${ctaButton("Confirm email", confirmationUrl)}
-      <p style="margin:18px 0 0;color:#6f6259;font-size:11.5px;">This link expires soon. If you didn't try to create a MyFitDesk account, you can ignore this email.</p>`,
-  });
-  const text = `Confirm your email address to finish setting up your MyFitDesk account:\n\n${confirmationUrl}\n\nThis link expires soon. If you didn't try to create a MyFitDesk account, you can ignore this email.${textFooter()}`;
+  const subject = "Confirm your email address";
+  const html = layout({ title: subject, ...confirmEmailShell(confirmationUrl) });
+  const text = `Follow the link below to confirm this email address and finish signing up.\n\n${confirmationUrl}\n\nThe link expires in 24 hours. If you did not create a MyFitDesk account, you can ignore this email.${textFooter()}`;
   return { subject, html, text };
+}
+
+/** The confirm-email design, shared by the email this app sends itself
+ * (emailVerificationEmail) and the reference HTML pasted into Supabase's
+ * "Confirm signup" slot — so the primary path and its fallback can't drift
+ * apart. The only difference is the link: a real URL here, the
+ * {{CONFIRMATION_URL}} placeholder the generator script substitutes there. */
+function confirmEmailShell(confirmationUrl: string) {
+  return {
+    headerLabel: "Account setup",
+    eyebrow: "Step 1 of 2",
+    heading: "Confirm your email address",
+    previewText: "One tap to confirm your address and finish setting up your MyFitDesk account.",
+    bodyHtml: `
+      <p style="margin:0;">Follow the link below to confirm this email address and finish signing up.</p>
+      ${ctaButton("Confirm email address", confirmationUrl)}
+      <p style="margin:18px 0 0;color:#6f6259;font-size:11.5px;">The link expires in 24 hours. If you didn&#39;t create a MyFitDesk account, you can ignore this email.</p>`,
+    subFooterHtml: "Transactional message &middot; no unsubscribe required",
+  };
 }
 
 export function testEmail({ gymName, gymInfo }: { gymName: string; gymInfo?: GymContactInfo }): RenderedEmail {
@@ -803,13 +999,7 @@ export function passwordResetEmail({ confirmationUrl }: { confirmationUrl: strin
  * src/app/signup/actions.ts) — but kept as a fallback reference in case
  * Supabase's own signup email is ever used again instead. */
 export function emailVerificationReferenceTemplate(): string {
-  return layout({
-    title: "Confirm your email",
-    previewText: "Confirm your email to finish setting up MyFitDesk.",
-    bodyHtml: `
-      <p style="margin:0 0 14px;">Confirm your email address to finish setting up your MyFitDesk account.</p>
-      ${ctaButton("Confirm email", "{{CONFIRMATION_URL}}")}`,
-  });
+  return layout({ title: "Confirm your email address", ...confirmEmailShell("{{CONFIRMATION_URL}}") });
 }
 
 /** Paste into Supabase Dashboard -> Authentication -> Email Templates ->

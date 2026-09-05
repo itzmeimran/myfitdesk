@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/core/db/service-client";
+import { isMissingColumnError } from "@/core/db/missing-table";
 import { getGatewayClient } from "@/features/payment-gateway/clients";
 import { resolveGatewayCredentials } from "@/features/payment-gateway/server/credentials";
-import { allocateInvoiceNumber } from "@/features/payments/invoice-number";
-import { sendPaymentReceiptEmail } from "@/features/payments/receipt-email";
+import { settleGatewayPayment } from "@/features/payments/settle-gateway-payment";
 
 /**
  * A gateway calls this directly with no signed-in user, so — like the
@@ -92,68 +92,39 @@ export async function POST(
   }
 
   try {
-    if (event.status && (event.paymentLinkId || event.providerPaymentId)) {
-      let query = supabase
+    const paymentId = await findPaymentId(supabase, organizationId, event);
+
+    if (paymentId && event.status === "succeeded") {
+      const { data: org } = await supabase
+        .from("organizations")
+        .select("name")
+        .eq("id", organizationId)
+        .maybeSingle();
+
+      // Shared with the Standard Checkout verify action, so both routes
+      // into "this money landed" allocate one invoice number and send one
+      // receipt — the guard lives in there, not here.
+      await settleGatewayPayment(supabase, {
+        organizationId,
+        gymName: org?.name ?? "",
+        paymentId,
+        provider,
+        providerPaymentId: event.providerPaymentId,
+        providerMetadata: event.metadata,
+        confirmedBy: null,
+      });
+    } else if (paymentId && event.status === "failed") {
+      await supabase
         .from("payments")
-        .select("id")
+        .update({
+          status: "cancelled",
+          provider,
+          provider_payment_id: event.providerPaymentId,
+          provider_metadata: event.metadata,
+        })
         .eq("organization_id", organizationId)
+        .eq("id", paymentId)
         .eq("status", "pending_confirmation");
-      query = event.paymentLinkId
-        ? query.eq("payment_link_id", event.paymentLinkId)
-        : query.eq("provider_payment_id", event.providerPaymentId as string);
-      const { data: payment } = await query.maybeSingle();
-
-      if (payment) {
-        if (event.status === "succeeded") {
-          // status-guarded update FIRST, with no invoice number yet — a
-          // second event for the same underlying payment (e.g. Razorpay can
-          // send both payment_link.paid and payment.captured) or a race
-          // with a manual owner confirm must not burn a real invoice
-          // number for a transition that doesn't actually happen; only a
-          // row this update actually touches gets one allocated below.
-          const { data: updated } = await supabase
-            .from("payments")
-            .update({
-              status: "succeeded",
-              provider_payment_id: event.providerPaymentId,
-              provider_metadata: event.metadata,
-              confirmed_at: new Date().toISOString(),
-            })
-            .eq("id", payment.id)
-            .eq("status", "pending_confirmation")
-            .select("id, branch_id")
-            .maybeSingle();
-
-          if (updated) {
-            const { data: org } = await supabase
-              .from("organizations")
-              .select("name")
-              .eq("id", organizationId)
-              .maybeSingle();
-            const invoiceNumber = org
-              ? await allocateInvoiceNumber(supabase, organizationId, updated.branch_id, org.name)
-              : null;
-            if (invoiceNumber) {
-              await supabase.from("payments").update({ invoice_number: invoiceNumber }).eq("id", updated.id);
-            }
-            await sendPaymentReceiptEmail(supabase, {
-              organizationId,
-              gymName: org?.name ?? "",
-              paymentId: updated.id,
-            });
-          }
-        } else if (event.status === "failed") {
-          await supabase
-            .from("payments")
-            .update({
-              status: "cancelled",
-              provider_payment_id: event.providerPaymentId,
-              provider_metadata: event.metadata,
-            })
-            .eq("id", payment.id)
-            .eq("status", "pending_confirmation");
-        }
-      }
     }
 
     await supabase
@@ -168,4 +139,55 @@ export async function POST(
   }
 
   return NextResponse.json({ ok: true });
+}
+
+/**
+ * Which payments row this event is about, in order of how tightly each
+ * candidate is bound to it. A gateway sends several shapes of event for one
+ * payment (payment_link.paid, order.paid, payment.captured) and each
+ * carries a different subset of ids, so all four routes are needed:
+ *
+ *   1. the checkout order id — Standard Checkout's own join key;
+ *   2. the payment link id — the Payment Links flow's;
+ *   3. our own payments.id echoed back in reference_id/notes, which covers
+ *      an order whose id was never stored (e.g. migration 0027 not applied);
+ *   4. the gateway payment id, for a follow-up event on a payment already
+ *      recorded here.
+ *
+ * Every lookup is scoped to the organization this webhook already
+ * authenticated as, so an id lifted from another tenant's payload finds
+ * nothing. Status is deliberately not filtered here — telling "already
+ * settled" apart from "unknown payment" is the settle step's job.
+ */
+async function findPaymentId(
+  supabase: ReturnType<typeof createServiceClient>,
+  organizationId: string,
+  event: { orderId: string | null; paymentLinkId: string | null; referenceId: string | null; providerPaymentId: string | null },
+): Promise<string | null> {
+  const candidates: Array<[column: string, value: string | null]> = [
+    ["provider_order_id", event.orderId],
+    ["payment_link_id", event.paymentLinkId],
+    ["id", event.referenceId],
+    ["provider_payment_id", event.providerPaymentId],
+  ];
+
+  for (const [column, value] of candidates) {
+    if (!value) continue;
+    const { data, error } = await supabase
+      .from("payments")
+      .select("id")
+      .eq("organization_id", organizationId)
+      .eq(column, value)
+      .maybeSingle();
+    if (error) {
+      // A column this deployment doesn't have yet (0027), or a malformed
+      // uuid in `reference_id`. Neither should stop the other lookups.
+      if (!isMissingColumnError(error) && error.code !== "22P02") {
+        console.error(`Payment webhook lookup by ${column} failed`, error.message);
+      }
+      continue;
+    }
+    if (data) return data.id;
+  }
+  return null;
 }

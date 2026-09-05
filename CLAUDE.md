@@ -537,6 +537,32 @@ WhatsApp module's shape:
   `test` type for the test-email button) — and 2 (`email_verification`, `password_reset`) exist
   only as **reference** HTML for pasting into Supabase's own Auth Email Templates editor, since
   those must be sent by Supabase itself (see below), never by this app's Nodemailer path.
+- **Every email template must be fluid and mobile-responsive first — this is a standing rule, not a
+  one-off fix.** Phones are the majority of opens, so a template is not done until it has been
+  measured at 375px, not eyeballed. The shared `layout()` in `templates.ts` already has the right
+  shape (the "Rebuild receipt email... make all emails responsive" pass put it there); keep any new
+  row or component to the same rules:
+  - **A fixed pixel width is only safe if a media query overrides it with `!important`.** The card
+    is `width:560px;max-width:560px` on the `.fd-card` table — which alone would never shrink on a
+    phone, because `max-width` caps a width, it cannot shrink one that is already set. What makes
+    it work is `.fd-card { width:100% !important; }` inside
+    `@media only screen and (max-width: 600px)`. **If you add a table with a pixel width, it needs
+    a matching `!important` override in that block, or it will overflow.** Keep the `width="560"`
+    HTML *attribute* alongside the CSS: Outlook ignores CSS widths on tables and needs it.
+  - **That `@media` block is the only place mobile overrides live**, and each rule is a progressive
+    enhancement — a client that ignores media queries must still render the desktop layout
+    correctly, never a broken one. Current rules: `.fd-card` goes fluid, `.fd-pad`/`.fd-head` drop
+    side padding to 20px, `.fd-col`/`.fd-col-gap` stack the two-column grids rather than squeezing
+    them (a squeezed total block is what clipped the receipt amount), `.fd-total` left-aligns and
+    resizes, `.fd-btn` takes the CTA full-width, `.fd-wordmark` drops the header logo 22px -> 18px,
+    `.fd-h1` drops a headline 29px -> 24px, and `.fd-hide-sm` hides both content duplicated
+    elsewhere in the layout and the header's section label — the wordmark and that label cannot
+    both fit a 375px row, so the label is the one that goes.
+  - **Verify by measuring, not by eye.** Render the template to a file, open it, and assert
+    `document.documentElement.scrollWidth <= window.innerWidth` at 375px — a screenshot alone hides
+    overflow behind a scrollbar. Confirmed after the design port below: 375px viewport → 375px
+    document, card 351px, header label hidden, headline 24px, wordmark 18px; 900px → card capped at
+    560px, label and full-size type back. Re-run this on any template change.
 - **Real triggers wired** (the only three — see "Not built yet" for what's deliberately still
   unwired): `createMember` → `welcome_member` when the new member has an email;
   `sellMembership` → `membership_created`; `recordPayment` (cash/card/bank_transfer/cheque, which
@@ -999,6 +1025,167 @@ how this app's email (Resend SMTP) and SMS (MSG91) integrations already work.
   web search, not exercised against a live account) need confirming against a real Razorpay account
   before relying on this in production. Connect a real account, send a real payment link, and pay it
   from a test UPI app to confirm end-to-end before advertising this to gym owners.
+
+### Emails pinned against a phone's dark mode
+
+Reported symptom: on a phone set to dark, the mail client recolours the email — cream grounds go
+dark, ink text goes light, and the cream bookend cells in the wordmark disappear into the ink
+header. `layout()` now carries three layers of defence, because no single one covers every client:
+
+1. **`color-scheme: only light`** on `:root` (was `light`), plus the existing
+   `<meta name="color-scheme">` / `<meta name="supported-color-schemes">` — the standards opt-out.
+   **Apple Mail on macOS/iOS honours it and leaves the email alone entirely**; this is the layer
+   that actually works rather than repairs.
+2. **A `@media (prefers-color-scheme: dark)` block that re-asserts every colour on its own class
+   with `!important`** — for clients that flip the media query rather than rewriting styles
+   (Apple Mail, Outlook.com). Every colour-bearing element gained a hook class for this:
+   `.fd-bg`, `.fd-card`, `.fd-head`, `.fd-mark` (the wordmark's cream bookends), `.fd-accent` (its
+   accent bar), `.fd-wordmark`/`.fd-wm-accent`, `.fd-headlabel`, `.fd-eyebrow`, `.fd-h1`,
+   `.fd-body`, `.fd-foot`, `.fd-sub`, `.fd-btn`. `bgcolor` attributes were added alongside the CSS
+   backgrounds on the card, page ground, header and wordmark cells.
+3. **`[data-ogsc]` / `[data-ogsb]` rules** — the attributes Outlook stamps on elements whose colour
+   or background it rewrote; targeting them puts the original values back.
+
+**What none of this fixes, and don't claim otherwise:** the Gmail app on iOS/Android inverts
+algorithmically, supports no opt-out, and ignores all three layers. The mitigation there is that
+the palette is deliberately off-white/near-black (`#ede4d6`/`#1b1512`) rather than pure
+`#fff`/`#000`, which is what keeps Gmail's inverted rendering legible instead of harsh.
+
+**A trap worth remembering:** the sub-footer table borrowed `.fd-card` purely for its width
+override, and the new dark rule's `background:#f7f2ea !important` would therefore have painted a
+card background behind a element that has none in light mode — inventing a box that only appears in
+dark mode. It now uses a separate `.fd-w` width-only class. **Any class used as a dark-mode hook
+must mean exactly one thing; never reuse a paint class for layout.**
+
+Verified in Chromium, not just by reading the CSS: the browser parsed 18 dark rules and 15
+`[data-ogs*]` rules, and **applying the entire dark block to the live DOM produced zero computed
+colour changes** across all 13 pinned elements — which is the whole point of the block — with the
+sub-footer still `rgba(0,0,0,0)`. The preview pane forces local files to light, so the media query
+could not be triggered natively; applying its rules directly is the equivalent test.
+`tsc`/`eslint`/`next build` clean. **Not verified:** nothing sent through Resend, and no real
+Gmail/Outlook/Apple Mail client opened in dark mode.
+
+**`paymentReceiptEmail()` now has all three layers too.** It builds its own HTML with its own
+`<style>` rather than going through `layout()`, so the hook classes had to be threaded through its
+bespoke markup by hand: `.fd-bg`, `.fd-card`, `.fd-head`, `.fd-badge` (the logo/monogram square),
+`.fd-gym`, `.fd-onink` (the three muted labels that sit on ink), `.fd-inv`, `.fd-eyebrow`,
+`.fd-lbl`/`.fd-val`, `.fd-item`/`.fd-amt`, `.fd-drow-l`/`.fd-drow-v`, `.fd-rule`, `.fd-total-box`,
+`.fd-total`, `.fd-sub`. It is the harder of the two to protect: its page ground is *already* dark
+(`#14100e`) behind a cream card, so an inverting client flips both and the contrast between them
+collapses.
+
+The status pill is the one element whose colours vary, so a single static rule cannot pin it — it
+now carries a per-status class (`fd-pill-paid` / `fd-pill-due` / `fd-pill-other`, set alongside the
+existing `pillBg`/`pillFg`) and the dark block pins each variant separately. **If a new payment
+status is added, give it a pill class and a dark rule, or that pill inverts on its own.**
+
+Verified the same way as `layout()`, across all three pill states: every one of the 20 hook
+selectors resolved in the rendered markup (no class typos), and applying the dark block to the live
+DOM produced **zero** computed colour changes in each state — 18 dark rules and 19 `[data-ogs*]`
+rules parsed. Mobile is unaffected: 375px viewport, 375px document, card 351px, no overflow.
+
+### Claude Design's Welcome/Confirm emails ported onto the repo layout
+
+The two design files from Claude Design project `54b8424c-457b-4b04-a67b-9cd6089b0fa5`
+("Welcome Email.html", "Confirm Email.html") are now implemented — but **ported onto the existing
+`layout()` rather than replacing it**, which was an explicit owner decision. The design files ship a
+600px card on `#e8e0d3` in Arial with `width:600px` (fixed, so it overflows a phone); this repo's
+layout is a 560px card on `#ede4d6` with the Space Grotesk/Archivo Black webfonts, the MSO
+conditional wrapper, `gymInfo` footer lines, and the `.fd-*` responsive rules. Taking the design
+wholesale would have reverted all of that. What was taken from the design, and what was kept:
+
+- **Taken**: the ink header's MYFIT/DESK bookend wordmark (`wordmark()`, nested fixed-size tables —
+  no SVG or background images in email) and its right-aligned section label; the accent eyebrow +
+  large headline block; the ink CTA with the accent-yellow label (`ctaButton()` was the inverse —
+  yellow block, ink text — and is now the design's way round, which changes it for every email that
+  uses it, not just these two); and the detached sub-footer below the card.
+- **Kept**: the 560px `.fd-card` and `#ede4d6` ground, both webfonts, the MSO wrapper, the `gymInfo`
+  contact-lines footer, and every existing `.fd-*` rule. `layout()` gained four optional params —
+  `headerLabel`, `eyebrow`, `heading`, `subFooterHtml` — all defaulted, so the other ~10 templates
+  render exactly as before apart from the CTA colour swap.
+- **Deliberately dropped**: the design's "Email preferences" link. It points at
+  `https://myfitdesk.app/preferences`, and **no such route exists in `src/app/`** — shipping it
+  would put a 404 in the footer of every transactional email. The sub-footer keeps the rest of the
+  design's copy without that link.
+- `confirmEmailShell()` is the single source for the confirm-email design, used by both
+  `emailVerificationEmail()` (the real Resend send) and `emailVerificationReferenceTemplate()` (the
+  Supabase fallback), so those two can no longer drift; only the link differs. All six
+  `supabase/email-templates/*.html` were regenerated via `npm run templates:auth-email` afterwards
+  and still need re-pasting into the dashboard by hand.
+- Verified by `tsc`/`eslint`/`next build` (all clean) plus Chromium renders of both emails measured
+  at 375px and 900px — see the fluid/mobile rule above for the numbers. **Not verified**: nothing
+  has been sent through Resend from this environment, and neither email has been opened in a real
+  Gmail/Outlook/Apple Mail client.
+
+### Razorpay Standard Checkout (migration `0027`)
+
+Migration `0009` built Razorpay **Payment Links** — the gym sends a link, the member pays out of band,
+whenever. This pass adds the other half: **Standard Checkout**, the in-page `checkout.js` modal, for
+collecting a pending payment there and then (member at the desk, on the owner's phone or laptop).
+Both flows collect into the *gym's own* Razorpay account and both settle through one shared path.
+
+- **Not a second integration.** The existing `PaymentGatewayClient` gained `createCheckoutOrder` /
+  `verifyCheckoutSignature` / `fetchPayment`, implemented in `providers/razorpay.ts` next to the link
+  code; PhonePe's stub gained the same three, still failing loudly. `sendPaymentLink` was moved onto
+  the same credential resolution the checkout uses, so the two flows can no longer disagree about
+  which account a gym collects through.
+- **No `razorpay` npm package.** The three endpoints this app touches are REST calls with Basic Auth
+  and the signature checks are one `node:crypto` HMAC each — all of which `providers/razorpay.ts`
+  already did. Installing the SDK would have meant rewriting working code to call the same API.
+- **Server Actions, not public `/api/create-order` + `/api/verify-payment` routes**
+  (`src/features/payment-gateway/checkout-actions.ts`). The amount is read off the `payments` row
+  being settled, never taken from the request, so a tampered client can at worst pay the correct
+  amount for a payment that already exists; and the actions inherit `getSessionContext()` + RLS
+  rather than each re-implementing auth on a new public surface. `CheckoutErrorCode` carries the
+  distinction a status code would have (`unauthorized_keys` vs `gateway_error` vs `amount_mismatch`…).
+- **Owner-only, and this is load-bearing, not a preference.** UPDATE on `payments` is owner-only
+  (`payments_confirm_owner`, migration 0025), so a staff-run checkout would take the member's money
+  and then be silently unable to mark it paid — an RLS-filtered update returns zero rows, not an
+  error. The button is gated on `canConfirm` in `ReceiptSheet` (so it appears exactly where an owner
+  already resolves pending payments — the Payments screen), and `verifyCheckoutPayment` re-checks the
+  role server-side. Staff keep "Send payment link", which the webhook settles under the service role.
+- **Two independent proofs before anything is marked paid**, in this order: the HMAC over
+  `order_id|payment_id` (proves the ids are Razorpay's and weren't edited in the browser), then a
+  server-to-server re-read of the payment (proves it was actually *captured*, for the right amount,
+  against the right order). A signature alone establishes authenticity, not payment — a client
+  replaying a genuine older signature clears the first check and fails the second. An `authorized`
+  but uncaptured payment is deliberately left pending for the capture webhook.
+- **`settleGatewayPayment()`** (`src/features/payments/settle-gateway-payment.ts`) is now the single
+  "a gateway says this money landed" path, shared by the webhook and the verify action. Razorpay
+  sends several success events for one payment (`payment.captured` **and** `order.paid`), so the
+  status-guarded UPDATE runs first with no invoice number attached and only a row it actually
+  transitioned gets one allocated — the same ordering the 0009 review pass established, now in one
+  place instead of copied. It distinguishes `already_settled` from `not_updated` (RLS refused) by
+  re-reading the row, because those need opposite answers given to a payer.
+- **The webhook now matches on four keys in priority order** (`findPaymentId`): the checkout order
+  id, the payment link id, our own `payments.id` echoed back in `reference_id`/`notes`, then the
+  gateway payment id — because each event shape carries a different subset. The `notes` route means
+  an `order.paid` still finds its row even where migration `0027` hasn't been applied.
+- **Migration `0027`** adds `payments.provider_order_id` + a partial unique index. **Confirmed not
+  yet applied to the live project** (a select returns `42703: column payments.provider_order_id does
+  not exist`) — apply it in the Supabase SQL Editor. Until then checkout still works: the order id
+  simply isn't persisted, and the code logs a one-line warning naming the migration instead of
+  failing (`isMissingColumnError`, new in `core/db/missing-table.ts`, covers `PGRST204` and `42703`).
+  What is degraded without it is only the webhook backstop's tightest match.
+- **`RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` are a development-only convenience, not how production
+  works.** Every gym connects its own account; a shared app-level key would route every gym's takings
+  into one account, which is a money-misrouting bug rather than a config shortcut. So
+  `server/credentials.ts` ignores these entirely when `NODE_ENV=production` **and** when the key is
+  not an `rzp_test_` key, with no flag to disable either guard, and a connected account always wins
+  over them. Never `NEXT_PUBLIC_*`: the Key ID is publishable but differs per gym, so it is returned
+  by the create-order action for the account actually collecting.
+- **Verified live against Razorpay's API** (unlike the 0009 pass, which was built from docs and never
+  exercised — this run also confirms *its* assumptions): `GET /payment_links?count=1` → 200;
+  `POST /orders` → 200 returning `id`/`amount`/`currency`/`receipt`/`notes` exactly as parsed;
+  a wrong Key Secret → **401** (so the `unauthorized` classification is real, not guessed);
+  `amount: 50` → **400 "Order amount less than minimum amount allowed"**, confirming the 100-paise
+  floor; an unknown payment id → 400, not a 200 with junk. `tsc`, `eslint` and `next build` all clean.
+- **Not verified: the modal itself.** Completing a payment means typing a test card into Razorpay's
+  iframe, which is a credential-entry action this environment doesn't perform — so the browser
+  click-through, and therefore the end-to-end settle (invoice allocation, receipt email, row flipping
+  to `succeeded`), is unexercised. The live project also currently has **zero** `pending_confirmation`
+  payments, so testing needs a UPI payment recorded first. Test card `4100 2800 0000 1007`,
+  CVV `123`, expiry `12/26`; test UPI `test@razorpay`.
 
 ### OPEN: the email layout in this repo and the one pasted into Supabase have drifted
 
@@ -1487,6 +1674,92 @@ Known limit, unchanged: `listMembersWithStatus` still pulls up to 500
 members and filters status in the app, because status is derived at read
 time and can't be expressed as a SQL filter. Fine at this data size; would
 need a materialised status column or an RPC before it isn't.
+
+### Supabase API performance tracing (migration `0026`)
+
+Every Supabase call the app makes is now timed. Built as instrumentation
+only — no dashboard yet; the read side (`getPerfOverview()`) is in place and
+the UI is the next pass, by explicit instruction.
+
+- **Captured at the `fetch` layer, not around the query builder.** A
+  PostgREST query builder is a lazy thenable and there is no one method that
+  catches `.select()`, `.rpc()`, `auth.*` and storage alike — but every one
+  of them bottoms out in the `fetch` its client was constructed with. So all
+  three clients in `src/core/db/` are now created with
+  `createInstrumentedFetch()` (`src/core/perf/instrumented-fetch.ts`) and
+  **no call site anywhere in `features/**` changed**. The wrapper is
+  transparent by construction: it never consumes the response body (only
+  `clone()`s it, and only on an error status), and every measurement step is
+  inside a try/catch, so an instrumentation bug cannot fail a query.
+- **No filter values are ever recorded.** `parse-request.ts` rewrites each
+  operand to its shape before a span exists — `phone=eq.+9198…` becomes
+  `phone=eq.:str`, `id=eq.<uuid>` becomes `id=eq.:uuid`. That is what makes
+  the signature a stable grouping key *and* leaves nothing personal in a
+  persisted, dashboard-visible record. Verified by asserting a real phone
+  number, org uuid, avatar filename and `grant_type=password` are all absent
+  from the produced signatures.
+- **Grouping a page's queries** uses a request id stamped by `proxy.ts` onto
+  the *request* headers and read back via `headers()`. Deliberately not
+  AsyncLocalStorage: Next's App Router offers nothing that wraps an RSC
+  render, so no code here could reliably enter a scope covering a page's
+  queries — an in-band header needs no scope and behaves identically in
+  Server Components, Server Actions and Route Handlers. `sequentialCount`
+  (`aggregate.ts`) counts calls that overlapped nothing else in their
+  request, which is exactly the shape of the problem the P1 pass fixed.
+- **Storage**: in-memory ring buffer (500 spans, always on) plus an optional
+  `query_perf_events` table behind `PERF_PERSIST=1` — needed in production
+  because on Vercel a dashboard would otherwise read one instance's
+  unrepresentative slice. Writes are batched and scheduled with `after()`,
+  and the writer builds its **own** client on the platform `fetch`, since
+  handing it the instrumented one would make every insert record a span and
+  recurse. Migration `0026` gives the table RLS enabled + forced and **no
+  policies at all** — service-role only, same shape as
+  `payment_provider_events`. That is not incidental: a span carries how many
+  rows a query returned, and a staff member who cannot read payments under
+  `0025` must not be able to learn how many payment rows the owner's
+  dashboard returned. Ships with `prune_query_perf_events()` for retention.
+- **Flags** (all optional, documented in `.env.example`):
+  `NEXT_PUBLIC_PERF_TRACING` (on in dev, off in prod by default — public so
+  the browser client honours the same switch), `PERF_LOG=console` /
+  `NEXT_PUBLIC_PERF_LOG=console`, `PERF_PERSIST=1`. In the browser,
+  `window.__fitdeskPerf.summary()` works with no flag set.
+- **Known gap, deliberate**: `proxy.ts` builds its own Supabase client inline
+  for the session check and that one is *not* instrumented — it runs in the
+  edge runtime, where its spans would land in a separate process buffer with
+  no sink attached. Its cost is already visible in Next's own `proxy.ts: Nms`
+  timing on every dev-server request line.
+- **Verified live, not just typechecked.** Against the real project
+  (`NODE_EXTRA_CA_CERTS` for the AVG cert, see Known gotchas): a standalone
+  harness confirmed capture of a successful select (3 rows), an exact count
+  (`rowCount` 0 / `totalCount` 17), an embed (`members!inner` parsed out), a
+  Postgres error (`42703`, status 400) and a PostgREST error (`PGRST205`),
+  and that two `Promise.all` calls were correctly *not* counted as
+  sequential while the four serial ones were. Then, in a real Next dev
+  server on an isolated `distDir`, a throwaway route confirmed the
+  middleware request id actually reaches `headers()` during a render and
+  produced a single grouped waterfall — 4 queries, `sequentialCount` 2, seq
+  order preserved. One bug was found and fixed by that run: an empty result
+  (`Content-Range: */*`) recorded rows as unknown rather than zero. The
+  throwaway route, harness and `distDir` override were all removed
+  afterwards. `tsc`/`eslint` clean.
+- **`0026` has since been applied to the live project** (by the owner via the
+  SQL Editor — this environment has REST access to Supabase but no DDL path)
+  **and the persistence path re-verified end-to-end against it**: a dev
+  server run with `PERF_PERSIST=1` reported `source: "database"`, and the
+  rows it wrote were then read back straight from PostgREST and checked —
+  8 spans across 2 distinct non-null `request_id`s, both `PGRST205` failures
+  captured with status 404, **no span whose resource is `query_perf_events`
+  itself** (the writer's own inserts do not recurse, which was the specific
+  risk in giving the sink its own uninstrumented client), and no raw uuid
+  anywhere in a stored `signature` or `filters`. The RLS shape was confirmed
+  from the outside rather than assumed: an anon-key insert is refused with
+  `42501`, an anon-key select returns zero rows, and
+  `prune_query_perf_events()` runs for service-role while anon gets
+  `permission denied for function`. The probe's rows were deleted afterwards,
+  so the table is empty and the first real traffic it records will be yours.
+  Note `id` is a `bigserial` and the refused anon insert still consumed a
+  sequence value — ids are not gapless here, unlike `next_invoice_number()`.
+
 
 ## Not built yet
 
