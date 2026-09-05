@@ -3,6 +3,8 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/Sheet";
+import { ImportIcon, BackIcon, ConfirmIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 import { parseCsv } from "@/core/csv/parse";
 import { toE164 } from "@/core/phone/normalize";
 import { bulkImportMembers, notifyCsvImportCompleted, type ImportRowResult } from "@/features/members/bulk-import-actions";
@@ -131,8 +133,9 @@ export function ImportMembersSheet({ branchId }: { branchId: string }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="press-scale flex-shrink-0 border-[1.5px] border-ink px-3 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition hover:bg-ink hover:text-hi"
+        className="press-scale flex flex-shrink-0 items-center gap-2 border-[1.5px] border-ink px-3 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition hover:bg-ink hover:text-hi"
       >
+        <ImportIcon size={ICON_SIZE.button} aria-hidden />
         Import CSV
       </button>
 
@@ -165,8 +168,9 @@ export function ImportMembersSheet({ branchId }: { branchId: string }) {
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="bg-hi py-3 text-[13px] font-bold text-ink transition hover:bg-ink hover:text-hi"
+              className="flex items-center justify-center gap-2 bg-hi py-3 text-[13px] font-bold text-ink transition hover:bg-ink hover:text-hi"
             >
+              <ImportIcon size={ICON_SIZE.button} aria-hidden />
               Choose CSV file
             </button>
           </div>
@@ -203,16 +207,18 @@ export function ImportMembersSheet({ branchId }: { branchId: string }) {
               <button
                 type="button"
                 onClick={() => setStage("pick")}
-                className="flex-1 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
+                className="flex flex-1 items-center justify-center gap-2 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
               >
+                <BackIcon size={ICON_SIZE.button} aria-hidden />
                 Back
               </button>
               <button
                 type="button"
                 disabled={validRows.length === 0}
                 onClick={handleImport}
-                className="flex-[2] bg-hi py-3 text-[13px] font-bold text-ink disabled:opacity-60"
+                className="flex flex-[2] items-center justify-center gap-2 bg-hi py-3 text-[13px] font-bold text-ink disabled:opacity-60"
               >
+                <ImportIcon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />
                 Import {validRows.length} member{validRows.length === 1 ? "" : "s"}
               </button>
             </div>
@@ -236,7 +242,9 @@ export function ImportMembersSheet({ branchId }: { branchId: string }) {
         {stage === "done" ? (
           <div className="flex flex-col gap-3">
             <div className="scale-in flex flex-col items-center gap-2 py-4 text-center">
-              <span className="flex h-14 w-14 items-center justify-center bg-hi text-2xl text-ink">✓</span>
+              <span className="flex h-14 w-14 items-center justify-center bg-hi text-ink">
+                <ConfirmIcon size={26} aria-hidden />
+              </span>
               <span className="font-display text-lg">Import complete</span>
               <p className="text-[12.5px] text-mute">
                 {successCount} added{failCount > 0 ? `, ${failCount} failed` : ""}.
@@ -257,7 +265,12 @@ export function ImportMembersSheet({ branchId }: { branchId: string }) {
                   ))}
               </div>
             ) : null}
-            <button type="button" onClick={close} className="bg-ink py-3 text-[13px] font-bold text-hi">
+            <button
+              type="button"
+              onClick={close}
+              className="flex items-center justify-center gap-2 bg-ink py-3 text-[13px] font-bold text-hi"
+            >
+              <ConfirmIcon size={ICON_SIZE.button} aria-hidden />
               Done
             </button>
           </div>

@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { ReceiptSheet } from "./ReceiptSheet";
 import { formatMinor } from "@/core/money/format";
+import { PrevPageIcon, NextPageIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 
 export type PaymentHistoryEntry = {
   id: string;
@@ -117,7 +119,7 @@ export function PaymentHistoryList({
             <span className="flex-shrink-0 text-[13px] font-bold">
               {formatMinor(entry.amountMinor, entry.currency)}
             </span>
-            <span className="flex-shrink-0 text-mute3">›</span>
+            <NextPageIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute3" aria-hidden />
           </ReceiptSheet>
         ))}
       </div>
@@ -150,7 +152,7 @@ export function PaymentHistoryList({
               aria-label="Previous page"
               className="flex h-7 w-7 items-center justify-center border-[1.5px] border-line text-ink disabled:opacity-30"
             >
-              ‹
+              <PrevPageIcon size={ICON_SIZE.button} aria-hidden />
             </button>
             <button
               type="button"
@@ -159,7 +161,7 @@ export function PaymentHistoryList({
               aria-label="Next page"
               className="flex h-7 w-7 items-center justify-center border-[1.5px] border-line text-ink disabled:opacity-30"
             >
-              ›
+              <NextPageIcon size={ICON_SIZE.button} aria-hidden />
             </button>
           </div>
         </div>

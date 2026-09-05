@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { Sheet } from "@/components/Sheet";
+import { CardIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 import { RecordPaymentForm } from "./RecordPaymentForm";
 import type { SubscriptionRow } from "@/features/subscriptions/queries";
 
@@ -26,7 +28,12 @@ export function RecordPaymentSheet({
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={className}>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className={`flex items-center justify-center gap-2 ${className}`}
+      >
+        <CardIcon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />
         {label}
       </button>
 

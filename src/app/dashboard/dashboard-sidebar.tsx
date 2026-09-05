@@ -5,6 +5,8 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { signOut } from "@/features/auth/actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { displayName, initialsFor } from "@/core/text/display-name";
+import { SignOutIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 import { NAV_ITEMS } from "./nav-items";
 
 /**
@@ -57,14 +59,14 @@ export function DashboardSidebar({
               <Link
                 key={item.href}
                 href={`${item.href}${suffix}`}
-                className={`flex min-h-[42px] items-center gap-3 border-l-2 px-3 text-[13px] ${
+                className={`flex min-h-[44px] items-center gap-3.5 border-l-2 px-3 text-[14px] ${
                   active
                     ? "border-hi bg-[#302620] font-bold text-paper"
                     : "border-transparent text-mute3 hover:bg-[#302620] hover:text-paper"
                 }`}
               >
-                <span className="w-4 flex-shrink-0 text-center text-xs">{item.glyph}</span>
-                <span className="flex-1">{item.label}</span>
+                <item.icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
+                <span className="flex-1 truncate">{item.label}</span>
                 {item.href === "/dashboard/notifications" && unreadNotifications > 0 ? (
                   <span className="flex h-[17px] min-w-[17px] flex-shrink-0 items-center justify-center bg-accent px-1 text-[9px] font-bold text-paper">
                     {unreadNotifications > 9 ? "9+" : unreadNotifications}
@@ -88,6 +90,7 @@ export function DashboardSidebar({
         </div>
         <form action={signOut}>
           <SubmitButton
+            icon={SignOutIcon}
             pendingLabel="Signing out…"
             className="min-h-[36px] w-full border border-inkline text-[10px] font-bold text-mute3 hover:border-paper hover:text-paper"
           >

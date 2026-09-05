@@ -1,6 +1,8 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { PrevPageIcon, NextPageIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 
 const DEFAULT_PAGE_SIZES = [3, 5, 6, 10, 25];
 
@@ -59,18 +61,18 @@ export function MembersPager({
           disabled={page <= 1}
           onClick={() => pushParams({ page: String(Math.max(1, page - 1)) })}
           aria-label="Previous page"
-          className="h-8 w-8 text-[13px] text-ink disabled:text-mute3"
+          className="flex h-8 w-8 items-center justify-center text-ink disabled:text-mute3"
         >
-          ‹
+          <PrevPageIcon size={ICON_SIZE.button} aria-hidden />
         </button>
         <button
           type="button"
           disabled={page >= pages}
           onClick={() => pushParams({ page: String(Math.min(pages, page + 1)) })}
           aria-label="Next page"
-          className="h-8 w-8 text-[13px] text-ink disabled:text-mute3"
+          className="flex h-8 w-8 items-center justify-center text-ink disabled:text-mute3"
         >
-          ›
+          <NextPageIcon size={ICON_SIZE.button} aria-hidden />
         </button>
       </span>
     </div>

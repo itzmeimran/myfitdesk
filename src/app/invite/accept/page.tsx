@@ -4,6 +4,7 @@ import { createClient } from "@/core/db/server-client";
 import { signOut } from "@/features/auth/actions";
 import { AcceptInviteForm } from "./AcceptInviteForm";
 import { SubmitButton } from "@/components/SubmitButton";
+import { SignOutIcon } from "@/core/ui/icons";
 
 function ExpiredInviteNotice() {
   return (
@@ -66,6 +67,7 @@ export default async function AcceptInvitePage() {
         </p>
         <form action={signOut}>
           <SubmitButton
+            icon={SignOutIcon}
             pendingLabel="Signing out…"
             className="mt-1 border-[1.5px] border-ink px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.98]"
           >

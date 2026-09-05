@@ -9,6 +9,8 @@ import {
   type ResendConfirmationState,
 } from "./actions";
 import { BrandLockup } from "@/core/brand/BrandLockup";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { RefreshIcon, AddIcon } from "@/core/ui/icons";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 
 const initialState: SignUpState = { error: null, needsEmailConfirmation: false, email: null };
@@ -38,9 +40,11 @@ function CheckYourEmail({ email }: { email: string | null }) {
             <button
               type="submit"
               disabled={resendPending}
-              className="text-[11px] font-bold uppercase tracking-[0.12em] text-mute underline underline-offset-2 transition hover:text-ink disabled:pointer-events-none disabled:opacity-60"
+              className="flex items-center justify-center text-[11px] font-bold uppercase tracking-[0.12em] text-mute underline underline-offset-2 transition hover:text-ink disabled:pointer-events-none disabled:opacity-60"
             >
-              {resendPending ? "Sending…" : "Resend the link"}
+              <ButtonLabel icon={RefreshIcon} pending={resendPending}>
+                {resendPending ? "Sending…" : "Resend the link"}
+              </ButtonLabel>
             </button>
           </form>
         ) : null}
@@ -185,9 +189,11 @@ export default function SignUpPage() {
           <button
             type="submit"
             disabled={pending || passwordsMismatch}
-            className="mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
+            className="mt-1 flex w-full items-center justify-center bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
           >
-            {pending ? "Creating…" : "Create my gym"}
+            <ButtonLabel icon={AddIcon} pending={pending}>
+              {pending ? "Creating…" : "Create my gym"}
+            </ButtonLabel>
           </button>
 
           <Link

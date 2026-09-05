@@ -3,6 +3,8 @@
 import { useActionState } from "react";
 import { completeGymSignup, type FinishSignupState } from "@/features/onboarding/actions";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { ConfirmIcon } from "@/core/ui/icons";
 
 const initialState: FinishSignupState = { error: null };
 
@@ -80,9 +82,11 @@ export function FinishSignupForm({
       <button
         type="submit"
         disabled={pending}
-        className="mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
+        className="flex items-center justify-center mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
       >
-        {pending ? "Setting up…" : "Finish setup"}
+        <ButtonLabel icon={ConfirmIcon} pending={pending}>
+          {pending ? "Setting up…" : "Finish setup"}
+        </ButtonLabel>
       </button>
     </form>
   );

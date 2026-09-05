@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { connectPaymentGateway, disconnectPaymentGateway } from "@/features/payment-gateway/actions";
 import type { PaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { ConnectIcon, DisconnectIcon } from "@/core/ui/icons";
 
 const PROVIDER_LABEL: Record<"razorpay" | "phonepe", string> = {
   razorpay: "Razorpay",
@@ -157,9 +159,11 @@ export function PaymentGatewaySettingsCard({
                 type="button"
                 disabled={pending || !keyId.trim() || !keySecret.trim() || !webhookSecret.trim()}
                 onClick={handleConnect}
-                className="bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink disabled:opacity-60"
+                className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink disabled:opacity-60"
               >
-                {pending ? "Connecting…" : "Connect Razorpay"}
+                <ButtonLabel icon={ConnectIcon} pending={pending}>
+                  {pending ? "Connecting…" : "Connect Razorpay"}
+                </ButtonLabel>
               </button>
             </>
           )}
@@ -200,9 +204,11 @@ export function PaymentGatewaySettingsCard({
             type="button"
             disabled={pending}
             onClick={handleDisconnect}
-            className="border-[1.5px] border-ink py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink disabled:opacity-60"
+            className="flex items-center justify-center border-[1.5px] border-ink py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink disabled:opacity-60"
           >
-            {pending ? "Disconnecting…" : "Disconnect"}
+            <ButtonLabel icon={DisconnectIcon} pending={pending}>
+              {pending ? "Disconnecting…" : "Disconnect"}
+            </ButtonLabel>
           </button>
         </>
       )}

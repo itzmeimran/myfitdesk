@@ -2,6 +2,8 @@
 
 import { useActionState } from "react";
 import { acceptInvitation, type AcceptInviteState } from "./actions";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { ConfirmIcon } from "@/core/ui/icons";
 
 const initialState: AcceptInviteState = { error: null };
 
@@ -86,9 +88,11 @@ export function AcceptInviteForm({
           <button
             type="submit"
             disabled={pending}
-            className="mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
+            className="flex items-center justify-center mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
           >
-            {pending ? "Joining…" : "Set password & join"}
+            <ButtonLabel icon={ConfirmIcon} pending={pending}>
+              {pending ? "Joining…" : "Set password & join"}
+            </ButtonLabel>
           </button>
         </form>
       </div>

@@ -6,6 +6,7 @@ import { BranchSwitchSheet } from "@/features/branches/components/BranchSwitchSh
 import { NotificationsBell } from "@/features/notifications/components/NotificationsBell";
 import { initialsFor } from "@/core/text/display-name";
 import { ToastProvider } from "@/components/Toast";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 import { DashboardChrome } from "./dashboard-chrome";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { BOTTOM_TABS } from "./nav-items";
@@ -22,10 +23,10 @@ function BottomTabBarFallback() {
       {BOTTOM_TABS.map((tab) => (
         <span
           key={tab.label}
-          className="flex min-h-[60px] flex-col items-center justify-center gap-1 text-mute"
+          className="flex min-h-[62px] flex-col items-center justify-center gap-1.5 px-0.5 text-mute"
         >
-          <span className="text-sm leading-none">{tab.glyph}</span>
-          <span className="text-[9.5px] font-bold">{tab.label}</span>
+          <tab.icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
+          <span className="text-[10.5px] font-bold leading-none">{tab.label}</span>
         </span>
       ))}
     </nav>

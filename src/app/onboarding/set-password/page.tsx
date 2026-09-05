@@ -3,6 +3,7 @@ import { createClient } from "@/core/db/server-client";
 import { signOut } from "@/features/auth/actions";
 import { SetInitialPasswordForm } from "@/features/onboarding/components/SetInitialPasswordForm";
 import { SubmitButton } from "@/components/SubmitButton";
+import { SignOutIcon } from "@/core/ui/icons";
 
 // Deliberately does its own lightweight auth check via supabase.auth.getUser()
 // rather than getSessionContext() — that helper redirects here whenever
@@ -44,6 +45,7 @@ export default async function SetPasswordPage() {
         <div className="px-6 pb-6">
           <form action={signOut}>
             <SubmitButton
+              icon={SignOutIcon}
               pendingLabel="Signing out…"
               className="text-[11px] font-medium text-mute transition-colors hover:text-ink"
             >

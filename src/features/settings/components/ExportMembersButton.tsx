@@ -2,6 +2,7 @@
 
 import { AsyncButton } from "@/components/AsyncButton";
 import { useToast } from "@/components/Toast";
+import { ExportIcon } from "@/core/ui/icons";
 
 function filenameFromContentDisposition(header: string | null, fallback: string): string {
   const match = header?.match(/filename="([^"]+)"/);
@@ -46,8 +47,9 @@ export function ExportMembersButton({ branchId }: { branchId: string | null }) {
     <AsyncButton
       onClick={handleExport}
       disabled={!branchId}
+      icon={ExportIcon}
       pendingLabel="Exporting…"
-      className="border-[1.5px] border-ink py-2.5 text-center text-[12px] font-bold text-ink hover:bg-ink hover:text-paper"
+      className="flex items-center justify-center border-[1.5px] border-ink py-2.5 text-center text-[12px] font-bold text-ink hover:bg-ink hover:text-paper"
     >
       Export member data (CSV)
     </AsyncButton>

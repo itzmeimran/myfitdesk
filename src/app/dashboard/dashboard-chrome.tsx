@@ -6,6 +6,8 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { signOut } from "@/features/auth/actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { displayName, initialsFor } from "@/core/text/display-name";
+import { MenuIcon, CancelIcon, SignOutIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 import { NAV_ITEMS, BOTTOM_TABS } from "./nav-items";
 
 /**
@@ -49,11 +51,9 @@ export function DashboardChrome({
         type="button"
         aria-label="Open menu"
         onClick={() => setMenuOpen(true)}
-        className="-ml-2 flex h-11 w-11 flex-shrink-0 flex-col items-center justify-center gap-1 md:hidden"
+        className="-ml-2 flex h-11 w-11 flex-shrink-0 items-center justify-center text-ink md:hidden"
       >
-        <span className="h-0.5 w-[18px] bg-ink" />
-        <span className="h-0.5 w-[18px] bg-ink" />
-        <span className="h-0.5 w-3 bg-ink" />
+        <MenuIcon size={20} aria-hidden />
       </button>
 
       <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t-[1.5px] border-ink bg-paper md:hidden">
@@ -62,22 +62,22 @@ export function DashboardChrome({
             <Link
               key={tab.href}
               href={`${tab.href}${suffix}`}
-              className={`flex min-h-[60px] flex-col items-center justify-center gap-1 ${
+              className={`flex min-h-[62px] flex-col items-center justify-center gap-1.5 px-0.5 ${
                 isActive(tab.href) ? "bg-ink text-hi" : "text-mute"
               }`}
             >
-              <span className="text-sm leading-none">{tab.glyph}</span>
-              <span className="text-[9.5px] font-bold">{tab.label}</span>
+              <tab.icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
+              <span className="text-[10.5px] font-bold leading-none">{tab.label}</span>
             </Link>
           ) : (
             <button
               key="more"
               type="button"
               onClick={() => setMenuOpen(true)}
-              className="flex min-h-[60px] flex-col items-center justify-center gap-1 text-mute"
+              className="flex min-h-[62px] flex-col items-center justify-center gap-1.5 px-0.5 text-mute"
             >
-              <span className="text-sm leading-none">{tab.glyph}</span>
-              <span className="text-[9.5px] font-bold">{tab.label}</span>
+              <tab.icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
+              <span className="text-[10.5px] font-bold leading-none">{tab.label}</span>
             </button>
           ),
         )}
@@ -102,7 +102,7 @@ export function DashboardChrome({
                   onClick={() => setMenuOpen(false)}
                   className="-mr-2 flex h-11 w-11 flex-shrink-0 items-center justify-center text-mute3"
                 >
-                  ✕
+                  <CancelIcon size={18} aria-hidden />
                 </button>
               </div>
 
@@ -114,13 +114,13 @@ export function DashboardChrome({
                       key={item.href}
                       href={`${item.href}${suffix}`}
                       onClick={() => setMenuOpen(false)}
-                      className={`flex min-h-[46px] items-center gap-3 border-l-2 px-3 text-[13px] ${
+                      className={`flex min-h-[48px] items-center gap-3.5 border-l-2 px-3 text-[14px] ${
                         active
                           ? "border-hi bg-[#302620] font-bold text-paper"
                           : "border-transparent text-mute3 hover:bg-[#302620] hover:text-paper"
                       }`}
                     >
-                      <span className="w-4 flex-shrink-0 text-center text-xs">{item.glyph}</span>
+                      <item.icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
                       <span className="flex-1">{item.label}</span>
                       {item.href === "/dashboard/notifications" && unreadNotifications > 0 ? (
                         <span className="flex h-[17px] min-w-[17px] flex-shrink-0 items-center justify-center bg-accent px-1 text-[9px] font-bold text-paper">
@@ -145,6 +145,7 @@ export function DashboardChrome({
               </div>
               <form action={signOut}>
                 <SubmitButton
+                  icon={SignOutIcon}
                   pendingLabel="Signing out…"
                   className="min-h-[38px] w-full border border-inkline text-[10.5px] font-bold text-mute3 hover:border-paper hover:text-paper"
                 >

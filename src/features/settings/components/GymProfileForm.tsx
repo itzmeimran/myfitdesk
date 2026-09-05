@@ -2,6 +2,8 @@
 
 import { useActionState, useState } from "react";
 import { updateGymProfile, type UpdateGymProfileState } from "@/features/settings/actions";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { SaveIcon } from "@/core/ui/icons";
 import {
   GEO,
   statesFor,
@@ -237,9 +239,11 @@ export function GymProfileForm({
       <button
         type="submit"
         disabled={pending}
-        className="mt-0.5 border-[1.5px] border-ink bg-ink py-2.5 text-[12px] font-bold uppercase tracking-[0.12em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
+        className="flex items-center justify-center mt-0.5 border-[1.5px] border-ink bg-ink py-2.5 text-[12px] font-bold uppercase tracking-[0.12em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
       >
-        {pending ? "Saving…" : "Save profile"}
+        <ButtonLabel icon={SaveIcon} pending={pending}>
+          {pending ? "Saving…" : "Save profile"}
+        </ButtonLabel>
       </button>
     </form>
   );

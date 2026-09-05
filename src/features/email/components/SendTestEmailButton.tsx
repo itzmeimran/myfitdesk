@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { sendTestEmail } from "@/features/email/actions";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { EmailIcon } from "@/core/ui/icons";
 
 export function SendTestEmailButton() {
   const [pending, setPending] = useState(false);
@@ -23,9 +25,11 @@ export function SendTestEmailButton() {
         type="button"
         onClick={handleClick}
         disabled={pending}
-        className="min-h-[40px] w-full border-[1.5px] border-ink bg-transparent text-[12px] font-bold text-ink hover:bg-ink hover:text-paper disabled:pointer-events-none disabled:opacity-60"
+        className="flex min-h-[40px] w-full items-center justify-center border-[1.5px] border-ink bg-transparent text-[12px] font-bold text-ink hover:bg-ink hover:text-paper disabled:pointer-events-none disabled:opacity-60"
       >
-        {pending ? "Sending…" : "Send test email"}
+        <ButtonLabel icon={EmailIcon} pending={pending}>
+          {pending ? "Sending…" : "Send test email"}
+        </ButtonLabel>
       </button>
       {message ? (
         <p className={`text-[11.5px] font-semibold ${message.kind === "error" ? "text-accent" : "text-mute"}`}>

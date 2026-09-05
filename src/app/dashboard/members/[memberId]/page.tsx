@@ -22,6 +22,8 @@ import { deriveMembershipStatus, pickCurrentTerm, todayIsoInTimeZone } from "@/c
 import { Avatar } from "@/components/Avatar";
 import { freezeSubscription, unfreezeSubscription } from "@/features/subscriptions/actions";
 import { SubmitButton } from "@/components/SubmitButton";
+import { RestoreIcon, ArchiveIcon, BackIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 import { statusPillClass } from "@/core/ui/status-style";
 
 // `date`-only Postgres columns (no time component) — pin timeZone: "UTC" so
@@ -145,9 +147,10 @@ export default async function MemberDetailPage({
       <div className="flex flex-col gap-3">
         <Link
           href={`/dashboard/members?branch=${ctx.currentBranch.id}`}
-          className="text-[11px] font-bold text-accent transition-colors hover:text-ink"
+          className="flex items-center gap-2 text-[11px] font-bold text-accent transition-colors hover:text-ink"
         >
-          ← All members
+          <BackIcon size={ICON_SIZE.button} aria-hidden />
+          All members
         </Link>
         <div className="flex items-center gap-3">
           <Avatar url={member.avatar_url ?? null} name={memberName} size={60} dark />
@@ -202,6 +205,7 @@ export default async function MemberDetailPage({
               <form action={currentSub.status === "frozen" ? unfreezeSubscription : freezeSubscription}>
                 <input type="hidden" name="subscriptionId" value={currentSub.id} />
                 <SubmitButton
+                  icon={currentSub.status === "frozen" ? RestoreIcon : ArchiveIcon}
                   pendingLabel={currentSub.status === "frozen" ? "Unfreezing…" : "Freezing…"}
                   className="w-full border-[1.5px] border-line px-3 py-2 text-[11px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
                 >
@@ -227,7 +231,7 @@ export default async function MemberDetailPage({
           <RecordPaymentSheet
             memberId={member.id}
             subscriptions={subscriptions}
-            label="+ Record payment"
+            label="Record payment"
             variant="link"
           />
         </div>

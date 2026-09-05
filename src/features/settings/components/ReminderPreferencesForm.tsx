@@ -6,6 +6,8 @@ import {
   type UpdateReminderPreferencesState,
 } from "@/features/settings/actions";
 import { Toggle } from "@/components/Toggle";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { SaveIcon } from "@/core/ui/icons";
 
 const initialState: UpdateReminderPreferencesState = { error: null };
 
@@ -104,9 +106,11 @@ export function ReminderPreferencesForm({
       <button
         type="submit"
         disabled={pending}
-        className="press-scale bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi disabled:pointer-events-none disabled:opacity-60"
+        className="flex items-center justify-center press-scale bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi disabled:pointer-events-none disabled:opacity-60"
       >
-        {pending ? "Saving…" : "Save reminder settings"}
+        <ButtonLabel icon={SaveIcon} pending={pending}>
+          {pending ? "Saving…" : "Save reminder settings"}
+        </ButtonLabel>
       </button>
     </form>
   );

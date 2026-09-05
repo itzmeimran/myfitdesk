@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useActionState } from "react";
 import { requestPasswordReset, type RequestPasswordResetState } from "./actions";
 import { BrandLockup } from "@/core/brand/BrandLockup";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { SendIcon } from "@/core/ui/icons";
 
 const initialState: RequestPasswordResetState = { error: null, sent: false };
 
@@ -63,9 +65,11 @@ export default function ForgotPasswordPage() {
           <button
             type="submit"
             disabled={pending}
-            className="mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
+            className="flex items-center justify-center mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
           >
-            {pending ? "Sending…" : "Send reset link"}
+            <ButtonLabel icon={SendIcon} pending={pending}>
+              {pending ? "Sending…" : "Send reset link"}
+            </ButtonLabel>
           </button>
 
           <p className="text-center text-[11px] font-medium text-mute3">

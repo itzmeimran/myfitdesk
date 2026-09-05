@@ -3,6 +3,9 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/Sheet";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { RemoveMemberIcon, CancelIcon, DeleteIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 import { deleteMember, type DeleteMemberState } from "@/features/members/actions";
 
 const initialState: DeleteMemberState = { error: null };
@@ -32,7 +35,12 @@ export function DeleteMemberSheet({
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="flex-shrink-0 text-[11px] font-bold text-accent">
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex flex-shrink-0 items-center gap-2 text-[11px] font-bold text-accent"
+      >
+        <RemoveMemberIcon size={ICON_SIZE.button} aria-hidden />
         Remove member
       </button>
 
@@ -55,16 +63,19 @@ export function DeleteMemberSheet({
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="flex-1 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
+              className="flex flex-1 items-center justify-center gap-2 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
             >
+              <CancelIcon size={ICON_SIZE.button} aria-hidden />
               Cancel
             </button>
             <button
               type="submit"
               disabled={pending}
-              className="flex-1 border-[1.5px] border-accent bg-transparent py-3 text-[12.5px] font-bold text-accent hover:bg-accent hover:text-paper disabled:pointer-events-none disabled:opacity-60"
+              className="flex flex-1 items-center justify-center border-[1.5px] border-accent bg-transparent py-3 text-[12.5px] font-bold text-accent hover:bg-accent hover:text-paper disabled:pointer-events-none disabled:opacity-60"
             >
-              {pending ? "Removing…" : "Remove member"}
+              <ButtonLabel icon={DeleteIcon} pending={pending}>
+                {pending ? "Removing…" : "Remove member"}
+              </ButtonLabel>
             </button>
           </div>
         </form>

@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
 import { uploadGymLogo } from "@/core/storage/upload-gym-logo";
 import { setGymLogo } from "@/features/settings/actions";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { UploadImageIcon, DeleteIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 
 /**
  * Owner-only gym logo uploader for Settings — same two-step pattern as
@@ -99,16 +102,19 @@ export function GymLogoUpload({
             type="button"
             disabled={pending}
             onClick={() => inputRef.current?.click()}
-            className="text-[11.5px] font-bold text-accent disabled:pointer-events-none disabled:opacity-60"
+            className="flex items-center text-[11.5px] font-bold text-accent disabled:pointer-events-none disabled:opacity-60"
           >
-            {pending ? "Uploading…" : previewUrl ? "Change logo" : "Upload logo"}
+            <ButtonLabel icon={UploadImageIcon} pending={pending}>
+              {pending ? "Uploading…" : previewUrl ? "Change logo" : "Upload logo"}
+            </ButtonLabel>
           </button>
           {previewUrl && !pending ? (
             <button
               type="button"
               onClick={handleRemove}
-              className="text-[11.5px] font-bold text-mute hover:text-accent"
+              className="flex items-center gap-2 text-[11.5px] font-bold text-mute hover:text-accent"
             >
+              <DeleteIcon size={ICON_SIZE.button} aria-hidden />
               Remove
             </button>
           ) : null}

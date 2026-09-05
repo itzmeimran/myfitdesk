@@ -5,6 +5,8 @@ import {
   updateMembershipPolicy,
   type UpdateMembershipPolicyState,
 } from "@/features/settings/actions";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { SaveIcon } from "@/core/ui/icons";
 
 const initialState: UpdateMembershipPolicyState = { error: null };
 const GRACE_OPTIONS = [0, 3, 7];
@@ -67,9 +69,11 @@ export function MembershipPolicyForm({
       <button
         type="submit"
         disabled={pending}
-        className="mt-0.5 border-[1.5px] border-ink bg-ink py-2.5 text-[12px] font-bold uppercase tracking-[0.12em] text-hi disabled:opacity-60"
+        className="flex items-center justify-center mt-0.5 border-[1.5px] border-ink bg-ink py-2.5 text-[12px] font-bold uppercase tracking-[0.12em] text-hi disabled:opacity-60"
       >
-        {pending ? "Saving…" : "Save policy"}
+        <ButtonLabel icon={SaveIcon} pending={pending}>
+          {pending ? "Saving…" : "Save policy"}
+        </ButtonLabel>
       </button>
     </form>
   );

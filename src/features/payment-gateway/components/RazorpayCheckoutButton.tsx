@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
 import { createCheckoutOrder, verifyCheckoutPayment } from "@/features/payment-gateway/checkout-actions";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { CardIcon } from "@/core/ui/icons";
 
 /** Razorpay's checkout.js response, handed to `handler` on success. */
 type CheckoutResponse = {
@@ -173,9 +175,11 @@ export function RazorpayCheckoutButton({
         type="button"
         disabled={pending}
         onClick={handleClick}
-        className="press-scale bg-accent py-3 text-[13px] font-bold text-on-accent transition hover:bg-ink disabled:pointer-events-none disabled:opacity-60"
+        className="press-scale flex items-center justify-center bg-accent py-3 text-[13px] font-bold text-on-accent transition hover:bg-ink disabled:pointer-events-none disabled:opacity-60"
       >
-        {pending ? "Opening checkout…" : `Collect ${amountLabel} now`}
+        <ButtonLabel icon={CardIcon} pending={pending}>
+          {pending ? "Opening checkout…" : `Collect ${amountLabel} now`}
+        </ButtonLabel>
       </button>
       {note ? <p className="px-1 text-[11.5px] font-medium text-mute">{note}</p> : null}
       {error ? (

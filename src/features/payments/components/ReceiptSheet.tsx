@@ -3,6 +3,15 @@
 import { useMemo, useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { SubmitButton } from "@/components/SubmitButton";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import {
+  ShareIcon,
+  SendIcon,
+  PaymentLinkIcon,
+  RejectIcon,
+  ConfirmIcon,
+  RestoreIcon,
+} from "@/core/ui/icons";
 import { useToast } from "@/components/Toast";
 import { sendPaymentLink } from "@/features/payment-gateway/actions";
 import { RazorpayCheckoutButton } from "@/features/payment-gateway/components/RazorpayCheckoutButton";
@@ -336,18 +345,22 @@ export function ReceiptSheet({
             type="button"
             disabled={sharePending}
             onClick={handleShare}
-            className="press-scale border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink disabled:pointer-events-none disabled:opacity-60"
+            className="press-scale flex items-center justify-center border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink disabled:pointer-events-none disabled:opacity-60"
           >
-            {sharePending ? "Preparing receipt…" : "Share receipt"}
+            <ButtonLabel icon={ShareIcon} pending={sharePending}>
+              {sharePending ? "Preparing receipt…" : "Share receipt"}
+            </ButtonLabel>
           </button>
           {memberPhone ? (
             <button
               type="button"
               disabled={sendPending}
               onClick={handleSendToMember}
-              className="press-scale py-1 text-center text-[11.5px] font-bold text-accent underline underline-offset-2 disabled:pointer-events-none disabled:opacity-60"
+              className="press-scale flex items-center justify-center py-1 text-center text-[11.5px] font-bold text-accent underline underline-offset-2 disabled:pointer-events-none disabled:opacity-60"
             >
-              {sendPending ? "Preparing receipt…" : "Send receipt to member"}
+              <ButtonLabel icon={SendIcon} pending={sendPending}>
+                {sendPending ? "Preparing receipt…" : "Send receipt to member"}
+              </ButtonLabel>
             </button>
           ) : null}
         </div>
@@ -370,9 +383,11 @@ export function ReceiptSheet({
               type="button"
               disabled={linkPending}
               onClick={handleSendLink}
-              className="bg-hi py-3 text-[13px] font-bold text-ink transition hover:bg-ink hover:text-hi disabled:opacity-60"
+              className="flex items-center justify-center bg-hi py-3 text-[13px] font-bold text-ink transition hover:bg-ink hover:text-hi disabled:opacity-60"
             >
-              {linkPending ? "Sending…" : linkUrl ? "Send payment link again" : "Send payment link"}
+              <ButtonLabel icon={PaymentLinkIcon} pending={linkPending}>
+                {linkPending ? "Sending…" : linkUrl ? "Send payment link again" : "Send payment link"}
+              </ButtonLabel>
             </button>
             {linkError ? (
               <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
@@ -387,6 +402,7 @@ export function ReceiptSheet({
             <form action={rejectAction} className="flex-1">
               <input type="hidden" name="paymentId" value={paymentId} />
               <SubmitButton
+                icon={RejectIcon}
                 pendingLabel="Rejecting…"
                 className="w-full border-[1.5px] border-line py-3 text-[12.5px] font-bold text-mute transition hover:border-accent hover:text-accent"
               >
@@ -396,6 +412,7 @@ export function ReceiptSheet({
             <form action={confirmAction} className="flex-[2]">
               <input type="hidden" name="paymentId" value={paymentId} />
               <SubmitButton
+                icon={ConfirmIcon}
                 pendingLabel="Confirming…"
                 className="w-full bg-hi py-3 text-[13px] font-bold text-ink transition hover:bg-ink hover:text-hi"
               >
@@ -409,6 +426,7 @@ export function ReceiptSheet({
           <form action={refundAction}>
             <input type="hidden" name="paymentId" value={paymentId} />
             <SubmitButton
+              icon={RestoreIcon}
               pendingLabel="Refunding…"
               className="w-full border-[1.5px] border-line py-3 text-[12.5px] font-bold text-mute transition hover:border-accent hover:text-accent"
             >

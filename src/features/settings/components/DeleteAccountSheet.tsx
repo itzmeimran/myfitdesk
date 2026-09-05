@@ -3,6 +3,9 @@
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/Sheet";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { DeleteIcon, CancelIcon, NextIcon, BackIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 import { requestAccountDeletion, type DeleteAccountState } from "@/features/settings/account-actions";
 
 const initialState: DeleteAccountState = { error: null };
@@ -37,8 +40,9 @@ export function DeleteAccountSheet({ isOwner }: { isOwner: boolean }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="text-[11.5px] font-bold text-accent underline underline-offset-2"
+        className="flex items-center gap-2 text-[11.5px] font-bold text-accent underline underline-offset-2"
       >
+        <DeleteIcon size={ICON_SIZE.button} aria-hidden />
         Delete account
       </button>
 
@@ -54,15 +58,17 @@ export function DeleteAccountSheet({ isOwner }: { isOwner: boolean }) {
               <button
                 type="button"
                 onClick={close}
-                className="flex-1 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
+                className="flex flex-1 items-center justify-center gap-2 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
               >
+                <CancelIcon size={ICON_SIZE.button} aria-hidden />
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={() => setStep(2)}
-                className="flex-[2] border-[1.5px] border-accent bg-transparent py-3 text-[12.5px] font-bold text-accent hover:bg-accent hover:text-paper"
+                className="flex flex-[2] items-center justify-center gap-2 border-[1.5px] border-accent bg-transparent py-3 text-[12.5px] font-bold text-accent hover:bg-accent hover:text-paper"
               >
+                <NextIcon size={ICON_SIZE.button} aria-hidden />
                 Continue
               </button>
             </div>
@@ -96,16 +102,19 @@ export function DeleteAccountSheet({ isOwner }: { isOwner: boolean }) {
               <button
                 type="button"
                 onClick={() => setStep(1)}
-                className="flex-1 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
+                className="flex flex-1 items-center justify-center gap-2 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
               >
+                <BackIcon size={ICON_SIZE.button} aria-hidden />
                 Back
               </button>
               <button
                 type="submit"
                 disabled={pending}
-                className="flex-[2] bg-accent py-3 text-[12.5px] font-bold text-paper disabled:opacity-60"
+                className="flex flex-[2] items-center justify-center bg-accent py-3 text-[12.5px] font-bold text-paper disabled:opacity-60"
               >
-                {pending ? "Deleting…" : "Confirm deletion"}
+                <ButtonLabel icon={DeleteIcon} pending={pending}>
+                  {pending ? "Deleting…" : "Confirm deletion"}
+                </ButtonLabel>
               </button>
             </div>
           </form>

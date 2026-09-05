@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { Sheet } from "@/components/Sheet";
+import { EditIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 import { EditPlanForm } from "./EditPlanForm";
 
 export function EditPlanSheet({
@@ -22,8 +24,9 @@ export function EditPlanSheet({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-ink hover:text-ink active:scale-[0.97]"
+        className="flex items-center gap-2 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-ink hover:text-ink active:scale-[0.97]"
       >
+        <EditIcon size={ICON_SIZE.button} aria-hidden />
         Edit
       </button>
 

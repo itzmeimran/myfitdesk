@@ -2,6 +2,8 @@
 
 import { useActionState } from "react";
 import { resetPassword, type ResetPasswordState } from "@/features/auth/actions";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { PasswordIcon } from "@/core/ui/icons";
 
 const initialState: ResetPasswordState = { error: null };
 
@@ -45,9 +47,11 @@ export function ResetPasswordForm() {
       <button
         type="submit"
         disabled={pending}
-        className="mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
+        className="flex items-center justify-center mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
       >
-        {pending ? "Saving…" : "Set new password"}
+        <ButtonLabel icon={PasswordIcon} pending={pending}>
+          {pending ? "Saving…" : "Set new password"}
+        </ButtonLabel>
       </button>
     </form>
   );

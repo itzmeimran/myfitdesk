@@ -4,6 +4,7 @@ import { createClient } from "@/core/db/server-client";
 import { signOut } from "@/features/auth/actions";
 import { FinishSignupForm } from "@/features/onboarding/components/FinishSignupForm";
 import { SubmitButton } from "@/components/SubmitButton";
+import { SignOutIcon } from "@/core/ui/icons";
 
 export default async function FinishSignupPage() {
   const supabase = await createClient();
@@ -91,6 +92,7 @@ export default async function FinishSignupPage() {
         <div className="px-6 pb-6">
           <form action={signOut}>
             <SubmitButton
+              icon={SignOutIcon}
               pendingLabel="Signing out…"
               className="text-[11px] font-medium text-mute transition-colors hover:text-ink"
             >

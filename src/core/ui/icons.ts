@@ -1,0 +1,104 @@
+"use client";
+
+/**
+ * The application's single icon vocabulary.
+ *
+ * Every icon in the app comes from **one** react-icons family — Lucide
+ * (`react-icons/lu`) — chosen because its 24px stroke geometry matches the
+ * "Clay & Rust" design's thin-line, squared-off look, and because it covers
+ * every concept this app needs (see the aliases below) without reaching for
+ * a second family. Do not import from `react-icons/fa`, `/md`, `/bs` etc.
+ * anywhere else: mixing families is exactly the inconsistency this module
+ * exists to prevent. If a concept is missing, add an alias here rather than
+ * importing a one-off icon at the call site.
+ *
+ * Aliases are named for the *action or destination*, never for the picture,
+ * so "the icon for deleting things" is one edit in one place and similar
+ * actions can't drift apart across screens.
+ *
+ * **Why "use client":** the shared button primitives (`SubmitButton`,
+ * `AsyncButton`, `ButtonLabel`) are Client Components that take the icon as
+ * an `icon={SomeIcon}` prop, and plenty of the call sites passing that prop
+ * are Server Components (the Plans/Branches/Roles/Settings pages, the
+ * sign-out forms, …). React refuses to serialize a plain function across
+ * that boundary — "Functions cannot be passed directly to Client Components"
+ * — at *request time only*: `tsc`, `eslint` and `next build` are all silent
+ * about it. Marking this module "use client" makes every icon a client
+ * reference, which is serializable, so one uniform `icon={SomeIcon}` API
+ * works from a Server and a Client Component alike.
+ *
+ * The cost of that directive is that *every* export here becomes a client
+ * reference, including non-component ones — which is why `ICON_SIZE` lives
+ * in its own plain module, `@/core/ui/icon-size`, rather than here. Keep it
+ * that way: add components to this file, values to that one.
+ */
+export type { IconType } from "react-icons";
+
+export {
+  // Navigation destinations
+  LuLayoutDashboard as OverviewIcon,
+  LuBell as NotificationsIcon,
+  LuUsers as MembersIcon,
+  LuWallet as PaymentsIcon,
+  LuIdCard as PlansIcon,
+  LuBuilding2 as BranchesIcon,
+  LuShieldCheck as RolesIcon,
+  LuSettings as SettingsIcon,
+  LuMenu as MenuIcon,
+  LuEllipsis as MoreIcon,
+
+  // Create / edit / destroy
+  LuPlus as AddIcon,
+  LuUserPlus as AddMemberIcon,
+  LuUserMinus as RemoveMemberIcon,
+  LuPencil as EditIcon,
+  LuTrash2 as DeleteIcon,
+  LuArchive as ArchiveIcon,
+  LuArchiveRestore as UnarchiveIcon,
+  LuRotateCcw as RestoreIcon,
+
+  // Confirm / dismiss / submit
+  LuCheck as ConfirmIcon,
+  LuX as CancelIcon,
+  LuSave as SaveIcon,
+  LuLogIn as SignInIcon,
+  LuLogOut as SignOutIcon,
+  LuBan as RejectIcon,
+
+  // Movement
+  LuArrowLeft as BackIcon,
+  LuArrowRight as NextIcon,
+  LuChevronLeft as PrevPageIcon,
+  LuChevronRight as NextPageIcon,
+
+  // Data in / out
+  LuDownload as ExportIcon,
+  LuUpload as ImportIcon,
+  LuSearch as SearchIcon,
+  LuRefreshCw as RefreshIcon,
+  LuCopy as CopyIcon,
+  LuShare2 as ShareIcon,
+  LuImagePlus as UploadImageIcon,
+
+  // Messaging
+  LuSend as SendIcon,
+  LuMail as EmailIcon,
+  LuMessageCircle as WhatsAppIcon,
+  LuMessageSquare as SmsIcon,
+  LuPhone as CallIcon,
+
+  // Money / membership
+  LuCreditCard as CardIcon,
+  LuReceipt as ReceiptIcon,
+  LuBanknote as CashIcon,
+  LuCalendarPlus as RenewIcon,
+  LuLink as PaymentLinkIcon,
+  LuPlug as ConnectIcon,
+  LuUnplug as DisconnectIcon,
+
+  // Status / affordances
+  LuEye as ShowIcon,
+  LuEyeOff as HideIcon,
+  LuKeyRound as PasswordIcon,
+  LuLoaderCircle as SpinnerIcon,
+} from "react-icons/lu";

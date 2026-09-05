@@ -3,7 +3,11 @@
 import { useActionState, useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { CopyRow } from "@/components/CopyRow";
+import { ConfirmIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 import { resetStaffLoginPassword, type ResetStaffLoginPasswordState } from "./actions";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { PasswordIcon } from "@/core/ui/icons";
 
 const initialState: ResetStaffLoginPasswordState = { error: null, reset: null };
 
@@ -24,8 +28,9 @@ export function ResetStaffLoginPasswordSheet({ membershipId, name }: { membershi
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex-shrink-0 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-ink hover:text-ink active:scale-[0.97]"
+        className="flex flex-shrink-0 items-center gap-2 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-ink hover:text-ink active:scale-[0.97]"
       >
+        <PasswordIcon size={ICON_SIZE.button} aria-hidden />
         Reset password
       </button>
 
@@ -44,8 +49,9 @@ export function ResetStaffLoginPasswordSheet({ membershipId, name }: { membershi
             <button
               type="button"
               onClick={close}
-              className="border-[1.5px] border-line py-2.5 text-[11px] font-bold uppercase tracking-[0.1em] transition hover:border-ink active:scale-[0.97]"
+              className="flex items-center justify-center gap-2 border-[1.5px] border-line py-2.5 text-[11px] font-bold uppercase tracking-[0.1em] transition hover:border-ink active:scale-[0.97]"
             >
+              <ConfirmIcon size={ICON_SIZE.button} aria-hidden />
               Done
             </button>
           </div>
@@ -66,9 +72,11 @@ export function ResetStaffLoginPasswordSheet({ membershipId, name }: { membershi
             <button
               type="submit"
               disabled={pending}
-              className="bg-accent py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-paper transition active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
+              className="flex items-center justify-center bg-accent py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-paper transition active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
             >
-              {pending ? "Resetting…" : "Reset password"}
+              <ButtonLabel icon={PasswordIcon} pending={pending}>
+                {pending ? "Resetting…" : "Reset password"}
+              </ButtonLabel>
             </button>
           </form>
         )}

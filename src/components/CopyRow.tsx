@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { CopyIcon, ConfirmIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 
 /** A labeled value with a copy-to-clipboard button — used wherever a
  * one-time credential (a generated username/password) needs to be shown
@@ -26,8 +28,13 @@ export function CopyRow({ label, value }: { label: string; value: string }) {
             // the value is still visible on screen to copy by hand.
           }
         }}
-        className="flex-shrink-0 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] transition hover:border-accent hover:text-accent active:scale-[0.97]"
+        className="flex flex-shrink-0 items-center gap-2 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] transition hover:border-accent hover:text-accent active:scale-[0.97]"
       >
+        {copied ? (
+          <ConfirmIcon size={ICON_SIZE.button} aria-hidden />
+        ) : (
+          <CopyIcon size={ICON_SIZE.button} aria-hidden />
+        )}
         {copied ? "Copied" : "Copy"}
       </button>
     </div>

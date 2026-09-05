@@ -5,6 +5,8 @@ import { useEffect, useState, useTransition } from "react";
 import { Sheet } from "@/components/Sheet";
 import type { Database } from "@/core/db/database.types";
 import { getBranchSwitchStats } from "@/features/branches/actions-stats";
+import { BranchesIcon, ConfirmIcon, SpinnerIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 
 type Branch = Database["public"]["Tables"]["branches"]["Row"];
 type BranchStat = { active: number; expiring: number };
@@ -93,7 +95,7 @@ export function BranchSwitchSheet({
           </span>
           <span className="truncate text-[13px] font-bold tracking-[-0.01em]">{current.name}</span>
         </span>
-        <span className="flex-shrink-0 text-xs text-accent">▾</span>
+        <BranchesIcon size={ICON_SIZE.button} className="flex-shrink-0 text-accent" aria-hidden />
       </button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Switch branch" title={organizationName}>
@@ -137,9 +139,9 @@ export function BranchSwitchSheet({
                   ) : null}
                 </span>
                 {isSwitchingToThis ? (
-                  <span className="text-sm">…</span>
+                  <SpinnerIcon size={ICON_SIZE.button} className="flex-shrink-0 animate-spin" aria-hidden />
                 ) : active ? (
-                  <span className="text-sm">✓</span>
+                  <ConfirmIcon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />
                 ) : null}
               </button>
             );

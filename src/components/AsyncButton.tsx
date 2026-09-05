@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import type { IconType } from "@/core/ui/icons";
+import { ButtonLabel } from "./ButtonLabel";
 
 /**
  * Pending/disabled/prevent-double-submit for an *imperative* async call —
@@ -28,7 +30,8 @@ export function useAsyncAction<Args extends unknown[]>(
 
 /** A button that runs an imperative async action and shows its own pending
  * state — same visual/behavioral contract as SubmitButton, for call sites
- * that aren't a plain form submit. */
+ * that aren't a plain form submit. Takes the same optional `icon` prop, so
+ * an imperative action and a form-bound one look identical. */
 export function AsyncButton({
   onClick,
   pendingLabel,
@@ -36,6 +39,7 @@ export function AsyncButton({
   children,
   disabled,
   type = "button",
+  icon,
 }: {
   onClick: () => Promise<void>;
   pendingLabel: string;
@@ -43,6 +47,7 @@ export function AsyncButton({
   children: React.ReactNode;
   disabled?: boolean;
   type?: "button" | "submit";
+  icon?: IconType;
 }) {
   const { run, pending } = useAsyncAction(onClick);
   return (
@@ -52,7 +57,9 @@ export function AsyncButton({
       onClick={() => run()}
       className={`press-scale ${className} disabled:pointer-events-none disabled:opacity-60`}
     >
-      {pending ? pendingLabel : children}
+      <ButtonLabel icon={icon} pending={pending}>
+        {pending ? pendingLabel : children}
+      </ButtonLabel>
     </button>
   );
 }

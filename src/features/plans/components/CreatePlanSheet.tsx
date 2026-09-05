@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { Sheet } from "@/components/Sheet";
+import { AddIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 import { CreatePlanForm } from "./CreatePlanForm";
 
 export function CreatePlanSheet() {
@@ -12,9 +14,10 @@ export function CreatePlanSheet() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="min-h-[46px] border-[1.5px] border-ink bg-transparent text-[12.5px] font-bold text-ink hover:bg-ink hover:text-paper"
+        className="flex min-h-[46px] items-center justify-center gap-2 border-[1.5px] border-ink bg-transparent text-[12.5px] font-bold text-ink hover:bg-ink hover:text-paper"
       >
-        + Create a plan
+        <AddIcon size={ICON_SIZE.button} aria-hidden />
+        Create a plan
       </button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="New plan" title="Create a plan">

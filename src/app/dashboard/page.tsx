@@ -10,6 +10,8 @@ import {
   EMPTY_REVENUE,
 } from "@/features/dashboard/queries";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
+import { NextIcon, WhatsAppIcon, CallIcon, RenewIcon, MembersIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 import { CollectedCard } from "@/features/dashboard/components/CollectedCard";
 import { displayName } from "@/core/text/display-name";
 import { canSeeFinancialReports } from "@/core/auth/permissions";
@@ -103,7 +105,7 @@ export default async function OverviewPage({
         </div>
         {ctx.role !== "trainer" ? (
           <AddPaymentGlobalSheet
-            label="+ Payment"
+            label="Payment"
             className="flex-shrink-0 border-none bg-ink px-3 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-hi"
           />
         ) : null}
@@ -152,8 +154,12 @@ export default async function OverviewPage({
             <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between gap-2.5">
                 <h2 className="text-[10px] font-bold uppercase tracking-[0.14em]">Across branches</h2>
-                <Link href="/dashboard/branches" className="text-[11px] font-bold text-accent">
-                  Compare →
+                <Link
+                  href="/dashboard/branches"
+                  className="flex items-center gap-1.5 text-[11px] font-bold text-accent"
+                >
+                  Compare
+                  <NextIcon size={ICON_SIZE.button} aria-hidden />
                 </Link>
               </div>
               <div className="flex gap-2.5 overflow-x-auto pb-0.5">
@@ -183,8 +189,12 @@ export default async function OverviewPage({
             <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between gap-2.5">
                 <h2 className="text-[10px] font-bold uppercase tracking-[0.14em]">Expiring this week</h2>
-                <Link href={`/dashboard/members${branchSuffix}`} className="text-[11px] font-bold text-accent">
-                  All {stats.expiringIn7Days} →
+                <Link
+                  href={`/dashboard/members${branchSuffix}`}
+                  className="flex items-center gap-1.5 text-[11px] font-bold text-accent"
+                >
+                  All {stats.expiringIn7Days}
+                  <NextIcon size={ICON_SIZE.button} aria-hidden />
                 </Link>
               </div>
               {expiringSoon.map((m) => (
@@ -220,23 +230,26 @@ export default async function OverviewPage({
                         href={waLink(m.phone, m.name)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex-1 border-[1.5px] border-ink py-2 text-center text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
+                        className="flex flex-1 items-center justify-center gap-2 border-[1.5px] border-ink py-2 text-center text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
                       >
+                        <WhatsAppIcon size={ICON_SIZE.button} aria-hidden />
                         Remind
                       </a>
                     ) : null}
                     {m.phone ? (
                       <a
                         href={`tel:${m.phone}`}
-                        className="flex-1 border-[1.5px] border-ink py-2 text-center text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
+                        className="flex flex-1 items-center justify-center gap-2 border-[1.5px] border-ink py-2 text-center text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
                       >
+                        <CallIcon size={ICON_SIZE.button} aria-hidden />
                         Call
                       </a>
                     ) : null}
                     <Link
                       href={`/dashboard/members/${m.memberId}${branchSuffix}`}
-                      className="flex-1 bg-hi py-2 text-center text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
+                      className="flex flex-1 items-center justify-center gap-2 bg-hi py-2 text-center text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
                     >
+                      <RenewIcon size={ICON_SIZE.button} aria-hidden />
                       Renew
                     </Link>
                   </div>
@@ -258,8 +271,9 @@ export default async function OverviewPage({
               </div>
               <Link
                 href={`/dashboard/members${branchSuffix}`}
-                className="border-[1.5px] border-ink py-2.5 text-center text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
+                className="flex items-center justify-center gap-2 border-[1.5px] border-ink py-2.5 text-center text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
               >
+                <MembersIcon size={ICON_SIZE.button} aria-hidden />
                 Review list
               </Link>
             </div>

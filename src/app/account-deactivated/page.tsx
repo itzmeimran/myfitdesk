@@ -3,6 +3,7 @@ import { createClient } from "@/core/db/server-client";
 import { signOut } from "@/features/auth/actions";
 import { cancelAccountDeletion } from "./actions";
 import { SubmitButton } from "@/components/SubmitButton";
+import { RestoreIcon, SignOutIcon } from "@/core/ui/icons";
 
 /**
  * Reached whenever getSessionContext() sees deletion_requested_at set
@@ -38,6 +39,7 @@ export default async function AccountDeactivatedPage() {
           </p>
           <form action={cancelAccountDeletion}>
             <SubmitButton
+              icon={RestoreIcon}
               pendingLabel="Cancelling…"
               className="mt-1 border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-hi transition hover:bg-paper hover:text-ink"
             >
@@ -46,6 +48,7 @@ export default async function AccountDeactivatedPage() {
           </form>
           <form action={signOut}>
             <SubmitButton
+              icon={SignOutIcon}
               pendingLabel="Signing out…"
               className="mt-1 border-[1.5px] border-line px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-mute transition hover:border-ink hover:text-ink"
             >

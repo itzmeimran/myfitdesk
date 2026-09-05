@@ -8,6 +8,7 @@ import { revokeInvitation, removeStaffMember } from "./actions";
 import { EditStaffMemberSheet } from "./EditStaffMemberSheet";
 import { ResetStaffLoginPasswordSheet } from "./ResetStaffLoginPasswordSheet";
 import { SubmitButton } from "@/components/SubmitButton";
+import { RemoveMemberIcon, RejectIcon } from "@/core/ui/icons";
 import { displayName } from "@/core/text/display-name";
 import { statusPillClass } from "@/core/ui/status-style";
 
@@ -126,6 +127,7 @@ export default async function StaffPage({
                     <form action={removeStaffMember}>
                       <input type="hidden" name="membershipId" value={s.id} />
                       <SubmitButton
+                        icon={RemoveMemberIcon}
                         pendingLabel="Removing…"
                         className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
                       >
@@ -167,6 +169,7 @@ export default async function StaffPage({
                   <form action={revokeInvitation}>
                     <input type="hidden" name="invitationId" value={inv.id} />
                     <SubmitButton
+                      icon={RejectIcon}
                       pendingLabel="Revoking…"
                       className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
                     >

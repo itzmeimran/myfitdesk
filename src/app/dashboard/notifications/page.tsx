@@ -9,6 +9,7 @@ import { markAllNotificationsRead } from "@/features/notifications/actions";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { formatMinor } from "@/core/money/format";
 import { SubmitButton } from "@/components/SubmitButton";
+import { ConfirmIcon } from "@/core/ui/icons";
 
 function timeAgo(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime();
@@ -55,6 +56,7 @@ export default async function NotificationsPage({
         {unread.length > 0 ? (
           <form action={markAllNotificationsRead}>
             <SubmitButton
+              icon={ConfirmIcon}
               pendingLabel="Marking…"
               className="border-[1.5px] border-ink px-3 py-2 text-[11px] font-bold uppercase tracking-[0.08em] text-ink hover:bg-ink hover:text-hi"
             >

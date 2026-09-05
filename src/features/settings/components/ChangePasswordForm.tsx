@@ -3,6 +3,8 @@
 import { useActionState, useEffect, useRef } from "react";
 import { changePassword, type ChangePasswordState } from "@/features/settings/account-actions";
 import { useToast } from "@/components/Toast";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { PasswordIcon } from "@/core/ui/icons";
 
 const initialState: ChangePasswordState = { error: null };
 
@@ -57,9 +59,11 @@ export function ChangePasswordForm() {
       <button
         type="submit"
         disabled={pending}
-        className="press-scale bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi disabled:pointer-events-none disabled:opacity-60"
+        className="flex items-center justify-center press-scale bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi disabled:pointer-events-none disabled:opacity-60"
       >
-        {pending ? "Updating…" : "Update password"}
+        <ButtonLabel icon={PasswordIcon} pending={pending}>
+          {pending ? "Updating…" : "Update password"}
+        </ButtonLabel>
       </button>
     </form>
   );

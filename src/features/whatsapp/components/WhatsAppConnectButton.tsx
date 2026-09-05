@@ -4,6 +4,8 @@ import Script from "next/script";
 import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { connectWhatsAppAccount } from "@/features/whatsapp/actions";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { ConnectIcon } from "@/core/ui/icons";
 
 declare global {
   interface Window {
@@ -114,9 +116,11 @@ export function WhatsAppConnectButton({ appId, configId }: { appId: string; conf
         type="button"
         onClick={handleConnect}
         disabled={!sdkReady || pending}
-        className="min-h-[46px] w-full border-none bg-hi text-[13px] font-bold text-ink hover:bg-ink hover:text-paper disabled:pointer-events-none disabled:opacity-60"
+        className="flex min-h-[46px] w-full items-center justify-center border-none bg-hi text-[13px] font-bold text-ink hover:bg-ink hover:text-paper disabled:pointer-events-none disabled:opacity-60"
       >
-        {pending ? "Connecting…" : "Connect WhatsApp"}
+        <ButtonLabel icon={ConnectIcon} pending={pending}>
+          {pending ? "Connecting…" : "Connect WhatsApp"}
+        </ButtonLabel>
       </button>
       {error ? <p className="text-[11.5px] font-semibold text-accent">{error}</p> : null}
     </>

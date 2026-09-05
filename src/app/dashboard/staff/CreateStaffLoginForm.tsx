@@ -4,6 +4,9 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { createStaffLogin, type CreateStaffLoginState } from "./actions";
 import type { Database } from "@/core/db/database.types";
 import { CopyRow } from "@/components/CopyRow";
+import { ICON_SIZE } from "@/core/ui/icon-size";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { AddIcon } from "@/core/ui/icons";
 
 type Branch = Database["public"]["Tables"]["branches"]["Row"];
 
@@ -40,8 +43,9 @@ export function CreateStaffLoginForm({ branches }: { branches: Branch[] }) {
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="border-[1.5px] border-line py-2.5 text-[11px] font-bold uppercase tracking-[0.1em] transition hover:border-ink active:scale-[0.97]"
+          className="flex items-center justify-center gap-2 border-[1.5px] border-line py-2.5 text-[11px] font-bold uppercase tracking-[0.1em] transition hover:border-ink active:scale-[0.97]"
         >
+          <AddIcon size={ICON_SIZE.button} aria-hidden />
           Create another
         </button>
       </div>
@@ -123,9 +127,11 @@ export function CreateStaffLoginForm({ branches }: { branches: Branch[] }) {
       <button
         type="submit"
         disabled={pending}
-        className="bg-ink py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
+        className="flex items-center justify-center bg-ink py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
       >
-        {pending ? "Creating…" : "Create login"}
+        <ButtonLabel icon={AddIcon} pending={pending}>
+          {pending ? "Creating…" : "Create login"}
+        </ButtonLabel>
       </button>
     </form>
   );

@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { Sheet, SheetRow } from "@/components/Sheet";
+import { SendIcon, WhatsAppIcon, CallIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 // SMS sending (sendRenewalReminderSms, MSG91) is temporarily disabled below
 // — no DLT template is configured yet, so every send would just surface a
 // "not configured" error. Not deleted: the action and its wiring in
@@ -41,10 +43,11 @@ export function RemindSheet({
         onClick={() => setOpen(true)}
         className={
           variant === "primary"
-            ? "min-h-[46px] w-full border-none bg-hi text-[13px] font-bold text-ink hover:bg-ink hover:text-paper"
-            : "min-h-[40px] flex-1 border-[1.5px] border-ink bg-transparent text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
+            ? "flex min-h-[46px] w-full items-center justify-center gap-2 border-none bg-hi text-[13px] font-bold text-ink hover:bg-ink hover:text-paper"
+            : "flex min-h-[40px] flex-1 items-center justify-center gap-2 border-[1.5px] border-ink bg-transparent text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
         }
       >
+        <SendIcon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />
         {triggerLabel}
       </button>
 
@@ -58,7 +61,8 @@ export function RemindSheet({
           <SheetRow
             label="WhatsApp"
             hint="Renewal message, opens WhatsApp"
-            right="→"
+            icon={WhatsAppIcon}
+            showChevron
             onClick={() => {
               window.open(
                 `https://wa.me/${digits}?text=${encodeURIComponent(message)}`,
@@ -71,7 +75,8 @@ export function RemindSheet({
           <SheetRow
             label="Call now"
             hint="Opens the dialler"
-            right="→"
+            icon={CallIcon}
+            showChevron
             onClick={() => {
               window.open(`tel:${phone}`, "_self");
               setOpen(false);

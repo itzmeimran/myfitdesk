@@ -2,6 +2,8 @@
 
 import { useRef, useState, useTransition, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { SearchIcon, CancelIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 
 const FILTERS = ["All", "Active", "Expiring", "Expired"] as const;
 
@@ -60,7 +62,7 @@ export function MembersFilterBar({ addTrigger }: { addTrigger: ReactNode }) {
     <div className="flex flex-col gap-2.5">
       <div className="flex gap-2">
         <label className="flex min-w-0 flex-1 items-center gap-2.5 border-[1.5px] border-line px-3">
-          <span className="text-[13px] text-mute">⌕</span>
+          <SearchIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute" aria-hidden />
           <input
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
@@ -83,9 +85,9 @@ export function MembersFilterBar({ addTrigger }: { addTrigger: ReactNode }) {
                 if (debounceRef.current) clearTimeout(debounceRef.current);
                 pushParams({ q: null });
               }}
-              className="flex-shrink-0 px-1 text-[13px] leading-none text-mute hover:text-ink"
+              className="flex-shrink-0 px-1 leading-none text-mute hover:text-ink"
             >
-              ×
+              <CancelIcon size={ICON_SIZE.button} aria-hidden />
             </button>
           ) : null}
         </label>

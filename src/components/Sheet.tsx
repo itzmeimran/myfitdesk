@@ -1,5 +1,8 @@
 "use client";
 
+import { CancelIcon, NextIcon, type IconType } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
+
 /** The design's bottom-sheet primitive: a dark backdrop + a panel sliding up
  * from the screen bottom, with an eyebrow/title header and a close button.
  * Every modal-style flow in the app (Create plan, Renew, Remind, Receipt,
@@ -45,7 +48,7 @@ export function Sheet({
             onClick={onClose}
             className="-mr-2 -mt-2 flex h-10 w-10 flex-shrink-0 items-center justify-center text-mute"
           >
-            ✕
+            <CancelIcon size={18} aria-hidden />
           </button>
         </div>
         {children}
@@ -55,17 +58,25 @@ export function Sheet({
 }
 
 /** A tappable option row inside a sheet — matches the design's `sheet.rows`
- * pattern (label + hint on the left, a chevron/checkmark on the right). */
+ * pattern (label + hint on the left, a chevron/checkmark on the right).
+ *
+ * `icon` puts a semantic leading icon in front of the label, same
+ * icon-before-text rule the app's buttons follow; `showChevron` draws the
+ * trailing "goes somewhere" arrow as an icon rather than a typed "→". */
 export function SheetRow({
   label,
   hint,
+  icon: Icon,
+  showChevron,
   right,
   active,
   onClick,
 }: {
   label: string;
   hint?: string;
-  right?: string;
+  icon?: IconType;
+  showChevron?: boolean;
+  right?: React.ReactNode;
   active?: boolean;
   onClick: () => void;
 }) {
@@ -77,6 +88,7 @@ export function SheetRow({
         active ? "border-ink bg-ink text-paper" : "border-line bg-transparent text-ink"
       }`}
     >
+      {Icon ? <Icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden /> : null}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="text-[13px] font-bold">{label}</span>
         {hint ? (
@@ -84,6 +96,9 @@ export function SheetRow({
         ) : null}
       </span>
       {right ? <span className="text-xs">{right}</span> : null}
+      {showChevron ? (
+        <NextIcon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />
+      ) : null}
     </button>
   );
 }

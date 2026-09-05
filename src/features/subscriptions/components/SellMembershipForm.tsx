@@ -4,6 +4,8 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { sellMembership, type SellMembershipState } from "@/features/subscriptions/actions";
 import type { PlanRow } from "@/features/subscriptions/queries";
 import { todayIsoDate } from "@/core/dates/add-days";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { RenewIcon } from "@/core/ui/icons";
 
 const initialState: SellMembershipState = { error: null };
 
@@ -106,9 +108,11 @@ export function SellMembershipForm({
       <button
         type="submit"
         disabled={pending}
-        className="bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
+        className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
       >
-        {pending ? "Selling…" : "Sell membership"}
+        <ButtonLabel icon={RenewIcon} pending={pending}>
+          {pending ? "Selling…" : "Sell membership"}
+        </ButtonLabel>
       </button>
     </form>
   );

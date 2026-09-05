@@ -3,6 +3,8 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { inviteStaff, type InviteStaffState } from "./actions";
 import type { Database } from "@/core/db/database.types";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { SendIcon } from "@/core/ui/icons";
 
 type Branch = Database["public"]["Tables"]["branches"]["Row"];
 
@@ -82,9 +84,11 @@ export function InviteStaffForm({ branches }: { branches: Branch[] }) {
       <button
         type="submit"
         disabled={pending}
-        className="bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
+        className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
       >
-        {pending ? "Sending…" : "Send invite"}
+        <ButtonLabel icon={SendIcon} pending={pending}>
+          {pending ? "Sending…" : "Send invite"}
+        </ButtonLabel>
       </button>
     </form>
   );

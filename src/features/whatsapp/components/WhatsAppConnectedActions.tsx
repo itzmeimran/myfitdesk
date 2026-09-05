@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { disconnectWhatsAppAccount, testWhatsAppConnection } from "@/features/whatsapp/actions";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { SendIcon, DisconnectIcon } from "@/core/ui/icons";
 
 export function WhatsAppConnectedActions() {
   const router = useRouter();
@@ -36,17 +38,21 @@ export function WhatsAppConnectedActions() {
           type="button"
           onClick={handleTest}
           disabled={pending !== null}
-          className="min-h-[40px] flex-1 border-[1.5px] border-ink bg-transparent text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper disabled:pointer-events-none disabled:opacity-60"
+          className="flex min-h-[40px] flex-1 items-center justify-center border-[1.5px] border-ink bg-transparent text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper disabled:pointer-events-none disabled:opacity-60"
         >
-          {pending === "test" ? "Testing…" : "Test connection"}
+          <ButtonLabel icon={SendIcon} pending={pending === "test"}>
+            {pending === "test" ? "Testing…" : "Test connection"}
+          </ButtonLabel>
         </button>
         <button
           type="button"
           onClick={handleDisconnect}
           disabled={pending !== null}
-          className="min-h-[40px] flex-1 border-[1.5px] border-accent bg-transparent text-[11.5px] font-bold text-accent hover:bg-accent hover:text-paper disabled:pointer-events-none disabled:opacity-60"
+          className="flex min-h-[40px] flex-1 items-center justify-center border-[1.5px] border-accent bg-transparent text-[11.5px] font-bold text-accent hover:bg-accent hover:text-paper disabled:pointer-events-none disabled:opacity-60"
         >
-          {pending === "disconnect" ? "Disconnecting…" : "Disconnect WhatsApp"}
+          <ButtonLabel icon={DisconnectIcon} pending={pending === "disconnect"}>
+            {pending === "disconnect" ? "Disconnecting…" : "Disconnect WhatsApp"}
+          </ButtonLabel>
         </button>
       </div>
       {message ? (

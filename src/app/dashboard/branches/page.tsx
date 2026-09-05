@@ -7,6 +7,8 @@ import { CreateBranchForm } from "@/features/branches/components/CreateBranchFor
 import { EditBranchSheet } from "@/features/branches/components/EditBranchSheet";
 import { archiveBranch, unarchiveBranch } from "@/features/branches/actions";
 import { SubmitButton } from "@/components/SubmitButton";
+import { ArchiveIcon, UnarchiveIcon, ConfirmIcon, BranchesIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { formatMinor } from "@/core/money/format";
 
@@ -86,15 +88,17 @@ export default async function BranchesPage({
                     <button
                       type="button"
                       disabled
-                      className="min-h-[40px] border-[1.5px] border-ink bg-sand text-[11.5px] font-bold text-ink"
+                      className="flex min-h-[40px] items-center justify-center gap-2 border-[1.5px] border-ink bg-sand text-[11.5px] font-bold text-ink"
                     >
+                      <ConfirmIcon size={ICON_SIZE.button} aria-hidden />
                       Currently viewing
                     </button>
                   ) : (
                     <Link
                       href={`/dashboard/branches?branch=${b.id}`}
-                      className="flex min-h-[40px] items-center justify-center border-[1.5px] border-ink text-[11.5px] font-bold text-ink transition hover:bg-ink hover:text-paper"
+                      className="flex min-h-[40px] items-center justify-center gap-2 border-[1.5px] border-ink text-[11.5px] font-bold text-ink transition hover:bg-ink hover:text-paper"
                     >
+                      <BranchesIcon size={ICON_SIZE.button} aria-hidden />
                       Switch to this branch
                     </Link>
                   ))}
@@ -106,6 +110,7 @@ export default async function BranchesPage({
                       <form action={unarchiveBranch}>
                         <input type="hidden" name="branchId" value={b.id} />
                         <SubmitButton
+                          icon={UnarchiveIcon}
                           pendingLabel="Unarchiving…"
                           className="flex min-h-[40px] w-full items-center justify-center border-[1.5px] border-line text-[11.5px] font-bold text-mute transition hover:border-ink hover:text-ink"
                         >
@@ -116,6 +121,7 @@ export default async function BranchesPage({
                       <form action={archiveBranch}>
                         <input type="hidden" name="branchId" value={b.id} />
                         <SubmitButton
+                          icon={ArchiveIcon}
                           pendingLabel="Archiving…"
                           className="flex min-h-[40px] w-full items-center justify-center border-[1.5px] border-line text-[11.5px] font-bold text-mute transition hover:border-accent hover:text-accent"
                         >

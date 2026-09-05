@@ -12,6 +12,9 @@ import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { Toggle } from "@/components/Toggle";
 import { Avatar } from "@/components/Avatar";
 import { uploadMemberAvatar } from "@/core/storage/upload-member-avatar";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { AddMemberIcon, UploadImageIcon, ConfirmIcon, BackIcon, NextIcon, CardIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 
 function formatIsoDate(isoDate: string): string {
   return new Date(isoDate).toLocaleDateString("en-GB", {
@@ -224,11 +227,12 @@ export function AddMemberWizard({
         aria-label={compact ? "Add member" : undefined}
         className={
           compact
-            ? "press-scale flex h-11 w-11 flex-shrink-0 items-center justify-center border-none bg-ink text-[17px] font-bold text-hi transition hover:bg-accent hover:text-paper"
-            : "press-scale flex-shrink-0 border-none bg-ink px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.1em] text-hi"
+            ? "press-scale flex h-11 w-11 flex-shrink-0 items-center justify-center border-none bg-ink text-hi transition hover:bg-accent hover:text-paper"
+            : "press-scale flex flex-shrink-0 items-center justify-center gap-2 border-none bg-ink px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.1em] text-hi"
         }
       >
-        {compact ? "+" : "+ Add member"}
+        <AddMemberIcon size={compact ? ICON_SIZE.nav : ICON_SIZE.button} aria-hidden />
+        {compact ? null : "Add member"}
       </button>
 
       <Sheet
@@ -252,8 +256,9 @@ export function AddMemberWizard({
               <button
                 type="button"
                 onClick={() => avatarInputRef.current?.click()}
-                className="text-[11.5px] font-bold text-accent"
+                className="flex items-center gap-2 text-[11.5px] font-bold text-accent"
               >
+                <UploadImageIcon size={ICON_SIZE.button} aria-hidden />
                 {avatarPreviewUrl ? "Change photo" : "Add photo"}
               </button>
               <input
@@ -487,7 +492,9 @@ export function AddMemberWizard({
 
         {step === 4 ? (
           <div className="scale-in flex flex-col items-center gap-3 py-6 text-center">
-            <span className="flex h-14 w-14 items-center justify-center bg-hi text-2xl text-ink">✓</span>
+            <span className="flex h-14 w-14 items-center justify-center bg-hi text-ink">
+              <ConfirmIcon size={26} aria-hidden />
+            </span>
             <span className="font-display text-lg">{doneName || "Member"} is in</span>
             <p className="max-w-[260px] text-[12.5px] leading-relaxed text-mute">
               {subscriptionId
@@ -510,8 +517,9 @@ export function AddMemberWizard({
             <button
               type="button"
               onClick={() => setStep((s) => (s === 3 ? 2 : 1))}
-              className="flex-1 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
+              className="flex flex-1 items-center justify-center gap-2 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
             >
+              <BackIcon size={ICON_SIZE.button} aria-hidden />
               Back
             </button>
           ) : null}
@@ -520,9 +528,11 @@ export function AddMemberWizard({
               type="button"
               disabled={pending}
               onClick={handleDetailsNext}
-              className="flex-[2] bg-hi py-3 text-[13px] font-bold text-ink disabled:opacity-60"
+              className="flex flex-[2] items-center justify-center bg-hi py-3 text-[13px] font-bold text-ink disabled:opacity-60"
             >
-              {pending ? "Saving…" : "Continue"}
+              <ButtonLabel icon={NextIcon} pending={pending}>
+                {pending ? "Saving…" : "Continue"}
+              </ButtonLabel>
             </button>
           ) : null}
           {step === 2 ? (
@@ -530,9 +540,11 @@ export function AddMemberWizard({
               type="button"
               disabled={pending}
               onClick={handlePlanContinue}
-              className="flex-[2] bg-hi py-3 text-[13px] font-bold text-ink disabled:opacity-60"
+              className="flex flex-[2] items-center justify-center bg-hi py-3 text-[13px] font-bold text-ink disabled:opacity-60"
             >
-              {plans.length === 0 ? "Finish without a plan" : "Continue"}
+              <ButtonLabel icon={NextIcon} pending={pending}>
+                {plans.length === 0 ? "Finish without a plan" : "Continue"}
+              </ButtonLabel>
             </button>
           ) : null}
           {step === 3 ? (
@@ -540,17 +552,27 @@ export function AddMemberWizard({
               type="button"
               disabled={pending}
               onClick={handleCollect}
-              className="flex-[2] bg-hi py-3 text-[13px] font-bold text-ink disabled:opacity-60"
+              className="flex flex-[2] items-center justify-center bg-hi py-3 text-[13px] font-bold text-ink disabled:opacity-60"
             >
-              {pending
-                ? "Collecting…"
-                : method === "pay_later"
-                  ? "Add member, collect later"
-                  : `Collect ${formatMinor(totalMinor, currency)}`}
+              <ButtonLabel
+                icon={method === "pay_later" ? AddMemberIcon : CardIcon}
+                pending={pending}
+              >
+                {pending
+                  ? "Collecting…"
+                  : method === "pay_later"
+                    ? "Add member, collect later"
+                    : `Collect ${formatMinor(totalMinor, currency)}`}
+              </ButtonLabel>
             </button>
           ) : null}
           {step === 4 ? (
-            <button type="button" onClick={close} className="flex-1 bg-ink py-3 text-[13px] font-bold text-hi">
+            <button
+              type="button"
+              onClick={close}
+              className="flex flex-1 items-center justify-center gap-2 bg-ink py-3 text-[13px] font-bold text-hi"
+            >
+              <ConfirmIcon size={ICON_SIZE.button} aria-hidden />
               Done
             </button>
           ) : null}

@@ -2,6 +2,8 @@
 
 import { useActionState, useEffect, useRef } from "react";
 import { createPlan, type CreatePlanState } from "@/features/plans/actions";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { AddIcon } from "@/core/ui/icons";
 
 const initialState: CreatePlanState = { error: null };
 
@@ -56,9 +58,11 @@ export function CreatePlanForm({ onSuccess }: { onSuccess?: () => void } = {}) {
       <button
         type="submit"
         disabled={pending}
-        className="bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
+        className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
       >
-        {pending ? "Creating…" : "Create plan"}
+        <ButtonLabel icon={AddIcon} pending={pending}>
+          {pending ? "Creating…" : "Create plan"}
+        </ButtonLabel>
       </button>
     </form>
   );

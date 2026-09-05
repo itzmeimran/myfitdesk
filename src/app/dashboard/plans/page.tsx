@@ -7,6 +7,7 @@ import { EditPlanSheet } from "@/features/plans/components/EditPlanSheet";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { SubmitButton } from "@/components/SubmitButton";
+import { ArchiveIcon, UnarchiveIcon } from "@/core/ui/icons";
 import { statusPillClass } from "@/core/ui/status-style";
 
 export default async function PlansPage({
@@ -82,6 +83,7 @@ export default async function PlansPage({
                         <form action={archivePlan}>
                           <input type="hidden" name="planId" value={p.id} />
                           <SubmitButton
+                            icon={ArchiveIcon}
                             pendingLabel="Archiving…"
                             className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
                           >
@@ -93,6 +95,7 @@ export default async function PlansPage({
                         <form action={unarchivePlan}>
                           <input type="hidden" name="planId" value={p.id} />
                           <SubmitButton
+                            icon={UnarchiveIcon}
                             pendingLabel="Unarchiving…"
                             className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
                           >

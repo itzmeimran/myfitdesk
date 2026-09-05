@@ -3,6 +3,8 @@
 import { useActionState, useEffect, useRef } from "react";
 import { recordPayment, type RecordPaymentState } from "@/features/payments/actions";
 import type { SubscriptionRow } from "@/features/subscriptions/queries";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { CardIcon } from "@/core/ui/icons";
 
 const initialState: RecordPaymentState = { error: null };
 
@@ -89,9 +91,11 @@ export function RecordPaymentForm({
       <button
         type="submit"
         disabled={pending}
-        className="bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
+        className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
       >
-        {pending ? "Recording…" : "Record payment"}
+        <ButtonLabel icon={CardIcon} pending={pending}>
+          {pending ? "Recording…" : "Record payment"}
+        </ButtonLabel>
       </button>
     </form>
   );

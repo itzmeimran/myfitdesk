@@ -8,6 +8,8 @@ import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { formatMinor } from "@/core/money/format";
 import { methodLabel } from "@/features/payments/method-label";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
+import { NextPageIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 import { listStaffMemberships } from "@/features/staff/queries";
 import { displayName } from "@/core/text/display-name";
 import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
@@ -186,7 +188,7 @@ export default async function PaymentsPage({
                     <span className="text-[9px] font-bold uppercase tracking-[0.08em] text-accent">Due</span>
                   ) : null}
                 </span>
-                <span className="flex-shrink-0 text-mute3">›</span>
+                <NextPageIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute3" aria-hidden />
               </ReceiptSheet>
             );
           })}

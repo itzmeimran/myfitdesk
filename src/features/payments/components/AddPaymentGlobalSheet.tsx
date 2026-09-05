@@ -3,6 +3,8 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/Sheet";
+import { AddIcon, SearchIcon, NextPageIcon, RefreshIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 import { RecordPaymentForm } from "./RecordPaymentForm";
 import {
   searchMembersForPayment,
@@ -19,7 +21,7 @@ import type { SubscriptionRow } from "@/features/subscriptions/queries";
  * is selected, so the actual submit/validation logic isn't duplicated.
  */
 export function AddPaymentGlobalSheet({
-  label = "+ Add payment",
+  label = "Add payment",
   className = "flex-shrink-0 border-none bg-ink px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.1em] text-hi",
 }: {
   label?: string;
@@ -70,7 +72,12 @@ export function AddPaymentGlobalSheet({
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={`press-scale ${className}`}>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className={`press-scale flex items-center justify-center gap-2 ${className}`}
+      >
+        <AddIcon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />
         {label}
       </button>
 
@@ -83,7 +90,7 @@ export function AddPaymentGlobalSheet({
         {!selected ? (
           <div className="flex flex-col gap-3">
             <label className="flex items-center gap-2.5 border-[1.5px] border-line px-3">
-              <span className="text-[13px] text-mute">⌕</span>
+              <SearchIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute" aria-hidden />
               <input
                 autoFocus
                 value={query}
@@ -108,7 +115,7 @@ export function AddPaymentGlobalSheet({
                       <span className="truncate text-[13px] font-bold">{m.name}</span>
                       <span className="text-[10.5px] text-mute">{m.phone ?? "no phone"}</span>
                     </span>
-                    <span className="flex-shrink-0 text-mute3">›</span>
+                    <NextPageIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute3" aria-hidden />
                   </button>
                 ))}
               </div>
@@ -131,8 +138,9 @@ export function AddPaymentGlobalSheet({
                   setSelected(null);
                   setSubscriptions([]);
                 }}
-                className="flex-shrink-0 text-[11px] font-bold text-accent"
+                className="flex flex-shrink-0 items-center gap-2 text-[11px] font-bold text-accent"
               >
+                <RefreshIcon size={ICON_SIZE.button} aria-hidden />
                 Change
               </button>
             </div>

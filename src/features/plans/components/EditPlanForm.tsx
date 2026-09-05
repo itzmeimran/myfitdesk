@@ -2,6 +2,8 @@
 
 import { useActionState, useEffect, useRef } from "react";
 import { updatePlan, type UpdatePlanState } from "@/features/plans/actions";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { SaveIcon } from "@/core/ui/icons";
 
 const initialState: UpdatePlanState = { error: null };
 
@@ -66,9 +68,11 @@ export function EditPlanForm({
       <button
         type="submit"
         disabled={pending}
-        className="bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
+        className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
       >
-        {pending ? "Saving…" : "Save changes"}
+        <ButtonLabel icon={SaveIcon} pending={pending}>
+          {pending ? "Saving…" : "Save changes"}
+        </ButtonLabel>
       </button>
     </form>
   );

@@ -11,6 +11,7 @@ import { ChangePasswordForm } from "@/features/settings/components/ChangePasswor
 import { DeleteAccountSheet } from "@/features/settings/components/DeleteAccountSheet";
 import { signOut } from "@/features/auth/actions";
 import { SubmitButton } from "@/components/SubmitButton";
+import { SignOutIcon } from "@/core/ui/icons";
 
 // WhatsApp Business messaging and the Razorpay payment-gateway connection
 // are temporarily hidden from Settings — see the requirement to keep
@@ -50,6 +51,7 @@ export default async function SettingsPage() {
           <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Account</span>
           <form action={signOut}>
             <SubmitButton
+              icon={SignOutIcon}
               pendingLabel="Signing out…"
               className="w-full border-[1.5px] border-accent py-2.5 text-[12px] font-bold text-accent hover:bg-accent hover:text-paper"
             >
@@ -104,6 +106,7 @@ export default async function SettingsPage() {
         <SendTestEmailButton />
         <form action={signOut}>
           <SubmitButton
+            icon={SignOutIcon}
             pendingLabel="Signing out…"
             className="w-full border-[1.5px] border-accent py-2.5 text-[12px] font-bold text-accent hover:bg-accent hover:text-paper"
           >

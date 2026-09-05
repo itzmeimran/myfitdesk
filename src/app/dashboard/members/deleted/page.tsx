@@ -5,6 +5,8 @@ import { listDeletedMembers } from "@/features/members/queries";
 import { restoreMember } from "@/features/members/actions";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { SubmitButton } from "@/components/SubmitButton";
+import { RestoreIcon, BackIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 
 export default async function DeletedMembersPage({
   searchParams,
@@ -29,9 +31,10 @@ export default async function DeletedMembersPage({
       <div className="flex items-center justify-between">
         <Link
           href={`/dashboard/members${branchSuffix}`}
-          className="text-[11px] font-bold text-accent transition-colors hover:text-ink"
+          className="flex items-center gap-2 text-[11px] font-bold text-accent transition-colors hover:text-ink"
         >
-          ← Members
+          <BackIcon size={ICON_SIZE.button} aria-hidden />
+          Members
         </Link>
       </div>
       <h1 className="font-display text-xl tracking-[-0.02em]">Deleted members</h1>
@@ -55,6 +58,7 @@ export default async function DeletedMembersPage({
               <form action={restoreMember}>
                 <input type="hidden" name="memberId" value={m.id} />
                 <SubmitButton
+                  icon={RestoreIcon}
                   pendingLabel="Restoring…"
                   className="flex-shrink-0 border-[1.5px] border-ink px-3 py-2 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition hover:bg-ink hover:text-hi disabled:pointer-events-none disabled:opacity-60"
                 >
