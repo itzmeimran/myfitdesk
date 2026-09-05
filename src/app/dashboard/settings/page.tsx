@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { getNotificationPreferences } from "@/features/settings/queries";
@@ -102,6 +103,14 @@ export default async function SettingsPage() {
           <span className="text-[12.5px] font-bold">{ctx.email}</span>
           <span className="text-[10.5px] capitalize text-mute">{ctx.role}</span>
         </div>
+        {isOwner ? (
+          <Link
+            href="/dashboard/billing"
+            className="border-[1.5px] border-ink py-2.5 text-center text-[12px] font-bold text-ink transition hover:bg-ink hover:text-sand"
+          >
+            Billing &amp; package
+          </Link>
+        ) : null}
         <ExportMembersButton branchId={ctx.currentBranch?.id ?? null} />
         <SendTestEmailButton />
         <form action={signOut}>

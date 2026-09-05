@@ -7,6 +7,7 @@ import { NotificationsBell } from "@/features/notifications/components/Notificat
 import { initialsFor } from "@/core/text/display-name";
 import { ToastProvider } from "@/components/Toast";
 import { ICON_SIZE } from "@/core/ui/icon-size";
+import { BillingBanner } from "@/features/billing/components/BillingBanner";
 import { DashboardChrome } from "./dashboard-chrome";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { BOTTOM_TABS } from "./nav-items";
@@ -112,6 +113,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
         </header>
 
         <main className="flex-1 overflow-y-auto bg-paper pb-20 md:pb-8">
+          {/* Outside the max-w wrapper so it spans the full canvas — a
+              read-only gym should not have to notice a narrow strip. */}
+          <BillingBanner access={ctx.billing} role={ctx.role} />
           <div className="mx-auto w-full md:max-w-4xl">{children}</div>
         </main>
       </div>

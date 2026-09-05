@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
+import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
 import { createNotification } from "@/features/notifications/create-notification";
 
@@ -23,6 +24,10 @@ export async function createBranch(
   }
 
   const ctx = await getSessionContext();
+  // A lapsed MyFitDesk package puts the gym in read-only (see
+  // core/auth/billing-guard.ts). Checked here, not just in the UI.
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
   if (ctx.role !== "owner") {
     return { error: "Only an owner can add branches." };
   }
@@ -82,6 +87,10 @@ export async function updateBranch(
   }
 
   const ctx = await getSessionContext();
+  // A lapsed MyFitDesk package puts the gym in read-only (see
+  // core/auth/billing-guard.ts). Checked here, not just in the UI.
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
   if (ctx.role !== "owner") {
     return { error: "Only an owner can rename branches." };
   }
@@ -115,6 +124,7 @@ export async function updateBranch(
 export async function archiveBranch(formData: FormData): Promise<void> {
   const branchId = z.string().uuid().parse(formData.get("branchId"));
   const ctx = await getSessionContext();
+  assertBillingWriteAccess(ctx);
   if (ctx.role !== "owner") {
     throw new Error("Only an owner can archive branches.");
   }
@@ -149,6 +159,7 @@ export async function archiveBranch(formData: FormData): Promise<void> {
 export async function unarchiveBranch(formData: FormData): Promise<void> {
   const branchId = z.string().uuid().parse(formData.get("branchId"));
   const ctx = await getSessionContext();
+  assertBillingWriteAccess(ctx);
   if (ctx.role !== "owner") {
     throw new Error("Only an owner can unarchive branches.");
   }

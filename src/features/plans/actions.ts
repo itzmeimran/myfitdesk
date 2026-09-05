@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
+import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
 import { toMinorUnits } from "@/core/money/format";
 
@@ -34,6 +35,10 @@ export async function createPlan(
   }
 
   const ctx = await getSessionContext();
+  // A lapsed MyFitDesk package puts the gym in read-only (see
+  // core/auth/billing-guard.ts). Checked here, not just in the UI.
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
   if (!ctx.currentBranch) {
     return { error: "This organization has no branch to attach a plan to yet." };
   }
@@ -100,6 +105,10 @@ export async function updatePlan(
   }
 
   const ctx = await getSessionContext();
+  // A lapsed MyFitDesk package puts the gym in read-only (see
+  // core/auth/billing-guard.ts). Checked here, not just in the UI.
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
   if (ctx.role !== "owner") {
     return { error: "Only an owner can manage plans." };
   }
@@ -126,6 +135,7 @@ export async function updatePlan(
 export async function archivePlan(formData: FormData): Promise<void> {
   const planId = z.string().uuid().parse(formData.get("planId"));
   const ctx = await getSessionContext();
+  assertBillingWriteAccess(ctx);
   if (ctx.role !== "owner") {
     throw new Error("Only an owner can manage plans.");
   }
@@ -151,6 +161,7 @@ export async function archivePlan(formData: FormData): Promise<void> {
 export async function unarchivePlan(formData: FormData): Promise<void> {
   const planId = z.string().uuid().parse(formData.get("planId"));
   const ctx = await getSessionContext();
+  assertBillingWriteAccess(ctx);
   if (ctx.role !== "owner") {
     throw new Error("Only an owner can manage plans.");
   }

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
+import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
 import { toE164 } from "@/core/phone/normalize";
 import { isSmsConfigured, smsEnv } from "@/core/sms/config";
@@ -37,6 +38,10 @@ export async function createMember(
   }
 
   const ctx = await getSessionContext();
+  // A lapsed MyFitDesk package puts the gym in read-only (see
+  // core/auth/billing-guard.ts). Checked here, not just in the UI.
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
   if (!ctx.currentBranch) {
     return { error: "This organization has no branch to add a member to yet." };
   }
@@ -140,6 +145,10 @@ export async function updateMember(
   }
 
   const ctx = await getSessionContext();
+  // A lapsed MyFitDesk package puts the gym in read-only (see
+  // core/auth/billing-guard.ts). Checked here, not just in the UI.
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
   // Mirrors the members_update RLS policy (app.is_owner_or_staff) — trainers
   // have read-only access to members, by design (see CLAUDE.md's roles
   // decision), so this is defense-in-depth, not the only gate.
@@ -194,6 +203,10 @@ export async function setMemberAvatar(memberId: string, avatarUrl: string | null
   }
 
   const ctx = await getSessionContext();
+  // A lapsed MyFitDesk package puts the gym in read-only (see
+  // core/auth/billing-guard.ts). Checked here, not just in the UI.
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
   if (ctx.role === "trainer") {
     return { error: "Only an owner or staff member can edit members." };
   }
@@ -239,6 +252,10 @@ export async function deleteMember(
   }
 
   const ctx = await getSessionContext();
+  // A lapsed MyFitDesk package puts the gym in read-only (see
+  // core/auth/billing-guard.ts). Checked here, not just in the UI.
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
   if (ctx.role === "trainer") {
     return { error: "Only an owner or staff member can remove members." };
   }
@@ -267,6 +284,7 @@ export async function deleteMember(
 export async function restoreMember(formData: FormData): Promise<void> {
   const memberId = z.string().uuid().parse(formData.get("memberId"));
   const ctx = await getSessionContext();
+  assertBillingWriteAccess(ctx);
   if (ctx.role === "trainer") {
     throw new Error("Only an owner or staff member can restore members.");
   }

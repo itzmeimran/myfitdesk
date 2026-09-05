@@ -7,53 +7,7 @@ import { createCheckoutOrder, verifyCheckoutPayment } from "@/features/payment-g
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { CardIcon } from "@/core/ui/icons";
 
-/** Razorpay's checkout.js response, handed to `handler` on success. */
-type CheckoutResponse = {
-  razorpay_payment_id?: string;
-  razorpay_order_id?: string;
-  razorpay_signature?: string;
-};
-
-type RazorpayInstance = {
-  open: () => void;
-  on: (event: "payment.failed", handler: (response: { error?: { description?: string } }) => void) => void;
-};
-
-declare global {
-  interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => RazorpayInstance;
-  }
-}
-
-const CHECKOUT_SRC = "https://checkout.razorpay.com/v1/checkout.js";
-
-/** Module-level so the script is fetched at most once per page even though
- * a Transactions list renders one of these per row, and not at all until
- * someone actually starts a payment. next/script would also dedupe by src,
- * but only fires onLoad for the first instance — a promise is unambiguous
- * about which callers are still waiting. */
-let checkoutScript: Promise<void> | null = null;
-
-function loadCheckoutScript(): Promise<void> {
-  if (checkoutScript) return checkoutScript;
-  checkoutScript = new Promise<void>((resolve, reject) => {
-    if (window.Razorpay) {
-      resolve();
-      return;
-    }
-    const script = document.createElement("script");
-    script.src = CHECKOUT_SRC;
-    script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => {
-      // Let the next click retry rather than caching the failure forever.
-      checkoutScript = null;
-      reject(new Error("Couldn't load Razorpay Checkout."));
-    };
-    document.body.appendChild(script);
-  });
-  return checkoutScript;
-}
+import { loadCheckoutScript, type CheckoutResponse } from "@/features/payment-gateway/checkout-script";
 
 /**
  * Razorpay Standard Checkout — the in-page modal, for taking a pending

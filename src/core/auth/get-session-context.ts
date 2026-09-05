@@ -2,6 +2,8 @@ import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/core/db/server-client";
+import { isMissingTableError } from "@/core/db/missing-table";
+import { resolveBillingAccess, type BillingAccess } from "@/features/billing/access";
 import type { Database } from "@/core/db/database.types";
 
 type Organization = Database["public"]["Tables"]["organizations"]["Row"];
@@ -17,6 +19,10 @@ export type SessionContext = {
   role: StaffMembership["role"];
   branches: Branch[];
   currentBranch: Branch | null;
+  /** Whether this gym's SaaS package still permits writes today — derived
+   * from its subscription dates, never from a stored flag. Read it through
+   * `assertCanWrite(ctx)` in a mutation rather than testing it by hand. */
+  billing: BillingAccess;
 };
 
 /**
@@ -83,14 +89,33 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
   // oldest. That handed every staff and trainer session the owner's role
   // and branch scope. Caught by signing in as a real staff user, not by any
   // type or build check.
-  const [membershipResult, branchesResult] = await Promise.all([
+  // The subscription joins this parallel batch rather than adding a round
+  // trip: `organization_subscriptions_select` already restricts the caller
+  // to their own organization's row, so an unfiltered select returns
+  // exactly that one row — the same trick the branches query relies on.
+  const [membershipResult, branchesResult, subscriptionResult] = await Promise.all([
     supabase
       .from("staff_memberships")
       .select("*, organization:organizations(*)")
       .eq("user_id", userId)
       .limit(1),
     supabase.from("branches").select("*").order("created_at", { ascending: true }),
+    supabase.from("organization_subscriptions").select("status, current_period_end, grace_days").limit(1),
   ]);
+
+  // Billing must never be the reason the whole app fails to load. A missing
+  // table (migration 0028 not applied) or any read error degrades to full
+  // access — resolveBillingAccess(null) is deliberately permissive, since
+  // locking every gym out of its own dashboard is a far worse failure than
+  // a gym briefly getting access it hasn't paid for.
+  const subscriptionRow = subscriptionResult.data?.[0] ?? null;
+  if (subscriptionResult.error && !isMissingTableError(subscriptionResult.error)) {
+    // A missing table just means 0028 hasn't been applied here; anything
+    // else is worth knowing about — but neither changes the outcome, which
+    // is always full access.
+    console.error("Failed to read the subscription", subscriptionResult.error.message);
+  }
+  const billing = resolveBillingAccess(subscriptionRow);
 
   const { data: memberships, error: membershipsError } = membershipResult;
 
@@ -172,6 +197,7 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
     role: membership.role,
     branches,
     currentBranch,
+    billing,
   };
 }
 

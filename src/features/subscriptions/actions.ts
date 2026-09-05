@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
+import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
 import { sellMembershipCore } from "@/features/subscriptions/sell-membership-core";
 import { addDaysToIsoDate } from "@/core/dates/add-days";
@@ -62,6 +63,10 @@ export async function sellMembership(
   }
 
   const ctx = await getSessionContext();
+  // A lapsed MyFitDesk package puts the gym in read-only (see
+  // core/auth/billing-guard.ts). Checked here, not just in the UI.
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
   const supabase = await createClient();
 
   const result = await sellMembershipCore(supabase, ctx, {
@@ -97,6 +102,7 @@ const subscriptionIdSchema = z.object({ subscriptionId: z.string().uuid() });
 export async function freezeSubscription(formData: FormData): Promise<void> {
   const parsed = subscriptionIdSchema.parse({ subscriptionId: formData.get("subscriptionId") });
   const ctx = await getSessionContext();
+  assertBillingWriteAccess(ctx);
   // Mirrors the subscriptions_update RLS policy (app.is_owner_or_staff) —
   // trainers have read-only access to subscriptions, same gate as
   // sellMembership/recordPayment elsewhere in this app.
@@ -130,6 +136,7 @@ export async function freezeSubscription(formData: FormData): Promise<void> {
 export async function unfreezeSubscription(formData: FormData): Promise<void> {
   const parsed = subscriptionIdSchema.parse({ subscriptionId: formData.get("subscriptionId") });
   const ctx = await getSessionContext();
+  assertBillingWriteAccess(ctx);
   if (ctx.role === "trainer") {
     throw new Error("Only an owner or staff member can unfreeze a membership.");
   }

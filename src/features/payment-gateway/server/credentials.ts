@@ -1,5 +1,4 @@
 import "server-only";
-import { serverEnv } from "@/core/config/server";
 import { decryptSecret } from "@/core/crypto/secret-box";
 import type { GatewayCredentials } from "@/features/payment-gateway/provider";
 
@@ -20,10 +19,10 @@ export function resolveGatewayCredentials(row: StoredCredentials): GatewayCreden
   };
 }
 
-/** Where a set of gateway credentials came from — surfaced to callers so
- * the UI can say plainly that a payment is running against a developer test
- * key rather than the gym's real account. */
-export type GatewayCredentialSource = "connected_account" | "test_env_fallback";
+/** Where a set of gateway credentials came from. Only one source exists
+ * for member payments — the gym's own connected account — but the field is
+ * kept so a call site reads unambiguously about whose money it is handling. */
+export type GatewayCredentialSource = "connected_account";
 
 export type ResolvedGateway = {
   provider: "razorpay" | "phonepe";
@@ -31,65 +30,34 @@ export type ResolvedGateway = {
   source: GatewayCredentialSource;
 };
 
-/**
- * Reads a Razorpay key pair out of the environment — but only ever as a
- * local development convenience, and only for a Razorpay **test** key.
- *
- * This app is multi-tenant and every gym connects its own gateway account
- * (CLAUDE.md, "Decisions already made"): money goes straight to the gym,
- * MyFitDesk never holds it. A shared app-level key would silently route
- * every gym's takings into one account — a money-misrouting bug, not a
- * config shortcut — so both guards below are load-bearing:
- *   - never in production, whatever is set;
- *   - never a live key (`rzp_live_…`), even in development.
- * There is deliberately no way to turn either guard off.
- */
-function testEnvGateway(): ResolvedGateway | null {
-  if (process.env.NODE_ENV === "production") return null;
-
-  const keyId = serverEnv.RAZORPAY_KEY_ID;
-  const keySecret = serverEnv.RAZORPAY_KEY_SECRET;
-  if (!keyId || !keySecret || !keyId.startsWith("rzp_test_")) return null;
-
-  return {
-    provider: "razorpay",
-    credentials: { keyId, keySecret, webhookSecret: serverEnv.RAZORPAY_WEBHOOK_SECRET ?? null },
-    source: "test_env_fallback",
-  };
-}
-
 type IntegrationRow = StoredCredentials & {
   provider: "razorpay" | "phonepe";
   status: "connected" | "disconnected" | "error";
 };
 
 /**
- * The gateway this organization should collect through, or null if it has
- * none. The org's own connected account always wins; the development test
- * key above is consulted only when there is no connected account at all, so
- * connecting a real one can never be quietly overridden by a stray env var.
+ * The gateway this organization collects MEMBER payments through, or null.
+ *
+ * Always the gym's own connected account. There is deliberately no env-var
+ * fallback here: `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` are MyFitDesk's
+ * OWN account, used to bill gym owners for their SaaS package (see
+ * features/billing/server/platform-gateway.ts). Falling back to them here
+ * would take a gym member's money into MyFitDesk's account — money
+ * misrouting, not a dev convenience — so "no connected account" correctly
+ * means no member checkout, in every environment.
  */
 export function resolveOrgGateway(integration: IntegrationRow | null): ResolvedGateway | null {
-  if (integration && integration.status === "connected") {
-    try {
-      return {
-        provider: integration.provider,
-        credentials: resolveGatewayCredentials(integration),
-        source: "connected_account",
-      };
-    } catch {
-      // Row says connected but the secrets are unreadable (rotated
-      // SECRET_ENCRYPTION_KEY, half-written row). Fall through rather than
-      // crashing — in development that lands on the test key, in
-      // production on "no gateway", which is the honest answer.
-    }
+  if (!integration || integration.status !== "connected") return null;
+  try {
+    return {
+      provider: integration.provider,
+      credentials: resolveGatewayCredentials(integration),
+      source: "connected_account",
+    };
+  } catch {
+    // Row says connected but the secrets are unreadable (a rotated
+    // SECRET_ENCRYPTION_KEY, a half-written row). "No gateway" is the
+    // honest answer; the Settings card surfaces the real problem.
+    return null;
   }
-  return testEnvGateway();
-}
-
-/** Whether the development test key is usable right now — lets a page
- * offer the checkout action locally without a gym having connected a real
- * account first. Always false in production. */
-export function isTestGatewayAvailable(): boolean {
-  return testEnvGateway() !== null;
 }

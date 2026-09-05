@@ -13,7 +13,6 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
 import { listStaffMemberships } from "@/features/staff/queries";
 import { displayName } from "@/core/text/display-name";
 import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
-import { isTestGatewayAvailable } from "@/features/payment-gateway/server/credentials";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { AddPaymentGlobalSheet } from "@/features/payments/components/AddPaymentGlobalSheet";
 import { MembersPager } from "@/features/members/components/MembersPager";
@@ -54,10 +53,7 @@ export default async function PaymentsPage({
     listStaffMemberships(supabase, ctx.organization.id),
     getPaymentGatewayIntegrationSummary(supabase, ctx.organization.id),
   ]);
-  // The development test key counts as a usable gateway too, so checkout
-  // can be exercised locally before a gym connects its own account. It is
-  // always false in production (see server/credentials.ts).
-  const gatewayConnected = paymentGateway?.status === "connected" || isTestGatewayAvailable();
+  const gatewayConnected = paymentGateway?.status === "connected";
 
   const memberIds = [...new Set(payments.map((p) => p.member_id))];
   const subscriptionIds = [...new Set(payments.map((p) => p.subscription_id).filter((id): id is string => !!id))];

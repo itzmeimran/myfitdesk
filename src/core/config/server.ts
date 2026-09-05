@@ -42,12 +42,18 @@ const serverEnvSchema = z.object({
   // documented convention). Optional: unset, the route just refuses every
   // request rather than failing the whole app's env validation.
   CRON_SECRET: z.string().min(1).optional(),
-  // Optional DEVELOPMENT-ONLY Razorpay keys. Production always uses the
-  // gym's own connected account (payment_gateway_integrations) — see
-  // features/payment-gateway/server/credentials.ts, which ignores these
-  // outright when NODE_ENV is production or the key isn't a test key.
-  // A shared key here in production would route every gym's money into
-  // one account, so this is deliberately not a general-purpose fallback.
+  // MyFitDesk's OWN Razorpay account — used to bill gym owners for their
+  // SaaS package (features/billing/). This is the production path for that
+  // flow, not a fallback.
+  //
+  // Do NOT confuse these with a gym's own gateway credentials: a gym
+  // collecting from its members uses the account it connected in Settings
+  // (payment_gateway_integrations), which is never read from env. Two
+  // accounts, two directions of money — see
+  // features/billing/server/platform-gateway.ts.
+  //
+  // Optional so a deployment that hasn't set up billing still boots; the
+  // billing screen then says so instead of showing a button that fails.
   RAZORPAY_KEY_ID: z.string().min(1).optional(),
   RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),

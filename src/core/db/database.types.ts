@@ -257,6 +257,111 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["member_subscriptions"]["Insert"]>;
         Relationships: [];
       };
+      platform_packages: {
+        Row: {
+          id: string;
+          code: string;
+          name: string;
+          description: string | null;
+          price_minor: number;
+          currency: string;
+          billing_period: "monthly" | "yearly";
+          duration_days: number;
+          max_branches: number | null;
+          max_members: number | null;
+          max_staff: number | null;
+          status: "active" | "archived";
+          sort_order: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          code: string;
+          name: string;
+          description?: string | null;
+          price_minor: number;
+          currency?: string;
+          billing_period: "monthly" | "yearly";
+          duration_days: number;
+          max_branches?: number | null;
+          max_members?: number | null;
+          max_staff?: number | null;
+          status?: "active" | "archived";
+          sort_order?: number;
+        };
+        Update: Partial<Database["public"]["Tables"]["platform_packages"]["Insert"]>;
+        Relationships: [];
+      };
+      organization_subscriptions: {
+        Row: {
+          organization_id: string;
+          package_id: string | null;
+          status: "trialing" | "active" | "cancelled";
+          current_period_start: string | null;
+          current_period_end: string;
+          grace_days: number;
+          auto_renew: boolean;
+          provider_subscription_id: string | null;
+          provider_mandate_id: string | null;
+          cancelled_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          organization_id: string;
+          package_id?: string | null;
+          status?: "trialing" | "active" | "cancelled";
+          current_period_start?: string | null;
+          current_period_end: string;
+          grace_days?: number;
+          auto_renew?: boolean;
+          provider_subscription_id?: string | null;
+          provider_mandate_id?: string | null;
+          cancelled_at?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["organization_subscriptions"]["Insert"]>;
+        Relationships: [];
+      };
+      platform_payments: {
+        Row: {
+          id: string;
+          organization_id: string;
+          package_id: string | null;
+          amount_minor: number;
+          currency: string;
+          status: "created" | "succeeded" | "failed" | "refunded";
+          provider: "razorpay";
+          provider_order_id: string | null;
+          provider_payment_id: string | null;
+          provider_metadata: Record<string, unknown> | null;
+          invoice_number: string | null;
+          period_start: string | null;
+          period_end: string | null;
+          initiated_by: string | null;
+          paid_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          package_id?: string | null;
+          amount_minor: number;
+          currency?: string;
+          status?: "created" | "succeeded" | "failed" | "refunded";
+          provider?: "razorpay";
+          provider_order_id?: string | null;
+          provider_payment_id?: string | null;
+          provider_metadata?: Record<string, unknown> | null;
+          invoice_number?: string | null;
+          period_start?: string | null;
+          period_end?: string | null;
+          initiated_by?: string | null;
+          paid_at?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["platform_payments"]["Insert"]>;
+        Relationships: [];
+      };
       payments: {
         Row: {
           id: string;
@@ -630,6 +735,10 @@ export type Database = {
           p_branch_id: string;
           p_prefix: string;
         };
+        Returns: string;
+      };
+      next_platform_invoice_number: {
+        Args: Record<PropertyKey, never>;
         Returns: string;
       };
     };

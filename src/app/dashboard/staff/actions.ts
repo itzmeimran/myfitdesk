@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
+import { billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
 import { createServiceClient } from "@/core/db/service-client";
 import { resolveOrigin } from "@/core/http/resolve-origin";
@@ -43,6 +44,8 @@ export async function inviteStaff(
   }
 
   const ctx = await getSessionContext();
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
   if (ctx.role !== "owner") {
     return { error: "Only an owner can invite staff." };
   }
@@ -225,6 +228,8 @@ export async function createStaffLogin(
   }
 
   const ctx = await getSessionContext();
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError, created: null };
   if (ctx.role !== "owner") {
     return { error: "Only an owner can create a staff login.", created: null };
   }
@@ -383,6 +388,8 @@ export async function updateStaffMember(
   }
 
   const ctx = await getSessionContext();
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
   if (ctx.role !== "owner") {
     return { error: "Only an owner can edit someone's role." };
   }

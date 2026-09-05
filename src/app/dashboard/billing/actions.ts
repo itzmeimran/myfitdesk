@@ -1,0 +1,249 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { getSessionContext } from "@/core/auth/get-session-context";
+import { createClient } from "@/core/db/server-client";
+import { createServiceClient } from "@/core/db/service-client";
+import { checkRateLimit } from "@/core/rate-limit";
+import { displayName } from "@/core/text/display-name";
+import { razorpayClient, RazorpayError } from "@/features/payment-gateway/providers/razorpay";
+import { getPlatformGatewayCredentials, isPlatformTestMode } from "@/features/billing/server/platform-gateway";
+import { settlePlatformPayment } from "@/features/billing/settle-platform-payment";
+
+/**
+ * SaaS package checkout — a gym OWNER paying MyFitDesk.
+ *
+ * Lives outside `src/features/**` for the same reason
+ * `dashboard/staff/actions.ts` does: it needs the service client. That is
+ * not incidental here, it is the whole security model. `platform_payments`
+ * and `organization_subscriptions` have **no** insert/update RLS policies,
+ * so a gym owner cannot extend their own access by calling PostgREST with
+ * their own token — only this code path, which verifies with Razorpay
+ * first, can write them.
+ *
+ * Every read of what the owner is allowed to see still goes through the
+ * RLS client; the service client is used only for the two writes that must
+ * be unforgeable.
+ */
+
+export type BillingCheckoutSession = {
+  key: string;
+  orderId: string;
+  amountMinor: number;
+  currency: string;
+  /** Our platform_payments row, echoed back to the verify step. */
+  platformPaymentId: string;
+  packageName: string;
+  prefill: { name: string; email: string; contact: string };
+  notes: Record<string, string>;
+  testMode: boolean;
+};
+
+export type CreatePackageOrderResult = {
+  error: string | null;
+  session?: BillingCheckoutSession;
+};
+
+export async function createPackageOrder(packageId: string): Promise<CreatePackageOrderResult> {
+  const parsed = z.string().uuid().safeParse(packageId);
+  if (!parsed.success) return { error: "Pick a package first." };
+
+  const ctx = await getSessionContext();
+  // Buying is the owner's decision and the owner's money. Staff and
+  // trainers never see this screen (see the billing page's own guard).
+  if (ctx.role !== "owner") {
+    return { error: "Only an owner can buy or renew a package." };
+  }
+  if (!checkRateLimit(`billing:order:${ctx.organization.id}`, 20, 10 * 60 * 1000)) {
+    return { error: "Too many attempts. Wait a few minutes and try again." };
+  }
+
+  const credentials = getPlatformGatewayCredentials();
+  if (!credentials) {
+    return { error: "Online payment isn't configured yet. Please contact support to renew." };
+  }
+
+  const supabase = await createClient();
+  const { data: pkg, error: pkgError } = await supabase
+    .from("platform_packages")
+    .select("id, name, price_minor, currency, status")
+    .eq("id", parsed.data)
+    .maybeSingle();
+  if (pkgError) return { error: `Couldn't load that package: ${pkgError.message}` };
+  if (!pkg) return { error: "That package no longer exists." };
+  if (pkg.status !== "active") return { error: "That package is no longer offered." };
+  if (pkg.price_minor <= 0) return { error: "That package has no price set yet." };
+
+  // The service client from here down: the payment row must be one the
+  // owner cannot write (or edit the amount of) themselves.
+  const service = createServiceClient();
+
+  const { data: payment, error: insertError } = await service
+    .from("platform_payments")
+    .insert({
+      organization_id: ctx.organization.id,
+      package_id: pkg.id,
+      // Straight off the catalogue row — never a number from the browser.
+      amount_minor: pkg.price_minor,
+      currency: pkg.currency,
+      status: "created",
+      provider: "razorpay",
+      initiated_by: ctx.userId,
+    })
+    .select("id")
+    .single();
+  if (insertError) return { error: `Couldn't start checkout: ${insertError.message}` };
+
+  let order;
+  try {
+    order = await razorpayClient.createCheckoutOrder(credentials, {
+      amountMinor: pkg.price_minor,
+      currency: pkg.currency,
+      receipt: payment.id,
+      notes: {
+        fitdesk_platform_payment_id: payment.id,
+        fitdesk_organization_id: ctx.organization.id,
+        fitdesk_package: pkg.name,
+      },
+    });
+  } catch (err) {
+    await service.from("platform_payments").update({ status: "failed" }).eq("id", payment.id);
+    if (err instanceof RazorpayError && err.kind === "unauthorized") {
+      // The platform's own keys are wrong — an owner can do nothing about
+      // this, so don't ask them to.
+      console.error("PLATFORM BILLING: Razorpay rejected MyFitDesk's own API keys.");
+      return { error: "Online payment is temporarily unavailable. Please try again shortly." };
+    }
+    return { error: err instanceof Error ? err.message : "Couldn't start checkout." };
+  }
+
+  const { error: saveError } = await service
+    .from("platform_payments")
+    .update({ provider_order_id: order.orderId })
+    .eq("id", payment.id);
+  if (saveError) return { error: `Couldn't start checkout: ${saveError.message}` };
+
+  return {
+    error: null,
+    session: {
+      key: credentials.keyId,
+      orderId: order.orderId,
+      amountMinor: order.amountMinor,
+      currency: order.currency,
+      platformPaymentId: payment.id,
+      packageName: pkg.name,
+      prefill: {
+        name: displayName(ctx),
+        email: ctx.email ?? "",
+        contact: "",
+      },
+      notes: { fitdesk_platform_payment_id: payment.id },
+      testMode: isPlatformTestMode(),
+    },
+  };
+}
+
+const verifySchema = z.object({
+  platformPaymentId: z.string().uuid("Invalid payment."),
+  razorpayOrderId: z.string().trim().min(1, "Missing order id."),
+  razorpayPaymentId: z.string().trim().min(1, "Missing payment id."),
+  razorpaySignature: z.string().trim().min(1, "Missing signature."),
+});
+
+export type VerifyPackagePaymentResult = {
+  error: string | null;
+  invoiceNumber?: string | null;
+  periodEnd?: string | null;
+};
+
+/**
+ * Same two-gate verification as the member-payment checkout: the HMAC over
+ * `order_id|payment_id` proves the response is Razorpay's, and a
+ * server-to-server re-read proves the money was actually captured for the
+ * right amount. Only then is the subscription extended.
+ */
+export async function verifyPackagePayment(input: {
+  platformPaymentId: string;
+  razorpayOrderId: string;
+  razorpayPaymentId: string;
+  razorpaySignature: string;
+}): Promise<VerifyPackagePaymentResult> {
+  const parsed = verifySchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Incomplete payment response." };
+  }
+
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") return { error: "Only an owner can complete this payment." };
+
+  const credentials = getPlatformGatewayCredentials();
+  if (!credentials) return { error: "Online payment isn't configured." };
+
+  const service = createServiceClient();
+  const { data: payment } = await service
+    .from("platform_payments")
+    .select("id, organization_id, amount_minor, currency, status, provider_order_id, invoice_number, period_end")
+    .eq("id", parsed.data.platformPaymentId)
+    .maybeSingle();
+
+  if (!payment) return { error: "Payment not found." };
+  // Scoped by hand because the service client bypasses RLS — without this
+  // an owner of one gym could settle another gym's payment row.
+  if (payment.organization_id !== ctx.organization.id) return { error: "Payment not found." };
+
+  if (payment.status === "succeeded") {
+    // The webhook got here first. That is the outcome the payer wanted.
+    return { error: null, invoiceNumber: payment.invoice_number, periodEnd: payment.period_end };
+  }
+  if (payment.status !== "created") return { error: "This payment has already been resolved." };
+  if (payment.provider_order_id && payment.provider_order_id !== parsed.data.razorpayOrderId) {
+    return { error: "This response belongs to a different order." };
+  }
+
+  const signatureOk = razorpayClient.verifyCheckoutSignature(credentials, {
+    orderId: parsed.data.razorpayOrderId,
+    providerPaymentId: parsed.data.razorpayPaymentId,
+    signature: parsed.data.razorpaySignature,
+  });
+  if (!signatureOk) {
+    return { error: "This payment couldn't be verified. Nothing has been charged to your package yet." };
+  }
+
+  let snapshot;
+  try {
+    snapshot = await razorpayClient.fetchPayment(credentials, parsed.data.razorpayPaymentId);
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Couldn't confirm the payment with Razorpay." };
+  }
+
+  if (snapshot.orderId && snapshot.orderId !== parsed.data.razorpayOrderId) {
+    return { error: "That payment belongs to a different order." };
+  }
+  if (snapshot.amountMinor !== payment.amount_minor || snapshot.currency !== payment.currency) {
+    return { error: "The amount captured doesn't match this package." };
+  }
+  if (!snapshot.captured) {
+    return {
+      error:
+        snapshot.status === "authorized"
+          ? "Your payment is authorised but not captured yet — your package will activate shortly."
+          : `Razorpay reports this payment as "${snapshot.status}".`,
+    };
+  }
+
+  const result = await settlePlatformPayment(service, {
+    platformPaymentId: payment.id,
+    providerPaymentId: snapshot.providerPaymentId,
+    providerMetadata: snapshot.metadata,
+  });
+
+  if (result.outcome === "not_found") return { error: "Payment not found." };
+
+  revalidatePath("/dashboard/billing");
+  revalidatePath("/dashboard");
+
+  return result.outcome === "settled"
+    ? { error: null, invoiceNumber: result.invoiceNumber, periodEnd: result.periodEnd }
+    : { error: null };
+}

@@ -1187,6 +1187,88 @@ Both flows collect into the *gym's own* Razorpay account and both settle through
   payments, so testing needs a UPI payment recorded first. Test card `4100 2800 0000 1007`,
   CVV `123`, expiry `12/26`; test UPI `test@razorpay`.
 
+### Platform billing — gym owners paying MyFitDesk (migration `0028`)
+
+**Two Razorpay accounts now exist in this codebase, pointing in opposite directions. Do not confuse
+them.**
+
+| | Member pays the gym | Gym owner pays MyFitDesk |
+| --- | --- | --- |
+| Account | the gym's own, connected in Settings | **MyFitDesk's own**, from env |
+| Credentials | `payment_gateway_integrations`, encrypted per org | `RAZORPAY_KEY_ID`/`_KEY_SECRET` |
+| Tables | `payments`, `document_sequences` | `platform_payments`, `platform_document_sequences` |
+| Webhook | `/api/webhooks/payments/[provider]/[organizationId]` | `/api/webhooks/billing/razorpay` |
+| Code | `features/payment-gateway/` | `features/billing/` |
+
+Keeping them in separate tables is what makes "MyFitDesk's SaaS revenue never appears in a gym's
+takings, and never consumes a number from that gym's invoice book" structural rather than something
+every future query has to remember to filter for.
+
+**An earlier pass in this session got this backwards.** The `RAZORPAY_*` env keys were read as a
+shared platform key that would misroute member payments, so a guard was added ignoring them in
+production. Now that they are MyFitDesk's own account, that guard was wrong twice over — it would
+have blocked real billing, and it left one pair of env vars meaning two opposite things. It has been
+removed: `resolveOrgGateway()` now only ever returns a gym's connected account, and env keys mean
+the platform account and nothing else.
+
+- **Schema** (`0028`): `platform_packages` (MyFitDesk's product catalogue — not org-scoped, since
+  every gym sees the same list), `organization_subscriptions` (one row per org), `platform_payments`,
+  `platform_document_sequences` + `next_platform_invoice_number()`.
+- **RLS is the security model here, not decoration.** `organization_subscriptions` and
+  `platform_payments` have a select policy and **no insert/update/delete policy at all** — a gym
+  owner extending their own `current_period_end` by calling PostgREST with their own token is
+  precisely the attack these tables exist to prevent. Only the service role writes them, which is
+  why `app/dashboard/billing/actions.ts` lives outside `features/**` (same carve-out as
+  `dashboard/staff/actions.ts`). Reads still go through the RLS client. `platform_payments` is
+  owner-only, matching 0025's rule that money is owner-only; the subscription row is readable by
+  staff and trainers too, because the read-only banner has to render for whoever is signed in.
+- **Access is DERIVED from dates, never read off a stored flag.** `resolveBillingAccess()`
+  (`features/billing/access.ts`) computes trialing / active / grace / read_only from
+  `current_period_end` + `grace_days` at read time. A stored "is_active" boolean needs something to
+  flip it as time passes, and the thing that eventually fails to run is how a paying gym ends up
+  locked out at 6am — the same class of bug as the P0.1 membership counts.
+- **It degrades OPEN.** A missing subscription row, an unapplied migration, or a failed read all
+  resolve to full access. Locking every gym out of its own dashboard is a far worse failure than a
+  gym briefly getting access it has not paid for, so `resolveBillingAccess(null)` returns `active`
+  and `getSessionContext` swallows the read error.
+- **Enforcement is in the server actions, not the UI.** `assertBillingWriteAccess` /
+  `billingWriteError` (`core/auth/billing-guard.ts`) guard 20 mutations across members,
+  subscriptions, plans, branches, `recordPayment`, and staff invites/logins. Deliberately **not**
+  guarded: reading anything; resolving money already in flight (`confirmPayment`,
+  `cancelPendingPayment`, `refundPayment` — stranding a member's payment because the gym owes
+  MyFitDesk would make a billing problem into the member's problem); Settings; and everything under
+  `/dashboard/billing`, since locking an owner out of the renew screen is self-defeating.
+- **Session cost stayed flat.** The subscription joins the existing parallel batch in
+  `getSessionContext` rather than adding a round trip — `organization_subscriptions_select` already
+  restricts the caller to their own org's row, so an unfiltered select returns exactly that one row
+  (the same trick the branches query uses). Still 1 round trip, as after the P1 pass.
+- **Renewal extends from the existing end date** when renewing early, and from today when renewing
+  after expiry — an owner is never punished for paying ahead, and never back-dated into a period
+  they did not have. `settlePlatformPayment()` is shared by the verify action and the webhook and is
+  idempotent by ordering: the status-guarded UPDATE runs first, and only a row it actually moved
+  gets an invoice number and a period extension. Without that, Razorpay sending both
+  `payment.captured` and `order.paid` would hand the gym two months for one payment.
+- **New orgs get a 14-day trial** via an `after insert` trigger on `organizations` (SECURITY
+  DEFINER, since no insert policy exists) — on the table rather than inside `complete_gym_signup()`
+  so every creation path is covered. **Existing orgs are backfilled with 365 days** and a null
+  package, so nothing already running is disrupted or shown a package it never bought.
+- **Packages are deliberately not seeded.** Prices are a commercial decision and this project's rule
+  is that no screen shows a number nobody entered. `supabase/seed/platform-packages.example.sql` has
+  a ready `insert ... on conflict do update` with clearly-marked placeholder tiers — set real prices,
+  then run it in the SQL Editor. Until then the billing page shows an honest empty state and access
+  is unaffected.
+- **Auto-debit is not built** (owner decision: manual renewal now, auto-debit later). The columns it
+  needs — `auto_renew`, `provider_subscription_id`, `provider_mandate_id` — are already on
+  `organization_subscriptions`, so switching a gym to a Razorpay Subscriptions mandate later is a row
+  update plus a mandate flow, not a migration of live billing data.
+- **Verified**: `resolveBillingAccess` exercised directly, 16/16 — trial, active, both grace
+  boundaries, `grace_days: 0`, cancelled-but-paid, and both degrade-open paths. `tsc`/`eslint`
+  (0 errors)/`next build` all clean. **Not verified**: migration `0028` has not been applied to the
+  live project (this environment has REST access but no DDL path), so nothing here has run against
+  real Postgres — the trigger, the backfill, the RLS shape and `next_platform_invoice_number()` are
+  all unexercised. No package payment has been made, since completing Razorpay's modal requires
+  entering card details, which this environment does not do.
+
 ### OPEN: the email layout in this repo and the one pasted into Supabase have drifted
 
 Not a bug to fix blindly — an unresolved decision, recorded here so it isn't lost. Two different
