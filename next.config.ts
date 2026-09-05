@@ -19,6 +19,15 @@ const nextConfig: NextConfig = {
       dynamic: 20,
       static: 180,
     },
+    // Default is 1MB. replaceMemberAvatar (features/members/actions.ts)
+    // accepts a member's original photo — up to MAX_AVATAR_UPLOAD_BYTES
+    // (5MB, core/storage/avatar-limits.ts) — as a Server Action argument, so
+    // the framework-level cap has to clear that plus multipart/form-data's
+    // own overhead (boundaries, part headers) before the app's own size
+    // check ever runs.
+    serverActions: {
+      bodySizeLimit: "6mb",
+    },
   },
 };
 
