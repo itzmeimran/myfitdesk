@@ -19,9 +19,8 @@ const updateGymProfileSchema = z.object({
   contactEmail: z
     .string()
     .trim()
-    .email("Enter a valid email.")
-    .nullish()
-    .or(z.literal("")),
+    .min(1, "Enter a contact email.")
+    .email("Enter a valid email."),
   opensAt: z.string().trim().nullish(),
   closesAt: z.string().trim().nullish(),
   address: z
@@ -109,7 +108,7 @@ export async function updateGymProfile(
       default_timezone: parsed.data.timezone,
       default_currency: parsed.data.currency,
       contact_phone: contactPhoneE164,
-      contact_email: parsed.data.contactEmail || null,
+      contact_email: parsed.data.contactEmail,
       opens_at: parsed.data.opensAt || null,
       closes_at: parsed.data.closesAt || null,
       address_line: parsed.data.address,

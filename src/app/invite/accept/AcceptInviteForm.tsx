@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { acceptInvitation, type AcceptInviteState } from "./actions";
 import { ButtonLabel } from "@/components/ButtonLabel";
+import { RequiredMark } from "@/components/RequiredMark";
 import { ConfirmIcon } from "@/core/ui/icons";
 
 const initialState: AcceptInviteState = { error: null };
@@ -42,6 +43,7 @@ export function AcceptInviteForm({
             <label className="flex flex-col gap-1.5">
               <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
                 First name
+                <RequiredMark />
               </span>
               <input
                 name="firstName"
@@ -67,6 +69,7 @@ export function AcceptInviteForm({
           <label className="flex flex-col gap-1.5">
             <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
               New password
+              <RequiredMark />
             </span>
             <input
               name="password"

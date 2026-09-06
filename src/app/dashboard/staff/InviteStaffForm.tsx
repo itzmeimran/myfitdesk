@@ -37,7 +37,7 @@ export function InviteStaffForm({ branches }: { branches: Branch[] }) {
       <input
         name="email"
         type="email"
-        placeholder="Email address"
+        placeholder="Email address *"
         required
         className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
       />
@@ -62,7 +62,7 @@ export function InviteStaffForm({ branches }: { branches: Branch[] }) {
             className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
           >
             <option value="" disabled>
-              Pick a branch
+              Pick a branch *
             </option>
             {branches.map((b) => (
               <option key={b.id} value={b.id}>

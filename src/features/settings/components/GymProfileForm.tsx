@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { updateGymProfile, type UpdateGymProfileState } from "@/features/settings/actions";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { ButtonLabel } from "@/components/ButtonLabel";
+import { RequiredMark } from "@/components/RequiredMark";
 import { SaveIcon } from "@/core/ui/icons";
 import {
   GEO,
@@ -81,7 +82,10 @@ export function GymProfileForm({
       </span>
 
       <label className="flex flex-col gap-1.5">
-        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Gym name</span>
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+          Gym name
+          <RequiredMark />
+        </span>
         <input
           name="name"
           defaultValue={name}
@@ -93,11 +97,17 @@ export function GymProfileForm({
 
       <div className="grid grid-cols-2 gap-2.5">
         <label className="flex flex-col gap-1.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Timezone</span>
+          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+            Timezone
+            <RequiredMark />
+          </span>
           <input name="timezone" defaultValue={timezone} required className={inputClass(!!errors.timezone)} />
         </label>
         <label className="flex flex-col gap-1.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Currency</span>
+          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+            Currency
+            <RequiredMark />
+          </span>
           <input
             name="currency"
             defaultValue={currency}
@@ -135,11 +145,15 @@ export function GymProfileForm({
       </label>
 
       <label className="flex flex-col gap-1.5">
-        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Email</span>
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+          Email
+          <RequiredMark />
+        </span>
         <input
           type="email"
           name="contactEmail"
           defaultValue={contactEmail ?? ""}
+          required
           className={inputClass(!!errors.contactEmail)}
         />
         {errors.contactEmail ? (
@@ -148,19 +162,26 @@ export function GymProfileForm({
       </label>
 
       <label className="flex flex-col gap-1.5">
-        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Street address</span>
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+          Street address
+          <RequiredMark />
+        </span>
         <textarea
           name="address"
           rows={2}
           defaultValue={address ?? ""}
           placeholder="2nd Floor, 100 Ft Road, Indiranagar"
+          required
           className={`${inputClass(!!errors.address)} resize-none leading-relaxed`}
         />
         {errors.address ? <span className="text-[10px] font-semibold text-accent">{errors.address}</span> : null}
       </label>
 
       <label className="flex flex-col gap-1.5">
-        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Country</span>
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+          Country
+          <RequiredMark />
+        </span>
         <select
           name="country"
           value={selectedCountry}
@@ -169,6 +190,7 @@ export function GymProfileForm({
             setSelectedState("");
             setSelectedCity("");
           }}
+          required
           className={inputClass(!!errors.country)}
         >
           <option value="">Select country</option>
@@ -183,7 +205,10 @@ export function GymProfileForm({
 
       <div className="grid grid-cols-2 gap-2.5">
         <label className="flex flex-col gap-1.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">State</span>
+          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+            State
+            <RequiredMark />
+          </span>
           <select
             name="state"
             value={selectedState}
@@ -192,6 +217,7 @@ export function GymProfileForm({
               setSelectedCity("");
             }}
             disabled={!selectedCountry}
+            required
             className={`${inputClass(!!errors.state)} disabled:opacity-50`}
           >
             <option value="">Select state</option>
@@ -204,7 +230,10 @@ export function GymProfileForm({
           {errors.state ? <span className="text-[10px] font-semibold text-accent">{errors.state}</span> : null}
         </label>
         <label className="flex flex-col gap-1.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">City</span>
+          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+            City
+            <RequiredMark />
+          </span>
           {/* P4.6: free text with suggestions, not a closed <select> — a
               state has a genuinely fixed, enumerable set of divisions, but
               a city list can never be exhaustive. The old strict dropdown
@@ -220,6 +249,7 @@ export function GymProfileForm({
             value={selectedCity}
             onChange={(e) => handleCityChange(e.target.value)}
             disabled={!selectedState}
+            required
             placeholder={selectedState ? "e.g. Kadapa" : "Select a state first"}
             className={`${inputClass(!!errors.city)} disabled:opacity-50`}
           />
@@ -233,7 +263,10 @@ export function GymProfileForm({
       </div>
 
       <label className="flex flex-col gap-1.5">
-        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Postal code</span>
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+          Postal code
+          <RequiredMark />
+        </span>
         <input
           name="postalCode"
           value={pincode}
@@ -241,6 +274,7 @@ export function GymProfileForm({
           inputMode="numeric"
           maxLength={6}
           placeholder="560038"
+          required
           className={`${inputClass(!!errors.postalCode || (pincode.length === 6 && !isValidIndianPincode(pincode)))} tracking-[0.08em]`}
         />
         {errors.postalCode ? (

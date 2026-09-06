@@ -59,7 +59,7 @@ export function RecordPaymentForm({
       <div className="grid grid-cols-2 gap-2.5">
         <input
           name="amountRupees"
-          placeholder="Amount (₹)"
+          placeholder="Amount (₹) *"
           required
           className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
         />

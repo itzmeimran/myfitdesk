@@ -5,6 +5,7 @@ import { sellMembership, type SellMembershipState } from "@/features/subscriptio
 import type { PlanRow } from "@/features/subscriptions/queries";
 import { todayIsoDate } from "@/core/dates/add-days";
 import { ButtonLabel } from "@/components/ButtonLabel";
+import { RequiredMark } from "@/components/RequiredMark";
 import { RenewIcon } from "@/core/ui/icons";
 
 const initialState: SellMembershipState = { error: null };
@@ -81,7 +82,7 @@ export function SellMembershipForm({
         <div className="grid grid-cols-2 gap-2.5">
           <input
             name="planName"
-            placeholder="Membership name"
+            placeholder="Membership name *"
             required
             className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
           />
@@ -89,7 +90,7 @@ export function SellMembershipForm({
             name="durationDays"
             type="number"
             min="1"
-            placeholder="Duration (days)"
+            placeholder="Duration (days) *"
             required
             className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
           />
@@ -97,17 +98,23 @@ export function SellMembershipForm({
       ) : null}
 
       <div className="grid grid-cols-2 gap-2.5">
-        <input
-          name="startDate"
-          type="date"
-          defaultValue={todayIsoDate()}
-          required
-          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-        />
+        <label className="flex flex-col gap-1">
+          <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">
+            Start date
+            <RequiredMark />
+          </span>
+          <input
+            name="startDate"
+            type="date"
+            defaultValue={todayIsoDate()}
+            required
+            className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
+          />
+        </label>
         <input
           key={selectedPlan?.id ?? "custom"}
           name="priceRupees"
-          placeholder="Price paid (₹)"
+          placeholder="Price paid (₹) *"
           defaultValue={
             selectedPlan ? (selectedPlan.list_price_minor / 100).toFixed(2) : undefined
           }

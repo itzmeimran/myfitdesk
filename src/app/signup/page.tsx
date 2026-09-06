@@ -12,6 +12,7 @@ import { BrandLockup } from "@/core/brand/BrandLockup";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { RefreshIcon, AddIcon } from "@/core/ui/icons";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
+import { RequiredMark } from "@/components/RequiredMark";
 
 const initialState: SignUpState = { error: null, needsEmailConfirmation: false, email: null };
 const initialResendState: ResendConfirmationState = { error: null, resent: false };
@@ -81,6 +82,7 @@ export default function SignUpPage() {
             <label className="flex flex-col gap-1.5">
               <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
                 First name
+                <RequiredMark />
               </span>
               <input
                 name="firstName"
@@ -106,6 +108,7 @@ export default function SignUpPage() {
           <label className="flex flex-col gap-1.5">
             <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
               Gym name
+              <RequiredMark />
             </span>
             <input
               name="gymName"
@@ -118,6 +121,7 @@ export default function SignUpPage() {
           <label className="flex flex-col gap-1.5">
             <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
               Email
+              <RequiredMark />
             </span>
             <input
               name="email"
@@ -143,6 +147,7 @@ export default function SignUpPage() {
           <label className="flex flex-col gap-1.5">
             <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
               Password
+              <RequiredMark />
             </span>
             <input
               name="password"
@@ -160,6 +165,7 @@ export default function SignUpPage() {
           <label className="flex flex-col gap-1.5">
             <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
               Confirm password
+              <RequiredMark />
             </span>
             <input
               name="confirmPassword"

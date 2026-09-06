@@ -7,6 +7,7 @@ import { ButtonLabel } from "@/components/ButtonLabel";
 import { DeleteIcon, CancelIcon, NextIcon, BackIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { requestAccountDeletion, type DeleteAccountState } from "@/features/settings/account-actions";
+import { RequiredMark } from "@/components/RequiredMark";
 
 const initialState: DeleteAccountState = { error: null };
 
@@ -82,6 +83,7 @@ export function DeleteAccountSheet({ isOwner }: { isOwner: boolean }) {
             <label className="flex flex-col gap-1.5">
               <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
                 Current password
+                <RequiredMark />
               </span>
               <input
                 type="password"

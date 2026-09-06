@@ -69,7 +69,7 @@ export function CreateStaffLoginForm({ branches }: { branches: Branch[] }) {
       <div className="grid grid-cols-2 gap-2.5">
         <input
           name="firstName"
-          placeholder="First name"
+          placeholder="First name *"
           required
           className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
         />
@@ -82,7 +82,7 @@ export function CreateStaffLoginForm({ branches }: { branches: Branch[] }) {
 
       <input
         name="username"
-        placeholder="Username, e.g. priya.branch1"
+        placeholder="Username, e.g. priya.branch1 *"
         autoCapitalize="none"
         autoCorrect="off"
         required
@@ -108,7 +108,7 @@ export function CreateStaffLoginForm({ branches }: { branches: Branch[] }) {
           className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
         >
           <option value="" disabled>
-            Pick a branch
+            Pick a branch *
           </option>
           {branches.map((b) => (
             <option key={b.id} value={b.id}>
