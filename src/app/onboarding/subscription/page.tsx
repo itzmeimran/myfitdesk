@@ -5,7 +5,6 @@ import { createClient } from "@/core/db/server-client";
 import { listActivePackages } from "@/features/billing/queries";
 import { isPlatformBillingConfigured } from "@/features/billing/server/platform-gateway";
 import { PackagePicker } from "@/features/billing/components/PackagePicker";
-import { OnboardingCheckoutButton } from "@/features/onboarding/components/OnboardingCheckoutButton";
 
 function formatDate(iso: string | null): string {
   if (!iso) return "—";
@@ -74,10 +73,7 @@ export default async function OnboardingSubscriptionPage() {
             <p className="text-[12px] text-mute">Continue on your free trial for now.</p>
           </div>
         ) : (
-          <PackagePicker
-            packages={packages}
-            renderAction={(p) => <OnboardingCheckoutButton packageId={p.id} label="Choose this package" />}
-          />
+          <PackagePicker packages={packages} mode="onboarding" />
         )}
 
         <Link

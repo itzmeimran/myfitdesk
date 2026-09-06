@@ -1,8 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { formatMinor } from "@/core/money/format";
 import type { PlatformPackage } from "@/features/billing/queries";
+import { BillingCheckoutButton } from "@/features/billing/components/BillingCheckoutButton";
 
 /**
  * A package's `code` carries its tier and period as `<tier>_monthly` /
@@ -35,18 +37,26 @@ type Period = "monthly" | "yearly";
 export function PackagePicker({
   packages,
   currentPackageId,
-  renderAction,
+  mode = "billing",
 }: {
   packages: PlatformPackage[];
   /** Only the dashboard billing page passes this — highlights the tier the
    * org is currently subscribed to. Onboarding has no subscription yet. */
   currentPackageId?: string | null;
-  /** `isFeatured` is true for the ink-highlighted "Recommended" card — its
-   * background is dark, so a caller's CTA should stay a solid-fill variant
-   * there rather than an outline one (an ink-bordered outline button on an
-   * ink card background would be invisible). */
-  renderAction: (pkg: PlatformPackage, isCurrent: boolean, isFeatured: boolean) => React.ReactNode;
+  /** Which screen this picker is on, which is the only thing that differs
+   * between the two: onboarding shows one identical solid CTA per card and
+   * moves on to the dashboard once a package activates, while the billing
+   * page labels the subscribed tier "Renew", outlines the non-featured
+   * cards, and stays put after renewing.
+   *
+   * This is deliberately a plain string rather than the `renderAction`
+   * render-prop it replaces. Both call sites are Server Components, and a
+   * function cannot cross the RSC boundary into a Client Component — that
+   * threw "Functions cannot be passed directly to Client Components" on
+   * every single /dashboard/billing and /onboarding/subscription load. */
+  mode?: "billing" | "onboarding";
 }) {
+  const router = useRouter();
   const tiers = useMemo(() => {
     const byTier = new Map<string, { monthly?: PlatformPackage; yearly?: PlatformPackage; sortOrder: number }>();
     packages.forEach((p, index) => {
@@ -166,7 +176,15 @@ export function PackagePicker({
                 </ul>
               ) : null}
 
-              {renderAction(p, isCurrent, isFeatured)}
+              <BillingCheckoutButton
+                packageId={p.id}
+                label={mode === "onboarding" ? "Choose this package" : isCurrent ? "Renew" : "Choose"}
+                // The featured card's background is ink, so an outline
+                // button would be invisible on it — it always gets the
+                // solid fill, as does the tier the org is already on.
+                variant={mode === "onboarding" || isCurrent || isFeatured ? "primary" : "secondary"}
+                onActivated={mode === "onboarding" ? () => router.push("/dashboard") : undefined}
+              />
             </div>
           );
         })}

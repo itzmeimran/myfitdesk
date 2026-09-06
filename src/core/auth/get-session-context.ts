@@ -3,6 +3,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/core/db/server-client";
 import { isMissingTableError } from "@/core/db/missing-table";
+import { isJwtClockSkewError, JWT_SKEW_RETRY_DELAYS_MS, delay } from "@/core/db/clock-skew";
 import { resolveBillingAccess, type BillingAccess, type SubscriptionRow } from "@/features/billing/access";
 import type { Database } from "@/core/db/database.types";
 
@@ -93,18 +94,36 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
   // trip: `organization_subscriptions_select` already restricts the caller
   // to their own organization's row, so an unfiltered select returns
   // exactly that one row — the same trick the branches query relies on.
-  const [membershipResult, branchesResult, subscriptionResult] = await Promise.all([
-    supabase
-      .from("staff_memberships")
-      .select("*, organization:organizations(*)")
-      .eq("user_id", userId)
-      .limit(1),
-    supabase.from("branches").select("*").order("created_at", { ascending: true }),
-    supabase
-      .from("organization_subscriptions")
-      .select("status, current_period_end, grace_days, platform_packages(max_branches, max_members, max_staff)")
-      .limit(1),
-  ]);
+  const loadSessionRows = () =>
+    Promise.all([
+      supabase
+        .from("staff_memberships")
+        .select("*, organization:organizations(*)")
+        .eq("user_id", userId)
+        .limit(1),
+      supabase.from("branches").select("*").order("created_at", { ascending: true }),
+      supabase
+        .from("organization_subscriptions")
+        .select("status, current_period_end, grace_days, platform_packages(max_branches, max_members, max_staff)")
+        .limit(1),
+    ]);
+
+  // This is the first Supabase call of every single request, and the one
+  // that runs immediately after the proxy may have refreshed the session
+  // cookie — which is exactly when a brand-new access token can be
+  // rejected by PostgREST for being a fraction of a second early ("JWT
+  // issued at future"; see core/db/clock-skew.ts). That took the whole
+  // dashboard down intermittently, because both errors below `throw`.
+  //
+  // Waiting the skew out here also covers the queries each page runs
+  // afterwards: by the time this resolves, the token is no longer early.
+  let results = await loadSessionRows();
+  for (const wait of JWT_SKEW_RETRY_DELAYS_MS) {
+    if (!results.some((result) => isJwtClockSkewError(result.error))) break;
+    await delay(wait);
+    results = await loadSessionRows();
+  }
+  const [membershipResult, branchesResult, subscriptionResult] = results;
 
   // Billing must never be the reason the whole app fails to load. A missing
   // table (migration 0028 not applied) or any read error degrades to full

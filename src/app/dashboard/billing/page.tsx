@@ -11,7 +11,6 @@ import {
   listPlatformPayments,
 } from "@/features/billing/queries";
 import { isPlatformBillingConfigured } from "@/features/billing/server/platform-gateway";
-import { BillingCheckoutButton } from "@/features/billing/components/BillingCheckoutButton";
 import { PackagePicker } from "@/features/billing/components/PackagePicker";
 
 function formatDate(iso: string | null): string {
@@ -169,13 +168,6 @@ export default async function BillingPage({
           <PackagePicker
             packages={packages}
             currentPackageId={subscription?.packageId ?? null}
-            renderAction={(p, isCurrent, isFeatured) => (
-              <BillingCheckoutButton
-                packageId={p.id}
-                label={isCurrent ? "Renew" : "Choose"}
-                variant={isCurrent || isFeatured ? "primary" : "secondary"}
-              />
-            )}
           />
         )}
       </section>
