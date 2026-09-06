@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
+import { PaymentProcessingOverlay } from "@/components/PaymentProcessingOverlay";
+import { usePaymentSettlement } from "@/features/payment-gateway/use-payment-settlement";
 import { createPackageOrder, verifyPackagePayment } from "@/app/dashboard/billing/actions";
 import { loadCheckoutScript, type CheckoutResponse } from "@/features/payment-gateway/checkout-script";
 
@@ -27,25 +29,34 @@ export function BillingCheckoutButton({
   packageId,
   label,
   variant = "primary",
-  onActivated,
+  activatedHref,
 }: {
   packageId: string;
   label: string;
   variant?: "primary" | "secondary";
-  /** Called after a successful, verified activation — e.g. the onboarding
-   * subscription step uses this to move on to the dashboard instead of
-   * staying put the way the billing page does. */
-  onActivated?: () => void;
+  /** Where to go after a successful, verified activation — the onboarding
+   * subscription step moves on to the dashboard, while renewing from the
+   * billing page stays put and simply refreshes (omit it).
+   *
+   * A plain href rather than a callback so the whole post-payment sequence
+   * — verify, then refresh or navigate — is owned here, which is what lets
+   * the overlay below stay up until the new state is actually on screen. */
+  activatedHref?: string;
 }) {
   const router = useRouter();
   const toast = useToast();
-  const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const settlement = usePaymentSettlement();
+  const { pending, phase } = settlement;
 
   async function handleVerify(platformPaymentId: string, response: CheckoutResponse) {
-    setPending(true);
-    setNote("Confirming your payment…");
+    // Razorpay's modal has just closed with the money taken. From here to
+    // the moment the new package is on screen, the screen is blocked —
+    // see PaymentProcessingOverlay for why this is not an inline note.
+    setNote(null);
+    setError(null);
+    settlement.startVerifying();
 
     let result;
     try {
@@ -56,34 +67,44 @@ export function BillingCheckoutButton({
         razorpaySignature: response.razorpay_signature ?? "",
       });
     } catch {
-      setPending(false);
-      setNote(null);
+      // Drop the overlay: this needs reading and deciding on, not a
+      // spinner. The refresh still runs, in case the webhook got there.
+      settlement.abandon();
       router.refresh();
       setError(
         "Couldn't confirm your payment from here — if money was deducted, it will still activate your package shortly once we hear from Razorpay. Refresh in a minute to check.",
       );
       return;
     }
-    setPending(false);
-    setNote(null);
-
-    // Refresh regardless: if the webhook already activated the package, the
-    // page should show that even when this call reported a problem.
-    router.refresh();
 
     if (result.error) {
+      settlement.abandon();
+      // Refresh regardless: if the webhook already activated the package,
+      // the page should show that even when this call reported a problem.
+      router.refresh();
       setError(result.error);
       return;
     }
+
     toast.success(
       result.invoiceNumber ? `Package activated — invoice ${result.invoiceNumber}.` : "Package activated.",
     );
-    onActivated?.();
+
+    // Verified. The package is real now, but the page is still showing the
+    // old one — keep the overlay up across the refetch so it changes while
+    // the user is being told it is changing, rather than a few seconds
+    // later out of nowhere. The effect above lowers it once this settles;
+    // on the onboarding path the component unmounts into the dashboard
+    // with the overlay still covering the swap.
+    settlement.settle(() => {
+      if (activatedHref) router.push(activatedHref);
+      else router.refresh();
+    });
   }
 
   async function handleClick() {
     if (pending) return;
-    setPending(true);
+    settlement.startAttempt();
     setError(null);
     setNote(null);
 
@@ -94,12 +115,12 @@ export function BillingCheckoutButton({
       // A network drop calling the server action itself, not a returned
       // `{ error }` — same user-facing outcome either way: stop the
       // spinner and let them retry, rather than leaving it stuck.
-      setPending(false);
+      settlement.abandon();
       setError("Couldn't reach the server. Check your connection and try again.");
       return;
     }
     if (created.error || !created.session) {
-      setPending(false);
+      settlement.abandon();
       setError(created.error ?? "Couldn't start checkout.");
       return;
     }
@@ -107,14 +128,14 @@ export function BillingCheckoutButton({
     try {
       await loadCheckoutScript();
     } catch {
-      setPending(false);
+      settlement.abandon();
       setError("Couldn't load Razorpay Checkout. Check the connection and try again.");
       return;
     }
 
     const Razorpay = window.Razorpay;
     if (!Razorpay) {
-      setPending(false);
+      settlement.abandon();
       setError("Razorpay Checkout isn't available in this browser.");
       return;
     }
@@ -135,14 +156,15 @@ export function BillingCheckoutButton({
       },
       modal: {
         ondismiss: () => {
-          setPending(false);
+          if (settlement.wasCaptured()) return;
+          settlement.abandon();
           setNote("Checkout closed — nothing has been charged.");
         },
       },
     });
 
     checkout.on("payment.failed", (response) => {
-      setPending(false);
+      settlement.abandon();
       setError(response.error?.description ?? "The payment failed. Nothing has been charged.");
     });
 
@@ -151,6 +173,15 @@ export function BillingCheckoutButton({
 
   return (
     <div className="flex flex-col gap-1.5">
+      <PaymentProcessingOverlay
+        open={phase !== null}
+        title={phase === "settling" ? "Activating your package…" : "Confirming your payment…"}
+        detail={
+          phase === "settling"
+            ? "Payment confirmed. Setting up your subscription — this only takes a moment."
+            : "Please don't close this window or press back while we confirm it with Razorpay."
+        }
+      />
       <button
         type="button"
         disabled={pending}

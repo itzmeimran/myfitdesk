@@ -1,7 +1,6 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import { formatMinor } from "@/core/money/format";
 import type { PlatformPackage } from "@/features/billing/queries";
 import { BillingCheckoutButton } from "@/features/billing/components/BillingCheckoutButton";
@@ -56,7 +55,6 @@ export function PackagePicker({
    * every single /dashboard/billing and /onboarding/subscription load. */
   mode?: "billing" | "onboarding";
 }) {
-  const router = useRouter();
   const tiers = useMemo(() => {
     const byTier = new Map<string, { monthly?: PlatformPackage; yearly?: PlatformPackage; sortOrder: number }>();
     packages.forEach((p, index) => {
@@ -183,7 +181,7 @@ export function PackagePicker({
                 // button would be invisible on it — it always gets the
                 // solid fill, as does the tier the org is already on.
                 variant={mode === "onboarding" || isCurrent || isFeatured ? "primary" : "secondary"}
-                onActivated={mode === "onboarding" ? () => router.push("/dashboard") : undefined}
+                activatedHref={mode === "onboarding" ? "/dashboard" : undefined}
               />
             </div>
           );

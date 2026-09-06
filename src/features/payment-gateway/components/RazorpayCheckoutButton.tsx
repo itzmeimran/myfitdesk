@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
+import { PaymentProcessingOverlay } from "@/components/PaymentProcessingOverlay";
+import { usePaymentSettlement } from "@/features/payment-gateway/use-payment-settlement";
 import { createCheckoutOrder, verifyCheckoutPayment } from "@/features/payment-gateway/checkout-actions";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { CardIcon } from "@/core/ui/icons";
@@ -37,41 +39,62 @@ export function RazorpayCheckoutButton({
 }) {
   const router = useRouter();
   const toast = useToast();
-  const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  // `notify` below defers onSettled (the sheet closing itself) until the
+  // refreshed page is in — see the hook.
+  const settlement = usePaymentSettlement(onSettled);
+  const { pending, phase } = settlement;
 
   async function handleVerify(response: CheckoutResponse) {
-    setPending(true);
-    setNote("Verifying payment…");
-    const result = await verifyCheckoutPayment({
-      paymentId,
-      razorpayOrderId: response.razorpay_order_id ?? "",
-      razorpayPaymentId: response.razorpay_payment_id ?? "",
-      razorpaySignature: response.razorpay_signature ?? "",
-    });
-    setPending(false);
+    // The modal has closed with the member's money taken. Block the screen
+    // until the payment actually reads as paid — see
+    // PaymentProcessingOverlay.
     setNote(null);
+    setError(null);
+    settlement.startVerifying();
+
+    let result;
+    try {
+      result = await verifyCheckoutPayment({
+        paymentId,
+        razorpayOrderId: response.razorpay_order_id ?? "",
+        razorpayPaymentId: response.razorpay_payment_id ?? "",
+        razorpaySignature: response.razorpay_signature ?? "",
+      });
+    } catch {
+      // Without this the overlay would have nothing to lower it — a
+      // blocking screen that cannot be dismissed is worse than no overlay.
+      // The payment stays pending, which is the safe direction: the
+      // webhook settles it, or an owner confirms it by hand.
+      settlement.abandon();
+      router.refresh();
+      setError(
+        "Couldn't confirm this payment from here. If the money was taken it will settle shortly — check this payment again in a minute rather than charging it twice.",
+      );
+      return;
+    }
 
     if (result.error) {
+      settlement.abandon();
       setError(result.error);
       return;
     }
 
     toast.success(result.invoiceNumber ? `Payment received — invoice ${result.invoiceNumber}.` : "Payment received.");
-    router.refresh();
-    onSettled?.();
+
+    settlement.settle(() => router.refresh(), { notify: true });
   }
 
   async function handleClick() {
     if (pending) return;
-    setPending(true);
+    settlement.startAttempt();
     setError(null);
     setNote(null);
 
     const created = await createCheckoutOrder(paymentId);
     if (created.error || !created.session) {
-      setPending(false);
+      settlement.abandon();
       setError(created.error ?? "Couldn't start checkout.");
       return;
     }
@@ -79,14 +102,14 @@ export function RazorpayCheckoutButton({
     try {
       await loadCheckoutScript();
     } catch {
-      setPending(false);
+      settlement.abandon();
       setError("Couldn't load Razorpay Checkout. Check the connection and try again.");
       return;
     }
 
     const Razorpay = window.Razorpay;
     if (!Razorpay) {
-      setPending(false);
+      settlement.abandon();
       setError("Razorpay Checkout isn't available in this browser.");
       return;
     }
@@ -107,14 +130,15 @@ export function RazorpayCheckoutButton({
       },
       modal: {
         ondismiss: () => {
-          setPending(false);
+          if (settlement.wasCaptured()) return;
+          settlement.abandon();
           setNote("Checkout closed — this payment is still pending.");
         },
       },
     });
 
     checkout.on("payment.failed", (response) => {
-      setPending(false);
+      settlement.abandon();
       setError(response.error?.description ?? "The payment failed. Nothing has been charged for this attempt.");
     });
 
@@ -125,6 +149,15 @@ export function RazorpayCheckoutButton({
 
   return (
     <div className="flex flex-col gap-1.5">
+      <PaymentProcessingOverlay
+        open={phase !== null}
+        title={phase === "settling" ? "Recording the payment…" : "Confirming the payment…"}
+        detail={
+          phase === "settling"
+            ? "Payment confirmed. Updating the member's record and generating the receipt."
+            : "Please don't close this window or press back while we confirm it with Razorpay."
+        }
+      />
       <button
         type="button"
         disabled={pending}
