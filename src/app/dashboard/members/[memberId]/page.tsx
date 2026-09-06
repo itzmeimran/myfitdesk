@@ -12,7 +12,6 @@ import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { methodLabel } from "@/features/payments/method-label";
 import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
 import { SellMembershipSheet } from "@/features/subscriptions/components/SellMembershipSheet";
-import { ExtendMembershipSheet } from "@/features/subscriptions/components/ExtendMembershipSheet";
 import { RecordPaymentSheet } from "@/features/payments/components/RecordPaymentSheet";
 import { PaymentHistoryList, type PaymentHistoryEntry } from "@/features/payments/components/PaymentHistoryList";
 import { RemindSheet } from "@/features/members/components/RemindSheet";
@@ -20,7 +19,7 @@ import { EditMemberSheet } from "@/features/members/components/EditMemberSheet";
 import { DeleteMemberSheet } from "@/features/members/components/DeleteMemberSheet";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { daysBetweenIso, deriveMembershipStatus, pickCurrentTerm, todayIsoInTimeZone } from "@/core/membership/status";
+import { deriveMembershipStatus, pickCurrentTerm, todayIsoInTimeZone } from "@/core/membership/status";
 import { Avatar } from "@/components/Avatar";
 import { freezeSubscription, unfreezeSubscription } from "@/features/subscriptions/actions";
 import { SubmitButton } from "@/components/SubmitButton";
@@ -109,17 +108,6 @@ export default async function MemberDetailPage({
   const periodLabel = currentSub
     ? `${formatIsoDate(currentSub.start_date, false)} – ${formatIsoDate(currentSub.end_date, true)}`
     : null;
-
-  const extendLabel = currentSub
-    ? `Extend ${currentSub.plan_name_snapshot} — ${formatMinor(currentSub.agreed_price_minor, currentSub.currency)}`
-    : "Sell a membership";
-  // Extend has no start-date input of its own (see extendMembership) — the
-  // duration it offers a custom membership is however long the member's
-  // *current* term already runs, so re-extending keeps the same cadence
-  // instead of asking the owner to remember or re-enter it.
-  const currentDurationDays = currentSub
-    ? daysBetweenIso(currentSub.start_date, currentSub.end_date) + 1
-    : 0;
 
   const paymentEntries: PaymentHistoryEntry[] = payments.map((p) => {
     const coveringSub = p.subscription_id ? subscriptions.find((s) => s.id === p.subscription_id) : null;
@@ -210,15 +198,11 @@ export default async function MemberDetailPage({
               <span className="text-[12.5px] font-bold">{periodLabel}</span>
             </div>
 
-            <ExtendMembershipSheet
+            <RecordPaymentSheet
               memberId={member.id}
-              subscriptionId={currentSub.id}
-              planId={currentSub.plan_id}
-              planName={currentSub.plan_name_snapshot}
-              currentEndDate={currentSub.end_date}
-              currentDurationDays={currentDurationDays}
-              agreedPriceMinor={currentSub.agreed_price_minor}
-              label={extendLabel}
+              subscriptions={subscriptions}
+              label="Add payment"
+              variant="primary"
             />
             <div className="flex gap-2">
               <RemindSheet name={memberName} memberId={member.id} phone={member.phone_e164} />
@@ -262,15 +246,7 @@ export default async function MemberDetailPage({
       </div>
 
       <div className="flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2.5">
-          <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">Payment history</span>
-          <RecordPaymentSheet
-            memberId={member.id}
-            subscriptions={subscriptions}
-            label="Record payment"
-            variant="link"
-          />
-        </div>
+        <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">Payment history</span>
 
         {paymentEntries.length === 0 ? (
           <p className="border-[1.5px] border-line px-4 py-6 text-center text-[12px] text-mute">
