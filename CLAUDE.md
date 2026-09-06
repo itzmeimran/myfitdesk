@@ -1934,14 +1934,19 @@ request.
   cases — clean center-crop, no visible artifacts or pixelation, alpha preserved. `tsc`, `eslint`,
   and `next build` all clean (build used the same temporary placeholder-`.env.local` pattern as
   every other build-only verification in this file, removed immediately after).
-- **Not verified**: migration `0029` has not run against the live project (this environment has no
-  DDL path — see Known gotchas), so the new `avatar_path` column, the bucket's new
+- **Migration `0029` has since been applied to the live project** (by the owner via the SQL Editor
+  — this environment has REST access to Supabase but no DDL path, same as every other migration
+  noted this way in this file). Not yet re-verified from this environment against the live
+  database, though, since it still has no network egress to Supabase and no `.env.local`/
+  credentials to test with (see Known gotchas) — so the new `avatar_path` column, the bucket's new
   `file_size_limit`/`allowed_mime_types`, and the missing-column fallback's actual trigger condition
-  are unexercised against real Postgres/Storage. No real end-to-end upload has happened through a
-  browser against live Supabase (no egress from this environment either), so the full
-  pick → upload → Server Action → Storage → DB round trip, the old-file-deleted-after-replace
-  behavior, and the orphan-cleanup-on-DB-failure path are reasoned from the code and the direct
-  Sharp test above, not clicked through. Quality was checked against synthetic shapes/gradients, not
+  remain unexercised against real Postgres/Storage from here. No real end-to-end upload has
+  happened through a browser against live Supabase either, so the full pick → upload → Server
+  Action → Storage → DB round trip, the old-file-deleted-after-replace behavior, and the
+  orphan-cleanup-on-DB-failure path are still reasoned from the code and the direct Sharp test
+  above, not clicked through. A local session with real egress/credentials (or the owner clicking
+  through Edit member → replace/remove a photo → refresh) is what would close this out. Quality was
+  checked against synthetic shapes/gradients, not
   a real portrait photograph — no such file exists in this sandboxed environment — though the
   parameters used (WebP quality 82, Sharp's default Lanczos3 resize kernel) are standard defaults
   documented to produce near-photographic quality at this size for real-world images.
