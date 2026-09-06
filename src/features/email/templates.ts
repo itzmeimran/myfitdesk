@@ -185,6 +185,7 @@ function layout({
   eyebrow,
   heading,
   subFooterHtml,
+  footerNote,
 }: {
   title: string;
   bodyHtml: string;
@@ -198,6 +199,11 @@ function layout({
   heading?: string;
   /** Detached line below the card. Already-escaped HTML. */
   subFooterHtml?: string;
+  /** Overrides the default "contact your gym directly" closing line — that
+   * default assumes the recipient is a member of some gym, which is wrong
+   * for an email MyFitDesk sends directly to a gym owner (platform billing
+   * receipts). Already-escaped text. */
+  footerNote?: string;
 }): string {
   const gymLinesHtml = gymContactLines(gymInfo)
     .map((line) => `<p style="margin:0 0 4px;">${escapeHtml(line)}</p>`)
@@ -344,7 +350,7 @@ ${headingBlock}
               <td class="fd-pad fd-foot" style="padding:18px 28px 22px;border-top:1px solid #e4dacb;font-family:${FONT_BODY};color:#6f6259;font-size:11.5px;line-height:1.6;">
                 ${gymLinesHtml}
                 <p style="margin:0 0 4px;">MyFitDesk &middot; <a href="https://myfitdesk.app" style="color:#6f6259;">myfitdesk.app</a></p>
-                <p style="margin:0;">This is an automated message. For questions, contact your gym directly.</p>
+                <p style="margin:0;">${footerNote ?? "This is an automated message. For questions, contact your gym directly."}</p>
               </td>
             </tr>
           </table>
@@ -357,10 +363,10 @@ ${subFooter}
 </html>`;
 }
 
-function textFooter(gymInfo?: GymContactInfo): string {
+function textFooter(gymInfo?: GymContactInfo, footerNote?: string): string {
   const gymLines = gymContactLines(gymInfo);
   const gymBlock = gymLines.length > 0 ? `\n${gymLines.join("\n")}` : "";
-  return `${gymBlock}\n\n—\nMyFitDesk · https://myfitdesk.app\nThis is an automated message. For questions, contact your gym directly.`;
+  return `${gymBlock}\n\n—\nMyFitDesk · https://myfitdesk.app\n${footerNote ?? "This is an automated message. For questions, contact your gym directly."}`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -877,6 +883,69 @@ export function gymOwnerNotificationEmail({
       ${cta}`,
   });
   const text = `Hi ${ownerName},\n\n${message}${ctaLabel && ctaUrl ? `\n\n${ctaLabel}: ${ctaUrl}` : ""}${textFooter(gymInfo)}`;
+  return { subject, html, text };
+}
+
+/**
+ * MyFitDesk billing a gym owner — the opposite direction of money from
+ * every other email in this file (a member/gym paying, vs. the gym owner
+ * paying MyFitDesk for the SaaS package, migration 0028). Sent by
+ * settlePlatformPayment() (features/billing/settle-platform-payment.ts) via
+ * sendSystemEmail(), not sendEmail() — that function shares the exact same
+ * "no organization/session context to log against" reasoning as the
+ * signup-confirmation email below: it fires from both an authenticated
+ * checkout-verify action and a session-less webhook, and email_log's
+ * insert policy requires an authenticated request, so this has nowhere
+ * reliable to log against either way.
+ */
+export function platformReceiptEmail({
+  ownerName,
+  gymName,
+  packageName,
+  amount,
+  invoiceNumber,
+  paidAt,
+  periodStart,
+  periodEnd,
+  status,
+}: {
+  ownerName: string;
+  gymName: string;
+  packageName: string;
+  amount: string;
+  invoiceNumber: string | null;
+  paidAt: string;
+  periodStart: string;
+  periodEnd: string;
+  status: string;
+}): RenderedEmail {
+  const subject = invoiceNumber
+    ? `Receipt ${invoiceNumber} — your ${packageName} package`
+    : `Payment receipt — your ${packageName} package`;
+  const rows: Array<[string, string]> = [
+    ["Gym", gymName],
+    ["Package", packageName],
+    ["Amount paid", amount],
+    ["Payment date", paidAt],
+    ["Subscription start", periodStart],
+    ["Subscription expiry", periodEnd],
+    ["Status", status],
+  ];
+  if (invoiceNumber) rows.splice(1, 0, ["Receipt no.", invoiceNumber]);
+
+  const html = layout({
+    title: subject,
+    headerLabel: "Billing receipt",
+    eyebrow: "Payment received",
+    heading: `${packageName} package activated`,
+    previewText: `We've received your payment of ${amount} for the ${packageName} package.`,
+    footerNote: "This is an automated billing receipt from MyFitDesk.",
+    bodyHtml: `
+      <p style="margin:0 0 14px;">Hi ${escapeHtml(ownerName)},</p>
+      <p style="margin:0;">Thanks for your payment — your <strong style="color:#1b1512;">${escapeHtml(packageName)}</strong> package on MyFitDesk is active through <strong style="color:#1b1512;">${escapeHtml(periodEnd)}</strong>.</p>
+      ${infoTable(rows)}`,
+  });
+  const text = `Hi ${ownerName},\n\nThanks for your payment — your ${packageName} package on MyFitDesk is active through ${periodEnd}.\n\n${rows.map(([label, value]) => `${label}: ${value}`).join("\n")}${textFooter(undefined, "This is an automated billing receipt from MyFitDesk.")}`;
   return { subject, html, text };
 }
 

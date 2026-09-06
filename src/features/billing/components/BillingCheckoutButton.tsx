@@ -27,10 +27,15 @@ export function BillingCheckoutButton({
   packageId,
   label,
   variant = "primary",
+  onActivated,
 }: {
   packageId: string;
   label: string;
   variant?: "primary" | "secondary";
+  /** Called after a successful, verified activation — e.g. the onboarding
+   * subscription step uses this to move on to the dashboard instead of
+   * staying put the way the billing page does. */
+  onActivated?: () => void;
 }) {
   const router = useRouter();
   const toast = useToast();
@@ -41,12 +46,24 @@ export function BillingCheckoutButton({
   async function handleVerify(platformPaymentId: string, response: CheckoutResponse) {
     setPending(true);
     setNote("Confirming your payment…");
-    const result = await verifyPackagePayment({
-      platformPaymentId,
-      razorpayOrderId: response.razorpay_order_id ?? "",
-      razorpayPaymentId: response.razorpay_payment_id ?? "",
-      razorpaySignature: response.razorpay_signature ?? "",
-    });
+
+    let result;
+    try {
+      result = await verifyPackagePayment({
+        platformPaymentId,
+        razorpayOrderId: response.razorpay_order_id ?? "",
+        razorpayPaymentId: response.razorpay_payment_id ?? "",
+        razorpaySignature: response.razorpay_signature ?? "",
+      });
+    } catch {
+      setPending(false);
+      setNote(null);
+      router.refresh();
+      setError(
+        "Couldn't confirm your payment from here — if money was deducted, it will still activate your package shortly once we hear from Razorpay. Refresh in a minute to check.",
+      );
+      return;
+    }
     setPending(false);
     setNote(null);
 
@@ -61,6 +78,7 @@ export function BillingCheckoutButton({
     toast.success(
       result.invoiceNumber ? `Package activated — invoice ${result.invoiceNumber}.` : "Package activated.",
     );
+    onActivated?.();
   }
 
   async function handleClick() {
@@ -69,7 +87,17 @@ export function BillingCheckoutButton({
     setError(null);
     setNote(null);
 
-    const created = await createPackageOrder(packageId);
+    let created;
+    try {
+      created = await createPackageOrder(packageId);
+    } catch {
+      // A network drop calling the server action itself, not a returned
+      // `{ error }` — same user-facing outcome either way: stop the
+      // spinner and let them retry, rather than leaving it stuck.
+      setPending(false);
+      setError("Couldn't reach the server. Check your connection and try again.");
+      return;
+    }
     if (created.error || !created.session) {
       setPending(false);
       setError(created.error ?? "Couldn't start checkout.");

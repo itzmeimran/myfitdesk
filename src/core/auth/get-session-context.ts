@@ -3,7 +3,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/core/db/server-client";
 import { isMissingTableError } from "@/core/db/missing-table";
-import { resolveBillingAccess, type BillingAccess } from "@/features/billing/access";
+import { resolveBillingAccess, type BillingAccess, type SubscriptionRow } from "@/features/billing/access";
 import type { Database } from "@/core/db/database.types";
 
 type Organization = Database["public"]["Tables"]["organizations"]["Row"];
@@ -100,7 +100,10 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
       .eq("user_id", userId)
       .limit(1),
     supabase.from("branches").select("*").order("created_at", { ascending: true }),
-    supabase.from("organization_subscriptions").select("status, current_period_end, grace_days").limit(1),
+    supabase
+      .from("organization_subscriptions")
+      .select("status, current_period_end, grace_days, platform_packages(max_branches, max_members, max_staff)")
+      .limit(1),
   ]);
 
   // Billing must never be the reason the whole app fails to load. A missing
@@ -108,14 +111,22 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
   // access — resolveBillingAccess(null) is deliberately permissive, since
   // locking every gym out of its own dashboard is a far worse failure than
   // a gym briefly getting access it hasn't paid for.
-  const subscriptionRow = subscriptionResult.data?.[0] ?? null;
+  const rawSubscriptionRow = subscriptionResult.data?.[0] as
+    | (SubscriptionRow & {
+        platform_packages: { max_branches: number | null; max_members: number | null; max_staff: number | null } | null;
+      })
+    | undefined;
   if (subscriptionResult.error && !isMissingTableError(subscriptionResult.error)) {
     // A missing table just means 0028 hasn't been applied here; anything
     // else is worth knowing about — but neither changes the outcome, which
     // is always full access.
     console.error("Failed to read the subscription", subscriptionResult.error.message);
   }
-  const billing = resolveBillingAccess(subscriptionRow);
+  const billing = resolveBillingAccess(
+    rawSubscriptionRow
+      ? { ...rawSubscriptionRow, package_limits: rawSubscriptionRow.platform_packages }
+      : null,
+  );
 
   const { data: memberships, error: membershipsError } = membershipResult;
 

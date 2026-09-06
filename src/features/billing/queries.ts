@@ -16,6 +16,7 @@ export type PlatformPackage = {
   maxBranches: number | null;
   maxMembers: number | null;
   maxStaff: number | null;
+  features: string[];
 };
 
 export type OrganizationSubscription = {
@@ -50,7 +51,7 @@ export async function listActivePackages(
   const { data, error } = await supabase
     .from("platform_packages")
     .select(
-      "id, code, name, description, price_minor, currency, billing_period, duration_days, max_branches, max_members, max_staff",
+      "id, code, name, description, price_minor, currency, billing_period, duration_days, max_branches, max_members, max_staff, features",
     )
     .eq("status", "active")
     .order("sort_order", { ascending: true })
@@ -73,6 +74,7 @@ export async function listActivePackages(
     maxBranches: p.max_branches,
     maxMembers: p.max_members,
     maxStaff: p.max_staff,
+    features: p.features ?? [],
   }));
 }
 
