@@ -163,10 +163,12 @@ export default async function MemberDetailPage({
           {canManageMember ? (
             <EditMemberSheet
               memberId={member.id}
+              organizationId={ctx.organization.id}
               firstName={member.first_name}
               lastName={member.last_name}
               phone={member.phone_e164}
               email={member.email}
+              avatarUrl={member.avatar_url ?? null}
             />
           ) : null}
         </div>
