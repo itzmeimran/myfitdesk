@@ -8,7 +8,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { displayName, initialsFor } from "@/core/text/display-name";
 import { MenuIcon, CancelIcon, SignOutIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
-import { NAV_ITEMS, BOTTOM_TABS } from "./nav-items";
+import { BOTTOM_TABS, navItemsForRole } from "./nav-items";
 
 /**
  * The design's two navigation surfaces, bundled into one Client Component so
@@ -107,7 +107,7 @@ export function DashboardChrome({
               </div>
 
               <div className="flex flex-col gap-0.5">
-                {NAV_ITEMS.map((item) => {
+                {navItemsForRole(role).map((item) => {
                   const active = isActive(item.href);
                   return (
                     <Link

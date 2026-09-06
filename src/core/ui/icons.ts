@@ -43,6 +43,7 @@ export {
   LuIdCard as PlansIcon,
   LuBuilding2 as BranchesIcon,
   LuShieldCheck as RolesIcon,
+  LuChartNoAxesCombined as ReportsIcon,
   LuSettings as SettingsIcon,
   LuMenu as MenuIcon,
   LuEllipsis as MoreIcon,
@@ -95,6 +96,14 @@ export {
   LuLink as PaymentLinkIcon,
   LuPlug as ConnectIcon,
   LuUnplug as DisconnectIcon,
+
+  // Reporting
+  LuTrendingUp as TrendUpIcon,
+  LuTrendingDown as TrendDownIcon,
+  LuMinus as TrendFlatIcon,
+  LuLightbulb as InsightIcon,
+  LuFileText as PdfIcon,
+  LuFileSpreadsheet as CsvIcon,
 
   // Status / affordances
   LuEye as ShowIcon,
