@@ -205,20 +205,29 @@ export function GymProfileForm({
         </label>
         <label className="flex flex-col gap-1.5">
           <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">City</span>
-          <select
+          {/* P4.6: free text with suggestions, not a closed <select> — a
+              state has a genuinely fixed, enumerable set of divisions, but
+              a city list can never be exhaustive. The old strict dropdown
+              meant a real gym in any town not on that short curated list
+              (i.e. almost anywhere outside a handful of major cities)
+              could not save a valid address at all. `citiesFor()` still
+              feeds the datalist for convenience/autofill, but any typed
+              value is accepted — see the matching relaxation server-side
+              in updateGymProfile. */}
+          <input
             name="city"
+            list="city-options"
             value={selectedCity}
             onChange={(e) => handleCityChange(e.target.value)}
             disabled={!selectedState}
+            placeholder={selectedState ? "e.g. Kadapa" : "Select a state first"}
             className={`${inputClass(!!errors.city)} disabled:opacity-50`}
-          >
-            <option value="">Select city</option>
+          />
+          <datalist id="city-options">
             {citiesFor(selectedCountry, selectedState).map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
+              <option key={c} value={c} />
             ))}
-          </select>
+          </datalist>
           {errors.city ? <span className="text-[10px] font-semibold text-accent">{errors.city}</span> : null}
         </label>
       </div>

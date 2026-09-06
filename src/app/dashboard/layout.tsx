@@ -28,7 +28,7 @@ function BottomTabBarFallback() {
           className="flex min-h-[62px] flex-col items-center justify-center gap-1.5 px-0.5 text-mute"
         >
           <tab.icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
-          <span className="text-[10.5px] font-bold leading-none">{tab.label}</span>
+          <span className="text-[11px] font-bold leading-none">{tab.label}</span>
         </span>
       ))}
     </nav>

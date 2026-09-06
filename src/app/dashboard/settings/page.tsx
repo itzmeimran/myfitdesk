@@ -10,6 +10,7 @@ import { SendTestEmailButton } from "@/features/email/components/SendTestEmailBu
 import { ExportMembersButton } from "@/features/settings/components/ExportMembersButton";
 import { ChangePasswordForm } from "@/features/settings/components/ChangePasswordForm";
 import { DeleteAccountSheet } from "@/features/settings/components/DeleteAccountSheet";
+import { OwnerNameForm } from "@/features/settings/components/OwnerNameForm";
 import { signOut } from "@/features/auth/actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { SignOutIcon } from "@/core/ui/icons";
@@ -103,6 +104,7 @@ export default async function SettingsPage() {
           <span className="text-[12.5px] font-bold">{ctx.email}</span>
           <span className="text-[10.5px] capitalize text-mute">{ctx.role}</span>
         </div>
+        {isOwner ? <OwnerNameForm firstName={ctx.firstName} lastName={ctx.lastName} /> : null}
         {isOwner ? (
           <Link
             href="/dashboard/billing"

@@ -8,7 +8,8 @@ import {
   RolesIcon,
   ReportsIcon,
   SettingsIcon,
-  MoreIcon,
+  AddIcon,
+  ReceiptIcon,
   type IconType,
 } from "@/core/ui/icons";
 
@@ -59,14 +60,23 @@ export function navItemsForRole(role: string): NavItem[] {
   return NAV_ITEMS.filter((item) => !item.roles || item.roles.includes(role));
 }
 
-// The bottom tab bar mirrors the design's 5-item mobile nav: the four most
-// common screens plus a "More" tab (href: null) that opens the same side
-// drawer as the header's hamburger button, rather than duplicating every
-// NAV_ITEMS entry across two chrome elements.
-export const BOTTOM_TABS: { href: string | null; label: string; icon: IconType }[] = [
-  { href: "/dashboard", label: "Overview", icon: OverviewIcon },
-  { href: "/dashboard/members", label: "Members", icon: MembersIcon },
-  { href: "/dashboard/payments", label: "Pay", icon: PaymentsIcon },
-  { href: "/dashboard/plans", label: "Plans", icon: PlansIcon },
-  { href: null, label: "More", icon: MoreIcon },
+// P4.3: the design's 5-item mobile nav — Overview / Members / New Payment /
+// Transactions / Plans. "More" is gone: it only ever duplicated what the
+// header's hamburger button already opens (same drawer, same state in
+// dashboard-chrome.tsx), so removing it from here loses no reachability,
+// just the redundant second entry point. "New Payment" is a quick action,
+// not a page — it opens AddPaymentGlobalSheet's search-and-record sheet
+// directly from wherever the user already is, the same component and flow
+// the header's own payment button already uses (see AddPaymentGlobalSheet's
+// `stacked` prop for the icon-over-label bottom-tab rendering).
+export type BottomTab =
+  | { kind: "link"; href: string; label: string; icon: IconType }
+  | { kind: "new-payment"; label: string; icon: IconType };
+
+export const BOTTOM_TABS: BottomTab[] = [
+  { kind: "link", href: "/dashboard", label: "Overview", icon: OverviewIcon },
+  { kind: "link", href: "/dashboard/members", label: "Members", icon: MembersIcon },
+  { kind: "new-payment", label: "New Payment", icon: AddIcon },
+  { kind: "link", href: "/dashboard/payments", label: "Transactions", icon: ReceiptIcon },
+  { kind: "link", href: "/dashboard/plans", label: "Plans", icon: PlansIcon },
 ];

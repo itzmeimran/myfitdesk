@@ -70,11 +70,18 @@ export async function updateGymProfile(
   const { country, state, city } = parsed.data;
   const states = GEO[country];
   if (!states) return { fieldErrors: { country: "Select a country from the list." }, formError: null };
-  const cities = states[state];
-  if (!cities) return { fieldErrors: { state: "Select a state from the list." }, formError: null };
-  if (!cities.includes(city)) {
-    return { fieldErrors: { city: "Select a city from the list." }, formError: null };
+  // States/UTs are a genuinely fixed, enumerable set (36 for India), so
+  // this stays a strict membership check. Cities are not — see P4.6: the
+  // form's city field is free text with GEO's list only as suggestions, so
+  // the server only requires *some* non-empty value for a valid state, not
+  // exact membership in the curated list. A curated-list requirement here
+  // would have made this the actual, permanent enforcement point for "your
+  // city doesn't exist" even after the client-side dropdown was relaxed.
+  if (!(state in states)) {
+    return { fieldErrors: { state: "Select a state from the list." }, formError: null };
   }
+  // `city` itself is already guaranteed non-empty by the schema's
+  // `.min(1)` above — no further check needed now that it's free text.
 
   // P3.6: the contact-phone field went through PhoneInputIN (a bare 10-digit
   // box, same as every member/staff phone field) once this was consolidated

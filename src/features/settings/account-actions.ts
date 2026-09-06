@@ -1,10 +1,72 @@
 "use server";
 
 import { z } from "zod";
+import { revalidatePath } from "next/cache";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { sendEmail } from "@/features/email/email.service";
 import { passwordChangedEmail } from "@/features/email/templates";
+
+const updateOwnerNameSchema = z.object({
+  firstName: z.string().trim().min(1, "Enter your name."),
+  lastName: z.string().trim().nullish(),
+});
+
+export type UpdateOwnerNameState = { error: string | null; ok?: boolean };
+
+/**
+ * P4.7 — Settings had no way to edit the owner's own name after signup or
+ * invite-accept ever set it once (staff_memberships.first_name/last_name,
+ * migration 0008). It's shown all over the app (the dashboard greeting,
+ * the sidebar footer, "Collected by" on receipts) but was permanently
+ * whatever was typed at account creation.
+ *
+ * Owner-only by design (matches the requirement's own naming) and uses the
+ * plain RLS-scoped client rather than a service-role/RPC path: unlike a
+ * staff member editing their own row, `staff_memberships_write_owner`'s
+ * `app.is_owner(organization_id)` check already lets an owner update *any*
+ * row in their org, including their own, so no RLS gap needs a carve-out
+ * here the way `request_own_staff_deletion`'s RPC does for staff.
+ */
+export async function updateOwnerName(
+  _prev: UpdateOwnerNameState,
+  formData: FormData,
+): Promise<UpdateOwnerNameState> {
+  const parsed = updateOwnerNameSchema.safeParse({
+    firstName: formData.get("firstName"),
+    lastName: formData.get("lastName"),
+  });
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+  }
+
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    return { error: "Only an owner can edit this." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("staff_memberships")
+    .update({
+      first_name: parsed.data.firstName,
+      last_name: parsed.data.lastName?.trim() || null,
+    })
+    .eq("user_id", ctx.userId)
+    .eq("organization_id", ctx.organization.id);
+
+  if (error) {
+    return { error: `Couldn't save your name: ${error.message}` };
+  }
+
+  // "layout" so the sidebar footer and dashboard greeting — both read from
+  // getSessionContext in the layout/pages above Settings — pick up the new
+  // name on the very next navigation, not just this page.
+  revalidatePath("/dashboard", "layout");
+
+  return { error: null, ok: true };
+}
 
 const changePasswordSchema = z
   .object({

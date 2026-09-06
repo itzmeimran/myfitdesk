@@ -2256,6 +2256,126 @@ screen), so no further consolidation was needed — see P3.2.
 
 `tsc`/`eslint`/`next build` all clean.
 
+### P4 pass — UI consistency and polish
+
+Surveyed the existing shared systems before changing anything — most of
+P4 turned out to already be correctly built by earlier passes, verified
+rather than assumed. Four real gaps were found and fixed.
+
+**Already correct, verified, no change:**
+- **P4.1 Loading system** — `SubmitButton`/`AsyncButton` both route through
+  one shared `ButtonLabel` (icon swaps for a spinner while pending, label
+  text changes, `disabled:pointer-events-none disabled:opacity-60`), every
+  dashboard route already has a `loading.tsx` built on shared `Skeleton.tsx`
+  primitives (`SkelBlock`/`SkelRows`/`SkelTileGrid`/`SkelForm`), and search
+  already has its own `useTransition`-driven indicator (P1). One real gap:
+  `/dashboard/members/deleted` had no `loading.tsx` of its own and fell
+  back to the parent's search-bar-shaped skeleton, which doesn't match this
+  page's layout — added a matching one.
+- **P4.2 Buttons** — `SubmitButton` (form-bound, via `useFormStatus`) and
+  `AsyncButton` (imperative) already share the same `ButtonLabel` treatment
+  and `press-scale` class; client forms using `useActionState` build their
+  own `pending` the same way and apply the identical classes by hand
+  (spot-checked several — all consistent).
+- **P4.4 Sidebar** — already uses the same Lucide icon family as the rest
+  of the app (migrated in an earlier pass), badges/alignment/footer already
+  correct.
+- **P4.5 Gym Logo** — verified the *entire* pipeline live by injecting a
+  real file into the upload input and reading the database directly, not
+  just clicking through the UI: upload → Storage (`gym-logos` bucket,
+  confirmed live) → `organizations.logo_url` → the Settings page's own
+  preview updates immediately with no manual reload, and removal clears it
+  the same way. The header/sidebar org badges intentionally still show
+  initials, not the uploaded logo — that's a prior, documented scope
+  decision (the logo is "shown on receipts in place of the initials
+  badge", per this component's own comment), not a caching bug, so it was
+  left alone.
+- **P4.8 Micro-interactions** — `prefers-reduced-motion` is already handled
+  at two levels in `globals.css`: named animations (`toast-in`, `fade-in`,
+  `scale-in`, `sheet-slide-up`, `press-scale`) are gated behind
+  `(prefers-reduced-motion: no-preference)`, and a global safety net
+  collapses every animation/transition duration to near-zero under
+  `(prefers-reduced-motion: reduce)` — including raw Tailwind utilities
+  (`active:scale-*`, `transition-colors`) that aren't routed through the
+  named classes. Nothing to add.
+
+**P4.3 — Dashboard Navigation, rebuilt to match the spec exactly.** The
+bottom tab bar was Overview/Members/**Pay**/Plans/**More** — not the
+required Overview/Members/**New Payment**/**Transactions**/Plans, and
+"More" only ever duplicated the header hamburger's own drawer (same state,
+literally `dashboard-chrome.tsx`'s own `menuOpen`), so removing it loses no
+reachability. "New Payment" is a quick action, not a page: it renders
+`AddPaymentGlobalSheet` itself as the tab (new `stacked` prop swaps its
+icon-beside-label pill styling for icon-over-label, matching the other
+four tabs) so tapping it opens the same search-member-and-record sheet the
+header's own button already uses, from wherever the user currently is —
+one component, one flow, not a second implementation. "Transactions" (was
+"Pay") gets `ReceiptIcon` instead of reusing the sidebar's wallet icon, so
+the two are visually distinct at a glance. Label size bumped 10.5px →
+11px per the "slightly increase text size" instruction. **Verified live**
+on a real mobile viewport: the five tabs render as specified, and tapping
+"New Payment" opened the sheet directly (confirmed the search input
+mounted in the DOM) without navigating away from Overview.
+
+**P4.6 — Location system actually allows "any Indian state and city" now,
+not four states and a handful of cities.** `GEO` (`src/features/settings/
+geo.ts`) covered exactly Andhra Pradesh/Karnataka/Maharashtra/Tamil Nadu
+with 3–6 cities each — a real gym anywhere else in India (the vast
+majority of it) could not save a complete address at all, which is
+precisely what this requirement's "do not hardcode only Kadapa/AP" names.
+Two changes:
+  - **States**: expanded to all 36 (28 states + 8 union territories, the
+    current post-2019 count) — this is a genuinely fixed, enumerable set,
+    so it stays a `<select>`, both client- and server-validated against
+    it.
+  - **Cities**: converted from a strict `<select>` (silently blocking any
+    city outside the curated list) to a free-text `<input list=...>` with
+    a `<datalist>` of `citiesFor()`'s suggestions for convenience —
+    typing *any* city is accepted. The server-side check was relaxed to
+    match: state must still be a real state, city just needs to be
+    non-empty (already enforced by the zod schema), not an exact match
+    against the curated list. PIN-code auto-fill is now offered for one
+    well-known city per state/UT (never fabricated for a city this app
+    has no authoritative source for — degrades to "not auto-filled, still
+    a valid address" exactly as the existing design already did for an
+    uncodified city).
+  **Verified live, end to end**: selected "Andhra Pradesh", typed
+  "Rajahmundry" — a real city that was never in the curated list — saved,
+  and confirmed directly in the database (`state`, `city`, `address_line`,
+  `postal_code` all persisted correctly). Test data cleared afterward.
+
+**P4.7 — Added an editable Owner Name.** Settings' Account section showed
+only email + role; the actual person's name (`staff_memberships.first_name
+`/`last_name`, set once at signup or invite-accept) had no edit surface
+anywhere afterward, despite being shown all over the app (dashboard
+greeting, sidebar footer, "Collected by" on receipts). New
+`updateOwnerName` action — owner-only, uses the plain RLS-scoped client
+rather than a service-role/RPC path, since `staff_memberships_write_owner`
+already lets an owner update *any* row in their org via
+`app.is_owner(organization_id)`, including their own — no RLS gap to work
+around the way staff-editing-their-own-row would need. **Verified live,
+not just at the database**: saved "Imran Khan", then navigated to
+Overview and confirmed the greeting read "Good afternoon, Imran Khan." and
+the sidebar footer updated to "Imran Khan · Owner" — genuinely threaded
+through `getSessionContext()`, not cosmetic. Test value cleared
+afterward.
+
+**Environment note, not a code issue**: this session's `.env.local` had
+`SUPABASE_SECRET_KEY` overwritten with a placeholder string (likely a
+leftover from another parallel session's throwaway build-only config —
+this file is never committed, so there's no history to recover the real
+value from), and the documented demo password no longer matched. Three
+independent ways to reach a live authenticated session for testing (a
+minted magic link, the documented demo password, self-signup) all failed
+for this reason before the owner supplied a working password mid-session
+— this also meant the app's *own* server-side signup/invite/reset-password
+code was briefly non-functional in this environment too, not just this
+session's test tooling, since they read the same env var at runtime.
+Restore the real key in `.env.local` if a future session hits the same
+wall.
+
+`tsc`/`eslint`/`next build` all clean.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

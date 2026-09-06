@@ -10,6 +10,7 @@ import { MenuIcon, CancelIcon, SignOutIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { BOTTOM_TABS, navItemsForRole } from "./nav-items";
 import { useUnreadNotifications } from "@/features/notifications/components/UnreadNotificationsProvider";
+import { AddPaymentGlobalSheet } from "@/features/payments/components/AddPaymentGlobalSheet";
 
 /**
  * The design's two navigation surfaces, bundled into one Client Component so
@@ -62,7 +63,7 @@ export function DashboardChrome({
 
       <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t-[1.5px] border-ink bg-paper md:hidden">
         {BOTTOM_TABS.map((tab) =>
-          tab.href ? (
+          tab.kind === "link" ? (
             <Link
               key={tab.href}
               href={`${tab.href}${suffix}`}
@@ -71,18 +72,18 @@ export function DashboardChrome({
               }`}
             >
               <tab.icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
-              <span className="text-[10.5px] font-bold leading-none">{tab.label}</span>
+              {/* P4.3: bumped from 10.5px so bottom-tab labels read slightly
+                  more confidently at a glance — still small enough that
+                  five labels fit one row without wrapping. */}
+              <span className="text-[11px] font-bold leading-none">{tab.label}</span>
             </Link>
           ) : (
-            <button
-              key="more"
-              type="button"
-              onClick={() => setMenuOpen(true)}
-              className="flex min-h-[62px] flex-col items-center justify-center gap-1.5 px-0.5 text-mute"
-            >
-              <tab.icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
-              <span className="text-[10.5px] font-bold leading-none">{tab.label}</span>
-            </button>
+            <AddPaymentGlobalSheet
+              key="new-payment"
+              label={tab.label}
+              stacked
+              className="min-h-[62px] border-none bg-transparent text-mute"
+            />
           ),
         )}
       </nav>

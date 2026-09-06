@@ -23,9 +23,15 @@ import type { SubscriptionRow } from "@/features/subscriptions/queries";
 export function AddPaymentGlobalSheet({
   label = "Add payment",
   className = "flex-shrink-0 border-none bg-ink px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.1em] text-hi",
+  stacked = false,
 }: {
   label?: string;
   className?: string;
+  /** Renders the trigger as icon-over-label instead of icon-beside-label —
+   * for the bottom tab bar (P4.3's "New Payment" tab), which needs to look
+   * like every other tab in that row rather than like a pill button. Same
+   * component, same search/select/record flow underneath either way. */
+  stacked?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -72,14 +78,25 @@ export function AddPaymentGlobalSheet({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className={`press-scale flex items-center justify-center gap-2 ${className}`}
-      >
-        <AddIcon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />
-        {label}
-      </button>
+      {stacked ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className={`press-scale flex flex-col items-center justify-center gap-1.5 px-0.5 ${className}`}
+        >
+          <AddIcon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
+          <span className="text-[11px] font-bold leading-none">{label}</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className={`press-scale flex items-center justify-center gap-2 ${className}`}
+        >
+          <AddIcon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />
+          {label}
+        </button>
+      )}
 
       <Sheet
         open={open}
