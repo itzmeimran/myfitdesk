@@ -13,17 +13,33 @@ export function SellMembershipForm({
   memberId,
   plans,
   onSuccess,
+  currentPlanId = null,
+  currentPlanName = null,
+  currentPlanDetail = null,
+  submitLabel = "Sell membership",
+  pendingLabel = "Selling…",
 }: {
   memberId: string;
   plans: PlanRow[];
   onSuccess?: () => void;
+  /** When set, this is a "change plan" rather than a first-time sale — the
+   * member's current plan is excluded from the picker below (re-selecting
+   * it isn't a plan change, it's a renewal — that's what "Extend" is for)
+   * and shown for reference so the owner can see what they're moving off. */
+  currentPlanId?: string | null;
+  currentPlanName?: string | null;
+  /** Price/period line shown next to currentPlanName, e.g. "₹2,800 · 12 Mar 2026 – 11 Mar 2027". */
+  currentPlanDetail?: string | null;
+  submitLabel?: string;
+  pendingLabel?: string;
 }) {
   const [state, formAction, pending] = useActionState(sellMembership, initialState);
   const formRef = useRef<HTMLFormElement>(null);
   const wasPending = useRef(false);
   const [selectedPlanId, setSelectedPlanId] = useState("");
 
-  const selectedPlan = plans.find((p) => p.id === selectedPlanId) ?? null;
+  const selectablePlans = currentPlanId ? plans.filter((p) => p.id !== currentPlanId) : plans;
+  const selectedPlan = selectablePlans.find((p) => p.id === selectedPlanId) ?? null;
 
   useEffect(() => {
     if (wasPending.current && !pending && !state.error) {
@@ -38,6 +54,15 @@ export function SellMembershipForm({
     <form ref={formRef} action={formAction} className="flex flex-col gap-3">
       <input type="hidden" name="memberId" value={memberId} />
 
+      {currentPlanName ? (
+        <div className="flex flex-col gap-1 border-[1.5px] border-line px-3 py-2.5">
+          <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-mute">Currently on</span>
+          <span className="text-[13px] font-bold">{currentPlanName}</span>
+          {currentPlanDetail ? <span className="text-[11.5px] text-mute">{currentPlanDetail}</span> : null}
+          <span className="text-[11.5px] text-mute">Pick the plan to switch this member to below.</span>
+        </div>
+      ) : null}
+
       <select
         name="planId"
         value={selectedPlanId}
@@ -45,7 +70,7 @@ export function SellMembershipForm({
         className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
       >
         <option value="">Custom membership</option>
-        {plans.map((p) => (
+        {selectablePlans.map((p) => (
           <option key={p.id} value={p.id}>
             {p.name} — {p.duration_days}d
           </option>
@@ -111,7 +136,7 @@ export function SellMembershipForm({
         className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
       >
         <ButtonLabel icon={RenewIcon} pending={pending}>
-          {pending ? "Selling…" : "Sell membership"}
+          {pending ? pendingLabel : submitLabel}
         </ButtonLabel>
       </button>
     </form>

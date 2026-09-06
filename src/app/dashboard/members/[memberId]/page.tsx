@@ -12,6 +12,7 @@ import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { methodLabel } from "@/features/payments/method-label";
 import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
 import { SellMembershipSheet } from "@/features/subscriptions/components/SellMembershipSheet";
+import { ExtendMembershipSheet } from "@/features/subscriptions/components/ExtendMembershipSheet";
 import { RecordPaymentSheet } from "@/features/payments/components/RecordPaymentSheet";
 import { PaymentHistoryList, type PaymentHistoryEntry } from "@/features/payments/components/PaymentHistoryList";
 import { RemindSheet } from "@/features/members/components/RemindSheet";
@@ -19,11 +20,11 @@ import { EditMemberSheet } from "@/features/members/components/EditMemberSheet";
 import { DeleteMemberSheet } from "@/features/members/components/DeleteMemberSheet";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { deriveMembershipStatus, pickCurrentTerm, todayIsoInTimeZone } from "@/core/membership/status";
+import { daysBetweenIso, deriveMembershipStatus, pickCurrentTerm, todayIsoInTimeZone } from "@/core/membership/status";
 import { Avatar } from "@/components/Avatar";
 import { freezeSubscription, unfreezeSubscription } from "@/features/subscriptions/actions";
 import { SubmitButton } from "@/components/SubmitButton";
-import { RestoreIcon, ArchiveIcon, BackIcon } from "@/core/ui/icons";
+import { RestoreIcon, ArchiveIcon, BackIcon, PlansIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { statusPillClass } from "@/core/ui/status-style";
 
@@ -112,6 +113,13 @@ export default async function MemberDetailPage({
   const extendLabel = currentSub
     ? `Extend ${currentSub.plan_name_snapshot} — ${formatMinor(currentSub.agreed_price_minor, currentSub.currency)}`
     : "Sell a membership";
+  // Extend has no start-date input of its own (see extendMembership) — the
+  // duration it offers a custom membership is however long the member's
+  // *current* term already runs, so re-extending keeps the same cadence
+  // instead of asking the owner to remember or re-enter it.
+  const currentDurationDays = currentSub
+    ? daysBetweenIso(currentSub.start_date, currentSub.end_date) + 1
+    : 0;
 
   const paymentEntries: PaymentHistoryEntry[] = payments.map((p) => {
     const coveringSub = p.subscription_id ? subscriptions.find((s) => s.id === p.subscription_id) : null;
@@ -202,10 +210,32 @@ export default async function MemberDetailPage({
               <span className="text-[12.5px] font-bold">{periodLabel}</span>
             </div>
 
-            <SellMembershipSheet memberId={member.id} plans={plans} label={extendLabel} variant="primary" />
+            <ExtendMembershipSheet
+              memberId={member.id}
+              subscriptionId={currentSub.id}
+              planId={currentSub.plan_id}
+              planName={currentSub.plan_name_snapshot}
+              currentEndDate={currentSub.end_date}
+              currentDurationDays={currentDurationDays}
+              agreedPriceMinor={currentSub.agreed_price_minor}
+              label={extendLabel}
+            />
             <div className="flex gap-2">
               <RemindSheet name={memberName} memberId={member.id} phone={member.phone_e164} />
-              <SellMembershipSheet memberId={member.id} plans={plans} label="Change plan" variant="secondary" />
+              <SellMembershipSheet
+                memberId={member.id}
+                plans={plans}
+                label="Change plan"
+                variant="secondary"
+                icon={PlansIcon}
+                eyebrow="Membership"
+                title="Change plan"
+                currentPlanId={currentSub.plan_id}
+                currentPlanName={currentSub.plan_name_snapshot}
+                currentPlanDetail={`${formatMinor(currentSub.agreed_price_minor, currentSub.currency)} · ${periodLabel}`}
+                submitLabel="Change plan"
+                pendingLabel="Changing plan…"
+              />
             </div>
             {canManageMember ? (
               <form action={currentSub.status === "frozen" ? unfreezeSubscription : freezeSubscription}>

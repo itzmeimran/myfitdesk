@@ -178,3 +178,125 @@ export async function unfreezeSubscription(formData: FormData): Promise<void> {
   revalidatePath("/dashboard/members");
   revalidatePath("/dashboard");
 }
+
+const extendMembershipSchema = z.object({
+  memberId: z.string().uuid(),
+  subscriptionId: z.string().uuid(),
+  priceRupees: z.string().min(1, "Enter the price for this renewal."),
+  // .nullish(), not .optional(): this field only renders for a custom
+  // (no catalogue plan) membership, so FormData.get() returns null, not
+  // undefined, for every plan-linked extension. Same trap CLAUDE.md's
+  // runtime-bugs note already calls out for sellMembership's conditional
+  // fields.
+  durationDays: z.string().nullish(),
+  priceOverrideReason: z.string().trim().nullish(),
+});
+
+export type ExtendMembershipState = {
+  error: string | null;
+  subscriptionId?: string;
+  endDate?: string;
+};
+
+/**
+ * Pushes a membership's expiry date out on the *same* plan — distinct from
+ * `sellMembership`, which is how "Change plan" swaps a member onto a
+ * different one. The two used to be the same modal/action, which meant
+ * picking a plan in the "Extend" flow could silently change it; this action
+ * never accepts a plan (or a start date) from the client at all — it
+ * re-reads the actual term being extended and derives both from that row,
+ * so an extension always continues the plan the member is already on.
+ *
+ * New term starts the day after the current one ends, unless that's
+ * already in the past (a lapsed/expired membership), in which case it
+ * starts today rather than leaving a dead gap or trying to backdate into
+ * days that already happened — the two edge cases this needs to cover.
+ * Reuses `sellMembershipCore` (the same insert-then-supersede-on-overlap
+ * logic every other sale/renewal in this app goes through), so payment
+ * snapshots, plan history and the `no_overlapping_terms` protection all
+ * behave exactly as they do for any other membership sale.
+ */
+export async function extendMembership(
+  _prev: ExtendMembershipState,
+  formData: FormData,
+): Promise<ExtendMembershipState> {
+  const parsed = extendMembershipSchema.safeParse({
+    memberId: formData.get("memberId"),
+    subscriptionId: formData.get("subscriptionId"),
+    priceRupees: formData.get("priceRupees"),
+    durationDays: formData.get("durationDays"),
+    priceOverrideReason: formData.get("priceOverrideReason"),
+  });
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+  }
+
+  const ctx = await getSessionContext();
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+  if (ctx.role === "trainer") {
+    return { error: "Only an owner or staff member can extend a membership." };
+  }
+  const supabase = await createClient();
+
+  const { data: sub, error: subError } = await supabase
+    .from("member_subscriptions")
+    .select("plan_id, plan_name_snapshot, start_date, end_date, status, trainer_id")
+    .eq("organization_id", ctx.organization.id)
+    .eq("member_id", parsed.data.memberId)
+    .eq("id", parsed.data.subscriptionId)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (subError || !sub) {
+    return { error: "Couldn't find the membership to extend." };
+  }
+  if (sub.status === "cancelled") {
+    return { error: "This membership was superseded and can't be extended — sell a new one instead." };
+  }
+
+  const today = todayIsoDate();
+  const dayAfterCurrentEnd = addDaysToIsoDate(sub.end_date, 1);
+  // Already lapsed → the new term starts today, not in the past; still
+  // live/frozen/booked → it picks up the very next day, so coverage stays
+  // continuous with no gap and no overlap with the term it follows.
+  const startDate = dayAfterCurrentEnd > today ? dayAfterCurrentEnd : today;
+
+  // A plan-linked term's length is whatever the catalogue plan is
+  // configured for today — sellMembershipCore looks that up itself from
+  // `sub.plan_id`. Only a custom (no catalogue plan) membership needs a
+  // duration from the form, since nothing else records how long its next
+  // term should run.
+  let durationDays: string | null = null;
+  let planName: string | null = null;
+  if (!sub.plan_id) {
+    const days = Number(parsed.data.durationDays);
+    if (!parsed.data.durationDays || !Number.isInteger(days) || days <= 0) {
+      return { error: "Enter how many days to extend this membership by." };
+    }
+    durationDays = parsed.data.durationDays;
+    planName = sub.plan_name_snapshot;
+  }
+
+  const result = await sellMembershipCore(supabase, ctx, {
+    memberId: parsed.data.memberId,
+    planId: sub.plan_id,
+    startDate,
+    priceRupees: parsed.data.priceRupees,
+    priceOverrideReason: parsed.data.priceOverrideReason ?? null,
+    planName,
+    durationDays,
+    trainerId: sub.trainer_id,
+  });
+
+  if (result.error) {
+    return { error: result.error };
+  }
+
+  revalidatePath(`/dashboard/members/${parsed.data.memberId}`);
+  revalidatePath("/dashboard/members");
+  revalidatePath("/dashboard");
+
+  return { error: null, subscriptionId: result.subscriptionId, endDate: result.endDate };
+}
