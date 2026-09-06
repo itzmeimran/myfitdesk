@@ -1842,6 +1842,114 @@ the UI is the next pass, by explicit instruction.
   Note `id` is a `bigserial` and the refused anon insert still consumed a
   sequence value — ids are not gapless here, unlike `next_invoice_number()`.
 
+### Avatar upload hardening: server-side Sharp processing, size limits, storage cleanup (migration `0029`)
+
+The Edit Member avatar upload added just before this pass (`MemberAvatarUpload.tsx`) reused the
+same client-side pipeline Create Member already had: a `<canvas>` resize to 320px JPEG in the
+browser, uploaded directly to Storage, with no size cap, no real content validation (only
+`file.type.startsWith("image/")`, trivially spoofable), and a fresh timestamped file on every
+upload with nothing ever deleting the one it replaced. This pass replaces that pipeline for member
+avatars specifically (gym logos, `GymLogoUpload.tsx`/`upload-gym-logo.ts`, are untouched — same
+shape, out of scope here) with real server-side processing and storage cleanup, per explicit
+request.
+
+- **Processing moved server-side, using Sharp** (`src/core/storage/process-avatar-image.ts`) —
+  already present in `node_modules` as an optional dependency of Next itself (used for `next/image`
+  optimization) at `0.35.4`, now added as an explicit direct dependency in `package.json` so it's
+  guaranteed present rather than incidental. `.rotate()` (no args) auto-orients from EXIF,
+  `.resize(400, 400, { fit: "cover", position: "centre", withoutEnlargement: true })` center-crops
+  to a square — matching the `Avatar` component's own circular `object-cover` treatment, so what's
+  stored is what's actually shown — without upscaling a source smaller than 400px, and
+  `.webp({ quality: 82 })` encodes the result. One output format unconditionally: WebP compresses
+  photographic content comparably to JPEG at this quality while also preserving a transparent PNG's
+  alpha channel instead of flattening it onto a solid background, so a photo and a transparent PNG
+  both go through the same path correctly with no format-detection branch.
+- **This is also the real content validation** (not just a MIME-type header check, which only
+  proves what the client *claimed*): Sharp has to actually decode the buffer to resize/re-encode it,
+  so a renamed non-image file fails here with a clean "That doesn't look like a valid image." rather
+  than being trusted because its extension looked right. Verified directly: a text file renamed
+  `fake.jpg` was correctly rejected at this step, not uploaded.
+- **Moved into a Server Action, not a new Route Handler.** Next.js Server Actions accept `File`
+  values inside `FormData` arguments natively (confirmed in this Next version's own bundled docs,
+  `node_modules/next/dist/docs/01-app/02-guides/server-actions.md`, per AGENTS.md's instruction to
+  check those before assuming training-data behavior still holds) — the only obstacle was the
+  framework's default 1MB Server Action body limit, raised to `"6mb"` via
+  `experimental.serverActions.bodySizeLimit` in `next.config.ts` (comfortably above the 5MB original
+  -upload cap plus multipart overhead). This reuses `getSessionContext()` and the existing
+  RLS-scoped server client exactly like every other action in `features/members/actions.ts`, rather
+  than standing up a new authenticated surface with its own cookie/auth plumbing.
+- **`replaceMemberAvatar(memberId, formData)`** (`features/members/actions.ts`) is now the single
+  shared entry point for "save a new avatar photo," called by both AddMemberWizard (create) and
+  MemberAvatarUpload (edit) — collapsing what used to be two round trips (upload, then
+  `setMemberAvatar`) into one, and meaning organization id is no longer a client-supplied argument
+  at all (the action derives it from the caller's own session and re-verifies the member belongs to
+  it, rather than trusting a value the old client-side path threaded through as a prop). Sequenced
+  for failure safety: validate size/type → process with Sharp (nothing uploaded if this fails) →
+  upload to a fresh unique path (nothing persisted if this fails, existing avatar untouched) →
+  update `members.avatar_url`/`avatar_path` (if *this* fails, the just-uploaded file is deleted as
+  an orphan and the existing avatar is left exactly as it was) → only then delete the previous
+  avatar's file, looked up by its stored path and never derived from a URL. That last delete is
+  best-effort and logged, not surfaced — a failure there leaves a harmless orphaned file, never a
+  broken reference, matching the ordering the task explicitly called for.
+- **`removeMemberAvatar(memberId)`** replaces the old generic `setMemberAvatar(memberId, url | null)`
+  — narrowed to just the "Remove photo" case, since `replaceMemberAvatar` now owns every non-null
+  write. Clears the DB row first, then best-effort deletes the file by its stored path — DB-first so
+  a failed storage delete leaves "no avatar" (correct, matches the DB) rather than DB-first failing
+  after the file's already gone (which would leave a broken image reference).
+- **New column: `members.avatar_path`** (migration `0029`) — the actual storage key (e.g.
+  `{organization_id}/{member_id}/{timestamp}.webp`), distinct from `avatar_url` (the derived public
+  URL). Recorded once at upload time specifically so replacing/removing an avatar deletes the exact
+  previous object by its known key, rather than parsing one back out of a public URL — the "don't
+  derive unsafely from a URL" requirement. Both new actions degrade gracefully (via the existing
+  `isMissingColumnError` helper, `core/db/missing-table.ts`) to an `avatar_url`-only write if this
+  migration hasn't been applied yet on a given deployment, same fallback pattern as every other
+  post-launch column in this app.
+- **Storage bucket hardening, same migration**: `member-avatars`' `file_size_limit` set to 2MB and
+  `allowed_mime_types` to `['image/webp']` — defense in depth, not the primary control (that's still
+  the existing org-scoped RLS insert policy from migration `0015`). This bounds what could ever be
+  stored even if a request reached Storage's API directly with a valid session, bypassing the app's
+  own Sharp pipeline and 5MB original-upload check entirely.
+- **Client-side**: `src/core/storage/avatar-limits.ts` (no `server-only`, so both sides can import
+  it) is the one place `MAX_AVATAR_UPLOAD_BYTES` (5MB) is defined — both `AddMemberWizard`'s and
+  `MemberAvatarUpload`'s file pickers check it immediately on file selection for fast feedback
+  ("Image size must be less than 5 MB."), but `replaceMemberAvatar` re-checks it server-side
+  authoritatively regardless, since a request can always bypass the picker's own JS. The old
+  `src/core/storage/upload-member-avatar.ts` (client-side canvas resize + direct-to-Storage upload)
+  is deleted outright — nothing calls it anymore, and keeping it around alongside the new pipeline
+  would have been exactly the duplicate implementation this pass was asked to avoid.
+- **Member deletion is soft-delete only, with no permanent-deletion path anywhere in this app**
+  (confirmed by re-reading `deleteMember`/`restoreMember`) — so the avatar file is deliberately left
+  in storage on delete, documented inline at `deleteMember`, rather than invented a cleanup step
+  with nothing real to hook it to. A restored member keeps their photo.
+- **Verified directly against the real Sharp pipeline** (not just typechecked) via a throwaway
+  script (generated fixtures + the exact resize/encode parameters, run then deleted): a synthetic
+  3000x2000 gradient JPEG (272.7KB) compressed to 3.2KB at 400x400; a 1200x600 transparent PNG
+  (17.6KB) compressed to 10.1KB at 400x400 with alpha intact (checked visually — the circle's edges
+  render with a transparent surround, not a flattened background); a 100x100 source stayed 100x100
+  rather than being upscaled; a 61MB adversarially-large PNG still processed in ~150ms, showing no
+  DoS concern even as defense-in-depth beyond the 5MB cap; a text file renamed `fake.jpg` was
+  correctly rejected with a clean error rather than silently accepted; and a synthetic ~6MB
+  noisy "photo" was correctly identified as exceeding the 5MB cap before processing would even run.
+  Output images were inspected visually (not just by file size) for the gradient and transparency
+  cases — clean center-crop, no visible artifacts or pixelation, alpha preserved. `tsc`, `eslint`,
+  and `next build` all clean (build used the same temporary placeholder-`.env.local` pattern as
+  every other build-only verification in this file, removed immediately after).
+- **Migration `0029` has since been applied to the live project** (by the owner via the SQL Editor
+  — this environment has REST access to Supabase but no DDL path, same as every other migration
+  noted this way in this file). Not yet re-verified from this environment against the live
+  database, though, since it still has no network egress to Supabase and no `.env.local`/
+  credentials to test with (see Known gotchas) — so the new `avatar_path` column, the bucket's new
+  `file_size_limit`/`allowed_mime_types`, and the missing-column fallback's actual trigger condition
+  remain unexercised against real Postgres/Storage from here. No real end-to-end upload has
+  happened through a browser against live Supabase either, so the full pick → upload → Server
+  Action → Storage → DB round trip, the old-file-deleted-after-replace behavior, and the
+  orphan-cleanup-on-DB-failure path are still reasoned from the code and the direct Sharp test
+  above, not clicked through. A local session with real egress/credentials (or the owner clicking
+  through Edit member → replace/remove a photo → refresh) is what would close this out. Quality was
+  checked against synthetic shapes/gradients, not
+  a real portrait photograph — no such file exists in this sandboxed environment — though the
+  parameters used (WebP quality 82, Sharp's default Lanczos3 resize kernel) are standard defaults
+  documented to produce near-photographic quality at this size for real-world images.
 
 ### Financial Reports (`/dashboard/reports`, `src/features/reports/`)
 

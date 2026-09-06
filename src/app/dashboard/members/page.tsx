@@ -83,7 +83,6 @@ export default async function MembersPage({
             branches={ctx.branches.filter((b) => b.status === "active")}
             defaultBranchId={ctx.currentBranch.id}
             trainers={trainers}
-            organizationId={ctx.organization.id}
             compact
           />
         }

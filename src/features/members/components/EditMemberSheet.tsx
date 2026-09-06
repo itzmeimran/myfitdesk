@@ -9,7 +9,6 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
 
 export function EditMemberSheet({
   memberId,
-  organizationId,
   firstName,
   lastName,
   phone,
@@ -17,7 +16,6 @@ export function EditMemberSheet({
   avatarUrl,
 }: {
   memberId: string;
-  organizationId: string;
   firstName: string;
   lastName: string | null;
   phone: string | null;
@@ -39,12 +37,7 @@ export function EditMemberSheet({
       </button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Member" title="Edit member">
-        <MemberAvatarUpload
-          memberId={memberId}
-          organizationId={organizationId}
-          name={fullName || "?"}
-          avatarUrl={avatarUrl}
-        />
+        <MemberAvatarUpload memberId={memberId} name={fullName || "?"} avatarUrl={avatarUrl} />
         <EditMemberForm
           memberId={memberId}
           firstName={firstName}
