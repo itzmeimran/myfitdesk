@@ -59,7 +59,14 @@ export async function completeGymSignup(
     });
 
     if (!error) {
-      redirect("/dashboard");
+      // Onboarding -> Select Subscription -> Payment/Trial -> Dashboard.
+      // The 14-day trial already started the instant complete_gym_signup
+      // created the organization row (migration 0028's
+      // create_default_subscription trigger) — this next screen doesn't
+      // start it, it just lets the new owner buy a package now or continue
+      // on the trial they already have. Only the owner who just signed up
+      // reaches this redirect; staff/trainers never call this action.
+      redirect("/onboarding/subscription");
     }
 
     if (error.code !== "23505") {

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing-guard";
+import { planLimitError } from "@/features/billing/limits";
 import { createClient } from "@/core/db/server-client";
 import { createNotification } from "@/features/notifications/create-notification";
 
@@ -36,6 +37,10 @@ export async function createBranch(
   }
 
   const supabase = await createClient();
+
+  const limitError = await planLimitError(supabase, ctx, "branches");
+  if (limitError) return { error: limitError };
+
   const { data, error } = await supabase
     .from("branches")
     .insert({

@@ -2376,6 +2376,123 @@ wall.
 
 `tsc`/`eslint`/`next build` all clean.
 
+### Production subscription flow (migration 0031) — nav, real packages, plan limits, receipts
+
+Platform billing (migration 0028) already had the hard parts built — trial
+trigger, date-derived access, Razorpay checkout, webhook — but nothing
+surfaced it as a real product: no nav entry, no priced packages, a visible
+"Test mode" banner, and the branch/member/staff caps existed as columns
+nothing ever read. This pass closed those gaps without duplicating any of
+the existing billing logic.
+
+- **Nav**: a "Subscription" item added to `NAV_ITEMS`
+  (`dashboard/nav-items.ts`), owner-only (`roles: ["owner"]`) — same rule as
+  Financial Reports and the same reasoning as the billing page's own
+  existing "staff/trainers have no business seeing what the gym pays"
+  guard. Points at the existing `/dashboard/billing` screen — no new page
+  needed for req 1, since the screen already showed current plan, status,
+  dates, packages and a highlighted current tier. Added: a prominent
+  top-of-page "Subscription expired" notice (separate from the inline pill)
+  when read-only, and a one-sentence dynamic status line (`statusSentence()`
+  in `dashboard/billing/page.tsx`) matching the "Your X plan is active
+  until..."/"Your free trial ends in N days"/"...expired on..." phrasing
+  requested — built from `ctx.billing`'s real dates, never a hardcoded
+  label.
+- **Test Mode banner removed.** It was the only one in the whole app —
+  `grep` for `testMode` found it rendered nowhere else (the member-payment
+  checkout's own `testMode` field was already dead, never read by any
+  component). `isPlatformTestMode()` itself is untouched; only the `<p>`
+  that rendered it in `dashboard/billing/page.tsx` is gone, so test/live key
+  detection still works for whoever reads it later.
+- **Real packages, seeded in a migration, not left for a manual SQL Editor
+  paste** (`0031_platform_packages_features_and_seed.sql`): Starter ₹449,
+  Growth ₹649, Pro ₹849 — the exact prices given — monthly, 30 days.
+  `platform_packages` gained a `features text[]` column. The feature list is
+  **identical across all three tiers on purpose**: every one of those
+  capabilities (payments, live dashboard, reports w/ CSV+PDF, WhatsApp/SMS
+  reminders, staff roles) is real and already available to every gym
+  regardless of package — nothing in this app's code gates a feature by
+  tier — so advertising one as tier-exclusive would be false advertising.
+  Considered and rejected: gating Financial Reports or WhatsApp/Razorpay
+  connection to a higher tier to manufacture differentiation — none of that
+  is built, and inventing it under time pressure risked exactly the
+  half-implemented gating this project's rules forbid.
+- **The branch/member/staff caps are now real**, which is what makes the
+  three tiers a genuine reason to upgrade rather than a decorative table.
+  `max_branches`/`max_members`/`max_staff` existed since 0028 but were only
+  ever displayed, never enforced — confirmed by grepping for their usage
+  before this pass. `features/billing/limits.ts` (`planLimitError()`) counts
+  active branches, non-deleted members, and (accepted non-owner
+  memberships + pending invitations) for staff, and is now called from
+  `createBranch`, `createMember`, `inviteStaff` (non-owner roles) and
+  `createStaffLogin` — the same `{ error }`-return pattern every billing
+  write-guard in this app already uses. A gym on no package yet (trialing,
+  or a grandfathered pre-billing org) gets unlimited caps — enforcement
+  only starts once a package is actually chosen, matching how `canWrite`
+  itself only starts restricting after the trial ends. Threading the
+  limits required extending `BillingAccess` (`features/billing/access.ts`)
+  with a `limits` field and `getSessionContext()`'s subscription query to
+  embed `platform_packages(max_branches, max_members, max_staff)`.
+- **Onboarding**: `completeGymSignup` (`features/onboarding/actions.ts`)
+  now redirects to a new `/onboarding/subscription` page instead of
+  straight to `/dashboard` — Onboarding → Select Subscription →
+  Payment/Trial → Dashboard, reusing the exact same `listActivePackages`
+  query and `BillingCheckoutButton` checkout as `/dashboard/billing` (no
+  duplicate subscription logic). A "Continue with my 14-day free trial"
+  link skips straight to `/dashboard` for an owner who doesn't want to pay
+  yet — the trial itself already started the instant `complete_gym_signup`
+  created the `organizations` row (0028's trigger); this screen doesn't
+  start anything, it only offers to buy sooner. `BillingCheckoutButton`
+  gained an optional `onActivated` callback (`OnboardingCheckoutButton.tsx`
+  wraps it with `router.push("/dashboard")`) so a successful purchase here
+  moves on, unlike the billing page's own use of the same button, which
+  stays put. Staff/trainers never reach this route at all — they're
+  created through `/invite/accept`, never through `complete_gym_signup`, so
+  there's no second role check needed to keep them off it beyond a
+  defensive `redirect("/dashboard")` if `ctx.role !== "owner"`.
+- **Payment UX**: `BillingCheckoutButton` already had most of req 7 (pending
+  state disables the button, an explicit "Confirming your payment…" note,
+  `modal.ondismiss`/`payment.failed` handlers) but neither
+  `createPackageOrder` nor `verifyPackagePayment` was wrapped in try/catch —
+  a network drop calling either server action would throw unhandled and
+  leave the button stuck mid-spinner forever. Both call sites now catch and
+  show a plain-language error (verify's failure mode says the package will
+  still activate once the webhook catches up, matching the existing
+  "failing safe" comment already in this file, rather than inviting a
+  second payment).
+- **Receipt email**: `platformReceiptEmail()` (`features/email/
+  templates.ts`) — gym name, receipt/invoice number, package, amount,
+  payment date, subscription start/expiry, status — sent from
+  `settlePlatformPayment()` (`features/billing/settle-platform-payment.ts`)
+  via `after()`, non-blocking, the same pattern `receipt-email.ts` already
+  uses for member payment receipts. Uses `sendSystemEmail()`, not
+  `sendEmail()` — same reasoning as the signup-confirmation email: this
+  fires from both an authenticated action and a session-less webhook, and
+  `email_log`'s insert policy requires an authenticated request, so there
+  is nowhere reliable to log against either way. Recipient resolution
+  prefers the owner who actually clicked "pay" (`platform_payments
+  .initiated_by`, already captured at checkout-order time), falling back to
+  any owner on the org. `layout()` gained an optional `footerNote` param —
+  its hardcoded "contact your gym directly" closing line is wrong when
+  MyFitDesk is emailing the gym owner directly, and every other one of the
+  ~15 call sites keeps the old default since the param is optional.
+- Access control beyond limits (add/edit/delete blocked read-only,
+  confirming/rejecting payments still allowed, Settings/Billing itself
+  never locked) was already fully built in the P0/billing passes above —
+  this pass didn't need to touch `billing-guard.ts` itself, only add the
+  new plan-limit check alongside the existing write-access check at each
+  call site.
+- **Verified**: `tsc`, `eslint`, and `next build` (with a temporary
+  placeholder `.env.local`, same build-only pattern as every other entry in
+  this file, removed immediately after) all clean, including
+  `/onboarding/subscription` appearing in the build's route list. **Not
+  verified**: this environment has no egress to Supabase (see Known
+  gotchas), so migration 0031 hasn't run against the live project, the
+  seeded packages have never been fetched by a real request, plan-limit
+  enforcement has not been exercised against real counts, and the checkout
+  →  webhook → receipt-email chain has not been exercised end-to-end
+  against a live Razorpay account.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

@@ -44,6 +44,7 @@ export {
   LuBuilding2 as BranchesIcon,
   LuShieldCheck as RolesIcon,
   LuChartNoAxesCombined as ReportsIcon,
+  LuCrown as SubscriptionIcon,
   LuSettings as SettingsIcon,
   LuMenu as MenuIcon,
   LuEllipsis as MoreIcon,

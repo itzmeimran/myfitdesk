@@ -7,6 +7,7 @@ import {
   BranchesIcon,
   RolesIcon,
   ReportsIcon,
+  SubscriptionIcon,
   SettingsIcon,
   AddIcon,
   ReceiptIcon,
@@ -50,6 +51,12 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard/plans", label: "Plans", icon: PlansIcon },
   { href: "/dashboard/branches", label: "Branches", icon: BranchesIcon },
   { href: "/dashboard/staff", label: "Roles", icon: RolesIcon },
+  // Owner-only for the same reason billing itself is (dashboard/billing/
+  // page.tsx): what the gym pays MyFitDesk isn't staff/trainer business,
+  // same rule that already makes gym revenue owner-only (migration 0025).
+  // The read-only banner (BillingBanner) still tells everyone why writes
+  // are paused, independent of whether they can see this menu item.
+  { href: "/dashboard/billing", label: "Subscription", icon: SubscriptionIcon, roles: ["owner"] },
   { href: "/dashboard/settings", label: "Settings", icon: SettingsIcon },
 ];
 

@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing-guard";
+import { planLimitError } from "@/features/billing/limits";
 import { createClient } from "@/core/db/server-client";
 import { isMissingColumnError } from "@/core/db/missing-table";
 import type { Database } from "@/core/db/database.types";
@@ -59,6 +60,10 @@ export async function createMember(
     ctx.currentBranch.id;
 
   const supabase = await createClient();
+
+  const limitError = await planLimitError(supabase, ctx, "members");
+  if (limitError) return { error: limitError };
+
   const { data, error } = await supabase
     .from("members")
     .insert({

@@ -272,6 +272,7 @@ export type Database = {
           max_branches: number | null;
           max_members: number | null;
           max_staff: number | null;
+          features: string[];
           status: "active" | "archived";
           sort_order: number;
           created_at: string;
@@ -289,6 +290,7 @@ export type Database = {
           max_branches?: number | null;
           max_members?: number | null;
           max_staff?: number | null;
+          features?: string[];
           status?: "active" | "archived";
           sort_order?: number;
         };

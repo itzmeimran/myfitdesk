@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { billingWriteError } from "@/core/auth/billing-guard";
+import { planLimitError } from "@/features/billing/limits";
 import { createClient } from "@/core/db/server-client";
 import { createServiceClient } from "@/core/db/service-client";
 import { resolveOrigin } from "@/core/http/resolve-origin";
@@ -59,6 +60,12 @@ export async function inviteStaff(
   }
 
   const supabase = await createClient();
+
+  if (parsed.data.role !== "owner") {
+    const limitError = await planLimitError(supabase, ctx, "staff");
+    if (limitError) return { error: limitError };
+  }
+
   const { error: insertError } = await supabase.from("staff_invitations").insert({
     organization_id: ctx.organization.id,
     organization_name_snapshot: ctx.organization.name,
@@ -237,6 +244,10 @@ export async function createStaffLogin(
     return { error: "That branch doesn't belong to this organization, or has been archived.", created: null };
   }
 
+  const supabase = await createClient();
+  const limitError = await planLimitError(supabase, ctx, "staff");
+  if (limitError) return { error: limitError, created: null };
+
   const email = usernameToSyntheticEmail(parsed.data.username);
   const password = generateTempPassword();
   const serviceClient = createServiceClient();
@@ -258,7 +269,6 @@ export async function createStaffLogin(
     return { error: `Couldn't create this login: ${createError?.message ?? "unknown error"}`, created: null };
   }
 
-  const supabase = await createClient();
   const { error: membershipError } = await supabase.from("staff_memberships").insert({
     organization_id: ctx.organization.id,
     user_id: created.user.id,

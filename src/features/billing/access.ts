@@ -36,12 +36,29 @@ export type BillingAccess = {
   daysUntilExpiry: number | null;
   /** Whole days until write access is lost. Negative once it has been. */
   daysUntilReadOnly: number | null;
+  /** The active package's caps — null means unlimited. A gym with no
+   * package yet (trialing, or a grandfathered org) also gets null/null/null:
+   * caps only bite once a package is actually chosen, never during a
+   * trial. See features/billing/limits.ts for where these are enforced. */
+  limits: PlanLimits;
 };
+
+export type PlanLimits = {
+  maxBranches: number | null;
+  maxMembers: number | null;
+  maxStaff: number | null;
+};
+
+const UNLIMITED: PlanLimits = { maxBranches: null, maxMembers: null, maxStaff: null };
 
 export type SubscriptionRow = {
   status: "trialing" | "active" | "cancelled";
   current_period_end: string;
   grace_days: number;
+  /** The joined package's caps, or null when on no package (trial /
+   * grandfathered). Raw column names, matching the PostgREST embed shape
+   * so callers can pass the query result straight through. */
+  package_limits?: { max_branches: number | null; max_members: number | null; max_staff: number | null } | null;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -74,8 +91,17 @@ export function resolveBillingAccess(
       readOnlyFrom: null,
       daysUntilExpiry: null,
       daysUntilReadOnly: null,
+      limits: UNLIMITED,
     };
   }
+
+  const limits: PlanLimits = subscription.package_limits
+    ? {
+        maxBranches: subscription.package_limits.max_branches,
+        maxMembers: subscription.package_limits.max_members,
+        maxStaff: subscription.package_limits.max_staff,
+      }
+    : UNLIMITED;
 
   const periodEnd = new Date(subscription.current_period_end);
   if (Number.isNaN(periodEnd.getTime())) {
@@ -86,6 +112,7 @@ export function resolveBillingAccess(
       readOnlyFrom: null,
       daysUntilExpiry: null,
       daysUntilReadOnly: null,
+      limits,
     };
   }
 
@@ -109,6 +136,7 @@ export function resolveBillingAccess(
     readOnlyFrom,
     daysUntilExpiry,
     daysUntilReadOnly,
+    limits,
   };
 }
 

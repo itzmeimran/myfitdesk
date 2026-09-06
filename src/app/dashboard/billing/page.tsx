@@ -4,12 +4,13 @@ import { createClient } from "@/core/db/server-client";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { statusPillClass } from "@/core/ui/status-style";
+import type { BillingAccess } from "@/features/billing/access";
 import {
   listActivePackages,
   getOrganizationSubscription,
   listPlatformPayments,
 } from "@/features/billing/queries";
-import { isPlatformBillingConfigured, isPlatformTestMode } from "@/features/billing/server/platform-gateway";
+import { isPlatformBillingConfigured } from "@/features/billing/server/platform-gateway";
 import { BillingCheckoutButton } from "@/features/billing/components/BillingCheckoutButton";
 
 function formatDate(iso: string | null): string {
@@ -23,6 +24,29 @@ const STATE_LABEL: Record<string, string> = {
   grace: "Payment overdue",
   read_only: "Expired — read-only",
 };
+
+/** The one-sentence status line (req: "Active" / "Free Trial" / "Expiring
+ * Soon" / "Expired" — always built from the real subscription dates, never
+ * a hardcoded label). */
+function statusSentence(access: BillingAccess, planName: string, periodEndIso: string | null): string {
+  const periodEnd = formatDate(periodEndIso);
+  if (access.state === "read_only") {
+    return `Your subscription expired on ${periodEnd}. Your account is currently in read-only mode.`;
+  }
+  if (access.state === "grace") {
+    const d = access.daysUntilReadOnly ?? 0;
+    return `Your subscription expired on ${periodEnd}. You have ${d} more ${d === 1 ? "day" : "days"} of full access before read-only mode begins.`;
+  }
+  if (access.state === "trialing") {
+    const d = access.daysUntilExpiry ?? 0;
+    return d <= 0 ? "Your free trial ends today." : `Your free trial ends in ${d} ${d === 1 ? "day" : "days"}.`;
+  }
+  const d = access.daysUntilExpiry;
+  if (d !== null && d <= 7) {
+    return `Your ${planName} plan expires in ${d} ${d === 1 ? "day" : "days"}.`;
+  }
+  return `Your ${planName} plan is active until ${periodEnd}.`;
+}
 
 /**
  * The gym owner's own billing screen: what package they are on, when it
@@ -57,14 +81,25 @@ export default async function BillingPage({
 
   const access = ctx.billing;
   const configured = isPlatformBillingConfigured();
-  const testMode = isPlatformTestMode();
+  const planName = subscription?.packageName ?? "MyFitDesk";
+  const periodEndIso = subscription?.currentPeriodEnd ?? null;
 
   return (
     <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
-      {testMode ? (
-        <p className="border-[1.5px] border-hi bg-hi/15 px-3 py-2 text-[11.5px] font-bold text-ink">
-          Test mode — payments here use a Razorpay test key and no real money moves.
-        </p>
+      {/* ── Expired: prominent, clean notice ────────────────────────────── */}
+      {access.state === "read_only" ? (
+        <section className="flex flex-col gap-1.5 border-[1.5px] border-accent bg-accent/10 px-4 py-3.5">
+          <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-accent">
+            Subscription expired
+          </span>
+          <p className="text-[13.5px] font-bold text-ink">
+            Your subscription expired on {formatDate(periodEndIso)}.
+          </p>
+          <p className="text-[12px] text-mute">
+            Your account is in read-only mode — you can still see every member, payment and report.
+            Adding, editing or deleting anything is paused until you renew. Nothing has been deleted.
+          </p>
+        </section>
       ) : null}
 
       {/* ── Current plan ─────────────────────────────────────────────── */}
@@ -81,10 +116,12 @@ export default async function BillingPage({
           </span>
         </div>
 
+        <p className="text-[13px] font-medium text-ink">{statusSentence(access, planName, periodEndIso)}</p>
+
         <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[12.5px]">
           <Field
             label={access.state === "read_only" ? "Expired on" : "Renews on"}
-            value={formatDate(subscription?.currentPeriodEnd ?? null)}
+            value={formatDate(periodEndIso)}
           />
           <Field
             label="Read-only from"
@@ -99,16 +136,10 @@ export default async function BillingPage({
             then the dashboard becomes read-only until you renew.
           </p>
         ) : null}
-        {access.state === "read_only" ? (
-          <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
-            Adding members, taking payments and other changes are paused. Nothing has been deleted —
-            renewing restores everything immediately.
-          </p>
-        ) : null}
         {access.state === "trialing" ? (
           <p className="text-[12px] text-mute">
             You&apos;re on the free trial. Pick a package below to keep full access after{" "}
-            {formatDate(subscription?.currentPeriodEnd ?? null)}.
+            {formatDate(periodEndIso)}.
           </p>
         ) : null}
       </section>
@@ -140,7 +171,7 @@ export default async function BillingPage({
               return (
                 <div
                   key={p.id}
-                  className={`flex flex-col gap-3 border-[1.5px] p-3.5 ${isCurrent ? "border-ink" : "border-line"}`}
+                  className={`flex h-full flex-col gap-3 border-[1.5px] p-3.5 ${isCurrent ? "border-ink" : "border-line"}`}
                 >
                   <div className="flex flex-col gap-1">
                     <div className="flex items-center justify-between gap-2">
@@ -159,11 +190,22 @@ export default async function BillingPage({
 
                   {p.description ? <p className="text-[12px] text-mute">{p.description}</p> : null}
 
-                  <ul className="flex flex-col gap-1 text-[12px]">
+                  <ul className="flex flex-col gap-1 border-b-[1.5px] border-line pb-3 text-[12px]">
                     <Limit label="Branches" value={p.maxBranches} />
                     <Limit label="Members" value={p.maxMembers} />
-                    <Limit label="Staff" value={p.maxStaff} />
+                    <Limit label="Staff logins" value={p.maxStaff} />
                   </ul>
+
+                  {p.features.length > 0 ? (
+                    <ul className="flex flex-1 flex-col gap-1.5 text-[12px]">
+                      {p.features.map((feature) => (
+                        <li key={feature} className="flex items-start gap-1.5 leading-snug">
+                          <span aria-hidden className="mt-[3px] text-accent">✓</span>
+                          <span>{feature}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
 
                   <BillingCheckoutButton
                     packageId={p.id}
