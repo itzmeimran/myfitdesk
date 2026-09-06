@@ -6,9 +6,10 @@ const MAX_DIMENSION = 480;
 const JPEG_QUALITY = 0.9;
 
 /** Resizes/compresses a logo client-side before it ever leaves the browser
- * — same technique as upload-member-avatar.ts's resizeImage, just a larger
- * max dimension since a logo gets drawn fairly large on the receipt image,
- * not just a small avatar circle. */
+ * — larger max dimension than a member avatar (now processed server-side
+ * with Sharp, see core/storage/process-avatar-image.ts) since a logo gets
+ * drawn fairly large on the receipt image, not just a small avatar
+ * circle. */
 function resizeImage(file: File): Promise<Blob> {
   return new Promise((resolve, reject) => {
     const img = new Image();

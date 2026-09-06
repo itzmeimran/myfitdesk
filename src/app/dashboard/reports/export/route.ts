@@ -1,0 +1,201 @@
+import type { NextRequest } from "next/server";
+import { formatMinor } from "@/core/money/format";
+import { formatShare } from "@/features/reports/format";
+import { loadFinancialReport, ReportAccessError } from "@/features/reports/service";
+
+/**
+ * CSV of the underlying tabular figures behind the Financial Reports page.
+ *
+ * Goes through `loadFinancialReport`, the same entry point the page uses,
+ * so this route re-runs the owner-only check and the branch scoping rather
+ * than trusting that whoever linked here was already allowed — a gated
+ * screen whose export route is open is a familiar way to leak a number.
+ *
+ * Deliberately free of database identifiers: every row is a label, a count
+ * and an amount. Member names, payment ids and subscription ids are not in
+ * the report object and are not added here.
+ */
+
+function csvCell(value: string | number): string {
+  return `"${String(value).replace(/"/g, '""')}"`;
+}
+
+function section(title: string, head: string[], rows: (string | number)[][]): string[] {
+  return [
+    "",
+    csvCell(title),
+    head.map(csvCell).join(","),
+    ...rows.map((row) => row.map(csvCell).join(",")),
+  ];
+}
+
+export async function GET(request: NextRequest) {
+  const sp = request.nextUrl.searchParams;
+
+  let loaded;
+  try {
+    loaded = await loadFinancialReport({
+      branch: sp.get("branch") ?? undefined,
+      period: sp.get("period") ?? undefined,
+      start: sp.get("start") ?? undefined,
+      end: sp.get("end") ?? undefined,
+      scope: sp.get("scope") ?? undefined,
+    });
+  } catch (error) {
+    if (error instanceof ReportAccessError) {
+      return new Response(error.message, { status: 403 });
+    }
+    throw error;
+  }
+
+  const { report } = loaded;
+  const money = (minor: number) => formatMinor(minor, report.currency);
+
+  const lines: string[] = [
+    csvCell(`${report.gymName} — financial report`),
+    [csvCell("Period"), csvCell(report.period.label)].join(","),
+    [
+      csvCell("Date range"),
+      csvCell(`${report.period.startDate} to ${report.period.endDate}`),
+    ].join(","),
+    [csvCell("Compared with"), csvCell(report.period.previous.label)].join(","),
+    [csvCell("Scope"), csvCell(report.scope.label)].join(","),
+    [csvCell("Timezone"), csvCell(report.timeZone)].join(","),
+    [csvCell("Generated"), csvCell(report.generatedAt)].join(","),
+    [
+      csvCell("Note"),
+      csvCell("Recorded revenue only. Expenses are not tracked, so these figures are not profit."),
+    ].join(","),
+  ];
+
+  lines.push(
+    ...section(
+      "Summary",
+      ["Metric", "This period", "Previous period", "Change"],
+      [
+        [
+          "Total revenue",
+          money(report.revenue.totalMinor),
+          money(report.revenue.comparison.previousMinor),
+          money(report.revenue.comparison.differenceMinor),
+        ],
+        [
+          "Successful payments",
+          report.revenue.transactions,
+          report.revenue.transactionsComparison.previous,
+          report.revenue.transactionsComparison.difference,
+        ],
+        [
+          "Average per payment",
+          money(report.revenue.averageMinor),
+          money(report.revenue.averageComparison.previousMinor),
+          money(report.revenue.averageComparison.differenceMinor),
+        ],
+        [
+          "Awaiting confirmation",
+          money(report.outstanding.pendingMinor),
+          "",
+          `${report.outstanding.pendingCount} payment(s)`,
+        ],
+      ],
+    ),
+  );
+
+  if (report.membership) {
+    lines.push(
+      ...section(
+        "Membership revenue",
+        ["Metric", "Value"],
+        [
+          ["Membership revenue", money(report.membership.revenueMinor)],
+          ["Membership payments", report.membership.transactions],
+          ["Average membership payment", money(report.membership.averageMinor)],
+          ["Revenue from new members", money(report.membership.newRevenueMinor)],
+          ["Revenue from renewals", money(report.membership.renewalRevenueMinor)],
+          ["Memberships started (new members)", report.membership.startedNew],
+          ["Memberships started (renewals)", report.membership.startedRenewal],
+        ],
+      ),
+    );
+  }
+
+  lines.push(
+    ...section(
+      `Revenue by ${report.period.granularity}`,
+      ["Period", "Revenue", "Payments", "Membership revenue", "Other revenue", "Previous period revenue"],
+      report.trend.map((point) => [
+        point.fullLabel,
+        money(point.revenueMinor),
+        point.transactions,
+        money(point.membershipMinor),
+        money(point.otherMinor),
+        point.previousRevenueMinor === null ? "" : money(point.previousRevenueMinor),
+      ]),
+    ),
+  );
+
+  lines.push(
+    ...section(
+      "Revenue by source",
+      ["Source", "Revenue", "Share", "Payments"],
+      report.sources.map((s) => [s.label, money(s.amountMinor), formatShare(s.share), s.count]),
+    ),
+  );
+
+  if (report.plans.length > 0) {
+    lines.push(
+      ...section(
+        "Revenue by plan",
+        ["Plan", "Revenue", "Share of membership revenue", "Payments"],
+        report.plans.map((p) => [p.label, money(p.amountMinor), formatShare(p.share), p.count]),
+      ),
+    );
+  }
+
+  lines.push(
+    ...section(
+      "Revenue by payment method",
+      ["Method", "Revenue", "Share", "Payments"],
+      report.methods.map((m) => [m.label, money(m.amountMinor), formatShare(m.share), m.count]),
+    ),
+  );
+
+  lines.push(
+    ...section(
+      "Transactions by status",
+      ["Status", "Payments", "Value", "Counts as revenue"],
+      report.statuses.map((s) => [
+        s.label,
+        s.count,
+        money(s.amountMinor),
+        s.countsAsRevenue ? "Yes" : "No",
+      ]),
+    ),
+  );
+
+  if (report.branches.length > 1) {
+    lines.push(
+      ...section(
+        "Revenue by branch",
+        ["Branch", "Revenue", "Share", "Payments"],
+        report.branches.map((b) => [b.label, money(b.amountMinor), formatShare(b.share), b.count]),
+      ),
+    );
+  }
+
+  if (report.insights.length > 0) {
+    lines.push(...section("Insights", ["Observation"], report.insights.map((i) => [i.text])));
+  }
+
+  const slug = report.gymName.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
+  const filename = `${slug || "gym"}-financial-report-${report.period.startDate}-to-${report.period.endDate}.csv`;
+
+  // A BOM so Excel opens the ₹ symbol as UTF-8 rather than mojibake.
+  return new Response(`﻿${lines.join("\n")}\n`, {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${filename}"`,
+      "Cache-Control": "no-store",
+    },
+  });
+}

@@ -1842,6 +1842,230 @@ the UI is the next pass, by explicit instruction.
   Note `id` is a `bigserial` and the refused anon insert still consumed a
   sequence value — ids are not gapless here, unlike `next_invoice_number()`.
 
+### Avatar upload hardening: server-side Sharp processing, size limits, storage cleanup (migration `0029`)
+
+The Edit Member avatar upload added just before this pass (`MemberAvatarUpload.tsx`) reused the
+same client-side pipeline Create Member already had: a `<canvas>` resize to 320px JPEG in the
+browser, uploaded directly to Storage, with no size cap, no real content validation (only
+`file.type.startsWith("image/")`, trivially spoofable), and a fresh timestamped file on every
+upload with nothing ever deleting the one it replaced. This pass replaces that pipeline for member
+avatars specifically (gym logos, `GymLogoUpload.tsx`/`upload-gym-logo.ts`, are untouched — same
+shape, out of scope here) with real server-side processing and storage cleanup, per explicit
+request.
+
+- **Processing moved server-side, using Sharp** (`src/core/storage/process-avatar-image.ts`) —
+  already present in `node_modules` as an optional dependency of Next itself (used for `next/image`
+  optimization) at `0.35.4`, now added as an explicit direct dependency in `package.json` so it's
+  guaranteed present rather than incidental. `.rotate()` (no args) auto-orients from EXIF,
+  `.resize(400, 400, { fit: "cover", position: "centre", withoutEnlargement: true })` center-crops
+  to a square — matching the `Avatar` component's own circular `object-cover` treatment, so what's
+  stored is what's actually shown — without upscaling a source smaller than 400px, and
+  `.webp({ quality: 82 })` encodes the result. One output format unconditionally: WebP compresses
+  photographic content comparably to JPEG at this quality while also preserving a transparent PNG's
+  alpha channel instead of flattening it onto a solid background, so a photo and a transparent PNG
+  both go through the same path correctly with no format-detection branch.
+- **This is also the real content validation** (not just a MIME-type header check, which only
+  proves what the client *claimed*): Sharp has to actually decode the buffer to resize/re-encode it,
+  so a renamed non-image file fails here with a clean "That doesn't look like a valid image." rather
+  than being trusted because its extension looked right. Verified directly: a text file renamed
+  `fake.jpg` was correctly rejected at this step, not uploaded.
+- **Moved into a Server Action, not a new Route Handler.** Next.js Server Actions accept `File`
+  values inside `FormData` arguments natively (confirmed in this Next version's own bundled docs,
+  `node_modules/next/dist/docs/01-app/02-guides/server-actions.md`, per AGENTS.md's instruction to
+  check those before assuming training-data behavior still holds) — the only obstacle was the
+  framework's default 1MB Server Action body limit, raised to `"6mb"` via
+  `experimental.serverActions.bodySizeLimit` in `next.config.ts` (comfortably above the 5MB original
+  -upload cap plus multipart overhead). This reuses `getSessionContext()` and the existing
+  RLS-scoped server client exactly like every other action in `features/members/actions.ts`, rather
+  than standing up a new authenticated surface with its own cookie/auth plumbing.
+- **`replaceMemberAvatar(memberId, formData)`** (`features/members/actions.ts`) is now the single
+  shared entry point for "save a new avatar photo," called by both AddMemberWizard (create) and
+  MemberAvatarUpload (edit) — collapsing what used to be two round trips (upload, then
+  `setMemberAvatar`) into one, and meaning organization id is no longer a client-supplied argument
+  at all (the action derives it from the caller's own session and re-verifies the member belongs to
+  it, rather than trusting a value the old client-side path threaded through as a prop). Sequenced
+  for failure safety: validate size/type → process with Sharp (nothing uploaded if this fails) →
+  upload to a fresh unique path (nothing persisted if this fails, existing avatar untouched) →
+  update `members.avatar_url`/`avatar_path` (if *this* fails, the just-uploaded file is deleted as
+  an orphan and the existing avatar is left exactly as it was) → only then delete the previous
+  avatar's file, looked up by its stored path and never derived from a URL. That last delete is
+  best-effort and logged, not surfaced — a failure there leaves a harmless orphaned file, never a
+  broken reference, matching the ordering the task explicitly called for.
+- **`removeMemberAvatar(memberId)`** replaces the old generic `setMemberAvatar(memberId, url | null)`
+  — narrowed to just the "Remove photo" case, since `replaceMemberAvatar` now owns every non-null
+  write. Clears the DB row first, then best-effort deletes the file by its stored path — DB-first so
+  a failed storage delete leaves "no avatar" (correct, matches the DB) rather than DB-first failing
+  after the file's already gone (which would leave a broken image reference).
+- **New column: `members.avatar_path`** (migration `0029`) — the actual storage key (e.g.
+  `{organization_id}/{member_id}/{timestamp}.webp`), distinct from `avatar_url` (the derived public
+  URL). Recorded once at upload time specifically so replacing/removing an avatar deletes the exact
+  previous object by its known key, rather than parsing one back out of a public URL — the "don't
+  derive unsafely from a URL" requirement. Both new actions degrade gracefully (via the existing
+  `isMissingColumnError` helper, `core/db/missing-table.ts`) to an `avatar_url`-only write if this
+  migration hasn't been applied yet on a given deployment, same fallback pattern as every other
+  post-launch column in this app.
+- **Storage bucket hardening, same migration**: `member-avatars`' `file_size_limit` set to 2MB and
+  `allowed_mime_types` to `['image/webp']` — defense in depth, not the primary control (that's still
+  the existing org-scoped RLS insert policy from migration `0015`). This bounds what could ever be
+  stored even if a request reached Storage's API directly with a valid session, bypassing the app's
+  own Sharp pipeline and 5MB original-upload check entirely.
+- **Client-side**: `src/core/storage/avatar-limits.ts` (no `server-only`, so both sides can import
+  it) is the one place `MAX_AVATAR_UPLOAD_BYTES` (5MB) is defined — both `AddMemberWizard`'s and
+  `MemberAvatarUpload`'s file pickers check it immediately on file selection for fast feedback
+  ("Image size must be less than 5 MB."), but `replaceMemberAvatar` re-checks it server-side
+  authoritatively regardless, since a request can always bypass the picker's own JS. The old
+  `src/core/storage/upload-member-avatar.ts` (client-side canvas resize + direct-to-Storage upload)
+  is deleted outright — nothing calls it anymore, and keeping it around alongside the new pipeline
+  would have been exactly the duplicate implementation this pass was asked to avoid.
+- **Member deletion is soft-delete only, with no permanent-deletion path anywhere in this app**
+  (confirmed by re-reading `deleteMember`/`restoreMember`) — so the avatar file is deliberately left
+  in storage on delete, documented inline at `deleteMember`, rather than invented a cleanup step
+  with nothing real to hook it to. A restored member keeps their photo.
+- **Verified directly against the real Sharp pipeline** (not just typechecked) via a throwaway
+  script (generated fixtures + the exact resize/encode parameters, run then deleted): a synthetic
+  3000x2000 gradient JPEG (272.7KB) compressed to 3.2KB at 400x400; a 1200x600 transparent PNG
+  (17.6KB) compressed to 10.1KB at 400x400 with alpha intact (checked visually — the circle's edges
+  render with a transparent surround, not a flattened background); a 100x100 source stayed 100x100
+  rather than being upscaled; a 61MB adversarially-large PNG still processed in ~150ms, showing no
+  DoS concern even as defense-in-depth beyond the 5MB cap; a text file renamed `fake.jpg` was
+  correctly rejected with a clean error rather than silently accepted; and a synthetic ~6MB
+  noisy "photo" was correctly identified as exceeding the 5MB cap before processing would even run.
+  Output images were inspected visually (not just by file size) for the gradient and transparency
+  cases — clean center-crop, no visible artifacts or pixelation, alpha preserved. `tsc`, `eslint`,
+  and `next build` all clean (build used the same temporary placeholder-`.env.local` pattern as
+  every other build-only verification in this file, removed immediately after).
+- **Migration `0029` has since been applied to the live project** (by the owner via the SQL Editor
+  — this environment has REST access to Supabase but no DDL path, same as every other migration
+  noted this way in this file). Not yet re-verified from this environment against the live
+  database, though, since it still has no network egress to Supabase and no `.env.local`/
+  credentials to test with (see Known gotchas) — so the new `avatar_path` column, the bucket's new
+  `file_size_limit`/`allowed_mime_types`, and the missing-column fallback's actual trigger condition
+  remain unexercised against real Postgres/Storage from here. No real end-to-end upload has
+  happened through a browser against live Supabase either, so the full pick → upload → Server
+  Action → Storage → DB round trip, the old-file-deleted-after-replace behavior, and the
+  orphan-cleanup-on-DB-failure path are still reasoned from the code and the direct Sharp test
+  above, not clicked through. A local session with real egress/credentials (or the owner clicking
+  through Edit member → replace/remove a photo → refresh) is what would close this out. Quality was
+  checked against synthetic shapes/gradients, not
+  a real portrait photograph — no such file exists in this sandboxed environment — though the
+  parameters used (WebP quality 82, Sharp's default Lanczos3 resize kernel) are standard defaults
+  documented to produce near-photographic quality at this size for real-world images.
+
+### Financial Reports (`/dashboard/reports`, `src/features/reports/`)
+
+Owner-only reporting dashboard over the payments that already exist — **no schema change, no
+migration**. Every figure traces to a `payments` row somebody recorded; nothing is estimated,
+forecast or invented.
+
+- **Nav**: a "Financial Reports" item (Lucide `LuChartNoAxesCombined`, aliased `ReportsIcon`) sits
+  directly after Payments in `NAV_ITEMS`. `NavItem` gained an optional `roles` field and
+  `navItemsForRole(role)`; both the md+ sidebar and the phone drawer now map over that helper
+  instead of `NAV_ITEMS`, so the two surfaces cannot disagree about what exists. It is **not** in
+  `BOTTOM_TABS` — the 5-tab phone bar keeps the same four screens plus More, matching how
+  Branches/Roles/Settings are already drawer-only. Hiding the link is presentation only; the route
+  and its CSV export each re-check `canSeeFinancialReports` themselves.
+- **`loadFinancialReport` (`service.ts`) is the single entry point** for the page, the CSV route
+  and anything added later — the authorization check, the branch scoping and the period parsing
+  live there once, so a gated screen can't ship with an ungated export route beside it.
+- **Periods** (`period.ts`) are pure and timezone-parameterised: current month / quarter / year
+  (all to-date) and a custom range, each resolved as *calendar dates in the gym's own timezone*
+  with an equivalent previous range (previous full month/quarter/year; for custom, the same number
+  of days immediately before). Granularity follows the range's **length**, not its kind — ≤45 days
+  daily, ≤190 weekly, else monthly — so a custom range gets a sensible axis too. Custom ranges are
+  capped at 1096 days, a reversed pair is swapped rather than rejected, and a malformed one falls
+  back to the current month. Week buckets honour `organizations.week_start`.
+  `src/core/dates/timezone.ts` gained `startOfZonedDayUtcIso` and `zonedDayIso` (and exported
+  `zonedMidnightToUtc`/`todayPartsInTimeZone`) — the generalised form of the existing
+  `startOfMonthUtcIso`, since **every** range boundary here has the same trap: a bare date string
+  compared against a `timestamptz` is read as midnight UTC, which for IST moves 5½ hours of
+  payments into the wrong period at both ends.
+- **Aggregation is server-side** (`queries.ts`), in **one paginated scan** covering the selected
+  period *and* its comparison period (they are adjacent, so a single `paid_at` range fetches both)
+  plus a bounded set of subscription lookups. Everything else — trend buckets, source split, plan
+  and method and status and branch breakdowns, all three comparisons — is folded out of those rows
+  in memory rather than costing a query per card. All amounts stay in integer minor units; no float
+  ever touches a currency value.
+- **What is computed, and what deliberately is not.** Revenue counts `status = 'succeeded'` only;
+  pending / refunded / rejected are reported separately and never added in. Membership revenue is
+  payments with a `subscription_id`; **new vs renewal** is decided by whether the term paid for was
+  that member's first ever, resolved org-wide (a member who changed branch is a returning member,
+  not an acquisition). **There are no add-ons in this schema** — nothing not tied to a membership is
+  labelled "Other payments" and the card says so, rather than inventing an add-on category. There is
+  no `failed` payment status either, so no failure chart. Division by zero is impossible by
+  construction: `percentChange` is `null` when the previous period is zero and the UI says
+  "nothing recorded in <period>" instead of "+100%".
+- **Expenses are not recorded anywhere in this application**, so the page states in its own words
+  that these are *recorded revenue, not profit*, and repeats it in the PDF band and the CSV header.
+  `insights.ts` is asserted against `/profit|margin|expense|net income/` in the test harness. If an
+  Expenses module is ever added, it slots in as new fields on `FinancialReport` plus new cards —
+  none of the revenue path needs rewriting.
+- **Charts are hand-built SVG; no charting library was added.** Sized by `ResizeObserver`
+  (`use-element-width.ts`) at real pixel coordinates rather than a scaled `viewBox`, so 2px strokes
+  and 9px type keep their size on a phone. Trend = line + 10% area with a crosshair that snaps to
+  the nearest bucket (pointer *and* touch), arrow-key/Home/End/Escape navigation on the focused
+  plot, and an `aria-live` readout; a Revenue/Payments toggle switches *which* measure is plotted
+  rather than adding a second y-axis. Breakdowns render as a donut only at **3+ slices** and as
+  labelled bars below that (a 2-slice ring is a worse bar chart). Every chart ships a
+  **`View as table`** disclosure — that is not decoration: it is what makes the tooltip an
+  enhancement rather than a gate, and it is the documented relief for the one palette slot that
+  sits at 2.64:1 on the surface.
+- **Palette** (`chart-theme.ts`): `#bf3b15 / #0a8a6f / #c98a12 / #6d4bb5`, the app's own Clay & Rust
+  identity re-stepped until a categorical validator passed it against `--paper` — all four inside
+  the OKLCH lightness band, all above the chroma floor, worst **all-pairs** separation ΔE 10.6
+  (deuteranopia) / 17.8 (normal vision). Hues are assigned in fixed slot order and never cycled;
+  colour follows the entity, so highlighting or filtering never repaints the survivors. Payment
+  status has its own reserved mapping and always carries a written label. **If you add a chart that
+  drops its table view, re-step slot 3 first.** Light-mode only, matching the app's single theme.
+- **Motion**: transitions are limited to opacity/width/height on non-numeric elements; no animation
+  delays reading a figure or shifts layout. `globals.css`'s existing `prefers-reduced-motion`
+  safety net covers all of it (verified: 0 non-zero transition durations under `reduce`).
+  Changing the period is a `useTransition` **navigation** — state lives in the URL like `?branch=`,
+  so a report is linkable and back-button-able — and React holds the previous render rather than
+  swapping in `loading.tsx`, so no figure ever blinks to an empty box.
+- **PDF** (`report-pdf.ts`) is generated client-side with **jsPDF** (the one new dependency),
+  dynamically imported so its ~350KB never lands in the initial bundle. It draws its own vector
+  charts from the same `FinancialReport` the page rendered — a rasterised screenshot of a dashboard
+  is unreadable at print size and drags the app chrome into a shared document. Cover band, KPI
+  cards, trend chart, breakdown bars, four tables, insights, a scope/limitations note, and a
+  per-page footer with real page numbers. **Amounts in the PDF are written `INR 2,499.00`, not
+  `₹2,499.00`**: jsPDF's built-in Helvetica is WinAnsi-encoded and has no glyph for U+20B9, which
+  printed as a stray superscript on every amount until it was caught by rendering the file.
+  `pdfSafe()` rewrites the symbol anywhere else it reaches the document (insight sentences are
+  composed server-side with the on-screen symbol).
+- **CSV** is a Route Handler (`/dashboard/reports/export`), not a client-side blob — it re-authorises
+  server-side, gets the browser's own download UI, and matches the existing members export. Multi-
+  section: summary, membership, per-bucket trend, and every breakdown. **Neither export contains a
+  database identifier** — `FinancialReport` carries names, labels and amounts only.
+- **Verified**: `tsc` / `eslint` / `next build` all clean, plus three real test passes rather than
+  just compilation.
+  - 21/21 pure date tests: quarter and year rollovers, leap February, the 00:30-IST-on-the-1st trap
+    (a payment at 2026-08-31T19:00Z belongs to September), local-midnight instant boundaries, a
+    real DST timezone either side of the switch, reversed/malformed/over-long custom ranges, both
+    `week_start` settings, and gap-free buckets across a year boundary.
+  - 12/12 aggregation tests against `getFinancialReport` driven through an in-memory stand-in for
+    the PostgREST builder: only succeeded payments count, a zero previous period yields `null`
+    rather than `Infinity`, the 23:00-IST payment lands in the previous month while the 00:30 one
+    lands in this one, first-term-vs-later new/renewal splitting, plan grouping, index-aligned
+    previous-period buckets, branch splits with zero-revenue branches kept, cross-branch and
+    cross-org isolation, and the two distinct empty states.
+  - Chromium (Playwright) at 375 / 768 / 1280: zero horizontal overflow at every width, no console
+    errors, hover tooltip, keyboard navigation with a live readout, Escape clearing, the metric
+    toggle, 7 table views, donut-vs-bars selection, legend focus dimming the rest, a single-bucket
+    period, a real 8.5KB PDF download, and zero non-zero transitions under `prefers-reduced-motion`.
+    The rendered PDF pages were opened and read, which is what caught the ₹ glyph bug and an
+    x-axis label collision ("25 Sep30 Sep" — fixed in `axis.ts`).
+  - **Not verified**: this environment has no egress to Supabase (`curl` to the project returns
+    000), so nothing here has run against live data. The aggregation is exercised against a fake
+    client, not real Postgres/RLS, and the page itself has never been loaded by a signed-in owner.
+    Worth clicking through against the live project — particularly the branch-scope toggle and the
+    membership new/renewal split, which depend on real subscription history.
+- **Known limits, deliberate**: no revenue forecast (there is no defined methodology and often too
+  little history); no revenue calendar heatmap; the consolidated "All branches" scope buckets by the
+  organization's default timezone and says so, because branches may keep different ones; and
+  `getFinancialReport` scans a period's payment rows rather than aggregating in SQL — fine at this
+  data size, but a gym with years of history on a "This year" view would want a Postgres-side
+  rollup or a materialised daily total.
+
 
 ### P2 pass — realtime architecture (migration `0030`)
 

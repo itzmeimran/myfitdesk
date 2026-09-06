@@ -3,9 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
+import { isMissingColumnError } from "@/core/db/missing-table";
+import type { Database } from "@/core/db/database.types";
 import { toE164 } from "@/core/phone/normalize";
 import { isSmsConfigured, smsEnv } from "@/core/sms/config";
 import { sendTemplateSms } from "@/core/sms/msg91";
@@ -13,6 +16,8 @@ import { sendEmail } from "@/features/email/email.service";
 import { welcomeMemberEmail, gymContactInfoFromOrg } from "@/features/email/templates";
 import { createMemberSchema } from "@/features/members/member-schema";
 import { createNotification } from "@/features/notifications/create-notification";
+import { processAvatarImage } from "@/core/storage/process-avatar-image";
+import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
 
 export type CreateMemberState = { error: string | null; memberId?: string };
 
@@ -183,23 +188,177 @@ export async function updateMember(
   return { error: null, ok: true };
 }
 
-/**
- * Persists the URL after the browser has already uploaded the file directly
- * to Storage (src/core/storage/upload-member-avatar.ts) — this action only
- * writes the resulting URL onto the member row, same permission gate as
- * updateMember. Splitting it this way keeps the actual file bytes off the
- * server action's request body (Server Actions have a request-size limit
- * more suited to form fields than images).
- */
-const setMemberAvatarSchema = z.object({
-  memberId: z.string().uuid(),
-  avatarUrl: z.string().url().nullable(),
-});
+const MEMBER_AVATARS_BUCKET = "member-avatars";
 
-export async function setMemberAvatar(memberId: string, avatarUrl: string | null): Promise<{ error: string | null }> {
-  const parsed = setMemberAvatarSchema.safeParse({ memberId, avatarUrl });
+/** Best-effort delete — never lets a storage cleanup failure become a
+ * user-facing error. The object left behind (if any) is small and harmless;
+ * losing track of *why* it's there is the only real cost, so that goes to
+ * the server log instead. */
+async function removeAvatarObjectBestEffort(
+  supabase: SupabaseClient<Database>,
+  path: string,
+): Promise<void> {
+  const { error } = await supabase.storage.from(MEMBER_AVATARS_BUCKET).remove([path]);
+  if (error) {
+    console.error(`member-avatars: couldn't remove ${path}: ${error.message}`);
+  }
+}
+
+export type ReplaceMemberAvatarState = { url: string | null; error: string | null };
+
+/**
+ * The single shared "save a new avatar photo" path for both Create Member
+ * (AddMemberWizard) and Edit Member (MemberAvatarUpload) — replaces the old
+ * split of a client-side upload (core/storage/upload-member-avatar.ts, now
+ * deleted) plus a separate setMemberAvatar call. The original file's bytes
+ * are sent here as a Server Action argument (Next.js supports File values
+ * inside FormData; next.config.ts raises the framework's default 1MB body
+ * limit to 6mb so a file up to MAX_AVATAR_UPLOAD_BYTES plus multipart
+ * overhead fits), processed with Sharp (process-avatar-image.ts) into a
+ * small, fixed-dimension WebP, and only then uploaded. Nothing here trusts
+ * the client past "which member" and "which bytes" — size, real image
+ * content, and org/member ownership are all re-checked here regardless of
+ * what the browser already checked.
+ *
+ * Sequenced so a failure never leaves a broken or lost avatar: the new file
+ * gets its own unique path and is uploaded before anything is persisted, so
+ * a failed upload never touches the existing avatar; the database is only
+ * then updated to point at it (rolling back the upload — deleting the
+ * orphan — if that write fails, and leaving the previous avatar exactly as
+ * it was); and the previous file, looked up by its *stored path* rather
+ * than guessed from a URL, is only deleted once the new one is safely the
+ * member's avatar of record, as a best-effort step that can't undo that
+ * success if it fails.
+ */
+export async function replaceMemberAvatar(
+  memberId: string,
+  formData: FormData,
+): Promise<ReplaceMemberAvatarState> {
+  const parsedId = z.string().uuid().safeParse(memberId);
+  if (!parsedId.success) {
+    return { url: null, error: "Couldn't save this photo." };
+  }
+
+  const ctx = await getSessionContext();
+  // A lapsed MyFitDesk package puts the gym in read-only (see
+  // core/auth/billing-guard.ts). Checked here, not just in the UI.
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { url: null, error: billingError };
+  if (ctx.role === "trainer") {
+    return { url: null, error: "Only an owner or staff member can edit members." };
+  }
+
+  const file = formData.get("file");
+  if (!(file instanceof File)) {
+    return { url: null, error: "Choose an image to upload." };
+  }
+  if (!file.type.startsWith("image/")) {
+    return { url: null, error: "Choose an image file." };
+  }
+  if (file.size > MAX_AVATAR_UPLOAD_BYTES) {
+    return { url: null, error: `Image size must be less than ${AVATAR_MAX_SIZE_LABEL}.` };
+  }
+
+  const supabase = await createClient();
+
+  // Re-derives ownership (and the current photo, if any) from the database
+  // — never trusts a client-supplied organization id or storage path.
+  const { data: existing, error: lookupError } = await supabase
+    .from("members")
+    .select("avatar_path")
+    .eq("id", parsedId.data)
+    .eq("organization_id", ctx.organization.id)
+    .maybeSingle();
+
+  if (lookupError && !isMissingColumnError(lookupError)) {
+    return { url: null, error: `Couldn't find this member: ${lookupError.message}` };
+  }
+  if (!lookupError && !existing) {
+    return { url: null, error: "Couldn't find this member." };
+  }
+  const oldPath = existing?.avatar_path ?? null;
+
+  let processed;
+  try {
+    const bytes = Buffer.from(await file.arrayBuffer());
+    processed = await processAvatarImage(bytes);
+  } catch (err) {
+    // Processing failed — nothing has been uploaded and nothing has been
+    // touched, so the member's existing avatar (if any) is untouched.
+    return { url: null, error: err instanceof Error ? err.message : "Couldn't process this image." };
+  }
+
+  const newPath = `${ctx.organization.id}/${parsedId.data}/${Date.now()}.webp`;
+  const { error: uploadError } = await supabase.storage
+    .from(MEMBER_AVATARS_BUCKET)
+    .upload(newPath, processed.buffer, { contentType: processed.contentType, upsert: false });
+
+  if (uploadError) {
+    return { url: null, error: `Couldn't upload this photo: ${uploadError.message}` };
+  }
+
+  const { data: publicUrlData } = supabase.storage.from(MEMBER_AVATARS_BUCKET).getPublicUrl(newPath);
+  const newUrl = publicUrlData.publicUrl;
+
+  let updateError = (
+    await supabase
+      .from("members")
+      .update({ avatar_url: newUrl, avatar_path: newPath })
+      .eq("id", parsedId.data)
+      .eq("organization_id", ctx.organization.id)
+  ).error;
+
+  if (updateError && isMissingColumnError(updateError)) {
+    // migration 0029 (adds members.avatar_path) not applied yet on this
+    // deployment — degrade to the column that already exists, same
+    // "missing column -> drop that field, keep going" fallback this app
+    // uses elsewhere (e.g. payments.provider_order_id). Old-avatar cleanup
+    // simply can't happen without a stored path, which is fine — it never
+    // ran before this migration existed either.
+    updateError = (
+      await supabase
+        .from("members")
+        .update({ avatar_url: newUrl })
+        .eq("id", parsedId.data)
+        .eq("organization_id", ctx.organization.id)
+    ).error;
+  }
+
+  if (updateError) {
+    // The new photo is uploaded but nothing points at it — remove the
+    // orphan rather than leaving it in storage, and leave the member's
+    // existing avatar exactly as it was.
+    await removeAvatarObjectBestEffort(supabase, newPath);
+    return { url: null, error: `Couldn't save this photo: ${updateError.message}` };
+  }
+
+  // Only now that the new photo is safely the member's avatar of record is
+  // the one it replaced cleaned up. A failure here is logged, not
+  // surfaced — it leaves a harmless orphaned file, never a broken avatar.
+  if (oldPath && oldPath !== newPath) {
+    await removeAvatarObjectBestEffort(supabase, oldPath);
+  }
+
+  revalidatePath("/dashboard/members");
+  revalidatePath(`/dashboard/members/${parsedId.data}`);
+
+  return { url: newUrl, error: null };
+}
+
+/**
+ * Clears a member's avatar (the "Remove photo" action) and deletes the
+ * underlying file — by its stored path, never by parsing the public URL —
+ * so this can never be pointed at another member's or another gym's file.
+ * The database is updated first: if the best-effort storage delete that
+ * follows fails, the member correctly shows no avatar (matching the DB)
+ * with only a harmless orphaned file left behind, rather than the reverse
+ * order risking a DB write failure after the file is already gone, which
+ * would leave a broken image reference.
+ */
+export async function removeMemberAvatar(memberId: string): Promise<{ error: string | null }> {
+  const parsed = z.string().uuid().safeParse(memberId);
   if (!parsed.success) {
-    return { error: "Couldn't save this photo." };
+    return { error: "Couldn't remove this photo." };
   }
 
   const ctx = await getSessionContext();
@@ -212,18 +371,46 @@ export async function setMemberAvatar(memberId: string, avatarUrl: string | null
   }
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data: existing, error: lookupError } = await supabase
     .from("members")
-    .update({ avatar_url: parsed.data.avatarUrl })
-    .eq("id", parsed.data.memberId)
-    .eq("organization_id", ctx.organization.id);
+    .select("avatar_path")
+    .eq("id", parsed.data)
+    .eq("organization_id", ctx.organization.id)
+    .maybeSingle();
 
-  if (error) {
-    return { error: `Couldn't save this photo: ${error.message}` };
+  if (lookupError && !isMissingColumnError(lookupError)) {
+    return { error: `Couldn't remove this photo: ${lookupError.message}` };
+  }
+
+  let updateError = (
+    await supabase
+      .from("members")
+      .update({ avatar_url: null, avatar_path: null })
+      .eq("id", parsed.data)
+      .eq("organization_id", ctx.organization.id)
+  ).error;
+
+  if (updateError && isMissingColumnError(updateError)) {
+    updateError = (
+      await supabase
+        .from("members")
+        .update({ avatar_url: null })
+        .eq("id", parsed.data)
+        .eq("organization_id", ctx.organization.id)
+    ).error;
+  }
+
+  if (updateError) {
+    return { error: `Couldn't remove this photo: ${updateError.message}` };
+  }
+
+  const oldPath = existing?.avatar_path ?? null;
+  if (oldPath) {
+    await removeAvatarObjectBestEffort(supabase, oldPath);
   }
 
   revalidatePath("/dashboard/members");
-  revalidatePath(`/dashboard/members/${parsed.data.memberId}`);
+  revalidatePath(`/dashboard/members/${parsed.data}`);
 
   return { error: null };
 }
@@ -241,6 +428,12 @@ export type DeleteMemberState = { error: string | null; ok?: boolean };
  * read path (listMembers, listMembersWithStatus, getMemberById) already
  * filters on, so this makes the member disappear everywhere without losing
  * their payment/membership records.
+ *
+ * The avatar file is deliberately left in storage here, matching that same
+ * "don't lose their record" reasoning: this app has no permanent-deletion
+ * path at all (restoreMember is the only way back), so a soft-deleted
+ * member's photo could still be needed if they're restored. There's nothing
+ * to hook a "delete the avatar" step onto without one.
  */
 export async function deleteMember(
   _prev: DeleteMemberState,

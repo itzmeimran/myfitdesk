@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createMember, setMemberAvatar } from "@/features/members/actions";
+import { createMember, replaceMemberAvatar } from "@/features/members/actions";
 import { sellMembershipWithPayment, type SellMembershipWithPaymentState } from "@/features/subscriptions/sell-with-payment-actions";
 import { addDaysToIsoDate, todayIsoDate } from "@/core/dates/add-days";
 import { formatMinor, toMinorUnits } from "@/core/money/format";
@@ -11,7 +11,7 @@ import { Sheet } from "@/components/Sheet";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { Toggle } from "@/components/Toggle";
 import { Avatar } from "@/components/Avatar";
-import { uploadMemberAvatar } from "@/core/storage/upload-member-avatar";
+import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { AddMemberIcon, UploadImageIcon, ConfirmIcon, BackIcon, NextIcon, CardIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
@@ -51,14 +51,12 @@ export function AddMemberWizard({
   branches,
   defaultBranchId,
   trainers,
-  organizationId,
   compact = false,
 }: {
   plans: PlanRow[];
   branches: { id: string; name: string }[];
   defaultBranchId: string;
   trainers: { id: string; name: string; branchId: string }[];
-  organizationId: string;
   compact?: boolean;
 }) {
   const router = useRouter();
@@ -152,13 +150,18 @@ export function AddMemberWizard({
       return;
     }
     setMemberId(result.memberId);
-    // Uploaded only now that a real memberId exists (the storage path and
-    // setMemberAvatar both need one) — the file was already picked and
-    // previewed locally in step 1, this is just the deferred network part.
+    // Uploaded only now that a real memberId exists (replaceMemberAvatar
+    // needs one, for both the storage path and the ownership check) — the
+    // file was already picked and previewed locally in step 1, this is
+    // just the deferred network part. The member was already created
+    // successfully above, so a failed photo upload is surfaced without
+    // discarding that — they can still add/retry a photo from Edit member.
     if (avatarFile) {
-      const uploadResult = await uploadMemberAvatar(avatarFile, organizationId, result.memberId);
-      if (uploadResult.url) {
-        await setMemberAvatar(result.memberId, uploadResult.url);
+      const avatarFormData = new FormData();
+      avatarFormData.set("file", avatarFile);
+      const avatarResult = await replaceMemberAvatar(result.memberId, avatarFormData);
+      if (avatarResult.error) {
+        setError(avatarResult.error);
       }
     }
     setPending(false);
@@ -268,6 +271,22 @@ export function AddMemberWizard({
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0] ?? null;
+                  e.target.value = "";
+                  if (file) {
+                    // Fast feedback before the file is even attached to the
+                    // form — the server re-checks both authoritatively
+                    // (replaceMemberAvatar, features/members/actions.ts)
+                    // regardless of what this catches.
+                    if (!file.type.startsWith("image/")) {
+                      setError("Choose an image file.");
+                      return;
+                    }
+                    if (file.size > MAX_AVATAR_UPLOAD_BYTES) {
+                      setError(`Image size must be less than ${AVATAR_MAX_SIZE_LABEL}.`);
+                      return;
+                    }
+                  }
+                  setError(null);
                   setAvatarFile(file);
                   setAvatarPreviewUrl(file ? URL.createObjectURL(file) : null);
                 }}

@@ -7,7 +7,7 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { displayName, initialsFor } from "@/core/text/display-name";
 import { SignOutIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
-import { NAV_ITEMS } from "./nav-items";
+import { navItemsForRole } from "./nav-items";
 import { useUnreadNotifications } from "@/features/notifications/components/UnreadNotificationsProvider";
 
 /**
@@ -57,7 +57,7 @@ export function DashboardSidebar({
         </span>
 
         <nav className="flex flex-col gap-0.5">
-          {NAV_ITEMS.map((item) => {
+          {navItemsForRole(role).map((item) => {
             const active = isActive(item.href);
             return (
               <Link

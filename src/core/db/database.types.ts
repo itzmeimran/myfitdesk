@@ -170,6 +170,7 @@ export type Database = {
           status: "active" | "inactive" | "left";
           joined_on: string;
           avatar_url: string | null;
+          avatar_path: string | null;
           created_at: string;
           updated_at: string;
           deleted_at: string | null;
@@ -185,6 +186,7 @@ export type Database = {
           status?: "active" | "inactive" | "left";
           joined_on?: string;
           avatar_url?: string | null;
+          avatar_path?: string | null;
           deleted_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["members"]["Insert"]>;
