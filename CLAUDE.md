@@ -1843,6 +1843,122 @@ the UI is the next pass, by explicit instruction.
   sequence value — ids are not gapless here, unlike `next_invoice_number()`.
 
 
+### Financial Reports (`/dashboard/reports`, `src/features/reports/`)
+
+Owner-only reporting dashboard over the payments that already exist — **no schema change, no
+migration**. Every figure traces to a `payments` row somebody recorded; nothing is estimated,
+forecast or invented.
+
+- **Nav**: a "Financial Reports" item (Lucide `LuChartNoAxesCombined`, aliased `ReportsIcon`) sits
+  directly after Payments in `NAV_ITEMS`. `NavItem` gained an optional `roles` field and
+  `navItemsForRole(role)`; both the md+ sidebar and the phone drawer now map over that helper
+  instead of `NAV_ITEMS`, so the two surfaces cannot disagree about what exists. It is **not** in
+  `BOTTOM_TABS` — the 5-tab phone bar keeps the same four screens plus More, matching how
+  Branches/Roles/Settings are already drawer-only. Hiding the link is presentation only; the route
+  and its CSV export each re-check `canSeeFinancialReports` themselves.
+- **`loadFinancialReport` (`service.ts`) is the single entry point** for the page, the CSV route
+  and anything added later — the authorization check, the branch scoping and the period parsing
+  live there once, so a gated screen can't ship with an ungated export route beside it.
+- **Periods** (`period.ts`) are pure and timezone-parameterised: current month / quarter / year
+  (all to-date) and a custom range, each resolved as *calendar dates in the gym's own timezone*
+  with an equivalent previous range (previous full month/quarter/year; for custom, the same number
+  of days immediately before). Granularity follows the range's **length**, not its kind — ≤45 days
+  daily, ≤190 weekly, else monthly — so a custom range gets a sensible axis too. Custom ranges are
+  capped at 1096 days, a reversed pair is swapped rather than rejected, and a malformed one falls
+  back to the current month. Week buckets honour `organizations.week_start`.
+  `src/core/dates/timezone.ts` gained `startOfZonedDayUtcIso` and `zonedDayIso` (and exported
+  `zonedMidnightToUtc`/`todayPartsInTimeZone`) — the generalised form of the existing
+  `startOfMonthUtcIso`, since **every** range boundary here has the same trap: a bare date string
+  compared against a `timestamptz` is read as midnight UTC, which for IST moves 5½ hours of
+  payments into the wrong period at both ends.
+- **Aggregation is server-side** (`queries.ts`), in **one paginated scan** covering the selected
+  period *and* its comparison period (they are adjacent, so a single `paid_at` range fetches both)
+  plus a bounded set of subscription lookups. Everything else — trend buckets, source split, plan
+  and method and status and branch breakdowns, all three comparisons — is folded out of those rows
+  in memory rather than costing a query per card. All amounts stay in integer minor units; no float
+  ever touches a currency value.
+- **What is computed, and what deliberately is not.** Revenue counts `status = 'succeeded'` only;
+  pending / refunded / rejected are reported separately and never added in. Membership revenue is
+  payments with a `subscription_id`; **new vs renewal** is decided by whether the term paid for was
+  that member's first ever, resolved org-wide (a member who changed branch is a returning member,
+  not an acquisition). **There are no add-ons in this schema** — nothing not tied to a membership is
+  labelled "Other payments" and the card says so, rather than inventing an add-on category. There is
+  no `failed` payment status either, so no failure chart. Division by zero is impossible by
+  construction: `percentChange` is `null` when the previous period is zero and the UI says
+  "nothing recorded in <period>" instead of "+100%".
+- **Expenses are not recorded anywhere in this application**, so the page states in its own words
+  that these are *recorded revenue, not profit*, and repeats it in the PDF band and the CSV header.
+  `insights.ts` is asserted against `/profit|margin|expense|net income/` in the test harness. If an
+  Expenses module is ever added, it slots in as new fields on `FinancialReport` plus new cards —
+  none of the revenue path needs rewriting.
+- **Charts are hand-built SVG; no charting library was added.** Sized by `ResizeObserver`
+  (`use-element-width.ts`) at real pixel coordinates rather than a scaled `viewBox`, so 2px strokes
+  and 9px type keep their size on a phone. Trend = line + 10% area with a crosshair that snaps to
+  the nearest bucket (pointer *and* touch), arrow-key/Home/End/Escape navigation on the focused
+  plot, and an `aria-live` readout; a Revenue/Payments toggle switches *which* measure is plotted
+  rather than adding a second y-axis. Breakdowns render as a donut only at **3+ slices** and as
+  labelled bars below that (a 2-slice ring is a worse bar chart). Every chart ships a
+  **`View as table`** disclosure — that is not decoration: it is what makes the tooltip an
+  enhancement rather than a gate, and it is the documented relief for the one palette slot that
+  sits at 2.64:1 on the surface.
+- **Palette** (`chart-theme.ts`): `#bf3b15 / #0a8a6f / #c98a12 / #6d4bb5`, the app's own Clay & Rust
+  identity re-stepped until a categorical validator passed it against `--paper` — all four inside
+  the OKLCH lightness band, all above the chroma floor, worst **all-pairs** separation ΔE 10.6
+  (deuteranopia) / 17.8 (normal vision). Hues are assigned in fixed slot order and never cycled;
+  colour follows the entity, so highlighting or filtering never repaints the survivors. Payment
+  status has its own reserved mapping and always carries a written label. **If you add a chart that
+  drops its table view, re-step slot 3 first.** Light-mode only, matching the app's single theme.
+- **Motion**: transitions are limited to opacity/width/height on non-numeric elements; no animation
+  delays reading a figure or shifts layout. `globals.css`'s existing `prefers-reduced-motion`
+  safety net covers all of it (verified: 0 non-zero transition durations under `reduce`).
+  Changing the period is a `useTransition` **navigation** — state lives in the URL like `?branch=`,
+  so a report is linkable and back-button-able — and React holds the previous render rather than
+  swapping in `loading.tsx`, so no figure ever blinks to an empty box.
+- **PDF** (`report-pdf.ts`) is generated client-side with **jsPDF** (the one new dependency),
+  dynamically imported so its ~350KB never lands in the initial bundle. It draws its own vector
+  charts from the same `FinancialReport` the page rendered — a rasterised screenshot of a dashboard
+  is unreadable at print size and drags the app chrome into a shared document. Cover band, KPI
+  cards, trend chart, breakdown bars, four tables, insights, a scope/limitations note, and a
+  per-page footer with real page numbers. **Amounts in the PDF are written `INR 2,499.00`, not
+  `₹2,499.00`**: jsPDF's built-in Helvetica is WinAnsi-encoded and has no glyph for U+20B9, which
+  printed as a stray superscript on every amount until it was caught by rendering the file.
+  `pdfSafe()` rewrites the symbol anywhere else it reaches the document (insight sentences are
+  composed server-side with the on-screen symbol).
+- **CSV** is a Route Handler (`/dashboard/reports/export`), not a client-side blob — it re-authorises
+  server-side, gets the browser's own download UI, and matches the existing members export. Multi-
+  section: summary, membership, per-bucket trend, and every breakdown. **Neither export contains a
+  database identifier** — `FinancialReport` carries names, labels and amounts only.
+- **Verified**: `tsc` / `eslint` / `next build` all clean, plus three real test passes rather than
+  just compilation.
+  - 21/21 pure date tests: quarter and year rollovers, leap February, the 00:30-IST-on-the-1st trap
+    (a payment at 2026-08-31T19:00Z belongs to September), local-midnight instant boundaries, a
+    real DST timezone either side of the switch, reversed/malformed/over-long custom ranges, both
+    `week_start` settings, and gap-free buckets across a year boundary.
+  - 12/12 aggregation tests against `getFinancialReport` driven through an in-memory stand-in for
+    the PostgREST builder: only succeeded payments count, a zero previous period yields `null`
+    rather than `Infinity`, the 23:00-IST payment lands in the previous month while the 00:30 one
+    lands in this one, first-term-vs-later new/renewal splitting, plan grouping, index-aligned
+    previous-period buckets, branch splits with zero-revenue branches kept, cross-branch and
+    cross-org isolation, and the two distinct empty states.
+  - Chromium (Playwright) at 375 / 768 / 1280: zero horizontal overflow at every width, no console
+    errors, hover tooltip, keyboard navigation with a live readout, Escape clearing, the metric
+    toggle, 7 table views, donut-vs-bars selection, legend focus dimming the rest, a single-bucket
+    period, a real 8.5KB PDF download, and zero non-zero transitions under `prefers-reduced-motion`.
+    The rendered PDF pages were opened and read, which is what caught the ₹ glyph bug and an
+    x-axis label collision ("25 Sep30 Sep" — fixed in `axis.ts`).
+  - **Not verified**: this environment has no egress to Supabase (`curl` to the project returns
+    000), so nothing here has run against live data. The aggregation is exercised against a fake
+    client, not real Postgres/RLS, and the page itself has never been loaded by a signed-in owner.
+    Worth clicking through against the live project — particularly the branch-scope toggle and the
+    membership new/renewal split, which depend on real subscription history.
+- **Known limits, deliberate**: no revenue forecast (there is no defined methodology and often too
+  little history); no revenue calendar heatmap; the consolidated "All branches" scope buckets by the
+  organization's default timezone and says so, because branches may keep different ones; and
+  `getFinancialReport` scans a period's payment rows rather than aggregating in SQL — fine at this
+  data size, but a gym with years of history on a "This year" view would want a Postgres-side
+  rollup or a materialised daily total.
+
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

@@ -1,0 +1,691 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/core/db/database.types";
+import { addDaysIso } from "@/core/membership/status";
+import { startOfZonedDayUtcIso, zonedDayIso } from "@/core/dates/timezone";
+import { methodLabel } from "@/features/payments/method-label";
+import {
+  bucketKeyFor,
+  bucketKeysFor,
+  bucketLabel,
+  bucketFullLabel,
+  type DateRange,
+  type ResolvedPeriod,
+  type WeekStart,
+} from "./period";
+import { buildInsights } from "./insights";
+import type {
+  BranchSlice,
+  BreakdownSlice,
+  Comparison,
+  CountComparison,
+  FinancialReport,
+  MembershipMetrics,
+  ReportScope,
+  StatusSlice,
+  TrendPoint,
+} from "./types";
+
+/**
+ * Server-side aggregation for the Financial Reports dashboard.
+ *
+ * One paginated scan covers the selected period *and* its comparison
+ * period (they are disjoint but adjacent in time, so a single
+ * `paid_at >= previousStart AND paid_at < selectedEnd` range fetches both),
+ * and every metric on the page is folded out of those rows in memory. The
+ * alternative — a query per card — would be a dozen round trips for the
+ * same bytes.
+ *
+ * Isolation: every query is `.eq("organization_id", …)` and
+ * `.in("branch_id", …)` with branch ids that came from the caller's own
+ * `SessionContext.branches`, which RLS already filtered to what they may
+ * see. RLS is the real boundary (payments_select, migration 0025 — staff
+ * read only their own rows, trainers read none); these filters are the
+ * second lock. The page is owner-only on top of that.
+ *
+ * Money: `amount_minor` is an integer throughout — every sum, average and
+ * percentage here works in minor units and only the presentation layer
+ * divides. No float ever touches a currency amount.
+ */
+
+const PAGE = 1000;
+const ID_CHUNK = 150;
+
+type PaymentSlim = {
+  amount_minor: number;
+  currency: string;
+  method: Database["public"]["Tables"]["payments"]["Row"]["method"];
+  status: Database["public"]["Tables"]["payments"]["Row"]["status"];
+  paid_at: string;
+  subscription_id: string | null;
+  member_id: string;
+  branch_id: string;
+};
+
+const PAYMENT_COLUMNS =
+  "amount_minor, currency, method, status, paid_at, subscription_id, member_id, branch_id";
+
+async function fetchPaymentsInRange(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchIds: string[],
+  fromInstant: string,
+  toInstantExclusive: string,
+): Promise<PaymentSlim[]> {
+  const rows: PaymentSlim[] = [];
+
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from("payments")
+      .select(PAYMENT_COLUMNS)
+      .eq("organization_id", organizationId)
+      .in("branch_id", branchIds)
+      .gte("paid_at", fromInstant)
+      .lt("paid_at", toInstantExclusive)
+      .order("paid_at", { ascending: true })
+      .range(from, from + PAGE - 1);
+
+    if (error) throw new Error(`Failed to load payments for the report: ${error.message}`);
+    const page = (data ?? []) as PaymentSlim[];
+    rows.push(...page);
+    if (page.length < PAGE) break;
+  }
+
+  return rows;
+}
+
+/** `.in()` has a practical URL-length ceiling, so id lookups go in chunks. */
+function chunk<T>(items: T[], size = ID_CHUNK): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+/** Inclusive calendar range → the half-open UTC instant range a
+ * `timestamptz` column is compared against. The end is the *start of the
+ * day after* `endDate`, so a payment taken at 23:59 local on the last day
+ * is inside the period and one taken at 00:00 the next day is not. */
+export function periodInstantRange(
+  range: DateRange,
+  timeZone: string,
+): { fromInstant: string; toInstantExclusive: string } {
+  return {
+    fromInstant: startOfZonedDayUtcIso(range.startDate, timeZone),
+    toInstantExclusive: startOfZonedDayUtcIso(addDaysIso(range.endDate, 1), timeZone),
+  };
+}
+
+function inRange(paidAt: string, from: string, toExclusive: string): boolean {
+  return paidAt >= from && paidAt < toExclusive;
+}
+
+function compare(currentMinor: number, previousMinor: number): Comparison {
+  const differenceMinor = currentMinor - previousMinor;
+  return {
+    currentMinor,
+    previousMinor,
+    differenceMinor,
+    // Guarding on `previousMinor === 0` is what keeps a division by zero —
+    // and the meaningless "+∞%" it produces — off a financial dashboard.
+    percentChange: previousMinor === 0 ? null : (differenceMinor / previousMinor) * 100,
+    direction: differenceMinor > 0 ? "up" : differenceMinor < 0 ? "down" : "flat",
+  };
+}
+
+function compareCounts(current: number, previous: number): CountComparison {
+  const difference = current - previous;
+  return {
+    current,
+    previous,
+    difference,
+    percentChange: previous === 0 ? null : (difference / previous) * 100,
+    direction: difference > 0 ? "up" : difference < 0 ? "down" : "flat",
+  };
+}
+
+function sumMinor(rows: { amount_minor: number }[]): number {
+  return rows.reduce((total, r) => total + r.amount_minor, 0);
+}
+
+/** Integer-safe mean in minor units — rounds to the nearest paisa rather
+ * than carrying a float through to the display layer. */
+function averageMinor(totalMinor: number, count: number): number {
+  return count === 0 ? 0 : Math.round(totalMinor / count);
+}
+
+function toSlices(
+  entries: { key: string; label: string; amountMinor: number; count: number }[],
+): BreakdownSlice[] {
+  const total = entries.reduce((sum, e) => sum + e.amountMinor, 0);
+  return entries
+    .filter((e) => e.count > 0)
+    .map((e) => ({ ...e, share: total === 0 ? 0 : e.amountMinor / total }))
+    .sort((a, b) => b.amountMinor - a.amountMinor);
+}
+
+const STATUS_META: Record<
+  PaymentSlim["status"],
+  { label: string; countsAsRevenue: boolean; description: string }
+> = {
+  succeeded: {
+    label: "Succeeded",
+    countsAsRevenue: true,
+    description: "Collected and confirmed",
+  },
+  pending_confirmation: {
+    label: "Pending",
+    countsAsRevenue: false,
+    description: "Recorded, awaiting owner confirmation",
+  },
+  refunded: {
+    label: "Refunded",
+    countsAsRevenue: false,
+    description: "Returned to the member",
+  },
+  cancelled: {
+    label: "Rejected",
+    countsAsRevenue: false,
+    description: "Rejected before it was confirmed",
+  },
+};
+
+export type FinancialReportInput = {
+  organizationId: string;
+  gymName: string;
+  currency: string;
+  timeZone: string;
+  weekStart: WeekStart;
+  period: ResolvedPeriod;
+  /** Branches to aggregate — already narrowed to what this user may see. */
+  branches: { id: string; name: string }[];
+  scopeLabel: string;
+  isAllBranches: boolean;
+};
+
+export async function getFinancialReport(
+  supabase: SupabaseClient<Database>,
+  input: FinancialReportInput,
+): Promise<FinancialReport> {
+  const { organizationId, period, timeZone, weekStart } = input;
+  const branchIds = input.branches.map((b) => b.id);
+  const branchNames = new Map(input.branches.map((b) => [b.id, b.name]));
+
+  const scope: ReportScope = {
+    branchIds,
+    label: input.scopeLabel,
+    isAllBranches: input.isAllBranches,
+  };
+
+  if (branchIds.length === 0) {
+    return emptyReport(input, scope, false);
+  }
+
+  const current = periodInstantRange(period, timeZone);
+  const previous = periodInstantRange(period.previous, timeZone);
+
+  // One scan covering both windows. `previous.fromInstant` is always the
+  // earlier of the two starts (the comparison period ends the day before
+  // the selected one begins), so this range is a superset of both.
+  const [rows, anyHistory] = await Promise.all([
+    fetchPaymentsInRange(
+      supabase,
+      organizationId,
+      branchIds,
+      previous.fromInstant,
+      current.toInstantExclusive,
+    ),
+    supabase
+      .from("payments")
+      .select("branch_id", { count: "exact", head: true })
+      .eq("organization_id", organizationId)
+      .in("branch_id", branchIds),
+  ]);
+
+  if (anyHistory.error) {
+    throw new Error(`Failed to load payment history: ${anyHistory.error.message}`);
+  }
+
+  const currentRows = rows.filter((r) =>
+    inRange(r.paid_at, current.fromInstant, current.toInstantExclusive),
+  );
+  const previousRows = rows.filter((r) =>
+    inRange(r.paid_at, previous.fromInstant, previous.toInstantExclusive),
+  );
+
+  const succeeded = currentRows.filter((r) => r.status === "succeeded");
+  const previousSucceeded = previousRows.filter((r) => r.status === "succeeded");
+  const pending = currentRows.filter((r) => r.status === "pending_confirmation");
+
+  const totalMinor = sumMinor(succeeded);
+  const previousTotalMinor = sumMinor(previousSucceeded);
+  const avg = averageMinor(totalMinor, succeeded.length);
+  const previousAvg = averageMinor(previousTotalMinor, previousSucceeded.length);
+
+  // ---- membership vs other -------------------------------------------
+  const membershipPayments = succeeded.filter((r) => r.subscription_id !== null);
+  const otherPayments = succeeded.filter((r) => r.subscription_id === null);
+  const previousMembership = previousSucceeded.filter((r) => r.subscription_id !== null);
+
+  const subscriptionIds = [
+    ...new Set(membershipPayments.map((r) => r.subscription_id as string)),
+  ];
+  const subscriptions = await fetchSubscriptionsByIds(supabase, organizationId, subscriptionIds);
+  const startedTerms = await fetchTermsStartedInPeriod(
+    supabase,
+    organizationId,
+    branchIds,
+    period,
+  );
+
+  // "New" means the term paid for was this member's first ever; anything
+  // later is a renewal. That needs each member's full term history, not
+  // just the terms inside the period — a term bought this month is only a
+  // renewal because an earlier one exists outside the window.
+  const memberIds = [
+    ...new Set([
+      ...subscriptions.map((s) => s.member_id),
+      ...startedTerms.map((s) => s.member_id),
+    ]),
+  ];
+  const firstTermIdByMember = await fetchFirstTermPerMember(supabase, organizationId, memberIds);
+
+  const isFirstTerm = (subscriptionId: string, memberId: string) =>
+    firstTermIdByMember.get(memberId) === subscriptionId;
+
+  const subscriptionById = new Map(subscriptions.map((s) => [s.id, s]));
+
+  let newRevenueMinor = 0;
+  let renewalRevenueMinor = 0;
+  let newTransactions = 0;
+  let renewalTransactions = 0;
+  for (const p of membershipPayments) {
+    const sub = subscriptionById.get(p.subscription_id as string);
+    // A payment whose term we could not read (deleted, or outside RLS)
+    // still counts toward membership revenue — it just cannot be split,
+    // so it is left out of both sides rather than guessed into one.
+    if (!sub) continue;
+    if (isFirstTerm(sub.id, sub.member_id)) {
+      newRevenueMinor += p.amount_minor;
+      newTransactions += 1;
+    } else {
+      renewalRevenueMinor += p.amount_minor;
+      renewalTransactions += 1;
+    }
+  }
+
+  let startedNew = 0;
+  let startedRenewal = 0;
+  for (const term of startedTerms) {
+    if (isFirstTerm(term.id, term.member_id)) startedNew += 1;
+    else startedRenewal += 1;
+  }
+
+  const membershipRevenueMinor = sumMinor(membershipPayments);
+  const membership: MembershipMetrics | null =
+    membershipPayments.length === 0 && startedTerms.length === 0
+      ? null
+      : {
+          revenueMinor: membershipRevenueMinor,
+          transactions: membershipPayments.length,
+          averageMinor: averageMinor(membershipRevenueMinor, membershipPayments.length),
+          newRevenueMinor,
+          renewalRevenueMinor,
+          newTransactions,
+          renewalTransactions,
+          startedNew,
+          startedRenewal,
+          comparison: compare(membershipRevenueMinor, sumMinor(previousMembership)),
+        };
+
+  // ---- trend ----------------------------------------------------------
+  const trend = buildTrend(
+    succeeded,
+    previousSucceeded,
+    period,
+    timeZone,
+    weekStart,
+  );
+
+  // ---- breakdowns -----------------------------------------------------
+  const sources = toSlices([
+    {
+      key: "membership",
+      label: "Memberships",
+      amountMinor: membershipRevenueMinor,
+      count: membershipPayments.length,
+    },
+    {
+      key: "other",
+      label: "Other payments",
+      amountMinor: sumMinor(otherPayments),
+      count: otherPayments.length,
+    },
+  ]);
+
+  const planTotals = new Map<string, { amountMinor: number; count: number }>();
+  for (const p of membershipPayments) {
+    const sub = subscriptionById.get(p.subscription_id as string);
+    const name = sub?.plan_name_snapshot ?? "Membership";
+    const entry = planTotals.get(name) ?? { amountMinor: 0, count: 0 };
+    entry.amountMinor += p.amount_minor;
+    entry.count += 1;
+    planTotals.set(name, entry);
+  }
+  const plans = toSlices(
+    [...planTotals.entries()].map(([name, v]) => ({ key: name, label: name, ...v })),
+  );
+
+  const methodTotals = new Map<string, { amountMinor: number; count: number }>();
+  for (const p of succeeded) {
+    const entry = methodTotals.get(p.method) ?? { amountMinor: 0, count: 0 };
+    entry.amountMinor += p.amount_minor;
+    entry.count += 1;
+    methodTotals.set(p.method, entry);
+  }
+  const methods = toSlices(
+    [...methodTotals.entries()].map(([key, v]) => ({ key, label: methodLabel(key), ...v })),
+  );
+
+  const statusTotals = new Map<string, { amountMinor: number; count: number }>();
+  for (const p of currentRows) {
+    const entry = statusTotals.get(p.status) ?? { amountMinor: 0, count: 0 };
+    entry.amountMinor += p.amount_minor;
+    entry.count += 1;
+    statusTotals.set(p.status, entry);
+  }
+  const statuses: StatusSlice[] = toSlices(
+    [...statusTotals.entries()].map(([key, v]) => ({
+      key,
+      label: STATUS_META[key as PaymentSlim["status"]].label,
+      ...v,
+    })),
+  ).map((slice) => ({
+    ...slice,
+    countsAsRevenue: STATUS_META[slice.key as PaymentSlim["status"]].countsAsRevenue,
+    description: STATUS_META[slice.key as PaymentSlim["status"]].description,
+  }));
+
+  const branchTotals = new Map<string, { amountMinor: number; count: number }>();
+  for (const p of succeeded) {
+    const entry = branchTotals.get(p.branch_id) ?? { amountMinor: 0, count: 0 };
+    entry.amountMinor += p.amount_minor;
+    entry.count += 1;
+    branchTotals.set(p.branch_id, entry);
+  }
+  // Built without `toSlices` on purpose: a branch that took nothing in the
+  // period still belongs in the comparison — "this branch collected ₹0" is
+  // the answer an owner came to the page for, not a row to hide.
+  const branches: BranchSlice[] =
+    input.branches.length > 1
+      ? input.branches
+          .map((b) => {
+            const entry = branchTotals.get(b.id);
+            const amountMinor = entry?.amountMinor ?? 0;
+            return {
+              key: b.id,
+              id: b.id,
+              label: b.name,
+              amountMinor,
+              count: entry?.count ?? 0,
+              share: totalMinor === 0 ? 0 : amountMinor / totalMinor,
+            };
+          })
+          .sort((a, b) => b.amountMinor - a.amountMinor)
+      : [];
+
+  const currency =
+    succeeded[0]?.currency ?? currentRows[0]?.currency ?? input.currency ?? "INR";
+
+  const report: FinancialReport = {
+    generatedAt: new Date().toISOString(),
+    timeZone,
+    currency,
+    gymName: input.gymName,
+    period: {
+      kind: period.kind,
+      label: period.label,
+      granularity: period.granularity,
+      startDate: period.startDate,
+      endDate: period.endDate,
+      previous: period.previous,
+    },
+    scope,
+    revenue: {
+      totalMinor,
+      transactions: succeeded.length,
+      averageMinor: avg,
+      comparison: compare(totalMinor, previousTotalMinor),
+      transactionsComparison: compareCounts(succeeded.length, previousSucceeded.length),
+      averageComparison: compare(avg, previousAvg),
+    },
+    membership,
+    other: { revenueMinor: sumMinor(otherPayments), transactions: otherPayments.length },
+    outstanding: { pendingMinor: sumMinor(pending), pendingCount: pending.length },
+    trend,
+    sources,
+    plans,
+    methods,
+    statuses,
+    branches,
+    insights: [],
+    hasData: currentRows.length > 0,
+    hasAnyHistory: (anyHistory.count ?? 0) > 0,
+  };
+
+  report.insights = buildInsights(report, branchNames);
+  return report;
+}
+
+function buildTrend(
+  succeeded: PaymentSlim[],
+  previousSucceeded: PaymentSlim[],
+  period: ResolvedPeriod,
+  timeZone: string,
+  weekStart: WeekStart,
+): TrendPoint[] {
+  const { granularity } = period;
+  const keys = bucketKeysFor(period, granularity, weekStart);
+  const previousKeys = bucketKeysFor(period.previous, granularity, weekStart);
+
+  const bucket = new Map<
+    string,
+    { revenueMinor: number; transactions: number; membershipMinor: number; otherMinor: number }
+  >();
+  for (const key of keys) {
+    bucket.set(key, { revenueMinor: 0, transactions: 0, membershipMinor: 0, otherMinor: 0 });
+  }
+
+  for (const p of succeeded) {
+    const key = bucketKeyFor(zonedDayIso(p.paid_at, timeZone), granularity, weekStart);
+    const entry = bucket.get(key);
+    if (!entry) continue;
+    entry.revenueMinor += p.amount_minor;
+    entry.transactions += 1;
+    if (p.subscription_id) entry.membershipMinor += p.amount_minor;
+    else entry.otherMinor += p.amount_minor;
+  }
+
+  const previousBucket = new Map<string, number>();
+  for (const key of previousKeys) previousBucket.set(key, 0);
+  for (const p of previousSucceeded) {
+    const key = bucketKeyFor(zonedDayIso(p.paid_at, timeZone), granularity, weekStart);
+    if (previousBucket.has(key)) {
+      previousBucket.set(key, (previousBucket.get(key) ?? 0) + p.amount_minor);
+    }
+  }
+  const previousValues = previousKeys.map((k) => previousBucket.get(k) ?? 0);
+
+  return keys.map((key, index) => {
+    const entry = bucket.get(key)!;
+    // Index-aligned rather than date-aligned: "the 3rd week of last quarter"
+    // is the honest counterpart to "the 3rd week of this one", and periods
+    // of unequal length (a part-month against a full one) have no shared
+    // calendar key to match on.
+    const hasPrevious = index < previousValues.length;
+    return {
+      key,
+      label: bucketLabel(key, granularity, period),
+      fullLabel: bucketFullLabel(key, granularity, period),
+      ...entry,
+      previousRevenueMinor: hasPrevious ? previousValues[index] : null,
+      previousLabel: hasPrevious
+        ? bucketFullLabel(previousKeys[index], granularity, period.previous)
+        : null,
+    };
+  });
+}
+
+type SubscriptionSlim = { id: string; member_id: string; plan_name_snapshot: string };
+
+async function fetchSubscriptionsByIds(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  ids: string[],
+): Promise<SubscriptionSlim[]> {
+  if (ids.length === 0) return [];
+  const results = await Promise.all(
+    chunk(ids).map((batch) =>
+      supabase
+        .from("member_subscriptions")
+        .select("id, member_id, plan_name_snapshot")
+        .eq("organization_id", organizationId)
+        .in("id", batch),
+    ),
+  );
+  const rows: SubscriptionSlim[] = [];
+  for (const r of results) {
+    if (r.error) throw new Error(`Failed to load memberships for the report: ${r.error.message}`);
+    rows.push(...((r.data ?? []) as SubscriptionSlim[]));
+  }
+  return rows;
+}
+
+/** Terms that *started* inside the period — the "new memberships /
+ * renewals" counts, which are about when a membership began rather than
+ * when money moved. Cancelled terms are excluded: a term that was
+ * superseded the same day it was sold never really started. */
+async function fetchTermsStartedInPeriod(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchIds: string[],
+  period: DateRange,
+): Promise<{ id: string; member_id: string }[]> {
+  const rows: { id: string; member_id: string }[] = [];
+
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from("member_subscriptions")
+      .select("id, member_id")
+      .eq("organization_id", organizationId)
+      .in("branch_id", branchIds)
+      .neq("status", "cancelled")
+      .is("deleted_at", null)
+      .gte("start_date", period.startDate)
+      .lte("start_date", period.endDate)
+      .range(from, from + PAGE - 1);
+
+    if (error) throw new Error(`Failed to load memberships for the report: ${error.message}`);
+    const page = (data ?? []) as { id: string; member_id: string }[];
+    rows.push(...page);
+    if (page.length < PAGE) break;
+  }
+
+  return rows;
+}
+
+/**
+ * Each member's first-ever term id, across the whole organization.
+ *
+ * Org-wide rather than branch-scoped on purpose: a member who moved
+ * branches is still a returning member, not a new one, and scoping this to
+ * the selected branch would count their transfer as an acquisition. Ordered
+ * by `start_date` then `created_at` so two terms starting the same day
+ * resolve deterministically.
+ */
+async function fetchFirstTermPerMember(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  memberIds: string[],
+): Promise<Map<string, string>> {
+  const first = new Map<string, { id: string; startDate: string; createdAt: string }>();
+  if (memberIds.length === 0) return new Map();
+
+  const results = await Promise.all(
+    chunk(memberIds).map((batch) =>
+      supabase
+        .from("member_subscriptions")
+        .select("id, member_id, start_date, created_at")
+        .eq("organization_id", organizationId)
+        .in("member_id", batch)
+        .is("deleted_at", null),
+    ),
+  );
+
+  for (const r of results) {
+    if (r.error) throw new Error(`Failed to load membership history: ${r.error.message}`);
+    for (const row of (r.data ?? []) as {
+      id: string;
+      member_id: string;
+      start_date: string;
+      created_at: string;
+    }[]) {
+      const held = first.get(row.member_id);
+      if (
+        !held ||
+        row.start_date < held.startDate ||
+        (row.start_date === held.startDate && row.created_at < held.createdAt)
+      ) {
+        first.set(row.member_id, {
+          id: row.id,
+          startDate: row.start_date,
+          createdAt: row.created_at,
+        });
+      }
+    }
+  }
+
+  return new Map([...first.entries()].map(([memberId, v]) => [memberId, v.id]));
+}
+
+function emptyReport(
+  input: FinancialReportInput,
+  scope: ReportScope,
+  hasAnyHistory: boolean,
+): FinancialReport {
+  const zero = compare(0, 0);
+  return {
+    generatedAt: new Date().toISOString(),
+    timeZone: input.timeZone,
+    currency: input.currency,
+    gymName: input.gymName,
+    period: {
+      kind: input.period.kind,
+      label: input.period.label,
+      granularity: input.period.granularity,
+      startDate: input.period.startDate,
+      endDate: input.period.endDate,
+      previous: input.period.previous,
+    },
+    scope,
+    revenue: {
+      totalMinor: 0,
+      transactions: 0,
+      averageMinor: 0,
+      comparison: zero,
+      transactionsComparison: compareCounts(0, 0),
+      averageComparison: zero,
+    },
+    membership: null,
+    other: { revenueMinor: 0, transactions: 0 },
+    outstanding: { pendingMinor: 0, pendingCount: 0 },
+    trend: [],
+    sources: [],
+    plans: [],
+    methods: [],
+    statuses: [],
+    branches: [],
+    insights: [],
+    hasData: false,
+    hasAnyHistory,
+  };
+}
