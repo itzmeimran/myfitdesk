@@ -1,13 +1,13 @@
-import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { createClient } from "@/core/db/server-client";
 import { getBranchStats } from "@/features/dashboard/queries";
 import { CreateBranchForm } from "@/features/branches/components/CreateBranchForm";
 import { EditBranchSheet } from "@/features/branches/components/EditBranchSheet";
+import { SwitchBranchButton } from "@/features/branches/components/SwitchBranchButton";
 import { archiveBranch, unarchiveBranch } from "@/features/branches/actions";
 import { SubmitButton } from "@/components/SubmitButton";
-import { ArchiveIcon, UnarchiveIcon, ConfirmIcon, BranchesIcon } from "@/core/ui/icons";
+import { ArchiveIcon, UnarchiveIcon, ConfirmIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { formatMinor } from "@/core/money/format";
@@ -94,13 +94,7 @@ export default async function BranchesPage({
                       Currently viewing
                     </button>
                   ) : (
-                    <Link
-                      href={`/dashboard/branches?branch=${b.id}`}
-                      className="flex min-h-[40px] items-center justify-center gap-2 border-[1.5px] border-ink text-[11.5px] font-bold text-ink transition hover:bg-ink hover:text-paper"
-                    >
-                      <BranchesIcon size={ICON_SIZE.button} aria-hidden />
-                      Switch to this branch
-                    </Link>
+                    <SwitchBranchButton href={`/dashboard/branches?branch=${b.id}`} />
                   ))}
 
                 {isOwner ? (
