@@ -1843,6 +1843,125 @@ the UI is the next pass, by explicit instruction.
   sequence value — ids are not gapless here, unlike `next_invoice_number()`.
 
 
+### P2 pass — realtime architecture (migration `0030`)
+
+**Evaluated Supabase Realtime against WebSockets/SSE/polling first, per the
+brief.** The app already had a foundation from an earlier pass — Postgres
+Changes over Supabase's managed Realtime, wired through
+`src/core/realtime/use-realtime-invalidation.ts` — and it remains the right
+choice: it rides the existing RLS policies with no new authorization layer
+to build, needs no separate server process (unlike a bespoke WebSocket
+server), and delivers row-level events (unlike SSE, which would need a
+custom endpoint per resource) directly off the Postgres WAL. This pass
+extends that foundation to notifications and closes a correctness bug that
+was silently breaking every existing subscription some of the time.
+
+**P2.1 — notifications now update live, in both directions.** Migration
+`0030` adds `notifications`/`notification_reads` to the `supabase_realtime`
+publication (only `payments`/`member_subscriptions` were in it before).
+`UnreadNotificationsProvider` (new,
+`src/features/notifications/components/`) opens one subscription per
+dashboard session — not one per badge — and both increments and decrements
+a live count:
+  - a new `notifications` row is unread for everyone by construction (no
+    read mark can exist yet), so every INSERT is `+1`.
+  - a new `notification_reads` row for *this* user (filtered to their own
+    id) is `-1`. `markAllNotificationsRead`'s batch upsert still emits one
+    WAL event per row, so a bulk mark-as-read decrements correctly rather
+    than only accounting for one of the rows.
+It wraps the whole dashboard layout once; `NotificationsBell`,
+`DashboardChrome` and `DashboardSidebar` (phone drawer, bottom bar, tablet
+sidebar, header bell — four renderings of the same number) all read it
+through `useUnreadNotifications()` instead of each needing its own channel.
+The `/dashboard/notifications` list itself gets a `RealtimeRefresher` too,
+for the feed content a badge count can't show.
+**Verified live against the real project**, not assumed: inserted a
+notification via direct SQL while a signed-in browser session sat idle on
+the dashboard — the badge went from "Notifications" (no count) to "1
+unread" with no reload, in the sidebar, the header bell, and the bottom-bar
+drawer item simultaneously. Then inserted a `notification_reads` row for
+that same user directly — the badge dropped back to unread-0 live. Cross-
+user isolation (P0.3) holds under realtime too, by construction: the
+`notification_reads` filter is keyed to the viewer's own id, so another
+user's read marks can never touch this count, and RLS still gates delivery
+underneath the filter regardless.
+
+**A real bug, found by this verification, not assumed away: every existing
+realtime subscription in the app had a race that could silently pin it to
+the `anon` role for its entire lifetime.** `supabase.realtime`'s access
+token is resolved from the session via an async callback — it is not
+available the instant `createClient()` returns. `.channel(...).subscribe()`
+called immediately after construction races that resolution: if the socket
+opens and joins the channel before the token callback resolves, the join
+locks in as unauthenticated for as long as that channel lives. Every
+table in the publication has an RLS policy keyed on `auth.uid()`, so an
+`anon`-joined channel receives *nothing* — not an error, not a warning,
+just silence, which is exactly what "the badge doesn't update" looks like
+from the outside. This is precisely the bug that made the very first
+version of the notifications badge in this pass appear broken.
+**Confirmed directly against the live project**, not inferred from the
+SDK's source alone: `select claims->>'role', claims->>'sub' from
+realtime.subscription` showed `role: "anon"`, no `sub`, for a channel that
+lost the race, and `role: "authenticated"`, the real user id, for one that
+won it — same table, same filter, only the timing differed. Fixed in both
+`UnreadNotificationsProvider` and — since this predates this pass and
+affects Members/Payments/Overview's existing subscriptions too, not just
+the new one — the shared `useRealtimeInvalidation` hook: `await
+supabase.realtime.setAuth()` before creating the channel, which re-runs
+the token callback and applies its result, so the channel is guaranteed
+authenticated *before* it ever joins rather than hoping the timing works
+out. Re-verified after the fix: five separate live-insert tests (four
+notifications, one payment) all delivered correctly, with `role:
+authenticated` confirmed each time.
+
+**Payments/Transactions extended, on the existing foundation.** The
+Payments and Overview pages already had a `payments`-table
+`RealtimeRefresher`. This pass adds:
+  - a `payments` subscription filtered to `member_id` on the member-detail
+    page, so a payment recorded against that member from another session
+    updates their history and lifetime value without a reload — the one
+    gap in the existing payments coverage.
+  - a `member_subscriptions` subscription on the Overview page, alongside
+    the existing `payments` one. Active/Expiring/Expired and the branch
+    strip are membership counts, not payment totals, but a sale or renewal
+    from another session is exactly as concurrent an event as a payment —
+    same justification tier, so it gets the same treatment.
+**Verified live**: inserted a real payment row via direct SQL against a
+branch with an open Payments-page session; the transaction count updated
+without a reload (this is also the exact scenario that surfaced the anon-
+role race above — the first two attempts silently failed before the
+`setAuth()` fix went in).
+
+**P2.2 — where realtime was deliberately not added, and why:**
+
+| Area | Realtime? | Reason |
+| --- | --- | --- |
+| Notifications | Yes | badge + list must reflect another user's action live (this pass) |
+| Payments / Transactions | Yes | already existed; extended to member detail (this pass) |
+| Member creation | No | each mutation already revalidates its own caller's view; a colleague creating a member elsewhere isn't time-critical the way a payment or membership sale is |
+| Member editing | No | same reasoning — a profile edit from another session showing up a navigation later is an acceptable trade, not worth a fourth subscription on the Members list |
+| Dashboard metrics | Yes, for payments + memberships specifically | both already justified above; nothing else on the tiles is concurrent-write-prone enough to earn a subscription |
+| Settings | No | single-owner-edits-alone screen; no concurrent-write scenario exists |
+| Static plans | No | catalogue edits are rare, owner-only, and not time-critical |
+| Location data | No | never changes at runtime |
+| UI state | No | never persisted, nothing to subscribe to |
+
+Known, accepted trade-off: `UnreadNotificationsProvider`'s local
+increment/decrement can, in principle, drift from the true count if a
+websocket disconnects and misses events during a reconnect window — this
+is why it explicitly resyncs to the server-computed value on every full
+navigation (the layout re-runs `countUnreadNotifications` on every
+request) rather than treating the live count as its own source of truth.
+No memory-leak risk: every subscription's cleanup calls `removeChannel`
+unconditionally, including the async-init path — the `cancelled` flag set
+in the effect's cleanup prevents a channel from being created at all if
+the component unmounts before `setAuth()` resolves.
+
+`tsc`/`eslint`/`next build` all clean. Two throwaway test payments and five
+test notifications created during live verification were deleted
+afterward; Overview's tiles were re-checked post-cleanup and matched their
+pre-test values exactly (Active 8, Total 10, Collected ₹17,580.00).
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { getMemberById } from "@/features/members/queries";
+import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { listActivePlans, listSubscriptionsForMember } from "@/features/subscriptions/queries";
 import { listPaymentsForMember } from "@/features/payments/queries";
 import { listStaffMemberships } from "@/features/staff/queries";
@@ -144,6 +145,10 @@ export default async function MemberDetailPage({
 
   return (
     <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
+      {/* Scoped to this one member — a payment recorded against them from
+          another session (front desk on a different device, say) should
+          update this page's history and lifetime value without a reload. */}
+      <RealtimeRefresher table="payments" filter={`member_id=eq.${member.id}`} />
       <div className="flex flex-col gap-3">
         <Link
           href={`/dashboard/members?branch=${ctx.currentBranch.id}`}

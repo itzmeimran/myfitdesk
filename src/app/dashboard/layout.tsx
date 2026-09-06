@@ -4,6 +4,7 @@ import { createClient } from "@/core/db/server-client";
 import { countUnreadNotifications } from "@/features/notifications/queries";
 import { BranchSwitchSheet } from "@/features/branches/components/BranchSwitchSheet";
 import { NotificationsBell } from "@/features/notifications/components/NotificationsBell";
+import { UnreadNotificationsProvider } from "@/features/notifications/components/UnreadNotificationsProvider";
 import { initialsFor } from "@/core/text/display-name";
 import { ToastProvider } from "@/components/Toast";
 import { ICON_SIZE } from "@/core/ui/icon-size";
@@ -53,6 +54,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <ToastProvider>
+    <UnreadNotificationsProvider
+      organizationId={ctx.organization.id}
+      userId={ctx.userId}
+      initialCount={unreadNotifications}
+    >
     <div className="flex h-dvh flex-col overflow-hidden md:flex-row">
       <Suspense fallback={<SidebarFallback />}>
         <DashboardSidebar
@@ -120,6 +126,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         </main>
       </div>
     </div>
+    </UnreadNotificationsProvider>
     </ToastProvider>
   );
 }

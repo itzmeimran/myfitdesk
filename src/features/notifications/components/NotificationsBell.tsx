@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { NotificationsIcon } from "@/core/ui/icons";
+import { useUnreadNotifications } from "@/features/notifications/components/UnreadNotificationsProvider";
 
 /**
  * Header bell — now a plain link to /dashboard/notifications instead of
@@ -18,12 +18,10 @@ import { NotificationsIcon } from "@/core/ui/icons";
 export function NotificationsBell({ initialCount }: { initialCount: number }) {
   const searchParams = useSearchParams();
   const branchId = searchParams.get("branch");
-  // Seeded from the layout, which already had to compute this number for
-  // the sidebar and drawer badges. The previous version ignored that and
-  // re-fetched it through a Server Action on every navigation — a second
-  // full round trip for a number the server had already sent down. Live
-  // updates arrive via realtime instead (see P2), not by polling on mount.
-  const [count] = useState(initialCount);
+  // Seeded from the layout for first paint; after that, live via the
+  // shared realtime subscription in UnreadNotificationsProvider rather
+  // than a poll or a re-fetch on every navigation.
+  const count = useUnreadNotifications(initialCount);
 
   const branchSuffix = branchId ? `?branch=${encodeURIComponent(branchId)}` : "";
 

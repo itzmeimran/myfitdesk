@@ -10,6 +10,7 @@ import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { formatMinor } from "@/core/money/format";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ConfirmIcon } from "@/core/ui/icons";
+import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 
 function timeAgo(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime();
@@ -51,6 +52,11 @@ export default async function NotificationsPage({
 
   return (
     <div className="flex flex-col gap-6 px-4 py-5 md:px-8 md:py-8">
+      {/* Refreshes the list itself while this page is open — the header
+          badge already updates live via UnreadNotificationsProvider, this
+          covers the actual feed content (new rows appearing, read state
+          catching up if another tab marked one read). */}
+      <RealtimeRefresher table="notifications" filter={`organization_id=eq.${ctx.organization.id}`} />
       <div className="flex items-center justify-between gap-3">
         <h1 className="font-display text-2xl tracking-[-0.025em]">Notifications</h1>
         {unread.length > 0 ? (

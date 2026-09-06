@@ -98,6 +98,12 @@ export default async function OverviewPage({
   return (
     <div className="flex flex-col gap-6 px-4 py-5 md:px-8 md:py-8">
       <RealtimeRefresher table="payments" filter={`branch_id=eq.${ctx.currentBranch.id}`} />
+      {/* Active/Expiring/Expired and the branch strip are membership counts,
+          not payment totals — a sale/renewal from another session (front
+          desk on a different device) is exactly as concurrent as a payment,
+          so it gets the same live-refresh treatment rather than waiting for
+          the next navigation. */}
+      <RealtimeRefresher table="member_subscriptions" filter={`branch_id=eq.${ctx.currentBranch.id}`} />
       <div className="flex items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h1 className="font-display text-2xl tracking-[-0.025em]">{greeting}</h1>

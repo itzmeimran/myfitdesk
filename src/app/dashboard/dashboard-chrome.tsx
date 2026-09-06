@@ -9,6 +9,7 @@ import { displayName, initialsFor } from "@/core/text/display-name";
 import { MenuIcon, CancelIcon, SignOutIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { NAV_ITEMS, BOTTOM_TABS } from "./nav-items";
+import { useUnreadNotifications } from "@/features/notifications/components/UnreadNotificationsProvider";
 
 /**
  * The design's two navigation surfaces, bundled into one Client Component so
@@ -35,6 +36,9 @@ export function DashboardChrome({
   unreadNotifications?: number;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  // Prop is the server-rendered value for first paint; live updates
+  // arrive through the shared UnreadNotificationsProvider (see P2).
+  const liveUnreadNotifications = useUnreadNotifications(unreadNotifications);
   const name = displayName({ firstName, lastName, email });
   const initials = initialsFor({ firstName, lastName, email });
   const pathname = usePathname();
@@ -122,9 +126,9 @@ export function DashboardChrome({
                     >
                       <item.icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
                       <span className="flex-1">{item.label}</span>
-                      {item.href === "/dashboard/notifications" && unreadNotifications > 0 ? (
+                      {item.href === "/dashboard/notifications" && liveUnreadNotifications > 0 ? (
                         <span className="flex h-[17px] min-w-[17px] flex-shrink-0 items-center justify-center bg-accent px-1 text-[9px] font-bold text-paper">
-                          {unreadNotifications > 9 ? "9+" : unreadNotifications}
+                          {liveUnreadNotifications > 9 ? "9+" : liveUnreadNotifications}
                         </span>
                       ) : null}
                     </Link>
