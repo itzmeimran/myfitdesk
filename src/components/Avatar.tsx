@@ -1,7 +1,19 @@
+"use client";
+
+import { useState } from "react";
+import { CancelIcon } from "@/core/ui/icons";
+
 /** Circular avatar used everywhere a member is shown — falls back to
  * initials on the same bg-sand/bg-ink treatment already used for the
  * initials-only badges this replaces, so a member with no photo looks
- * exactly like it always did. */
+ * exactly like it always did.
+ *
+ * When there's a real photo, clicking it opens a full-screen preview with a
+ * close (×) button — same backdrop/close treatment as `Sheet`. A "use
+ * client" component (not just a plain `<img>`) specifically so this works
+ * from every call site, including rows that are themselves a `<Link>` (the
+ * Members list): the click handler stops propagation so opening the
+ * lightbox never also triggers the row's own navigation. */
 export function Avatar({
   url,
   name,
@@ -13,6 +25,8 @@ export function Avatar({
   size?: number;
   dark?: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+
   const initials =
     name
       .split(" ")
@@ -26,12 +40,61 @@ export function Avatar({
 
   if (url) {
     return (
-      <img
-        src={url}
-        alt={name}
-        style={style}
-        className="flex-shrink-0 rounded-full border-[1.5px] border-ink object-cover"
-      />
+      <>
+        <span
+          role="button"
+          tabIndex={0}
+          aria-label={`View ${name}'s photo`}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setOpen(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter" && e.key !== " ") return;
+            e.preventDefault();
+            e.stopPropagation();
+            setOpen(true);
+          }}
+          className="flex-shrink-0 cursor-pointer"
+        >
+          <img
+            src={url}
+            alt={name}
+            style={style}
+            className="flex-shrink-0 rounded-full border-[1.5px] border-ink object-cover"
+          />
+        </span>
+        {open ? (
+          <div
+            className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setOpen(false);
+            }}
+          >
+            <button
+              type="button"
+              aria-label="Close"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setOpen(false);
+              }}
+              className="absolute right-4 top-4 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full border-[1.5px] border-paper/40 text-paper"
+            >
+              <CancelIcon size={20} aria-hidden />
+            </button>
+            <img
+              src={url}
+              alt={name}
+              className="scale-in max-h-[85vh] max-w-[90vw] rounded-lg object-contain"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>
+        ) : null}
+      </>
     );
   }
 
