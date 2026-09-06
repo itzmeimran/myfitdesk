@@ -35,7 +35,7 @@ export function EditPlanForm({
       <input type="hidden" name="planId" value={planId} />
       <input
         name="name"
-        placeholder="Plan name (e.g. Monthly, Quarterly)"
+        placeholder="Plan name (e.g. Monthly, Quarterly) *"
         defaultValue={defaultName}
         required
         className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
@@ -45,14 +45,14 @@ export function EditPlanForm({
           name="durationDays"
           type="number"
           min="1"
-          placeholder="Duration (days)"
+          placeholder="Duration (days) *"
           defaultValue={defaultDurationDays}
           required
           className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
         />
         <input
           name="priceRupees"
-          placeholder="Price (₹)"
+          placeholder="Price (₹) *"
           defaultValue={defaultPriceRupees}
           required
           className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"

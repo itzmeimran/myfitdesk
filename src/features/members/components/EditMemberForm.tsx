@@ -4,6 +4,7 @@ import { useActionState, useEffect, useRef } from "react";
 import { updateMember, type UpdateMemberState } from "@/features/members/actions";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { ButtonLabel } from "@/components/ButtonLabel";
+import { RequiredMark } from "@/components/RequiredMark";
 import { SaveIcon } from "@/core/ui/icons";
 
 const initialState: UpdateMemberState = { error: null };
@@ -38,7 +39,10 @@ export function EditMemberForm({
       <input type="hidden" name="memberId" value={memberId} />
 
       <label className="flex flex-col gap-1.5">
-        <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">First name</span>
+        <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
+          First name
+          <RequiredMark />
+        </span>
         <input
           name="firstName"
           defaultValue={firstName}
@@ -57,7 +61,10 @@ export function EditMemberForm({
         />
       </label>
       <label className="flex flex-col gap-1.5">
-        <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Mobile number</span>
+        <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
+          Mobile number
+          <RequiredMark />
+        </span>
         <PhoneInputIN name="phone" defaultValue={phone ?? ""} required />
       </label>
       <label className="flex flex-col gap-1.5">

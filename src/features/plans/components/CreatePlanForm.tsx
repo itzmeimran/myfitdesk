@@ -28,7 +28,7 @@ export function CreatePlanForm({ onSuccess }: { onSuccess?: () => void } = {}) {
     >
       <input
         name="name"
-        placeholder="Plan name (e.g. Monthly, Quarterly)"
+        placeholder="Plan name (e.g. Monthly, Quarterly) *"
         required
         className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
       />
@@ -37,13 +37,13 @@ export function CreatePlanForm({ onSuccess }: { onSuccess?: () => void } = {}) {
           name="durationDays"
           type="number"
           min="1"
-          placeholder="Duration (days)"
+          placeholder="Duration (days) *"
           required
           className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
         />
         <input
           name="priceRupees"
-          placeholder="Price (₹)"
+          placeholder="Price (₹) *"
           required
           className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
         />

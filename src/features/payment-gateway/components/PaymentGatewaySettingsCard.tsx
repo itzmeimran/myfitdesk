@@ -5,6 +5,7 @@ import { connectPaymentGateway, disconnectPaymentGateway } from "@/features/paym
 import type { PaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { ConnectIcon, DisconnectIcon } from "@/core/ui/icons";
+import { RequiredMark } from "@/components/RequiredMark";
 
 const PROVIDER_LABEL: Record<"razorpay" | "phonepe", string> = {
   razorpay: "Razorpay",
@@ -108,7 +109,10 @@ export function PaymentGatewaySettingsCard({
           ) : (
             <>
               <label className="flex flex-col gap-1.5">
-                <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Key ID</span>
+                <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
+                  Key ID
+                  <RequiredMark />
+                </span>
                 <input
                   value={keyId}
                   onChange={(e) => setKeyId(e.target.value)}
@@ -117,7 +121,10 @@ export function PaymentGatewaySettingsCard({
                 />
               </label>
               <label className="flex flex-col gap-1.5">
-                <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Key Secret</span>
+                <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
+                  Key Secret
+                  <RequiredMark />
+                </span>
                 <input
                   type="password"
                   value={keySecret}
@@ -127,7 +134,8 @@ export function PaymentGatewaySettingsCard({
               </label>
               <label className="flex flex-col gap-1.5">
                 <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
-                  Webhook secret{" "}
+                  Webhook secret
+                  <RequiredMark />{" "}
                   <span className="font-normal normal-case tracking-normal text-mute">
                     — set this same value when you add the webhook URL below in Razorpay
                   </span>

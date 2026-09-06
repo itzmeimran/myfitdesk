@@ -4,6 +4,7 @@ import { useActionState, useEffect, useRef } from "react";
 import { changePassword, type ChangePasswordState } from "@/features/settings/account-actions";
 import { useToast } from "@/components/Toast";
 import { ButtonLabel } from "@/components/ButtonLabel";
+import { RequiredMark } from "@/components/RequiredMark";
 import { PasswordIcon } from "@/core/ui/icons";
 
 const initialState: ChangePasswordState = { error: null };
@@ -28,7 +29,10 @@ export function ChangePasswordForm() {
       <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Change password</span>
 
       <label className="flex flex-col gap-1.5">
-        <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">New password</span>
+        <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
+          New password
+          <RequiredMark />
+        </span>
         <input
           type="password"
           name="newPassword"
@@ -39,7 +43,10 @@ export function ChangePasswordForm() {
         />
       </label>
       <label className="flex flex-col gap-1.5">
-        <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Re-enter new password</span>
+        <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
+          Re-enter new password
+          <RequiredMark />
+        </span>
         <input
           type="password"
           name="confirmPassword"

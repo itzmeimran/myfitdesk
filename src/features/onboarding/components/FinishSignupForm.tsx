@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { completeGymSignup, type FinishSignupState } from "@/features/onboarding/actions";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { ButtonLabel } from "@/components/ButtonLabel";
+import { RequiredMark } from "@/components/RequiredMark";
 import { ConfirmIcon } from "@/core/ui/icons";
 
 const initialState: FinishSignupState = { error: null };
@@ -27,6 +28,7 @@ export function FinishSignupForm({
         <label className="flex flex-col gap-1.5">
           <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
             First name
+            <RequiredMark />
           </span>
           <input
             name="firstName"
@@ -52,6 +54,7 @@ export function FinishSignupForm({
       <label className="flex flex-col gap-1.5">
         <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
           Gym name
+          <RequiredMark />
         </span>
         <input
           name="gymName"

@@ -5,6 +5,7 @@ import { useActionState } from "react";
 import { signIn, type SignInState } from "@/features/auth/actions";
 import { BrandLockup } from "@/core/brand/BrandLockup";
 import { ButtonLabel } from "@/components/ButtonLabel";
+import { RequiredMark } from "@/components/RequiredMark";
 import { SignInIcon } from "@/core/ui/icons";
 
 const initialState: SignInState = { error: null };
@@ -35,6 +36,7 @@ export function LoginForm({ authErrorMessage }: { authErrorMessage: string | nul
           <label className="flex flex-col gap-1.5">
             <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
               Email or username
+              <RequiredMark />
             </span>
             <input
               name="email"
@@ -48,7 +50,10 @@ export function LoginForm({ authErrorMessage }: { authErrorMessage: string | nul
 
           <label className="flex flex-col gap-1.5">
             <span className="flex items-center justify-between text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-              Password
+              <span>
+                Password
+                <RequiredMark />
+              </span>
               <Link
                 href="/forgot-password"
                 className="normal-case tracking-normal text-mute3 transition-colors hover:text-ink"

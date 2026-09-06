@@ -4,6 +4,7 @@ import { useActionState, useEffect, useRef } from "react";
 import { updateOwnerName, type UpdateOwnerNameState } from "@/features/settings/account-actions";
 import { useToast } from "@/components/Toast";
 import { ButtonLabel } from "@/components/ButtonLabel";
+import { RequiredMark } from "@/components/RequiredMark";
 import { SaveIcon } from "@/core/ui/icons";
 
 const initialState: UpdateOwnerNameState = { error: null };
@@ -36,7 +37,10 @@ export function OwnerNameForm({
     <form ref={formRef} action={formAction} className="flex flex-col gap-2.5">
       <div className="grid grid-cols-2 gap-2.5">
         <label className="flex flex-col gap-1.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">First name</span>
+          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+            First name
+            <RequiredMark />
+          </span>
           <input
             name="firstName"
             defaultValue={firstName ?? ""}

@@ -5,6 +5,7 @@ import { useActionState } from "react";
 import { requestPasswordReset, type RequestPasswordResetState } from "./actions";
 import { BrandLockup } from "@/core/brand/BrandLockup";
 import { ButtonLabel } from "@/components/ButtonLabel";
+import { RequiredMark } from "@/components/RequiredMark";
 import { SendIcon } from "@/core/ui/icons";
 
 const initialState: RequestPasswordResetState = { error: null, sent: false };
@@ -45,7 +46,10 @@ export default function ForgotPasswordPage() {
 
         <form action={formAction} className="flex flex-col gap-4 p-6">
           <label className="flex flex-col gap-1.5">
-            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Email</span>
+            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+              Email
+              <RequiredMark />
+            </span>
             <input
               name="email"
               type="email"

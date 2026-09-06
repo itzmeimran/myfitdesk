@@ -9,6 +9,7 @@ import { formatMinor, toMinorUnits } from "@/core/money/format";
 import type { PlanRow } from "@/features/subscriptions/queries";
 import { Sheet } from "@/components/Sheet";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
+import { RequiredMark } from "@/components/RequiredMark";
 import { Toggle } from "@/components/Toggle";
 import { Avatar } from "@/components/Avatar";
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
@@ -293,7 +294,10 @@ export function AddMemberWizard({
               />
             </div>
             <label className="flex flex-col gap-1.5">
-              <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Full name</span>
+              <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
+                Full name
+                <RequiredMark />
+              </span>
               <input
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
@@ -302,7 +306,10 @@ export function AddMemberWizard({
               />
             </label>
             <label className="flex flex-col gap-1.5">
-              <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Mobile number</span>
+              <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
+                Mobile number
+                <RequiredMark />
+              </span>
               <PhoneInputIN name="phone" value={phone} onChange={setPhone} />
             </label>
             <label className="flex flex-col gap-1.5">
@@ -351,7 +358,10 @@ export function AddMemberWizard({
 
         {step === 2 ? (
           <div className="flex flex-col gap-3">
-            <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Choose a plan</span>
+            <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
+              Choose a plan
+              {plans.length > 0 ? <RequiredMark /> : null}
+            </span>
             <div className="flex flex-col gap-1.5">
               {plans.map((p) => (
                 <button
@@ -429,6 +439,7 @@ export function AddMemberWizard({
                   <label className="flex flex-col gap-1.5">
                     <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
                       Joining fee (₹)
+                      <RequiredMark />
                     </span>
                     <input
                       value={joiningFeeRupees}

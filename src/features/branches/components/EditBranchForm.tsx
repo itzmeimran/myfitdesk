@@ -31,7 +31,7 @@ export function EditBranchForm({
       <input type="hidden" name="branchId" value={branchId} />
       <input
         name="name"
-        placeholder="Branch name"
+        placeholder="Branch name *"
         defaultValue={defaultName}
         required
         className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
