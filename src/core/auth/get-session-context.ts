@@ -94,15 +94,15 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
   // trip: `organization_subscriptions_select` already restricts the caller
   // to their own organization's row, so an unfiltered select returns
   // exactly that one row — the same trick the branches query relies on.
-  const loadSessionRows = () =>
+  const loadSessionRows = (client: Awaited<ReturnType<typeof createClient>>) =>
     Promise.all([
-      supabase
+      client
         .from("staff_memberships")
         .select("*, organization:organizations(*)")
         .eq("user_id", userId)
         .limit(1),
-      supabase.from("branches").select("*").order("created_at", { ascending: true }),
-      supabase
+      client.from("branches").select("*").order("created_at", { ascending: true }),
+      client
         .from("organization_subscriptions")
         .select("status, current_period_end, grace_days, platform_packages(max_branches, max_members, max_staff)")
         .limit(1),
@@ -117,11 +117,15 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
   //
   // Waiting the skew out here also covers the queries each page runs
   // afterwards: by the time this resolves, the token is no longer early.
-  let results = await loadSessionRows();
+  let results = await loadSessionRows(supabase);
   for (const wait of JWT_SKEW_RETRY_DELAYS_MS) {
     if (!results.some((result) => isJwtClockSkewError(result.error))) break;
     await delay(wait);
-    results = await loadSessionRows();
+    // A retry has to actually reach the database. Re-issuing the identical
+    // query through the same client would be served from Next's per-render
+    // fetch memoization — replaying the very error being retried — so the
+    // retry goes through a client that opts out of it. See createClient.
+    results = await loadSessionRows(await createClient({ bustRequestMemoization: true }));
   }
   const [membershipResult, branchesResult, subscriptionResult] = results;
 
