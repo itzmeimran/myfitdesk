@@ -169,11 +169,11 @@ export default async function BillingPage({
           <PackagePicker
             packages={packages}
             currentPackageId={subscription?.packageId ?? null}
-            renderAction={(p, isCurrent) => (
+            renderAction={(p, isCurrent, isFeatured) => (
               <BillingCheckoutButton
                 packageId={p.id}
                 label={isCurrent ? "Renew" : "Choose"}
-                variant={isCurrent ? "primary" : "secondary"}
+                variant={isCurrent || isFeatured ? "primary" : "secondary"}
               />
             )}
           />

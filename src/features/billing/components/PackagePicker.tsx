@@ -19,8 +19,14 @@ type Period = "monthly" | "yearly";
 /**
  * The Monthly/Yearly package picker shared by /dashboard/billing and
  * /onboarding/subscription — one tier per card (Starter/Growth/Pro), priced
- * for whichever period is toggled, replacing what used to be a separate
- * standalone "Pro annual" card sitting alongside the three monthly ones.
+ * for whichever period is toggled. Visual layout follows the "Pricing
+ * Cards" design (Claude Design project cc080fd1) — a single bordered grid
+ * on desktop with the middle tier ink-highlighted as "Recommended" — but
+ * NOT that design's separate static "Pro annual" card (superseded by this
+ * toggle, per owner decision) and NOT its ✓/— feature comparison (every
+ * tier's `features` list is deliberately identical, migration 0031 — only
+ * the limits table actually differs between tiers, so every feature here
+ * always shows ✓, never a fabricated "not included" dash).
  *
  * Toggling is purely a display choice over the already-fetched `packages` —
  * no extra fetch, since the yearly variant of every tier is already in the
@@ -35,7 +41,11 @@ export function PackagePicker({
   /** Only the dashboard billing page passes this — highlights the tier the
    * org is currently subscribed to. Onboarding has no subscription yet. */
   currentPackageId?: string | null;
-  renderAction: (pkg: PlatformPackage, isCurrent: boolean) => React.ReactNode;
+  /** `isFeatured` is true for the ink-highlighted "Recommended" card — its
+   * background is dark, so a caller's CTA should stay a solid-fill variant
+   * there rather than an outline one (an ink-bordered outline button on an
+   * ink card background would be invisible). */
+  renderAction: (pkg: PlatformPackage, isCurrent: boolean, isFeatured: boolean) => React.ReactNode;
 }) {
   const tiers = useMemo(() => {
     const byTier = new Map<string, { monthly?: PlatformPackage; yearly?: PlatformPackage; sortOrder: number }>();
@@ -48,6 +58,13 @@ export function PackagePicker({
     });
     return [...byTier.values()].sort((a, b) => a.sortOrder - b.sortOrder);
   }, [packages]);
+
+  // The middle tier is the featured/"Recommended" one — the classic
+  // good/better/best pattern the reference design itself uses (its
+  // featured "Pro" card sits in the visual middle column). Computed by
+  // position rather than a hardcoded tier name, so it still makes sense if
+  // the catalogue ever gains or loses a tier.
+  const featuredIndex = tiers.length > 0 ? Math.floor((tiers.length - 1) / 2) : -1;
 
   const hasYearlyOption = tiers.some((t) => t.monthly && t.yearly);
   const [period, setPeriod] = useState<Period>("monthly");
@@ -68,78 +85,88 @@ export function PackagePicker({
   return (
     <div className="flex flex-col gap-4">
       {hasYearlyOption ? (
-        <div className="mx-auto flex items-center gap-1 border-[1.5px] border-ink p-1">
+        <div className="mx-auto flex items-center gap-[3px] border-[1.5px] border-ink p-[3px]">
           {(["monthly", "yearly"] as const).map((p) => (
             <button
               key={p}
               type="button"
               onClick={() => setPeriod(p)}
-              className={`flex items-center gap-1.5 px-4 py-1.5 text-[12px] font-bold transition ${
-                period === p ? "bg-ink text-paper" : "text-ink"
+              className={`px-4 py-1.5 text-[12px] font-bold transition ${
+                period === p ? "bg-ink text-paper" : "bg-transparent text-mute"
               }`}
             >
-              {p === "monthly" ? "Monthly" : "Yearly"}
-              {p === "yearly" && savingsPercent ? (
-                <span
-                  className={`px-1 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.08em] ${
-                    period === "yearly" ? "bg-paper text-ink" : "bg-accent text-on-accent"
-                  }`}
-                >
-                  Save {savingsPercent}%
-                </span>
-              ) : null}
+              {p === "monthly" ? "Monthly" : `Yearly${savingsPercent ? ` · save ${savingsPercent}%` : ""}`}
             </button>
           ))}
         </div>
       ) : null}
 
-      <div className="flex flex-col gap-3 md:grid md:grid-cols-3">
-        {tiers.map((tier) => {
+      <div className="flex flex-col gap-3 md:grid md:grid-cols-3 md:gap-0 md:border-[1.5px] md:border-ink">
+        {tiers.map((tier, index) => {
           const p = tier[period] ?? tier.monthly ?? tier.yearly;
           if (!p) return null;
           const isCurrent = currentPackageId != null && currentPackageId === p.id;
+          const isFeatured = index === featuredIndex;
           return (
             <div
               key={tierKeyOf(p.code)}
-              className={`flex h-full flex-col gap-3 border-[1.5px] p-3.5 ${isCurrent ? "border-ink" : "border-line"}`}
+              className={`flex h-full flex-col gap-3 border-[1.5px] p-4 md:border-0 md:p-8 ${
+                isFeatured ? "bg-ink text-paper" : ""
+              } ${isCurrent || isFeatured ? "border-ink" : "border-line"}`}
             >
               <div className="flex flex-col gap-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-display text-base">{p.name}</span>
+                  <span
+                    className={`text-[12px] font-bold uppercase tracking-[0.13em] ${
+                      isFeatured ? "text-paper" : "text-mute"
+                    }`}
+                  >
+                    {p.name}
+                  </span>
                   {isCurrent ? (
-                    <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
+                    <span
+                      className={`text-[9.5px] font-bold uppercase tracking-[0.12em] ${
+                        isFeatured ? "text-paper" : "text-mute"
+                      }`}
+                    >
                       Current
+                    </span>
+                  ) : isFeatured ? (
+                    <span className="bg-hi px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.1em] text-on-hi">
+                      Recommended
                     </span>
                   ) : null}
                 </div>
-                <span className="font-display text-xl">{formatMinor(p.priceMinor, p.currency)}</span>
-                <span className="text-[11.5px] text-mute">
+                <span className="font-display text-2xl">{formatMinor(p.priceMinor, p.currency)}</span>
+                <span className={`text-[11.5px] ${isFeatured ? "text-paper/70" : "text-mute"}`}>
                   per {p.billingPeriod === "yearly" ? "year" : "month"} · {p.durationDays} days
                 </span>
               </div>
 
-              {p.description ? <p className="text-[12px] text-mute">{p.description}</p> : null}
+              {p.description ? (
+                <p className={`text-[12px] ${isFeatured ? "text-paper/70" : "text-mute"}`}>{p.description}</p>
+              ) : null}
 
-              <ul className="flex flex-col gap-1 border-b-[1.5px] border-line pb-3 text-[12px]">
-                <Limit label="Branches" value={p.maxBranches} />
-                <Limit label="Members" value={p.maxMembers} />
-                <Limit label="Staff logins" value={p.maxStaff} />
+              <ul className={`flex flex-col border-b-[1.5px] text-[12.5px] ${isFeatured ? "border-paper/25" : "border-line"}`}>
+                <Limit label="Branches" value={p.maxBranches} isFeatured={isFeatured} />
+                <Limit label="Members" value={p.maxMembers} isFeatured={isFeatured} />
+                <Limit label="Staff logins" value={p.maxStaff} isFeatured={isFeatured} />
               </ul>
 
               {p.features.length > 0 ? (
                 <ul className="flex flex-1 flex-col gap-1.5 text-[12px]">
                   {p.features.map((feature) => (
                     <li key={feature} className="flex items-start gap-1.5 leading-snug">
-                      <span aria-hidden className="mt-[3px] text-accent">
+                      <span aria-hidden className={`mt-[3px] ${isFeatured ? "text-hi" : "text-accent"}`}>
                         ✓
                       </span>
-                      <span>{feature}</span>
+                      <span className={isFeatured ? "text-paper" : "text-ink"}>{feature}</span>
                     </li>
                   ))}
                 </ul>
               ) : null}
 
-              {renderAction(p, isCurrent)}
+              {renderAction(p, isCurrent, isFeatured)}
             </div>
           );
         })}
@@ -148,10 +175,22 @@ export function PackagePicker({
   );
 }
 
-function Limit({ label, value }: { label: string; value: number | null }) {
+function Limit({
+  label,
+  value,
+  isFeatured,
+}: {
+  label: string;
+  value: number | null;
+  isFeatured: boolean;
+}) {
   return (
-    <li className="flex items-center justify-between gap-2">
-      <span className="text-mute">{label}</span>
+    <li
+      className={`flex items-center justify-between gap-2 border-t-[1.5px] py-2.5 ${
+        isFeatured ? "border-paper/25" : "border-line"
+      }`}
+    >
+      <span className={isFeatured ? "text-paper/70" : "text-mute"}>{label}</span>
       <span className="font-bold">{value === null ? "Unlimited" : value}</span>
     </li>
   );
