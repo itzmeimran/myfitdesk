@@ -2186,6 +2186,76 @@ test notifications created during live verification were deleted
 afterward; Overview's tiles were re-checked post-cleanup and matched their
 pre-test values exactly (Active 8, Total 10, Collected ₹17,580.00).
 
+### P3 pass — core UX and workflow fixes
+
+Audited each item against the live app rather than assuming from the code
+alone; three were already correct, three had real gaps.
+
+**P3.1 — Branch switching: already correct, verified live, no change.**
+Clicked through Main Branch -> Koramangala with a real session: the sheet
+shows a "Switching..." label + spinner on the row being switched to (via
+`useTransition`, closing the sheet as part of the same transition rather
+than blanking immediately), and every downstream screen — Overview,
+Members — genuinely re-scoped to the new branch (0 members, correct empty
+states, no stale numbers left over from Main Branch).
+
+**P3.2 — Add Payment: already correct.** `AddPaymentGlobalSheet` already
+implements the exact flow (search member -> select -> summary -> enter
+payment -> confirm -> saved -> `router.refresh()`) and is reused as-is on
+both Overview and Payments — one component, not two parallel
+implementations.
+
+**P3.3 — Chase Dues now actually filters, verified against real data.**
+The "Chase dues" link on Overview's Collected card pointed at the full
+Payments list — every transaction, not just what's owed, which is the
+opposite of what P3.3 asks for. Fixed at the query level:
+`listPaymentsForBranch` takes a `duesOnly` flag that adds
+`.eq("status", "pending_confirmation")` to the Supabase query itself (not a
+client-side filter over an already-fetched page), threaded through a new
+`/dashboard/payments?dues=1` mode with its own heading ("Outstanding
+dues"), empty state ("Nothing outstanding"), and a link back to the full
+list. `CollectedCard`'s link prop was renamed `paymentsHref` ->
+`duesHref` to make the destination explicit at the call site.
+**Verified live**: seeded one real `pending_confirmation` payment, clicked
+"Chase dues →", got exactly that one row and nothing else; clicked "← All
+transactions", got the full list back. Test row deleted afterward.
+
+**P3.4 — Add Member flow: already correct, verified live end-to-end.**
+Stepped through the real wizard against live data: step 1 (member
+details) -> step 2 (plan & start, with an optional trainer dropdown
+defaulting to "No trainer") -> step 3 (payment, **Cash pre-selected**,
+matching the requirement) -> "Done". The member appeared in the list as
+Active with the correct plan and end date before the sheet even closed.
+Test member/subscription/payment deleted afterward.
+
+**P3.5 — Member search: already fixed in the P1 pass, confirmed still
+intact** after the P2 realtime work and other sessions' merges — debounce,
+`useTransition`-driven spinner, no-Enter-required, and substring
+highlighting are all still in `MembersFilterBar.tsx` unchanged.
+
+**P3.6 — One reusable mobile-number field; found and fixed a real
+duplicate.** `PhoneInputIN` (the `+91 | 10 digits` split field) was
+already the single implementation used by every *member*-facing form —
+signup, invite-accept, Add Member, Edit Member. The duplicate was
+Settings' gym-profile "Contact number": a plain, unrestricted
+`<input name="contactPhone">` accepting and storing whatever the owner
+typed verbatim — no country prefix, no digit limit, no normalization —
+unlike every other phone number in this schema, which is always stored as
+E.164 via `toE164()`. Fixed by swapping in `PhoneInputIN` and normalizing
+server-side the same way `createMember`/bulk-import already do, with the
+same "That doesn't look like a valid mobile number" rejection on an
+invalid value. **Verified live**: saved "9876543210" through the new
+field, confirmed the database actually holds `+919876543210` (not raw
+text), and confirmed it reads back correctly split into `+91` / bare
+digits on reload. Test value cleared afterward.
+
+**P3.7 — Dashboard payment button renamed.** Overview's button read
+"Payment"; now "New Payment", matching the requirement. It was already the
+one reusable `AddPaymentGlobalSheet` component (shared with the Payments
+screen), so no further consolidation was needed — see P3.2.
+
+`tsc`/`eslint`/`next build` all clean.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

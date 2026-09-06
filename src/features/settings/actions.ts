@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { GEO } from "@/features/settings/geo";
+import { toE164 } from "@/core/phone/normalize";
 
 const updateGymProfileSchema = z.object({
   name: z.string().trim().min(1, "Name this gym."),
@@ -75,6 +76,19 @@ export async function updateGymProfile(
     return { fieldErrors: { city: "Select a city from the list." }, formError: null };
   }
 
+  // P3.6: the contact-phone field went through PhoneInputIN (a bare 10-digit
+  // box, same as every member/staff phone field) once this was consolidated
+  // — before that it was a plain text input storing whatever the owner
+  // typed, unvalidated and unnormalized, unlike every other phone number in
+  // this schema. Normalize the same way member/staff phones already are
+  // (toE164, "IN") so this one doesn't drift back into being the odd one
+  // out. Optional field, so only validated when actually provided.
+  const trimmedPhone = parsed.data.contactPhone?.trim();
+  const contactPhoneE164 = trimmedPhone ? toE164(trimmedPhone) : null;
+  if (trimmedPhone && !contactPhoneE164) {
+    return { fieldErrors: { contactPhone: "That doesn't look like a valid mobile number." }, formError: null };
+  }
+
   const ctx = await getSessionContext();
   if (ctx.role !== "owner") {
     return { fieldErrors: {}, formError: "Only an owner can edit gym settings." };
@@ -87,7 +101,7 @@ export async function updateGymProfile(
       name: parsed.data.name,
       default_timezone: parsed.data.timezone,
       default_currency: parsed.data.currency,
-      contact_phone: parsed.data.contactPhone || null,
+      contact_phone: contactPhoneE164,
       contact_email: parsed.data.contactEmail || null,
       opens_at: parsed.data.opensAt || null,
       closes_at: parsed.data.closesAt || null,

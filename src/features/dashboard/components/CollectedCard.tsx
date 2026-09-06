@@ -16,14 +16,17 @@ export function CollectedCard({
   collectedShare,
   pendingMinor,
   pendingCount,
-  paymentsHref,
+  duesHref,
 }: {
   collectedMinor: number;
   currency: string;
   collectedShare: number;
   pendingMinor: number;
   pendingCount: number;
-  paymentsHref: string;
+  /** P3.3: "Chase dues" opens the Payments screen already filtered to
+   * `pending_confirmation` rows (`?dues=1`), not the full transaction
+   * history — see the Payments page's `duesOnly` handling. */
+  duesHref: string;
 }) {
   const [hidden, setHidden] = useState(false);
 
@@ -56,7 +59,7 @@ export function CollectedCard({
       </div>
       <div className="flex items-center justify-between gap-2.5">
         <span className="text-[10.5px] text-mute3">{pendingText}</span>
-        <Link href={paymentsHref} className="text-[11px] font-bold text-hi">
+        <Link href={duesHref} className="text-[11px] font-bold text-hi">
           Chase dues →
         </Link>
       </div>

@@ -111,7 +111,7 @@ export default async function OverviewPage({
         </div>
         {ctx.role !== "trainer" ? (
           <AddPaymentGlobalSheet
-            label="Payment"
+            label="New Payment"
             className="flex-shrink-0 border-none bg-ink px-3 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-hi"
           />
         ) : null}
@@ -152,7 +152,7 @@ export default async function OverviewPage({
             collectedShare={collectedShare}
             pendingMinor={revenue.pendingMinor}
             pendingCount={revenue.pendingCount}
-            paymentsHref={`/dashboard/payments${branchSuffix}`}
+            duesHref={`/dashboard/payments${branchSuffix}&dues=1`}
           />
           ) : null}
 

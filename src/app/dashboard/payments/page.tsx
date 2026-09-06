@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { listPaymentsForBranch } from "@/features/payments/queries";
@@ -22,7 +23,7 @@ const PAGE_SIZES = [10, 25, 50, 100];
 export default async function PaymentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ branch?: string; page?: string; pageSize?: string }>;
+  searchParams: Promise<{ branch?: string; page?: string; pageSize?: string; dues?: string }>;
 }) {
   const sp = await searchParams;
   const ctx = await getSessionContext(resolveBranchParam(sp));
@@ -37,6 +38,13 @@ export default async function PaymentsPage({
 
   const pageSize = PAGE_SIZES.includes(Number(sp.pageSize)) ? Number(sp.pageSize) : 25;
   const page = Math.max(1, Number(sp.page) || 1);
+  // "Chase dues" (P3.3): a dedicated view of only what's still awaiting
+  // confirmation, not the full transaction history with a badge on a few
+  // rows. `duesOnly` is threaded into the query itself (see
+  // listPaymentsForBranch) rather than filtered from an already-fetched
+  // page, so pagination and the "N payments" count both reflect the
+  // filtered set, not the whole branch.
+  const duesOnly = sp.dues === "1";
 
   const supabase = await createClient();
   // P0.2: the Collected/Pending summary tiles are financial reporting —
@@ -46,7 +54,7 @@ export default async function PaymentsPage({
   const showFinancials = canSeeFinancialReports(ctx.role);
   const tz = ctx.currentBranch.timezone;
   const [{ payments, total }, revenue, staff, paymentGateway] = await Promise.all([
-    listPaymentsForBranch(supabase, ctx.organization.id, ctx.currentBranch.id, page, pageSize),
+    listPaymentsForBranch(supabase, ctx.organization.id, ctx.currentBranch.id, page, pageSize, duesOnly),
     showFinancials
       ? getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id, tz)
       : Promise.resolve(EMPTY_REVENUE),
@@ -82,7 +90,19 @@ export default async function PaymentsPage({
     <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <RealtimeRefresher table="payments" filter={`branch_id=eq.${ctx.currentBranch.id}`} />
       <div className="flex items-center justify-between gap-3">
-        <h1 className="font-display text-2xl tracking-[-0.025em]">Transactions</h1>
+        <div className="flex flex-col gap-1">
+          <h1 className="font-display text-2xl tracking-[-0.025em]">
+            {duesOnly ? "Outstanding dues" : "Transactions"}
+          </h1>
+          {duesOnly ? (
+            <Link
+              href={`/dashboard/payments?branch=${ctx.currentBranch.id}`}
+              className="text-[11px] font-bold text-accent"
+            >
+              ← All transactions
+            </Link>
+          ) : null}
+        </div>
         <AddPaymentGlobalSheet />
       </div>
 
@@ -117,9 +137,13 @@ export default async function PaymentsPage({
 
       {payments.length === 0 ? (
         <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-          <span className="font-display text-base">No payments yet</span>
+          <span className="font-display text-base">
+            {duesOnly ? "Nothing outstanding" : "No payments yet"}
+          </span>
           <p className="text-[12px] text-mute">
-            Record one from a member&apos;s page.
+            {duesOnly
+              ? "Every UPI payment on this branch has been confirmed or rejected."
+              : "Record one from a member's page."}
           </p>
         </div>
       ) : (

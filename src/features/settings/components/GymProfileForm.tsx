@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { updateGymProfile, type UpdateGymProfileState } from "@/features/settings/actions";
+import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { SaveIcon } from "@/core/ui/icons";
 import {
@@ -120,7 +121,17 @@ export function GymProfileForm({
 
       <label className="flex flex-col gap-1.5">
         <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Contact number</span>
-        <input name="contactPhone" defaultValue={contactPhone ?? ""} className={inputClass(false)} />
+        <PhoneInputIN
+          name="contactPhone"
+          defaultValue={contactPhone ?? ""}
+          prefixClassName={`flex flex-shrink-0 items-center border-[1.5px] border-r-0 px-3 text-[13px] font-bold text-mute2 ${
+            errors.contactPhone ? "border-accent" : "border-line"
+          } bg-sand`}
+          inputClassName={inputClass(!!errors.contactPhone)}
+        />
+        {errors.contactPhone ? (
+          <span className="text-[10px] font-semibold text-accent">{errors.contactPhone}</span>
+        ) : null}
       </label>
 
       <label className="flex flex-col gap-1.5">

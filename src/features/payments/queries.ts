@@ -18,17 +18,26 @@ export async function listPaymentsForBranch(
   branchId: string,
   page = 1,
   pageSize = 25,
+  /** When `true`, filters to `pending_confirmation` rows at the database
+   * level — the "Chase dues" view (P3.3). Never a client-side slice of the
+   * full list: a staff member's RLS-scoped read (migration 0025) already
+   * only ever returns rows they may see, and adding `.eq("status", ...)`
+   * keeps that same query shape rather than fetching everything and
+   * filtering after the fact. */
+  duesOnly = false,
 ): Promise<PaginatedPayments> {
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
 
-  const { data, error, count } = await supabase
+  let query = supabase
     .from("payments")
     .select("*", { count: "exact" })
     .eq("organization_id", organizationId)
-    .eq("branch_id", branchId)
-    .order("paid_at", { ascending: false })
-    .range(from, to);
+    .eq("branch_id", branchId);
+
+  if (duesOnly) query = query.eq("status", "pending_confirmation");
+
+  const { data, error, count } = await query.order("paid_at", { ascending: false }).range(from, to);
 
   if (error) {
     throw new Error(`Failed to load payments: ${error.message}`);
