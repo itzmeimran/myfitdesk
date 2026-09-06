@@ -2,9 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
-import { formatMinor } from "@/core/money/format";
 import { listActivePackages } from "@/features/billing/queries";
 import { isPlatformBillingConfigured } from "@/features/billing/server/platform-gateway";
+import { PackagePicker } from "@/features/billing/components/PackagePicker";
 import { OnboardingCheckoutButton } from "@/features/onboarding/components/OnboardingCheckoutButton";
 
 function formatDate(iso: string | null): string {
@@ -74,49 +74,10 @@ export default async function OnboardingSubscriptionPage() {
             <p className="text-[12px] text-mute">Continue on your free trial for now.</p>
           </div>
         ) : (
-          <div className="flex flex-col gap-3 md:grid md:grid-cols-3">
-            {packages.map((p) => (
-              <div key={p.id} className="flex h-full flex-col gap-3 border-[1.5px] border-line p-4">
-                <div className="flex flex-col gap-1">
-                  <span className="font-display text-base">{p.name}</span>
-                  <span className="font-display text-2xl">{formatMinor(p.priceMinor, p.currency)}</span>
-                  <span className="text-[11.5px] text-mute">
-                    per {p.billingPeriod === "yearly" ? "year" : "month"} · {p.durationDays} days
-                  </span>
-                </div>
-
-                {p.description ? <p className="text-[12px] text-mute">{p.description}</p> : null}
-
-                <ul className="flex flex-col gap-1 border-b-[1.5px] border-line pb-3 text-[12px]">
-                  <li className="flex items-center justify-between gap-2">
-                    <span className="text-mute">Branches</span>
-                    <span className="font-bold">{p.maxBranches ?? "Unlimited"}</span>
-                  </li>
-                  <li className="flex items-center justify-between gap-2">
-                    <span className="text-mute">Members</span>
-                    <span className="font-bold">{p.maxMembers ?? "Unlimited"}</span>
-                  </li>
-                  <li className="flex items-center justify-between gap-2">
-                    <span className="text-mute">Staff logins</span>
-                    <span className="font-bold">{p.maxStaff ?? "Unlimited"}</span>
-                  </li>
-                </ul>
-
-                {p.features.length > 0 ? (
-                  <ul className="flex flex-1 flex-col gap-1.5 text-[12px]">
-                    {p.features.map((feature) => (
-                      <li key={feature} className="flex items-start gap-1.5 leading-snug">
-                        <span aria-hidden className="mt-[3px] text-accent">✓</span>
-                        <span>{feature}</span>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-
-                <OnboardingCheckoutButton packageId={p.id} label="Choose this package" />
-              </div>
-            ))}
-          </div>
+          <PackagePicker
+            packages={packages}
+            renderAction={(p) => <OnboardingCheckoutButton packageId={p.id} label="Choose this package" />}
+          />
         )}
 
         <Link

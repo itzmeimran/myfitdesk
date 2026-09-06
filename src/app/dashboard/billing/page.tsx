@@ -12,6 +12,7 @@ import {
 } from "@/features/billing/queries";
 import { isPlatformBillingConfigured } from "@/features/billing/server/platform-gateway";
 import { BillingCheckoutButton } from "@/features/billing/components/BillingCheckoutButton";
+import { PackagePicker } from "@/features/billing/components/PackagePicker";
 
 function formatDate(iso: string | null): string {
   if (!iso) return "—";
@@ -165,57 +166,17 @@ export default async function BillingPage({
             </p>
           </div>
         ) : (
-          <div className="flex flex-col gap-3 md:grid md:grid-cols-3">
-            {packages.map((p) => {
-              const isCurrent = subscription?.packageId === p.id;
-              return (
-                <div
-                  key={p.id}
-                  className={`flex h-full flex-col gap-3 border-[1.5px] p-3.5 ${isCurrent ? "border-ink" : "border-line"}`}
-                >
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-display text-base">{p.name}</span>
-                      {isCurrent ? (
-                        <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
-                          Current
-                        </span>
-                      ) : null}
-                    </div>
-                    <span className="font-display text-xl">{formatMinor(p.priceMinor, p.currency)}</span>
-                    <span className="text-[11.5px] text-mute">
-                      per {p.billingPeriod === "yearly" ? "year" : "month"} · {p.durationDays} days
-                    </span>
-                  </div>
-
-                  {p.description ? <p className="text-[12px] text-mute">{p.description}</p> : null}
-
-                  <ul className="flex flex-col gap-1 border-b-[1.5px] border-line pb-3 text-[12px]">
-                    <Limit label="Branches" value={p.maxBranches} />
-                    <Limit label="Members" value={p.maxMembers} />
-                    <Limit label="Staff logins" value={p.maxStaff} />
-                  </ul>
-
-                  {p.features.length > 0 ? (
-                    <ul className="flex flex-1 flex-col gap-1.5 text-[12px]">
-                      {p.features.map((feature) => (
-                        <li key={feature} className="flex items-start gap-1.5 leading-snug">
-                          <span aria-hidden className="mt-[3px] text-accent">✓</span>
-                          <span>{feature}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-
-                  <BillingCheckoutButton
-                    packageId={p.id}
-                    label={isCurrent ? "Renew" : "Choose"}
-                    variant={isCurrent ? "primary" : "secondary"}
-                  />
-                </div>
-              );
-            })}
-          </div>
+          <PackagePicker
+            packages={packages}
+            currentPackageId={subscription?.packageId ?? null}
+            renderAction={(p, isCurrent) => (
+              <BillingCheckoutButton
+                packageId={p.id}
+                label={isCurrent ? "Renew" : "Choose"}
+                variant={isCurrent ? "primary" : "secondary"}
+              />
+            )}
+          />
         )}
       </section>
 
@@ -271,14 +232,5 @@ function Field({ label, value }: { label: string; value: string }) {
       <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">{label}</span>
       <span>{value}</span>
     </div>
-  );
-}
-
-function Limit({ label, value }: { label: string; value: number | null }) {
-  return (
-    <li className="flex items-center justify-between gap-2">
-      <span className="text-mute">{label}</span>
-      <span className="font-bold">{value === null ? "Unlimited" : value}</span>
-    </li>
   );
 }
