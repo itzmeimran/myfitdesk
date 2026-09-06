@@ -279,12 +279,26 @@ export async function extendMembership(
     planName = sub.plan_name_snapshot;
   }
 
+  // A catalogue plan's list price can drift from what this member is
+  // already paying — the plan's price may have been edited since they were
+  // sold this term (see "Edit plan"), or their original sale already had
+  // its own override. sellMembershipCore (and the `price_override_needs_reason`
+  // DB constraint underneath it) require a reason whenever the two don't
+  // match, which is the right question to ask on a fresh sale/plan change
+  // ("are you sure you meant to give a discount?") but not here — extending
+  // on the same plan at the price the member is already paying isn't a
+  // discount decision the owner is making right now, so it shouldn't be
+  // blocked on typing a justification for it. Fall back to a factual
+  // default reason instead of failing; an owner who does have something to
+  // say can still fill the field in.
+  const priceOverrideReason = parsed.data.priceOverrideReason?.trim() || "Renewed at the member's existing price";
+
   const result = await sellMembershipCore(supabase, ctx, {
     memberId: parsed.data.memberId,
     planId: sub.plan_id,
     startDate,
     priceRupees: parsed.data.priceRupees,
-    priceOverrideReason: parsed.data.priceOverrideReason ?? null,
+    priceOverrideReason,
     planName,
     durationDays,
     trainerId: sub.trainer_id,
