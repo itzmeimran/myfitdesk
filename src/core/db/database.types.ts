@@ -781,6 +781,14 @@ export type Database = {
         };
         Returns: string;
       };
+      /** migration 0047 — allocates a number and writes it onto the payment
+       * in one statement, so a failed write can no longer leave a hole in
+       * the sequence (audit M-1). SECURITY DEFINER, because staff may
+       * insert a payment but not update one since 0025. */
+      attach_invoice_number: {
+        Args: { p_payment_id: string; p_prefix: string };
+        Returns: string | null;
+      };
       next_platform_invoice_number: {
         Args: Record<PropertyKey, never>;
         Returns: string;

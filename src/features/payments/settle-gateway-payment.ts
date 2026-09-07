@@ -3,7 +3,7 @@ import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { formatMinor } from "@/core/money/format";
-import { allocateInvoiceNumber } from "@/features/payments/invoice-number";
+import { attachInvoiceNumber } from "@/features/payments/invoice-number";
 import { sendPaymentReceiptEmail } from "@/features/payments/receipt-email";
 import { createNotification } from "@/features/notifications/create-notification";
 
@@ -141,15 +141,9 @@ export async function settleGatewayPayment(
       : { outcome: "not_updated" };
   }
 
-  const invoiceNumber = await allocateInvoiceNumber(
-    supabase,
-    input.organizationId,
-    updated.branch_id,
-    input.gymName,
-  );
-  if (invoiceNumber) {
-    await supabase.from("payments").update({ invoice_number: invoiceNumber }).eq("id", updated.id);
-  }
+  // One call, not allocate-then-update: the number and the row it goes on
+  // now commit or roll back together (audit M-1).
+  const invoiceNumber = await attachInvoiceNumber(supabase, updated.id, input.gymName);
 
   await createNotification(supabase, {
     organizationId: input.organizationId,

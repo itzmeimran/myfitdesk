@@ -6,7 +6,7 @@ import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
-import { allocateInvoiceNumber } from "@/features/payments/invoice-number";
+import { attachInvoiceNumber } from "@/features/payments/invoice-number";
 import { sendPaymentReceiptEmail } from "@/features/payments/receipt-email";
 import { recordPaymentCore, PAYMENT_METHODS } from "@/features/payments/record-payment-core";
 import { createNotification } from "@/features/notifications/create-notification";
@@ -113,27 +113,40 @@ export async function confirmPayment(formData: FormData): Promise<void> {
     return;
   }
 
-  const invoiceNumber = await allocateInvoiceNumber(supabase, ctx.organization.id, payment.branch_id, ctx.organization.name);
-
   // The .eq("status", ...) guard is defense-in-depth against the narrow
   // race between the check above and this write (e.g. a gateway webhook
   // confirming the same payment in between) — the pre-check above is what
   // actually stops the common case (a double form-submit).
-  const { error } = await supabase
+  //
+  // No invoice number is attached here. It is allocated only once this
+  // update has actually moved a row, the same ordering the gateway webhook
+  // uses: allocating first burned a number whenever the guard matched
+  // nothing (audit M-1).
+  const { data: updated, error } = await supabase
     .from("payments")
     .update({
       status: "succeeded",
       confirmed_by: ctx.userId,
       confirmed_at: new Date().toISOString(),
-      invoice_number: invoiceNumber,
     })
     .eq("organization_id", ctx.organization.id)
     .eq("id", paymentId)
-    .eq("status", "pending_confirmation");
+    .eq("status", "pending_confirmation")
+    .select("id")
+    .maybeSingle();
 
   if (error) {
     throw new Error(`Couldn't confirm this payment: ${error.message}`);
   }
+  if (!updated) {
+    // Something else resolved it between the read above and this write.
+    // Nothing to number, notify or receipt — whoever won that race did all
+    // three.
+    revalidatePath("/dashboard/payments");
+    return;
+  }
+
+  await attachInvoiceNumber(supabase, paymentId, ctx.organization.name);
 
   revalidatePath("/dashboard/payments");
 

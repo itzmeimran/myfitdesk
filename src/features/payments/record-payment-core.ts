@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SessionContext } from "@/core/auth/get-session-context";
 import type { Database } from "@/core/db/database.types";
 import { toMinorUnits } from "@/core/money/format";
-import { allocateInvoiceNumber } from "@/features/payments/invoice-number";
+import { attachInvoiceNumber } from "@/features/payments/invoice-number";
 import { sendPaymentReceiptEmail } from "@/features/payments/receipt-email";
 import { resolvePaidAtInstant } from "@/features/payments/paid-at";
 import { createNotification } from "@/features/notifications/create-notification";
@@ -134,9 +134,6 @@ export async function recordPaymentCore(
   }
 
   const isImmediatelySucceeded = input.method !== "upi";
-  const invoiceNumber = isImmediatelySucceeded
-    ? await allocateInvoiceNumber(supabase, ctx.organization.id, branchId, ctx.organization.name)
-    : null;
   const { data, error } = await supabase
     .from("payments")
     .insert({
@@ -150,7 +147,6 @@ export async function recordPaymentCore(
       status: isImmediatelySucceeded ? "succeeded" : "pending_confirmation",
       reference: input.reference || null,
       recorded_by: ctx.userId,
-      invoice_number: invoiceNumber,
       paid_at: paidAt,
     })
     .select("id")
@@ -161,6 +157,10 @@ export async function recordPaymentCore(
   }
 
   if (isImmediatelySucceeded) {
+    // Numbered only once the row exists — allocating first is what left
+    // gaps in the sequence whenever the insert failed (audit M-1).
+    await attachInvoiceNumber(supabase, data.id, ctx.organization.name);
+
     await createNotification(supabase, {
       organizationId: ctx.organization.id,
       branchId,
