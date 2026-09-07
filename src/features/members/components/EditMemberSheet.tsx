@@ -30,7 +30,7 @@ export function EditMemberSheet({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex flex-shrink-0 items-center gap-2 border-[1.5px] border-ink px-3 py-2 text-[11px] font-bold text-ink hover:bg-ink hover:text-paper"
+        className="flex flex-shrink-0 items-center justify-center gap-2 border-[1.5px] border-ink px-3 py-2 text-[11px] font-bold text-ink hover:bg-ink hover:text-paper"
       >
         <EditIcon size={ICON_SIZE.button} aria-hidden />
         Edit

@@ -31,7 +31,12 @@ export function useAsyncAction<Args extends unknown[]>(
 /** A button that runs an imperative async action and shows its own pending
  * state — same visual/behavioral contract as SubmitButton, for call sites
  * that aren't a plain form submit. Takes the same optional `icon` prop, so
- * an imperative action and a form-bound one look identical. */
+ * an imperative action and a form-bound one look identical.
+ *
+ * Always `inline-flex items-center justify-center`, so the icon+label pair
+ * stays centered inside the button regardless of how wide the button ends
+ * up. Call sites should not repeat `flex`/`items-center`/`justify-center`
+ * in their own `className`; just pass sizing/spacing/color classes. */
 export function AsyncButton({
   onClick,
   pendingLabel,
@@ -55,7 +60,7 @@ export function AsyncButton({
       type={type}
       disabled={disabled || pending}
       onClick={() => run()}
-      className={`press-scale ${className} disabled:pointer-events-none disabled:opacity-60`}
+      className={`press-scale inline-flex items-center justify-center ${className} disabled:pointer-events-none disabled:opacity-60`}
     >
       <ButtonLabel icon={icon} pending={pending}>
         {pending ? pendingLabel : children}

@@ -28,7 +28,7 @@ export function CopyRow({ label, value }: { label: string; value: string }) {
             // the value is still visible on screen to copy by hand.
           }
         }}
-        className="flex flex-shrink-0 items-center gap-2 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] transition hover:border-accent hover:text-accent active:scale-[0.97]"
+        className="flex flex-shrink-0 items-center justify-center gap-2 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] transition hover:border-accent hover:text-accent active:scale-[0.97]"
       >
         {copied ? (
           <ConfirmIcon size={ICON_SIZE.button} aria-hidden />

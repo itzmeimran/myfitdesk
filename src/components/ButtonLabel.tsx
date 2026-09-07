@@ -9,12 +9,10 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
  * identically: icon always *before* the text, always `ICON_SIZE.button`,
  * always `gap-2`.
  *
- * Deliberately an inline-flex `<span>` wrapper rather than display classes
- * on the `<button>` itself: call sites pass their own layout classes (some
- * `flex w-full items-center justify-center`, some nothing at all), and a
- * competing `display` utility on the button would resolve by stylesheet
- * order, not by which class was written last. A wrapper centers correctly
- * inside either shape.
+ * Deliberately an inline-flex `<span>` wrapper: it centers the icon against
+ * the label regardless of the icon's own intrinsic size. `SubmitButton` and
+ * `AsyncButton` already center this whole span inside the button itself, so
+ * this wrapper only has to handle the icon-to-label relationship.
  *
  * While `pending`, the icon slot renders a spinner instead of the action
  * icon rather than disappearing — the label text already changes ("Archive"

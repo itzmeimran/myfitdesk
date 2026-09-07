@@ -14,6 +14,13 @@ import { ButtonLabel } from "./ButtonLabel";
  * Pass `icon` (a semantic alias from `@/core/ui/icons`) to get the app's
  * standard "[icon] Label" treatment; the icon slot is swapped for a spinner
  * while pending, so the button keeps its icon column and doesn't reflow.
+ *
+ * Always `inline-flex items-center justify-center`, so the icon+label pair
+ * stays centered inside the button regardless of how wide the button ends
+ * up (a `w-full`/`flex-1` call site, a stretched grid cell, …) — this
+ * doesn't rely on a browser's default `<button>` text-align. Call sites
+ * should not repeat `flex`/`items-center`/`justify-center` in their own
+ * `className`; just pass sizing/spacing/color classes.
  */
 export function SubmitButton({
   children,
@@ -31,7 +38,7 @@ export function SubmitButton({
     <button
       type="submit"
       disabled={pending}
-      className={`press-scale ${className} disabled:pointer-events-none disabled:opacity-60`}
+      className={`press-scale inline-flex items-center justify-center ${className} disabled:pointer-events-none disabled:opacity-60`}
     >
       <ButtonLabel icon={icon} pending={pending}>
         {pending ? pendingLabel : children}

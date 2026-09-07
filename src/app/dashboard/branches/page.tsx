@@ -106,7 +106,7 @@ export default async function BranchesPage({
                         <SubmitButton
                           icon={UnarchiveIcon}
                           pendingLabel="Unarchiving…"
-                          className="flex min-h-[40px] w-full items-center justify-center border-[1.5px] border-line text-[11.5px] font-bold text-mute transition hover:border-ink hover:text-ink"
+                          className="min-h-[40px] w-full border-[1.5px] border-line text-[11.5px] font-bold text-mute transition hover:border-ink hover:text-ink"
                         >
                           Unarchive
                         </SubmitButton>
@@ -117,7 +117,7 @@ export default async function BranchesPage({
                         <SubmitButton
                           icon={ArchiveIcon}
                           pendingLabel="Archiving…"
-                          className="flex min-h-[40px] w-full items-center justify-center border-[1.5px] border-line text-[11.5px] font-bold text-mute transition hover:border-accent hover:text-accent"
+                          className="min-h-[40px] w-full border-[1.5px] border-line text-[11.5px] font-bold text-mute transition hover:border-accent hover:text-accent"
                         >
                           Archive
                         </SubmitButton>

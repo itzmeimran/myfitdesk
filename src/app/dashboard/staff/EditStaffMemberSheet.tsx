@@ -29,7 +29,7 @@ export function EditStaffMemberSheet({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex flex-shrink-0 items-center gap-2 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-ink hover:text-ink active:scale-[0.97]"
+        className="flex flex-shrink-0 items-center justify-center gap-2 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-ink hover:text-ink active:scale-[0.97]"
       >
         <EditIcon size={ICON_SIZE.button} aria-hidden />
         Edit

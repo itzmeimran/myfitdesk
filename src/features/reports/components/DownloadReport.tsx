@@ -55,7 +55,7 @@ export function DownloadReport({
         onClick={downloadPdf}
         icon={PdfIcon}
         pendingLabel="Preparing…"
-        className="flex min-h-[38px] items-center justify-center bg-ink px-3.5 text-[11px] font-bold text-paper hover:bg-ink2"
+        className="min-h-[38px] bg-ink px-3.5 text-[11px] font-bold text-paper hover:bg-ink2"
       >
         Download report
       </AsyncButton>
