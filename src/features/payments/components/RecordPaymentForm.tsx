@@ -8,6 +8,16 @@ import { CardIcon } from "@/core/ui/icons";
 
 const initialState: RecordPaymentState = { error: null };
 
+/** Today's date, "YYYY-MM-DD", in the browser's own local timezone — the
+ * person filling this form is presumably at (or near) the branch, so the
+ * browser's own clock is the right default/max for the date picker. The
+ * server re-validates against the member's actual branch timezone
+ * (resolvePaidAtInstant), so this is only ever a UX convenience, never the
+ * authoritative check. */
+function todayForDateInput(): string {
+  return new Date().toLocaleDateString("en-CA");
+}
+
 const METHODS = [
   { value: "cash", label: "Cash" },
   { value: "upi", label: "UPI" },
@@ -28,6 +38,7 @@ export function RecordPaymentForm({
   const [state, formAction, pending] = useActionState(recordPayment, initialState);
   const formRef = useRef<HTMLFormElement>(null);
   const wasPending = useRef(false);
+  const today = todayForDateInput();
 
   useEffect(() => {
     if (wasPending.current && !pending && !state.error) {
@@ -75,6 +86,20 @@ export function RecordPaymentForm({
           ))}
         </select>
       </div>
+
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">
+          Payment date — when was this actually received?
+        </span>
+        <input
+          name="paidAtDate"
+          type="date"
+          defaultValue={today}
+          max={today}
+          required
+          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
+        />
+      </label>
 
       <input
         name="reference"

@@ -26,7 +26,7 @@ export function buildReceiptMessage(data: ReceiptData, opts?: { attached?: boole
 
   if (payment.invoiceNumber) lines.push(`Receipt No: ${payment.invoiceNumber}`);
   lines.push(`Payment Method: ${payment.methodLabel}`);
-  lines.push(`Date: ${payment.dateShortLabel}`);
+  lines.push(`Payment Date: ${payment.dateLabel}`);
   lines.push("");
 
   lines.push(`Thank you for choosing ${gym.name}! 💪`);

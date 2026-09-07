@@ -20,6 +20,10 @@ const recordPaymentSchema = z.object({
   amountRupees: z.string().min(1, "Enter an amount."),
   method: z.enum(PAYMENT_METHODS),
   reference: z.string().trim().nullish(),
+  // .nullish(): an empty/omitted date input still means "today" — resolved
+  // (and re-validated against the future) in recordPaymentCore, which is
+  // where the member's actual branch timezone is known.
+  paidAtDate: z.string().trim().nullish(),
 });
 
 export type RecordPaymentState = { error: string | null };
@@ -34,6 +38,7 @@ export async function recordPayment(
     amountRupees: formData.get("amountRupees"),
     method: formData.get("method"),
     reference: formData.get("reference"),
+    paidAtDate: formData.get("paidAtDate"),
   });
 
   if (!parsed.success) {
@@ -53,6 +58,7 @@ export async function recordPayment(
     amountRupees: parsed.data.amountRupees,
     method: parsed.data.method,
     reference: parsed.data.reference ?? null,
+    paidAtDate: parsed.data.paidAtDate ?? null,
   });
 
   if (result.error) {

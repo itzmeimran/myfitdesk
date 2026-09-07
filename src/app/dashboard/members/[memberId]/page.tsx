@@ -10,6 +10,7 @@ import { listStaffMemberships } from "@/features/staff/queries";
 import { displayName } from "@/core/text/display-name";
 import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { methodLabel } from "@/features/payments/method-label";
+import { paymentDateLabel, differsByDay } from "@/features/payments/format-payment-date";
 import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
 import { SellMembershipSheet } from "@/features/subscriptions/components/SellMembershipSheet";
 import { RecordPaymentSheet } from "@/features/payments/components/RecordPaymentSheet";
@@ -109,22 +110,27 @@ export default async function MemberDetailPage({
     ? `${formatIsoDate(currentSub.start_date, false)} – ${formatIsoDate(currentSub.end_date, true)}`
     : null;
 
+  const branchTimeZone = ctx.currentBranch.timezone;
   const paymentEntries: PaymentHistoryEntry[] = payments.map((p) => {
     const coveringSub = p.subscription_id ? subscriptions.find((s) => s.id === p.subscription_id) : null;
+    const paymentDay = paymentDateLabel(p.paid_at, branchTimeZone, true);
+    // Recorded date only surfaces here when it's genuinely different
+    // information — a payment entered the same day it was received doesn't
+    // need its date repeated twice in one line.
+    const dateSegment = differsByDay(p.paid_at, p.created_at, branchTimeZone)
+      ? `${paymentDay} (recorded ${paymentDateLabel(p.created_at, branchTimeZone, true)})`
+      : paymentDay;
     return {
       id: p.id,
       title: coveringSub ? `${coveringSub.plan_name_snapshot} renewal` : `${methodLabel(p.method)} payment`,
-      subtitle: `${new Date(p.paid_at).toLocaleDateString("en-GB", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-      })} · ${methodLabel(p.method)}`,
+      subtitle: `${dateSegment} · ${methodLabel(p.method)}`,
       amountMinor: p.amount_minor,
       currency: p.currency,
       method: p.method,
       status: p.status,
       reference: p.reference,
       paidAt: p.paid_at,
+      createdAt: p.created_at,
       covers: coveringSub
         ? `${formatIsoDate(coveringSub.start_date, false)} – ${formatIsoDate(coveringSub.end_date, true)}`
         : null,
@@ -263,6 +269,7 @@ export default async function MemberDetailPage({
               entries={paymentEntries}
               memberName={memberName}
               memberPhone={member.phone_e164}
+              timeZone={ctx.currentBranch.timezone}
               gatewayConnected={paymentGateway?.status === "connected"}
               gymName={ctx.organization.name}
               gymLogoUrl={ctx.organization.logo_url}

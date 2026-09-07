@@ -37,7 +37,15 @@ export async function listPaymentsForBranch(
 
   if (duesOnly) query = query.eq("status", "pending_confirmation");
 
-  const { data, error, count } = await query.order("paid_at", { ascending: false }).range(from, to);
+  // created_at as a tiebreaker: backdated payments (Payment Date, see
+  // paid-at.ts) can now land on the same calendar day, or even collide
+  // exactly when several are backdated to the same past date — without a
+  // secondary key, Postgres's order among equal paid_at values isn't
+  // guaranteed stable across pages.
+  const { data, error, count } = await query
+    .order("paid_at", { ascending: false })
+    .order("created_at", { ascending: false })
+    .range(from, to);
 
   if (error) {
     throw new Error(`Failed to load payments: ${error.message}`);
@@ -56,7 +64,8 @@ export async function listPaymentsForMember(
     .select("*")
     .eq("organization_id", organizationId)
     .eq("member_id", memberId)
-    .order("paid_at", { ascending: false });
+    .order("paid_at", { ascending: false })
+    .order("created_at", { ascending: false });
 
   if (error) {
     throw new Error(`Failed to load payments: ${error.message}`);
@@ -91,6 +100,7 @@ export async function listPendingConfirmationPayments(
     .eq("branch_id", branchId)
     .eq("status", "pending_confirmation")
     .order("paid_at", { ascending: true })
+    .order("created_at", { ascending: true })
     .limit(limit);
 
   if (error) {

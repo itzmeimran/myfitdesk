@@ -6,6 +6,7 @@ import type { Database } from "@/core/db/database.types";
 import { toMinorUnits } from "@/core/money/format";
 import { allocateInvoiceNumber } from "@/features/payments/invoice-number";
 import { sendPaymentReceiptEmail } from "@/features/payments/receipt-email";
+import { resolvePaidAtInstant } from "@/features/payments/paid-at";
 import { createNotification } from "@/features/notifications/create-notification";
 import { formatMinor } from "@/core/money/format";
 
@@ -18,6 +19,12 @@ export type RecordPaymentInput = {
   amountRupees: string;
   method: PaymentMethod;
   reference: string | null;
+  /** The day the gym actually received the money, "YYYY-MM-DD" in the
+   * member's own branch timezone. Null/omitted keeps the pre-existing
+   * behavior — `paid_at` defaults to the moment this row is inserted (see
+   * resolvePaidAtInstant). Distinct from `created_at`, which always stays
+   * "when this was entered into MyFitDesk" regardless of this field. */
+  paidAtDate?: string | null;
 };
 
 export type RecordPaymentResult = { error: string | null; paymentId?: string };
@@ -61,10 +68,11 @@ export async function recordPaymentCore(
   // branches.currency (set at creation from the org's default, but
   // independently editable per plan.md — see createBranch) is the real
   // currency for this branch's money, not organizations.default_currency,
-  // which is only a *default* for new branches.
+  // which is only a *default* for new branches. Timezone is this same
+  // branch's own, needed to validate/resolve the payment date below.
   const { data: branch, error: branchError } = await supabase
     .from("branches")
-    .select("currency")
+    .select("currency, timezone")
     .eq("organization_id", ctx.organization.id)
     .eq("id", branchId)
     .maybeSingle();
@@ -72,6 +80,12 @@ export async function recordPaymentCore(
     return { error: "Couldn't find this member's branch." };
   }
   const currency = branch.currency;
+
+  const paidAtResolution = resolvePaidAtInstant(input.paidAtDate, branch.timezone);
+  if (paidAtResolution.error) {
+    return { error: paidAtResolution.error };
+  }
+  const paidAt = paidAtResolution.instant;
 
   const isImmediatelySucceeded = input.method !== "upi";
   const invoiceNumber = isImmediatelySucceeded
@@ -91,6 +105,7 @@ export async function recordPaymentCore(
       reference: input.reference || null,
       recorded_by: ctx.userId,
       invoice_number: invoiceNumber,
+      paid_at: paidAt,
     })
     .select("id")
     .single();

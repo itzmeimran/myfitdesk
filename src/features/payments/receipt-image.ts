@@ -509,10 +509,10 @@ function renderLayout(
   if (payment.invoiceNumber) {
     metaH = Math.max(
       field("Receipt no", payment.invoiceNumber, left, y, true),
-      field("Date issued", payment.dateLabel, left + COL_W + COL_GAP, y, true),
+      field("Payment date", payment.dateLabel, left + COL_W + COL_GAP, y, true),
     );
   } else {
-    metaH = field("Date issued", payment.dateLabel, left, y, true);
+    metaH = field("Payment date", payment.dateLabel, left, y, true);
   }
   y += metaH;
 
@@ -759,6 +759,6 @@ export async function renderReceiptPng(data: ReceiptData): Promise<RenderedRecei
   if (!blob) throw new Error("Couldn't export the receipt image.");
 
   const namePart = slugify(data.member.name || "member");
-  const refPart = slugify(data.payment.invoiceNumber ?? data.payment.dateShortLabel);
+  const refPart = slugify(data.payment.invoiceNumber ?? data.payment.dateLabel);
   return { blob, width: canvas.width, height: canvas.height, filename: `receipt-${namePart}-${refPart}.png` };
 }

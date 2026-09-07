@@ -20,7 +20,7 @@ export async function sendPaymentReceiptEmail(
   const { data: payment } = await supabase
     .from("payments")
     .select(
-      "member_id, branch_id, amount_minor, currency, method, status, reference, subscription_id, paid_at, recorded_by, provider, provider_metadata, invoice_number",
+      "member_id, branch_id, amount_minor, currency, method, status, reference, subscription_id, paid_at, created_at, recorded_by, provider, provider_metadata, invoice_number",
     )
     .eq("organization_id", params.organizationId)
     .eq("id", params.paymentId)
@@ -62,7 +62,7 @@ export async function sendPaymentReceiptEmail(
   // stored columns — looked up rather than omitted.
   const { data: branch } = await supabase
     .from("branches")
-    .select("name")
+    .select("name, timezone")
     .eq("organization_id", params.organizationId)
     .eq("id", payment.branch_id)
     .maybeSingle();
@@ -108,6 +108,8 @@ export async function sendPaymentReceiptEmail(
     status: payment.status,
     reference: payment.reference,
     paidAt: payment.paid_at,
+    createdAt: payment.created_at,
+    timeZone: branch?.timezone ?? null,
     branchName: branch?.name ?? null,
     collectedByName,
     provider: payment.provider,

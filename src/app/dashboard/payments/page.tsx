@@ -8,6 +8,7 @@ import { getRevenueSummary, EMPTY_REVENUE } from "@/features/dashboard/queries";
 import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { formatMinor } from "@/core/money/format";
 import { methodLabel } from "@/features/payments/method-label";
+import { paymentDateLabel, differsByDay } from "@/features/payments/format-payment-date";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { NextPageIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
@@ -152,10 +153,14 @@ export default async function PaymentsPage({
             const isPending = p.status === "pending_confirmation";
             const planName = p.subscription_id ? planNamesBySubscriptionId.get(p.subscription_id) : null;
             const title = planName ? `${planName} renewal` : `${methodLabel(p.method)} payment`;
-            const subtitle = `${title} · ${new Date(p.paid_at).toLocaleDateString("en-GB", {
-              day: "numeric",
-              month: "short",
-            })} · ${isPending ? "Awaiting" : methodLabel(p.method)}`;
+            const paymentDay = paymentDateLabel(p.paid_at, tz);
+            // "(recorded X)" only when the entry date genuinely differs from
+            // the payment date — the common case (recorded the same day) is
+            // just the one date, matching the pre-existing row shape.
+            const dateSegment = differsByDay(p.paid_at, p.created_at, tz)
+              ? `${paymentDay} (recorded ${paymentDateLabel(p.created_at, tz)})`
+              : paymentDay;
+            const subtitle = `${title} · ${dateSegment} · ${isPending ? "Awaiting" : methodLabel(p.method)}`;
 
             return (
               <ReceiptSheet
@@ -169,6 +174,8 @@ export default async function PaymentsPage({
                 status={p.status}
                 reference={p.reference}
                 paidAt={p.paid_at}
+                createdAt={p.created_at}
+                timeZone={tz}
                 branchName={branchNamesById.get(p.branch_id) ?? null}
                 collectedByName={p.recorded_by ? staffNamesById.get(p.recorded_by) ?? null : null}
                 provider={p.provider}

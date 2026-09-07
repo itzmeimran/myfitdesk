@@ -94,6 +94,8 @@ export function ReceiptSheet({
   status,
   reference,
   paidAt,
+  createdAt,
+  timeZone,
   covers,
   branchName,
   collectedByName,
@@ -130,6 +132,13 @@ export function ReceiptSheet({
   status: "pending_confirmation" | "succeeded" | "cancelled" | "refunded";
   reference: string | null;
   paidAt: string;
+  /** payments.created_at — when this row was actually entered, distinct
+   * from paidAt (see receipt-data.ts). Optional so every existing call site
+   * keeps compiling; the "Recorded" row just doesn't appear without it. */
+  createdAt?: string | null;
+  /** The branch's own timezone, for resolving paidAt/createdAt to calendar
+   * days (see receipt-data.ts). */
+  timeZone?: string | null;
   covers?: string | null;
   branchName?: string | null;
   collectedByName?: string | null;
@@ -188,6 +197,8 @@ export function ReceiptSheet({
         status,
         reference,
         paidAt,
+        createdAt,
+        timeZone,
         covers,
         branchName,
         collectedByName,
@@ -215,6 +226,8 @@ export function ReceiptSheet({
       status,
       reference,
       paidAt,
+      createdAt,
+      timeZone,
       covers,
       branchName,
       collectedByName,

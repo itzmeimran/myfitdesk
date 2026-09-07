@@ -16,6 +16,7 @@ export type PaymentHistoryEntry = {
   status: "pending_confirmation" | "succeeded" | "cancelled" | "refunded";
   reference: string | null;
   paidAt: string;
+  createdAt: string;
   covers: string | null;
   branchName: string | null;
   collectedByName: string | null;
@@ -36,6 +37,7 @@ export function PaymentHistoryList({
   entries,
   memberName,
   memberPhone,
+  timeZone,
   gatewayConnected,
   defaultPageSize = 3,
   gymName,
@@ -51,6 +53,9 @@ export function PaymentHistoryList({
   entries: PaymentHistoryEntry[];
   memberName: string;
   memberPhone?: string | null;
+  /** The member's own branch timezone — one member has one branch, so one
+   * value covers the whole list (see receipt-data.ts for how it's used). */
+  timeZone?: string | null;
   gatewayConnected?: boolean;
   defaultPageSize?: number;
   gymName?: string;
@@ -86,6 +91,8 @@ export function PaymentHistoryList({
             status={entry.status}
             reference={entry.reference}
             paidAt={entry.paidAt}
+            createdAt={entry.createdAt}
+            timeZone={timeZone}
             covers={entry.covers}
             branchName={entry.branchName}
             collectedByName={entry.collectedByName}

@@ -2,6 +2,7 @@ import { formatMinor } from "@/core/money/format";
 import { formatE164ForDisplay } from "@/core/phone/normalize";
 import { methodLabel } from "@/features/payments/method-label";
 import { describeInstrument, extractVpa } from "@/features/payment-gateway/instrument";
+import { paymentDateLabel, differsByDay } from "@/features/payments/format-payment-date";
 
 export type ReceiptStatus = "pending_confirmation" | "succeeded" | "cancelled" | "refunded";
 
@@ -44,11 +45,17 @@ export type ReceiptData = {
     methodLabel: string;
     status: ReceiptStatus;
     statusLabel: string;
-    /** Full date+time, for the in-app preview and the generated image. */
+    /** The day the money was actually received (payments.paid_at, resolved
+     * in the branch's own timezone) — not when the row was typed in, which
+     * is the separate "Recorded" detail row below when it differs. Date
+     * only, not a time — payment date is now itself a plain calendar date
+     * the owner picked, not an instant with a time worth showing. */
     dateLabel: string;
-    /** Date only, for the short WhatsApp message (matches the reference
-     * format: "03 Sep 2026", no time). */
-    dateShortLabel: string;
+    /** The day this row was actually entered into MyFitDesk
+     * (payments.created_at), only when it differs from `dateLabel`'s day —
+     * null when they're the same, so "Recorded {x}" is only shown when it's
+     * genuinely new information. */
+    recordedAtLabel: string | null;
     reference: string | null;
     invoiceNumber: string | null;
     instrument: string | null;
@@ -108,6 +115,17 @@ export function buildReceiptData(input: {
   status: ReceiptStatus;
   reference: string | null;
   paidAt: string;
+  /** When this row was actually entered into MyFitDesk — `payments.created_at`,
+   * never edited after insert. Only shown as a distinct "Recorded" row when
+   * it falls on a different calendar day than `paidAt` (see `timeZone`
+   * below); a payment recorded the same day it was received doesn't need
+   * the date repeated twice. */
+  createdAt?: string | null;
+  /** The branch's own timezone, for resolving both `paidAt` and `createdAt`
+   * to a calendar day. Defaults to this app's most common branch timezone
+   * when a caller doesn't have it on hand (matches the fallback already used
+   * for gym-level timezone lookups elsewhere in this app). */
+  timeZone?: string | null;
   covers?: string | null;
   branchName?: string | null;
   collectedByName?: string | null;
@@ -118,7 +136,7 @@ export function buildReceiptData(input: {
   nextExpiryOn?: string | null;
 }): ReceiptData {
   const gymName = input.gymName || "MyFitDesk";
-  const paidAt = new Date(input.paidAt);
+  const timeZone = input.timeZone || "Asia/Kolkata";
 
   const addressParts = [
     input.gymAddressLine,
@@ -153,6 +171,14 @@ export function buildReceiptData(input: {
   const collectedByName = input.collectedByName ?? null;
   const covers = input.covers ?? null;
 
+  // The day the money was actually received — not the moment this row was
+  // typed in, which is `input.createdAt` (see the field's own doc comment).
+  const dateLabel = paymentDateLabel(input.paidAt, timeZone, true);
+  const recordedAtLabel =
+    input.createdAt && differsByDay(input.paidAt, input.createdAt, timeZone)
+      ? paymentDateLabel(input.createdAt, timeZone, true)
+      : null;
+
   const detailRows: { label: string; value: string }[] = [
     { label: "Payment method", value: resolvedMethodLabel },
   ];
@@ -164,6 +190,10 @@ export function buildReceiptData(input: {
   if (covers) detailRows.push({ label: "Covers", value: covers });
   if (branchName) detailRows.push({ label: "Branch", value: branchName });
   if (collectedByName) detailRows.push({ label: "Collected by", value: collectedByName });
+  // Only shown when it's genuinely different information — a payment
+  // recorded the same day it was received doesn't need "Recorded" repeating
+  // the date already at the top of the receipt.
+  if (recordedAtLabel) detailRows.push({ label: "Recorded", value: recordedAtLabel });
 
   return {
     gym: {
@@ -187,18 +217,8 @@ export function buildReceiptData(input: {
       methodLabel: resolvedMethodLabel,
       status: input.status,
       statusLabel,
-      dateLabel: paidAt.toLocaleString("en-GB", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
-      dateShortLabel: paidAt.toLocaleDateString("en-GB", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-      }),
+      dateLabel,
+      recordedAtLabel,
       reference: input.reference,
       invoiceNumber: input.invoiceNumber ?? null,
       instrument,

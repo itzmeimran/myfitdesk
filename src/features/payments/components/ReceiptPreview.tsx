@@ -113,7 +113,7 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
               {payment.invoiceNumber ? (
                 <Field label="Receipt no" value={payment.invoiceNumber} mono />
               ) : null}
-              <Field label="Date issued" value={payment.dateLabel} mono />
+              <Field label="Payment date" value={payment.dateLabel} mono />
             </div>
 
             <Rule />

@@ -746,7 +746,7 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
                   <tr>
                     ${payment.invoiceNumber ? gridCell("Receipt no", payment.invoiceNumber, true) : ""}
                     ${payment.invoiceNumber ? `<td class="fd-col-gap" width="18" style="width:18px;font-size:0;line-height:0;">&nbsp;</td>` : ""}
-                    ${gridCell("Date issued", payment.dateLabel, true)}
+                    ${gridCell("Payment date", payment.dateLabel, true)}
                   </tr>
                 </table>
 
@@ -822,7 +822,7 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
     gym.addressLabel ?? "",
     "",
     payment.invoiceNumber ? `Receipt no: ${payment.invoiceNumber}` : "",
-    `Date issued: ${payment.dateLabel}`,
+    `Payment date: ${payment.dateLabel}`,
     "",
     `Member: ${member.name || "Walk-in member"}`,
     member.phoneDisplay ? `Mobile: ${member.phoneDisplay}` : "",
