@@ -392,6 +392,15 @@ export type Database = {
           payment_link_id: string | null;
           payment_link_url: string | null;
           invoice_number: string | null;
+          /** migration 0043 — the membership this payment is buying, held on
+           * the payment row until the money is actually confirmed. Null on
+           * every payment that buys no membership, and cleared the moment the
+           * term is created (see materialiseRenewalIntent). */
+          renewal_plan_id: string | null;
+          renewal_plan_name: string | null;
+          renewal_duration_days: number | null;
+          renewal_start_date: string | null;
+          renewal_price_minor: number | null;
         };
         Insert: {
           id?: string;
@@ -417,6 +426,11 @@ export type Database = {
           payment_link_id?: string | null;
           payment_link_url?: string | null;
           invoice_number?: string | null;
+          renewal_plan_id?: string | null;
+          renewal_plan_name?: string | null;
+          renewal_duration_days?: number | null;
+          renewal_start_date?: string | null;
+          renewal_price_minor?: number | null;
         };
         Update: Partial<Database["public"]["Tables"]["payments"]["Insert"]>;
         Relationships: [];
@@ -769,6 +783,14 @@ export type Database = {
           p_window_minutes?: number;
         };
         Returns: boolean;
+      };
+      /** migration 0043 — how much succeeded money is attached to one
+       * subscription. An aggregate, not rows: since 0025 a staff member
+       * cannot read a colleague's payments, so summing client-side would
+       * silently under-report what a membership has been paid. */
+      subscription_paid_minor: {
+        Args: { p_subscription_id: string };
+        Returns: number;
       };
     };
     Enums: Record<string, never>;
