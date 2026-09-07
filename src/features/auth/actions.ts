@@ -4,10 +4,12 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/core/db/server-client";
 import { isBareUsername, usernameToSyntheticEmail } from "@/core/auth/staff-login";
+import { MAX, passwordField } from "@/core/validation/limits";
 
 const signInSchema = z.object({
-  email: z.string().min(1, "Enter your email or username."),
-  password: z.string().min(1, "Enter your password."),
+  // A username or an email address — resolved to one or the other below.
+  email: z.string().trim().min(1, "Enter your email or username.").max(MAX.email, "That isn't a valid sign-in."),
+  password: passwordField("Enter your password.", 1),
 });
 
 export type SignInState = { error: string | null };
@@ -46,7 +48,7 @@ export async function signOut() {
 
 const resetPasswordSchema = z
   .object({
-    password: z.string().min(8, "Use at least 8 characters."),
+    password: passwordField("Use at least 8 characters."),
     confirmPassword: z.string(),
   })
   .refine((val) => val.password === val.confirmPassword, {

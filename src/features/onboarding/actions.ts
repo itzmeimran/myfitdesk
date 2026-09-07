@@ -5,12 +5,13 @@ import { z } from "zod";
 import { createClient } from "@/core/db/server-client";
 import { slugify } from "@/core/text/slugify";
 import { toE164 } from "@/core/phone/normalize";
+import { MAX, labelField, lineField, nameField, passwordField } from "@/core/validation/limits";
 
 const finishSignupSchema = z.object({
-  firstName: z.string().trim().min(1, "Enter your first name."),
-  lastName: z.string().trim().nullish(),
-  gymName: z.string().trim().min(1, "Name your gym."),
-  phone: z.string().trim().nullish(),
+  firstName: nameField("Enter your first name."),
+  lastName: lineField(MAX.name).nullish(),
+  gymName: labelField("Name your gym."),
+  phone: lineField(MAX.phone).nullish(),
 });
 
 export type FinishSignupState = { error: string | null };
@@ -79,8 +80,8 @@ export async function completeGymSignup(
 
 const setInitialPasswordSchema = z
   .object({
-    password: z.string().min(8, "Use at least 8 characters."),
-    confirmPassword: z.string(),
+    password: passwordField("Use at least 8 characters."),
+    confirmPassword: z.string().max(MAX.password),
   })
   .refine((val) => val.password === val.confirmPassword, {
     message: "Passwords don't match.",

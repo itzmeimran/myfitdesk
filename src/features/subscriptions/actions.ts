@@ -8,18 +8,19 @@ import { createClient } from "@/core/db/server-client";
 import { sellMembershipCore, type SupersededTerm } from "@/features/subscriptions/sell-membership-core";
 import { addDaysToIsoDate } from "@/core/dates/add-days";
 import { daysBetweenIso, todayIsoDate } from "@/core/membership/status";
+import { MAX, RANGE, lineField, moneyInputField } from "@/core/validation/limits";
 
 const sellMembershipSchema = z
   .object({
     memberId: z.string().uuid(),
     planId: z.string().uuid().optional().or(z.literal("")),
-    startDate: z.string().min(1, "Pick a start date."),
-    priceRupees: z.string().min(1, "Enter the price the member is paying."),
+    startDate: z.string().trim().min(1, "Pick a start date.").max(32, "Pick a valid start date."),
+    priceRupees: moneyInputField("Enter the price the member is paying."),
     // .nullish() not .optional(): these inputs are conditionally rendered
     // (only one of plan-vs-custom shows at a time), so FormData.get() returns
     // null for the hidden one, not undefined — .optional() rejects null.
-    priceOverrideReason: z.string().trim().nullish(),
-    planName: z.string().trim().nullish(),
+    priceOverrideReason: lineField(MAX.note).nullish(),
+    planName: lineField(MAX.label).nullish(),
     durationDays: z.string().nullish(),
   })
   .superRefine((val, ctx) => {
@@ -28,7 +29,12 @@ const sellMembershipSchema = z
         ctx.addIssue({ code: "custom", path: ["planName"], message: "Name this membership." });
       }
       const days = Number(val.durationDays);
-      if (!val.durationDays || !Number.isInteger(days) || days <= 0) {
+      if (
+        !val.durationDays ||
+        !Number.isInteger(days) ||
+        days < RANGE.durationDays.min ||
+        days > RANGE.durationDays.max
+      ) {
         ctx.addIssue({
           code: "custom",
           path: ["durationDays"],

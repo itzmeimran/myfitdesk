@@ -6,10 +6,11 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { sendEmail } from "@/features/email/email.service";
 import { passwordChangedEmail } from "@/features/email/templates";
+import { MAX, lineField, nameField, passwordField } from "@/core/validation/limits";
 
 const updateOwnerNameSchema = z.object({
-  firstName: z.string().trim().min(1, "Enter your name."),
-  lastName: z.string().trim().nullish(),
+  firstName: nameField("Enter your name."),
+  lastName: lineField(MAX.name).nullish(),
 });
 
 export type UpdateOwnerNameState = { error: string | null; ok?: boolean };
@@ -70,8 +71,8 @@ export async function updateOwnerName(
 
 const changePasswordSchema = z
   .object({
-    newPassword: z.string().min(8, "Use at least 8 characters."),
-    confirmPassword: z.string(),
+    newPassword: passwordField("Use at least 8 characters."),
+    confirmPassword: z.string().max(MAX.password),
   })
   .refine((val) => val.newPassword === val.confirmPassword, {
     message: "Passwords don't match.",
@@ -124,7 +125,7 @@ export async function changePassword(
 }
 
 const deleteAccountSchema = z.object({
-  currentPassword: z.string().min(1, "Enter your current password."),
+  currentPassword: passwordField("Enter your current password.", 1),
 });
 
 export type DeleteAccountState = { error: string | null; ok?: boolean };

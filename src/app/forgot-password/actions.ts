@@ -8,6 +8,7 @@ import { checkRateLimit } from "@/core/rate-limit";
 import { isEmailConfigured } from "@/features/email/transporter";
 import { sendSystemEmail } from "@/features/email/system-email";
 import { passwordResetEmail } from "@/features/email/templates";
+import { emailField } from "@/core/validation/limits";
 
 // Lives outside src/features/** for the same reason src/app/signup/actions.ts
 // and dashboard/staff/actions.ts do: sending our own branded reset email
@@ -21,7 +22,7 @@ import { passwordResetEmail } from "@/features/email/templates";
 // Resend isn't configured on this deployment.
 
 const requestResetSchema = z.object({
-  email: z.string().trim().toLowerCase().email("Enter a valid email."),
+  email: emailField().toLowerCase(),
 });
 
 export type RequestPasswordResetState = { error: string | null; sent: boolean };

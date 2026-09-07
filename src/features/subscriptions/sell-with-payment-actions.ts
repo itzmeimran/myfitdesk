@@ -6,20 +6,21 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { sellMembershipCore } from "@/features/subscriptions/sell-membership-core";
 import { recordPaymentCore, PAYMENT_METHODS } from "@/features/payments/record-payment-core";
+import { MAX, RANGE, lineField, moneyInputField } from "@/core/validation/limits";
 
 const sellWithPaymentSchema = z
   .object({
     memberId: z.string().uuid(),
     planId: z.string().uuid().optional().or(z.literal("")),
-    startDate: z.string().min(1, "Pick a start date."),
-    priceRupees: z.string().min(1, "Enter the price the member is paying."),
-    priceOverrideReason: z.string().trim().nullish(),
-    planName: z.string().trim().nullish(),
+    startDate: z.string().trim().min(1, "Pick a start date.").max(32, "Pick a valid start date."),
+    priceRupees: moneyInputField("Enter the price the member is paying."),
+    priceOverrideReason: lineField(MAX.note).nullish(),
+    planName: lineField(MAX.label).nullish(),
     durationDays: z.string().nullish(),
     trainerId: z.string().uuid().nullish().or(z.literal("")),
     // Null/omitted when the member picked "Pay later" in the wizard.
     paymentMethod: z.enum(PAYMENT_METHODS).nullish(),
-    paymentReference: z.string().trim().nullish(),
+    paymentReference: lineField(MAX.line).nullish(),
   })
   .superRefine((val, ctx) => {
     if (!val.planId) {
@@ -27,7 +28,12 @@ const sellWithPaymentSchema = z
         ctx.addIssue({ code: "custom", path: ["planName"], message: "Name this membership." });
       }
       const days = Number(val.durationDays);
-      if (!val.durationDays || !Number.isInteger(days) || days <= 0) {
+      if (
+        !val.durationDays ||
+        !Number.isInteger(days) ||
+        days < RANGE.durationDays.min ||
+        days > RANGE.durationDays.max
+      ) {
         ctx.addIssue({
           code: "custom",
           path: ["durationDays"],

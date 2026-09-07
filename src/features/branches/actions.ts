@@ -7,9 +7,10 @@ import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing
 import { planLimitError } from "@/features/billing/limits";
 import { createClient } from "@/core/db/server-client";
 import { createNotification } from "@/features/notifications/create-notification";
+import { labelField } from "@/core/validation/limits";
 
 const createBranchSchema = z.object({
-  name: z.string().trim().min(1, "Name this branch."),
+  name: labelField("Name this branch."),
 });
 
 export type CreateBranchState = { error: string | null };
@@ -74,7 +75,7 @@ export async function createBranch(
 
 const updateBranchSchema = z.object({
   branchId: z.string().uuid(),
-  name: z.string().trim().min(1, "Name this branch."),
+  name: labelField("Name this branch."),
 });
 
 export type UpdateBranchState = { error: string | null };

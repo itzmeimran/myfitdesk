@@ -6,30 +6,28 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { GEO } from "@/features/settings/geo";
 import { toE164 } from "@/core/phone/normalize";
+import { MAX, RANGE, emailField, labelField, lineField } from "@/core/validation/limits";
 
 const updateGymProfileSchema = z.object({
-  name: z.string().trim().min(1, "Name this gym."),
-  timezone: z.string().trim().min(1, "Enter a timezone."),
+  name: labelField("Name this gym."),
+  timezone: z.string().trim().min(1, "Enter a timezone.").max(64, "That isn't a timezone."),
   currency: z
     .string()
     .trim()
     .toUpperCase()
     .length(3, "Use a 3-letter currency code, e.g. INR."),
-  contactPhone: z.string().trim().nullish(),
-  contactEmail: z
-    .string()
-    .trim()
-    .min(1, "Enter a contact email.")
-    .email("Enter a valid email."),
-  opensAt: z.string().trim().nullish(),
-  closesAt: z.string().trim().nullish(),
+  contactPhone: lineField(MAX.phone).nullish(),
+  contactEmail: emailField().min(1, "Enter a contact email."),
+  opensAt: lineField(8).nullish(),
+  closesAt: lineField(8).nullish(),
   address: z
     .string()
     .trim()
-    .min(10, "Add a building or street for clarity."),
-  country: z.string().trim().min(1, "Select a country."),
-  state: z.string().trim().min(1, "Select a state."),
-  city: z.string().trim().min(1, "Select a city."),
+    .min(10, "Add a building or street for clarity.")
+    .max(MAX.line, `Keep this under ${MAX.line} characters.`),
+  country: labelField("Select a country."),
+  state: labelField("Select a state."),
+  city: labelField("Select a city."),
   postalCode: z.string().trim().regex(/^[0-9]{6}$/, "Enter 6 digits."),
 });
 
@@ -128,7 +126,7 @@ export async function updateGymProfile(
 }
 
 const setGymLogoSchema = z.object({
-  logoUrl: z.string().url().nullable(),
+  logoUrl: z.string().url().max(2048, "That URL is too long.").nullable(),
 });
 
 /** Persists the public URL uploadGymLogo() already wrote to Supabase
@@ -214,7 +212,11 @@ export async function updateReminderPreferences(
 }
 
 const updateMembershipPolicySchema = z.object({
-  gracePeriodDays: z.coerce.number().int().min(0).max(30),
+  gracePeriodDays: z.coerce
+    .number()
+    .int()
+    .min(RANGE.gracePeriodDays.min)
+    .max(RANGE.gracePeriodDays.max),
   weekStart: z.enum(["Monday", "Sunday"]),
 });
 

@@ -3,11 +3,12 @@
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { createClient } from "@/core/db/server-client";
+import { MAX, lineField, nameField, passwordField } from "@/core/validation/limits";
 
 const acceptInviteSchema = z.object({
-  firstName: z.string().trim().min(1, "Enter your first name."),
-  lastName: z.string().trim().nullish(),
-  password: z.string().min(8, "Use at least 8 characters."),
+  firstName: nameField("Enter your first name."),
+  lastName: lineField(MAX.name).nullish(),
+  password: passwordField("Use at least 8 characters."),
 });
 
 export type AcceptInviteState = { error: string | null };

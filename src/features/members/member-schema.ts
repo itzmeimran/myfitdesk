@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MAX, emailField, lineField, nameField, phoneField } from "@/core/validation/limits";
 
 /**
  * The single source of truth for "is this a valid member" — shared by the
@@ -9,9 +10,9 @@ import { z } from "zod";
  * async function) isn't allowed there.
  */
 export const createMemberSchema = z.object({
-  firstName: z.string().trim().min(1, "Enter a first name."),
-  lastName: z.string().trim().optional(),
-  phone: z.string().trim().min(1, "Enter a mobile number."),
-  email: z.string().trim().email("Enter a valid email.").optional().or(z.literal("")),
+  firstName: nameField("Enter a first name."),
+  lastName: lineField(MAX.name).optional(),
+  phone: phoneField("Enter a mobile number."),
+  email: emailField().optional().or(z.literal("")),
   branchId: z.string().uuid().nullish(),
 });

@@ -11,15 +11,16 @@ import { sendPaymentReceiptEmail } from "@/features/payments/receipt-email";
 import { recordPaymentCore, PAYMENT_METHODS } from "@/features/payments/record-payment-core";
 import { createNotification } from "@/features/notifications/create-notification";
 import { formatMinor } from "@/core/money/format";
+import { MAX, lineField, moneyInputField } from "@/core/validation/limits";
 
 const recordPaymentSchema = z.object({
   memberId: z.string().uuid(),
   // .nullish(): the subscriptionId <select> only renders when the member has
   // subscriptions, so FormData.get() returns null (not undefined) otherwise.
   subscriptionId: z.string().uuid().nullish().or(z.literal("")),
-  amountRupees: z.string().min(1, "Enter an amount."),
+  amountRupees: moneyInputField("Enter an amount."),
   method: z.enum(PAYMENT_METHODS),
-  reference: z.string().trim().nullish(),
+  reference: lineField(MAX.line).nullish(),
   // .nullish(): an empty/omitted date input still means "today" — resolved
   // (and re-validated against the future) in recordPaymentCore, which is
   // where the member's actual branch timezone is known.

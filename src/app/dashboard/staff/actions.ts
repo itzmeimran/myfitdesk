@@ -14,6 +14,7 @@ import { displayName } from "@/core/text/display-name";
 import { isEmailConfigured } from "@/features/email/transporter";
 import { sendSystemEmail } from "@/features/email/system-email";
 import { inviteEmail, gymContactInfoFromOrg } from "@/features/email/templates";
+import { MAX, emailField, lineField, nameField } from "@/core/validation/limits";
 
 // This file lives outside src/features/** on purpose: sending an invite
 // needs supabase.auth.admin.inviteUserByEmail, which needs the service-role
@@ -22,7 +23,7 @@ import { inviteEmail, gymContactInfoFromOrg } from "@/features/email/templates";
 // webhook handlers / signup RPC" carve-out (see eslint.config.mjs).
 
 const inviteStaffSchema = z.object({
-  email: z.string().trim().toLowerCase().email("Enter a valid email."),
+  email: emailField().toLowerCase(),
   role: z.enum(["owner", "staff", "trainer"]),
   // .nullish(): the branchId <select> only renders for role="staff"/"trainer",
   // so FormData.get() returns null (not undefined) when role="owner" is picked.
@@ -190,8 +191,8 @@ export async function revokeInvitation(formData: FormData): Promise<void> {
 // real password before it can be used for anything else.
 
 const createStaffLoginSchema = z.object({
-  firstName: z.string().trim().min(1, "Enter their first name."),
-  lastName: z.string().trim().nullish(),
+  firstName: nameField("Enter their first name."),
+  lastName: lineField(MAX.name).nullish(),
   role: z.enum(["staff", "trainer"]),
   branchId: z.string().uuid("Pick a branch."),
   username: z
@@ -199,7 +200,7 @@ const createStaffLoginSchema = z.object({
     .trim()
     .toLowerCase()
     .min(3, "Username needs at least 3 characters.")
-    .max(32, "Username can be at most 32 characters.")
+    .max(MAX.username, `Username can be at most ${MAX.username} characters.`)
     .refine(isValidUsername, "Use only lowercase letters, numbers, dots, underscores or hyphens."),
 });
 

@@ -9,6 +9,7 @@ import { daysBetweenIso, todayIsoInTimeZone } from "@/core/membership/status";
 import { sendEmail } from "@/features/email/email.service";
 import { membershipCreatedEmail, gymContactInfoFromOrg } from "@/features/email/templates";
 import { createNotification } from "@/features/notifications/create-notification";
+import { AMOUNT_OUT_OF_RANGE, isAcceptableAmountMinor } from "@/core/validation/limits";
 
 export type SellMembershipInput = {
   memberId: string;
@@ -75,6 +76,9 @@ export async function sellMembershipCore(
   const agreedPriceMinor = toMinorUnits(input.priceRupees);
   if (agreedPriceMinor === null || agreedPriceMinor < 0) {
     return { error: "That doesn't look like a valid price." };
+  }
+  if (!isAcceptableAmountMinor(agreedPriceMinor)) {
+    return { error: AMOUNT_OUT_OF_RANGE };
   }
 
   // Always file the term under the *member's own* branch, not whichever

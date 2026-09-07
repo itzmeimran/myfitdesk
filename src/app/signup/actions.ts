@@ -10,6 +10,7 @@ import { toE164 } from "@/core/phone/normalize";
 import { isEmailConfigured } from "@/features/email/transporter";
 import { sendSystemEmail } from "@/features/email/system-email";
 import { emailVerificationEmail } from "@/features/email/templates";
+import { MAX, emailField, labelField, lineField, nameField, passwordField } from "@/core/validation/limits";
 
 // This file lives outside src/features/** on purpose, same reason as
 // dashboard/staff/actions.ts: sending our own branded confirmation email
@@ -42,13 +43,13 @@ import { emailVerificationEmail } from "@/features/email/templates";
 
 const signUpSchema = z
   .object({
-    firstName: z.string().trim().min(1, "Enter your first name."),
-    lastName: z.string().trim().nullish(),
-    gymName: z.string().trim().min(1, "Name your gym."),
-    phone: z.string().trim().nullish(),
-    email: z.string().trim().toLowerCase().email("Enter a valid email."),
-    password: z.string().min(8, "Use at least 8 characters."),
-    confirmPassword: z.string(),
+    firstName: nameField("Enter your first name."),
+    lastName: lineField(MAX.name).nullish(),
+    gymName: labelField("Name your gym."),
+    phone: lineField(MAX.phone).nullish(),
+    email: emailField().toLowerCase(),
+    password: passwordField("Use at least 8 characters."),
+    confirmPassword: z.string().max(MAX.password),
   })
   .refine((val) => val.password === val.confirmPassword, {
     message: "Passwords don't match.",
@@ -149,7 +150,7 @@ export async function signUpForGym(_prev: SignUpState, formData: FormData): Prom
 }
 
 const resendConfirmationSchema = z.object({
-  email: z.string().trim().toLowerCase().email("Enter a valid email."),
+  email: emailField().toLowerCase(),
 });
 
 export type ResendConfirmationState = { error: string | null; resent: boolean };

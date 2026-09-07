@@ -9,6 +9,7 @@ import { sendPaymentReceiptEmail } from "@/features/payments/receipt-email";
 import { resolvePaidAtInstant } from "@/features/payments/paid-at";
 import { createNotification } from "@/features/notifications/create-notification";
 import { formatMinor } from "@/core/money/format";
+import { AMOUNT_OUT_OF_RANGE, isAcceptableAmountMinor } from "@/core/validation/limits";
 
 export const PAYMENT_METHODS = ["cash", "upi", "card", "bank_transfer", "cheque"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
@@ -61,6 +62,9 @@ export async function recordPaymentCore(
   const amountMinor = toMinorUnits(input.amountRupees);
   if (amountMinor === null || amountMinor <= 0) {
     return { error: "Enter a valid amount greater than zero." };
+  }
+  if (!isAcceptableAmountMinor(amountMinor)) {
+    return { error: AMOUNT_OUT_OF_RANGE };
   }
 
   // File the payment under the *member's own* branch, not whichever branch

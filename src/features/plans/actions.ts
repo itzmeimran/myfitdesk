@@ -6,11 +6,18 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
 import { toMinorUnits } from "@/core/money/format";
+import {
+  AMOUNT_OUT_OF_RANGE,
+  durationDaysField,
+  isAcceptableAmountMinor,
+  labelField,
+  moneyInputField,
+} from "@/core/validation/limits";
 
 const createPlanSchema = z.object({
-  name: z.string().trim().min(1, "Name this plan."),
-  durationDays: z.coerce.number().int().positive("Enter how many days this plan runs for."),
-  priceRupees: z.string().min(1, "Enter a price."),
+  name: labelField("Name this plan."),
+  durationDays: durationDaysField("Enter how many days this plan runs for."),
+  priceRupees: moneyInputField("Enter a price."),
 });
 
 export type CreatePlanState = { error: string | null };
@@ -32,6 +39,9 @@ export async function createPlan(
   const listPriceMinor = toMinorUnits(parsed.data.priceRupees);
   if (listPriceMinor === null || listPriceMinor < 0) {
     return { error: "That doesn't look like a valid price." };
+  }
+  if (!isAcceptableAmountMinor(listPriceMinor)) {
+    return { error: AMOUNT_OUT_OF_RANGE };
   }
 
   const ctx = await getSessionContext();
@@ -66,9 +76,9 @@ export async function createPlan(
 
 const updatePlanSchema = z.object({
   planId: z.string().uuid(),
-  name: z.string().trim().min(1, "Name this plan."),
-  durationDays: z.coerce.number().int().positive("Enter how many days this plan runs for."),
-  priceRupees: z.string().min(1, "Enter a price."),
+  name: labelField("Name this plan."),
+  durationDays: durationDaysField("Enter how many days this plan runs for."),
+  priceRupees: moneyInputField("Enter a price."),
 });
 
 export type UpdatePlanState = { error: string | null };
@@ -102,6 +112,9 @@ export async function updatePlan(
   const listPriceMinor = toMinorUnits(parsed.data.priceRupees);
   if (listPriceMinor === null || listPriceMinor < 0) {
     return { error: "That doesn't look like a valid price." };
+  }
+  if (!isAcceptableAmountMinor(listPriceMinor)) {
+    return { error: AMOUNT_OUT_OF_RANGE };
   }
 
   const ctx = await getSessionContext();
