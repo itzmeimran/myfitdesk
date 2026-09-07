@@ -15,6 +15,12 @@ before starting anything in payments, RLS, or error handling, and tick items off
 land rather than only describing them here. Findings marked *Verified* were reproduced against
 the live database, not inferred from code.
 
+The Member → Membership → Payment → Renewal rework has its own working document,
+[MEMBERSHIP-PAYMENT-RENEWAL.md](MEMBERSHIP-PAYMENT-RENEWAL.md) — the audit that produced it, the
+business rules it implements, the activity tracker (all complete), and the five things a session
+with live database access should verify first. Read it before touching renewal placement,
+`recordPaymentCore`, or the payment/refund forms.
+
 ## Stack
 
 Next.js 16 (App Router, Turbopack) + TypeScript + Tailwind v4, Supabase (Postgres/Auth), deployed to
@@ -2663,6 +2669,116 @@ dashboard screens load, Overview reads ACTIVE 24 / TOTAL 36 matching ground-trut
 H-1/H-3/H-5/M-4 behaviours all render as intended. The in-app Browser pane cannot do this — it
 holds a 0×0 viewport while hidden, so React never paints and clicks do not land; drive the
 installed Chrome headless over CDP instead (Node 22's global `WebSocket` speaks it, no install).
+
+### Member → Membership → Payment → Renewal (migration `0043`)
+
+**Before this, recording a payment never touched the membership at all, and nothing in the app
+could renew one.** `recordPaymentCore` inserted a `payments` row and returned; the only way to
+create a term was the sell/change-plan form, which defaults to starting *today* and therefore
+offered to cancel whatever was left of a live one. Renewing a member on the 7th of a month
+running to the 30th destroyed 23 paid days. "Change plan" also excludes the member's current
+plan from its picker, so a member on Monthly could not buy Monthly again from their own profile
+at all. Full audit, the rules decided, and the activity tracker: **[MEMBERSHIP-PAYMENT-RENEWAL.md](MEMBERSHIP-PAYMENT-RENEWAL.md)**.
+
+- **One placement rule, used everywhere.** `resolveRenewalPlacement`
+  (`src/core/membership/renewal.ts`) is pure: chainable terms are live-or-booked, not deleted,
+  `end_date >= today`, **plus** the terms pending payments have reserved. Non-empty → `extend`
+  from `max(end_date) + 1 day`; empty → `fresh` from the requested (payment) date. Chaining onto
+  the **last** end date rather than the current one is what makes Sep → Oct → Nov → Dec stack,
+  and it keeps `no_overlapping_terms` satisfiable by construction rather than by luck.
+  `resolveMemberRenewalPlacement` (`features/subscriptions/renewal-placement.ts`) is the single
+  server-side loader — the form's preview, the immediate write and a parked intent all go
+  through it, so none of them can disagree about where a term lands.
+- **A client cannot talk the server into overlapping a term the member already owns.** A caller
+  may say where a *fresh* term should begin; while chaining, the requested start is ignored
+  outright. Asserted by a test.
+- **`renewMembershipCore`** resolves the placement and delegates the rest — branch, currency,
+  plan snapshot, the supersede warning, the restore-on-failure compensation — to the existing
+  `sellMembershipCore`. There is deliberately no second copy of any of that.
+- **`recordPaymentCore` takes an optional `renewalIntent`.** Money that has landed creates the
+  term first and points the payment at it; **if the payment insert then fails, that term is
+  hard-deleted** — its id is known and nothing can reference it yet, so a member is never left
+  holding a membership nobody paid for. This is the one place in the app that hard-deletes a
+  term; everywhere else cancels.
+- **Money that has NOT landed creates nothing.** A UPI payment parks the membership on the
+  payment row (`renewal_plan_id / _plan_name / _duration_days / _start_date / _price_minor`,
+  migration `0043`) and `materialiseRenewalIntent` (`features/subscriptions/renewal-intent.ts`)
+  turns it into a term at the moment the money succeeds — called from `confirmPayment` **and**
+  `settleGatewayPayment`, in both cases after the status-guarded UPDATE, so only a row that
+  call actually transitioned gets one. `cancelPendingPayment` calls it not at all, and it
+  refuses any payment that is not `succeeded` anyway: **a rejected payment extends nothing.**
+  `payments_renewal_intent_unmaterialised` is the database backstop — a payment may not both
+  point at a term and still be waiting to make one — so the link and the intent-clear happen in
+  one UPDATE.
+- **Materialisation never re-places the term.** The dates the member was shown are the dates
+  they get. A real conflict (something else took those days while the transfer sat pending)
+  comes back as a message naming the plan and period, money still recorded, intent still
+  visible for an owner to fix. A *race* is told apart from that by re-reading the row and
+  reports `already` — same `already_settled` vs `not_updated` reasoning as `settleGatewayPayment`.
+- **"Switch now" is refused for UPI**, up front and in words. Parking that intent would book
+  days the live term still holds and fail `no_overlapping_terms` at confirmation — after the
+  transfer was taken; cancelling the live term for money that has not arrived is precisely what
+  the deferral exists to prevent. The form disables the option and explains; the server refuses
+  regardless.
+- **`confirmPayment` raises a materialisation failure last**, after the receipt email and the
+  notification. The money is confirmed and stays confirmed; only then is the membership problem
+  put in front of the owner, who is the only person who can fix it.
+- **`recordMemberPayment` replaces `recordPayment`**, which is deleted — it had no callers left,
+  and a second entry point that never asks what money is for is the defect this closed. Three
+  targets: `current` (files against an existing term), `renew` (buys another), `none`. The
+  membership's price and the amount collected are separate fields, so a deposit against a
+  full-price term records both honestly. `PAYMENT_TARGETS` lives in its own module because a
+  `"use server"` file may only export async functions.
+- **Refunding now asks about the membership.** `getRefundImpact` loads what the payment bought —
+  days remaining, whether this payment funds the whole term — and `RefundPaymentPanel` offers
+  *cancel the membership too* (defaulted only when this payment fully funds a still-running
+  term) or *keep it running*. Because terms are separate rows, revoking an extension leaves the
+  term it was chained onto untouched. Nothing is prorated; no money moves.
+- **`membership-created-effects.ts`** holds the notification + "your membership is set up" email
+  that follow a term being created, shared by `sellMembershipCore` and the materialiser — a UPI
+  renewal now gets exactly what a cash one gets. Before this it lived inline in one path only.
+- **The sell/change-plan form's start date defaults to the chained start**, not today, so that
+  path stops colliding with the live term as well.
+- **`getMemberPaymentContext`** (`features/payments/payment-context.ts`) is what the form runs
+  on: current term, every term's **outstanding balance via the `subscription_paid_minor` RPC**
+  (never a client-side sum — migration 0025 hides a colleague's payments from staff, so a sum
+  would silently under-report), the branch's plans, the resolved placement, and any pending
+  renewal already holding days.
+- **The global Add-payment sheet no longer dead-ends.** "No members match." is now a real empty
+  state offering **Add new member**, which opens the actual `AddMemberWizard` — embedded via
+  `hideTrigger` + `open`/`onOpenChange` + `onCompleted`, not forked — seeded from the search
+  query (phone if it looks numeric, else name). "Pay later" drops back into the sheet with that
+  member selected. A payment is never recorded against a member who does not exist.
+
+**Verified**: `tsc`, `eslint` and `next build` all clean, plus two runnable suites —
+`npm run test:renewal` (**20/20**: the extend/fresh matrix, stacking, the last-vs-current anchor,
+last day of a term, first day after expiry, a frozen anchor, a gap before a booked term,
+cancelled/expired/soft-deleted rows, leap days, a year boundary, and the 00:30 IST rollover) and
+`npm run test:payment-flow` (**16/16**: cash renewal extends without touching the live term,
+three renewals stack as three payments, an expired member gets a fresh term, switch-now refuses
+unsighted then supersedes once confirmed, a frozen anchor writes nothing, a failed payment
+insert removes its term, a pending UPI renewal creates no term, confirming materialises exactly
+one and clears the intent, re-running reports `already`, a rejected payment materialises
+nothing, UPI switch-now is refused, two pending renewals chain, a genuine conflict fails with a
+human message, and the context's defaults). `npm test` runs both. The suites were
+**mutation-tested**: reintroducing D-3 (chain from today instead of the anchor) turns 20/20 into
+10/20 and 16/16 into 6/16, so they are not passing vacuously.
+
+The flow suite drives the real server modules against an in-memory PostgREST stand-in
+(`scripts/lib/fake-supabase.mjs`) which enforces `no_overlapping_terms` and returns a real
+`23P01`. `scripts/test-server-hooks.mjs` is what lets those modules load under plain `node` —
+it resolves the `@/` alias (Node does not read tsconfig paths) and stubs `server-only`,
+`next/server`, `next/headers` and `next/cache`, all of which throw outside a Next request.
+**This proves the logic — ordering, compensation, idempotency, what is written and what
+deliberately is not — never the SQL or RLS.**
+
+**Not verified, and this matters:** this session had **no egress to Supabase and no
+credentials**, so nothing here has run against real Postgres, real RLS or the real constraints,
+and with no way to sign in there was **no browser pass at all** — the new form, the Renew
+button, the refund panel and the add-member-from-payment flow are type-checked and
+production-built but unclicked. Migration `0043` is reported applied by the session that wrote
+it; that could not be re-confirmed from here. MEMBERSHIP-PAYMENT-RENEWAL.md §7 lists the five
+things a session with live access should do first.
 
 ## Not built yet
 

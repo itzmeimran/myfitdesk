@@ -3,22 +3,42 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/Sheet";
-import { AddIcon, SearchIcon, NextPageIcon, RefreshIcon } from "@/core/ui/icons";
+import { AddIcon, SearchIcon, NextPageIcon, RefreshIcon, AddMemberIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
+import { ButtonLabel } from "@/components/ButtonLabel";
 import { RecordPaymentForm } from "./RecordPaymentForm";
+import { AddMemberWizard } from "@/features/members/components/AddMemberWizard";
 import {
   searchMembersForPayment,
-  getMemberSubscriptionsForPayment,
+  getMemberPaymentContextForPayment,
+  getAddMemberOptions,
   type MemberSearchResult,
+  type AddMemberOptions,
 } from "@/features/payments/global-payment-actions";
-import type { SubscriptionRow } from "@/features/subscriptions/queries";
+import type { MemberPaymentContext } from "@/features/payments/payment-context";
+
+/** A search query that is really a phone number — digits, possibly with the
+ * spacing/punctuation people actually type. Reduced to the bare local
+ * digits PhoneInputIN expects (it owns the +91 itself). */
+function asLocalPhoneDigits(query: string): string {
+  const digits = query.replace(/\D/g, "");
+  if (digits.length < 6) return "";
+  return digits.slice(-10);
+}
 
 /**
- * Global "Add payment" entry point (requirement #25) — search a member by
- * name or phone, pick them, then record a payment against them directly,
- * without first navigating into their profile. Reuses RecordPaymentForm
- * as-is (the same form the member-detail page already uses) once a member
- * is selected, so the actual submit/validation logic isn't duplicated.
+ * Global "Add payment" entry point — search a member by name or phone, pick
+ * them, then record a payment against them directly, without first
+ * navigating into their profile. Reuses RecordPaymentForm as-is (the same
+ * form the member-detail page uses) once a member is selected, so the
+ * submit/validation logic isn't duplicated.
+ *
+ * Searching for someone who isn't a member yet used to dead-end on the flat
+ * text "No members match." — the one moment where the person at the desk is
+ * standing in front of a new customer holding money. It now offers to add
+ * them, in the real Add-member wizard (embedded, not forked), seeded with
+ * whatever was typed. A payment is never recorded against a member who
+ * doesn't exist.
  */
 export function AddPaymentGlobalSheet({
   label = "Add payment",
@@ -39,8 +59,12 @@ export function AddPaymentGlobalSheet({
   const [results, setResults] = useState<MemberSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [selected, setSelected] = useState<MemberSearchResult | null>(null);
-  const [subscriptions, setSubscriptions] = useState<SubscriptionRow[]>([]);
-  const [loadingSubs, setLoadingSubs] = useState(false);
+  const [context, setContext] = useState<MemberPaymentContext | null>(null);
+  const [loadingContext, setLoadingContext] = useState(false);
+  const [contextError, setContextError] = useState<string | null>(null);
+  const [addMemberOptions, setAddMemberOptions] = useState<AddMemberOptions | null>(null);
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [loadingWizard, setLoadingWizard] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   function handleQueryChange(value: string) {
@@ -65,16 +89,39 @@ export function AddPaymentGlobalSheet({
     setQuery("");
     setResults([]);
     setSelected(null);
-    setSubscriptions([]);
+    setContext(null);
+    setContextError(null);
+    setWizardOpen(false);
   }
 
   async function pickMember(member: MemberSearchResult) {
     setSelected(member);
-    setLoadingSubs(true);
-    const subs = await getMemberSubscriptionsForPayment(member.id);
-    setSubscriptions(subs);
-    setLoadingSubs(false);
+    setContext(null);
+    setContextError(null);
+    setLoadingContext(true);
+    const loaded = await getMemberPaymentContextForPayment(member.id);
+    setContext(loaded);
+    setContextError(loaded ? null : "Couldn't load this member's memberships. Try again.");
+    setLoadingContext(false);
   }
+
+  async function startAddMember() {
+    setLoadingWizard(true);
+    // Loaded once per sheet — plans and branches don't change between two
+    // taps of the same button.
+    const options = addMemberOptions ?? (await getAddMemberOptions());
+    setLoadingWizard(false);
+    if (!options) {
+      setContextError("Couldn't open the new-member form. Try the Members screen.");
+      return;
+    }
+    setAddMemberOptions(options);
+    setWizardOpen(true);
+  }
+
+  const trimmedQuery = query.trim();
+  const prefillPhone = asLocalPhoneDigits(trimmedQuery);
+  const prefillName = prefillPhone ? "" : trimmedQuery;
 
   return (
     <>
@@ -98,8 +145,40 @@ export function AddPaymentGlobalSheet({
         </button>
       )}
 
+      {/* Embedded with no trigger of its own and driven by `wizardOpen` —
+          the real wizard, not a second copy of it. */}
+      {addMemberOptions ? (
+        <AddMemberWizard
+          // Keyed on the prefill so searching again after backing out of the
+          // wizard reopens it seeded with the NEW query — a mounted wizard
+          // would otherwise keep the first one's initial state.
+          key={`${prefillName}|${prefillPhone}`}
+          plans={addMemberOptions.plans}
+          branches={addMemberOptions.branches}
+          defaultBranchId={addMemberOptions.defaultBranchId}
+          trainers={addMemberOptions.trainers}
+          hideTrigger
+          open={wizardOpen}
+          onOpenChange={setWizardOpen}
+          prefillName={prefillName}
+          prefillPhone={prefillPhone}
+          onCompleted={({ memberId, name, phone, paymentRecorded }) => {
+            router.refresh();
+            if (paymentRecorded) {
+              // The wizard already collected the money — there is nothing
+              // left for this sheet to do.
+              close();
+              return;
+            }
+            // "Pay later": drop back here with the new member selected, so
+            // the payment can be taken without searching for them again.
+            void pickMember({ id: memberId, name, phone: phone || null });
+          }}
+        />
+      ) : null}
+
       <Sheet
-        open={open}
+        open={open && !wizardOpen}
         onClose={close}
         eyebrow="Payment"
         title={selected ? selected.name : "Add payment"}
@@ -136,11 +215,33 @@ export function AddPaymentGlobalSheet({
                   </button>
                 ))}
               </div>
-            ) : query.trim() ? (
-              <p className="py-6 text-center text-[12px] text-mute">No members match.</p>
+            ) : trimmedQuery ? (
+              <div className="flex flex-col items-center gap-3 border-[1.5px] border-line px-4 py-6 text-center">
+                <span className="text-[13px] font-bold">No member found</span>
+                <p className="text-[11.5px] leading-relaxed text-mute">
+                  Nobody on this branch matches &ldquo;{trimmedQuery}&rdquo;. Add them, then take
+                  the payment.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void startAddMember()}
+                  disabled={loadingWizard}
+                  className="flex items-center justify-center gap-2 border-none bg-ink px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.1em] text-hi disabled:pointer-events-none disabled:opacity-60"
+                >
+                  <ButtonLabel icon={AddMemberIcon} pending={loadingWizard}>
+                    {loadingWizard ? "Opening…" : "Add new member"}
+                  </ButtonLabel>
+                </button>
+              </div>
+            ) : null}
+
+            {contextError ? (
+              <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
+                {contextError}
+              </p>
             ) : null}
           </div>
-        ) : loadingSubs ? (
+        ) : loadingContext ? (
           <p className="py-6 text-center text-[12px] text-mute">Loading…</p>
         ) : (
           <div className="flex flex-col gap-3">
@@ -153,7 +254,8 @@ export function AddPaymentGlobalSheet({
                 type="button"
                 onClick={() => {
                   setSelected(null);
-                  setSubscriptions([]);
+                  setContext(null);
+                  setContextError(null);
                 }}
                 className="flex flex-shrink-0 items-center gap-2 text-[11px] font-bold text-accent"
               >
@@ -161,14 +263,19 @@ export function AddPaymentGlobalSheet({
                 Change
               </button>
             </div>
-            <RecordPaymentForm
-              memberId={selected.id}
-              subscriptions={subscriptions}
-              onSuccess={() => {
-                router.refresh();
-                close();
-              }}
-            />
+            {context ? (
+              <RecordPaymentForm
+                context={context}
+                onSuccess={() => {
+                  router.refresh();
+                  close();
+                }}
+              />
+            ) : (
+              <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
+                {contextError ?? "Couldn't load this member."}
+              </p>
+            )}
           </div>
         )}
       </Sheet>

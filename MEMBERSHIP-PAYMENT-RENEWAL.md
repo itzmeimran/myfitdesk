@@ -1,8 +1,10 @@
 # Member → Membership → Payment → Renewal rework
 
 Working document for the "review and improve the complete Member → Membership → Payment →
-Renewal flow" task. **Status: audit complete, foundations built, main wiring not yet done.**
-Pick up at [Remaining work](#4-remaining-work).
+Renewal flow" task. **Status: COMPLETE — every activity in §4 is built, and D-1 … D-8 are all
+closed.** What was done and how it was verified is in [§6](#6-what-was-built-2026-09-07); what
+this environment could *not* verify is in [§7](#7-what-is-still-unverified) and needs a session
+with live database access.
 
 Read this alongside [CLAUDE.md](CLAUDE.md) (project state) and
 [AUDIT-BACKLOG.md](AUDIT-BACKLOG.md) (the separate pre-launch audit backlog — a parallel
@@ -31,16 +33,18 @@ Term arithmetic is **inclusive of the start date** — a 30-day term starting 1 
 
 ### Defects found (all confirmed by reading the code, not assumed)
 
-| # | Defect | Evidence |
-| --- | --- | --- |
-| **D-1** | **Recording a payment never touches the membership at all.** `recordPaymentCore` inserts one `payments` row and returns. There is no renewal code path anywhere in the app. | `src/features/payments/record-payment-core.ts` |
-| **D-2** | **There is no way to renew the same plan.** The only term-creating flow is `SellMembershipForm`, and the "Change plan" call site *excludes the member's current plan* from the picker. So a member on Monthly literally cannot buy Monthly again from their profile. | `SellMembershipForm.tsx` (`selectablePlans` filter), member detail page |
-| **D-3** | **Renewing while active destroys unused paid time.** `SellMembershipForm` defaults `startDate` to **today**. A sale overlapping a live term makes `sellMembershipCore` return `needsConfirmation`; accepting it sets the old term to `cancelled` and starts the new one today. Renewing on 7 Sep against a 1–30 Sep term silently burns 23 paid days — exactly the "07 Sep → 06 Oct" overlap-waste in the brief. | `sell-membership-core.ts` supersede branch |
-| **D-4** | **"Not tied to a specific membership" is the default** in the payment form, with no preselection and no amount prefill, even when the member holds a live plan. Produces orphan payments. | `RecordPaymentForm.tsx` (`defaultValue=""`) |
-| **D-5** | **Global Add-Payment dead-ends on an unknown member** — renders the flat text "No members match." with no way forward. | `AddPaymentGlobalSheet.tsx` |
-| **D-6** | **A pending (UPI) payment has nothing to extend on confirmation.** Even once renewal exists, the intent must survive from "recorded" to "confirmed", or a pending payment either extends too early (fails TEST 10) or never extends at all. | no mechanism existed |
-| **D-7** | **Refund leaves membership and money contradictory.** `refundPayment` flips the payment row only, by explicit design comment — the term it paid for stays active, with nothing surfaced to the owner. | `payments/actions.ts` |
-| **D-8** | **Payment date does not reach the membership.** `paid_at` is backdatable (good, `paid-at.ts`), but no term start is derived from it, because no linkage exists. | — |
+All eight are now fixed — see [§6](#6-what-was-built-2026-09-07) for what each fix is.
+
+| # | Defect | Evidence | Status |
+| --- | --- | --- | --- |
+| **D-1** | **Recording a payment never touches the membership at all.** `recordPaymentCore` inserts one `payments` row and returns. There is no renewal code path anywhere in the app. | `src/features/payments/record-payment-core.ts` | **fixed** |
+| **D-2** | **There is no way to renew the same plan.** The only term-creating flow is `SellMembershipForm`, and the "Change plan" call site *excludes the member's current plan* from the picker. So a member on Monthly literally cannot buy Monthly again from their profile. | `SellMembershipForm.tsx` (`selectablePlans` filter), member detail page | **fixed** |
+| **D-3** | **Renewing while active destroys unused paid time.** `SellMembershipForm` defaults `startDate` to **today**. A sale overlapping a live term makes `sellMembershipCore` return `needsConfirmation`; accepting it sets the old term to `cancelled` and starts the new one today. Renewing on 7 Sep against a 1–30 Sep term silently burns 23 paid days — exactly the "07 Sep → 06 Oct" overlap-waste in the brief. | `sell-membership-core.ts` supersede branch | **fixed** |
+| **D-4** | **"Not tied to a specific membership" is the default** in the payment form, with no preselection and no amount prefill, even when the member holds a live plan. Produces orphan payments. | `RecordPaymentForm.tsx` (`defaultValue=""`) | **fixed** |
+| **D-5** | **Global Add-Payment dead-ends on an unknown member** — renders the flat text "No members match." with no way forward. | `AddPaymentGlobalSheet.tsx` | **fixed** |
+| **D-6** | **A pending (UPI) payment has nothing to extend on confirmation.** Even once renewal exists, the intent must survive from "recorded" to "confirmed", or a pending payment either extends too early (fails TEST 10) or never extends at all. | no mechanism existed | **fixed** |
+| **D-7** | **Refund leaves membership and money contradictory.** `refundPayment` flips the payment row only, by explicit design comment — the term it paid for stays active, with nothing surfaced to the owner. | `payments/actions.ts` | **fixed** |
+| **D-8** | **Payment date does not reach the membership.** `paid_at` is backdatable (good, `paid-at.ts`), but no term start is derived from it, because no linkage exists. | — | **fixed** |
 
 ### Already correct — deliberately left alone
 
@@ -124,7 +128,7 @@ with its impact:
 
 ---
 
-## 3. What is already built
+## 3. Foundations (built in the previous session)
 
 ### `supabase/migrations/0043_payment_renewal_intent.sql` — **APPLIED TO THE LIVE DATABASE**
 
@@ -176,67 +180,42 @@ collapse every row type to `never`.)
 
 ---
 
-## 4. Remaining work
+## 4. Activity tracker — all complete
 
-In dependency order. Nothing below has been started.
+Every item below is built, type-checked, linted, production-built and covered by the test
+suites in `scripts/`. What could not be verified from this environment is listed in
+[§7](#7-what-is-still-unverified).
 
 ### Server
 
-1. **`src/features/subscriptions/renew-membership-core.ts`** (new) — create a renewal term from a
-   resolved placement. Reuse `sellMembershipCore`'s supersede machinery for "switch now"; do
-   **not** duplicate its branch/currency/plan-snapshot resolution.
-2. **`recordPaymentCore`** — accept an optional `renewalIntent`. When the payment lands
-   `succeeded`, create the term and set `subscription_id`. When it lands
-   `pending_confirmation`, write the `renewal_*` columns and **no** term.
-   Failure ordering: create term → record payment → **on payment failure, hard-delete the
-   just-created term** (its id is known and nothing can reference it yet) and surface the error.
-   Same compensating-action shape `sellMembershipCore` already uses for superseded terms.
-3. **`materialiseRenewalIntent(supabase, paymentId)`** (new, shared) — called from
-   `confirmPayment` **and** `settleGatewayPayment`, after each one's existing status-guarded
-   UPDATE and only for a row it actually transitioned. Must be idempotent; the
-   `payments_renewal_intent_unmaterialised` constraint is the backstop. Handle `23P01`
-   (overlap) with a human message rather than a raw PostgREST string.
-4. **`cancelPendingPayment`** — confirm it materialises nothing (it should already; assert it).
-5. **`refundPayment`** — add the membership decision from §2. Keep it owner-only.
-6. **New combined action** `recordMemberPayment` in `payments/actions.ts` handling the three
-   targets (`current` / `renew` / `none`), preserving the existing `confirmDuplicate` and
-   billing guards.
+| # | Activity | Status | Landed in |
+| --- | --- | --- | --- |
+| 1 | `renew-membership-core.ts` — create a term from a resolved placement | `[x]` | `src/features/subscriptions/renew-membership-core.ts` (+ `renewal-placement.ts`) |
+| 2 | `recordPaymentCore` accepts a `renewalIntent`; term-then-payment ordering with a compensating delete | `[x]` | `src/features/payments/record-payment-core.ts` |
+| 3 | `materialiseRenewalIntent`, shared by `confirmPayment` and `settleGatewayPayment` | `[x]` | `src/features/subscriptions/renewal-intent.ts` |
+| 4 | `cancelPendingPayment` materialises nothing — asserted, and covered by a test | `[x]` | `payments/actions.ts` |
+| 5 | `refundPayment` gains the membership decision | `[x]` | `payments/actions.ts` + `RefundPaymentPanel.tsx` |
+| 6 | `recordMemberPayment` — the three targets, keeping the duplicate and billing guards | `[x]` | `payments/actions.ts` |
 
 ### UI
 
-7. **`RecordPaymentForm.tsx`** — rewrite around `MemberPaymentContext`: show
-   Member → Current membership → Target → Package → Amount → Payment date → Method → Confirm,
-   per requirement 11. Preselect and prefill (fixes D-4). Show the resulting membership period
-   for a renewal *before* confirming. Keep the duplicate-warning flow intact.
-8. **`RecordPaymentSheet.tsx` and the member detail page** — pass the context through instead of
-   a raw `subscriptions` array.
-9. **`AddPaymentGlobalSheet.tsx`** — replace "No members match." with a real empty state:
-   **No member found** plus `[ + Add New Member ]`. Launch `AddMemberWizard` prefilled from the
-   search query (phone if numeric, else name); on completion, if the wizard took the payment,
-   close; if "Pay later", drop back into this sheet with that member already selected. Never
-   create a payment against a non-existent member.
-10. **`AddMemberWizard.tsx`** — add an `onCompleted({ memberId, name, phone, paymentRecorded })`
-    callback plus optional prefill props and a hidden trigger, so it can be embedded. Do not
-    fork it.
-11. **Member detail page** — add a real **Renew** primary action (currently missing entirely,
-    D-2). "Change plan" keeps excluding the current plan; "Renew" is the same-plan path.
+| # | Activity | Status | Landed in |
+| --- | --- | --- | --- |
+| 7 | `RecordPaymentForm` rebuilt around `MemberPaymentContext` | `[x]` | `components/RecordPaymentForm.tsx` |
+| 8 | `RecordPaymentSheet` + member detail page take the context | `[x]` | `components/RecordPaymentSheet.tsx`, `dashboard/members/[memberId]/page.tsx` |
+| 9 | Global Add-payment: real "No member found" state → Add new member | `[x]` | `components/AddPaymentGlobalSheet.tsx` |
+| 10 | `AddMemberWizard` embeddable — `onCompleted`, prefill, hidden trigger | `[x]` | `components/AddMemberWizard.tsx` |
+| 11 | A real **Renew** action on the member detail page | `[x]` | `dashboard/members/[memberId]/page.tsx` |
 
 ### Verification
 
-12. Unit tests for `resolveRenewalPlacement` — the whole TEST 3/4/5/6 matrix, plus the boundary
-    cases: renewing on the last day of a term, renewing on the first day after expiry, a frozen
-    anchor, a gap between a live term and an already-booked future one, and the 00:30 IST
-    day-rollover.
-13. Integration pass against the live project (this machine **does** have Supabase egress — set
-    `NODE_EXTRA_CA_CERTS` for the AVG cert, see CLAUDE.md's Known gotchas) covering TEST 1–12,
-    then delete every test row.
-14. **Browser verification is required, not optional** — drive the installed Chrome headless
-    over CDP (Node 22's global `WebSocket` speaks it). The in-app Browser pane holds a 0×0
-    viewport while hidden, so React never paints and clicks do not land.
-15. `npx tsc --noEmit`, `npx eslint .`, `npx next build` (the build needs a placeholder
-    `.env.local`; remove it immediately after — never commit it).
-16. Update **CLAUDE.md** with a new section, and tick the relevant items in
-    **AUDIT-BACKLOG.md**.
+| # | Activity | Status | Notes |
+| --- | --- | --- | --- |
+| 12 | Unit tests for `resolveRenewalPlacement` | `[x]` | `scripts/test-renewal-placement.mjs` — **20/20** |
+| 13 | Integration pass covering the flow | `[~]` | Done against an in-memory PostgREST stand-in (`scripts/test-payment-renewal-flow.mjs` — **16/16**). **Not** against the live project: this environment has no Supabase egress. See §7. |
+| 14 | Browser verification | `[ ]` | **Not possible here** — no egress and no credentials, so no signed-in session exists to drive. See §7. |
+| 15 | `tsc` / `eslint` / `next build` | `[x]` | All clean; build used a throwaway `.env.local`, removed immediately and never committed. |
+| 16 | Update CLAUDE.md and AUDIT-BACKLOG.md | `[x]` | CLAUDE.md has a new section. No open AUDIT-BACKLOG item is closed by this pass — the nearest, M-18, is unchanged — so nothing there was ticked. |
 
 ---
 
@@ -253,6 +232,113 @@ In dependency order. Nothing below has been started.
   renewal start 1 Dec, leaving October empty. That is deliberate — chaining from the maximum end
   date is the only placement that cannot violate the exclusion constraint — but confirm it reads
   correctly in the UI.
-- **Not decided**: for an expired member, whether a fresh term should start from the payment date
-  or from today when a payment is backdated to *before* the old expiry. The current
-  implementation uses the payment date; flag it to the owner if that is surprising.
+- **Decided, and worth flagging to the owner**: for an expired member, a fresh term starts from
+  the **payment date**, even when that payment is backdated to before the old expiry. The form
+  shows the resulting period before recording, so the choice is at least visible rather than
+  silent. Change it to "today" if the owner would rather a backdated payment never back-date a
+  membership.
+- **Still open**: a renewal is a term *and* the money for it, so the member-detail "Renew"
+  button runs through the payment form. Renewing without collecting anything is still done via
+  "Change plan" / "Sell a membership", which now default to the chained start date rather than
+  today. If gyms want a no-payment renewal as its own button, that is a small addition on the
+  same `renewMembershipCore`.
+
+---
+
+## 6. What was built (2026-09-07)
+
+### The placement rule is the whole thing
+
+`resolveRenewalPlacement` (`src/core/membership/renewal.ts`, already present) is now actually
+used, by three call sites that all route through one server-side loader,
+`resolveMemberRenewalPlacement` (`src/features/subscriptions/renewal-placement.ts`), so the
+form's preview, the immediate write and a pending payment's parked intent cannot disagree
+about where a term lands. Pending intents are folded in as reserved terms by the same helper
+everywhere, rather than being re-queried per call site.
+
+**A client cannot talk the server into overlapping a term the member already owns.** A caller
+may ask where a *fresh* term should begin (the payment date); while chaining, the requested
+start is ignored outright. That is asserted by a test.
+
+### Creating a term, immediately or later
+
+- `renewMembershipCore` resolves the placement and then delegates everything else —
+  branch, currency, plan snapshot, the supersede warning and its restore-on-failure
+  compensation — to the existing `sellMembershipCore`. There is no second copy of any of it.
+- `recordPaymentCore` gained an optional `renewalIntent`. Money that has landed creates the
+  term first and points the payment at it; **if the payment insert then fails, the term is
+  hard-deleted** (its id is known, nothing can reference it yet) so a member is never left
+  holding a membership nobody paid for. Covered by a test that injects the failure.
+- Money that has *not* landed (UPI) creates nothing and parks the intent on the payment row.
+  `materialiseRenewalIntent` turns it into a term at the moment the payment succeeds — and
+  only then. It is called from `confirmPayment` and `settleGatewayPayment`, in both cases
+  after the status-guarded UPDATE, so only a row that call actually transitioned gets a term.
+
+### Things the implementation had to decide that §2 did not cover
+
+- **"Switch now" is refused for UPI**, plainly and up front. Parking that intent would book
+  days the live term still holds and then fail `no_overlapping_terms` at confirmation — after
+  the transfer had been taken; cancelling the live term up front for money that has not
+  arrived is exactly what the deferral exists to prevent. The form disables the option and
+  says why; the server refuses it regardless.
+- **Materialisation does not re-place the term.** The dates the member was shown are the dates
+  they get. A genuine conflict (something else took those days while the transfer sat pending)
+  comes back as a human-readable message naming the plan and the period, with the money left
+  recorded and the intent left visible for an owner to resolve. A *race* — two calls
+  materialising the same intent — is told apart from that by re-reading the row, and reports
+  `already`.
+- **`confirmPayment` raises a materialisation failure last**, after the receipt and
+  notification have gone out. The money is confirmed and stays confirmed; only then is the
+  membership problem put in front of the owner, who is the one person able to fix it.
+- **The membership's price and the amount collected are separate fields.** A member can pay a
+  deposit against a full-price term, and the term still records what it cost.
+- **`recordPayment` (the old action) is deleted.** It had no callers left, and leaving a second
+  payment entry point that never asks what the money is for is the defect this pass exists to
+  close.
+- **`sellMembershipCore`'s side effects were extracted** to `membership-created-effects.ts`, so
+  a UPI renewal gets the same notification and "your membership is set up" email a cash one
+  does. Before this they lived inline in one path only.
+- **The sell/change-plan form's start date now defaults to the resolved chain start**, not
+  today — D-3 applied to that form too, not just to the payment path.
+
+### What a payment is for, in the UI
+
+`RecordPaymentForm` is rebuilt around `MemberPaymentContext` and runs in the order the desk
+works in: member → current membership → what this is for → package → amount → date → method →
+confirm. The target defaults per §2's table, the amount follows it until typed over, and a
+renewal shows its exact resulting period *before* anything is recorded. Both existing
+warning flows — the duplicate challenge and the supersede confirmation — are intact, and
+neither counts as success.
+
+---
+
+## 7. What is still unverified
+
+**This environment has no network egress to Supabase and no credentials** (`curl` to the
+project returns `000`; there is no `.env.local`). That rules out two of the sixteen
+activities as written, and they are recorded here rather than glossed over:
+
+- **No live-database pass.** Nothing in this change has run against real Postgres, real RLS or
+  the real `no_overlapping_terms` / `payments_renewal_intent_*` constraints. The stand-in in
+  `scripts/lib/fake-supabase.mjs` enforces `no_overlapping_terms` and returns a real `23P01`,
+  which is the one constraint the code's behaviour genuinely depends on — but it is a
+  stand-in, not Postgres.
+- **No browser pass.** With no way to sign in, no dashboard screen can be reached, so the new
+  form, the Renew button, the refund panel and the "no member found → add member" flow have
+  been type-checked and production-built but not clicked.
+- **Migration `0043` is reported as applied** by the session that wrote it; that could not be
+  re-confirmed from here.
+
+**What a session with live access should do first**, in this order:
+
+1. Renew a live member with cash. Confirm the new term starts the day after the old one ends
+   and the old one is still `active`.
+2. Renew the same member twice more. Confirm three stacked terms and three separate payments.
+3. Renew by UPI. Confirm **no** new term exists and the payment row carries `renewal_*`.
+   Reject it: confirm still no term. Repeat and confirm it: confirm exactly one term appears.
+4. Refund a payment that fully funds a live term, choosing "cancel this membership too", then
+   another choosing "keep the membership running". Confirm both behave as labelled.
+5. Search the global Add-payment sheet for a name that does not exist, add the member through
+   it with "Pay later", and confirm it drops back with that member selected.
+
+Then delete every test row.

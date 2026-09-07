@@ -1,0 +1,236 @@
+/**
+ * A tiny in-memory stand-in for the PostgREST query builder, enough for the
+ * payment/renewal server modules to run against.
+ *
+ * Not a Postgres emulator, and not pretending to be one: it supports the
+ * exact operations those modules use (eq / in / is / lte / gte / not /
+ * select / insert / update / delete / single / maybeSingle, plus rpc), and
+ * it enforces the one database constraint whose behaviour the code actually
+ * depends on — `no_overlapping_terms`, returned as a real 23P01 error. Every
+ * other constraint stays a database concern this cannot re-implement.
+ *
+ * It exists because the environment these tests run in has no egress to
+ * Supabase. It proves the *logic* — ordering, compensation, idempotency,
+ * what gets written and what deliberately does not — never the SQL.
+ */
+
+const LIVE = ["active", "frozen"];
+
+function overlaps(a, b) {
+  return a.start_date <= b.end_date && b.start_date <= a.end_date;
+}
+
+class Result {
+  constructor(rows, error = null) {
+    this.rows = rows;
+    this.error = error;
+  }
+}
+
+class Query {
+  constructor(db, table) {
+    this.db = db;
+    this.table = table;
+    this.filters = [];
+    this.mode = "select";
+    this.payload = null;
+  }
+
+  #push(fn) {
+    this.filters.push(fn);
+    return this;
+  }
+
+  eq(column, value) {
+    return this.#push((row) => row[column] === value);
+  }
+  neq(column, value) {
+    return this.#push((row) => row[column] !== value);
+  }
+  in(column, values) {
+    return this.#push((row) => values.includes(row[column]));
+  }
+  is(column, value) {
+    return this.#push((row) => (value === null ? row[column] == null : row[column] === value));
+  }
+  not(column, operator, value) {
+    if (operator === "is" && value === null) return this.#push((row) => row[column] != null);
+    throw new Error(`fake-supabase: unsupported not(${operator})`);
+  }
+  lte(column, value) {
+    return this.#push((row) => row[column] <= value);
+  }
+  gte(column, value) {
+    return this.#push((row) => row[column] >= value);
+  }
+  order() {
+    return this;
+  }
+  limit(n) {
+    this.limitCount = n;
+    return this;
+  }
+  select() {
+    return this;
+  }
+
+  insert(values) {
+    this.mode = "insert";
+    this.payload = values;
+    return this;
+  }
+  update(values) {
+    this.mode = "update";
+    this.payload = values;
+    return this;
+  }
+  delete() {
+    this.mode = "delete";
+    return this;
+  }
+
+  #matching() {
+    const rows = this.db.tables[this.table] ?? [];
+    return rows.filter((row) => this.filters.every((f) => f(row)));
+  }
+
+  #run() {
+    const table = (this.db.tables[this.table] ??= []);
+
+    if (this.mode === "insert") {
+      const failure = this.db.failNextInsert[this.table];
+      if (failure) {
+        delete this.db.failNextInsert[this.table];
+        return new Result(null, failure);
+      }
+      const row = {
+        id: this.db.nextId(this.table),
+        created_at: new Date().toISOString(),
+        ...this.payload,
+      };
+      if (this.table === "member_subscriptions") {
+        row.status ??= "active";
+        const clash = table.find(
+          (existing) =>
+            existing.member_id === row.member_id &&
+            existing.deleted_at == null &&
+            LIVE.includes(existing.status) &&
+            LIVE.includes(row.status) &&
+            overlaps(existing, row),
+        );
+        if (clash) {
+          return new Result(null, {
+            code: "23P01",
+            message: 'conflicting key value violates exclusion constraint "no_overlapping_terms"',
+          });
+        }
+      }
+      table.push(row);
+      this.db.log.push({ op: "insert", table: this.table, row });
+      return new Result([row]);
+    }
+
+    if (this.mode === "update") {
+      const failure = this.db.failNextUpdate[this.table];
+      if (failure) {
+        delete this.db.failNextUpdate[this.table];
+        return new Result(null, failure);
+      }
+      const rows = this.#matching();
+      for (const row of rows) Object.assign(row, this.payload);
+      this.db.log.push({ op: "update", table: this.table, count: rows.length, values: this.payload });
+      return new Result(rows);
+    }
+
+    if (this.mode === "delete") {
+      const rows = this.#matching();
+      this.db.tables[this.table] = table.filter((row) => !rows.includes(row));
+      this.db.log.push({ op: "delete", table: this.table, count: rows.length });
+      return new Result(rows);
+    }
+
+    let rows = this.#matching();
+    if (this.limitCount != null) rows = rows.slice(0, this.limitCount);
+    return new Result(rows);
+  }
+
+  maybeSingle() {
+    const result = this.#run();
+    if (result.error) return Promise.resolve({ data: null, error: result.error });
+    return Promise.resolve({ data: result.rows[0] ?? null, error: null });
+  }
+
+  single() {
+    const result = this.#run();
+    if (result.error) return Promise.resolve({ data: null, error: result.error });
+    if (result.rows.length !== 1) {
+      return Promise.resolve({
+        data: null,
+        error: { code: "PGRST116", message: "JSON object requested, multiple (or no) rows returned" },
+      });
+    }
+    return Promise.resolve({ data: result.rows[0], error: null });
+  }
+
+  then(onFulfilled, onRejected) {
+    const result = this.#run();
+    const settled = result.error
+      ? { data: null, error: result.error }
+      : { data: result.rows, error: null };
+    return Promise.resolve(settled).then(onFulfilled, onRejected);
+  }
+}
+
+export function createFakeSupabase(seed = {}) {
+  const db = {
+    tables: {
+      organizations: [],
+      branches: [],
+      members: [],
+      membership_plans: [],
+      member_subscriptions: [],
+      payments: [],
+      notifications: [],
+      email_log: [],
+      ...structuredClone(seed),
+    },
+    counters: {},
+    log: [],
+    failNextInsert: {},
+    failNextUpdate: {},
+    rpcResults: {},
+    nextId(table) {
+      db.counters[table] = (db.counters[table] ?? 0) + 1;
+      return `${table}-${db.counters[table]}`;
+    },
+  };
+
+  return {
+    db,
+    from(table) {
+      return new Query(db, table);
+    },
+    async rpc(name, args) {
+      db.log.push({ op: "rpc", name, args });
+      if (name in db.rpcResults) {
+        const value = db.rpcResults[name];
+        return typeof value === "function" ? { data: value(args), error: null } : { data: value, error: null };
+      }
+      if (name === "recent_duplicate_payment_exists") return { data: false, error: null };
+      if (name === "next_invoice_number") {
+        db.counters.invoice = (db.counters.invoice ?? 0) + 1;
+        return {
+          data: `${args.p_prefix}-2026-${String(db.counters.invoice).padStart(4, "0")}`,
+          error: null,
+        };
+      }
+      if (name === "subscription_paid_minor") {
+        const total = (db.tables.payments ?? [])
+          .filter((p) => p.subscription_id === args.p_subscription_id && p.status === "succeeded")
+          .reduce((sum, p) => sum + p.amount_minor, 0);
+        return { data: total, error: null };
+      }
+      return { data: null, error: { code: "42883", message: `unknown function ${name}` } };
+    },
+  };
+}

@@ -18,6 +18,8 @@ export function SellMembershipSheet({
   currentPlanId = null,
   currentPlanName = null,
   currentPlanDetail = null,
+  defaultStartDate = null,
+  chainedFromEndDate = null,
   submitLabel,
   pendingLabel,
 }: {
@@ -34,6 +36,10 @@ export function SellMembershipSheet({
   currentPlanId?: string | null;
   currentPlanName?: string | null;
   currentPlanDetail?: string | null;
+  /** See SellMembershipForm — the resolved chain start, so a sale over a
+   * live term stops defaulting to today. */
+  defaultStartDate?: string | null;
+  chainedFromEndDate?: string | null;
   submitLabel?: string;
   pendingLabel?: string;
 }) {
@@ -62,6 +68,8 @@ export function SellMembershipSheet({
           currentPlanId={currentPlanId}
           currentPlanName={currentPlanName}
           currentPlanDetail={currentPlanDetail}
+          defaultStartDate={defaultStartDate}
+          chainedFromEndDate={chainedFromEndDate}
           submitLabel={submitLabel}
           pendingLabel={pendingLabel}
         />

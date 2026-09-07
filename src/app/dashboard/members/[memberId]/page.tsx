@@ -14,6 +14,7 @@ import { paymentDateLabel, differsByDay } from "@/features/payments/format-payme
 import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
 import { SellMembershipSheet } from "@/features/subscriptions/components/SellMembershipSheet";
 import { RecordPaymentSheet } from "@/features/payments/components/RecordPaymentSheet";
+import { getMemberPaymentContext } from "@/features/payments/payment-context";
 import { PaymentHistoryList, type PaymentHistoryEntry } from "@/features/payments/components/PaymentHistoryList";
 import { RemindSheet } from "@/features/members/components/RemindSheet";
 import { EditMemberSheet } from "@/features/members/components/EditMemberSheet";
@@ -24,7 +25,7 @@ import { deriveMembershipStatus, pickCurrentTerm, todayIsoInTimeZone } from "@/c
 import { Avatar } from "@/components/Avatar";
 import { freezeSubscription, unfreezeSubscription } from "@/features/subscriptions/actions";
 import { SubmitButton } from "@/components/SubmitButton";
-import { RestoreIcon, ArchiveIcon, BackIcon, PlansIcon } from "@/core/ui/icons";
+import { RestoreIcon, ArchiveIcon, BackIcon, PlansIcon, RenewIcon, CardIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { statusPillClass } from "@/core/ui/status-style";
 
@@ -60,12 +61,17 @@ export default async function MemberDetailPage({
     notFound();
   }
 
-  const [plans, subscriptions, payments, staff, paymentGateway] = await Promise.all([
+  const [plans, subscriptions, payments, staff, paymentGateway, paymentContext] = await Promise.all([
     listActivePlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
     listSubscriptionsForMember(supabase, ctx.organization.id, memberId),
     listPaymentsForMember(supabase, ctx.organization.id, memberId),
     listStaffMemberships(supabase, ctx.organization.id),
     getPaymentGatewayIntegrationSummary(supabase, ctx.organization.id),
+    // Where this member's next term belongs, what each of their terms still
+    // owes, and which plans can be sold — resolved once, server-side, and
+    // handed to every payment/renewal control on this page so they can't
+    // disagree about any of it.
+    getMemberPaymentContext(supabase, ctx, memberId),
   ]);
   const branchNamesById = new Map(ctx.branches.map((b) => [b.id, b.name]));
   const staffNamesById = new Map(
@@ -209,29 +215,60 @@ export default async function MemberDetailPage({
               <span className="text-[12.5px] font-bold">{periodLabel}</span>
             </div>
 
-            <RecordPaymentSheet
-              memberId={member.id}
-              subscriptions={subscriptions}
-              label="Add payment"
-              variant="primary"
-            />
-            <div className="flex gap-2">
-              <RemindSheet name={memberName} memberId={member.id} phone={member.phone_e164} />
-              <SellMembershipSheet
-                memberId={member.id}
-                plans={plans}
-                label="Change plan"
-                variant="secondary"
-                icon={PlansIcon}
+            {/* Renew is the same-plan path — the one thing "Change plan"
+                deliberately cannot do, since it excludes the member's
+                current plan from its picker. Until this existed a member on
+                Monthly literally could not buy Monthly again from their own
+                profile. It runs through the payment form because a renewal
+                is a term AND the money for it, never one without the
+                other. */}
+            {paymentContext ? (
+              <RecordPaymentSheet
+                context={paymentContext}
+                label={
+                  paymentContext.renewal.basis === "extend"
+                    ? `Renew ${currentSub.plan_name_snapshot}`
+                    : "Renew membership"
+                }
+                variant="primary"
+                icon={RenewIcon}
                 eyebrow="Membership"
-                title="Change plan"
-                currentPlanId={currentSub.plan_id}
-                currentPlanName={currentSub.plan_name_snapshot}
-                currentPlanDetail={`${formatMinor(currentSub.agreed_price_minor, currentSub.currency)} · ${periodLabel}`}
-                submitLabel="Change plan"
-                pendingLabel="Changing plan…"
+                title="Renew membership"
+                initialTarget="renew"
               />
+            ) : null}
+            <div className="flex gap-2">
+              {paymentContext ? (
+                <RecordPaymentSheet
+                  context={paymentContext}
+                  label="Add payment"
+                  variant="secondary"
+                  icon={CardIcon}
+                />
+              ) : null}
+              <RemindSheet name={memberName} memberId={member.id} phone={member.phone_e164} />
             </div>
+            <SellMembershipSheet
+              memberId={member.id}
+              plans={plans}
+              label="Change plan"
+              variant="secondary"
+              icon={PlansIcon}
+              eyebrow="Membership"
+              title="Change plan"
+              currentPlanId={currentSub.plan_id}
+              currentPlanName={currentSub.plan_name_snapshot}
+              currentPlanDetail={`${formatMinor(currentSub.agreed_price_minor, currentSub.currency)} · ${periodLabel}`}
+              // Defaults to the day after the member's last owned day rather
+              // than today, so changing plan schedules after the current term
+              // instead of colliding with it and offering to cancel it.
+              defaultStartDate={paymentContext?.renewal.startDate ?? null}
+              chainedFromEndDate={
+                paymentContext?.renewal.basis === "extend" ? paymentContext.renewal.anchorEndDate : null
+              }
+              submitLabel="Change plan"
+              pendingLabel="Changing plan…"
+            />
             {canManageMember ? (
               <form action={currentSub.status === "frozen" ? unfreezeSubscription : freezeSubscription}>
                 <input type="hidden" name="subscriptionId" value={currentSub.id} />
@@ -248,8 +285,20 @@ export default async function MemberDetailPage({
         ) : (
           <>
             <p className="text-[12.5px] text-mute">No active membership.</p>
-            <SellMembershipSheet memberId={member.id} plans={plans} label="Sell a membership" variant="primary" />
+            <SellMembershipSheet
+              memberId={member.id}
+              plans={plans}
+              label="Sell a membership"
+              variant="primary"
+              defaultStartDate={paymentContext?.renewal.startDate ?? null}
+              chainedFromEndDate={
+                paymentContext?.renewal.basis === "extend" ? paymentContext.renewal.anchorEndDate : null
+              }
+            />
             <div className="flex gap-2">
+              {paymentContext ? (
+                <RecordPaymentSheet context={paymentContext} label="Add payment" variant="secondary" icon={CardIcon} />
+              ) : null}
               <RemindSheet name={memberName} memberId={member.id} phone={member.phone_e164} />
             </div>
           </>

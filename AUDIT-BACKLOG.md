@@ -12,6 +12,12 @@ the audit trail of what was found and what was done about it.
 
 Status key: `[ ]` not started · `[~]` in progress · `[x]` done · `[!]` blocked / needs the owner
 
+**Adjacent work, tracked elsewhere:** the Member → Membership → Payment → Renewal rework
+([MEMBERSHIP-PAYMENT-RENEWAL.md](MEMBERSHIP-PAYMENT-RENEWAL.md), migration `0043`) rewrote
+`recordPaymentCore`, the payment form and `refundPayment`, and extracted
+`sellMembershipCore`'s side effects. It closes none of the items below — **M-18 is unchanged**,
+still `[~]` — but it is the reason those files look different from the audit snapshot.
+
 ---
 
 ## How findings were verified

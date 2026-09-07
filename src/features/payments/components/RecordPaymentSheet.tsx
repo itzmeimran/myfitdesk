@@ -2,21 +2,31 @@
 
 import { useState } from "react";
 import { Sheet } from "@/components/Sheet";
-import { CardIcon } from "@/core/ui/icons";
+import { CardIcon, type IconType } from "@/core/ui/icons";
+import type { PaymentTarget } from "@/features/payments/payment-target";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { RecordPaymentForm } from "./RecordPaymentForm";
-import type { SubscriptionRow } from "@/features/subscriptions/queries";
+import type { MemberPaymentContext } from "@/features/payments/payment-context";
 
 export function RecordPaymentSheet({
-  memberId,
-  subscriptions,
+  context,
   label = "Record a payment",
   variant = "secondary",
+  icon: Icon = CardIcon,
+  eyebrow = "Payment",
+  title = "Record a payment",
+  initialTarget,
 }: {
-  memberId: string;
-  subscriptions: SubscriptionRow[];
+  /** Everything the form needs to decide what this payment is FOR —
+   * resolved server-side and passed down whole, rather than the bare
+   * subscription list the old form got and never used properly. */
+  context: MemberPaymentContext;
   label?: string;
   variant?: "primary" | "secondary" | "link";
+  icon?: IconType;
+  eyebrow?: string;
+  title?: string;
+  initialTarget?: PaymentTarget;
 }) {
   const [open, setOpen] = useState(false);
   const className =
@@ -33,12 +43,16 @@ export function RecordPaymentSheet({
         onClick={() => setOpen(true)}
         className={`flex items-center justify-center gap-2 ${className}`}
       >
-        <CardIcon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />
+        <Icon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />
         {label}
       </button>
 
-      <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Payment" title="Record a payment">
-        <RecordPaymentForm memberId={memberId} subscriptions={subscriptions} onSuccess={() => setOpen(false)} />
+      <Sheet open={open} onClose={() => setOpen(false)} eyebrow={eyebrow} title={title}>
+        <RecordPaymentForm
+          context={context}
+          initialTarget={initialTarget}
+          onSuccess={() => setOpen(false)}
+        />
       </Sheet>
     </>
   );

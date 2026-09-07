@@ -9,9 +9,47 @@ import { sendPaymentReceiptEmail } from "@/features/payments/receipt-email";
 import { resolvePaidAtInstant } from "@/features/payments/paid-at";
 import { createNotification } from "@/features/notifications/create-notification";
 import { formatMinor } from "@/core/money/format";
+import { todayIsoInTimeZone } from "@/core/membership/status";
+import { termEndDate } from "@/core/membership/renewal";
+import { renewMembershipCore, type RenewalMode } from "@/features/subscriptions/renew-membership-core";
+import { resolveRenewalIntentSnapshot } from "@/features/subscriptions/renewal-intent";
+import {
+  resolveMemberRenewalPlacement,
+  FROZEN_ANCHOR_MESSAGE,
+} from "@/features/subscriptions/renewal-placement";
+import type { SupersededTerm } from "@/features/subscriptions/sell-membership-core";
 
 export const PAYMENT_METHODS = ["cash", "upi", "card", "bank_transfer", "cheque"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+/**
+ * The membership this payment is buying, when it is buying one.
+ *
+ * Recording a payment used to touch the membership not at all — it inserted
+ * one `payments` row and stopped, which is why there was no renewal path in
+ * this app whatsoever. A payment that renews a membership now carries what
+ * it is for, and `recordPaymentCore` either creates that term immediately
+ * (the money has landed) or parks it on the payment row as an intent
+ * (pending UPI), to be materialised the moment the money is confirmed.
+ */
+export type PaymentRenewalIntent = {
+  planId: string | null;
+  /** Custom membership only — ignored when planId is set. */
+  planName: string | null;
+  durationDays: string | number | null;
+  /** The membership's own price. Deliberately separate from the payment
+   * amount: a member can pay a deposit now and the rest later, and the term
+   * still records what it actually cost. */
+  priceRupees: string;
+  priceOverrideReason: string | null;
+  trainerId: string | null;
+  /** `chain` (default) places the term after the member's last owned day;
+   * `now` starts it today and cancels what it overlaps. */
+  mode: RenewalMode;
+  /** Where a *fresh* term should begin — the payment date in practice. */
+  requestedStartDate: string | null;
+  confirmSupersede: boolean;
+};
 
 export type RecordPaymentInput = {
   memberId: string;
@@ -31,6 +69,9 @@ export type RecordPaymentInput = {
    * taking the money twice. Required rather than defaulted, so a new call
    * site has to decide deliberately. */
   confirmDuplicate: boolean;
+  /** Set when this payment buys a membership. Omitted/null records money
+   * against an existing term (or none), exactly as before. */
+  renewalIntent?: PaymentRenewalIntent | null;
 };
 
 export type RecordPaymentResult = {
@@ -39,6 +80,19 @@ export type RecordPaymentResult = {
   /** Nothing was written — the same member/amount/method was recorded a few
    * minutes ago, possibly by a colleague whose rows this user cannot see. */
   duplicateSuspected?: boolean;
+  /** Nothing was written — starting this membership today would cancel the
+   * term(s) listed. Re-submit with `confirmSupersede` to go ahead. */
+  needsConfirmation?: SupersededTerm[];
+  /** What the payment bought, when it bought something. `pending` means the
+   * term does not exist yet: the money is unconfirmed, so the membership is
+   * held as an intent and created the moment the payment succeeds. */
+  membership?: {
+    state: "created" | "pending";
+    subscriptionId: string | null;
+    planName: string;
+    startDate: string;
+    endDate: string;
+  };
 };
 
 /** How far back a matching payment counts as a likely double-entry. Long
@@ -134,6 +188,120 @@ export async function recordPaymentCore(
   }
 
   const isImmediatelySucceeded = input.method !== "upi";
+
+  // ── The membership this payment buys, if any ────────────────────────────
+  //
+  // Two shapes, decided entirely by whether the money has actually landed:
+  //
+  //   succeeded now   → create the term immediately and point the payment
+  //                     at it.
+  //   pending (UPI)   → create nothing. The term is described on the
+  //                     payment row (migration 0043) and materialised the
+  //                     moment an owner confirms the transfer, or a gateway
+  //                     webhook does. A rejected payment therefore extends
+  //                     nothing, which is the entire point.
+  let createdSubscriptionId: string | null = null;
+  let membership: RecordPaymentResult["membership"];
+  let intentColumns: {
+    renewal_plan_id: string | null;
+    renewal_plan_name: string;
+    renewal_duration_days: number;
+    renewal_start_date: string;
+    renewal_price_minor: number;
+  } | null = null;
+
+  if (input.renewalIntent) {
+    const intent = input.renewalIntent;
+
+    if (isImmediatelySucceeded) {
+      const renewal = await renewMembershipCore(supabase, ctx, {
+        memberId: input.memberId,
+        planId: intent.planId,
+        planName: intent.planName,
+        durationDays: intent.durationDays === null ? null : String(intent.durationDays),
+        priceRupees: intent.priceRupees,
+        priceOverrideReason: intent.priceOverrideReason,
+        trainerId: intent.trainerId,
+        mode: intent.mode,
+        requestedStartDate: intent.requestedStartDate,
+        confirmSupersede: intent.confirmSupersede,
+      });
+
+      if (renewal.error !== null) return { error: renewal.error };
+      if (renewal.needsConfirmation !== undefined) {
+        // Nothing written at all — not the term, not the payment. The
+        // caller shows what would be lost and re-submits.
+        return { error: null, needsConfirmation: renewal.needsConfirmation };
+      }
+
+      createdSubscriptionId = renewal.subscriptionId;
+      membership = {
+        state: "created",
+        subscriptionId: renewal.subscriptionId,
+        planName: renewal.planNameSnapshot,
+        startDate: renewal.startDate,
+        endDate: renewal.endDate,
+      };
+    } else {
+      const resolved = await resolveRenewalIntentSnapshot(supabase, ctx, {
+        planId: intent.planId,
+        planName: intent.planName,
+        durationDays: intent.durationDays,
+        priceRupees: intent.priceRupees,
+        priceOverrideReason: intent.priceOverrideReason,
+      });
+      if (resolved.error !== null) return { error: resolved.error };
+      const snapshot = resolved.snapshot;
+
+      // Placement is resolved here, not at confirmation time, so the dates
+      // the person at the desk was shown are the dates the member gets.
+      // Pending intents already reserve their days (see
+      // listPendingRenewalReservations), so two UPI renewals taken minutes
+      // apart chain rather than collide.
+      const todayIso = todayIsoInTimeZone(branch.timezone);
+
+      // "Switch now" cannot be deferred, and must not be faked either way
+      // round. Cancelling a live membership for money that has not arrived
+      // is precisely what the intent mechanism exists to prevent; parking
+      // the intent instead would book days the live term still holds, and
+      // materialising it would then fail on no_overlapping_terms — after
+      // the transfer had been taken. So it is refused, plainly, up front.
+      if (intent.mode === "now") {
+        return {
+          error:
+            "Switching a membership over immediately needs a payment that settles right away. " +
+            "Either take this by cash or card, or schedule the new membership after the current " +
+            "one — you can switch it over once the transfer is confirmed.",
+        };
+      }
+
+      const { placement, blockedByFrozenTerm } = await resolveMemberRenewalPlacement(
+        supabase,
+        ctx.organization.id,
+        input.memberId,
+        todayIso,
+        intent.requestedStartDate ?? todayIso,
+      );
+      if (blockedByFrozenTerm) return { error: FROZEN_ANCHOR_MESSAGE };
+      const startDate = placement.startDate;
+
+      intentColumns = {
+        renewal_plan_id: snapshot.planId,
+        renewal_plan_name: snapshot.planName,
+        renewal_duration_days: snapshot.durationDays,
+        renewal_start_date: startDate,
+        renewal_price_minor: snapshot.priceMinor,
+      };
+      membership = {
+        state: "pending",
+        subscriptionId: null,
+        planName: snapshot.planName,
+        startDate,
+        endDate: termEndDate(startDate, snapshot.durationDays),
+      };
+    }
+  }
+
   const invoiceNumber = isImmediatelySucceeded
     ? await allocateInvoiceNumber(supabase, ctx.organization.id, branchId, ctx.organization.name)
     : null;
@@ -143,7 +311,12 @@ export async function recordPaymentCore(
       organization_id: ctx.organization.id,
       branch_id: branchId,
       member_id: input.memberId,
-      subscription_id: input.subscriptionId || null,
+      // A just-created renewal term always wins over an explicitly passed
+      // subscription id — they cannot both be what this payment is for. A
+      // parked intent forces null: `payments_renewal_intent_unmaterialised`
+      // refuses a row that both points at a term and is still waiting to
+      // make one, and the intent is the truth here.
+      subscription_id: intentColumns ? null : createdSubscriptionId ?? input.subscriptionId ?? null,
       amount_minor: amountMinor,
       currency,
       method: input.method,
@@ -152,11 +325,34 @@ export async function recordPaymentCore(
       recorded_by: ctx.userId,
       invoice_number: invoiceNumber,
       paid_at: paidAt,
+      ...(intentColumns ?? {}),
     })
     .select("id")
     .single();
 
   if (error) {
+    // The term was created a moment ago and this payment is the only thing
+    // that would have referenced it — leaving it behind would hand the
+    // member a membership nobody paid for. Its id is known and nothing can
+    // point at it yet, so a hard delete is safe here (unlike anywhere else
+    // in this app, where terms are cancelled rather than removed).
+    if (createdSubscriptionId) {
+      const { error: cleanupError } = await supabase
+        .from("member_subscriptions")
+        .delete()
+        .eq("organization_id", ctx.organization.id)
+        .eq("id", createdSubscriptionId);
+      if (cleanupError) {
+        console.error(
+          `recordPaymentCore: couldn't remove membership ${createdSubscriptionId} after a failed payment insert: ${cleanupError.message}`,
+        );
+        return {
+          error:
+            `Couldn't record this payment (${error.message}), and the membership created for it ` +
+            "couldn't be removed automatically. Check this member's memberships before trying again.",
+        };
+      }
+    }
     return { error: `Couldn't record this payment: ${error.message}` };
   }
 
@@ -178,5 +374,5 @@ export async function recordPaymentCore(
     after(() => sendPaymentReceiptEmail(supabase, { organizationId, gymName, paymentId }));
   }
 
-  return { error: null, paymentId: data.id };
+  return { error: null, paymentId: data.id, membership };
 }

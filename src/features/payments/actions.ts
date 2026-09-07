@@ -8,38 +8,78 @@ import { billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
 import { allocateInvoiceNumber } from "@/features/payments/invoice-number";
 import { sendPaymentReceiptEmail } from "@/features/payments/receipt-email";
-import { recordPaymentCore, PAYMENT_METHODS } from "@/features/payments/record-payment-core";
+import {
+  recordPaymentCore,
+  PAYMENT_METHODS,
+  type PaymentRenewalIntent,
+  type RecordPaymentResult,
+} from "@/features/payments/record-payment-core";
+import type { SupersededTerm } from "@/features/subscriptions/sell-membership-core";
+import { PAYMENT_TARGETS, RENEWAL_MODES } from "@/features/payments/payment-target";
 import { createNotification } from "@/features/notifications/create-notification";
+import { materialiseRenewalIntent } from "@/features/subscriptions/renewal-intent";
 import { formatMinor } from "@/core/money/format";
+import { todayIsoInTimeZone, daysBetweenIso, LIVE_TERM_STATUSES } from "@/core/membership/status";
 
-const recordPaymentSchema = z.object({
+const recordMemberPaymentSchema = z.object({
   memberId: z.string().uuid(),
-  // .nullish(): the subscriptionId <select> only renders when the member has
-  // subscriptions, so FormData.get() returns null (not undefined) otherwise.
+  target: z.enum(PAYMENT_TARGETS),
+  // .nullish() throughout: every one of these is conditionally rendered, and
+  // FormData.get() returns null (never undefined) for a field the form did
+  // not render — .optional() rejects null. This exact bug shape has bitten
+  // this codebase before; see CLAUDE.md's runtime-bug note.
   subscriptionId: z.string().uuid().nullish().or(z.literal("")),
+  planId: z.string().uuid().nullish().or(z.literal("")),
+  planName: z.string().trim().nullish(),
+  durationDays: z.string().nullish(),
+  membershipPriceRupees: z.string().nullish(),
+  priceOverrideReason: z.string().trim().nullish(),
+  renewalMode: z.enum(RENEWAL_MODES).nullish(),
   amountRupees: z.string().min(1, "Enter an amount."),
   method: z.enum(PAYMENT_METHODS),
   reference: z.string().trim().nullish(),
-  // .nullish(): an empty/omitted date input still means "today" — resolved
-  // (and re-validated against the future) in recordPaymentCore, which is
-  // where the member's actual branch timezone is known.
   paidAtDate: z.string().trim().nullish(),
 });
 
-export type RecordPaymentState = {
+export type RecordMemberPaymentState = {
   error: string | null;
-  /** Nothing was recorded — an apparently identical payment was taken a few
-   * minutes ago. The form asks, then re-submits with confirmDuplicate. */
   duplicateSuspected?: boolean;
+  /** Starting this membership today would cancel the term(s) listed.
+   * Nothing was written. */
+  needsConfirmation?: SupersededTerm[];
+  /** Set on success when the payment bought a membership, so the form can
+   * say what it actually did rather than just closing. */
+  membership?: RecordPaymentResult["membership"];
 };
 
-export async function recordPayment(
-  _prev: RecordPaymentState,
+/**
+ * Record a payment against a member, saying what it is for.
+ *
+ * Three targets, and the difference between them is the whole point:
+ *
+ *   - `current` — money towards a membership the member already holds.
+ *     Files against that term. Creates nothing.
+ *   - `renew`   — money that buys another term. The term is placed by the
+ *     server (after the member's last owned day, so nothing already paid
+ *     for is destroyed), created immediately for money that has landed, and
+ *     parked as an intent on the payment row for a pending UPI transfer.
+ *   - `none`    — a payment tied to no membership. Still available, never
+ *     the default when the member has a membership.
+ */
+export async function recordMemberPayment(
+  _prev: RecordMemberPaymentState,
   formData: FormData,
-): Promise<RecordPaymentState> {
-  const parsed = recordPaymentSchema.safeParse({
+): Promise<RecordMemberPaymentState> {
+  const parsed = recordMemberPaymentSchema.safeParse({
     memberId: formData.get("memberId"),
+    target: formData.get("target"),
     subscriptionId: formData.get("subscriptionId"),
+    planId: formData.get("planId"),
+    planName: formData.get("planName"),
+    durationDays: formData.get("durationDays"),
+    membershipPriceRupees: formData.get("membershipPriceRupees"),
+    priceOverrideReason: formData.get("priceOverrideReason"),
+    renewalMode: formData.get("renewalMode"),
     amountRupees: formData.get("amountRupees"),
     method: formData.get("method"),
     reference: formData.get("reference"),
@@ -49,6 +89,11 @@ export async function recordPayment(
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
   }
+  const data = parsed.data;
+
+  if (data.target === "current" && !data.subscriptionId) {
+    return { error: "Pick which membership this payment is for." };
+  }
 
   const ctx = await getSessionContext();
   // A lapsed MyFitDesk package puts the gym in read-only (see
@@ -57,30 +102,52 @@ export async function recordPayment(
   if (billingError) return { error: billingError };
   const supabase = await createClient();
 
+  const renewalIntent: PaymentRenewalIntent | null =
+    data.target === "renew"
+      ? {
+          planId: data.planId || null,
+          planName: data.planName ?? null,
+          durationDays: data.durationDays ?? null,
+          // The membership's own price, which is not necessarily the amount
+          // being handed over today — a part payment still buys the whole
+          // term at the price it was sold for.
+          priceRupees: data.membershipPriceRupees?.trim() || data.amountRupees,
+          priceOverrideReason: data.priceOverrideReason ?? null,
+          trainerId: null,
+          mode: data.renewalMode ?? "chain",
+          // A backdated payment starts a *fresh* term on the day the money
+          // was actually received. It never moves an extension, which is
+          // pinned to the end of what the member already owns.
+          requestedStartDate: data.paidAtDate?.trim() || null,
+          confirmSupersede: formData.get("confirmSupersede") === "1",
+        }
+      : null;
+
   const result = await recordPaymentCore(supabase, ctx, {
-    memberId: parsed.data.memberId,
-    subscriptionId: parsed.data.subscriptionId || null,
-    amountRupees: parsed.data.amountRupees,
-    method: parsed.data.method,
-    reference: parsed.data.reference ?? null,
-    paidAtDate: parsed.data.paidAtDate ?? null,
-    // Set only on the second pass, once the form has warned the user.
+    memberId: data.memberId,
+    subscriptionId: data.target === "current" ? data.subscriptionId || null : null,
+    amountRupees: data.amountRupees,
+    method: data.method,
+    reference: data.reference ?? null,
+    paidAtDate: data.paidAtDate ?? null,
     confirmDuplicate: formData.get("confirmDuplicate") === "1",
+    renewalIntent,
   });
 
-  if (result.error) {
-    return { error: result.error };
-  }
+  if (result.error) return { error: result.error };
+  // Both of these mean nothing at all was written — neither the term nor
+  // the payment — so the form asks and re-submits.
+  if (result.needsConfirmation) return { error: null, needsConfirmation: result.needsConfirmation };
+  if (result.duplicateSuspected) return { error: null, duplicateSuspected: true };
 
-  if (result.duplicateSuspected) {
-    // Nothing was written. Let the form ask before taking it twice.
-    return { error: null, duplicateSuspected: true };
-  }
-
-  revalidatePath(`/dashboard/members/${parsed.data.memberId}`);
+  revalidatePath(`/dashboard/members/${data.memberId}`);
   revalidatePath("/dashboard/payments");
+  if (result.membership) {
+    revalidatePath("/dashboard/members");
+    revalidatePath("/dashboard");
+  }
 
-  return { error: null };
+  return { error: null, membership: result.membership };
 }
 
 export async function confirmPayment(formData: FormData): Promise<void> {
@@ -135,7 +202,23 @@ export async function confirmPayment(formData: FormData): Promise<void> {
     throw new Error(`Couldn't confirm this payment: ${error.message}`);
   }
 
+  // The membership this transfer was buying, if it was buying one. Runs
+  // only after the status-guarded UPDATE above, so a payment that is
+  // rejected (cancelPendingPayment) or that some other call already settled
+  // never gets here — which is exactly what stops an unconfirmed or refused
+  // payment from extending anyone's membership.
+  const materialised = await materialiseRenewalIntent(supabase, {
+    organizationId: ctx.organization.id,
+    gymName: ctx.organization.name,
+    paymentId,
+    createdBy: ctx.userId,
+  });
+
   revalidatePath("/dashboard/payments");
+  if (materialised.outcome === "created") {
+    revalidatePath("/dashboard/members");
+    revalidatePath("/dashboard");
+  }
 
   await createNotification(supabase, {
     organizationId: ctx.organization.id,
@@ -151,6 +234,15 @@ export async function confirmPayment(formData: FormData): Promise<void> {
   const organizationId = ctx.organization.id;
   const gymName = ctx.organization.name;
   after(() => sendPaymentReceiptEmail(supabase, { organizationId, gymName, paymentId }));
+
+  // Raised last, deliberately: the money is confirmed and stays confirmed,
+  // and the receipt and notification for it must still go out. Only once
+  // all of that has happened is the membership problem surfaced — to the
+  // owner, who is standing right there and is the only person who can put
+  // it right.
+  if (materialised.outcome === "failed") {
+    throw new Error(materialised.message);
+  }
 }
 
 export async function cancelPendingPayment(formData: FormData): Promise<void> {
@@ -183,6 +275,12 @@ export async function cancelPendingPayment(formData: FormData): Promise<void> {
     return;
   }
 
+  // Note what is deliberately NOT here: nothing materialises the payment's
+  // renewal intent. A rejected payment must extend nothing, and the intent
+  // columns are left on the row exactly as they were so the record still
+  // shows what the member was trying to buy. `materialiseRenewalIntent` is
+  // only ever reached from the two paths that move a payment to
+  // `succeeded`, and it refuses a payment in any other status anyway.
   const { error } = await supabase
     .from("payments")
     .update({ status: "cancelled", confirmed_by: ctx.userId, confirmed_at: new Date().toISOString() })
@@ -197,18 +295,118 @@ export async function cancelPendingPayment(formData: FormData): Promise<void> {
   revalidatePath("/dashboard/payments");
 }
 
+/** What refunding a payment would mean for the membership it paid for —
+ * read from the real rows, with no figure estimated or prorated (this
+ * schema has no proration concept to derive one from). */
+export type RefundImpact = {
+  error?: string;
+  term: {
+    id: string;
+    planName: string;
+    startDate: string;
+    endDate: string;
+    /** Whole days from today to end_date; 0 once it has run out. */
+    daysRemaining: number;
+    agreedPriceMinor: number;
+    currency: string;
+    frozen: boolean;
+    /** Still live or booked ahead — i.e. there is something left to revoke. */
+    stillRunning: boolean;
+  } | null;
+  /** This payment covers the whole of that term's price on its own. */
+  fullyFunds: boolean;
+  defaultDecision: RefundMembershipDecision;
+};
+
+export type RefundMembershipDecision = "revoke" | "keep";
+
+/**
+ * What the owner is about to decide, resolved before anything is written.
+ *
+ * A refund used to flip the payment row and nothing else, by explicit
+ * design — which left the money and the membership contradicting each
+ * other, with no mention of it anywhere in the UI. The decision is now
+ * explicit, and this is what makes it an informed one.
+ */
+export async function getRefundImpact(paymentId: string): Promise<RefundImpact> {
+  const empty: RefundImpact = { term: null, fullyFunds: false, defaultDecision: "keep" };
+  const parsed = z.string().uuid().safeParse(paymentId);
+  if (!parsed.success) return { ...empty, error: "Payment not found." };
+
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") return { ...empty, error: "Only an owner can refund a payment." };
+
+  const supabase = await createClient();
+  const { data: payment } = await supabase
+    .from("payments")
+    .select("amount_minor, subscription_id, status")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", parsed.data)
+    .maybeSingle();
+
+  if (!payment) return { ...empty, error: "Payment not found." };
+  if (payment.status !== "succeeded") {
+    return { ...empty, error: "Only a succeeded payment can be refunded." };
+  }
+  if (!payment.subscription_id) return empty;
+
+  const { data: term } = await supabase
+    .from("member_subscriptions")
+    .select("id, plan_name_snapshot, start_date, end_date, status, agreed_price_minor, currency")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", payment.subscription_id)
+    .is("deleted_at", null)
+    .maybeSingle();
+
+  if (!term) return empty;
+
+  const todayIso = todayIsoInTimeZone(
+    ctx.currentBranch?.timezone ?? ctx.organization.default_timezone,
+  );
+  const stillRunning =
+    (LIVE_TERM_STATUSES as readonly string[]).includes(term.status) && term.end_date >= todayIso;
+  const fullyFunds = payment.amount_minor >= term.agreed_price_minor;
+
+  return {
+    term: {
+      id: term.id,
+      planName: term.plan_name_snapshot,
+      startDate: term.start_date,
+      endDate: term.end_date,
+      daysRemaining: Math.max(0, daysBetweenIso(todayIso, term.end_date)),
+      agreedPriceMinor: term.agreed_price_minor,
+      currency: term.currency,
+      frozen: term.status === "frozen",
+      stillRunning,
+    },
+    fullyFunds,
+    // Revoking is only the default where it is plainly the right answer:
+    // this payment paid for the whole of a term the member is still using.
+    // A part payment, or a term that has already run out, defaults to
+    // leaving the membership exactly as it is.
+    defaultDecision: stillRunning && fullyFunds ? "revoke" : "keep",
+  };
+}
+
 /**
  * Marks a succeeded payment refunded — real accounting/reporting state,
  * not a fabricated one: `refunded` is a genuine payments.status value
  * (migration 0023), distinct from `cancelled` (a payment that never
- * actually succeeded, e.g. a rejected pending UPI transfer). Deliberately
- * scoped to just this payment row — it does not touch the membership
- * term that payment was for; adjusting or cancelling that, if the owner
- * wants that too, is a separate action via the existing sell/cancel
- * flows, not an automatic side effect of a refund.
+ * actually succeeded, e.g. a rejected pending UPI transfer).
+ *
+ * The membership the payment bought is now an explicit part of the
+ * decision rather than being silently left alone: `revoke` cancels that
+ * term, `keep` leaves it running (a goodwill or partial refund). Because
+ * terms are separate rows, revoking an extension cancels only the
+ * extension — the term it was chained onto is untouched. Nothing is
+ * prorated and nothing is auto-refunded beyond this one payment row.
  */
 export async function refundPayment(formData: FormData): Promise<void> {
   const paymentId = z.string().uuid().parse(formData.get("paymentId"));
+  // Defaults to `keep`: leaving a membership running is the recoverable
+  // mistake, cancelling one is not.
+  const decision: RefundMembershipDecision =
+    formData.get("membershipDecision") === "revoke" ? "revoke" : "keep";
   const ctx = await getSessionContext();
   if (ctx.role !== "owner") {
     throw new Error("Only an owner can refund a payment.");
@@ -217,7 +415,7 @@ export async function refundPayment(formData: FormData): Promise<void> {
   const supabase = await createClient();
   const { data: payment, error: loadError } = await supabase
     .from("payments")
-    .select("branch_id, status, amount_minor, currency")
+    .select("branch_id, status, amount_minor, currency, subscription_id")
     .eq("organization_id", ctx.organization.id)
     .eq("id", paymentId)
     .maybeSingle();
@@ -238,6 +436,28 @@ export async function refundPayment(formData: FormData): Promise<void> {
 
   if (error) {
     throw new Error(`Couldn't refund this payment: ${error.message}`);
+  }
+
+  // Only after the refund itself is recorded — a failure here must not
+  // leave a cancelled membership beside a payment that is still counted as
+  // revenue. The status guard means a term already cancelled or expired is
+  // left exactly as it is.
+  if (decision === "revoke" && payment.subscription_id) {
+    const { error: revokeError } = await supabase
+      .from("member_subscriptions")
+      .update({ status: "cancelled" })
+      .eq("organization_id", ctx.organization.id)
+      .eq("id", payment.subscription_id)
+      .in("status", ["active", "frozen"]);
+
+    if (revokeError) {
+      revalidatePath("/dashboard/payments");
+      throw new Error(
+        `The refund was recorded, but the membership it paid for couldn't be cancelled: ${revokeError.message}`,
+      );
+    }
+    revalidatePath("/dashboard/members");
+    revalidatePath("/dashboard");
   }
 
   revalidatePath("/dashboard/payments");
