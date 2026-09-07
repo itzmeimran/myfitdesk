@@ -25,9 +25,27 @@ export type RecordPaymentInput = {
    * resolvePaidAtInstant). Distinct from `created_at`, which always stays
    * "when this was entered into MyFitDesk" regardless of this field. */
   paidAtDate?: string | null;
+  /** Acknowledgement that an apparently identical payment was just recorded
+   * for this member. Without it, a matching recent payment stops the write
+   * and comes back as `duplicateSuspected` so the user can look before
+   * taking the money twice. Required rather than defaulted, so a new call
+   * site has to decide deliberately. */
+  confirmDuplicate: boolean;
 };
 
-export type RecordPaymentResult = { error: string | null; paymentId?: string };
+export type RecordPaymentResult = {
+  error: string | null;
+  paymentId?: string;
+  /** Nothing was written — the same member/amount/method was recorded a few
+   * minutes ago, possibly by a colleague whose rows this user cannot see. */
+  duplicateSuspected?: boolean;
+};
+
+/** How far back a matching payment counts as a likely double-entry. Long
+ * enough to catch "did you already take this?" at a busy desk, short enough
+ * that a member genuinely paying the same amount twice in a day (two
+ * separate months of a plan, say) isn't constantly challenged. */
+const DUPLICATE_WINDOW_MINUTES = 15;
 
 /**
  * The actual "insert a payment row" logic, shared by the standalone
@@ -86,6 +104,34 @@ export async function recordPaymentCore(
     return { error: paidAtResolution.error };
   }
   const paidAt = paidAtResolution.instant;
+
+  // Ask before taking the money twice. This goes through a SECURITY DEFINER
+  // function (migration 0041) rather than a plain query on purpose: since
+  // migration 0025 a staff member can only read payments they recorded
+  // themselves, so a direct query would never see a colleague's — which is
+  // precisely the duplicate worth catching at a shared front desk. The
+  // function answers only yes/no about the payment being typed right now, so
+  // it reveals nothing the caller doesn't already have in front of them.
+  //
+  // A failure here must never block taking a payment, so it degrades to
+  // "not a duplicate" rather than surfacing an error.
+  if (!input.confirmDuplicate) {
+    const { data: isDuplicate, error: duplicateError } = await supabase.rpc(
+      "recent_duplicate_payment_exists",
+      {
+        p_member_id: input.memberId,
+        p_amount_minor: amountMinor,
+        p_method: input.method,
+        p_window_minutes: DUPLICATE_WINDOW_MINUTES,
+      },
+    );
+
+    if (duplicateError) {
+      console.error(`duplicate-payment check failed, allowing: ${duplicateError.message}`);
+    } else if (isDuplicate === true) {
+      return { error: null, duplicateSuspected: true };
+    }
+  }
 
   const isImmediatelySucceeded = input.method !== "upi";
   const invoiceNumber = isImmediatelySucceeded

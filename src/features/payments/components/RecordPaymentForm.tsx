@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { recordPayment, type RecordPaymentState } from "@/features/payments/actions";
 import type { SubscriptionRow } from "@/features/subscriptions/queries";
 import { ButtonLabel } from "@/components/ButtonLabel";
@@ -39,14 +39,21 @@ export function RecordPaymentForm({
   const formRef = useRef<HTMLFormElement>(null);
   const wasPending = useRef(false);
   const today = todayForDateInput();
+  /** Set once the user has seen the "this looks like one you just took"
+   * warning and chosen to record it anyway. The server re-checks and refuses
+   * without the flag, so this is the prompt, not the gate. */
+  const [confirmedDuplicate, setConfirmedDuplicate] = useState(false);
 
   useEffect(() => {
-    if (wasPending.current && !pending && !state.error) {
+    // A duplicate warning is NOT a success — nothing was written, so the
+    // sheet must stay open and the form must not reset.
+    if (wasPending.current && !pending && !state.error && !state.duplicateSuspected) {
       formRef.current?.reset();
+      setConfirmedDuplicate(false);
       onSuccess?.();
     }
     wasPending.current = pending;
-  }, [pending, state.error, onSuccess]);
+  }, [pending, state.error, state.duplicateSuspected, onSuccess]);
 
   return (
     <form ref={formRef} action={formAction} className="flex flex-col gap-3">
@@ -113,13 +120,41 @@ export function RecordPaymentForm({
         </p>
       ) : null}
 
+      {state.duplicateSuspected ? (
+        <div className="flex flex-col gap-2 border-[1.5px] border-accent bg-accent/8 px-3 py-2.5">
+          <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-accent">
+            This may already have been recorded
+          </span>
+          <p className="text-[11.5px] leading-relaxed text-mute">
+            A payment for the same member, amount and method was recorded in the last few minutes —
+            possibly by someone else on the desk. Check the member&apos;s payment history before
+            taking it again.
+          </p>
+          <label className="flex items-start gap-2 pt-0.5">
+            <input
+              type="checkbox"
+              checked={confirmedDuplicate}
+              onChange={(e) => setConfirmedDuplicate(e.target.checked)}
+              className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--accent)]"
+            />
+            <span className="text-[12px] font-medium text-ink">
+              This is a separate payment — record it
+            </span>
+          </label>
+        </div>
+      ) : null}
+
+      {/* Only rendered after the warning is accepted. The server refuses to
+          write without it, so a replayed request can't skip the check. */}
+      {confirmedDuplicate ? <input type="hidden" name="confirmDuplicate" value="1" /> : null}
+
       <button
         type="submit"
-        disabled={pending}
+        disabled={pending || (!!state.duplicateSuspected && !confirmedDuplicate)}
         className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
       >
         <ButtonLabel icon={CardIcon} pending={pending}>
-          {pending ? "Recording…" : "Record payment"}
+          {pending ? "Recording…" : state.duplicateSuspected ? "Record anyway" : "Record payment"}
         </ButtonLabel>
       </button>
     </form>

@@ -26,7 +26,12 @@ const recordPaymentSchema = z.object({
   paidAtDate: z.string().trim().nullish(),
 });
 
-export type RecordPaymentState = { error: string | null };
+export type RecordPaymentState = {
+  error: string | null;
+  /** Nothing was recorded — an apparently identical payment was taken a few
+   * minutes ago. The form asks, then re-submits with confirmDuplicate. */
+  duplicateSuspected?: boolean;
+};
 
 export async function recordPayment(
   _prev: RecordPaymentState,
@@ -59,10 +64,17 @@ export async function recordPayment(
     method: parsed.data.method,
     reference: parsed.data.reference ?? null,
     paidAtDate: parsed.data.paidAtDate ?? null,
+    // Set only on the second pass, once the form has warned the user.
+    confirmDuplicate: formData.get("confirmDuplicate") === "1",
   });
 
   if (result.error) {
     return { error: result.error };
+  }
+
+  if (result.duplicateSuspected) {
+    // Nothing was written. Let the form ask before taking it twice.
+    return { error: null, duplicateSuspected: true };
   }
 
   revalidatePath(`/dashboard/members/${parsed.data.memberId}`);

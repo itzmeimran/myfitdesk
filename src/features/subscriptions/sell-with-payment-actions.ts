@@ -87,10 +87,26 @@ export async function sellMembershipWithPayment(
     planName: parsed.data.planName ?? null,
     durationDays: parsed.data.durationDays ?? null,
     trainerId: parsed.data.trainerId || null,
+    // The Add-Member wizard sells to a member it has just created a moment
+    // earlier, so there is no prior term this could possibly cancel and
+    // nothing to confirm. Asserted rather than assumed: if a term somehow
+    // did overlap, the guard below turns it into a visible error instead of
+    // silently destroying it.
+    confirmSupersede: false,
   });
 
   if (sellResult.error !== null) {
     return { error: sellResult.error };
+  }
+
+  if (sellResult.needsConfirmation) {
+    // Should be unreachable for a brand-new member. If it ever fires, the
+    // member already had a membership and this flow has no UI to confirm
+    // cancelling it — so stop rather than destroy a paid term unsighted.
+    return {
+      error:
+        "This member already has a membership covering that period. Open their profile to change or renew it.",
+    };
   }
 
   let paymentRecorded = false;
@@ -102,6 +118,12 @@ export async function sellMembershipWithPayment(
       amountRupees: typeof amountRupees === "string" && amountRupees ? amountRupees : parsed.data.priceRupees,
       method: parsed.data.paymentMethod,
       reference: parsed.data.paymentReference ?? null,
+      // The Add-Member wizard has just created this member and sold them a
+      // membership in the same flow, so there is no earlier payment for them
+      // that a duplicate check could match. Skipping it also keeps the
+      // wizard's single "Done" step from needing a confirmation branch it has
+      // no UI for.
+      confirmDuplicate: true,
     });
 
     if (paymentResult.error) {
