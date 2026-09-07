@@ -12,6 +12,7 @@ import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { RequiredMark } from "@/components/RequiredMark";
 import { Toggle } from "@/components/Toggle";
 import { Avatar } from "@/components/Avatar";
+import { CameraCaptureSheet } from "@/components/CameraCaptureSheet";
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { AddMemberIcon, UploadImageIcon, CameraIcon, ConfirmIcon, BackIcon, NextIcon, CardIcon } from "@/core/ui/icons";
@@ -75,7 +76,7 @@ export function AddMemberWizard({
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
-  const avatarCameraInputRef = useRef<HTMLInputElement>(null);
+  const [avatarCameraOpen, setAvatarCameraOpen] = useState(false);
 
   const [memberId, setMemberId] = useState<string | null>(null);
 
@@ -99,9 +100,7 @@ export function AddMemberWizard({
   const totalRupees = (totalMinor / 100).toFixed(2);
   const currency = selectedPlan?.currency ?? "INR";
 
-  function handleAvatarFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0] ?? null;
-    e.target.value = "";
+  function handleAvatarFile(file: File | null) {
     if (file) {
       // Fast feedback before the file is even attached to the form — the
       // server re-checks both authoritatively (replaceMemberAvatar,
@@ -120,6 +119,12 @@ export function AddMemberWizard({
     setAvatarPreviewUrl(file ? URL.createObjectURL(file) : null);
   }
 
+  function handleAvatarFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    e.target.value = "";
+    handleAvatarFile(file);
+  }
+
   function reset() {
     setStep(1);
     setError(null);
@@ -130,6 +135,7 @@ export function AddMemberWizard({
     setWelcome(false);
     setAvatarFile(null);
     setAvatarPreviewUrl(null);
+    setAvatarCameraOpen(false);
     setMemberId(null);
     setPlanId("");
     setStartDate(todayIsoDate());
@@ -282,7 +288,7 @@ export function AddMemberWizard({
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <button
                   type="button"
-                  onClick={() => avatarCameraInputRef.current?.click()}
+                  onClick={() => setAvatarCameraOpen(true)}
                   className="flex items-center gap-2 text-[11.5px] font-bold text-accent"
                 >
                   <CameraIcon size={ICON_SIZE.button} aria-hidden />
@@ -298,19 +304,16 @@ export function AddMemberWizard({
                 </button>
               </div>
               <input
-                ref={avatarCameraInputRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="hidden"
-                onChange={handleAvatarFileChange}
-              />
-              <input
                 ref={avatarInputRef}
                 type="file"
                 accept="image/*"
                 className="hidden"
                 onChange={handleAvatarFileChange}
+              />
+              <CameraCaptureSheet
+                open={avatarCameraOpen}
+                onClose={() => setAvatarCameraOpen(false)}
+                onCapture={handleAvatarFile}
               />
             </div>
             <label className="flex flex-col gap-1.5">
