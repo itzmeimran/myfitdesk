@@ -6,6 +6,12 @@ Gym management SaaS. Full architecture blueprint is in [plan.md](plan.md) — re
 structural decisions (tenancy, RLS, money, notifications). This file is the fast-orientation layer:
 what's actually built vs. planned, exactly as of the last session.
 
+**Open remediation work lives in [AUDIT-BACKLOG.md](AUDIT-BACKLOG.md)** — the prioritised P0/P1/P2
+task list from the 2026-09-07 pre-launch audit (39 defects; 2 critical). Check it before starting
+anything in payments, RLS, or error handling, and tick items off there as they land rather than
+only describing them here. Findings marked *Verified* in it were reproduced against the live
+database, not inferred from code.
+
 ## Stack
 
 Next.js 16 (App Router, Turbopack) + TypeScript + Tailwind v4, Supabase (Postgres/Auth), deployed to
