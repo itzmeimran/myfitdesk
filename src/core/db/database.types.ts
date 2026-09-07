@@ -862,6 +862,21 @@ export type Database = {
         Args: { p_subscription_id: string };
         Returns: number;
       };
+      /** migration 0049 — the gym's own unprocessed gateway webhook events
+       * and why each failed. A summary, deliberately without the raw
+       * payload: payment_provider_events has no policies for any client
+       * role and stays that way (audit M-12). Owner-only. */
+      unresolved_gateway_events: {
+        Args: { p_org: string };
+        Returns: {
+          id: string;
+          provider: string;
+          event_type: string;
+          received_at: string;
+          processing_error: string | null;
+          attempts: number;
+        }[];
+      };
       /** migration 0044 — counts one resource across the caller's own
        * organization with the organization's authority, not the caller's.
        * members/branches are branch-scoped and staff_invitations is

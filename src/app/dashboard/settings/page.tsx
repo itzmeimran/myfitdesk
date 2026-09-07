@@ -1,10 +1,15 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
-import { getNotificationPreferences, listRecentReminderFailures } from "@/features/settings/queries";
+import {
+  getNotificationPreferences,
+  listRecentReminderFailures,
+  listUnresolvedGatewayEvents,
+} from "@/features/settings/queries";
 import { GymProfileForm } from "@/features/settings/components/GymProfileForm";
 import { GymLogoUpload } from "@/features/settings/components/GymLogoUpload";
 import { ReminderPreferencesForm } from "@/features/settings/components/ReminderPreferencesForm";
 import { ReminderActivityCard } from "@/features/settings/components/ReminderActivityCard";
+import { GatewayEventsCard } from "@/features/settings/components/GatewayEventsCard";
 import { MembershipPolicyForm } from "@/features/settings/components/MembershipPolicyForm";
 import { SendTestEmailButton } from "@/features/email/components/SendTestEmailButton";
 import { ExportMembersButton } from "@/features/settings/components/ExportMembersButton";
@@ -34,7 +39,12 @@ export default async function SettingsPage() {
   const preferences = await getNotificationPreferences(supabase, ctx.organization.id);
   // Owner-only: reminder_dispatches is readable by the owner alone (0048),
   // and a staff member has no reminder settings to reason about anyway.
-  const reminderFailures = isOwner ? await listRecentReminderFailures(supabase, ctx.organization.id) : [];
+  const [reminderFailures, gatewayEvents] = isOwner
+    ? await Promise.all([
+        listRecentReminderFailures(supabase, ctx.organization.id),
+        listUnresolvedGatewayEvents(supabase, ctx.organization.id),
+      ])
+    : [[], []];
 
   if (!isOwner) {
     return (
@@ -97,6 +107,7 @@ export default async function SettingsPage() {
         weeklyDigestEnabled={preferences.weeklyDigestEnabled}
         defaultChannel={preferences.defaultChannel}
       />
+      <GatewayEventsCard events={gatewayEvents} />
       <ReminderActivityCard
         remindersEnabled={preferences.renewalRemindersEnabled}
         lastRunAt={preferences.remindersLastRunAt}

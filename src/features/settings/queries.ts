@@ -105,3 +105,43 @@ export async function listRecentReminderFailures(
     createdAt: row.created_at,
   }));
 }
+
+export type UnresolvedGatewayEvent = {
+  id: string;
+  provider: string;
+  eventType: string;
+  receivedAt: string;
+  processingError: string | null;
+  attempts: number;
+};
+
+/**
+ * Gateway webhook events this app received, verified, and then failed to
+ * act on (audit finding M-12).
+ *
+ * Goes through the `unresolved_gateway_events` RPC rather than a table
+ * read: payment_provider_events has no RLS policies for any client role and
+ * keeps none, because the raw gateway payload has no business being handed
+ * to a page. The function returns a summary only, and only to an owner of
+ * that organization.
+ */
+export async function listUnresolvedGatewayEvents(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+): Promise<UnresolvedGatewayEvent[]> {
+  const { data, error } = await supabase.rpc("unresolved_gateway_events", { p_org: organizationId });
+
+  // Migration 0049 may not be applied yet, or the caller is not an owner.
+  // An empty list is the honest answer either way, and never a reason to
+  // take the Settings page down.
+  if (error) return [];
+
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    provider: row.provider,
+    eventType: row.event_type,
+    receivedAt: row.received_at,
+    processingError: row.processing_error,
+    attempts: row.attempts,
+  }));
+}

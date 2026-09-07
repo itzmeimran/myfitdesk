@@ -113,4 +113,10 @@ export interface PaymentGatewayClient {
   /** Returns null for an invalid signature or unparseable body — the
    * caller's job is to treat null exactly like "reject, don't process". */
   verifyAndParseWebhook(credentials: GatewayCredentials, rawBody: string, headers: Headers): VerifiedWebhookEvent | null;
+  /** Reads a payload this app already verified and stored back into an
+   * event, so a failed delivery can be retried (audit M-12). The raw body
+   * and signature header are not kept, so this deliberately performs no
+   * verification — it must only ever be handed a row out of
+   * `payment_provider_events` whose `signature_verified` is true. */
+  parseStoredEvent(payload: Record<string, unknown>): VerifiedWebhookEvent | null;
 }

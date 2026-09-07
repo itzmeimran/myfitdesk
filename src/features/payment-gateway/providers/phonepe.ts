@@ -44,6 +44,12 @@ async function verifyCredentials(): Promise<never> {
 /** Never trust or process a PhonePe webhook — there's no real signature
  * check implemented, so treating anything as verified here would be worse
  * than doing nothing. */
+/** No stored event can exist for a provider that has never been
+ * connectable, so there is nothing to parse. */
+function parseStoredEvent(): null {
+  return null;
+}
+
 function verifyAndParseWebhook(): null {
   return null;
 }
@@ -56,4 +62,5 @@ export const phonepeClient: PaymentGatewayClient = {
   fetchPayment,
   verifyCredentials,
   verifyAndParseWebhook,
+  parseStoredEvent,
 };

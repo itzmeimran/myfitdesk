@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/core/db/service-client";
-import { isMissingColumnError } from "@/core/db/missing-table";
 import { getGatewayClient } from "@/features/payment-gateway/clients";
 import { resolveGatewayCredentials } from "@/features/payment-gateway/server/credentials";
 import { loadGatewaySecrets } from "@/features/payment-gateway/server/secrets";
-import { settleGatewayPayment } from "@/features/payments/settle-gateway-payment";
+import { processGatewayEvent } from "@/app/api/webhooks/payments/process-event";
 
 /**
  * A gateway calls this directly with no signed-in user, so — like the
@@ -97,124 +96,21 @@ export async function POST(
     return NextResponse.json({ ok: true });
   }
 
-  try {
-    const paymentId = await findPaymentId(supabase, organizationId, event);
+  const outcome = await processGatewayEvent(supabase, { organizationId, provider, event });
 
-    if (paymentId && event.status === "succeeded") {
-      const { data: org } = await supabase
-        .from("organizations")
-        .select("name")
-        .eq("id", organizationId)
-        .maybeSingle();
-
-      // Shared with the Standard Checkout verify action, so both routes
-      // into "this money landed" allocate one invoice number and send one
-      // receipt — the guard lives in there, not here.
-      //
-      // The observed amount is passed through and checked there. A verified
-      // signature only proves the event really came from this gym's gateway;
-      // it says nothing about how much was actually collected, and a payment
-      // link can be paid partially or reissued at a different figure. Without
-      // this the row would be marked paid at its *original* amount, invoiced,
-      // and receipted to the member for money that never arrived.
-      const settled = await settleGatewayPayment(supabase, {
-        organizationId,
-        gymName: org?.name ?? "",
-        paymentId,
-        provider,
-        providerPaymentId: event.providerPaymentId,
-        providerMetadata: event.metadata,
-        confirmedBy: null,
-        observedAmountMinor: event.amountMinor,
-        observedCurrency: event.currency,
-      });
-
-      if (settled.outcome === "amount_mismatch") {
-        // Deliberately not an error response: the gateway did nothing wrong
-        // and retrying would change nothing. The payment stays pending so a
-        // human resolves it, and the discrepancy is written onto the event
-        // row where the "needs attention" list can surface it.
-        throw new Error(
-          `Amount mismatch: this payment is for ${settled.expectedMinor} ${settled.expectedCurrency}, ` +
-            `but ${provider} reported ${settled.observedMinor ?? "no amount"} ${settled.observedCurrency ?? ""}`.trim() +
-            ". Left pending for manual review.",
-        );
-      }
-    } else if (paymentId && event.status === "failed") {
-      await supabase
-        .from("payments")
-        .update({
-          status: "cancelled",
-          provider,
-          provider_payment_id: event.providerPaymentId,
-          provider_metadata: event.metadata,
-        })
-        .eq("organization_id", organizationId)
-        .eq("id", paymentId)
-        .eq("status", "pending_confirmation");
-    }
-
-    await supabase
-      .from("payment_provider_events")
-      .update({ processed_at: new Date().toISOString() })
-      .eq("id", inserted.id);
-  } catch (err) {
-    await supabase
-      .from("payment_provider_events")
-      .update({ processing_error: err instanceof Error ? err.message : "Unknown error" })
-      .eq("id", inserted.id);
-  }
+  // Recorded either way, and only ever on the event row: this route must
+  // still answer 200 (an error makes the gateway retry forever, plan.md
+  // §12.4), so the event row is the only place a failure can be seen. An
+  // owner retries it from Settings — see processGatewayEvent and
+  // retryGatewayEvent for why the retry has to be ours.
+  await supabase
+    .from("payment_provider_events")
+    .update(
+      outcome.ok
+        ? { processed_at: new Date().toISOString(), processing_error: null, attempts: 1 }
+        : { processing_error: outcome.error, attempts: 1 },
+    )
+    .eq("id", inserted.id);
 
   return NextResponse.json({ ok: true });
-}
-
-/**
- * Which payments row this event is about, in order of how tightly each
- * candidate is bound to it. A gateway sends several shapes of event for one
- * payment (payment_link.paid, order.paid, payment.captured) and each
- * carries a different subset of ids, so all four routes are needed:
- *
- *   1. the checkout order id — Standard Checkout's own join key;
- *   2. the payment link id — the Payment Links flow's;
- *   3. our own payments.id echoed back in reference_id/notes, which covers
- *      an order whose id was never stored (e.g. migration 0027 not applied);
- *   4. the gateway payment id, for a follow-up event on a payment already
- *      recorded here.
- *
- * Every lookup is scoped to the organization this webhook already
- * authenticated as, so an id lifted from another tenant's payload finds
- * nothing. Status is deliberately not filtered here — telling "already
- * settled" apart from "unknown payment" is the settle step's job.
- */
-async function findPaymentId(
-  supabase: ReturnType<typeof createServiceClient>,
-  organizationId: string,
-  event: { orderId: string | null; paymentLinkId: string | null; referenceId: string | null; providerPaymentId: string | null },
-): Promise<string | null> {
-  const candidates: Array<[column: string, value: string | null]> = [
-    ["provider_order_id", event.orderId],
-    ["payment_link_id", event.paymentLinkId],
-    ["id", event.referenceId],
-    ["provider_payment_id", event.providerPaymentId],
-  ];
-
-  for (const [column, value] of candidates) {
-    if (!value) continue;
-    const { data, error } = await supabase
-      .from("payments")
-      .select("id")
-      .eq("organization_id", organizationId)
-      .eq(column, value)
-      .maybeSingle();
-    if (error) {
-      // A column this deployment doesn't have yet (0027), or a malformed
-      // uuid in `reference_id`. Neither should stop the other lookups.
-      if (!isMissingColumnError(error) && error.code !== "22P02") {
-        console.error(`Payment webhook lookup by ${column} failed`, error.message);
-      }
-      continue;
-    }
-    if (data) return data.id;
-  }
-  return null;
 }

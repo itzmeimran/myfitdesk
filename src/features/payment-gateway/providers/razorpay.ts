@@ -266,6 +266,26 @@ function verifyAndParseWebhook(
     return null;
   }
 
+  return parseEvent(payload);
+}
+
+/**
+ * Reads an already-verified payload back into an event. Split out of
+ * verifyAndParseWebhook so an owner can retry a delivery that failed
+ * processing (audit M-12): the raw body and its signature header are not
+ * stored, only the parsed JSON, so a retry cannot re-run the HMAC — and
+ * does not need to. The signature was checked when the event arrived and
+ * `payment_provider_events.signature_verified` records that it passed;
+ * re-parsing a row this app itself wrote is not new untrusted input.
+ *
+ * Signature verification lives in the caller above, never here, so this can
+ * never become a way to process an unverified payload.
+ */
+function parseStoredEvent(payload: Record<string, unknown>): VerifiedWebhookEvent | null {
+  return parseEvent(payload);
+}
+
+function parseEvent(payload: Record<string, unknown>): VerifiedWebhookEvent | null {
   const eventType = payload.event as string | undefined;
   if (!eventType) return null;
 
@@ -345,4 +365,5 @@ export const razorpayClient: PaymentGatewayClient = {
   fetchPayment,
   verifyCredentials,
   verifyAndParseWebhook,
+  parseStoredEvent,
 };
