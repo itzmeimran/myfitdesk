@@ -5,6 +5,7 @@ import type { SessionContext } from "@/core/auth/get-session-context";
 import type { Database } from "@/core/db/database.types";
 import { toMinorUnits, formatMinor } from "@/core/money/format";
 import { addDaysToIsoDate, formatIsoDateForDisplay } from "@/core/dates/add-days";
+import { daysBetweenIso, todayIsoInTimeZone } from "@/core/membership/status";
 import { sendEmail } from "@/features/email/email.service";
 import { membershipCreatedEmail, gymContactInfoFromOrg } from "@/features/email/templates";
 import { createNotification } from "@/features/notifications/create-notification";
@@ -18,11 +19,47 @@ export type SellMembershipInput = {
   planName: string | null;
   durationDays: string | null;
   trainerId: string | null;
+  /** Explicit acknowledgement that any overlapping term(s) will be cancelled.
+   * Selling over a live membership destroys whatever is left of it — with no
+   * proration, no credit and no way back — and the buttons that reach here
+   * say "Extend", "Renew" and "Change plan", none of which imply that. So the
+   * server refuses to do it unsighted: the first call comes back with
+   * `needsConfirmation` describing exactly what would be lost, and only a
+   * second call carrying this flag goes through. Required rather than
+   * defaulted, so a new call site has to decide deliberately. */
+  confirmSupersede: boolean;
+};
+
+/** A term that selling this membership would cancel outright. Every field is
+ * read off the row — nothing is estimated, and no refund figure is invented,
+ * because this schema has no proration concept to derive one from. */
+export type SupersededTerm = {
+  id: string;
+  planName: string;
+  startDate: string;
+  endDate: string;
+  /** Whole days from today to end_date. Negative would mean already lapsed,
+   * but a lapsed term can't overlap a new one starting today. */
+  daysRemaining: number;
+  amountPaidMinor: number;
+  currency: string;
+  frozen: boolean;
 };
 
 export type SellMembershipResult =
-  | { error: string; subscriptionId?: undefined; endDate?: undefined }
-  | { error: null; subscriptionId: string; endDate: string; agreedPriceMinor: number; currency: string; planNameSnapshot: string };
+  | { error: string; needsConfirmation?: undefined; subscriptionId?: undefined; endDate?: undefined }
+  /** Nothing was written. The caller must show these terms to the user and
+   * re-submit with `confirmSupersede: true` if they still want to proceed. */
+  | { error: null; needsConfirmation: SupersededTerm[]; subscriptionId?: undefined; endDate?: undefined }
+  | {
+      error: null;
+      needsConfirmation?: undefined;
+      subscriptionId: string;
+      endDate: string;
+      agreedPriceMinor: number;
+      currency: string;
+      planNameSnapshot: string;
+    };
 
 /**
  * The actual "sell/change/extend a membership" logic, shared by the
@@ -114,25 +151,58 @@ export async function sellMembershipCore(
     endDate = addDaysToIsoDate(input.startDate, durationDays - 1);
   }
 
-  const { data: existing, error: existingError } = await supabase
+  // A new sale can legitimately overlap MORE THAN ONE existing term. The
+  // exclusion constraint only stops two live terms overlapping each other,
+  // so a member with a current term plus a renewal booked to follow it holds
+  // two non-overlapping rows that a single new date range can span. This
+  // used `.maybeSingle()`, which errors on a second row — so any member who
+  // had renewed early (the app's own "Expiring this week -> Renew" flow
+  // produces exactly that state) could not have their plan changed at all,
+  // and got a raw PostgREST string back: "JSON object requested, multiple
+  // (or no) rows returned".
+  const { data: overlapping, error: existingError } = await supabase
     .from("member_subscriptions")
-    .select("id, status")
+    .select("id, status, plan_name_snapshot, start_date, end_date, agreed_price_minor, currency")
     .eq("organization_id", ctx.organization.id)
     .eq("member_id", input.memberId)
     .in("status", ["active", "frozen"])
+    .is("deleted_at", null)
     .lte("start_date", endDate)
-    .gte("end_date", input.startDate)
-    .maybeSingle();
+    .gte("end_date", input.startDate);
 
   if (existingError) {
     return { error: `Couldn't check the current membership: ${existingError.message}` };
   }
 
-  if (existing) {
+  const superseded = overlapping ?? [];
+
+  // Stop and describe what would be lost, unless the caller has already been
+  // shown it and said yes. Nothing has been written at this point.
+  if (superseded.length > 0 && !input.confirmSupersede) {
+    const todayIso = todayIsoInTimeZone(ctx.currentBranch?.timezone ?? ctx.organization.default_timezone);
+    return {
+      error: null,
+      needsConfirmation: superseded.map((s) => ({
+        id: s.id,
+        planName: s.plan_name_snapshot,
+        startDate: s.start_date,
+        endDate: s.end_date,
+        daysRemaining: Math.max(0, daysBetweenIso(todayIso, s.end_date)),
+        amountPaidMinor: s.agreed_price_minor,
+        currency: s.currency,
+        frozen: s.status === "frozen",
+      })),
+    };
+  }
+
+  if (superseded.length > 0) {
     const { error: supersedeError } = await supabase
       .from("member_subscriptions")
       .update({ status: "cancelled" })
-      .eq("id", existing.id);
+      .in(
+        "id",
+        superseded.map((s) => s.id),
+      );
     if (supersedeError) {
       return { error: `Couldn't update the current membership: ${supersedeError.message}` };
     }
@@ -164,9 +234,35 @@ export async function sellMembershipCore(
     .single();
 
   if (error) {
-    if (existing) {
-      await supabase.from("member_subscriptions").update({ status: existing.status }).eq("id", existing.id);
+    // Put every superseded term back the way it was. Each is restored to its
+    // OWN previous status (a frozen term must not come back as active), so
+    // this is one update per row rather than one bulk update.
+    //
+    // A failure here used to be discarded, which is the worse of the two
+    // outcomes by a distance: the member ends up with no membership at all
+    // and the only thing shown is the original insert error, so nobody knows
+    // it happened (audit finding M-18). It is now surfaced explicitly — this
+    // is the one failure in this function a human has to act on.
+    const failedRestores: string[] = [];
+    for (const s of superseded) {
+      const { error: restoreError } = await supabase
+        .from("member_subscriptions")
+        .update({ status: s.status })
+        .eq("id", s.id);
+      if (restoreError) failedRestores.push(s.id);
     }
+
+    if (failedRestores.length > 0) {
+      console.error(
+        `sellMembership: could not restore superseded term(s) ${failedRestores.join(", ")} for member ${input.memberId}`,
+      );
+      return {
+        error:
+          "This membership couldn't be sold, and the member's previous membership couldn't be put back automatically. " +
+          "Check their memberships before continuing — they may currently have none.",
+      };
+    }
+
     if (error.code === "23P01") {
       return { error: "This member already has an active membership covering this period." };
     }
@@ -186,7 +282,7 @@ export async function sellMembershipCore(
     organizationId,
     branchId,
     type: "plan_changed",
-    title: existing ? "Membership changed" : "Membership sold",
+    title: superseded.length > 0 ? "Membership changed" : "Membership sold",
     description: `${planNameSnapshot} — ${emailAmount}`,
     entityType: "member_subscription",
     entityId: data.id,

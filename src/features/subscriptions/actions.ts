@@ -5,7 +5,7 @@ import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
-import { sellMembershipCore } from "@/features/subscriptions/sell-membership-core";
+import { sellMembershipCore, type SupersededTerm } from "@/features/subscriptions/sell-membership-core";
 import { addDaysToIsoDate } from "@/core/dates/add-days";
 import { daysBetweenIso, todayIsoDate } from "@/core/membership/status";
 
@@ -42,6 +42,10 @@ export type SellMembershipState = {
   error: string | null;
   subscriptionId?: string;
   endDate?: string;
+  /** Set when the sale would cancel one or more existing terms and the user
+   * hasn't acknowledged that yet. Nothing has been written; the form shows
+   * these and re-submits with confirmSupersede. */
+  needsConfirmation?: SupersededTerm[];
 };
 
 export async function sellMembership(
@@ -78,10 +82,19 @@ export async function sellMembership(
     planName: parsed.data.planName ?? null,
     durationDays: parsed.data.durationDays ?? null,
     trainerId: null,
+    // Set only on the second pass, once the form has shown the user exactly
+    // which terms will be cancelled. FormData.get() returns null when the
+    // hidden input isn't rendered, so compare against the literal.
+    confirmSupersede: formData.get("confirmSupersede") === "1",
   });
 
   if (result.error) {
     return { error: result.error };
+  }
+
+  if (result.needsConfirmation) {
+    // Nothing was written. Hand the terms back so the form can ask.
+    return { error: null, needsConfirmation: result.needsConfirmation };
   }
 
   revalidatePath(`/dashboard/members/${parsed.data.memberId}`);
