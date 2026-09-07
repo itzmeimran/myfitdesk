@@ -37,10 +37,18 @@ export function SummaryCard({
         {label}
       </span>
       <span className="font-display text-[19px] leading-none tracking-[-0.025em]">{value}</span>
-      {comparison ? (
-        <DeltaLine comparison={comparison} comparisonLabel={comparisonLabel ?? "previous period"} />
-      ) : hint ? (
-        <span className="text-[10px] leading-snug text-mute">{hint}</span>
+      {/* A hint used to render only when there was NO comparison, so a card
+          passing both silently lost it. That hid the one thing the revenue
+          card exists to explain — why net differs from what was collected —
+          leaving "NET REVENUE" on screen with nothing accounting for it.
+          Both now show, hint beneath the delta. */}
+      {comparison || hint ? (
+        <span className="flex flex-col gap-0.5">
+          {comparison ? (
+            <DeltaLine comparison={comparison} comparisonLabel={comparisonLabel ?? "previous period"} />
+          ) : null}
+          {hint ? <span className="text-[10px] leading-snug text-mute">{hint}</span> : null}
+        </span>
       ) : (
         <span className="text-[10px]">&nbsp;</span>
       )}
