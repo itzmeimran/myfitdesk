@@ -464,7 +464,6 @@ export type Database = {
           phone_number_id: string | null;
           business_name: string | null;
           phone_number_e164: string | null;
-          access_token_encrypted: string | null;
           token_expires_at: string | null;
           last_error: string | null;
           connected_by: string | null;
@@ -481,7 +480,6 @@ export type Database = {
           phone_number_id?: string | null;
           business_name?: string | null;
           phone_number_e164?: string | null;
-          access_token_encrypted?: string | null;
           token_expires_at?: string | null;
           last_error?: string | null;
           connected_by?: string | null;
@@ -630,6 +628,38 @@ export type Database = {
           },
         ];
       };
+      /** migration 0046 — the encrypted gateway secrets, split off
+       * payment_gateway_integrations so a staff `select=*` can no longer
+       * reach them (audit M-14). Owner-only RLS. */
+      payment_gateway_secrets: {
+        Row: {
+          organization_id: string;
+          key_secret_encrypted: string | null;
+          webhook_secret_encrypted: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          organization_id: string;
+          key_secret_encrypted?: string | null;
+          webhook_secret_encrypted?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["payment_gateway_secrets"]["Insert"]>;
+        Relationships: [];
+      };
+      /** migration 0046 — same split for the WhatsApp access token. */
+      whatsapp_secrets: {
+        Row: {
+          organization_id: string;
+          access_token_encrypted: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          organization_id: string;
+          access_token_encrypted?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["whatsapp_secrets"]["Insert"]>;
+        Relationships: [];
+      };
       payment_gateway_integrations: {
         Row: {
           id: string;
@@ -637,8 +667,6 @@ export type Database = {
           provider: "razorpay" | "phonepe";
           status: "connected" | "disconnected" | "error";
           key_id: string | null;
-          key_secret_encrypted: string | null;
-          webhook_secret_encrypted: string | null;
           last_error: string | null;
           connected_by: string | null;
           connected_at: string | null;
@@ -652,8 +680,6 @@ export type Database = {
           provider: "razorpay" | "phonepe";
           status?: "connected" | "disconnected" | "error";
           key_id?: string | null;
-          key_secret_encrypted?: string | null;
-          webhook_secret_encrypted?: string | null;
           last_error?: string | null;
           connected_by?: string | null;
           connected_at?: string | null;
@@ -790,6 +816,15 @@ export type Database = {
        * silently under-report what a membership has been paid. */
       subscription_paid_minor: {
         Args: { p_subscription_id: string };
+        Returns: number;
+      };
+      /** migration 0044 — counts one resource across the caller's own
+       * organization with the organization's authority, not the caller's.
+       * members/branches are branch-scoped and staff_invitations is
+       * owner-only, so a caller-scoped count compared a branch total
+       * against an org-wide package cap (audit H-8). */
+      plan_resource_count: {
+        Args: { p_org: string; p_resource: string };
         Returns: number;
       };
     };

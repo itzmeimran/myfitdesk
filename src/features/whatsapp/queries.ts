@@ -14,10 +14,11 @@ export type WhatsAppIntegrationSummary = {
 } | null;
 
 /**
- * Deliberately selects only display-safe columns — access_token_encrypted
- * and token_expires_at never leave the server through this query. Sending
- * code (messaging-service.ts) reads those columns itself, directly, and
- * never returns them to a component.
+ * Display-safe columns only. Since migration 0046 the access token is not
+ * on this table at all — it lives in `whatsapp_secrets`, whose only policy
+ * is owner-only, because RLS is row-level and this table is readable by
+ * owner-or-staff (audit M-14). Sending code reads it through
+ * `server/secrets.ts` and never returns it to a component.
  */
 export async function getWhatsAppIntegrationSummary(
   supabase: SupabaseClient<Database>,

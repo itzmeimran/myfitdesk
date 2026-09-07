@@ -19,7 +19,12 @@ export type NewNotification = {
   description?: string | null;
   entityType?: string | null;
   entityId?: string | null;
-  createdBy?: string | null;
+  /** The user this notification is attributed to. **Required** — since
+   * migration 0045 the insert policy checks `created_by = auth.uid()`, so
+   * a row attributed to anyone else is refused rather than silently
+   * misattributed. Pass null only from a service-client caller with no
+   * signed-in user (the payments webhook), which bypasses RLS. */
+  createdBy: string | null;
 };
 
 /**
@@ -45,7 +50,7 @@ export async function createNotification(
     description: input.description ?? null,
     entity_type: input.entityType ?? null,
     entity_id: input.entityId ?? null,
-    created_by: input.createdBy ?? null,
+    created_by: input.createdBy,
   });
 
   if (error) {

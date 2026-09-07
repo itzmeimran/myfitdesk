@@ -9,6 +9,7 @@ import { canConfirmPayments } from "@/core/auth/permissions";
 import { checkRateLimit } from "@/core/rate-limit";
 import { getGatewayClient } from "@/features/payment-gateway/clients";
 import { resolveOrgGateway } from "@/features/payment-gateway/server/credentials";
+import { loadGatewaySecrets } from "@/features/payment-gateway/server/secrets";
 import { MIN_AMOUNT_MINOR, RazorpayError } from "@/features/payment-gateway/providers/razorpay";
 import { settleGatewayPayment } from "@/features/payments/settle-gateway-payment";
 
@@ -116,11 +117,12 @@ export async function createCheckoutOrder(paymentId: string): Promise<CreateChec
 
   const { data: integration } = await supabase
     .from("payment_gateway_integrations")
-    .select("provider, status, key_id, key_secret_encrypted, webhook_secret_encrypted")
+    .select("provider, status, key_id")
     .eq("organization_id", ctx.organization.id)
     .maybeSingle();
+  const secrets = await loadGatewaySecrets(supabase, ctx.organization.id);
 
-  const gateway = resolveOrgGateway(integration ?? null);
+  const gateway = resolveOrgGateway(integration ? { ...integration, ...secrets } : null);
   if (!gateway) {
     return { error: "Connect a payment gateway in Settings first.", code: "no_gateway" };
   }
@@ -255,11 +257,12 @@ export async function verifyCheckoutPayment(input: {
 
   const { data: integration } = await supabase
     .from("payment_gateway_integrations")
-    .select("provider, status, key_id, key_secret_encrypted, webhook_secret_encrypted")
+    .select("provider, status, key_id")
     .eq("organization_id", ctx.organization.id)
     .maybeSingle();
+  const secrets = await loadGatewaySecrets(supabase, ctx.organization.id);
 
-  const gateway = resolveOrgGateway(integration ?? null);
+  const gateway = resolveOrgGateway(integration ? { ...integration, ...secrets } : null);
   if (!gateway) return { error: "No payment gateway is connected.", code: "no_gateway" };
 
   const client = getGatewayClient(gateway.provider);

@@ -3,6 +3,7 @@ import { createServiceClient } from "@/core/db/service-client";
 import { isMissingColumnError } from "@/core/db/missing-table";
 import { getGatewayClient } from "@/features/payment-gateway/clients";
 import { resolveGatewayCredentials } from "@/features/payment-gateway/server/credentials";
+import { loadGatewaySecrets } from "@/features/payment-gateway/server/secrets";
 import { settleGatewayPayment } from "@/features/payments/settle-gateway-payment";
 
 /**
@@ -37,7 +38,7 @@ export async function POST(
 
   const { data: integration } = await supabase
     .from("payment_gateway_integrations")
-    .select("provider, status, key_id, key_secret_encrypted, webhook_secret_encrypted")
+    .select("provider, status, key_id")
     .eq("organization_id", organizationId)
     .eq("provider", provider)
     .maybeSingle();
@@ -46,9 +47,14 @@ export async function POST(
     return new NextResponse("Not found", { status: 404 });
   }
 
+  // The encrypted credentials live in an owner-only side table since
+  // migration 0046 (audit M-14). This route reaches them through the
+  // service client, which bypasses RLS — it has no signed-in user, which
+  // is why it lives outside features/** in the first place.
   let credentials;
   try {
-    credentials = resolveGatewayCredentials(integration);
+    const secrets = await loadGatewaySecrets(supabase, organizationId);
+    credentials = resolveGatewayCredentials({ ...integration, ...secrets });
   } catch {
     return new NextResponse("Not found", { status: 404 });
   }

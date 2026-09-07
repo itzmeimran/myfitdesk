@@ -3,6 +3,7 @@ import { createClient } from "@/core/db/server-client";
 import { WHATSAPP_TEMPLATES, resolveTemplateVariables, type WhatsAppTemplateKey } from "@/features/whatsapp/templates";
 import { MetaGraphError, sendTemplateMessage } from "@/features/whatsapp/server/graph-client";
 import { resolveSendCredentials } from "@/features/whatsapp/server/token";
+import { loadWhatsAppSecret } from "@/features/whatsapp/server/secrets";
 import { describeMetaError } from "@/features/whatsapp/errors";
 import { checkRateLimit } from "@/core/rate-limit";
 
@@ -37,7 +38,7 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
   const supabase = await createClient();
   const { data: integration, error: loadError } = await supabase
     .from("whatsapp_integrations")
-    .select("status, phone_number_id, access_token_encrypted")
+    .select("status, phone_number_id")
     .eq("organization_id", input.organizationId)
     .maybeSingle();
 
@@ -58,7 +59,12 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
   const templateDef = WHATSAPP_TEMPLATES[input.template];
 
   try {
-    const { accessToken } = await resolveSendCredentials(integration);
+    // Owner-only since migration 0046 (audit M-14). Nothing calls this
+    // function yet; when a staff-triggered send is built it must resolve
+    // its token through a service-client path (as the reminders cron
+    // does), not the caller's own client.
+    const secret = await loadWhatsAppSecret(supabase, input.organizationId);
+    const { accessToken } = await resolveSendCredentials(secret);
     const result = await sendTemplateMessage({
       phoneNumberId: integration.phone_number_id,
       accessToken,

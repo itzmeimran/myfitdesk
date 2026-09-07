@@ -10,10 +10,12 @@ export type PaymentGatewayIntegrationSummary = {
   lastError: string | null;
 } | null;
 
-/** Deliberately selects only display-safe columns — key_secret_encrypted
- * and webhook_secret_encrypted never leave the server through this query.
- * Code that needs to call the gateway reads those columns itself, directly
- * (see actions.ts), and never returns them to a component. */
+/** Display-safe columns only. Since migration 0046 the encrypted
+ * credentials are not on this table at all — they live in
+ * `payment_gateway_secrets`, whose only policy is owner-only, because RLS
+ * is row-level and this table is readable by owner-or-staff (audit M-14).
+ * Code that needs to call the gateway reads them through
+ * `server/secrets.ts` and never returns them to a component. */
 export async function getPaymentGatewayIntegrationSummary(
   supabase: SupabaseClient<Database>,
   organizationId: string,

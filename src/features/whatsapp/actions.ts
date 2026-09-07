@@ -15,6 +15,7 @@ import {
   unsubscribeAppFromWaba,
 } from "@/features/whatsapp/server/graph-client";
 import { resolveSendCredentials } from "@/features/whatsapp/server/token";
+import { loadWhatsAppSecret, saveWhatsAppSecret } from "@/features/whatsapp/server/secrets";
 import { describeMetaError } from "@/features/whatsapp/errors";
 import { checkRateLimit } from "@/core/rate-limit";
 
@@ -81,7 +82,6 @@ export async function connectWhatsAppAccount(input: {
         phone_number_id: phoneNumber.id,
         business_name: waba.name,
         phone_number_e164: phoneNumber.displayPhoneNumber,
-        access_token_encrypted: encryptSecret(longLived.accessToken),
         token_expires_at: longLived.expiresIn ? new Date(Date.now() + longLived.expiresIn * 1000).toISOString() : null,
         last_error: null,
         connected_by: ctx.userId,
@@ -96,6 +96,20 @@ export async function connectWhatsAppAccount(input: {
         return { error: "This WhatsApp number is already connected to another gym on MyFitDesk." };
       }
       return { error: `Couldn't save the WhatsApp connection: ${error.message}` };
+    }
+
+    // The token goes to its own owner-only table (migration 0046) — the
+    // integration row above is readable by staff, and RLS is row-level, so
+    // anything stored on it is readable by anyone who can read the row.
+    const secretError = await saveWhatsAppSecret(supabase, ctx.organization.id, {
+      access_token_encrypted: encryptSecret(longLived.accessToken),
+    });
+    if (secretError) {
+      await supabase
+        .from("whatsapp_integrations")
+        .update({ status: "error", last_error: "The access token couldn't be stored." })
+        .eq("organization_id", ctx.organization.id);
+      return { error: `Couldn't save the WhatsApp access token: ${secretError}` };
     }
   } catch (err) {
     return { error: describeUnexpectedError(err, "Couldn't complete the WhatsApp connection. Try again.") };
@@ -114,7 +128,7 @@ export async function disconnectWhatsAppAccount(): Promise<WhatsAppActionResult>
   const supabase = await createClient();
   const { data: integration, error: loadError } = await supabase
     .from("whatsapp_integrations")
-    .select("waba_id, access_token_encrypted")
+    .select("waba_id")
     .eq("organization_id", ctx.organization.id)
     .maybeSingle();
 
@@ -127,7 +141,8 @@ export async function disconnectWhatsAppAccount(): Promise<WhatsAppActionResult>
 
   try {
     if (integration.waba_id) {
-      const { accessToken } = await resolveSendCredentials(integration);
+      const secret = await loadWhatsAppSecret(supabase, ctx.organization.id);
+      const { accessToken } = await resolveSendCredentials(secret);
       await unsubscribeAppFromWaba(integration.waba_id, accessToken);
     }
   } catch {
@@ -145,7 +160,6 @@ export async function disconnectWhatsAppAccount(): Promise<WhatsAppActionResult>
       phone_number_id: null,
       business_name: null,
       phone_number_e164: null,
-      access_token_encrypted: null,
       token_expires_at: null,
       last_error: null,
       disconnected_at: new Date().toISOString(),
@@ -154,6 +168,13 @@ export async function disconnectWhatsAppAccount(): Promise<WhatsAppActionResult>
 
   if (error) {
     return { error: `Couldn't disconnect WhatsApp: ${error.message}` };
+  }
+
+  const secretError = await saveWhatsAppSecret(supabase, ctx.organization.id, {
+    access_token_encrypted: null,
+  });
+  if (secretError) {
+    return { error: `Disconnected, but the stored access token couldn't be cleared: ${secretError}` };
   }
 
   revalidatePath("/dashboard/settings");
@@ -176,7 +197,7 @@ export async function testWhatsAppConnection(): Promise<WhatsAppActionResult> {
   const supabase = await createClient();
   const { data: integration, error: loadError } = await supabase
     .from("whatsapp_integrations")
-    .select("status, phone_number_id, access_token_encrypted")
+    .select("status, phone_number_id")
     .eq("organization_id", ctx.organization.id)
     .maybeSingle();
 
@@ -188,7 +209,8 @@ export async function testWhatsAppConnection(): Promise<WhatsAppActionResult> {
   }
 
   try {
-    const { accessToken } = await resolveSendCredentials(integration);
+    const secret = await loadWhatsAppSecret(supabase, ctx.organization.id);
+    const { accessToken } = await resolveSendCredentials(secret);
     await getPhoneNumberDetails(integration.phone_number_id, accessToken);
   } catch (err) {
     const message = describeUnexpectedError(err, "Couldn't reach WhatsApp.");

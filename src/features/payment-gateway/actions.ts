@@ -9,6 +9,7 @@ import { checkRateLimit } from "@/core/rate-limit";
 import { resolveOrigin } from "@/core/http/resolve-origin";
 import { getGatewayClient } from "@/features/payment-gateway/clients";
 import { resolveOrgGateway } from "@/features/payment-gateway/server/credentials";
+import { loadGatewaySecrets, saveGatewaySecrets } from "@/features/payment-gateway/server/secrets";
 import { PhonePeNotSupportedError } from "@/features/payment-gateway/providers/phonepe";
 
 export type PaymentGatewayActionResult = { error: string | null };
@@ -65,8 +66,6 @@ export async function connectPaymentGateway(input: {
       provider: parsed.data.provider,
       status: "connected",
       key_id: parsed.data.keyId,
-      key_secret_encrypted: encryptSecret(parsed.data.keySecret),
-      webhook_secret_encrypted: encryptSecret(parsed.data.webhookSecret),
       last_error: null,
       connected_by: ctx.userId,
       connected_at: new Date().toISOString(),
@@ -77,6 +76,24 @@ export async function connectPaymentGateway(input: {
 
   if (error) {
     return { error: `Couldn't save the connection: ${error.message}` };
+  }
+
+  // The secrets go to their own owner-only table (migration 0046) — the
+  // integration row above is readable by staff, and RLS is row-level, so
+  // anything stored on it is readable by anyone who can read the row.
+  // Written second because it has a foreign key onto that row.
+  const secretsError = await saveGatewaySecrets(supabase, ctx.organization.id, {
+    key_secret_encrypted: encryptSecret(parsed.data.keySecret),
+    webhook_secret_encrypted: encryptSecret(parsed.data.webhookSecret),
+  });
+  if (secretsError) {
+    // Leave the integration marked as needing attention rather than
+    // claiming a connection whose credentials were never stored.
+    await supabase
+      .from("payment_gateway_integrations")
+      .update({ status: "error", last_error: "Credentials couldn't be stored." })
+      .eq("organization_id", ctx.organization.id);
+    return { error: `Couldn't save the credentials: ${secretsError}` };
   }
 
   revalidatePath("/dashboard/settings");
@@ -95,8 +112,6 @@ export async function disconnectPaymentGateway(): Promise<PaymentGatewayActionRe
     .update({
       status: "disconnected",
       key_id: null,
-      key_secret_encrypted: null,
-      webhook_secret_encrypted: null,
       last_error: null,
       disconnected_at: new Date().toISOString(),
     })
@@ -104,6 +119,14 @@ export async function disconnectPaymentGateway(): Promise<PaymentGatewayActionRe
 
   if (error) {
     return { error: `Couldn't disconnect: ${error.message}` };
+  }
+
+  const secretsError = await saveGatewaySecrets(supabase, ctx.organization.id, {
+    key_secret_encrypted: null,
+    webhook_secret_encrypted: null,
+  });
+  if (secretsError) {
+    return { error: `Disconnected, but the stored credentials couldn't be cleared: ${secretsError}` };
   }
 
   revalidatePath("/dashboard/settings");
@@ -124,6 +147,16 @@ export async function sendPaymentLink(paymentId: string): Promise<SendPaymentLin
   }
 
   const ctx = await getSessionContext();
+  // Owner-only, and this is load-bearing rather than a preference. The
+  // gateway credentials live in an owner-only table since migration 0046
+  // (audit M-14), and payments UPDATE has been owner-only since 0025 — so
+  // a staff-run link would have created a real link at Razorpay and then
+  // silently failed to save it to the row. The UI has always gated this
+  // button behind the same owner check that gates confirming a payment;
+  // this makes the server agree, with a message that says why.
+  if (ctx.role !== "owner") {
+    return { error: "Only an owner can send a payment link." };
+  }
   if (!(await checkRateLimit(`payment-gateway:send-link:${ctx.organization.id}`, 20, 10 * 60 * 1000))) {
     return { error: "Too many link requests. Wait a few minutes and try again." };
   }
@@ -144,14 +177,16 @@ export async function sendPaymentLink(paymentId: string): Promise<SendPaymentLin
 
   const { data: integration, error: integrationError } = await supabase
     .from("payment_gateway_integrations")
-    .select("provider, status, key_id, key_secret_encrypted, webhook_secret_encrypted")
+    .select("provider, status, key_id")
     .eq("organization_id", ctx.organization.id)
     .maybeSingle();
   if (integrationError) return { error: `Couldn't load the payment gateway: ${integrationError.message}` };
 
+  const secrets = await loadGatewaySecrets(supabase, ctx.organization.id);
+
   // Same resolution the checkout flow uses, so both collection paths agree
   // on which account a gym is collecting through.
-  const gateway = resolveOrgGateway(integration ?? null);
+  const gateway = resolveOrgGateway(integration ? { ...integration, ...secrets } : null);
   if (!gateway) {
     return { error: "Connect a payment gateway in Settings first." };
   }
