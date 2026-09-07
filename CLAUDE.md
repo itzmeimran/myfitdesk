@@ -2604,6 +2604,63 @@ Package ids are real UUIDs and `createPackageOrder` validates them as such —
 a fixture using a readable string id fails with "Pick a package first.",
 which reads like a UI bug and is not one.
 
+### Pre-launch audit — P0 remediation (migrations 0036–0041)
+
+A full QA/production-readiness audit (2026-09-07) found **39 defects (2 critical, 9 high,
+19 medium, 9 low)**. Full list and status: [AUDIT-BACKLOG.md](AUDIT-BACKLOG.md). **P0 is now
+code-complete** — the only two open P0 items are not code (a Supabase dashboard toggle, and
+terms/privacy drafting). What changed, and what is now guaranteed:
+
+- **C-1 — a gateway webhook can no longer mark a payment paid at the wrong amount.**
+  `VerifiedWebhookEvent` now carries `amountMinor`/`currency`, and `settleGatewayPayment`
+  refuses with an `amount_mismatch` outcome when they disagree with the row. The Razorpay
+  parser prefers the payment entity's amount, then an order's `amount_paid` (**not** `amount`,
+  which is what the order was raised for), then the link's amount last. `observedAmountMinor`
+  is a **required** input — a caller able to opt out by omitting a field is exactly how the
+  webhook came to be missing this while Standard Checkout had it.
+- **C-2 — `document_sequences` is now service-role/definer only** (0036). Staff could reset or
+  delete the invoice counter, which corrupts numbering *and* makes every subsequent cash/card
+  payment at that branch fail on the unique index. **Note this was not a policy drop:**
+  `next_invoice_number()` was SECURITY INVOKER and depended on that policy, so the allocators
+  became SECURITY DEFINER first.
+- **H-1 — the app has error boundaries.** There were none at all: `dashboard/error.tsx` (inside
+  the chrome, so nav survives), `app/error.tsx`, `global-error.tsx` (inline-styled, since it
+  replaces the layout that loads Tailwind and the fonts), `not-found.tsx`, on a shared
+  `ErrorState`.
+- **H-2 — rate limiting is shared state** (0039/0040). It was an in-memory `Map`, which is
+  inert on Vercel; `checkRateLimit` is now **async** and every call site must `await` it.
+- **H-3 — refunds no longer rewrite a closed month.** Gross is `status in (succeeded,refunded)`
+  by `paid_at`; refunds are counted by `refunded_at` so they land in the period they happened;
+  net = gross − refunds. `revenue.totalMinor` now means **gross**, so anything displaying it as
+  "revenue" must use `netMinor` (the page, PDF and CSV do).
+- **H-4 — the two FK-less columns have composite FKs** (0037). `plan_id`'s `on delete restrict`
+  also makes "plans are archived, never deleted" a database guarantee rather than a convention.
+- **H-5/H-6/M-18 — selling a membership is safe.** It refuses to cancel a live term unsighted
+  (returns `needsConfirmation` describing what would be lost; `confirmSupersede` is required),
+  handles **multiple** overlapping terms (`.maybeSingle()` made any member with a booked
+  renewal uneditable), and surfaces a failed rollback instead of discarding it.
+- **M-4 — duplicate payments are challenged** (0041) via a `SECURITY DEFINER` boolean, so staff
+  get the warning **without** widening `payments_select` — which would have undone 0025.
+
+**Two traps worth not rediscovering:**
+1. **Locking down a Postgres function needs BOTH revokes.** `revoke … from anon` is a no-op
+   (EXECUTE is granted to `PUBLIC` by default); `revoke … from public` is *also* not enough
+   (Supabase's default privileges add explicit role grants). This shipped wrong twice — 0038
+   and 0040 are the corrections. Always confirm with `has_function_privilege()` afterwards.
+2. **`SummaryCard` renders `hint` alongside `comparison` now**, not instead of it. It used to
+   drop the hint whenever both were passed.
+
+All six migrations are **applied to the live project** and each was verified against it
+afterwards (staff sequence reset 2 rows → 0 while the allocator still works; bogus and
+cross-org subscription references refused; the limiter returning true,true,true,false,false).
+
+**Verified in a real signed-in browser**, which is new for this project and is what found the
+`SummaryCard` and `Sheet` defects that `tsc`/`eslint`/`next build` all passed: all nine
+dashboard screens load, Overview reads ACTIVE 24 / TOTAL 36 matching ground-truth SQL, and the
+H-1/H-3/H-5/M-4 behaviours all render as intended. The in-app Browser pane cannot do this — it
+holds a 0×0 viewport while hidden, so React never paints and clicks do not land; drive the
+installed Chrome headless over CDP instead (Node 22's global `WebSocket` speaks it, no install).
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
