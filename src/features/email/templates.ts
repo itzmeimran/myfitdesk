@@ -856,6 +856,96 @@ export function passwordChangedEmail({ gymName }: { gymName: string }): Rendered
   return { subject, html, text };
 }
 
+/**
+ * The weekly owner digest — the email behind Settings' "Weekly owner
+ * digest" toggle.
+ *
+ * That toggle saved a boolean and nothing ever read it (audit finding
+ * M-10). It is wired now, and this is deliberately a real summary rather
+ * than a friendly note with no content: every figure comes from the gym's
+ * own payments and memberships for the seven days it covers, and a week
+ * where nothing happened says so rather than showing a row of zeroes
+ * dressed up as news.
+ *
+ * Money is pre-formatted by the caller, which already knows the gym's
+ * currency — no formatting decisions are taken here.
+ */
+export function weeklyDigestEmail({
+  ownerName,
+  gymName,
+  periodLabel,
+  collected,
+  paymentsCount,
+  newMembers,
+  expiringNextWeek,
+  pendingCount,
+  pendingTotal,
+  dashboardUrl,
+  gymInfo,
+}: {
+  ownerName: string;
+  gymName: string;
+  /** e.g. "1 – 7 September 2026". */
+  periodLabel: string;
+  /** Already formatted with the gym's currency, e.g. "₹47,857.00". */
+  collected: string;
+  paymentsCount: number;
+  newMembers: number;
+  expiringNextWeek: number;
+  pendingCount: number;
+  /** Already formatted, like `collected`. */
+  pendingTotal: string;
+  dashboardUrl?: string;
+  gymInfo?: GymContactInfo;
+}): RenderedEmail {
+  const subject = `${gymName}: your week in review`;
+  const quiet = paymentsCount === 0 && newMembers === 0 && expiringNextWeek === 0 && pendingCount === 0;
+
+  const rows: Array<[string, string]> = [
+    ["Collected", `${collected} across ${paymentsCount} ${paymentsCount === 1 ? "payment" : "payments"}`],
+    ["New members", String(newMembers)],
+    ["Expiring next week", String(expiringNextWeek)],
+    ["Awaiting confirmation", pendingCount === 0 ? "None" : `${pendingTotal} across ${pendingCount}`],
+  ];
+
+  const cta = dashboardUrl ? ctaButton("Open MyFitDesk", dashboardUrl) : "";
+
+  const html = layout({
+    title: subject,
+    previewText: quiet
+      ? `A quiet week at ${gymName}.`
+      : `${collected} collected · ${newMembers} new ${newMembers === 1 ? "member" : "members"}.`,
+    gymInfo,
+    headerLabel: "Weekly digest",
+    heading: "Your week in review",
+    // The default footer line tells the reader to contact their gym. This
+    // email goes TO the gym, so it would be telling an owner to contact
+    // themselves.
+    footerNote: "This is an automated weekly summary from MyFitDesk. Turn it off under Settings → Reminders.",
+    bodyHtml: `
+      <p style="margin:0 0 14px;">Hi ${escapeHtml(ownerName)},</p>
+      <p style="margin:0;">Here is how ${escapeHtml(gymName)} did over ${escapeHtml(periodLabel)}.</p>
+      ${infoTable(rows)}
+      ${
+        quiet
+          ? `<p style="margin:18px 0 0;">Nothing was recorded this week — no payments, no new members, and nothing expiring in the next seven days.</p>`
+          : expiringNextWeek > 0
+            ? `<p style="margin:18px 0 0;">${expiringNextWeek === 1 ? "One membership expires" : `${expiringNextWeek} memberships expire`} in the next seven days. Overview lists them with a reminder link.</p>`
+            : ""
+      }
+      ${cta}`,
+  });
+
+  const text = `Hi ${ownerName},\n\nHere is how ${gymName} did over ${periodLabel}.\n\n${rows
+    .map(([label, value]) => `${label}: ${value}`)
+    .join("\n")}${dashboardUrl ? `\n\nOpen MyFitDesk: ${dashboardUrl}` : ""}${textFooter(
+    gymInfo,
+    "This is an automated weekly summary from MyFitDesk. Turn it off under Settings → Reminders.",
+  )}`;
+
+  return { subject, html, text };
+}
+
 export function gymOwnerNotificationEmail({
   ownerName,
   gymName,

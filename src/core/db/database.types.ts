@@ -477,6 +477,10 @@ export type Database = {
            * this organization. A value that stops moving is how a job that
            * silently stopped running becomes visible (audit M-11). */
           reminders_last_run_at: string | null;
+          /** migration 0050 — the gym's own calendar date the weekly owner
+           * digest was last sent on. A date, not a timestamp: the daily
+           * cron compares it against the gym's local date (audit M-10). */
+          digest_last_sent_on: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -487,6 +491,7 @@ export type Database = {
           weekly_digest_enabled?: boolean;
           default_channel?: "WhatsApp" | "SMS";
           reminders_last_run_at?: string | null;
+          digest_last_sent_on?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["notification_preferences"]["Insert"]>;
         Relationships: [];

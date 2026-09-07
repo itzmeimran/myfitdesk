@@ -1,10 +1,18 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/core/db/service-client";
 import { serverEnv } from "@/core/config/server";
-import { isMissingTableError } from "@/core/db/missing-table";
+import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
 import { getTransporter, isEmailConfigured } from "@/features/email/transporter";
 import { describeEmailError } from "@/features/email/errors";
-import { membershipRenewalReminderEmail, membershipExpiredEmail, gymContactInfoFromOrg } from "@/features/email/templates";
+import {
+  membershipRenewalReminderEmail,
+  membershipExpiredEmail,
+  weeklyDigestEmail,
+  gymContactInfoFromOrg,
+} from "@/features/email/templates";
+import { formatMinor } from "@/core/money/format";
+import { displayName } from "@/core/text/display-name";
+import { startOfZonedDayUtcIso } from "@/core/dates/timezone";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { addDaysIso, todayIsoInTimeZone } from "@/core/membership/status";
 
@@ -38,6 +46,8 @@ type ReminderSubscription = {
 type OrgRow = {
   id: string;
   name: string;
+  default_currency: string;
+  week_start: "Monday" | "Sunday";
   default_timezone: string;
   grace_period_days: number;
   address_line: string | null;
@@ -112,10 +122,12 @@ export async function GET(request: NextRequest) {
 
   const supabase = createServiceClient();
 
+  // Both features this job serves are gated on their own toggle, so the
+  // organizations it touches are those with at least one of them on.
   const { data: prefs, error: prefsError } = await supabase
     .from("notification_preferences")
-    .select("organization_id")
-    .eq("renewal_reminders_enabled", true);
+    .select("organization_id, renewal_reminders_enabled, weekly_digest_enabled")
+    .or("renewal_reminders_enabled.eq.true,weekly_digest_enabled.eq.true");
 
   if (prefsError) {
     if (isMissingTableError(prefsError)) {
@@ -126,13 +138,19 @@ export async function GET(request: NextRequest) {
 
   const enabledOrgIds = [...new Set((prefs ?? []).map((p) => p.organization_id))];
   if (enabledOrgIds.length === 0) {
-    return NextResponse.json({ sent: 0, failed: 0, note: "No organization has renewal reminders enabled." });
+    return NextResponse.json({ sent: 0, failed: 0, note: "No organization has reminders or the weekly digest enabled." });
   }
+  const remindersOn = new Set(
+    (prefs ?? []).filter((p) => p.renewal_reminders_enabled).map((p) => p.organization_id),
+  );
+  const digestOn = new Set(
+    (prefs ?? []).filter((p) => p.weekly_digest_enabled).map((p) => p.organization_id),
+  );
 
   const { data: orgs, error: orgsError } = await supabase
     .from("organizations")
     .select(
-      "id, name, default_timezone, grace_period_days, address_line, city, state, postal_code, contact_phone, contact_email, opens_at, closes_at",
+      "id, name, default_currency, week_start, default_timezone, grace_period_days, address_line, city, state, postal_code, contact_phone, contact_email, opens_at, closes_at",
     )
     .in("id", enabledOrgIds);
   if (orgsError) {
@@ -143,14 +161,21 @@ export async function GET(request: NextRequest) {
   let sent = 0;
   let failed = 0;
   let skipped = 0;
+  let digests = 0;
   const orgErrors: { organizationId: string; error: string }[] = [];
 
   for (const org of (orgs ?? []) as OrgRow[]) {
     try {
-      const result = await runForOrganization(supabase, transporter, org);
-      sent += result.sent;
-      failed += result.failed;
-      skipped += result.skipped;
+      if (remindersOn.has(org.id)) {
+        const result = await runForOrganization(supabase, transporter, org);
+        sent += result.sent;
+        failed += result.failed;
+        skipped += result.skipped;
+      }
+      if (digestOn.has(org.id)) {
+        const digestSent = await runWeeklyDigest(supabase, transporter, org);
+        if (digestSent) digests += 1;
+      }
     } catch (err) {
       // One gym's failure must not stop every other gym's reminders. The
       // whole point of this finding is that a silent stop is worse than a
@@ -160,7 +185,7 @@ export async function GET(request: NextRequest) {
   }
 
   return NextResponse.json(
-    { sent, failed, skipped, organizations: (orgs ?? []).length, errors: orgErrors },
+    { sent, failed, skipped, digests, organizations: (orgs ?? []).length, errors: orgErrors },
     // A run that could not complete for some gym is a real failure, and a
     // non-200 is what makes Vercel's own cron log show it as one instead of
     // burying it in a body nobody reads.
@@ -304,6 +329,186 @@ async function runForOrganization(
   }
 
   return { sent, failed, skipped };
+}
+
+/**
+ * The weekly owner digest — Settings' "Weekly owner digest" toggle, which
+ * until now saved a boolean that nothing read (audit finding M-10).
+ *
+ * Sent once a week, on the gym's own configured week-start day, covering
+ * the seven days that just ended. That is a real use of
+ * `organizations.week_start`, which the reports screen already respects,
+ * rather than a second scheduling concept for an owner to configure.
+ *
+ * The daily cron is what carries it, so this has to answer "already sent
+ * this week?" itself: `notification_preferences.digest_last_sent_on`
+ * (migration 0050) is stamped after a successful send and compared against
+ * the gym's own calendar date. Stamped only on success, so a failed send is
+ * retried by tomorrow's run rather than skipped for a week.
+ *
+ * Every figure is read from this gym's own rows for the window it names.
+ * Nothing is estimated, and a week where nothing happened says so.
+ */
+async function runWeeklyDigest(
+  supabase: ReturnType<typeof createServiceClient>,
+  transporter: ReturnType<typeof getTransporter>,
+  org: OrgRow,
+): Promise<boolean> {
+  const todayStr = todayIsoInTimeZone(org.default_timezone);
+  const weekday = new Date(`${todayStr}T00:00:00.000Z`).getUTCDay(); // 0 = Sunday
+  const sendDay = org.week_start === "Sunday" ? 0 : 1;
+  if (weekday !== sendDay) return false;
+
+  const { data: prefRow, error: prefError } = await supabase
+    .from("notification_preferences")
+    .select("digest_last_sent_on")
+    .eq("organization_id", org.id)
+    .maybeSingle();
+  if (prefError && !isMissingTableError(prefError) && !isMissingColumnError(prefError)) {
+    throw new Error(prefError.message);
+  }
+  // Already sent today (a second run, or a retried invocation). Anything
+  // older is a new week, since this only runs on one weekday.
+  if (prefRow?.digest_last_sent_on === todayStr) return false;
+
+  const recipients = await digestRecipients(supabase, org.id);
+  if (recipients.length === 0) return false;
+
+  // The seven days that just ended, as instants in the gym's own timezone —
+  // `paid_at` is a timestamptz, and comparing it against a bare date string
+  // reads as midnight UTC, which is the trap M-11 fixed at the other end of
+  // this same job.
+  const windowStartIso = startOfZonedDayUtcIso(addDaysIso(todayStr, -7), org.default_timezone);
+  const windowEndIso = startOfZonedDayUtcIso(todayStr, org.default_timezone);
+  const expiringThrough = addDaysIso(todayStr, 7);
+
+  const [collectedRes, newMembersRes, expiringRes, pendingRes] = await Promise.all([
+    supabase
+      .from("payments")
+      .select("amount_minor")
+      .eq("organization_id", org.id)
+      .eq("status", "succeeded")
+      .gte("paid_at", windowStartIso)
+      .lt("paid_at", windowEndIso),
+    supabase
+      .from("members")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", org.id)
+      .is("deleted_at", null)
+      .gte("created_at", windowStartIso)
+      .lt("created_at", windowEndIso),
+    supabase
+      .from("member_subscriptions")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", org.id)
+      .eq("status", "active")
+      .is("deleted_at", null)
+      .gte("end_date", todayStr)
+      .lte("end_date", expiringThrough),
+    supabase
+      .from("payments")
+      .select("amount_minor")
+      .eq("organization_id", org.id)
+      .eq("status", "pending_confirmation"),
+  ]);
+
+  if (collectedRes.error) throw new Error(collectedRes.error.message);
+  if (newMembersRes.error) throw new Error(newMembersRes.error.message);
+  if (expiringRes.error) throw new Error(expiringRes.error.message);
+  if (pendingRes.error) throw new Error(pendingRes.error.message);
+
+  const collectedRows = collectedRes.data ?? [];
+  const pendingRows = pendingRes.data ?? [];
+  const sum = (rows: { amount_minor: number }[]) => rows.reduce((total, row) => total + row.amount_minor, 0);
+
+  const gymInfo = gymContactInfoFromOrg(org);
+  const periodLabel = `${formatIsoDateForDisplay(addDaysIso(todayStr, -7))} – ${formatIsoDateForDisplay(
+    addDaysIso(todayStr, -1),
+  )}`;
+
+  let anySent = false;
+  for (const recipient of recipients) {
+    const { subject, html, text } = weeklyDigestEmail({
+      ownerName: recipient.name,
+      gymName: org.name,
+      periodLabel,
+      collected: formatMinor(sum(collectedRows), org.default_currency),
+      paymentsCount: collectedRows.length,
+      newMembers: newMembersRes.count ?? 0,
+      expiringNextWeek: expiringRes.count ?? 0,
+      pendingCount: pendingRows.length,
+      pendingTotal: formatMinor(sum(pendingRows), org.default_currency),
+      gymInfo,
+    });
+
+    try {
+      const info = await transporter.sendMail({
+        from: `${serverEnv.EMAIL_FROM_NAME ?? "MyFitDesk"} <${serverEnv.EMAIL_FROM ?? "no-reply@myfitdesk.app"}>`,
+        to: recipient.email,
+        subject,
+        html,
+        text,
+      });
+      await supabase.from("email_log").insert({
+        organization_id: org.id,
+        recipient: recipient.email,
+        email_type: "gym_owner_notification",
+        subject,
+        status: "sent",
+        provider_message_id: typeof info.messageId === "string" ? info.messageId : null,
+      });
+      anySent = true;
+    } catch (err) {
+      await supabase.from("email_log").insert({
+        organization_id: org.id,
+        recipient: recipient.email,
+        email_type: "gym_owner_notification",
+        subject,
+        status: "failed",
+        error_message: describeEmailError(err),
+      });
+    }
+  }
+
+  // Only a send that actually landed closes the week off. A gym whose mail
+  // all bounced gets another attempt tomorrow rather than silently missing
+  // its digest until next week.
+  if (anySent) {
+    const stamp = await supabase
+      .from("notification_preferences")
+      .update({ digest_last_sent_on: todayStr })
+      .eq("organization_id", org.id);
+    if (stamp.error && !isMissingTableError(stamp.error) && !isMissingColumnError(stamp.error)) {
+      throw new Error(stamp.error.message);
+    }
+  }
+
+  return anySent;
+}
+
+/** Every owner of this gym who has a real email address to send to.
+ * Owner-provisioned staff logins use a synthetic
+ * `@staff.myfitdesk.internal` address that no inbox exists for, so those
+ * are excluded rather than bounced. */
+async function digestRecipients(
+  supabase: ReturnType<typeof createServiceClient>,
+  organizationId: string,
+): Promise<{ email: string; name: string }[]> {
+  const { data, error } = await supabase
+    .from("staff_memberships")
+    .select("email, first_name, last_name")
+    .eq("organization_id", organizationId)
+    .eq("role", "owner");
+  if (error) throw new Error(error.message);
+
+  return (data ?? [])
+    .filter((row): row is typeof row & { email: string } =>
+      Boolean(row.email) && !row.email!.endsWith("@staff.myfitdesk.internal"),
+    )
+    .map((row) => ({
+      email: row.email,
+      name: displayName({ firstName: row.first_name, lastName: row.last_name, email: row.email }),
+    }));
 }
 
 /** `[end - (days - 1) … end]` as ISO dates, oldest first. */
