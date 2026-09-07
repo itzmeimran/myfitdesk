@@ -26,14 +26,24 @@ export function Sheet({
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col justify-end">
+      {/* The dimmer is positioned, not a flex sibling. As `flex-1` it only
+          filled the space ABOVE the panel, so everything beside and below the
+          panel stayed at full brightness — measured at 1280x900: the backdrop
+          covered 1280x472 while 428px below it and 384px of gutter on each
+          side of the centred panel were left undimmed. On a phone, where the
+          panel is full-width, only the strip below it showed; on desktop it
+          was most of the lower half of the screen, which read as the dimming
+          being applied to the wrong thing.
+          `absolute inset-0` covers the whole viewport; the panel takes
+          `relative` so it still paints above it. */}
       <button
         type="button"
         aria-label="Dismiss"
         onClick={onClose}
-        className="fade-in flex-1 cursor-pointer border-none bg-black/45"
+        className="fade-in absolute inset-0 cursor-pointer border-none bg-black/45"
       />
       <div
-        className={`sheet-slide-up flex flex-col gap-3.5 overflow-y-auto border-t-[1.5px] border-ink bg-paper p-4 md:mx-auto md:w-full md:max-w-lg md:border-x-[1.5px] ${maxHeightClassName}`}
+        className={`sheet-slide-up relative flex flex-col gap-3.5 overflow-y-auto border-t-[1.5px] border-ink bg-paper p-4 md:mx-auto md:w-full md:max-w-lg md:border-x-[1.5px] ${maxHeightClassName}`}
       >
         <div className="flex items-start justify-between gap-3">
           <span className="flex flex-col gap-1">
