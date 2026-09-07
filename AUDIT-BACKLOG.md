@@ -160,6 +160,33 @@ can no longer be hard-deleted. Grants confirmed: `anon` revoked on both allocato
 Both times the SQL read correctly and did nothing, and both times only
 `has_function_privilege()` afterwards showed it. **Write both revokes, and always verify.**
 
+### Signed-in UI verification (2026-09-07) — the audit's biggest gap, now closed
+
+The audit could not sign in, so every UI claim was code-traced rather than clicked. That is
+now done properly. The in-app Browser pane holds a 0x0 viewport while it is hidden, so React
+never paints and dispatched clicks do not land; instead Chrome (already installed) is driven
+headless over CDP with **real `Input.dispatchMouseEvent` / `insertText` events**, which React
+responds to exactly as it would to a person. No npm install — Node 22's global `WebSocket`
+speaks CDP directly. The driver is throwaway (scratchpad), not committed.
+
+Confirmed against the live database as the real demo owner:
+
+- Sign in reaches `/dashboard`; all **nine** dashboard screens load with no crash.
+- **The dashboard arithmetic is right end to end**: Overview reads ACTIVE 24 / TOTAL 36,
+  matching the ground-truth SQL for Main Branch exactly.
+- **H-1** — a non-existent member id renders "We couldn't find that page" instead of Next's
+  bare "server-side exception".
+- **H-5** — opening Change plan on a member mid-way through a ₹27,000 Annual shows
+  "THIS CANCELS THEIR CURRENT MEMBERSHIP · Annual · 25 May 2026 – 24 May 2027 · ₹27,000.00
+  paid · **259 days still unused**", with the submit button disabled until the box is ticked.
+- **M-4** — the first payment records silently; an identical second one is challenged with
+  "THIS MAY ALREADY HAVE BEEN RECORDED", explains it may be a colleague's, and blocks submit.
+  (The test payment was deleted afterwards.)
+- **H-3** — Reports shows "NET REVENUE" with "₹3,86,799.00 collected less ₹16,689.00 refunded".
+
+Two defects were found by doing this that no static check could have caught — see the
+`SummaryCard` and `Sheet` commits. Both are fixed and re-verified.
+
 ### Environment note
 
 The demo login `owner@fitdesk.demo` / `FitDesk-Demo-2026!` (as documented in CLAUDE.md) was
