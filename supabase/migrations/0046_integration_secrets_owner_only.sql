@@ -52,10 +52,12 @@ alter table public.payment_gateway_secrets force row level security;
 -- 0025, so a staff-run link could never have saved itself anyway. The
 -- action now returns an explicit owner-only message instead of failing
 -- halfway.
+drop policy if exists payment_gateway_secrets_owner on public.payment_gateway_secrets;
 create policy payment_gateway_secrets_owner on public.payment_gateway_secrets for all to authenticated
   using (app.is_owner(organization_id))
   with check (app.is_owner(organization_id));
 
+drop trigger if exists set_updated_at on public.payment_gateway_secrets;
 create trigger set_updated_at before update on public.payment_gateway_secrets
   for each row execute function app.set_updated_at();
 
@@ -92,10 +94,12 @@ alter table public.whatsapp_secrets force row level security;
 -- connect / disconnect / test only — all three already owner-only.
 -- A future staff-triggered send must resolve its token through a
 -- service-client path (as the reminders cron does), not the caller's.
+drop policy if exists whatsapp_secrets_owner on public.whatsapp_secrets;
 create policy whatsapp_secrets_owner on public.whatsapp_secrets for all to authenticated
   using (app.is_owner(organization_id))
   with check (app.is_owner(organization_id));
 
+drop trigger if exists set_updated_at on public.whatsapp_secrets;
 create trigger set_updated_at before update on public.whatsapp_secrets
   for each row execute function app.set_updated_at();
 

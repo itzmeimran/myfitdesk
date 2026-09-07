@@ -224,9 +224,11 @@ export type TransferMemberState = { error: string | null; ok?: boolean };
  * Owner-only. `subscriptions_update` (0005) has no WITH CHECK, so Postgres
  * reuses its USING clause for the new row — meaning the *target* branch
  * must also be in the caller's own branch list. That holds for an owner
- * (branch_id null = org-wide) and would silently move nothing for
- * branch-scoped staff, which is the kind of half-applied write this should
- * never do.
+ * (branch_id null = org-wide); a branch-scoped staff member is refused
+ * outright by RLS (confirmed against a real Postgres: the term update
+ * raises "new row violates row-level security policy", it does not match
+ * zero rows). Either way this is not a write to leave half-applied, since
+ * the member and their terms have to end up on the same branch.
  */
 export async function transferMemberToBranch(
   _prev: TransferMemberState,
