@@ -18,6 +18,7 @@ import { PaymentHistoryList, type PaymentHistoryEntry } from "@/features/payment
 import { RemindSheet } from "@/features/members/components/RemindSheet";
 import { EditMemberSheet } from "@/features/members/components/EditMemberSheet";
 import { DeleteMemberSheet } from "@/features/members/components/DeleteMemberSheet";
+import { TransferMemberSheet } from "@/features/members/components/TransferMemberSheet";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { deriveMembershipStatus, pickCurrentTerm, todayIsoInTimeZone } from "@/core/membership/status";
@@ -298,7 +299,19 @@ export default async function MemberDetailPage({
       {canManageMember ? (
         <div className="flex items-center justify-between border-t border-line pt-4">
           <span className="text-[11px] text-mute">Managing this member</span>
-          <DeleteMemberSheet memberId={member.id} memberName={memberName} branchId={ctx.currentBranch.id} />
+          <div className="flex items-center gap-4">
+            {ctx.role === "owner" ? (
+              <TransferMemberSheet
+                memberId={member.id}
+                memberName={memberName}
+                currentBranchId={member.branch_id}
+                branches={ctx.branches
+                  .filter((b) => b.status === "active")
+                  .map((b) => ({ id: b.id, name: b.name }))}
+              />
+            ) : null}
+            <DeleteMemberSheet memberId={member.id} memberName={memberName} branchId={ctx.currentBranch.id} />
+          </div>
         </div>
       ) : null}
     </div>

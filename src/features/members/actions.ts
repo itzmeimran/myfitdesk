@@ -193,6 +193,134 @@ export async function updateMember(
   return { error: null, ok: true };
 }
 
+const transferMemberSchema = z.object({
+  memberId: z.string().uuid(),
+  branchId: z.string().uuid("Pick a branch."),
+});
+
+export type TransferMemberState = { error: string | null; ok?: boolean };
+
+/**
+ * Moves a member to another branch of the same gym (audit finding M-13).
+ *
+ * Nothing in the app could change `members.branch_id` before this: a member
+ * who moved city, or a gym that opened a second location and wanted to
+ * split its list, had to be deleted and re-created — losing their
+ * membership history and their payment history along with it.
+ *
+ * What moves and what stays is the whole design here:
+ *
+ *  - **The member moves**, and so do **all their membership terms**. The
+ *    dashboard counts Total from `members.branch_id` but Active/Expiring/
+ *    Expired from `member_subscriptions.branch_id`, so moving one without
+ *    the other leaves both branches with numbers that disagree — the new
+ *    branch gaining a member with no membership, the old one keeping an
+ *    active membership belonging to nobody.
+ *  - **Payments do not move.** Money belongs to the branch that collected
+ *    it; a transfer must not restate either branch's takings for a closed
+ *    month. `payments.branch_id` is immutable at the database level anyway
+ *    since migration 0042, so this is enforced, not merely intended.
+ *
+ * Owner-only. `subscriptions_update` (0005) has no WITH CHECK, so Postgres
+ * reuses its USING clause for the new row — meaning the *target* branch
+ * must also be in the caller's own branch list. That holds for an owner
+ * (branch_id null = org-wide) and would silently move nothing for
+ * branch-scoped staff, which is the kind of half-applied write this should
+ * never do.
+ */
+export async function transferMemberToBranch(
+  _prev: TransferMemberState,
+  formData: FormData,
+): Promise<TransferMemberState> {
+  const parsed = transferMemberSchema.safeParse({
+    memberId: formData.get("memberId"),
+    branchId: formData.get("branchId"),
+  });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+  }
+
+  const ctx = await getSessionContext();
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+  if (ctx.role !== "owner") {
+    return { error: "Only an owner can move a member to another branch." };
+  }
+
+  const target = ctx.branches.find((b) => b.id === parsed.data.branchId);
+  if (!target || target.status !== "active") {
+    return { error: "That branch doesn't belong to this gym, or has been archived." };
+  }
+
+  const supabase = await createClient();
+  const { data: member, error: loadError } = await supabase
+    .from("members")
+    .select("id, branch_id, first_name, last_name")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", parsed.data.memberId)
+    .maybeSingle();
+
+  if (loadError) return { error: `Couldn't load this member: ${loadError.message}` };
+  if (!member) return { error: "Member not found." };
+  if (member.branch_id === target.id) {
+    return { error: "This member is already at that branch." };
+  }
+
+  const previousBranchId = member.branch_id;
+
+  const { error: moveError } = await supabase
+    .from("members")
+    .update({ branch_id: target.id })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", member.id);
+  if (moveError) {
+    return { error: `Couldn't move this member: ${moveError.message}` };
+  }
+
+  const { error: termsError } = await supabase
+    .from("member_subscriptions")
+    .update({ branch_id: target.id })
+    .eq("organization_id", ctx.organization.id)
+    .eq("member_id", member.id);
+
+  if (termsError) {
+    // Put the member back rather than leaving the two tables disagreeing —
+    // that split is exactly what makes a branch's tiles wrong, and it is
+    // invisible until someone reconciles the numbers by hand.
+    const { error: rollbackError } = await supabase
+      .from("members")
+      .update({ branch_id: previousBranchId })
+      .eq("organization_id", ctx.organization.id)
+      .eq("id", member.id);
+    if (rollbackError) {
+      return {
+        error: `Couldn't move this member's memberships (${termsError.message}), and putting them back also failed. Check which branch they're on before continuing.`,
+      };
+    }
+    return { error: `Couldn't move this member's memberships: ${termsError.message}` };
+  }
+
+  await createNotification(supabase, {
+    organizationId: ctx.organization.id,
+    branchId: target.id,
+    type: "member_transferred",
+    title: "Member moved branch",
+    description: `${[member.first_name, member.last_name].filter(Boolean).join(" ")} moved to ${target.name}`,
+    entityType: "member",
+    entityId: member.id,
+    createdBy: ctx.userId,
+  });
+
+  // Both branches' tiles and lists change, and the member's own page now
+  // reads a different branch.
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/members");
+  revalidatePath(`/dashboard/members/${member.id}`);
+  revalidatePath("/dashboard/branches");
+
+  return { error: null, ok: true };
+}
+
 const MEMBER_AVATARS_BUCKET = "member-avatars";
 
 /** Best-effort delete — never lets a storage cleanup failure become a

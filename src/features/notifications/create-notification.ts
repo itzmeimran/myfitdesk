@@ -9,6 +9,7 @@ export type NotificationType =
   | "payment_received"
   | "payment_refunded"
   | "branch_added"
+  | "member_transferred"
   | "csv_import_completed";
 
 export type NewNotification = {

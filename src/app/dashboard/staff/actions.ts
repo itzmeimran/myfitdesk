@@ -1,5 +1,6 @@
 "use server";
 
+import { randomInt } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
@@ -208,12 +209,24 @@ export type CreateStaffLoginState = {
 };
 
 /** Readable temp password: avoids visually-ambiguous characters (0/O, 1/l/I)
- * since this is relayed verbally or copied off a screen, not autofilled. */
+ * since this is relayed verbally or copied off a screen, not autofilled.
+ *
+ * Drawn from `crypto.randomInt`, not `Math.random()` (audit finding M-8).
+ * Math.random is a fast non-cryptographic PRNG whose internal state can be
+ * recovered from a handful of outputs, and these are real account
+ * credentials for a login that can read a gym's member list — an owner
+ * creating two staff logins in a row would leak enough to predict the next.
+ * `randomInt` also rejects modulo bias rather than skewing towards the
+ * front of the alphabet, which a `% alphabet.length` would.
+ *
+ * 10 characters from a 31-character alphabet is ~49 bits, which is ample
+ * for a credential that must be changed on first sign-in
+ * (must_change_password) and is never the long-term password. */
 function generateTempPassword(): string {
   const alphabet = "abcdefghjkmnpqrstuvwxyz23456789";
   let out = "";
   for (let i = 0; i < 10; i++) {
-    out += alphabet[Math.floor(Math.random() * alphabet.length)];
+    out += alphabet[randomInt(alphabet.length)];
   }
   return out;
 }
