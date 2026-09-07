@@ -7,6 +7,7 @@ import { replaceMemberAvatar, removeMemberAvatar } from "@/features/members/acti
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
 import { Avatar } from "@/components/Avatar";
 import { ButtonLabel } from "@/components/ButtonLabel";
+import { CameraCaptureSheet } from "@/components/CameraCaptureSheet";
 import { UploadImageIcon, CameraIcon, DeleteIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
@@ -21,6 +22,14 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
  * to defer past — the photo saves as soon as it's picked, independent of
  * the surrounding name/phone/email form, so editing those fields can never
  * accidentally touch the avatar.
+ *
+ * "Take photo" opens `CameraCaptureSheet` (an in-page getUserMedia camera)
+ * rather than an `<input capture>` file input — the latter hands the shot
+ * back through the OS's native Camera app, which on many Android devices
+ * fails with "Unable to complete previous operation due to low memory"
+ * trying to pass a full-resolution photo through a Binder IPC call. Both
+ * paths land on the same `handleFile`, so the upload/validation logic is
+ * identical either way.
  */
 export function MemberAvatarUpload({
   memberId,
@@ -34,13 +43,11 @@ export function MemberAvatarUpload({
   const toast = useToast();
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const cameraInputRef = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(avatarUrl);
+  const [cameraOpen, setCameraOpen] = useState(false);
 
-  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0] ?? null;
-    e.target.value = "";
+  async function handleFile(file: File | null) {
     if (!file || pending) return;
 
     // Fast client-side checks for immediate feedback — the server re-checks
@@ -79,6 +86,12 @@ export function MemberAvatarUpload({
     }
   }
 
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    e.target.value = "";
+    await handleFile(file);
+  }
+
   async function handleRemove() {
     if (pending) return;
     setPending(true);
@@ -105,7 +118,7 @@ export function MemberAvatarUpload({
           <button
             type="button"
             disabled={pending}
-            onClick={() => cameraInputRef.current?.click()}
+            onClick={() => setCameraOpen(true)}
             className="flex items-center gap-2 text-[11.5px] font-bold text-accent disabled:pointer-events-none disabled:opacity-60"
           >
             <ButtonLabel icon={CameraIcon} pending={pending}>
@@ -134,15 +147,14 @@ export function MemberAvatarUpload({
           </button>
         ) : null}
       </div>
-      <input
-        ref={cameraInputRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        className="hidden"
-        onChange={handleFileChange}
-      />
       <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+      <CameraCaptureSheet
+        open={cameraOpen}
+        onClose={() => setCameraOpen(false)}
+        onCapture={(file) => {
+          void handleFile(file);
+        }}
+      />
     </div>
   );
 }
