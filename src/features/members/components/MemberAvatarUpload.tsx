@@ -7,7 +7,7 @@ import { replaceMemberAvatar, removeMemberAvatar } from "@/features/members/acti
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
 import { Avatar } from "@/components/Avatar";
 import { ButtonLabel } from "@/components/ButtonLabel";
-import { UploadImageIcon, DeleteIcon } from "@/core/ui/icons";
+import { UploadImageIcon, CameraIcon, DeleteIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
 /**
@@ -33,7 +33,8 @@ export function MemberAvatarUpload({
 }) {
   const toast = useToast();
   const router = useRouter();
-  const inputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(avatarUrl);
 
@@ -100,16 +101,28 @@ export function MemberAvatarUpload({
     <div className="flex items-center gap-3">
       <Avatar url={previewUrl} name={name} size={52} />
       <div className="flex flex-1 flex-col gap-1.5">
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => inputRef.current?.click()}
-          className="flex items-center gap-2 text-[11.5px] font-bold text-accent disabled:pointer-events-none disabled:opacity-60"
-        >
-          <ButtonLabel icon={UploadImageIcon} pending={pending}>
-            {pending ? "Uploading…" : previewUrl ? "Change photo" : "Add photo"}
-          </ButtonLabel>
-        </button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => cameraInputRef.current?.click()}
+            className="flex items-center gap-2 text-[11.5px] font-bold text-accent disabled:pointer-events-none disabled:opacity-60"
+          >
+            <ButtonLabel icon={CameraIcon} pending={pending}>
+              {pending ? "Uploading…" : "Take photo"}
+            </ButtonLabel>
+          </button>
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => fileInputRef.current?.click()}
+            className="flex items-center gap-2 text-[11.5px] font-bold text-accent disabled:pointer-events-none disabled:opacity-60"
+          >
+            <ButtonLabel icon={UploadImageIcon} pending={pending}>
+              {pending ? "Uploading…" : previewUrl ? "Change photo" : "Upload photo"}
+            </ButtonLabel>
+          </button>
+        </div>
         {previewUrl && !pending ? (
           <button
             type="button"
@@ -121,7 +134,15 @@ export function MemberAvatarUpload({
           </button>
         ) : null}
       </div>
-      <input ref={inputRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
+      <input
+        ref={cameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={handleFileChange}
+      />
+      <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleFileChange} />
     </div>
   );
 }

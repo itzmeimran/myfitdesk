@@ -81,6 +81,7 @@ export {
   LuCopy as CopyIcon,
   LuShare2 as ShareIcon,
   LuImagePlus as UploadImageIcon,
+  LuCamera as CameraIcon,
 
   // Messaging
   LuSend as SendIcon,
