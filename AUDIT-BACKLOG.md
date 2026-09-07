@@ -239,17 +239,136 @@ Reports/Plans all still load. Test rows removed afterwards.
 | ID | Title | Status |
 | --- | --- | --- |
 | H-9 | No audit log; owner can rewrite settled payments untraceably | `[x]` **applied** (`0042`) |
-| H-8 | Plan member-limit under-counts for branch-scoped staff (36 vs 54) | `[ ]` |
-| H-7 | Staff can rewrite/falsify any notification in the org | `[ ]` |
-| M-14 | Encrypted gateway/WhatsApp secrets readable by staff via PostgREST | `[ ]` |
-| M-1 | Invoice numbers not gapless; 14 succeeded payments have none | `[ ]` |
-| M-11 | Reminder cron fails silently, can't dedupe, UTC-dependent | `[ ]` |
-| M-12 | Failed webhook events recorded but never surfaced or retried | `[ ]` |
-| M-9 | Username logins have no password-recovery path | `[ ]` |
-| M-13 | A member can never be moved between branches | `[ ]` |
-| M-3 | Almost no max-length or range validation anywhere | `[ ]` |
+| H-8 | Plan member-limit under-counts for branch-scoped staff (36 vs 54) | `[x]` (`0044`) — **not yet applied** |
+| H-7 | Staff can rewrite/falsify any notification in the org | `[x]` (`0045`) — **not yet applied** |
+| M-14 | Encrypted gateway/WhatsApp secrets readable by staff via PostgREST | `[x]` (`0046`) — **not yet applied** |
+| M-1 | Invoice numbers not gapless; 14 succeeded payments have none | `[x]` (`0047`) — **not yet applied** |
+| M-11 | Reminder cron fails silently, can't dedupe, UTC-dependent | `[x]` (`0048`) — **not yet applied** |
+| M-12 | Failed webhook events recorded but never surfaced or retried | `[x]` (`0049`) — **not yet applied** |
+| M-9 | Username logins have no password-recovery path | `[x]` already shipped in `c55aabe` — verified, not rebuilt |
+| M-13 | A member can never be moved between branches | `[x]` no migration needed |
+| M-3 | Almost no max-length or range validation anywhere | `[x]` no migration needed |
 | M-18 | `sellMembership` supersede+insert is not atomic | `[~]` restore-failure now surfaced; still not one transaction |
-| M-10 | Four Settings controls do nothing | `[ ]` |
+| M-10 | Four Settings controls do nothing | `[x]` (`0050`) — **not yet applied** |
+
+**P1 is code-complete.** Migrations `0044`–`0050` are written and tested but have **not** been
+applied to the live project — that is the owner's call and the first thing the next session
+should confirm. M-18's remaining half (one transaction) is the only P1 item still open.
+
+### What landed, and how each was actually verified
+
+This pass had no network egress to Supabase, so instead of guessing, a **real PostgreSQL 16 was
+started locally and the entire migration history was applied to it** against a small
+Supabase-shaped shim (the `anon`/`authenticated`/`service_role` roles, an `auth` schema with
+`uid()`/`jwt()`, `storage`, the `supabase_realtime` publication, and — deliberately — Supabase's
+own `alter default privileges ... grant execute ... to anon, authenticated, service_role`, so
+the "both revokes" trap could not be hidden by the shim being more permissive than reality).
+
+**All 50 migrations apply cleanly to an empty database, in order, with zero failures.** Every
+behaviour below was then reproduced by impersonating a real owner / branch-scoped staff /
+trainer through `set role authenticated` + `request.jwt.claim.sub`, i.e. exactly how Supabase
+evaluates RLS.
+
+- **H-8** — `plan_resource_count` (`0044`), a SECURITY DEFINER count scoped to organizations the
+  caller belongs to. `countResource` calls it and falls back to the old scoped count when the
+  migration is not applied, so a deployment without `0044` is no worse off than today.
+  *Verified:* the bug reproduced exactly as reported — with 36 members on Main Branch and 18 on
+  Koramangala, a staff session counts **36** through `members_select` while the owner counts
+  **54**. Both now get **54** from the function. Branches and staff counts agree too, a
+  cross-tenant call raises `42501`, an unknown resource raises `22023`, and `anon` has no
+  execute (`has_function_privilege` → false).
+- **H-7 / L-9** — `notifications_update` dropped (vestigial since `0024` moved read state into
+  `notification_reads`; nothing in the codebase updates a notification row), insert narrowed to
+  `created_by = auth.uid()` + owner-or-staff + a branch check, and every notification policy
+  retargeted from `public` to `authenticated`. `createNotification`'s `createdBy` is now
+  required.
+  *Verified:* a staff token's rewrite of an existing notification now touches **0 rows** and no
+  UPDATE policy exists at all; forging `created_by` as the owner is refused; writing onto a
+  branch they cannot see is refused; a trainer cannot insert at all; a staff member writing a
+  genuine notification as themselves still works. All five notification policies report
+  `{authenticated}`.
+- **M-14** — the encrypted columns move to `payment_gateway_secrets` / `whatsapp_secrets`
+  (`0046`), owner-only, and are dropped from the staff-readable rows. Both features read them
+  through a small `server/secrets.ts` that falls back to the pre-`0046` columns, so the code is
+  correct either side of the rollout (**deploy first, then apply**). `sendPaymentLink` gains the
+  owner check the UI already applied — payments UPDATE has been owner-only since `0025`, so a
+  staff-run link could never have saved itself.
+  *Verified:* no `%encrypted%` column remains on either integration table; a staff `select *`
+  returns the row with no ciphertext in it; staff read **0** rows from both secret tables and
+  can rewrite **0**; the owner reads **1** of each (so connect/disconnect still work) and so
+  does `service_role` (so the webhook still works).
+- **M-1** — `attach_invoice_number` (`0047`) allocates and writes in one statement.
+  SECURITY DEFINER is load-bearing: since `0025` staff may insert a payment but not update one,
+  and an RLS-filtered update returns zero rows rather than an error, so "insert then number"
+  would silently leave every staff-recorded cash payment unnumbered. The migration also
+  backfills and revokes direct execute on `next_invoice_number` from `authenticated`.
+  *Verified:* a staff-recorded payment gets `DG-2026-0001` from the function while that same
+  staff session's direct `update ... set invoice_number` touches **0 rows**; a second call
+  returns the same number; a pending payment gets `null` and leaves `next_value` at 1; **a
+  number allocated inside a transaction that then rolls back is not consumed** — the next real
+  allocation reissues `DG-2026-0002`, so the sequence has no hole; a second branch starts its
+  own counter at `DG-2026-0001`; another org's owner is refused. The backfill numbered 4
+  previously-unnumbered succeeded payments **in `paid_at` order** and left the pending one
+  alone. The SQL prefix derivation was diffed against `deriveInvoicePrefix()` across 8 awkward
+  gym names (including `24/7 Fitness` → `27F` and `!!!` → `INV`) — identical.
+- **M-11** — `reminder_dispatches` (`0048`) is claimed *before* each send, and its unique key
+  `(subscription_id, kind, due_date)` is the claim. That makes a repeat run a no-op, which is
+  what makes a 3-day catch-up window safe, so a missed day now goes out late instead of never.
+  "Today" is resolved per organization from `default_timezone`. Settings gains a Reminder
+  activity card (last run + recent failures).
+  *Verified:* the second claim for the same reminder is refused by
+  `reminder_dispatches_unique`; a different `kind` for the same term is still allowed; an
+  invalid kind is refused by the check constraint; the owner reads the trail and staff read
+  **0**; **not even the owner can write one** (service-role only, like
+  `payment_provider_events`); `prune_reminder_dispatches` is service-role only. Plus 18/18 pure
+  date assertions covering the window helper across month/year/leap boundaries, IST local
+  midnight resolving to 18:30 UTC the day before, and the digest's weekday selection.
+- **M-12** — the webhook's processing half moves into `process-event.ts` so it can be run twice,
+  and Razorpay's parser splits into verification and parsing so a stored payload can be read
+  back. `unresolved_gateway_events` (`0049`) is a SECURITY DEFINER **summary**, not a select
+  policy, so the table keeps no client policies and the raw payload is never handed to a page.
+  *Verified:* the owner sees the failed event and not the processed one; the function's
+  signature provably returns `(id, provider, event_type, received_at, processing_error,
+  attempts)` and **no payload**; staff and another org's owner are both refused with `42501`;
+  the raw table still returns **0** rows to the owner and has **no policies at all**.
+- **M-9** — already shipped in `c55aabe` (`resetStaffLoginPassword` + `ResetStaffLoginPasswordSheet`,
+  owner-only, forces `must_change_password`). Verified by reading it rather than rebuilt.
+- **M-8** (pulled forward, same function) — staff temp passwords came from `Math.random()`,
+  whose state is recoverable from a few outputs, for a credential that can read a gym's member
+  list. Now `crypto.randomInt`, which also removes the modulo bias.
+- **M-13** — `transferMemberToBranch`, owner-only. The member and **all their membership terms**
+  move; **payments do not**, because money belongs to the branch that collected it.
+  *Verified:* an owner moves both; a branch-scoped staff member is **refused by RLS** on the
+  subscription update (`subscriptions_update` has no WITH CHECK, so Postgres reuses USING for
+  the new row); and an owner's attempt to move a payment's `branch_id` is refused by `0042`'s
+  immutability trigger — so "payments stay put" is enforced by the database, not by intent.
+- **M-3** — `core/validation/limits.ts` is now the single place bounds live, applied across
+  members, plans, branches, subscriptions, payments, settings, staff, onboarding, signup,
+  invite-accept, forgot-password and account actions. Money is range-checked after conversion to
+  minor units, not just as a string.
+  *Verified:* 35/35 assertions, including that a duration of **2,000,000,000 days** — which
+  `z.coerce.number().int().positive()` accepted — is now refused, and that passwords cap at 72
+  bytes (where bcrypt truncates anyway).
+- **M-10** — the weekly owner digest is now real: sent once a week on the gym's own
+  `week_start` day, covering the seven days that just ended, to every owner with a real inbox,
+  from that gym's own rows. `digest_last_sent_on` (`0050`) stops a second send and is stamped
+  only after one that landed. "Payment due reminders" is **hidden, not wired** — this schema has
+  no due date to trigger one from, so wiring it would mean inventing the trigger point; the
+  column and its round-trip stay.
+  *Verified:* both digest states rendered in Chromium at 375/640/900 — no horizontal overflow
+  anywhere, card 351px on a phone and capped at 560px above, header label correctly dropped at
+  phone width.
+
+`tsc`, `eslint` (0 errors) and `next build` are all clean throughout.
+
+**Not verified, and worth saying plainly:** this environment has no egress to Supabase
+(`curl` to the project returns `000`) and no credentials, so nothing here has run against the
+**live** database, and no signed-in browser pass was possible. The local Postgres proves the
+SQL is correct and the RLS behaves as intended; it does not prove the live project's current
+data survives the migrations, and `0046`'s column drops in particular deserve a look at the
+real rows first. Nothing was exercised through PostgREST or GoTrue either, so the app's own
+round trips (the new RPC calls, the secrets fallback, the retry action) are reasoned from the
+code plus the database behaviour above, not clicked through.
 
 ## P2 — once P0/P1 are clear
 
@@ -259,7 +378,7 @@ Reports/Plans all still load. Test rows removed afterwards.
 | M-5 | Deleted member keeps an active term; restore can fail on the phone index | `[ ]` |
 | M-6 | SMS reminders: no role check, no billing guard, no rate limit | `[ ]` |
 | M-7 | Freeze/unfreeze use UTC `todayIsoDate()` — timezone bug re-entry | `[ ]` |
-| M-8 | Staff temp passwords generated with `Math.random()` | `[ ]` |
+| M-8 | Staff temp passwords generated with `Math.random()` | `[x]` pulled forward with M-9 — now `crypto.randomInt` |
 | M-15 | All staff can read colleagues' phone/email/username | `[ ]` |
 | M-17 | Multi-org membership resolved non-deterministically (`.limit(1)`, no order) | `[ ]` |
 | L-1 | Invoice prefix changes if the gym is renamed mid-sequence | `[ ]` |
@@ -270,7 +389,7 @@ Reports/Plans all still load. Test rows removed afterwards.
 | L-6 | Mutable `search_path` on 3 functions | `[ ]` |
 | L-7 | Failed login clears the email field | `[ ]` |
 | L-8 | Avatar files never deleted | `[ ]` |
-| L-9 | Notification policies target `public`, not `authenticated` | `[ ]` |
+| L-9 | Notification policies target `public`, not `authenticated` | `[x]` (`0045`) — same edit as H-7 |
 
 ---
 

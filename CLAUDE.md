@@ -2664,6 +2664,78 @@ H-1/H-3/H-5/M-4 behaviours all render as intended. The in-app Browser pane canno
 holds a 0×0 viewport while hidden, so React never paints and clicks do not land; drive the
 installed Chrome headless over CDP instead (Node 22's global `WebSocket` speaks it, no install).
 
+### Pre-launch audit — P1 remediation (migrations 0044–0050)
+
+**P1 is now code-complete too** — 11 of 12, with only M-18's "make supersede+insert one
+transaction" half still open. Per-finding detail and the verification for each is in
+[AUDIT-BACKLOG.md](AUDIT-BACKLOG.md); [AUDIT-HANDOFF.md](AUDIT-HANDOFF.md) says what to do next.
+**Migrations `0044`–`0050` are written and tested but NOT yet applied to the live project.**
+
+- **H-8** — the package member/branch/staff caps were counted through the *caller's* RLS client,
+  but `members_select`/`branches_select` are branch-scoped and `staff_invitations_select_org` is
+  owner-only, so a branch-scoped staff member compared a *branch* count against an
+  *organization* cap. `plan_resource_count` (`0044`) counts with the organization's authority
+  and refuses an org the caller does not belong to.
+- **H-7 / L-9** — `notifications_update` let any org member rewrite any notification, including
+  its `created_by`. It has been vestigial since `0024` moved read state into
+  `notification_reads`, so `0045` drops it; insert gains `created_by = auth.uid()`, an
+  owner-or-staff check and a branch check, and every notification policy now targets
+  `authenticated`. **`createNotification`'s `createdBy` is now a required field.**
+- **M-14** — RLS is row-level, so "staff can read the integration row" meant "staff can read
+  `key_secret_encrypted`, `webhook_secret_encrypted` and `access_token_encrypted`" on a plain
+  `select=*`, whatever the app chose to select. `0046` moves all three into owner-only side
+  tables and drops the columns. **Deploy before applying it**: the code reads the side table and
+  falls back to the old columns, but an older build breaks the moment they are dropped.
+- **M-1** — allocation and the write that used the number were never in one transaction, so a
+  failed insert or a guarded update that matched nothing burned a number no document carries.
+  `attach_invoice_number` (`0047`) does both in one statement. **`allocateInvoiceNumber` is gone
+  — call `attachInvoiceNumber(supabase, paymentId, orgName)` AFTER the payment is `succeeded`.**
+  SECURITY DEFINER is load-bearing: staff may insert a payment but not update one (`0025`), and
+  an RLS-filtered update returns zero rows rather than an error, so otherwise every
+  staff-recorded cash payment would go out unnumbered. The migration also backfills and revokes
+  `authenticated` execute on `next_invoice_number`.
+- **M-11** — reminders are idempotent (a `reminder_dispatches` row is claimed *before* each
+  send, unique on `(subscription_id, kind, due_date)`), which is what makes a 3-day catch-up
+  window safe, so a missed day goes out late instead of never. "Today" is resolved per
+  organization from `default_timezone`, not the server's UTC date. Settings gains a Reminder
+  activity card (last run + recent failures) so a job that stopped is visible.
+- **M-12** — a verified event whose processing failed wrote `processing_error` and stopped
+  there, in a table with no client policies that no screen reads, on a route that answers 200 on
+  failure by design. The processing half moved into `process-event.ts` so it can run twice,
+  Razorpay's parser split into verification and parsing, and `unresolved_gateway_events`
+  (`0049`) is a SECURITY DEFINER **summary** — not a select policy, so the raw payload never
+  reaches a page. Settings renders it with a per-event Retry only when something is wrong.
+- **M-13** — an owner can now move a member between branches. The member and **all their
+  membership terms** move (the tiles count Total from `members.branch_id` but Active/Expiring
+  from `member_subscriptions.branch_id`, so moving one without the other makes both branches
+  wrong); **payments do not**, and `0042`'s immutability trigger enforces that rather than
+  trusting the code to.
+- **M-3** — `src/core/validation/limits.ts` is the one place length and range bounds live, now
+  applied across every form. Money is range-checked after conversion to minor units.
+- **M-10** — the weekly owner digest is real (sent on the gym's own `week_start` day, covering
+  the seven days that just ended, from that gym's own rows; `digest_last_sent_on` in `0050`
+  stops a second send). "Payment due reminders" is hidden rather than wired — this schema has no
+  due date to trigger one from.
+- **M-9** was already shipped in `c55aabe` (verified, not rebuilt), and **M-8** (P2) was pulled
+  forward with it: staff temp passwords now come from `crypto.randomInt`, not `Math.random()`.
+
+**How this was verified, with no Supabase egress: a real PostgreSQL 16 was started locally and
+the entire migration history applied to it** against a small Supabase-shaped shim (the three
+roles, an `auth` schema with `uid()`/`jwt()`, `storage`, the realtime publication, and —
+deliberately — Supabase's own `alter default privileges ... grant execute ... to anon,
+authenticated, service_role`, so the "both revokes" trap could not be hidden by a shim that is
+more permissive than reality). **All 50 migrations apply cleanly to an empty database.** Every
+P1 behaviour was then reproduced by impersonating a real owner / branch-scoped staff / trainer
+via `set role authenticated` + `request.jwt.claim.sub` — including H-8's exact 36-vs-54 shape,
+and the fact that a number allocated in a transaction that rolls back is genuinely not consumed.
+The server binaries live in `/usr/lib/postgresql/16/bin`; run the cluster out of `/var/lib`, not
+the scratchpad, whose permissions get reset back to root while the server is running (Postgres
+PANICs the moment the checkpointer cannot reach `pg_control`).
+
+**Not verified:** nothing ran against the live project, no signed-in browser pass was possible
+(no credentials, no egress), and nothing went through PostgREST or GoTrue — so the app's own
+round trips are reasoned from the code plus that database behaviour, not clicked through.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

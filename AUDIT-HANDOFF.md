@@ -4,7 +4,7 @@
 file; [AUDIT-BACKLOG.md](AUDIT-BACKLOG.md) is the full P0/P1/P2 item list with per-finding
 detail, and [CLAUDE.md](CLAUDE.md) is the project's general orientation layer.
 
-Last updated: **2026-09-07**, at commit `ec83af3` + the uncommitted work listed below.
+Last updated: **2026-09-07**, at commit `243160c`.
 
 ---
 
@@ -17,88 +17,124 @@ https://claude.ai/code/artifact/300fcbf5-2164-4f91-b342-e64c60317e46
 | Batch | State |
 | --- | --- |
 | **P0** | **Code-complete.** 9 of 11 done; the 2 open ones are not code (see "Needs you" below). |
-| **P1** | 1 of 12 done (H-9). **This is where to pick up.** |
-| **P2** | Not started (16 items). |
+| **P1** | **Code-complete.** 11 of 12 done; only M-18's "one transaction" half is open. |
+| **P2** | 1 of 16 done (M-8, pulled forward). **This is where to pick up.** |
 
-Migrations `0036`–`0042` are **applied to the live Supabase project** and each was verified
-against it afterwards.
-
----
-
-## Done, and how each was actually verified
-
-Nothing below was signed off on `tsc`/`eslint`/`next build` alone — that combination missed
-every one of these in the first place, and missed two more *during* the work (see "Traps").
-
-### P0
-
-| ID | What changed | Verified by |
-| --- | --- | --- |
-| **C-1** | Webhook refuses to settle when the gateway's amount disagrees with the row. `observedAmountMinor` is a required input so no caller can silently opt out. | 15/15 harness against real Razorpay payload shapes, incl. a link saying ₹5,000 while the payment says ₹1 |
-| **C-2** | `document_sequences` is service-role/definer only (`0036`) | live: staff sequence reset 2 rows → **0**, allocator still returns `DG-2026-0095` |
-| **H-1** | Four error boundaries on a shared `ErrorState` | browser: bad member id → "We couldn't find that page", not Next's raw exception |
-| **H-2** | Rate limiting moved into Postgres (`0039`/`0040`); `checkRateLimit` is now **async** | live: 3-limit returns true,true,true,**false**,false |
-| **H-3** | Refunds attributed to `refunded_at`, not the original month | live: June **₹29,972 → ₹32,772 and stable**; July now shows the ₹2,800 |
-| **H-4** | Both missing composite FKs (`0037`) | live: bogus and cross-org refs refused, nulls still accepted |
-| **H-5** | Selling over a live term returns `needsConfirmation` first | browser: "259 days still unused · ₹27,000.00 paid", submit disabled |
-| **H-6** | Overlap check handles multiple terms (was `.maybeSingle()`) | live: returns 2 rows where it used to error, sale then inserts |
-| **M-4** | Duplicate-payment challenge via a `SECURITY DEFINER` boolean (`0041`) | browser: 2nd identical payment challenged; trainer still reads **0** payments |
-| **M-18** | Failed rollback in `sellMembership` is surfaced, not discarded | same function as H-5/H-6 |
-
-### P1
-
-| ID | What changed | Verified by |
-| --- | --- | --- |
-| **H-9** | `audit_log` + triggers on payments/subscriptions/plans/staff, and settled-payment money made immutable (`0042`) | live: owner rewrite of amount **refused**, back-dating **refused**, refund still works (160 rows) with 160 audit rows and the actor captured; owner can **delete 0 / update 0 / forge 0** audit rows; staff read **0**. Browser: a real UI payment produced an `INSERT` audit row with `has_actor: true` |
-
-### Found and fixed while verifying (not in the original audit)
-
-- **`SummaryCard` dropped its `hint` whenever a `comparison` was also passed** — so H-3's
-  refund explanation was invisible; the card read "NET REVENUE" with nothing accounting for it.
-- **The Sheet backdrop dimmed only the strip above the panel.** Measured at 1280×900:
-  backdrop 1280×472, leaving **428px below and 384px of gutter each side undimmed**. Fixed to
-  `absolute inset-0` + `relative` panel. The side drawer uses the same pattern but is a
-  full-height row, so it was already correct and was left alone.
+Migrations `0036`–`0043` are **applied to the live Supabase project**.
+**Migrations `0044`–`0050` are written and tested but NOT applied** — that is the first thing
+to sort out, and it is the owner's call (see "Needs you").
 
 ---
 
-## Pick up here — P1, in this order
+## Do this first
 
-1. **H-8 — plan member-limits under-count for branch-scoped staff.** `countResource`
-   (`features/billing/limits.ts`) counts through the caller's RLS client, and `members_select`
-   is branch-scoped, so it compares a *branch* count against an *organization* limit.
-   Measured: owner session counts **54**, staff session counts **36** — staff can add 18
-   members past the cap. Fix by counting through the service client or a `SECURITY DEFINER`
-   counting function. Direct SaaS revenue leakage; cheapest high-value item left.
-2. **H-7 — staff can rewrite or forge any notification in the org.** `notifications_update` /
-   `notifications_insert` are org-scoped with no role or author check. Verified: a staff token
-   rewrote all 6 notifications. `notifications_update` is vestigial now that read state lives in
-   `notification_reads` (0024) — drop it, and narrow insert. Also switch both policies from the
-   `public` role to `authenticated` (that is L-9, same edit).
-3. **M-14 — encrypted gateway/WhatsApp secrets are readable by staff.** RLS is row-level, so
-   `key_secret_encrypted` etc. come back on a `select=*`. Move the encrypted columns to a side
-   table with no `authenticated` policy, or expose a safe-columns view.
-4. **M-1 — invoice numbers are neither gapless nor guaranteed.** 14 succeeded payments have
-   none; both non-webhook paths allocate *before* the write so a failure burns a number. The
-   webhook already has the right ordering (guarded update first, then allocate) — copy it.
-5. Then M-11, M-12, M-9, M-13, M-3, M-10 as listed in AUDIT-BACKLOG.md.
+1. **Apply `0044`–`0050` to the live project, in order**, and re-verify each against it. What
+   each one is and what to check is in AUDIT-BACKLOG.md's P1 section. Two need care:
+   - **`0046` drops three columns** (`payment_gateway_integrations.key_secret_encrypted`,
+     `.webhook_secret_encrypted`, `whatsapp_integrations.access_token_encrypted`) after copying
+     them into owner-only side tables. **Deploy the code first, then apply it** — the code reads
+     the side table and falls back to the old columns, so it is correct either side of the
+     rollout, but an older build that only knows the old columns breaks the moment they go.
+     Look at the real rows before running it.
+   - **`0047` backfills invoice numbers** onto every succeeded payment that has none (14 of them
+     at audit time), in `paid_at` order, continuing each branch's own counter. It also revokes
+     `authenticated` execute on `next_invoice_number` — confirm with `has_function_privilege`
+     afterwards, per the trap below.
+2. **Then start P2**, in AUDIT-BACKLOG.md's listed order. M-2, M-5 and M-15 are the ones with
+   real user-visible consequences; L-3 (unbounded event tables) is the one that gets worse with
+   time.
 
-**An audit-log UI does not exist yet.** H-9 gives owners a readable trail via RLS, but nothing
-surfaces it. Worth a small screen once P1 is further along.
+**An audit-log UI still does not exist.** H-9 gives owners a readable trail via RLS, but nothing
+surfaces it. Worth a small screen.
+
+---
+
+## What P1 actually changed
+
+Full detail and the verification for each is in AUDIT-BACKLOG.md. In one line each:
+
+| ID | What changed | Migration |
+| --- | --- | --- |
+| **H-8** | Plan caps are counted with the organization's authority, not the caller's — staff counted 36 against a real 54 | `0044` |
+| **H-7 / L-9** | `notifications_update` dropped, insert narrowed to `created_by = auth.uid()` + owner-or-staff + branch, all policies retargeted to `authenticated` | `0045` |
+| **M-14** | Encrypted gateway/WhatsApp secrets moved to owner-only side tables and dropped from the staff-readable rows | `0046` |
+| **M-1** | Allocation and the write that uses the number happen in one statement; unnumbered payments backfilled | `0047` |
+| **M-11** | Reminders are idempotent (claim-before-send), resolved in the gym's own timezone, catch up a missed day, and surface in Settings | `0048` |
+| **M-12** | Failed webhook events are visible to the owner and retriable, without exposing the raw payload | `0049` |
+| **M-9** | Already shipped in `c55aabe` — verified, not rebuilt | — |
+| **M-8** (P2, pulled forward) | Staff temp passwords come from `crypto.randomInt`, not `Math.random()` | — |
+| **M-13** | An owner can move a member (and their terms — never their payments) between branches | — |
+| **M-3** | One shared limits module bounds every form field's length and range | — |
+| **M-10** | The weekly owner digest is real; the payment-due toggle is hidden rather than lying | `0050` |
+
+---
+
+## How P1 was verified, and what that does *not* cover
+
+This session had **no network egress to Supabase and no credentials**, so instead of guessing,
+**a real PostgreSQL 16 was started locally and the entire migration history applied to it.**
+
+That turned out to be the single most useful thing available here, and it is worth rebuilding
+rather than re-deriving:
+
+- `initdb` + `pg_ctl` from `/usr/lib/postgresql/16/bin` (server binaries are present even though
+  no cluster is). It must run as the `postgres` user, and **not out of the scratchpad** — that
+  directory's permissions get reset back to `0700 root` while the server is running, and
+  Postgres PANICs the moment the checkpointer cannot reach `pg_control`. Use `/var/lib/pgtest`.
+- A ~60-line Supabase shim: the `anon` / `authenticated` / `service_role` roles, an `auth`
+  schema with `users` + `uid()` + `jwt()`, a `storage` schema with `buckets`/`objects`/
+  `foldername()`, the `supabase_realtime` publication, and — deliberately — Supabase's own
+  `alter default privileges ... grant execute on functions to anon, authenticated,
+  service_role`. **Include that last one**, or the shim is more permissive than reality and the
+  "both revokes" trap silently passes. Roles are cluster-wide, so guard their creation with
+  `if not exists` or a second database aborts the shim.
+- RLS is exercised by `set local role authenticated; set local request.jwt.claim.sub = '<uuid>';`
+  inside a transaction — exactly how Supabase evaluates it.
+
+**Result: all 50 migrations apply cleanly to an empty database, zero failures**, and every P1
+behaviour was reproduced against real Postgres with a real owner / branch-scoped staff /
+trainer. The headline numbers, all measured rather than asserted:
+
+- **H-8's bug reproduces exactly**: 36 members visible to staff, 54 to the owner; the new
+  function returns 54 to both.
+- **M-1 is genuinely gapless**: a number allocated inside a transaction that then rolls back is
+  **not consumed** — the next allocation reissues it.
+- **M-13's "payments never move" is enforced by the database**, not by intent: `0042`'s
+  immutability trigger refuses an owner's attempt to change `payments.branch_id`.
+- **M-12's summary provably carries no payload** — checked against
+  `pg_get_function_result`, not by reading the SQL.
+
+Plus, outside the database: 35/35 validation assertions (M-3), 18/18 date assertions for the
+reminder window and digest weekday (M-11/M-10), both digest email states rendered and measured
+in Chromium at 375/640/900 (M-10), and `tsc` / `eslint` / `next build` clean throughout.
+
+**What this does not cover, stated plainly:**
+
+- **Nothing ran against the live project.** The local Postgres proves the SQL is correct and the
+  RLS behaves as intended; it says nothing about how the live project's four real tenants'
+  existing data survives these migrations.
+- **No signed-in browser pass.** There were no credentials and no egress, so the new UI —
+  the Reminder activity card, the gateway-events retry, the Move-branch sheet, every new
+  validation message — has not been clicked through.
+- **Nothing went through PostgREST or GoTrue.** The app's own round trips (the two new RPC
+  calls, the secrets fallback, the retry action) are reasoned from the code plus the database
+  behaviour above.
 
 ---
 
 ## Needs you, not code
 
+- **Apply `0044`–`0050`** — see "Do this first". The live project has four real tenants on it,
+  so whether and when is your call.
 - **M-16** — Supabase Dashboard → Authentication → enable leaked-password protection and raise
   the minimum length. One toggle; still flagged by the security advisor.
 - **M-19** — terms and privacy policy need drafting (and probably legal review) before charging
   Indian gyms for member-data processing under the DPDP Act. No `/terms` or `/privacy` route
   exists and there is no consent step at signup.
-- **`.env.local`'s `SUPABASE_SECRET_KEY` is a placeholder.** The Admin API returns "Invalid API
-  key", so signup / invite / password-reset are non-functional **locally**. Get the real one
-  from Supabase Dashboard → Project Settings → API Keys → `service_role`. Neither the Vercel nor
-  the Supabase MCP can retrieve it.
+- **`.env.local`'s `SUPABASE_SECRET_KEY` is a placeholder** (and in a fresh cloud session there
+  is no `.env.local` at all). The Admin API returns "Invalid API key", so signup / invite /
+  password-reset are non-functional **locally**. Get the real one from Supabase Dashboard →
+  Project Settings → API Keys → `service_role`.
 - **Re-check the "JWT issued at future" Vercel error group** after a few days of traffic. The
   retry fix (`73ee05f`) shipped *after* the last occurrence, so it is plausibly resolved but has
   not been observed working in production.
@@ -111,20 +147,34 @@ surfaces it. Worth a small screen once P1 is further along.
    `revoke … from anon` is a no-op (EXECUTE is granted to `PUBLIC` by default and `anon`
    inherits it). `revoke … from public` is *also* not enough (Supabase's default privileges add
    explicit role grants). This shipped wrong **twice** — `0038` and `0040` are the corrections.
-   Always confirm with `has_function_privilege()` afterwards.
+   Always confirm with `has_function_privilege()` afterwards. Every function added in `0044`,
+   `0047`, `0048` and `0049` writes both revokes and was checked this way.
 2. **Check what a policy is holding up before dropping it.** C-2 looked like a one-line policy
    drop, but `next_invoice_number()` was SECURITY INVOKER and *depended* on it — dropping it
    alone would have broken every payment in the app.
-3. **The in-app Browser pane holds a 0×0 viewport while hidden**, so React never paints and
+3. **RLS is row-level, so "can read the row" means "can read every column on it."** M-14 existed
+   entirely because the application code was careful and PostgREST is not obliged to be. If a
+   column must be narrower than its table, it needs its own table.
+4. **A SECURITY DEFINER function's own membership check is the only thing left.** Definer rights
+   turn "count my org's members" into a cross-tenant oracle unless the function itself refuses a
+   `p_org` the caller does not belong to. `0044`, `0047` and `0049` each do that first, before
+   anything else.
+5. **`subscriptions_update` has no WITH CHECK**, so Postgres reuses its USING clause for the new
+   row. A branch-scoped staff member moving a term to another branch is **refused**, not
+   filtered to zero rows — worth knowing before assuming a write "just does nothing".
+6. **The in-app Browser pane holds a 0×0 viewport while hidden**, so React never paints and
    dispatched clicks silently fail to land. Drive the installed Chrome headless over CDP
    instead — Node 22's global `WebSocket` speaks it, no npm install. Use real
    `Input.dispatchMouseEvent` / `Input.insertText`, not `element.click()`.
-4. **Most source files are CRLF.** Multi-line `perl`/Python replacements keyed on `\n` match
-   nothing and fail silently — use the Edit tool. Heredocs also mangle Windows backslash paths;
-   use forward slashes, which Windows accepts.
-5. **Semantics changed, so check call sites:** `revenue.totalMinor` now means **gross** (use
-   `netMinor` to display revenue), and `checkRateLimit` is **async**.
-6. **`confirmSupersede`, `observedAmountMinor` and `confirmDuplicate` are required inputs by
+7. **Most source files are CRLF.** Multi-line `perl`/Python replacements keyed on `\n` match
+   nothing and fail silently — read the file, replace exact substrings, write it back with
+   `newline=''`. Heredocs also mangle Windows backslash paths; use forward slashes.
+8. **Semantics changed, so check call sites:** `revenue.totalMinor` now means **gross** (use
+   `netMinor` to display revenue), `checkRateLimit` is **async**, `createNotification`'s
+   `createdBy` is now **required**, and `allocateInvoiceNumber` is gone — the replacement is
+   `attachInvoiceNumber(supabase, paymentId, orgName)`, called **after** the payment is
+   `succeeded`.
+9. **`confirmSupersede`, `observedAmountMinor` and `confirmDuplicate` are required inputs by
    design** — a new call site must decide deliberately rather than inheriting a permissive
    default. That is exactly how the webhook came to be missing C-1's amount check.
 
@@ -132,25 +182,27 @@ surfaces it. Worth a small screen once P1 is further along.
 
 ## Testing setup (throwaway, in scratchpad — rebuild as needed)
 
-A CDP driver over Node's global `WebSocket`, launching
-`C:/Program Files/Google/Chrome/Application/chrome.exe --headless=new
---remote-debugging-port=9333 --user-data-dir=<temp>`, then reading
-`http://127.0.0.1:9333/json/list` for the page target. Sign in as
-`owner@fitdesk.demo` / `FitDesk-Demo-2026!` (restored 2026-09-07 — the stored password no
-longer matched, which is what blocked the audit from signing in at all).
+**For SQL and RLS**: the local Postgres + shim described above. This is the cheapest way to
+prove a migration is right when there is no egress, and it caught two real problems this pass
+(a non-re-runnable `0046`, and a comment about RLS behaviour that the database disproved).
 
-Wait ~7s after navigation for Suspense to settle before asserting, prefer measuring
-(`getBoundingClientRect`, `elementFromPoint`, computed styles) over eyeballing screenshots —
-that is what turned the backdrop bug from a hunch into a number — and delete any rows a run
-creates.
+**For the signed-in UI** (needs credentials + egress, neither of which this session had): a CDP
+driver over Node's global `WebSocket`, launching Chrome headless with `--remote-debugging-port`,
+then reading `/json/list` for the page target. Sign in as `owner@fitdesk.demo` /
+`FitDesk-Demo-2026!` (restored 2026-09-07). Wait ~7s after navigation for Suspense to settle
+before asserting, prefer measuring (`getBoundingClientRect`, `elementFromPoint`, computed
+styles) over eyeballing screenshots, and delete any rows a run creates.
+
+**For emails**: render the template to a file and open it in Chromium at 375px, asserting
+`document.documentElement.scrollWidth <= window.innerWidth`. A screenshot alone hides overflow
+behind a scrollbar. `playwright` is not a project dependency — install it in the scratchpad.
 
 ---
 
 ## Working agreement
 
-Update this file and AUDIT-BACKLOG.md at the end of **each milestone**, then commit and push to
-`main`. `main` auto-deploys to Vercel, so unpushed work is not live.
+Update this file and AUDIT-BACKLOG.md at the end of **each milestone**, then commit and push.
+`main` auto-deploys to Vercel, so unpushed work is not live.
 
-Note another session has been committing to this same working tree concurrently
-(`898d315`, `ccc25c8`, and the `0043_payment_renewal_intent` work). Check `git status` before
+Other sessions have committed to this same working tree concurrently. Check `git status` before
 staging, and stage explicit paths rather than `git add -A`.
