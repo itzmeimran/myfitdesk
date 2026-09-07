@@ -2485,13 +2485,118 @@ the existing billing logic.
 - **Verified**: `tsc`, `eslint`, and `next build` (with a temporary
   placeholder `.env.local`, same build-only pattern as every other entry in
   this file, removed immediately after) all clean, including
-  `/onboarding/subscription` appearing in the build's route list. **Not
-  verified**: this environment has no egress to Supabase (see Known
-  gotchas), so migration 0031 hasn't run against the live project, the
-  seeded packages have never been fetched by a real request, plan-limit
-  enforcement has not been exercised against real counts, and the checkout
-  →  webhook → receipt-email chain has not been exercised end-to-end
-  against a live Razorpay account.
+  `/onboarding/subscription` appearing in the build's route list.
+- **Migrations `0031`, `0032` and `0033` have since been applied to the live
+  project** (by the owner via the SQL Editor — same route as every other
+  migration noted this way here), and the owner confirmed `/dashboard/billing`
+  renders the six seeded packages behind the Monthly/Yearly toggle. **Still
+  not verified**: plan-limit enforcement against real counts, and the
+  checkout → webhook → receipt-email chain end-to-end against a live
+  Razorpay account — no paid purchase has been made by anyone yet.
+
+### Billing/dashboard crash fixes + the post-payment loading screen
+
+Three faults reported from production and confirmed against this project's own
+Vercel runtime error groups (`get_runtime_errors`) rather than guessed at —
+worth remembering as the fastest way to diagnose "it's broken in prod" here,
+since Hobby-plan runtime *logs* are only retained an hour but the aggregated
+*error groups* go back days.
+
+1. **`/dashboard/billing` crashed on every single load** — "Functions cannot
+   be passed directly to Client Components". `PackagePicker` is a Client
+   Component and both call sites (the billing page and
+   `/onboarding/subscription`) are Server Components that were passing it a
+   `renderAction` render-prop. Functions cannot cross the RSC boundary.
+   Replaced with a serializable `mode: "billing" | "onboarding"` string; the
+   picker renders `BillingCheckoutButton` itself. `OnboardingCheckoutButton`
+   existed only to redirect after activation and is deleted —
+   `BillingCheckoutButton` now takes `activatedHref` instead of an
+   `onActivated` callback, which is also what let the overlay below survive
+   that navigation. **A render-prop is not a serializable prop: if a Server
+   Component needs to vary what a Client Component renders, pass data, not a
+   function.**
+2. **Intermittent 500s on `/dashboard`, `/dashboard/members`,
+   `/dashboard/billing`** — "JWT issued at future". Supabase Auth mints the
+   access token and PostgREST verifies it, and they are separate services
+   with separate clocks, so a token the proxy refreshed moments earlier can
+   arrive an instant "early" and be rejected outright. `getSessionContext`
+   threw on it, taking the whole page down. It now waits the skew out and
+   retries (`src/core/db/clock-skew.ts`, 150ms then 450ms). Deliberately
+   narrow: an *expired* token is not retried, since that could only fail
+   again.
+3. **`/onboarding/subscription` threw "useToast must be used within a
+   ToastProvider"** — the provider was mounted only in
+   `dashboard/layout.tsx`, but that route renders the same
+   `BillingCheckoutButton`. Added `src/app/onboarding/layout.tsx`.
+
+**A trap that cost most of a session, and will recur: a retry that re-issues
+the identical query inside one render pass does not retry.** Next memoizes
+`fetch` GETs with the same URL and options for the whole of a server render
+(its own docs, `functions/fetch.md` → "Memoization"), so fix 2 above was a
+complete no-op when first written — all three attempts were handed the first
+attempt's response, error and all, and `getSessionContext` threw exactly as
+it had before. `tsc`, `eslint`, `next build` and 13 passing unit tests were
+all blind to it, because the predicate and the loop are each correct in
+isolation. `createClient()` now takes `{ bustRequestMemoization: true }`,
+which attaches a per-call `AbortController` signal — Next's own documented
+opt-out — and only the retry path uses it, so ordinary reads keep the
+dedup that makes a layout and a page cost one round trip. **If you ever add
+another retry, poll, or read-after-write against Supabase in a Server
+Component, it needs that flag or it will silently read a stale response.**
+
+**The post-payment loading screen** (reported as "the package appears all of a
+sudden"): both checkouts cleared their pending state the moment verification
+returned, then called `router.refresh()` and moved on. `router.refresh()`
+returns void and settles whenever the RSC payload lands, so those seconds
+showed the *old* subscription with no indicator, and the swap was
+unannounced. `src/components/PaymentProcessingOverlay.tsx` (opaque, not a
+scrim — the stale page underneath is the whole problem) now covers the screen
+from capture until the refreshed page is on screen, driven by
+`src/features/payment-gateway/use-payment-settlement.ts`, which both
+checkouts share. Three things in that hook are easy to get wrong and are
+already handled: it latches on "the transition ran and has now finished"
+rather than `!isPending` (which closes the overlay one render too early); a
+sheet's own `onSettled` is deferred until after the refresh lands, because
+closing it earlier unmounts the button and takes the overlay with it; and any
+failure lowers the overlay, since a spinner is the wrong answer to a question
+the user has to act on. Also guarded here: a late Razorpay `ondismiss` could
+report "nothing has been charged" over a payment that had just succeeded, and
+the member checkout's verify call had no try/catch — which, with a blocking
+overlay, would have meant a screen that could never be dismissed.
+
+**How this was actually tested, since none of it can be caught by
+tsc/eslint/build.** This environment has no egress to Supabase and no
+credentials, so a stand-in Supabase was built in the scratchpad: GoTrue
+`/auth/v1/token` + `/auth/v1/user` + a real ES256-signed JWKS, and a
+PostgREST-shaped REST surface over controllable fixtures with injectable
+per-table failures. The real app then logged in through its own `/login` form
+in Chromium and was driven through 94 assertions (auth, all 11 dashboard
+routes, five billing states, onboarding, staff/trainer gating, branch
+scoping, empty states, checkout error handling, sign-out), plus 19 on the
+settlement hook and 13 on the skew predicate. That harness is what found the
+memoization bug — it only showed up as "the backend served one failure but
+the app saw three".
+
+Four things about that setup are worth knowing before rebuilding it:
+- **Test against `next build && next start`, not `next dev`.** Dev keeps a
+  Server Components HMR fetch cache (`serverComponentsHmrCache`, on by
+  default and documented in the same `fetch.md`) that serves earlier
+  responses, so injected failures never reach the app and fixture changes
+  appear to do nothing.
+- **Persist the mock's signing key to disk.** Regenerating it on restart
+  invalidates the JWKS the Next server has already cached, and every request
+  silently bounces to `/login`.
+- **Keep the failure budget in memory, not in the state file.** Concurrent
+  requests all read the same count and every one of them serves a failure,
+  which turns "fail once" into "fail always" — that masqueraded as an app bug
+  for a while.
+- **`getSessionContext` resolves ~4 times per navigation** (separate requests,
+  each with its own React `cache()` scope). Not a bug, but it means
+  per-request injection counts are not per-navigation counts.
+
+Package ids are real UUIDs and `createPackageOrder` validates them as such —
+a fixture using a readable string id fails with "Pick a package first.",
+which reads like a UI bug and is not one.
 
 ## Not built yet
 
@@ -2563,6 +2668,17 @@ above. Still to build:
   no network egress to `smtp.resend.com` by default, same shape as the Supabase/Meta egress
   gotchas above — add that host to the environment's egress allowlist to send a real email from a
   remote session.
+- **Two identical Supabase reads in one render pass are one read.** Next memoizes `fetch` GETs with
+  the same URL and options for the whole of a server render, so a deliberate re-query — a retry, a
+  poll, a read-after-write — is silently handed the first response, error and all. Pass
+  `createClient({ bustRequestMemoization: true })` for those (it attaches a per-call
+  `AbortController` signal, Next's documented opt-out); leave every ordinary read alone, since the
+  memoization is what makes a layout and a page cost one round trip. This shipped as a completely
+  no-op retry once already — see "Billing/dashboard crash fixes" above.
+- **`next dev` caches fetch responses across requests** (`serverComponentsHmrCache`, on by default).
+  Anything that depends on the database actually being re-read — testing against a stand-in backend,
+  checking that a fixture change took — must be run against `next build && next start`, or it will
+  quietly test stale data.
 - Next.js 16 renamed `middleware.ts` → `proxy.ts` and the export from `middleware` → `proxy`. This
   project already uses the new convention (`src/proxy.ts`). Don't recreate `middleware.ts`.
 - `src/core/db/database.types.ts` is hand-authored, not generated. It must include `Views`,
