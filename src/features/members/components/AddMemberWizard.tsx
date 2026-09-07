@@ -14,7 +14,7 @@ import { Toggle } from "@/components/Toggle";
 import { Avatar } from "@/components/Avatar";
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
 import { ButtonLabel } from "@/components/ButtonLabel";
-import { AddMemberIcon, UploadImageIcon, ConfirmIcon, BackIcon, NextIcon, CardIcon } from "@/core/ui/icons";
+import { AddMemberIcon, UploadImageIcon, CameraIcon, ConfirmIcon, BackIcon, NextIcon, CardIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
 function formatIsoDate(isoDate: string): string {
@@ -75,6 +75,7 @@ export function AddMemberWizard({
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
+  const avatarCameraInputRef = useRef<HTMLInputElement>(null);
 
   const [memberId, setMemberId] = useState<string | null>(null);
 
@@ -97,6 +98,27 @@ export function AddMemberWizard({
   const totalMinor = planPriceMinor + joiningFeeMinor;
   const totalRupees = (totalMinor / 100).toFixed(2);
   const currency = selectedPlan?.currency ?? "INR";
+
+  function handleAvatarFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    e.target.value = "";
+    if (file) {
+      // Fast feedback before the file is even attached to the form — the
+      // server re-checks both authoritatively (replaceMemberAvatar,
+      // features/members/actions.ts) regardless of what this catches.
+      if (!file.type.startsWith("image/")) {
+        setError("Choose an image file.");
+        return;
+      }
+      if (file.size > MAX_AVATAR_UPLOAD_BYTES) {
+        setError(`Image size must be less than ${AVATAR_MAX_SIZE_LABEL}.`);
+        return;
+      }
+    }
+    setError(null);
+    setAvatarFile(file);
+    setAvatarPreviewUrl(file ? URL.createObjectURL(file) : null);
+  }
 
   function reset() {
     setStep(1);
@@ -257,40 +279,38 @@ export function AddMemberWizard({
           <div className="flex flex-col gap-3">
             <div className="flex items-center gap-3">
               <Avatar url={avatarPreviewUrl} name={fullName || "?"} size={52} />
-              <button
-                type="button"
-                onClick={() => avatarInputRef.current?.click()}
-                className="flex items-center gap-2 text-[11.5px] font-bold text-accent"
-              >
-                <UploadImageIcon size={ICON_SIZE.button} aria-hidden />
-                {avatarPreviewUrl ? "Change photo" : "Add photo"}
-              </button>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <button
+                  type="button"
+                  onClick={() => avatarCameraInputRef.current?.click()}
+                  className="flex items-center gap-2 text-[11.5px] font-bold text-accent"
+                >
+                  <CameraIcon size={ICON_SIZE.button} aria-hidden />
+                  Take photo
+                </button>
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  className="flex items-center gap-2 text-[11.5px] font-bold text-accent"
+                >
+                  <UploadImageIcon size={ICON_SIZE.button} aria-hidden />
+                  {avatarPreviewUrl ? "Change photo" : "Upload photo"}
+                </button>
+              </div>
+              <input
+                ref={avatarCameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={handleAvatarFileChange}
+              />
               <input
                 ref={avatarInputRef}
                 type="file"
                 accept="image/*"
                 className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0] ?? null;
-                  e.target.value = "";
-                  if (file) {
-                    // Fast feedback before the file is even attached to the
-                    // form — the server re-checks both authoritatively
-                    // (replaceMemberAvatar, features/members/actions.ts)
-                    // regardless of what this catches.
-                    if (!file.type.startsWith("image/")) {
-                      setError("Choose an image file.");
-                      return;
-                    }
-                    if (file.size > MAX_AVATAR_UPLOAD_BYTES) {
-                      setError(`Image size must be less than ${AVATAR_MAX_SIZE_LABEL}.`);
-                      return;
-                    }
-                  }
-                  setError(null);
-                  setAvatarFile(file);
-                  setAvatarPreviewUrl(file ? URL.createObjectURL(file) : null);
-                }}
+                onChange={handleAvatarFileChange}
               />
             </div>
             <label className="flex flex-col gap-1.5">
