@@ -138,9 +138,18 @@ function drawSummary(doc: Doc, report: FinancialReport, startY: number): number 
 
   const cards: { label: string; value: string; note: string }[] = [
     {
-      label: "TOTAL REVENUE",
-      value: formatMoneyCode(report.revenue.totalMinor, report.currency),
-      note: changeNote(report.revenue.comparison.percentChange, report.period.previous.label),
+      // Net of refunds — see the matching note on the Reports page. A PDF is
+      // the copy most likely to be filed or handed to an accountant, so it
+      // must not report gross under a "revenue" heading.
+      label: report.revenue.refundedMinor > 0 ? "NET REVENUE" : "TOTAL REVENUE",
+      value: formatMoneyCode(report.revenue.netMinor, report.currency),
+      note:
+        report.revenue.refundedMinor > 0
+          ? `${formatMoneyCode(report.revenue.totalMinor, report.currency)} less ${formatMoneyCode(
+              report.revenue.refundedMinor,
+              report.currency,
+            )} refunded`
+          : changeNote(report.revenue.comparison.percentChange, report.period.previous.label),
     },
     {
       label: "SUCCESSFUL PAYMENTS",

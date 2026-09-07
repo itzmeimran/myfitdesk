@@ -73,9 +73,14 @@ export async function GET(request: NextRequest) {
       "Summary",
       ["Metric", "This period", "Previous period", "Change"],
       [
+        // Gross, refunds and net as three separate lines. A CSV is what gets
+        // reconciled against a bank statement, so the two components have to
+        // be visible rather than folded into one figure.
+        ["Collected (gross)", money(report.revenue.totalMinor), "", ""],
+        ["Refunds issued in this period", money(report.revenue.refundedMinor), "", ""],
         [
-          "Total revenue",
-          money(report.revenue.totalMinor),
+          "Net revenue",
+          money(report.revenue.netMinor),
           money(report.revenue.comparison.previousMinor),
           money(report.revenue.comparison.differenceMinor),
         ],

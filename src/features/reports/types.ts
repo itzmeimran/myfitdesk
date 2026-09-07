@@ -115,7 +115,17 @@ export type FinancialReport = {
   };
   scope: ReportScope;
   revenue: {
+    /** Gross collected in the period — every payment taken in it, including
+     * ones refunded later. Deliberately stable: re-running a closed month's
+     * report must give the same figure it gave when the month closed. */
     totalMinor: number;
+    /** Refunds that HAPPENED in this period, whenever the original payment
+     * was taken. Attributing them to the original month instead is what made
+     * a closed month's revenue silently shrink (audit finding H-3). */
+    refundedMinor: number;
+    /** `totalMinor - refundedMinor`. */
+    netMinor: number;
+    refunds: number;
     transactions: number;
     averageMinor: number;
     comparison: Comparison;

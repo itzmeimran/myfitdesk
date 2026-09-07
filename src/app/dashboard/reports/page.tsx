@@ -136,9 +136,20 @@ export default async function ReportsPage({
       ) : (
         <>
           <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {/* Net, not gross. `totalMinor` is what the period collected
+                (including payments refunded later, so a closed month never
+                changes); refunds are subtracted here, in the period they
+                actually happened. Showing gross as "revenue" would overstate
+                it — the refund note makes the difference explicit rather than
+                leaving the owner to wonder why the figure moved. */}
             <SummaryCard
-              label="Total revenue"
-              value={money(report.revenue.totalMinor)}
+              label={report.revenue.refundedMinor > 0 ? "Net revenue" : "Total revenue"}
+              value={money(report.revenue.netMinor)}
+              hint={
+                report.revenue.refundedMinor > 0
+                  ? `${money(report.revenue.totalMinor)} collected less ${money(report.revenue.refundedMinor)} refunded`
+                  : undefined
+              }
               comparison={report.revenue.comparison}
               comparisonLabel={report.period.previous.label}
               emphasis

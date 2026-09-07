@@ -57,13 +57,16 @@ type PaymentSlim = {
   method: Database["public"]["Tables"]["payments"]["Row"]["method"];
   status: Database["public"]["Tables"]["payments"]["Row"]["status"];
   paid_at: string;
+  /** When the refund happened — null unless status is `refunded`. Reports
+   * attribute a refund to this instant, not to `paid_at`. */
+  refunded_at: string | null;
   subscription_id: string | null;
   member_id: string;
   branch_id: string;
 };
 
 const PAYMENT_COLUMNS =
-  "amount_minor, currency, method, status, paid_at, subscription_id, member_id, branch_id";
+  "amount_minor, currency, method, status, paid_at, refunded_at, subscription_id, member_id, branch_id";
 
 async function fetchPaymentsInRange(
   supabase: SupabaseClient<Database>,
@@ -252,12 +255,34 @@ export async function getFinancialReport(
     inRange(r.paid_at, previous.fromInstant, previous.toInstantExclusive),
   );
 
-  const succeeded = currentRows.filter((r) => r.status === "succeeded");
-  const previousSucceeded = previousRows.filter((r) => r.status === "succeeded");
+  // "Collected in this period" includes payments later refunded: the money
+  // WAS taken then, and a closed month's figure must not change afterwards.
+  // Filtering on `status === "succeeded"` alone removed a refunded payment
+  // from its original month and recorded it in no other, so the same month's
+  // report gave different answers before and after a refund (audit finding
+  // H-3 — verified on real data: Demo Gym's June read ₹30,952, then ₹28,152
+  // once a 4 July refund landed, with nothing in July to explain it).
+  const isCollected = (r: PaymentSlim) => r.status === "succeeded" || r.status === "refunded";
+  const succeeded = currentRows.filter(isCollected);
+  const previousSucceeded = previousRows.filter(isCollected);
   const pending = currentRows.filter((r) => r.status === "pending_confirmation");
 
+  // Refunds belong to the period they HAPPENED in, which is often not the
+  // period that collected the original payment — so they are matched on
+  // `refunded_at` against the full scanned set, not against currentRows
+  // (whose membership is decided by `paid_at`). A refunded row with no
+  // `refunded_at` predates migration 0023; it falls back to `paid_at` so it
+  // still lands somewhere rather than being silently dropped.
+  const refundInstant = (r: PaymentSlim) => r.refunded_at ?? r.paid_at;
+  const isRefundIn = (r: PaymentSlim, range: { fromInstant: string; toInstantExclusive: string }) =>
+    r.status === "refunded" && inRange(refundInstant(r), range.fromInstant, range.toInstantExclusive);
+  const refundsThisPeriod = rows.filter((r) => isRefundIn(r, current));
+  const refundsPreviousPeriod = rows.filter((r) => isRefundIn(r, previous));
+
   const totalMinor = sumMinor(succeeded);
+  const refundedMinor = sumMinor(refundsThisPeriod);
   const previousTotalMinor = sumMinor(previousSucceeded);
+  const previousRefundedMinor = sumMinor(refundsPreviousPeriod);
   const avg = averageMinor(totalMinor, succeeded.length);
   const previousAvg = averageMinor(previousTotalMinor, previousSucceeded.length);
 
@@ -452,9 +477,14 @@ export async function getFinancialReport(
     scope,
     revenue: {
       totalMinor,
+      refundedMinor,
+      netMinor: totalMinor - refundedMinor,
+      refunds: refundsThisPeriod.length,
       transactions: succeeded.length,
       averageMinor: avg,
-      comparison: compare(totalMinor, previousTotalMinor),
+      // Compared net-to-net, so a period with heavy refunds doesn't read as
+      // growth against one without.
+      comparison: compare(totalMinor - refundedMinor, previousTotalMinor - previousRefundedMinor),
       transactionsComparison: compareCounts(succeeded.length, previousSucceeded.length),
       averageComparison: compare(avg, previousAvg),
     },
@@ -669,6 +699,9 @@ function emptyReport(
     scope,
     revenue: {
       totalMinor: 0,
+      refundedMinor: 0,
+      netMinor: 0,
+      refunds: 0,
       transactions: 0,
       averageMinor: 0,
       comparison: zero,

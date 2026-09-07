@@ -180,7 +180,17 @@ export async function getOverviewStats(
 }
 
 export type RevenueSummary = {
+  /** Net for the period: `grossMinor - refundedMinor`. This is the headline
+   * "Collected" figure. */
   collectedMinor: number;
+  /** Everything taken in the period, before refunds — including payments
+   * that were later refunded, because they genuinely were collected then. */
+  grossMinor: number;
+  /** Refunds that *happened* in this period, whenever the original payment
+   * was taken. Zero for most periods; surfaced so the Collected card can
+   * explain a gap between gross and net rather than just showing a smaller
+   * number than the owner expects. */
+  refundedMinor: number;
   pendingMinor: number;
   pendingCount: number;
   currency: string;
@@ -188,6 +198,8 @@ export type RevenueSummary = {
 
 export const EMPTY_REVENUE: RevenueSummary = {
   collectedMinor: 0,
+  grossMinor: 0,
+  refundedMinor: 0,
   pendingMinor: 0,
   pendingCount: 0,
   currency: "INR",
@@ -217,14 +229,31 @@ export async function getRevenueSummary(
 
   const monthStart = startOfMonthUtcIso(timeZone);
 
-  const [succeeded, pending] = await Promise.all([
+  // Gross deliberately includes rows now marked `refunded`. A payment taken
+  // in June and refunded in July WAS collected in June, and June's figure
+  // must not change afterwards — the old `.eq("status","succeeded")` filter
+  // silently removed it from the original month and recorded it nowhere
+  // else, so a month's reported revenue quietly shrank whenever a later
+  // refund was issued (audit finding H-3: Demo Gym's June went from ₹30,952
+  // to ₹28,152 with no line item anywhere explaining the difference).
+  const [collected, refunds, pending] = await Promise.all([
     supabase
       .from("payments")
       .select("amount_minor, currency")
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .eq("status", "succeeded")
+      .in("status", ["succeeded", "refunded"])
       .gte("paid_at", monthStart),
+    // Refunds are attributed to when the refund happened, not to when the
+    // original payment was taken — which is what puts them in the period the
+    // money actually left the till.
+    supabase
+      .from("payments")
+      .select("amount_minor, currency")
+      .eq("organization_id", organizationId)
+      .eq("branch_id", branchId)
+      .eq("status", "refunded")
+      .gte("refunded_at", monthStart),
     supabase
       .from("payments")
       .select("amount_minor, currency")
@@ -233,15 +262,24 @@ export async function getRevenueSummary(
       .eq("status", "pending_confirmation"),
   ]);
 
-  if (succeeded.error) throw new Error(`Failed to load revenue: ${succeeded.error.message}`);
+  if (collected.error) throw new Error(`Failed to load revenue: ${collected.error.message}`);
+  if (refunds.error) throw new Error(`Failed to load revenue: ${refunds.error.message}`);
   if (pending.error) throw new Error(`Failed to load revenue: ${pending.error.message}`);
 
-  const collectedMinor = (succeeded.data ?? []).reduce((sum, p) => sum + p.amount_minor, 0);
+  const grossMinor = (collected.data ?? []).reduce((sum, p) => sum + p.amount_minor, 0);
+  const refundedMinor = (refunds.data ?? []).reduce((sum, p) => sum + p.amount_minor, 0);
   const pendingRows = pending.data ?? [];
   const pendingMinor = pendingRows.reduce((sum, p) => sum + p.amount_minor, 0);
-  const currency = succeeded.data?.[0]?.currency ?? pendingRows[0]?.currency ?? "INR";
+  const currency = collected.data?.[0]?.currency ?? pendingRows[0]?.currency ?? "INR";
 
-  return { collectedMinor, pendingMinor, pendingCount: pendingRows.length, currency };
+  return {
+    collectedMinor: grossMinor - refundedMinor,
+    grossMinor,
+    refundedMinor,
+    pendingMinor,
+    pendingCount: pendingRows.length,
+    currency,
+  };
 }
 
 export type BranchStripItem = { id: string; name: string; active: number; expiring: number };
