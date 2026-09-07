@@ -43,7 +43,7 @@ export async function requestPasswordReset(
     return { error: parsed.error.issues[0]?.message ?? "Enter a valid email.", sent: false };
   }
 
-  if (!checkRateLimit(`forgot-password:${parsed.data.email}`, 3, 15 * 60 * 1000)) {
+  if (!(await checkRateLimit(`forgot-password:${parsed.data.email}`, 3, 15 * 60 * 1000))) {
     return { error: "Too many requests. Wait a few minutes and try again.", sent: false };
   }
 

@@ -22,7 +22,7 @@ export async function sendTestEmail(): Promise<SendTestEmailResult> {
   if (!ctx.email) {
     return { error: "Your account has no email on file." };
   }
-  if (!checkRateLimit(`email:test:${ctx.organization.id}`, 5, 10 * 60 * 1000)) {
+  if (!(await checkRateLimit(`email:test:${ctx.organization.id}`, 5, 10 * 60 * 1000))) {
     return { error: "Too many test emails sent. Wait a few minutes and try again." };
   }
 

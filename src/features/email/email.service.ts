@@ -36,7 +36,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
   if (!EMAIL_RE.test(input.to)) {
     return { ok: false, error: "That doesn't look like a valid email address." };
   }
-  if (!checkRateLimit(`email:${input.organizationId}`, 60, 60 * 1000)) {
+  if (!(await checkRateLimit(`email:${input.organizationId}`, 60, 60 * 1000))) {
     return { ok: false, error: "Too many emails sent in the last minute. Try again shortly." };
   }
 

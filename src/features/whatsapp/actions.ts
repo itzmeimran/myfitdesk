@@ -57,7 +57,7 @@ export async function connectWhatsAppAccount(input: {
     return { error: "Only an owner can connect WhatsApp." };
   }
 
-  if (!checkRateLimit(`whatsapp:connect:${ctx.organization.id}`, 5, 10 * 60 * 1000)) {
+  if (!(await checkRateLimit(`whatsapp:connect:${ctx.organization.id}`, 5, 10 * 60 * 1000))) {
     return { error: "Too many connection attempts. Wait a few minutes and try again." };
   }
 
@@ -169,7 +169,7 @@ export async function testWhatsAppConnection(): Promise<WhatsAppActionResult> {
     return { error: "Only an owner can test the WhatsApp connection." };
   }
 
-  if (!checkRateLimit(`whatsapp:test:${ctx.organization.id}`, 10, 5 * 60 * 1000)) {
+  if (!(await checkRateLimit(`whatsapp:test:${ctx.organization.id}`, 10, 5 * 60 * 1000))) {
     return { error: "Too many test attempts. Wait a few minutes and try again." };
   }
 

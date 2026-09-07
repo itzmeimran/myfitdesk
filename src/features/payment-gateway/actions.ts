@@ -41,7 +41,7 @@ export async function connectPaymentGateway(input: {
     return { error: "Only an owner can connect a payment gateway." };
   }
 
-  if (!checkRateLimit(`payment-gateway:connect:${ctx.organization.id}`, 5, 10 * 60 * 1000)) {
+  if (!(await checkRateLimit(`payment-gateway:connect:${ctx.organization.id}`, 5, 10 * 60 * 1000))) {
     return { error: "Too many connection attempts. Wait a few minutes and try again." };
   }
 
@@ -124,7 +124,7 @@ export async function sendPaymentLink(paymentId: string): Promise<SendPaymentLin
   }
 
   const ctx = await getSessionContext();
-  if (!checkRateLimit(`payment-gateway:send-link:${ctx.organization.id}`, 20, 10 * 60 * 1000)) {
+  if (!(await checkRateLimit(`payment-gateway:send-link:${ctx.organization.id}`, 20, 10 * 60 * 1000))) {
     return { error: "Too many link requests. Wait a few minutes and try again." };
   }
 

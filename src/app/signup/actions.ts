@@ -171,7 +171,7 @@ export async function resendConfirmationEmail(
     return { error: parsed.error.issues[0]?.message ?? "Enter a valid email.", resent: false };
   }
 
-  if (!checkRateLimit(`resend-confirmation:${parsed.data.email}`, 3, 10 * 60 * 1000)) {
+  if (!(await checkRateLimit(`resend-confirmation:${parsed.data.email}`, 3, 10 * 60 * 1000))) {
     return { error: "Too many requests. Wait a few minutes and try again.", resent: false };
   }
 

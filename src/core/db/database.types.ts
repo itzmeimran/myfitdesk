@@ -745,6 +745,31 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: string;
       };
+      /** migration 0039 — true when the call may proceed, false when the key
+       * is over its limit for the current window. service_role only. */
+      consume_rate_limit: {
+        Args: {
+          p_key: string;
+          p_limit: number;
+          p_window_ms: number;
+        };
+        Returns: boolean;
+      };
+      prune_rate_limits: {
+        Args: Record<PropertyKey, never>;
+        Returns: number;
+      };
+      /** migration 0041 — yes/no only. Lets a staff member be warned about a
+       * duplicate a colleague recorded, without widening payments_select. */
+      recent_duplicate_payment_exists: {
+        Args: {
+          p_member_id: string;
+          p_amount_minor: number;
+          p_method: string;
+          p_window_minutes?: number;
+        };
+        Returns: boolean;
+      };
     };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;

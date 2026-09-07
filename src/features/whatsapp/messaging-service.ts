@@ -30,7 +30,7 @@ export type SendWhatsAppMessageResult = { ok: true; messageId: string } | { ok: 
  * send → record result" sequence Feature 6 describes, every time.
  */
 export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Promise<SendWhatsAppMessageResult> {
-  if (!checkRateLimit(`whatsapp:send:${input.organizationId}`, 30, 60 * 1000)) {
+  if (!(await checkRateLimit(`whatsapp:send:${input.organizationId}`, 30, 60 * 1000))) {
     return { ok: false, error: "Too many WhatsApp messages sent in the last minute. Try again shortly." };
   }
 

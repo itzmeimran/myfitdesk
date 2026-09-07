@@ -55,7 +55,7 @@ export async function createPackageOrder(packageId: string): Promise<CreatePacka
   if (ctx.role !== "owner") {
     return { error: "Only an owner can buy or renew a package." };
   }
-  if (!checkRateLimit(`billing:order:${ctx.organization.id}`, 20, 10 * 60 * 1000)) {
+  if (!(await checkRateLimit(`billing:order:${ctx.organization.id}`, 20, 10 * 60 * 1000))) {
     return { error: "Too many attempts. Wait a few minutes and try again." };
   }
 
