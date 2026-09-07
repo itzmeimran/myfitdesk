@@ -1,4 +1,4 @@
-# Handoff — pre-launch audit remediation
+# Audit handoff — pre-launch remediation
 
 **Read this first if you are picking the audit work back up.** It is the "where things stand"
 file; [AUDIT-BACKLOG.md](AUDIT-BACKLOG.md) is the full P0/P1/P2 item list with per-finding

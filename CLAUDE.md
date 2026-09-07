@@ -6,7 +6,7 @@ Gym management SaaS. Full architecture blueprint is in [plan.md](plan.md) — re
 structural decisions (tenancy, RLS, money, notifications). This file is the fast-orientation layer:
 what's actually built vs. planned, exactly as of the last session.
 
-**Picking the audit work back up? Start with [HANDOFF.md](HANDOFF.md)** — where things stand,
+**Picking the audit work back up? Start with [AUDIT-HANDOFF.md](AUDIT-HANDOFF.md)** — where things stand,
 what to do next and in what order, what needs the owner rather than code, and the traps this
 work already hit (silent `revoke` failures, CRLF defeating multi-line replacements, the 0×0
 Browser pane). [AUDIT-BACKLOG.md](AUDIT-BACKLOG.md) is the full prioritised P0/P1/P2 list from
