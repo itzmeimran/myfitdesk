@@ -215,9 +215,30 @@ rather than reintroducing a second date concept.
 
 ## P1 — first 30–60 days
 
+**H-9 is done** (migration `0042`, applied). `audit_log` is append-only from every client's
+point of view — an owner may read their own org's trail and can delete **0**, update **0** and
+forge **0** rows; staff and trainers read none. Triggers cover `payments`,
+`member_subscriptions`, `membership_plans` and `staff_memberships`, capturing actor,
+before/after and `changed_fields` (a no-op UPDATE is skipped rather than recorded as noise).
+
+The other half closes the hole itself: a settled payment's `amount_minor`, `currency`,
+`method`, `paid_at`, `member_id`, `branch_id`, `organization_id` and `created_at` are now
+**immutable**. Verified against the whole codebase first — no code path updates any of them on
+an existing payment, so this breaks nothing; `postgres` is exempt so a deliberate correction is
+still possible from SQL, which is the friction this is for.
+
+Verified live: an owner token's amount rewrite and back-dating are both **refused**, while a
+legitimate refund still succeeds (160 rows, 160 audit rows, actor captured,
+`changed_fields = status,refunded_at,refunded_by`). Then through the real UI: recording a
+payment produced an `INSERT` audit row with the actor set, and Overview/Members/Payments/
+Reports/Plans all still load. Test rows removed afterwards.
+
+**Still to build:** nothing surfaces the trail — an owner-facing audit screen is a follow-up.
+
+
 | ID | Title | Status |
 | --- | --- | --- |
-| H-9 | No audit log; owner can rewrite settled payments untraceably | `[ ]` |
+| H-9 | No audit log; owner can rewrite settled payments untraceably | `[x]` **applied** (`0042`) |
 | H-8 | Plan member-limit under-counts for branch-scoped staff (36 vs 54) | `[ ]` |
 | H-7 | Staff can rewrite/falsify any notification in the org | `[ ]` |
 | M-14 | Encrypted gateway/WhatsApp secrets readable by staff via PostgREST | `[ ]` |
