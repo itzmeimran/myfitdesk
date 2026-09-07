@@ -1,9 +1,10 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
-import { getNotificationPreferences } from "@/features/settings/queries";
+import { getNotificationPreferences, listRecentReminderFailures } from "@/features/settings/queries";
 import { GymProfileForm } from "@/features/settings/components/GymProfileForm";
 import { GymLogoUpload } from "@/features/settings/components/GymLogoUpload";
 import { ReminderPreferencesForm } from "@/features/settings/components/ReminderPreferencesForm";
+import { ReminderActivityCard } from "@/features/settings/components/ReminderActivityCard";
 import { MembershipPolicyForm } from "@/features/settings/components/MembershipPolicyForm";
 import { SendTestEmailButton } from "@/features/email/components/SendTestEmailButton";
 import { ExportMembersButton } from "@/features/settings/components/ExportMembersButton";
@@ -31,6 +32,9 @@ export default async function SettingsPage() {
 
   const supabase = await createClient();
   const preferences = await getNotificationPreferences(supabase, ctx.organization.id);
+  // Owner-only: reminder_dispatches is readable by the owner alone (0048),
+  // and a staff member has no reminder settings to reason about anyway.
+  const reminderFailures = isOwner ? await listRecentReminderFailures(supabase, ctx.organization.id) : [];
 
   if (!isOwner) {
     return (
@@ -92,6 +96,12 @@ export default async function SettingsPage() {
         paymentRemindersEnabled={preferences.paymentRemindersEnabled}
         weeklyDigestEnabled={preferences.weeklyDigestEnabled}
         defaultChannel={preferences.defaultChannel}
+      />
+      <ReminderActivityCard
+        remindersEnabled={preferences.renewalRemindersEnabled}
+        lastRunAt={preferences.remindersLastRunAt}
+        failures={reminderFailures}
+        timeZone={org.default_timezone}
       />
       <MembershipPolicyForm gracePeriodDays={org.grace_period_days} weekStart={org.week_start} />
 

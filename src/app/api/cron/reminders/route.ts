@@ -6,9 +6,26 @@ import { getTransporter, isEmailConfigured } from "@/features/email/transporter"
 import { describeEmailError } from "@/features/email/errors";
 import { membershipRenewalReminderEmail, membershipExpiredEmail, gymContactInfoFromOrg } from "@/features/email/templates";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
-import { addDaysIso, todayIsoDate } from "@/core/membership/status";
+import { addDaysIso, todayIsoInTimeZone } from "@/core/membership/status";
 
 const RENEWAL_LEAD_DAYS = 3;
+
+/**
+ * How many days back a run will look for reminders it should already have
+ * sent. A missed day — a deploy window, a Vercel run that never fired, a
+ * 500 — used to lose that day's reminders permanently, because the next
+ * run matched an exact day offset that had already moved on. With
+ * reminder_dispatches (migration 0048) making every send idempotent, a
+ * window is safe: anything already sent is skipped by the unique key, and
+ * anything missed goes out late rather than not at all.
+ *
+ * Three days is a judgement call: long enough to ride out a weekend
+ * outage, short enough that a gym coming back from a long one is not
+ * suddenly emailing members about a membership that expired last week.
+ */
+const CATCH_UP_DAYS = 3;
+
+type ReminderKind = "membership_renewal_reminder" | "membership_expired";
 
 type ReminderSubscription = {
   id: string;
@@ -18,42 +35,64 @@ type ReminderSubscription = {
   end_date: string;
 };
 
+type OrgRow = {
+  id: string;
+  name: string;
+  default_timezone: string;
+  grace_period_days: number;
+  address_line: string | null;
+  city: string | null;
+  state: string | null;
+  postal_code: string | null;
+  contact_phone: string | null;
+  contact_email: string | null;
+  opens_at: string | null;
+  closes_at: string | null;
+};
+
 /**
  * The scheduled job CLAUDE.md's own "Not built yet" list has flagged since
  * the first pass: notification_preferences and the renewal/expired email
  * templates existed, but nothing ever ran on a schedule to use them.
- * Wired up here as a Vercel Cron target (see vercel.json) rather than a
- * new always-on process — this app has no other background worker, and
- * Vercel Cron just hits this URL on a schedule with the shared secret
- * below.
+ * Wired up as a Vercel Cron target (see vercel.json) rather than a new
+ * always-on process — this app has no other background worker.
  *
  * Lives outside src/features/** for the same reason the WhatsApp/payment
- * webhooks do: it runs with no signed-in user (Vercel calls it directly,
- * not a member of any org), so it needs the service client — one of the
- * few carve-outs eslint.config.mjs allows. Every write below is scoped to
- * organizations this route itself resolves from notification_preferences,
- * never to anything a request parameter could influence.
+ * webhooks do: it runs with no signed-in user, so it needs the service
+ * client — one of the few carve-outs eslint.config.mjs allows. Every write
+ * below is scoped to organizations this route itself resolves from
+ * notification_preferences, never to anything a request parameter could
+ * influence.
  *
- * Sends two of the five previously-unwired templates (CLAUDE.md "Not built
- * yet" #3): a renewal-reminder email RENEWAL_LEAD_DAYS before a
- * membership's end_date, and an expired-membership notice the day after it
- * lapses. Both are gated on the one notification_preferences.
- * renewal_reminders_enabled toggle Settings already collects — there's no
- * separate "expired" toggle, and an expiry notice reads as part of the
- * same "renew this membership" family rather than a distinct concept.
- * payment_reminders_enabled is intentionally not wired here — this schema
- * has no due-date/installment concept to trigger a payment reminder from
- * (see the codebase review that flagged this), so building one would mean
- * inventing a trigger point rather than using a real one.
+ * Sends two of the previously-unwired templates (CLAUDE.md "Not built yet"
+ * #3): a renewal reminder RENEWAL_LEAD_DAYS before a membership's
+ * end_date, and an expired notice once the gym's own grace period has
+ * elapsed. Both are gated on the single
+ * notification_preferences.renewal_reminders_enabled toggle Settings
+ * already collects — there is no separate "expired" toggle, and an expiry
+ * notice reads as part of the same "renew this membership" family.
+ * payment_reminders_enabled is intentionally not wired here: this schema
+ * has no due-date/instalment concept to trigger a payment reminder from,
+ * so building one would mean inventing a trigger point rather than using a
+ * real one.
  *
- * No dedupe column exists (member_subscriptions has no
- * "last_renewal_reminder_sent_at"), so correctness relies on this running
- * exactly once per calendar day and matching an *exact* day offset
- * (today+3 / yesterday) rather than a range — a subscription's end_date
- * only equals "today+3" on one calendar day, so one run/day sends each
- * reminder exactly once as long as the cron doesn't fire twice the same
- * day or skip a day outright. Acceptable for a courtesy reminder; not
- * worth a new column for yet.
+ * Audit finding M-11 changed three things about how it runs (see migration
+ * 0048 for the full reasoning):
+ *
+ *  - **Dedupe is real.** A `reminder_dispatches` row is claimed before each
+ *    email is attempted, and its unique key `(subscription_id, kind,
+ *    due_date)` is what makes the claim exclusive. Two runs on the same day
+ *    send one email, not two.
+ *  - **"Today" is the gym's own date**, resolved per organization from
+ *    `organizations.default_timezone`, not the server's UTC date. Previously the
+ *    offsets were correct only by luck of the 03:00 UTC schedule.
+ *  - **A missed day is recoverable.** Each kind is matched over a
+ *    CATCH_UP_DAYS window rather than one exact date, which is only safe
+ *    because of the dedupe above.
+ *
+ * It is also no longer silent: `notification_preferences.reminders_last_run_at`
+ * is stamped per organization on every run, every failed send is recorded
+ * on its dispatch row with the error, and Settings surfaces both.
  */
 export async function GET(request: NextRequest) {
   if (!serverEnv.CRON_SECRET) {
@@ -93,52 +132,90 @@ export async function GET(request: NextRequest) {
   const { data: orgs, error: orgsError } = await supabase
     .from("organizations")
     .select(
-      "id, name, grace_period_days, address_line, city, state, postal_code, contact_phone, contact_email, opens_at, closes_at",
+      "id, name, default_timezone, grace_period_days, address_line, city, state, postal_code, contact_phone, contact_email, opens_at, closes_at",
     )
     .in("id", enabledOrgIds);
   if (orgsError) {
     return NextResponse.json({ error: orgsError.message }, { status: 500 });
   }
-  const gymNameByOrg = new Map((orgs ?? []).map((o) => [o.id, o.name]));
-  const gymInfoByOrg = new Map((orgs ?? []).map((o) => [o.id, gymContactInfoFromOrg(o)]));
 
-  const todayStr = todayIsoDate();
-  const renewalDate = addDaysIso(todayStr, RENEWAL_LEAD_DAYS);
+  const transporter = getTransporter();
+  let sent = 0;
+  let failed = 0;
+  let skipped = 0;
+  const orgErrors: { organizationId: string; error: string }[] = [];
+
+  for (const org of (orgs ?? []) as OrgRow[]) {
+    try {
+      const result = await runForOrganization(supabase, transporter, org);
+      sent += result.sent;
+      failed += result.failed;
+      skipped += result.skipped;
+    } catch (err) {
+      // One gym's failure must not stop every other gym's reminders. The
+      // whole point of this finding is that a silent stop is worse than a
+      // partial run, so this is recorded and reported rather than thrown.
+      orgErrors.push({ organizationId: org.id, error: err instanceof Error ? err.message : "Unknown error" });
+    }
+  }
+
+  return NextResponse.json(
+    { sent, failed, skipped, organizations: (orgs ?? []).length, errors: orgErrors },
+    // A run that could not complete for some gym is a real failure, and a
+    // non-200 is what makes Vercel's own cron log show it as one instead of
+    // burying it in a body nobody reads.
+    { status: orgErrors.length > 0 ? 500 : 200 },
+  );
+}
+
+async function runForOrganization(
+  supabase: ReturnType<typeof createServiceClient>,
+  transporter: ReturnType<typeof getTransporter>,
+  org: OrgRow,
+): Promise<{ sent: number; failed: number; skipped: number }> {
+  // The gym's own calendar date, not the server's. An Asia/Kolkata gym is
+  // 5h30m ahead of UTC, so for several hours a day the two disagree, and
+  // every offset below is measured in the gym's days.
+  //
+  // organizations.default_timezone, not the branch's own: a reminder is
+  // sent per membership term and branches may keep different timezones, but
+  // a reminder's tolerance is a day and CATCH_UP_DAYS already spans more
+  // than any real offset between them. Reading each branch's timezone would
+  // cost a query per organization to move a boundary by hours.
+  const todayStr = todayIsoInTimeZone(org.default_timezone);
+
+  // A renewal reminder is due when end_date is RENEWAL_LEAD_DAYS away; the
+  // window looks at the days it *was* due too, so a missed run catches up.
+  const renewalDueDates = windowEndingAt(addDaysIso(todayStr, RENEWAL_LEAD_DAYS), CATCH_UP_DAYS);
+  // An expiry notice is due once the term's end_date plus the gym's grace
+  // period is behind us — matching deriveMembershipStatus, which still
+  // shows the member as Expiring, not Expired, until grace elapses.
+  const expiredDueDates = windowEndingAt(addDaysIso(todayStr, -1 - org.grace_period_days), CATCH_UP_DAYS);
 
   const subscriptionColumns = "id, member_id, organization_id, plan_name_snapshot, end_date";
-  const renewalRes = await supabase
-    .from("member_subscriptions")
-    .select(subscriptionColumns)
-    .in("organization_id", enabledOrgIds)
-    .eq("status", "active")
-    .is("deleted_at", null)
-    .eq("end_date", renewalDate);
 
-  if (renewalRes.error) return NextResponse.json({ error: renewalRes.error.message }, { status: 500 });
+  const [renewalRes, expiredRes] = await Promise.all([
+    supabase
+      .from("member_subscriptions")
+      .select(subscriptionColumns)
+      .eq("organization_id", org.id)
+      .eq("status", "active")
+      .is("deleted_at", null)
+      .in("end_date", renewalDueDates),
+    supabase
+      .from("member_subscriptions")
+      .select(subscriptionColumns)
+      .eq("organization_id", org.id)
+      .eq("status", "active")
+      .is("deleted_at", null)
+      .in("end_date", expiredDueDates),
+  ]);
 
-  // Queried per org (not batched with one shared expiredDate) because
-  // organizations.grace_period_days shifts when a lapsed term actually
-  // counts as "expired" — sending the expired-notice email during a gym's
-  // own grace period would contradict deriveMembershipStatus, which still
-  // shows that member as "Expiring" (not "Expired") until grace elapses.
-  const expiredResults = await Promise.all(
-    (orgs ?? []).map((o) =>
-      supabase
-        .from("member_subscriptions")
-        .select(subscriptionColumns)
-        .eq("organization_id", o.id)
-        .eq("status", "active")
-        .is("deleted_at", null)
-        .eq("end_date", addDaysIso(todayStr, -1 - o.grace_period_days)),
-    ),
-  );
-  for (const r of expiredResults) {
-    if (r.error) return NextResponse.json({ error: r.error.message }, { status: 500 });
-  }
-  const expiredRes = { data: expiredResults.flatMap((r) => r.data ?? []) };
+  if (renewalRes.error) throw new Error(renewalRes.error.message);
+  if (expiredRes.error) throw new Error(expiredRes.error.message);
 
-  const renewalSubs = renewalRes.data ?? [];
-  const expiredSubs = expiredRes.data ?? [];
+  const renewalSubs = (renewalRes.data ?? []) as ReminderSubscription[];
+  const expiredSubs = (expiredRes.data ?? []) as ReminderSubscription[];
   const memberIds = [...new Set([...renewalSubs, ...expiredSubs].map((s) => s.member_id))];
 
   const membersById = new Map<string, { email: string | null; first_name: string; last_name: string | null }>();
@@ -148,72 +225,153 @@ export async function GET(request: NextRequest) {
       .select("id, email, first_name, last_name")
       .in("id", memberIds)
       .is("deleted_at", null);
-    if (membersError) return NextResponse.json({ error: membersError.message }, { status: 500 });
+    if (membersError) throw new Error(membersError.message);
     for (const m of members ?? []) membersById.set(m.id, m);
   }
 
-  const transporter = getTransporter();
+  const gymInfo = gymContactInfoFromOrg(org);
   let sent = 0;
   let failed = 0;
+  let skipped = 0;
 
-  async function sendOne(sub: ReminderSubscription, kind: "membership_renewal_reminder" | "membership_expired") {
+  const work: { sub: ReminderSubscription; kind: ReminderKind }[] = [
+    ...renewalSubs.map((sub) => ({ sub, kind: "membership_renewal_reminder" as const })),
+    ...expiredSubs.map((sub) => ({ sub, kind: "membership_expired" as const })),
+  ];
+
+  for (const { sub, kind } of work) {
     const member = membersById.get(sub.member_id);
-    if (!member?.email) return; // email is optional on members — silently skip, same as every other email trigger in this app
+    // email is optional on members — record the skip rather than silently
+    // dropping it, so "why didn't Priya get a reminder?" has an answer.
+    const recipient = member?.email ?? null;
 
-    const gymName = gymNameByOrg.get(sub.organization_id) ?? "your gym";
-    const memberName = [member.first_name, member.last_name].filter(Boolean).join(" ");
-    const expiryDate = formatIsoDateForDisplay(sub.end_date);
-    const { subject, html, text } =
-      kind === "membership_renewal_reminder"
-        ? membershipRenewalReminderEmail({
-            memberName,
-            gymName,
-            membershipName: sub.plan_name_snapshot,
-            expiryDate,
-            gymInfo: gymInfoByOrg.get(sub.organization_id),
-          })
-        : membershipExpiredEmail({
-            memberName,
-            gymName,
-            membershipName: sub.plan_name_snapshot,
-            expiryDate,
-            gymInfo: gymInfoByOrg.get(sub.organization_id),
-          });
+    // Claim first, send second. The insert is the lock: its unique key
+    // means a concurrent or repeated run loses here and sends nothing.
+    const claim = await supabase.from("reminder_dispatches").insert({
+      organization_id: org.id,
+      subscription_id: sub.id,
+      member_id: sub.member_id,
+      kind,
+      due_date: sub.end_date,
+      status: recipient ? "sent" : "skipped",
+      recipient,
+      error_message: recipient ? null : "No email address on file for this member.",
+    });
 
-    try {
-      const info = await transporter.sendMail({
-        from: `${serverEnv.EMAIL_FROM_NAME ?? "MyFitDesk"} <${serverEnv.EMAIL_FROM ?? "no-reply@myfitdesk.app"}>`,
-        to: member.email,
-        subject,
-        html,
-        text,
-      });
-      await supabase.from("email_log").insert({
-        organization_id: sub.organization_id,
-        member_id: sub.member_id,
-        recipient: member.email,
-        email_type: kind,
-        subject,
-        status: "sent",
-        provider_message_id: typeof info.messageId === "string" ? info.messageId : null,
-      });
+    if (claim.error) {
+      // 23505 — already dispatched. This is the dedupe working, not a
+      // problem.
+      if (claim.error.code === "23505") {
+        skipped += 1;
+        continue;
+      }
+      if (isMissingTableError(claim.error)) {
+        // Migration 0048 not applied on this deployment yet. Sending
+        // without a dedupe record would reintroduce the exact double-send
+        // this finding is about, so stop rather than send blind.
+        throw new Error("reminder_dispatches table isn't present on this deployment yet; skipping reminders.");
+      }
+      throw new Error(claim.error.message);
+    }
+
+    if (!recipient) {
+      skipped += 1;
+      continue;
+    }
+
+    const outcome = await sendOne({ transporter, supabase, org, sub, kind, member: member!, gymInfo });
+    if (outcome.ok) {
       sent += 1;
-    } catch (err) {
-      await supabase.from("email_log").insert({
-        organization_id: sub.organization_id,
-        member_id: sub.member_id,
-        recipient: member.email,
-        email_type: kind,
-        subject,
-        status: "failed",
-        error_message: describeEmailError(err),
-      });
+    } else {
       failed += 1;
+      await supabase
+        .from("reminder_dispatches")
+        .update({ status: "failed", error_message: outcome.error })
+        .eq("subscription_id", sub.id)
+        .eq("kind", kind)
+        .eq("due_date", sub.end_date);
     }
   }
 
-  for (const sub of renewalSubs) await sendOne(sub, "membership_renewal_reminder");
-  for (const sub of expiredSubs) await sendOne(sub, "membership_expired");
+  // Stamped whether or not anything was sent — a value that stops moving is
+  // how "the job silently stopped running" becomes visible in Settings.
+  const stamp = await supabase
+    .from("notification_preferences")
+    .update({ reminders_last_run_at: new Date().toISOString() })
+    .eq("organization_id", org.id);
+  if (stamp.error && !isMissingTableError(stamp.error) && stamp.error.code !== "PGRST204" && stamp.error.code !== "42703") {
+    throw new Error(stamp.error.message);
+  }
 
-  return NextResponse.json({ sent, failed, renewalCandidates: renewalSubs.length, expiredCandidates: expiredSubs.length });
+  return { sent, failed, skipped };
+}
+
+/** `[end - (days - 1) … end]` as ISO dates, oldest first. */
+function windowEndingAt(endIso: string, days: number): string[] {
+  const out: string[] = [];
+  for (let back = days - 1; back >= 0; back -= 1) out.push(addDaysIso(endIso, -back));
+  return out;
+}
+
+async function sendOne(args: {
+  transporter: ReturnType<typeof getTransporter>;
+  supabase: ReturnType<typeof createServiceClient>;
+  org: OrgRow;
+  sub: ReminderSubscription;
+  kind: ReminderKind;
+  member: { email: string | null; first_name: string; last_name: string | null };
+  gymInfo: ReturnType<typeof gymContactInfoFromOrg>;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { transporter, supabase, org, sub, kind, member, gymInfo } = args;
+  const recipient = member.email!;
+  const memberName = [member.first_name, member.last_name].filter(Boolean).join(" ");
+  const expiryDate = formatIsoDateForDisplay(sub.end_date);
+  const { subject, html, text } =
+    kind === "membership_renewal_reminder"
+      ? membershipRenewalReminderEmail({
+          memberName,
+          gymName: org.name,
+          membershipName: sub.plan_name_snapshot,
+          expiryDate,
+          gymInfo,
+        })
+      : membershipExpiredEmail({
+          memberName,
+          gymName: org.name,
+          membershipName: sub.plan_name_snapshot,
+          expiryDate,
+          gymInfo,
+        });
+
+  try {
+    const info = await transporter.sendMail({
+      from: `${serverEnv.EMAIL_FROM_NAME ?? "MyFitDesk"} <${serverEnv.EMAIL_FROM ?? "no-reply@myfitdesk.app"}>`,
+      to: recipient,
+      subject,
+      html,
+      text,
+    });
+    await supabase.from("email_log").insert({
+      organization_id: org.id,
+      member_id: sub.member_id,
+      recipient,
+      email_type: kind,
+      subject,
+      status: "sent",
+      provider_message_id: typeof info.messageId === "string" ? info.messageId : null,
+    });
+    return { ok: true };
+  } catch (err) {
+    const error = describeEmailError(err);
+    await supabase.from("email_log").insert({
+      organization_id: org.id,
+      member_id: sub.member_id,
+      recipient,
+      email_type: kind,
+      subject,
+      status: "failed",
+      error_message: error,
+    });
+    return { ok: false, error };
+  }
 }

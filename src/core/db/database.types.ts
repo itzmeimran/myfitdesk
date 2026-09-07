@@ -435,6 +435,37 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["payments"]["Insert"]>;
         Relationships: [];
       };
+      /** migration 0048 — one row per reminder email the cron has claimed,
+       * unique on (subscription_id, kind, due_date). Claimed before the
+       * send, so the unique key is the dedupe (audit M-11). Owner-readable;
+       * only the cron's service client writes it. */
+      reminder_dispatches: {
+        Row: {
+          id: string;
+          organization_id: string;
+          subscription_id: string;
+          member_id: string;
+          kind: "membership_renewal_reminder" | "membership_expired";
+          due_date: string;
+          status: "sent" | "failed" | "skipped";
+          recipient: string | null;
+          error_message: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          subscription_id: string;
+          member_id: string;
+          kind: "membership_renewal_reminder" | "membership_expired";
+          due_date: string;
+          status?: "sent" | "failed" | "skipped";
+          recipient?: string | null;
+          error_message?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["reminder_dispatches"]["Insert"]>;
+        Relationships: [];
+      };
       notification_preferences: {
         Row: {
           organization_id: string;
@@ -442,6 +473,10 @@ export type Database = {
           payment_reminders_enabled: boolean;
           weekly_digest_enabled: boolean;
           default_channel: "WhatsApp" | "SMS";
+          /** migration 0048 — when the reminders cron last got as far as
+           * this organization. A value that stops moving is how a job that
+           * silently stopped running becomes visible (audit M-11). */
+          reminders_last_run_at: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -451,6 +486,7 @@ export type Database = {
           payment_reminders_enabled?: boolean;
           weekly_digest_enabled?: boolean;
           default_channel?: "WhatsApp" | "SMS";
+          reminders_last_run_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["notification_preferences"]["Insert"]>;
         Relationships: [];
