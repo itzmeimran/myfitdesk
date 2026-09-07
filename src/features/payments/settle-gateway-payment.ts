@@ -17,6 +17,14 @@ export type SettleGatewayPaymentInput = {
   /** The signed-in user when a human triggered this (Standard Checkout run
    * from the dashboard); null for a webhook, which has no user. */
   confirmedBy?: string | null;
+  /** What the gateway says actually moved. **Required** — pass an explicit
+   * null only when the caller has already verified the amount itself
+   * server-to-server (the Standard Checkout action re-reads the payment from
+   * Razorpay and compares before calling here). A webhook must always pass
+   * the figure out of the event, because a signature proves the event is
+   * genuine, not that the right money arrived. */
+  observedAmountMinor: number | null;
+  observedCurrency: string | null;
 };
 
 export type SettleGatewayPaymentResult =
@@ -28,7 +36,17 @@ export type SettleGatewayPaymentResult =
   /** The guarded update matched nothing we can account for — most likely
    * RLS refused it (payments UPDATE is owner-only, see migration 0025).
    * The caller must not tell anyone the payment is paid. */
-  | { outcome: "not_updated" };
+  | { outcome: "not_updated" }
+  /** The gateway moved a different amount than this payment is for. Nothing
+   * is settled, no invoice number is burned, no receipt goes out, and the
+   * row stays pending so a human resolves it. */
+  | {
+      outcome: "amount_mismatch";
+      expectedMinor: number;
+      observedMinor: number | null;
+      expectedCurrency: string;
+      observedCurrency: string | null;
+    };
 
 /**
  * The single "a gateway says this money landed — record it" path, shared by
@@ -49,6 +67,41 @@ export async function settleGatewayPayment(
   supabase: SupabaseClient<Database>,
   input: SettleGatewayPaymentInput,
 ): Promise<SettleGatewayPaymentResult> {
+  // Read before writing, so the amount can be checked against the row while
+  // it is still pending. This does not weaken the idempotency below — the
+  // status-guarded UPDATE is still the atomic point that decides which
+  // concurrent caller wins; this is an early-out and the money gate.
+  const { data: before } = await supabase
+    .from("payments")
+    .select("status, amount_minor, currency")
+    .eq("organization_id", input.organizationId)
+    .eq("id", input.paymentId)
+    .maybeSingle();
+
+  if (before && before.status !== "pending_confirmation") {
+    return { outcome: "already_settled" };
+  }
+
+  if (before && input.observedAmountMinor !== null) {
+    const amountMatches = input.observedAmountMinor === before.amount_minor;
+    // Currency is only compared when the gateway actually reported one;
+    // Razorpay always does, but a provider that doesn't shouldn't block a
+    // payment whose amount is otherwise exactly right.
+    const currencyMatches =
+      input.observedCurrency === null ||
+      input.observedCurrency.toUpperCase() === before.currency.toUpperCase();
+
+    if (!amountMatches || !currencyMatches) {
+      return {
+        outcome: "amount_mismatch",
+        expectedMinor: before.amount_minor,
+        observedMinor: input.observedAmountMinor,
+        expectedCurrency: before.currency,
+        observedCurrency: input.observedCurrency,
+      };
+    }
+  }
+
   const { data: updated, error } = await supabase
     .from("payments")
     .update({

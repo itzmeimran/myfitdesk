@@ -84,6 +84,16 @@ export type VerifiedWebhookEvent = {
   /** null = an event this app doesn't act on (still gets recorded in the
    * webhook inbox for the audit trail, just doesn't change a payment). */
   status: "succeeded" | "failed" | null;
+  /** What the gateway says actually moved, in minor units — not what we
+   * asked it to collect. A signature proves the event is genuinely the
+   * gateway's; it says nothing about the amount matching the payment we are
+   * about to mark paid. A payment link can be paid partially, or regenerated
+   * at a different amount, and without this the row would be settled at its
+   * original figure. Null when the payload carries no amount (an event shape
+   * this app doesn't act on), in which case the settle step has nothing to
+   * check against and refuses rather than guessing. */
+  amountMinor: number | null;
+  currency: string | null;
   metadata: Record<string, unknown>;
 };
 

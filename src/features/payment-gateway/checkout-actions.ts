@@ -90,7 +90,7 @@ export async function createCheckoutOrder(paymentId: string): Promise<CreateChec
   if (!canConfirmPayments(ctx.role)) {
     return { error: "Only an owner can collect a payment through checkout.", code: "forbidden" };
   }
-  if (!checkRateLimit(`payment-gateway:checkout-order:${ctx.organization.id}`, 30, 10 * 60 * 1000)) {
+  if (!(await checkRateLimit(`payment-gateway:checkout-order:${ctx.organization.id}`, 30, 10 * 60 * 1000))) {
     return { error: "Too many checkout attempts. Wait a few minutes and try again.", code: "rate_limited" };
   }
 
@@ -304,6 +304,10 @@ export async function verifyCheckoutPayment(input: {
     };
   }
 
+  // The amount was already checked above against this same snapshot, so
+  // this cannot fire here — it is passed anyway because the check now lives
+  // in settleGatewayPayment, and a caller that could opt out of it by
+  // omitting a field is exactly how the webhook came to be missing it.
   const result = await settleGatewayPayment(supabase, {
     organizationId: ctx.organization.id,
     gymName: ctx.organization.name,
@@ -312,7 +316,16 @@ export async function verifyCheckoutPayment(input: {
     providerPaymentId: snapshot.providerPaymentId,
     providerMetadata: snapshot.metadata,
     confirmedBy: ctx.userId,
+    observedAmountMinor: snapshot.amountMinor,
+    observedCurrency: snapshot.currency,
   });
+
+  if (result.outcome === "amount_mismatch") {
+    return {
+      error: "The amount Razorpay captured doesn't match this payment.",
+      code: "amount_mismatch",
+    };
+  }
 
   if (result.outcome === "not_updated") {
     return {

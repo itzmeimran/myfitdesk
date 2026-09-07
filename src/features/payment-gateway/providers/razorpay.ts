@@ -305,6 +305,24 @@ function verifyAndParseWebhook(
   if (SUCCESS_EVENTS.has(eventType)) status = "succeeded";
   else if (FAILURE_EVENTS.has(eventType)) status = "failed";
 
+  // What actually moved, in order of how directly each entity reports it.
+  // The payment entity's `amount` is the sum Razorpay genuinely captured, so
+  // it wins whenever present. An `order.paid` carries no payment entity, and
+  // there `amount_paid` — not `amount`, which is what the order was *raised*
+  // for — is the figure that reflects reality. A payment link's own `amount`
+  // is the last resort and the weakest: it is what we asked for, which is
+  // exactly the number this check exists to stop us trusting, so it is only
+  // used when nothing better is in the payload.
+  const numeric = (value: unknown): number | null =>
+    typeof value === "number" && Number.isFinite(value) ? value : null;
+  const amountMinor =
+    numeric(paymentEntity?.amount) ?? numeric(orderEntity?.amount_paid) ?? numeric(linkEntity?.amount);
+  const currency =
+    (paymentEntity?.currency as string | undefined) ??
+    (orderEntity?.currency as string | undefined) ??
+    (linkEntity?.currency as string | undefined) ??
+    null;
+
   return {
     eventId,
     eventType,
@@ -313,6 +331,8 @@ function verifyAndParseWebhook(
     orderId,
     referenceId,
     status,
+    amountMinor,
+    currency,
     metadata: paymentEntity ?? {},
   };
 }

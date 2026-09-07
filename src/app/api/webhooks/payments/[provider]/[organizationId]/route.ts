@@ -104,7 +104,14 @@ export async function POST(
       // Shared with the Standard Checkout verify action, so both routes
       // into "this money landed" allocate one invoice number and send one
       // receipt — the guard lives in there, not here.
-      await settleGatewayPayment(supabase, {
+      //
+      // The observed amount is passed through and checked there. A verified
+      // signature only proves the event really came from this gym's gateway;
+      // it says nothing about how much was actually collected, and a payment
+      // link can be paid partially or reissued at a different figure. Without
+      // this the row would be marked paid at its *original* amount, invoiced,
+      // and receipted to the member for money that never arrived.
+      const settled = await settleGatewayPayment(supabase, {
         organizationId,
         gymName: org?.name ?? "",
         paymentId,
@@ -112,7 +119,21 @@ export async function POST(
         providerPaymentId: event.providerPaymentId,
         providerMetadata: event.metadata,
         confirmedBy: null,
+        observedAmountMinor: event.amountMinor,
+        observedCurrency: event.currency,
       });
+
+      if (settled.outcome === "amount_mismatch") {
+        // Deliberately not an error response: the gateway did nothing wrong
+        // and retrying would change nothing. The payment stays pending so a
+        // human resolves it, and the discrepancy is written onto the event
+        // row where the "needs attention" list can surface it.
+        throw new Error(
+          `Amount mismatch: this payment is for ${settled.expectedMinor} ${settled.expectedCurrency}, ` +
+            `but ${provider} reported ${settled.observedMinor ?? "no amount"} ${settled.observedCurrency ?? ""}`.trim() +
+            ". Left pending for manual review.",
+        );
+      }
     } else if (paymentId && event.status === "failed") {
       await supabase
         .from("payments")
