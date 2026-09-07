@@ -102,10 +102,9 @@ export async function sellMembershipCore(
     endDate = addDaysToIsoDate(input.startDate, plan.duration_days - 1);
 
     if (agreedPriceMinor !== listPriceMinor) {
-      if (!input.priceOverrideReason?.trim()) {
-        return { error: "This price is different from the plan price — add a reason." };
-      }
-      priceOverrideReason = input.priceOverrideReason.trim();
+      // A reason is a nice-to-have for the record, not a requirement — an
+      // empty/omitted one is saved as null rather than blocking the sale.
+      priceOverrideReason = input.priceOverrideReason?.trim() || null;
     }
   } else {
     const durationDays = Number(input.durationDays);

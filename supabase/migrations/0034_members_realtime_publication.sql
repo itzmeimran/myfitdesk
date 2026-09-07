@@ -1,0 +1,12 @@
+-- Enables Supabase Realtime change events for public.members.
+--
+-- Realtime audit pass: payments/member_subscriptions/notifications were
+-- already live (migrations 0013, 0030), but a member's own row (profile
+-- edits, soft-delete via deleted_at, restore, status) was not — so editing
+-- or deleting a member from one session/device left every other open
+-- session showing stale member details until an unrelated mutation
+-- happened to trigger a refresh. members_select is branch-scoped exactly
+-- like payments/member_subscriptions (organization_id + branch_id in
+-- app.current_user_branch_ids()), so this carries the same per-branch
+-- isolation guarantee those two already rely on — no RLS change needed.
+alter publication supabase_realtime add table public.members;

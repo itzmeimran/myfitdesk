@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { createClient } from "@/core/db/browser-client";
+import { useToast } from "@/components/Toast";
 
 const UnreadNotificationsContext = createContext<number | null>(null);
 
@@ -49,6 +50,13 @@ export function UnreadNotificationsProvider({
 }) {
   const [count, setCount] = useState(initialCount);
   const [syncedInitialCount, setSyncedInitialCount] = useState(initialCount);
+  // Destructured rather than kept as the whole `toast` object: ToastProvider
+  // hands out a new context value object on every render (e.g. whenever any
+  // toast anywhere is shown or dismissed), but `success` itself is a stable
+  // useCallback — depending on this instead of the object keeps the
+  // subscription effect below from tearing down and reconnecting the
+  // channel every time an unrelated toast fires.
+  const { success: toastSuccess } = useToast();
 
   // The server-computed count is the source of truth for first paint and
   // every subsequent full navigation — resync to it rather than keep
@@ -91,7 +99,22 @@ export function UnreadNotificationsProvider({
         .on(
           "postgres_changes",
           { event: "INSERT", schema: "public", table: "notifications", filter: `organization_id=eq.${organizationId}` },
-          () => setCount((c) => c + 1),
+          (payload) => {
+            setCount((c) => c + 1);
+            // Centralized surface (requirement #7): every notification this
+            // provider already tracks for the badge also gets a toast, so a
+            // colleague doesn't have to be staring at the bell to notice a
+            // payment or membership event as it happens. `new` is typed
+            // `unknown` by the client — read defensively rather than assert.
+            const row = payload.new as { title?: unknown; description?: unknown };
+            if (typeof row.title === "string") {
+              toastSuccess(
+                typeof row.description === "string" && row.description
+                  ? `${row.title} — ${row.description}`
+                  : row.title,
+              );
+            }
+          },
         )
         .on(
           "postgres_changes",
@@ -105,7 +128,7 @@ export function UnreadNotificationsProvider({
       cancelled = true;
       if (channel) void supabase.removeChannel(channel);
     };
-  }, [organizationId, userId]);
+  }, [organizationId, userId, toastSuccess]);
 
   return (
     <UnreadNotificationsContext.Provider value={count}>{children}</UnreadNotificationsContext.Provider>

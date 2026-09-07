@@ -1,5 +1,6 @@
+import { Suspense } from "react";
 import Link from "next/link";
-import { getSessionContext } from "@/core/auth/get-session-context";
+import { getSessionContext, type SessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import {
   getOverviewStats,
@@ -13,6 +14,7 @@ import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { NextIcon, WhatsAppIcon, CallIcon, RenewIcon, MembersIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { CollectedCard } from "@/features/dashboard/components/CollectedCard";
+import { SkelBlock, SkelTileGrid, SkelRows } from "@/features/dashboard/components/Skeleton";
 import { displayName } from "@/core/text/display-name";
 import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
@@ -35,21 +37,35 @@ function greetingForHour(timezone: string): string {
   return "Good evening";
 }
 
-export default async function OverviewPage({
-  searchParams,
+/**
+ * Everything below depends on the currently-selected branch's own data —
+ * the tile counts, the collected card, the across-branches strip, the
+ * expiring/lapsed lists. Split out as its own async component (rather than
+ * fetched inline in `OverviewPage`) specifically so it can sit inside a
+ * `<Suspense key={branchId}>` boundary: switching branches otherwise re-runs
+ * this same route segment as a client-side transition, and React's default
+ * behaviour for a transition is to keep an already-revealed Suspense
+ * boundary showing its *stale* (previous branch's) content until the new
+ * data resolves rather than showing the fallback — exactly the "Active/
+ * Expired numbers don't update, with nothing telling you why" bug reported.
+ * A `key` change forces React to treat it as a brand-new boundary with
+ * nothing to preserve, so it shows the skeleton fallback immediately, then
+ * streams in the new branch's real numbers once the query settles.
+ */
+async function OverviewStats({
+  ctx,
+  branchId,
+  tz,
+  showFinancials,
+  branchSuffix,
 }: {
-  searchParams: Promise<{ branch?: string }>;
+  ctx: SessionContext;
+  branchId: string;
+  tz: string;
+  showFinancials: boolean;
+  branchSuffix: string;
 }) {
-  const ctx = await getSessionContext(resolveBranchParam(await searchParams));
   const supabase = await createClient();
-  const branchId = ctx.currentBranch?.id ?? null;
-  // Every count is resolved against the branch's own timezone, not UTC —
-  // see todayIsoInTimeZone. Falls back to the org default for the
-  // no-branch-yet case, where the counts are all zero anyway.
-  const tz = ctx.currentBranch?.timezone ?? ctx.organization.default_timezone;
-  // P0.2: revenue is owner-only. Staff and trainers never issue the query
-  // at all, so there is nothing for a tampered client to read back.
-  const showFinancials = canSeeFinancialReports(ctx.role);
 
   const [stats, revenue, branchStrip, expiringSoon, lapsed] = await Promise.all([
     getOverviewStats(supabase, ctx.organization.id, branchId, tz),
@@ -65,27 +81,6 @@ export default async function OverviewPage({
     getLapsedSummary(supabase, ctx.organization.id, branchId, tz),
   ]);
 
-  if (!ctx.currentBranch) {
-    return (
-      <div className="flex flex-col items-center gap-3 px-6 py-20 text-center">
-        <span className="font-display text-lg">No branch yet</span>
-        <p className="max-w-sm text-[13px] leading-relaxed text-mute">
-          This organization doesn&apos;t have a branch set up. Run the seed script or add one from
-          Settings once that screen exists.
-        </p>
-      </div>
-    );
-  }
-
-  const branchSuffix = `?branch=${ctx.currentBranch.id}`;
-  const timezone = ctx.currentBranch.timezone;
-  const greeting = `${greetingForHour(timezone)}, ${displayName(ctx)}.`;
-  const today = new Date().toLocaleDateString("en-GB", {
-    weekday: "long",
-    day: "numeric",
-    month: "long",
-    timeZone: timezone,
-  });
   const tiles = [
     { label: "Active memberships", value: stats.activeMembers },
     { label: "Total members", value: stats.totalMembers },
@@ -96,27 +91,7 @@ export default async function OverviewPage({
   const collectedShare = collectedTotal > 0 ? Math.round((revenue.collectedMinor / collectedTotal) * 100) : 0;
 
   return (
-    <div className="flex flex-col gap-6 px-4 py-5 md:px-8 md:py-8">
-      <RealtimeRefresher table="payments" filter={`branch_id=eq.${ctx.currentBranch.id}`} />
-      {/* Active/Expiring/Expired and the branch strip are membership counts,
-          not payment totals — a sale/renewal from another session (front
-          desk on a different device) is exactly as concurrent as a payment,
-          so it gets the same live-refresh treatment rather than waiting for
-          the next navigation. */}
-      <RealtimeRefresher table="member_subscriptions" filter={`branch_id=eq.${ctx.currentBranch.id}`} />
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="font-display text-2xl tracking-[-0.025em]">{greeting}</h1>
-          <p className="text-xs text-mute">{today}</p>
-        </div>
-        {ctx.role !== "trainer" ? (
-          <AddPaymentGlobalSheet
-            label="New Payment"
-            className="flex-shrink-0 border-none bg-ink px-3 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-hi"
-          />
-        ) : null}
-      </div>
-
+    <>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {tiles.map((t) => (
           <div key={t.label} className="flex min-h-[100px] flex-col gap-1.5 border-[1.5px] border-line p-3.5">
@@ -170,7 +145,7 @@ export default async function OverviewPage({
               </div>
               <div className="flex gap-2.5 overflow-x-auto pb-0.5">
                 {branchStrip.map((b) => {
-                  const active = b.id === ctx.currentBranch?.id;
+                  const active = b.id === branchId;
                   return (
                     <Link
                       key={b.id}
@@ -286,6 +261,100 @@ export default async function OverviewPage({
           ) : null}
         </>
       )}
+    </>
+  );
+}
+
+/** Matches `dashboard/loading.tsx`'s shape for the same section, since this
+ * is the fallback shown mid-transition (branch switch), not just on first
+ * navigation into the route. */
+function OverviewStatsSkeleton() {
+  return (
+    <div className="flex flex-col gap-6" aria-busy="true">
+      <SkelTileGrid />
+      <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
+        <SkelBlock className="h-2 w-1/3" />
+        <SkelBlock className="h-7 w-1/2" />
+        <SkelBlock className="h-2.5 w-full" />
+      </div>
+      <SkelRows count={3} />
+    </div>
+  );
+}
+
+export default async function OverviewPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ branch?: string }>;
+}) {
+  const ctx = await getSessionContext(resolveBranchParam(await searchParams));
+
+  if (!ctx.currentBranch) {
+    return (
+      <div className="flex flex-col items-center gap-3 px-6 py-20 text-center">
+        <span className="font-display text-lg">No branch yet</span>
+        <p className="max-w-sm text-[13px] leading-relaxed text-mute">
+          This organization doesn&apos;t have a branch set up. Run the seed script or add one from
+          Settings once that screen exists.
+        </p>
+      </div>
+    );
+  }
+
+  const branchId = ctx.currentBranch.id;
+  // Every count is resolved against the branch's own timezone, not UTC —
+  // see todayIsoInTimeZone.
+  const tz = ctx.currentBranch.timezone ?? ctx.organization.default_timezone;
+  // P0.2: revenue is owner-only. Staff and trainers never issue the query
+  // at all, so there is nothing for a tampered client to read back.
+  const showFinancials = canSeeFinancialReports(ctx.role);
+  const branchSuffix = `?branch=${branchId}`;
+  const timezone = ctx.currentBranch.timezone;
+  const greeting = `${greetingForHour(timezone)}, ${displayName(ctx)}.`;
+  const today = new Date().toLocaleDateString("en-GB", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: timezone,
+  });
+
+  return (
+    <div className="flex flex-col gap-6 px-4 py-5 md:px-8 md:py-8">
+      {/* Active/Expiring/Expired and the branch strip are membership counts,
+          not payment totals — a sale/renewal from another session (front
+          desk on a different device) is exactly as concurrent as a payment,
+          so it gets the same live-refresh treatment rather than waiting for
+          the next navigation. Both bound onto one channel — see
+          useRealtimeInvalidation's own comment on why that's load-bearing,
+          not just tidiness. */}
+      <RealtimeRefresher
+        subscriptions={[
+          { table: "payments", filter: `branch_id=eq.${branchId}` },
+          { table: "member_subscriptions", filter: `branch_id=eq.${branchId}` },
+        ]}
+      />
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h1 className="font-display text-2xl tracking-[-0.025em]">{greeting}</h1>
+          <p className="text-xs text-mute">{today}</p>
+        </div>
+        {ctx.role !== "trainer" ? (
+          <AddPaymentGlobalSheet
+            label="New Payment"
+            className="flex-shrink-0 border-none bg-ink px-3 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-hi"
+          />
+        ) : null}
+      </div>
+
+      <Suspense key={branchId} fallback={<OverviewStatsSkeleton />}>
+        <OverviewStats
+          ctx={ctx}
+          branchId={branchId}
+          tz={tz}
+          showFinancials={showFinancials}
+          branchSuffix={branchSuffix}
+        />
+      </Suspense>
     </div>
   );
 }

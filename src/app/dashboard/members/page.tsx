@@ -75,7 +75,12 @@ export default async function MembersPage({
 
   return (
     <div className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-8">
-      <RealtimeRefresher table="member_subscriptions" filter={`branch_id=eq.${ctx.currentBranch.id}`} />
+      <RealtimeRefresher
+        subscriptions={[
+          { table: "member_subscriptions", filter: `branch_id=eq.${ctx.currentBranch.id}` },
+          { table: "members", filter: `branch_id=eq.${ctx.currentBranch.id}` },
+        ]}
+      />
       <MembersFilterBar
         addTrigger={
           <AddMemberWizard

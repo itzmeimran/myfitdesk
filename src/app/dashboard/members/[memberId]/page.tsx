@@ -144,7 +144,12 @@ export default async function MemberDetailPage({
       {/* Scoped to this one member — a payment recorded against them from
           another session (front desk on a different device, say) should
           update this page's history and lifetime value without a reload. */}
-      <RealtimeRefresher table="payments" filter={`member_id=eq.${member.id}`} />
+      <RealtimeRefresher
+        subscriptions={[
+          { table: "payments", filter: `member_id=eq.${member.id}` },
+          { table: "members", filter: `id=eq.${member.id}` },
+        ]}
+      />
       <div className="flex flex-col gap-3">
         <Link
           href={`/dashboard/members?branch=${ctx.currentBranch.id}`}
