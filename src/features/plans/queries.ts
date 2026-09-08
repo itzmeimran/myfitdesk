@@ -25,16 +25,24 @@ export async function listPlans(
 }
 
 /** Active-subscription count per plan, across every branch in the org — the
- * "N members on this plan" line and share-of-members bar on the Plans screen. */
+ * "N members on this plan" line and share-of-members bar on the Plans screen.
+ *
+ * Audit M-5: a soft-deleted member's active term survives deletion by design
+ * (P0.4 — history is never destroyed), so without the `members!inner` embed
+ * this counted a departed member as still "on" whatever plan they were last
+ * subscribed to, forever — the same shape of bug P0.1 fixed for the
+ * dashboard tiles, not yet applied here since this query wasn't in that
+ * pass's scope. */
 export async function countActiveSubscriptionsByPlan(
   supabase: SupabaseClient<Database>,
   organizationId: string,
 ): Promise<Map<string, number>> {
   const { data, error } = await supabase
     .from("member_subscriptions")
-    .select("plan_id")
+    .select("plan_id, members!inner(deleted_at)")
     .eq("organization_id", organizationId)
     .eq("status", "active")
+    .is("members.deleted_at", null)
     .not("plan_id", "is", null);
 
   if (error) {

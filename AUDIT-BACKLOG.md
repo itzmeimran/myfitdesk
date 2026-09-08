@@ -382,7 +382,7 @@ code plus the database behaviour above, not clicked through.
 | ID | Title | Status |
 | --- | --- | --- |
 | M-2 | Rejecting a payment writes the rejecter into `confirmed_by` | `[x]` (`0051`) — dedicated `rejected_by`/`rejected_at` |
-| M-5 | Deleted member keeps an active term; restore can fail on the phone index | `[ ]` |
+| M-5 | Deleted member keeps an active term; restore can fail on the phone index | `[x]` no migration needed |
 | M-6 | SMS reminders: no role check, no billing guard, no rate limit | `[ ]` |
 | M-7 | Freeze/unfreeze use UTC `todayIsoDate()` — timezone bug re-entry | `[ ]` |
 | M-8 | Staff temp passwords generated with `Math.random()` | `[x]` pulled forward with M-9 — now `crypto.randomInt` |
@@ -415,6 +415,35 @@ pending payment sets `rejected_by`/`rejected_at` and leaves `confirmed_by`/`conf
 `tsc`/`eslint` clean. Not verified: the live project (no egress from this session), and the
 `isMissingColumnError` fallback path itself (exercised elsewhere in this codebase, not re-tested
 here).
+
+**M-5** — two distinct, real bugs bundled under one finding, both confirmed by reading the code
+(no migration needed for either — the schema was already correct):
+1. **`countActiveSubscriptionsByPlan`** (the Plans screen's "N members on this plan" line and
+   share-of-members bar) counted `member_subscriptions` rows with no join back to `members` at
+   all — so a soft-deleted member's still-`active` term (never cancelled on delete, by design —
+   see P0.4) kept inflating that plan's usage count forever. This is exactly the P0.1 bug shape
+   (row-counting instead of member-counting, with no `deleted_at` filter) in a query P0.1 never
+   touched. Fixed with the same `members!inner(deleted_at)` embed P0.1 established for the
+   dashboard tiles.
+2. **`restoreMember` surfaced a raw Postgres error on a real, reachable collision.**
+   `members_org_phone_uq` is a *partial* unique index (`where deleted_at is null`, migration
+   `0001`) — a member's phone number frees up the instant they're soft-deleted, so a genuinely
+   different new member can take it over before the original is restored. Restoring the original
+   then collides for real, and the code just did `throw new Error(`Couldn't restore this member:
+   ${error.message}`)` — a raw "duplicate key value violates unique constraint
+   \"members_org_phone_uq\"" string, the exact kind of message this app's error boundaries
+   (H-1) exist to keep away from an owner. Now catches `23505` specifically and names the
+   actual problem, with the actual fix ("change that member's phone number first").
+   **Verified against real Postgres 16** (same fresh cluster/shim as M-2, all 51 migrations
+   applied cleanly): reproduced the exact scenario — member A (phone X) deleted, member B created
+   with phone X (succeeds, since the partial index excludes A once deleted), restoring A raises
+   `duplicate key value violates unique constraint "members_org_phone_uq"` verbatim, confirming
+   the new catch block's `error.code === "23505"` branch is reachable. Also confirmed the Plans
+   fix directly: the old row-counting query returned **1** (the leaked deleted-member term) where
+   the new member-joined query correctly returned **0**, on the same seeded data. `tsc`/`eslint`
+   clean. Not verified: the live project (no egress), and the restored friendly message has not
+   been seen rendered in a browser (relies on the existing `dashboard/error.tsx` boundary, same
+   pattern `confirmPayment`/`cancelPendingPayment` already use).
 
 ---
 

@@ -18,7 +18,7 @@ https://claude.ai/code/artifact/300fcbf5-2164-4f91-b342-e64c60317e46
 | --- | --- |
 | **P0** | **Code-complete.** 9 of 11 done; the 2 open ones are not code (see "Needs you" below). |
 | **P1** | **Code-complete.** 11 of 12 done; only M-18's "one transaction" half is open. |
-| **P2** | 2 of 16 done (M-8 pulled forward; M-2 this pass). **This is where to pick up.** |
+| **P2** | 3 of 16 done (M-8 pulled forward; M-2, M-5 this pass). **This is where to pick up.** |
 
 Migrations `0036`–`0050` are all **applied to the live Supabase project** — `0044`–`0050`
 went in on 2026-09-08, in one transaction, with `0047`'s two `has_function_privilege` checks
@@ -45,8 +45,10 @@ written and tested but NOT yet applied.**
      count now matches the owner's (the 36-vs-54 shape).
 2. **Apply `0051` (M-2)** — low-risk by comparison, it only adds two nullable columns
    (`payments.rejected_by`/`rejected_at`) and touches no existing data or policy.
-3. **Then continue P2**, in AUDIT-BACKLOG.md's listed order. M-5 and M-15 are next up with real
-   user-visible consequences; L-3 (unbounded event tables) is the one that gets worse with time.
+3. **Then continue P2**, in AUDIT-BACKLOG.md's listed order. M-15 is next up with real
+   user-visible consequences (M-5's own fix — the Plans-page count leak and the restore-collision
+   message — needed no migration and is already done, this pass); L-3 (unbounded event tables) is
+   the one that gets worse with time.
 
 **An audit-log UI still does not exist.** H-9 gives owners a readable trail via RLS, but nothing
 surfaces it. Worth a small screen.
@@ -131,6 +133,17 @@ a pending UPI payment now writes `rejected_by`/`rejected_at` instead of `confirm
 `confirmed_at` — was reproduced as a real owner under RLS: the UPDATE succeeds, `confirmed_by`/
 `confirmed_at` stay null, and `audit_log`'s `changed_fields` for that transition reads exactly
 `{status,rejected_at,rejected_by}`. Same caveats as above — no live project, no browser pass.
+
+**M-5 (P2) reused the same rebuilt cluster.** Two fixes, no migration: `countActiveSubscriptionsByPlan`
+(Plans screen usage bar) now excludes soft-deleted members via `members!inner(deleted_at)`, same
+shape as P0.1's dashboard-tile fix; `restoreMember` now gives a clear message instead of a raw
+Postgres string when restoring collides with a phone number a new member has since taken over
+(`members_org_phone_uq` is a partial index scoped to `deleted_at is null`, so that collision is
+real and reachable, not hypothetical). Reproduced both directly: seeded a deleted member with an
+active term, confirmed the old row-counting query returned a leaked `1` where the new
+member-joined query returned `0`; then created a second member on the freed phone number and
+confirmed restoring the first raises `duplicate key value violates unique constraint
+"members_org_phone_uq"` verbatim — exactly the error the new `23505` branch catches.
 
 ---
 

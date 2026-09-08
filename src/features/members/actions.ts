@@ -625,6 +625,18 @@ export async function restoreMember(formData: FormData): Promise<void> {
     .eq("organization_id", ctx.organization.id);
 
   if (error) {
+    // Audit M-5: members_org_phone_uq is a *partial* unique index (`where
+    // deleted_at is null`), so a phone number frees up the moment its
+    // member is soft-deleted — a new member can genuinely take it over in
+    // the meantime. Restoring the original member then collides for real,
+    // and the raw Postgres message ("duplicate key value violates unique
+    // constraint...") is not something an owner should ever have to read.
+    if (error.code === "23505") {
+      throw new Error(
+        "Couldn't restore this member — another member has since taken over their phone number. " +
+          "Change that member's phone number first, then try restoring again.",
+      );
+    }
     throw new Error(`Couldn't restore this member: ${error.message}`);
   }
 
