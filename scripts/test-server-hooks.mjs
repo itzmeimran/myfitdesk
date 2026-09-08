@@ -17,7 +17,7 @@
 import { registerHooks } from "node:module";
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { pathToFileURL, fileURLToPath } from "node:url";
 
 const SRC = path.resolve(import.meta.dirname, "..", "src");
 
@@ -57,7 +57,13 @@ function resolveAlias(specifier) {
 function resolveRelative(specifier, parentURL) {
   if (!specifier.startsWith(".") || !parentURL?.startsWith("file:")) return null;
   if (path.extname(specifier)) return null;
-  const base = path.resolve(path.dirname(new URL(parentURL).pathname), specifier);
+  // fileURLToPath, not `new URL(...).pathname` — the pathname of a
+  // file: URL is URL-encoded and, on Windows, keeps a leading slash before
+  // the drive letter ("/C:/Users/..."), which path.dirname/path.resolve
+  // (the Windows-native `path` module) do not parse as the same path
+  // fileURLToPath would produce ("C:\Users\..."). That mismatch silently
+  // broke every extensionless relative import one file deep on Windows.
+  const base = path.resolve(path.dirname(fileURLToPath(parentURL)), specifier);
   return firstExisting(base);
 }
 

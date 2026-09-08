@@ -56,6 +56,11 @@ It also documents six more, all optional, for the Nodemailer-over-Resend-SMTP em
 `RESEND_SMTP_PASSWORD`, `EMAIL_FROM`, `EMAIL_FROM_NAME` — all server-only, never `NEXT_PUBLIC_*`.
 Same degrade-gracefully treatment: unset, and Settings' "Send test email" just returns an error.
 
+It also documents five more, all optional, for the Cloudflare R2 avatar-storage backend (see "Avatar
+storage abstraction" below): `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+`R2_BUCKET_NAME` (all server-only), and `AVATAR_STORAGE_PROVIDER` (`"supabase"` default | `"r2"`).
+Unset, avatars keep working exactly as before, stored in Supabase Storage.
+
 Demo login (seeded, no other data): `owner@fitdesk.demo` / `FitDesk-Demo-2026!`
 
 ## Run it
@@ -3039,6 +3044,89 @@ UI. This closes that gap; no migration needed, since RLS was already correct.
 - **Not verified**: the live project (no egress from this session) and a signed-in browser
   click-through — the expand/collapse and "Load more" pagination are type-checked and
   production-built but unclicked.
+
+### Avatar storage abstraction (Cloudflare R2) + Supabase→R2 migration tool
+
+Member avatars are now stored behind a provider-independent service instead of calling Supabase
+Storage directly — `src/core/storage/avatar-storage.ts` (the only entry point
+`src/features/members/actions.ts` and read paths use) dispatches to one of two providers
+implementing the same interface (`src/core/storage/providers/avatar-provider.ts`):
+`supabase-avatar-provider.ts` (today's default) and `r2-avatar-provider.ts` (Cloudflare R2, via the
+plain S3-compatible API — `@aws-sdk/client-s3`/`@aws-sdk/s3-request-presigner`, no separate "R2
+SDK"). One process-wide switch, `AVATAR_STORAGE_PROVIDER` (`"supabase"` default | `"r2"`), picks the
+active provider for every new write — **not per-record**, see `avatar-storage.ts`'s own doc comment
+for why that's a deliberate simplification, not a gap.
+
+- **Object key is now deterministic**: `memberAvatarKey()` →
+  `{organization_id}/members/{member_id}.webp` — no timestamp, no `branch_id` (branch_id is
+  mutable via `transferMemberToBranch`; organization_id is not, so embedding branch_id would have
+  needed a copy-on-transfer step). A replace is now a plain atomic overwrite of the same key (both
+  providers' `upload()` uses `upsert`/`PutObject`, either of which either fully applies or leaves
+  the previous object untouched) — this removed the old "upload under a unique timestamped path,
+  then best-effort delete the previous one" dance entirely; `oldPath !== newKey` is now only ever
+  true for a legacy pre-this-change key on a member's first upload after deploy.
+- **R2 is private, not public** (Phase 8 tradeoff, explicit choice over matching Supabase's current
+  public-bucket model): `getMemberAvatarUrl()` resolves a bare key into a 5-minute presigned GET URL
+  for R2, regenerated fresh on every server render — never cached, never persisted. The Supabase
+  provider still returns its existing stable public URL (unchanged behavior).
+- **`members.avatar_url` now stores the bare object key going forward**, not a full URL (the actual
+  request's Phase 3 ask) — `avatar_path` (already existed, migration 0029) is kept in lockstep with
+  the same value. `getMemberAvatarUrl()` tells old rows (full `https://` URL) apart from new ones
+  (bare key) automatically, so nothing needed rewriting for backward compatibility — a legacy row
+  renders exactly as it always has. Every read path (`listMembersWithStatus`,
+  `dashboard/members/[memberId]/page.tsx`) now resolves the display URL server-side, per-request,
+  via this function — it can no longer just pass a stored column value straight to `<Avatar>`.
+- **`scripts/migrate-avatars-to-r2.mjs`** (`npm run migrate:avatars-r2`, add `-- --apply` to write):
+  resumable (state in `scripts/.avatar-migration-state.json`, gitignored), batchable (`--limit`),
+  filterable (`--org`), and — critically — **never deletes a Supabase object**. For each member with
+  an avatar it downloads the real bytes from Supabase, re-encodes through Sharp to WebP if the
+  source predates this app's WebP pipeline (a legacy JPEG/PNG is correctly rejected outright by the
+  `member-avatars` bucket's own MIME hardening, migration 0029 — this is what surfaced that a few
+  of the very oldest avatars in production pre-date the Sharp pipeline entirely), writes the
+  identical bytes to **both** Supabase (under the new canonical key, alongside — never replacing —
+  the original legacy-keyed object) **and** R2, verifies both, and only then updates
+  `avatar_path`/`avatar_url`. That double-write is what makes a migrated row safe to read under
+  *either* provider from the instant its DB row changes, regardless of when
+  `AVATAR_STORAGE_PROVIDER` actually gets flipped later.
+- **Fixed a real, previously-latent bug in `scripts/test-server-hooks.mjs`** while building this:
+  its relative-extensionless-import fallback used `new URL(parentURL).pathname`, which keeps a
+  leading slash before the drive letter on Windows (`/C:/Users/...`) — `path.dirname`/`path.resolve`
+  (Windows-native `path`) don't parse that as the same path `fileURLToPath` produces, so *any*
+  extensionless relative import one file deep silently failed to resolve on Windows. Confirmed
+  pre-existing and unrelated to this session's own work: `npm run test:renewal` and
+  `test:payment-flow` both already failed on this machine's installed Node (22.17.1, needs
+  `--experimental-strip-types` which neither script's `package.json` command passes) before this
+  fix, for an unrelated reason. Fixed with `fileURLToPath(parentURL)`.
+- **The migration script itself is deliberately plain, self-contained JS — no `@/` TS-source
+  imports**, unlike this project's other `scripts/*.mjs` tools. This Node version hits an unrelated
+  internal assertion (`"Unexpected module status 3"`) when `--experimental-strip-types` plus a
+  custom `node:module` resolve hook load `@supabase/supabase-js`'s CJS dependency tree. `key`
+  format and the Sharp re-encode parameters are duplicated from `avatar-storage.ts`/
+  `process-avatar-image.ts` with an explicit "must stay byte-identical" comment rather than risk
+  that crash in an operational tool touching production data.
+- **Verified against the live project** (this machine has real Supabase/R2 egress —
+  `NODE_EXTRA_CA_CERTS` for the AVG cert, see Known gotchas): the R2 bucket (`myfitdesk`, private,
+  no public access enabled) didn't exist yet and was created via `CreateBucketCommand`. Full
+  upload/HEAD-verify/presigned-GET-fetch/delete/confirm-gone cycle passed against real R2. The new
+  Supabase-provider code path (deterministic key, `upsert: true` overwrite, `getPublicUrl`,
+  `remove`) was proven against the real `member-avatars` bucket under a synthetic org/member id
+  pair that touches no real data. **The live database had exactly 5 members with any avatar at
+  all** — a dry run found 4 cleanly migratable and 1 with a source object already missing from
+  Supabase Storage (a genuine pre-existing broken reference, left untouched, flagged for manual
+  review, not fixed here). All 4 were migrated with the owner's explicit go-ahead; a follow-up
+  check confirmed all 4 serve byte-identical WebP content from Supabase and R2 under the same
+  canonical key, `avatar_path`/`avatar_url` both hold the bare key, and no Supabase object was
+  deleted. `AVATAR_STORAGE_PROVIDER` is left at its default (`"supabase"`, unset) — nothing about
+  which provider serves live reads has changed yet; flipping it to `"r2"` is a one-line env change
+  whenever wanted; see `.env.local`/`.env.example` for the exact vars.
+- **`admin-myfitdesk` audited, no changes needed**: it has no member-facing screens built yet at
+  all (confirmed — only `database.types.ts` references `avatar_url`/`avatar_path`, as schema types,
+  no read/write/display code exists there). Whenever it does build a member avatar display, it
+  should call the same pattern this app now uses, not construct a Supabase/R2 URL by hand.
+- **Not done, by explicit instruction**: deleting the original Supabase Storage objects. Every
+  legacy object — including the 4 that were also just double-written under their new canonical key
+  — is still exactly where it was. That cleanup is a deliberately separate step needing its own
+  explicit go-ahead once R2 has been the live provider long enough to trust.
 
 ## Not built yet
 

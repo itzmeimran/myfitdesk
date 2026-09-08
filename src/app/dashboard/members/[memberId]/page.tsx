@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { getMemberById } from "@/features/members/queries";
+import { getMemberAvatarUrl } from "@/core/storage/avatar-storage";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { listActivePlans, listSubscriptionsForMember } from "@/features/subscriptions/queries";
 import { listPaymentsForMember } from "@/features/payments/queries";
@@ -61,6 +62,10 @@ export default async function MemberDetailPage({
   if (!member) {
     notFound();
   }
+  // avatar_path (a bare, provider-independent object key) is preferred;
+  // avatar_url is only a fallback for a legacy row that still holds a full
+  // Supabase Storage URL — see core/storage/avatar-storage.ts.
+  const avatarDisplayUrl = await getMemberAvatarUrl(supabase, member.avatar_path ?? member.avatar_url);
 
   const [plans, subscriptions, payments, staff, paymentGateway, paymentContext] = await Promise.all([
     listActivePlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
@@ -172,7 +177,7 @@ export default async function MemberDetailPage({
           All members
         </Link>
         <div className="flex items-center gap-3">
-          <Avatar url={member.avatar_url ?? null} name={memberName} size={60} dark />
+          <Avatar url={avatarDisplayUrl} name={memberName} size={60} dark />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <h1 className="truncate font-display text-xl tracking-[-0.02em]">{memberName}</h1>
             <span className="text-[11.5px] text-mute">
@@ -186,7 +191,7 @@ export default async function MemberDetailPage({
               lastName={member.last_name}
               phone={member.phone_e164}
               email={member.email}
-              avatarUrl={member.avatar_url ?? null}
+              avatarUrl={avatarDisplayUrl}
             />
           ) : null}
         </div>

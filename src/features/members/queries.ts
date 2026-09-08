@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { deriveMemberStatus, pickCurrentTerm } from "@/core/membership/status";
 import { quoteOrFilterValue } from "@/core/db/or-filter";
+import { getMemberAvatarUrl } from "@/core/storage/avatar-storage";
 
 export type MemberRow = Database["public"]["Tables"]["members"]["Row"];
 
@@ -80,7 +81,7 @@ export async function listMembersWithStatus(
 
   let query = supabase
     .from("members")
-    .select("id, first_name, last_name, phone_e164, avatar_url")
+    .select("id, first_name, last_name, phone_e164, avatar_url, avatar_path")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .is("deleted_at", null)
@@ -91,9 +92,10 @@ export async function listMembersWithStatus(
   let { data: members, error } = await query;
 
   if (error?.code === "42703") {
-    // migration 0015 (adds members.avatar_url) not applied yet on this
-    // deployment — degrade to no photos rather than breaking the whole
-    // list, same pattern as the Settings-page 42P01 fallback.
+    // migration 0015/0029 (adds members.avatar_url/avatar_path) not
+    // applied yet on this deployment — degrade to no photos rather than
+    // breaking the whole list, same pattern as the Settings-page 42P01
+    // fallback.
     let fallbackQuery = supabase
       .from("members")
       .select("id, first_name, last_name, phone_e164")
@@ -104,7 +106,12 @@ export async function listMembersWithStatus(
       .limit(MAX_MEMBERS_FETCH);
     if (searchFilter) fallbackQuery = fallbackQuery.or(searchFilter);
     const fallback = await fallbackQuery;
-    members = fallback.data?.map((m) => ({ ...m, avatar_url: null as string | null })) ?? null;
+    members =
+      fallback.data?.map((m) => ({
+        ...m,
+        avatar_url: null as string | null,
+        avatar_path: null as string | null,
+      })) ?? null;
     error = fallback.error;
   }
 
@@ -147,21 +154,30 @@ export async function listMembersWithStatus(
     else termsByMember.set(s.member_id, [s]);
   }
 
-  const items = members.map((m) => {
-    const terms = termsByMember.get(m.id) ?? [];
-    const sub = pickCurrentTerm(terms, todayIso);
-    const status = deriveMemberStatus(terms, todayIso, gracePeriodDays);
-    return {
-      id: m.id,
-      name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
-      initials: `${m.first_name[0] ?? ""}${m.last_name?.[0] ?? ""}`.toUpperCase(),
-      phone: m.phone_e164,
-      status,
-      planName: sub?.plan_name_snapshot ?? null,
-      endsOn: sub?.end_date ?? null,
-      avatarUrl: m.avatar_url,
-    };
-  });
+  // avatar_path (a bare, provider-independent object key — see
+  // core/storage/avatar-storage.ts) is preferred; avatar_url is only a
+  // fallback for a legacy row written before that column existed, and
+  // still holds a full Supabase Storage URL for those. getMemberAvatarUrl
+  // tells the two apart and resolves either into a real, non-cacheable
+  // display URL (a signed URL, once the active provider is R2) — resolved
+  // per member, in parallel, on every render.
+  const items = await Promise.all(
+    members.map(async (m) => {
+      const terms = termsByMember.get(m.id) ?? [];
+      const sub = pickCurrentTerm(terms, todayIso);
+      const status = deriveMemberStatus(terms, todayIso, gracePeriodDays);
+      return {
+        id: m.id,
+        name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
+        initials: `${m.first_name[0] ?? ""}${m.last_name?.[0] ?? ""}`.toUpperCase(),
+        phone: m.phone_e164,
+        status,
+        planName: sub?.plan_name_snapshot ?? null,
+        endsOn: sub?.end_date ?? null,
+        avatarUrl: await getMemberAvatarUrl(supabase, m.avatar_path ?? m.avatar_url),
+      };
+    }),
+  );
 
   return { items, truncated };
 }

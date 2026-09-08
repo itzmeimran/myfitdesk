@@ -9,11 +9,14 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "templates:auth-email": "node --experimental-strip-types scripts/generate-auth-email-templates.mjs",
+    "migrate:avatars-r2": "node --env-file=.env.local scripts/migrate-avatars-to-r2.mjs",
     "test:renewal": "node --import ./scripts/ts-alias-hook.mjs scripts/test-renewal-placement.mjs",
     "test:payment-flow": "node --import ./scripts/test-server-hooks.mjs scripts/test-payment-renewal-flow.mjs",
     "test": "npm run test:renewal && npm run test:payment-flow"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1127.0",
+    "@aws-sdk/s3-request-presigner": "^3.1127.0",
     "@supabase/ssr": "^0.12.5",
     "@supabase/supabase-js": "^2.112.4",
     "jspdf": "^4.2.1",

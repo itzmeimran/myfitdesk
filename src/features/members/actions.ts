@@ -3,14 +3,12 @@
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing-guard";
 import { checkRateLimit } from "@/core/rate-limit";
 import { planLimitError } from "@/features/billing/limits";
 import { createClient } from "@/core/db/server-client";
 import { isMissingColumnError } from "@/core/db/missing-table";
-import type { Database } from "@/core/db/database.types";
 import { toE164 } from "@/core/phone/normalize";
 import { isSmsConfigured, smsEnv } from "@/core/sms/config";
 import { sendTemplateSms } from "@/core/sms/msg91";
@@ -20,6 +18,12 @@ import { createMemberSchema } from "@/features/members/member-schema";
 import { createNotification } from "@/features/notifications/create-notification";
 import { processAvatarImage } from "@/core/storage/process-avatar-image";
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
+import {
+  memberAvatarKey,
+  uploadMemberAvatar as uploadMemberAvatarObject,
+  deleteMemberAvatarObject,
+  getMemberAvatarUrl,
+} from "@/core/storage/avatar-storage";
 
 export type CreateMemberState = { error: string | null; memberId?: string };
 
@@ -324,47 +328,36 @@ export async function transferMemberToBranch(
   return { error: null, ok: true };
 }
 
-const MEMBER_AVATARS_BUCKET = "member-avatars";
-
-/** Best-effort delete — never lets a storage cleanup failure become a
- * user-facing error. The object left behind (if any) is small and harmless;
- * losing track of *why* it's there is the only real cost, so that goes to
- * the server log instead. */
-async function removeAvatarObjectBestEffort(
-  supabase: SupabaseClient<Database>,
-  path: string,
-): Promise<void> {
-  const { error } = await supabase.storage.from(MEMBER_AVATARS_BUCKET).remove([path]);
-  if (error) {
-    console.error(`member-avatars: couldn't remove ${path}: ${error.message}`);
-  }
-}
-
 export type ReplaceMemberAvatarState = { url: string | null; error: string | null };
 
 /**
  * The single shared "save a new avatar photo" path for both Create Member
- * (AddMemberWizard) and Edit Member (MemberAvatarUpload) — replaces the old
- * split of a client-side upload (core/storage/upload-member-avatar.ts, now
- * deleted) plus a separate setMemberAvatar call. The original file's bytes
- * are sent here as a Server Action argument (Next.js supports File values
- * inside FormData; next.config.ts raises the framework's default 1MB body
- * limit to 6mb so a file up to MAX_AVATAR_UPLOAD_BYTES plus multipart
- * overhead fits), processed with Sharp (process-avatar-image.ts) into a
- * small, fixed-dimension WebP, and only then uploaded. Nothing here trusts
- * the client past "which member" and "which bytes" — size, real image
- * content, and org/member ownership are all re-checked here regardless of
- * what the browser already checked.
+ * (AddMemberWizard) and Edit Member (MemberAvatarUpload). The original
+ * file's bytes are sent here as a Server Action argument (Next.js supports
+ * File values inside FormData; next.config.ts raises the framework's
+ * default 1MB body limit to 6mb so a file up to MAX_AVATAR_UPLOAD_BYTES
+ * plus multipart overhead fits), processed with Sharp
+ * (process-avatar-image.ts) into a small, fixed-dimension WebP, and only
+ * then uploaded through the storage-provider-independent service
+ * (core/storage/avatar-storage.ts — Supabase Storage today, Cloudflare R2
+ * once AVATAR_STORAGE_PROVIDER=r2). Nothing here trusts the client past
+ * "which member" and "which bytes" — size, real image content, and
+ * org/member ownership are all re-checked here regardless of what the
+ * browser already checked.
  *
- * Sequenced so a failure never leaves a broken or lost avatar: the new file
- * gets its own unique path and is uploaded before anything is persisted, so
- * a failed upload never touches the existing avatar; the database is only
- * then updated to point at it (rolling back the upload — deleting the
- * orphan — if that write fails, and leaving the previous avatar exactly as
- * it was); and the previous file, looked up by its *stored path* rather
- * than guessed from a URL, is only deleted once the new one is safely the
- * member's avatar of record, as a best-effort step that can't undo that
- * success if it fails.
+ * The object key is deterministic (`memberAvatarKey` —
+ * `{organization_id}/members/{member_id}.webp`), so a replace is an atomic
+ * overwrite of the same key rather than a new file needing its predecessor
+ * cleaned up — both providers' `upload()` either fully applies a PUT or
+ * leaves the previous object untouched, never a partial write. `oldPath`
+ * is still looked up and compared against the new key purely to catch a
+ * pre-deterministic-key legacy value (`{org}/{member}/{timestamp}.webp`,
+ * this app's format before this change) and clean it up on first repeat
+ * upload; on every ordinary replace after that, `oldPath === newKey` and
+ * this is a no-op. `members.avatar_url` now stores the same bare
+ * provider-independent key as `avatar_path` (not a full URL) — the actual
+ * displayable URL is resolved on read, per-request, via
+ * `getMemberAvatarUrl()`, since a signed R2 URL cannot be persisted.
  */
 export async function replaceMemberAvatar(
   memberId: string,
@@ -424,22 +417,22 @@ export async function replaceMemberAvatar(
     return { url: null, error: err instanceof Error ? err.message : "Couldn't process this image." };
   }
 
-  const newPath = `${ctx.organization.id}/${parsedId.data}/${Date.now()}.webp`;
-  const { error: uploadError } = await supabase.storage
-    .from(MEMBER_AVATARS_BUCKET)
-    .upload(newPath, processed.buffer, { contentType: processed.contentType, upsert: false });
+  const newKey = memberAvatarKey(ctx.organization.id, parsedId.data);
+  const { error: uploadError } = await uploadMemberAvatarObject(
+    supabase,
+    newKey,
+    processed.buffer,
+    processed.contentType,
+  );
 
   if (uploadError) {
-    return { url: null, error: `Couldn't upload this photo: ${uploadError.message}` };
+    return { url: null, error: `Couldn't upload this photo: ${uploadError}` };
   }
-
-  const { data: publicUrlData } = supabase.storage.from(MEMBER_AVATARS_BUCKET).getPublicUrl(newPath);
-  const newUrl = publicUrlData.publicUrl;
 
   let updateError = (
     await supabase
       .from("members")
-      .update({ avatar_url: newUrl, avatar_path: newPath })
+      .update({ avatar_url: newKey, avatar_path: newKey })
       .eq("id", parsedId.data)
       .eq("organization_id", ctx.organization.id)
   ).error;
@@ -454,7 +447,7 @@ export async function replaceMemberAvatar(
     updateError = (
       await supabase
         .from("members")
-        .update({ avatar_url: newUrl })
+        .update({ avatar_url: newKey })
         .eq("id", parsedId.data)
         .eq("organization_id", ctx.organization.id)
     ).error;
@@ -464,21 +457,22 @@ export async function replaceMemberAvatar(
     // The new photo is uploaded but nothing points at it — remove the
     // orphan rather than leaving it in storage, and leave the member's
     // existing avatar exactly as it was.
-    await removeAvatarObjectBestEffort(supabase, newPath);
+    await deleteMemberAvatarObject(supabase, newKey);
     return { url: null, error: `Couldn't save this photo: ${updateError.message}` };
   }
 
-  // Only now that the new photo is safely the member's avatar of record is
-  // the one it replaced cleaned up. A failure here is logged, not
-  // surfaced — it leaves a harmless orphaned file, never a broken avatar.
-  if (oldPath && oldPath !== newPath) {
-    await removeAvatarObjectBestEffort(supabase, oldPath);
+  // See this function's doc comment: only a pre-deterministic-key legacy
+  // path ever differs from newKey. A failure here is logged, not surfaced
+  // — it leaves a harmless orphaned file, never a broken avatar.
+  if (oldPath && oldPath !== newKey) {
+    await deleteMemberAvatarObject(supabase, oldPath);
   }
 
   revalidatePath("/dashboard/members");
   revalidatePath(`/dashboard/members/${parsedId.data}`);
 
-  return { url: newUrl, error: null };
+  const displayUrl = await getMemberAvatarUrl(supabase, newKey);
+  return { url: displayUrl, error: null };
 }
 
 /**
@@ -542,7 +536,7 @@ export async function removeMemberAvatar(memberId: string): Promise<{ error: str
 
   const oldPath = existing?.avatar_path ?? null;
   if (oldPath) {
-    await removeAvatarObjectBestEffort(supabase, oldPath);
+    await deleteMemberAvatarObject(supabase, oldPath);
   }
 
   revalidatePath("/dashboard/members");

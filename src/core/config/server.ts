@@ -57,6 +57,22 @@ const serverEnvSchema = z.object({
   RAZORPAY_KEY_ID: z.string().min(1).optional(),
   RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),
+  // Cloudflare R2 — the second member-avatar storage backend, selected via
+  // AVATAR_STORAGE_PROVIDER (see src/core/storage/avatar-storage.ts). All
+  // four optional together, same "degrade to a clear error at the point of
+  // use" reasoning as the WhatsApp/email/SMS vars above: a deployment that
+  // never sets these still boots and keeps serving avatars from Supabase
+  // Storage, which stays the default provider. Never NEXT_PUBLIC_* — R2
+  // credentials must never reach the browser (only
+  // src/core/storage/providers/r2-avatar-provider.ts reads them).
+  R2_ACCOUNT_ID: z.string().min(1).optional(),
+  R2_ACCESS_KEY_ID: z.string().min(1).optional(),
+  R2_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+  R2_BUCKET_NAME: z.string().min(1).optional(),
+  // "supabase" (default) or "r2" — which provider every *new* avatar write
+  // goes to. Not per-record; see avatar-storage.ts's own doc comment for
+  // why flipping this requires the R2 migration to be fully verified first.
+  AVATAR_STORAGE_PROVIDER: z.enum(["supabase", "r2"]).default("supabase"),
 });
 
 const parsed = serverEnvSchema.safeParse({
@@ -77,6 +93,11 @@ const parsed = serverEnvSchema.safeParse({
   RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID,
   RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET,
   RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET,
+  R2_ACCOUNT_ID: process.env.R2_ACCOUNT_ID,
+  R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID,
+  R2_SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY,
+  R2_BUCKET_NAME: process.env.R2_BUCKET_NAME,
+  AVATAR_STORAGE_PROVIDER: process.env.AVATAR_STORAGE_PROVIDER,
 });
 
 if (!parsed.success) {
@@ -112,4 +133,9 @@ export const serverEnv = {
   RAZORPAY_KEY_ID: parsed.data.RAZORPAY_KEY_ID,
   RAZORPAY_KEY_SECRET: parsed.data.RAZORPAY_KEY_SECRET,
   RAZORPAY_WEBHOOK_SECRET: parsed.data.RAZORPAY_WEBHOOK_SECRET,
+  R2_ACCOUNT_ID: parsed.data.R2_ACCOUNT_ID,
+  R2_ACCESS_KEY_ID: parsed.data.R2_ACCESS_KEY_ID,
+  R2_SECRET_ACCESS_KEY: parsed.data.R2_SECRET_ACCESS_KEY,
+  R2_BUCKET_NAME: parsed.data.R2_BUCKET_NAME,
+  AVATAR_STORAGE_PROVIDER: parsed.data.AVATAR_STORAGE_PROVIDER,
 };

@@ -46,3 +46,7 @@ next-env.d.ts
 
 # Ad-hoc rendered email previews (scratch output, regenerate as needed)
 .email-preview/
+
+# Resumable state for the Supabase -> R2 avatar migration tool
+# (scripts/migrate-avatars-to-r2.mjs) — per-machine progress, not source.
+scripts/.avatar-migration-state.json
