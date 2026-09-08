@@ -245,21 +245,22 @@ Reports/Plans all still load. Test rows removed afterwards.
 | ID | Title | Status |
 | --- | --- | --- |
 | H-9 | No audit log; owner can rewrite settled payments untraceably | `[x]` **applied** (`0042`) |
-| H-8 | Plan member-limit under-counts for branch-scoped staff (36 vs 54) | `[x]` (`0044`) — **not yet applied** |
-| H-7 | Staff can rewrite/falsify any notification in the org | `[x]` (`0045`) — **not yet applied** |
-| M-14 | Encrypted gateway/WhatsApp secrets readable by staff via PostgREST | `[x]` (`0046`) — **not yet applied** |
-| M-1 | Invoice numbers not gapless; 14 succeeded payments have none | `[x]` (`0047`) — **not yet applied** |
-| M-11 | Reminder cron fails silently, can't dedupe, UTC-dependent | `[x]` (`0048`) — **not yet applied** |
-| M-12 | Failed webhook events recorded but never surfaced or retried | `[x]` (`0049`) — **not yet applied** |
+| H-8 | Plan member-limit under-counts for branch-scoped staff (36 vs 54) | `[x]` (`0044`) — **applied** |
+| H-7 | Staff can rewrite/falsify any notification in the org | `[x]` (`0045`) — **applied** |
+| M-14 | Encrypted gateway/WhatsApp secrets readable by staff via PostgREST | `[x]` (`0046`) — **applied** |
+| M-1 | Invoice numbers not gapless; 14 succeeded payments have none | `[x]` (`0047`) — **applied** |
+| M-11 | Reminder cron fails silently, can't dedupe, UTC-dependent | `[x]` (`0048`) — **applied** |
+| M-12 | Failed webhook events recorded but never surfaced or retried | `[x]` (`0049`) — **applied** |
 | M-9 | Username logins have no password-recovery path | `[x]` already shipped in `c55aabe` — verified, not rebuilt |
 | M-13 | A member can never be moved between branches | `[x]` no migration needed |
 | M-3 | Almost no max-length or range validation anywhere | `[x]` no migration needed |
 | M-18 | `sellMembership` supersede+insert is not atomic | `[~]` restore-failure now surfaced; still not one transaction |
-| M-10 | Four Settings controls do nothing | `[x]` (`0050`) — **not yet applied** |
+| M-10 | Four Settings controls do nothing | `[x]` (`0050`) — **applied** |
 
-**P1 is code-complete.** Migrations `0044`–`0050` are written and tested but have **not** been
-applied to the live project — that is the owner's call and the first thing the next session
-should confirm. M-18's remaining half (one transaction) is the only P1 item still open.
+**P1 is code-complete.** Migrations `0044`–`0050` are **applied to the live project** (2026-09-08,
+one transaction) — re-verifying each against real data is the first thing the next session should
+do (see AUDIT-HANDOFF.md's "Do this first"). M-18's remaining half (one transaction) is the only
+P1 item still open.
 
 ### What landed, and how each was actually verified
 

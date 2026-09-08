@@ -2785,7 +2785,13 @@ things a session with live access should do first.
 **P1 is now code-complete too** — 11 of 12, with only M-18's "make supersede+insert one
 transaction" half still open. Per-finding detail and the verification for each is in
 [AUDIT-BACKLOG.md](AUDIT-BACKLOG.md); [AUDIT-HANDOFF.md](AUDIT-HANDOFF.md) says what to do next.
-**Migrations `0044`–`0050` are written and tested but NOT yet applied to the live project.**
+**Migrations `0044`–`0050` have been applied to the live project** (by the owner via the SQL
+Editor on 2026-09-08, in one transaction — same route as every other migration noted this way
+here). The two privilege checks `0047` asks for came back as expected afterwards:
+`next_invoice_number` is **false** for `authenticated` and **true** for `service_role`, so the
+"both revokes" trap did not recur. **Still not re-verified from a session**: nothing else in
+these seven has been exercised against the live database or in a signed-in browser — the
+per-finding checks in AUDIT-BACKLOG.md's P1 section are what would close that out.
 
 - **H-8** — the package member/branch/staff caps were counted through the *caller's* RLS client,
   but `members_select`/`branches_select` are branch-scoped and `staff_invitations_select_org` is
