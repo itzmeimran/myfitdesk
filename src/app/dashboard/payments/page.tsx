@@ -12,8 +12,8 @@ import { paymentDateLabel, differsByDay } from "@/features/payments/format-payme
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { NextPageIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
-import { listStaffMemberships } from "@/features/staff/queries";
-import { displayName } from "@/core/text/display-name";
+import { listStaffDirectory } from "@/features/staff/queries";
+import { realName } from "@/core/text/display-name";
 import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { AddPaymentGlobalSheet } from "@/features/payments/components/AddPaymentGlobalSheet";
@@ -59,7 +59,7 @@ export default async function PaymentsPage({
     showFinancials
       ? getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id, tz)
       : Promise.resolve(EMPTY_REVENUE),
-    listStaffMemberships(supabase, ctx.organization.id),
+    listStaffDirectory(supabase, ctx.organization.id),
     getPaymentGatewayIntegrationSummary(supabase, ctx.organization.id),
   ]);
   const gatewayConnected = paymentGateway?.status === "connected";
@@ -80,7 +80,7 @@ export default async function PaymentsPage({
   const memberPhones = new Map((memberRows ?? []).map((m) => [m.id, m.phone_e164]));
   const branchNamesById = new Map(ctx.branches.map((b) => [b.id, b.name]));
   const staffNamesById = new Map(
-    staff.map((s) => [s.user_id, displayName({ firstName: s.first_name, lastName: s.last_name, email: s.email })]),
+    staff.map((s) => [s.user_id, realName({ firstName: s.first_name, lastName: s.last_name })]),
   );
   const planNamesBySubscriptionId = new Map((subscriptionRows ?? []).map((s) => [s.id, s.plan_name_snapshot]));
   const planEndDateBySubscriptionId = new Map((subscriptionRows ?? []).map((s) => [s.id, s.end_date]));

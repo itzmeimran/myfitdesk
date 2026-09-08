@@ -257,10 +257,11 @@ Reports/Plans all still load. Test rows removed afterwards.
 | M-18 | `sellMembership` supersede+insert is not atomic | `[~]` restore-failure now surfaced; still not one transaction |
 | M-10 | Four Settings controls do nothing | `[x]` (`0050`) — **applied** |
 
-**P1 is code-complete.** Migrations `0044`–`0050` are **applied to the live project** (2026-09-08,
-one transaction) — re-verifying each against real data is the first thing the next session should
-do (see AUDIT-HANDOFF.md's "Do this first"). M-18's remaining half (one transaction) is the only
-P1 item still open.
+**P1 is code-complete, and migrations `0044`–`0050` have been applied to the live project**
+(by the owner via the SQL Editor, 2026-09-08, in one transaction). The two privilege checks
+`0047` asks for came back as expected afterwards: `next_invoice_number` is **false** for
+`authenticated` and **true** for `service_role`, so the "both revokes" trap did not recur.
+M-18's remaining half (one transaction) is the only P1 item still open.
 
 ### What landed, and how each was actually verified
 
@@ -382,20 +383,20 @@ code plus the database behaviour above, not clicked through.
 | ID | Title | Status |
 | --- | --- | --- |
 | M-2 | Rejecting a payment writes the rejecter into `confirmed_by` | `[x]` (`0051`) — dedicated `rejected_by`/`rejected_at` |
-| M-5 | Deleted member keeps an active term; restore can fail on the phone index | `[ ]` |
-| M-6 | SMS reminders: no role check, no billing guard, no rate limit | `[ ]` |
-| M-7 | Freeze/unfreeze use UTC `todayIsoDate()` — timezone bug re-entry | `[ ]` |
+| M-5 | Deleted member keeps an active term; restore can fail on the phone index | `[x]` no migration needed |
+| M-6 | SMS reminders: no role check, no billing guard, no rate limit | `[x]` no migration needed |
+| M-7 | Freeze/unfreeze use UTC `todayIsoDate()` — timezone bug re-entry | `[x]` no migration needed |
 | M-8 | Staff temp passwords generated with `Math.random()` | `[x]` pulled forward with M-9 — now `crypto.randomInt` |
-| M-15 | All staff can read colleagues' phone/email/username | `[ ]` |
-| M-17 | Multi-org membership resolved non-deterministically (`.limit(1)`, no order) | `[ ]` |
-| L-1 | Invoice prefix changes if the gym is renamed mid-sequence | `[ ]` |
-| L-2 | Year in the invoice number is decorative (sequence never resets) | `[ ]` |
-| L-3 | `payment_provider_events` / `query_perf_events` grow unbounded | `[ ]` |
-| L-4 | `citext` / `btree_gist` installed in `public` | `[ ]` |
-| L-5 | Four `SECURITY DEFINER` functions executable by `anon` | `[ ]` |
-| L-6 | Mutable `search_path` on 3 functions | `[ ]` |
-| L-7 | Failed login clears the email field | `[ ]` |
-| L-8 | Avatar files never deleted | `[ ]` |
+| M-15 | All staff can read colleagues' phone/email/username | `[x]` (`0052`) |
+| M-17 | Multi-org membership resolved non-deterministically (`.limit(1)`, no order) | `[x]` no migration needed |
+| L-1 | Invoice prefix changes if the gym is renamed mid-sequence | `[x]` (`0053`) |
+| L-2 | Year in the invoice number is decorative (sequence never resets) | `[x]` (`0053`) |
+| L-3 | `payment_provider_events` / `query_perf_events` grow unbounded | `[x]` (`0054`) |
+| L-4 | `citext` / `btree_gist` installed in `public` | `[~]` **deliberately not done** — measured, see below |
+| L-5 | Four `SECURITY DEFINER` functions executable by `anon` | `[x]` (`0052`) — nine, not four |
+| L-6 | Mutable `search_path` on 3 functions | `[x]` (`0055`) |
+| L-7 | Failed login clears the email field | `[x]` no migration needed |
+| L-8 | Avatar files never deleted | `[~]` **deliberate** — see below; the real question is M-19's |
 | L-9 | Notification policies target `public`, not `authenticated` | `[x]` (`0045`) — same edit as H-7 |
 
 **M-2** — `cancelPendingPayment` wrote `confirmed_by`/`confirmed_at` on a *rejected* payment,
@@ -416,6 +417,136 @@ pending payment sets `rejected_by`/`rejected_at` and leaves `confirmed_by`/`conf
 `isMissingColumnError` fallback path itself (exercised elsewhere in this codebase, not re-tested
 here).
 
+**P2 is code-complete**, with the two `[~]` items closed as judgements rather than code (both
+reasoned below, one of them measured). Migrations `0051`–`0055` are written and tested but have
+**not** been applied to the live project — that is the owner's call and the first thing the next
+session should confirm. (`0051`, the M-2 fix, came from a parallel session; this pass took it in
+preference to its own equivalent rather than shipping two column pairs for one transition.)
+
+### What landed, and how each was actually verified
+
+Same method as P1: a real **PostgreSQL 16** locally, the whole migration history applied against
+the Supabase-shaped shim, and behaviour reproduced by impersonating an owner / branch-scoped
+staff / trainer via `set role authenticated` + `request.jwt.claim.sub`. **All 55 migrations
+apply cleanly to an empty database.**
+
+- **M-15 — a staff member could read every colleague's phone, email and username.**
+  `staff_memberships_select` exposed every row in the org to every member of it, because the
+  Roles screen needed the list. RLS is row-level, so "can see the row" meant "can see
+  `email`, `phone`, `username` and `must_change_password`", whatever the app chose to select.
+  `0052` narrows the policy to **your own row, or any row if you are the owner**, and adds
+  `org_staff_directory(uuid)` — a `SECURITY DEFINER` function returning **only**
+  `id / user_id / first_name / last_name / role / branch_id`, which is all the app ever needed
+  to render "Collected by", a trainer picker or a role headcount. It refuses an organization
+  the caller does not belong to (`42501`) rather than returning an empty set, so a bug shows up
+  as an error instead of a silently missing name.
+  `listStaffDirectory()` (`features/staff/queries.ts`) is the new read; `listStaffMemberships`
+  is now documented as owner-only and used only where an owner genuinely needs contact details.
+  Four call sites moved over. `displayName()` gained an optional `email`, and a new
+  `realName()` returns `null` rather than falling back to an email local part — which also
+  stops a login like `Ikik790` printing on a member-facing receipt.
+  **Verified**: owner reads 3 rows, staff 1, trainer 1; `org_staff_directory` still returns all
+  three names to the trainer; a caller from another tenant is refused with `42501`.
+- **L-5 — nine `SECURITY DEFINER` functions were executable by `anon`, not four.** The audit
+  found four; re-checking every function with `has_function_privilege()` found nine.
+  `0052` revokes `public, anon` and regrants `authenticated, service_role` on all of them —
+  both revokes, per the trap recorded above. **Verified**: `has_function_privilege('anon', …)`
+  is `false` for all nine afterwards.
+- **L-1 / L-2 — the invoice prefix followed the gym's current name, and the year was
+  decorative.** Renaming a gym mid-year changed the prefix on every subsequent invoice, and the
+  sequence never reset, so `IY-2026-0400` could be issued in 2027. `0053` rewrites
+  `next_invoice_number` so the **stored** prefix wins (the upsert increments `next_value` and
+  no longer overwrites `prefix`), and `period_key` becomes the year **in the organization's own
+  timezone** — the same class of bug as every other date in this app. A seeding step carries a
+  legacy `'ALL'` counter into the year row with `greatest(...)`, so numbering continues rather
+  than restarting.
+  **Verified**: `IY-2026-0001` → `IY-2026-0002`; renaming the gym and passing `NG` still yields
+  `IY-2026-0003`; the next year opens `NG-2099-0001`; and a legacy `'ALL'` row sitting at 42
+  produces `IY-2026-0043`, not a re-issued `0001`.
+- **M-2 was fixed by a parallel session** (`0051`, `rejected_by` / `rejected_at`) while this
+  pass was in flight. This pass's own equivalent was dropped in favour of it: one column pair for
+  one transition, and theirs carries an `isMissingColumnError` fallback. Detail above.
+- **L-3 — two tables grew forever.** `0054` adds `prune_payment_provider_events(p_keep_days)`
+  — deliberately only deleting rows with `processed_at is not null`, because an unresolved
+  event **is** M-12's surface and must survive retention — and `run_retention()`, which returns
+  a jsonb of all five prune counts. The reminder cron calls it after the sends, inside its own
+  try/catch, and reports the result in its JSON body, so retention failing can never stop
+  reminders going out. Both are `service_role` only.
+- **M-5 — restoring a deleted member could fail on the phone index.** `members_org_phone_uq` is
+  partial (`where deleted_at is null`), so if someone else was added with that number while the
+  member was deleted, restore failed with a raw `23505`. `restoreMember` now pre-checks who
+  holds the number and says so by name; the `23505` path is handled with a human message rather
+  than a Postgres string. **Verified** by reproducing the real constraint violation locally and
+  confirming the pre-check names the right member.
+- **M-17 — `getSessionContext` resolved a multi-org membership with `.limit(1)` and no
+  `order by`.** Postgres is free to return either row, so the same user could land in a
+  different organization between requests. Now ordered by `created_at` ascending — the oldest
+  membership wins, deterministically. (Single-org is still the app's assumption; this makes the
+  assumption *stable* rather than lucky.)
+- **M-6 — `sendRenewalReminderSms` had no role check, no billing guard and no rate limit**,
+  unlike every other action beside it: a trainer could send, a read-only gym could send, and
+  nothing bounded how many. All three added, using the same helpers the rest of the app uses
+  (`billingWriteError`, the shared `checkRateLimit`, 30/minute per org).
+- **M-7 — freeze/unfreeze used UTC `todayIsoDate()`**, re-entering the exact bug P0.1 fixed
+  everywhere else: between 00:00 and 05:30 IST a freeze would be dated yesterday. Both now
+  resolve today in the branch's own timezone, falling back to the organization's.
+- **L-6 — the last two functions with a mutable `search_path`.** `0036` pinned both invoice
+  allocators, which is why this was recorded as partial. Re-scanning every function's *latest*
+  definition left exactly two, both trigger functions, both `SECURITY INVOKER`:
+  `app.set_updated_at` and `app.payments_money_is_immutable`. Neither is an escalation hole —
+  an invoker function already runs with the caller's own rights — but they are pinned in `0055`
+  anyway, because one unpinned function is how the next `SECURITY DEFINER` one gets written
+  unpinned by copy-paste, and because clearing the linter's last
+  `function_search_path_mutable` warnings is what makes a real one visible.
+  **Verified**: excluding extension-owned functions, **zero** project functions in `public` or
+  `app` are left with a mutable `search_path`; the `updated_at` trigger still stamps on update,
+  and the payment-immutability trigger still refuses an amount rewrite after redefinition.
+- **L-7 — a failed login cleared the email field**, so every retry meant retyping it.
+  `SignInState` now carries the submitted email back and the form re-renders with it.
+
+### L-4 — deliberately not done, and the reason is measured
+
+`citext` and `btree_gist` are installed in `public`. Moving them to a dedicated `extensions`
+schema is the textbook fix, so it was **tested on the local replica rather than assumed**:
+
+```
+alter extension citext set schema extensions;      -- succeeds
+select … slug type → extensions.citext             -- existing column follows the type
+insert overlapping term → ERROR: no_overlapping_terms  -- btree_gist still enforcing
+create table probe_citext (v citext);              -- ERROR: type "citext" does not exist
+```
+
+So the move is safe for everything that already exists, and breaks every **future** unqualified
+`citext` DDL — including migrations already in this repo's own style. Making it safe means
+putting `extensions` on the database's `search_path`, which re-creates the shadowing exposure
+the move was for. The upside here is small: both extensions are trusted, first-party, and the
+tables using them are RLS-forced. **Not worth doing to a live database with four tenants for a
+linter warning**; if it is ever done, it needs the `search_path` change and a sweep of every
+migration for unqualified `citext`.
+
+### L-8 — deliberate, and the open question belongs to M-19
+
+Avatar files are not deleted when a member is deleted. That is already documented as a decision
+rather than an oversight: member deletion is a **soft** delete, restore is a real feature, and a
+restored member is supposed to keep their photo. There is **no hard-delete path anywhere in this
+app**, so there is nothing to hang a cleanup on. Building one would mean inventing a
+member-photo retention rule — how long a deleted member's image is kept, and on what basis —
+which is a privacy/DPDP decision belonging with **M-19** (terms and privacy policy), not a code
+fix to slip in here. Recorded and left; the storage cost of an avatar per deleted member is not
+what is at stake.
+
+### Not verified for P2, and worth saying plainly
+
+Same limits as P1: **no egress to Supabase and no credentials**, so nothing here ran against
+the live database and there was **no signed-in browser pass**. The local Postgres proves the SQL
+and the RLS behave as intended; it does not prove the live project's current rows survive the
+migrations, and `0053`'s `document_sequences` seeding in particular deserves a look at the real
+counters first — the legacy-`'ALL'`-row case was reproduced synthetically, not against live
+data. Nothing went through PostgREST or GoTrue, so the app's own round trips (the new
+`org_staff_directory` RPC, the restore pre-check, the retention call in the cron route, the
+login email round-trip) are reasoned from the code plus the database behaviour above, not
+clicked through.
+
 ---
 
 ## Needs the owner, not a code change
@@ -424,8 +555,14 @@ here).
   raise the minimum password length.
 - **M-19** — terms and privacy policy need drafting (and probably legal review) before
   charging Indian gyms for member-data processing under the DPDP Act.
-- **Applying migrations** — this session can write migration files; whether they are applied
-  to the live project is the owner's call, since it has 4 real tenants on it.
+- **Applying migrations `0051`–`0055`** — written and tested locally, not applied. Whether they
+  go to the live project is the owner's call, since it has 4 real tenants on it. `0052` narrows
+  `staff_memberships_select`, so **deploy the code first**: an older build still reading a
+  colleague's row directly would come back empty until it uses `org_staff_directory`.
+- **L-4** — if the extensions are ever moved out of `public`, it needs a database `search_path`
+  change and a sweep of every migration for unqualified `citext`. Measured, see P2 above.
+- **L-8** — a retention rule for deleted members' avatar files is a privacy decision, not a
+  code fix; it belongs with M-19.
 - **Re-check the "JWT issued at future" error group** in Vercel after a few days of traffic.
   The retry fix (`73ee05f`) shipped after the last occurrence, so it is plausibly resolved
   but has not been observed working in production.

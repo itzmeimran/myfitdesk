@@ -18,9 +18,14 @@ export default async function SetPasswordPage() {
     redirect("/login");
   }
 
+  // Filtered to this user (same reasoning as audit M-17). Unfiltered, an
+  // owner — who can still read every row in their org — could be handed a
+  // staff member's row and bounced here to "set your password" over
+  // somebody else's must_change_password flag.
   const { data: membership } = await supabase
     .from("staff_memberships")
     .select("must_change_password")
+    .eq("user_id", user.id)
     .limit(1)
     .maybeSingle();
 

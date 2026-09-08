@@ -12,7 +12,13 @@ const signInSchema = z.object({
   password: passwordField("Enter your password.", 1),
 });
 
-export type SignInState = { error: string | null };
+export type SignInState = {
+  error: string | null;
+  /** Echoed back so a failed attempt doesn't wipe what was typed (audit
+   * L-7). Never the password — only the identifier, which the browser is
+   * autofilling anyway. */
+  email?: string;
+};
 
 export async function signIn(_prev: SignInState, formData: FormData): Promise<SignInState> {
   const parsed = signInSchema.safeParse({
@@ -21,7 +27,11 @@ export async function signIn(_prev: SignInState, formData: FormData): Promise<Si
   });
 
   if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Check your details and try again." };
+    const submitted = formData.get("email");
+    return {
+      error: parsed.error.issues[0]?.message ?? "Check your details and try again.",
+      email: typeof submitted === "string" ? submitted : undefined,
+    };
   }
 
   // Owner-provisioned staff/trainer logins (dashboard/staff/actions.ts)
@@ -34,7 +44,7 @@ export async function signIn(_prev: SignInState, formData: FormData): Promise<Si
   const { error } = await supabase.auth.signInWithPassword({ email, password: parsed.data.password });
 
   if (error) {
-    return { error: "That email or password doesn't match an account." };
+    return { error: "That email or password doesn't match an account.", email: identifier };
   }
 
   redirect("/dashboard");

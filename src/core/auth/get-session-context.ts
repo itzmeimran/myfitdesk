@@ -100,6 +100,13 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
         .from("staff_memberships")
         .select("*, organization:organizations(*)")
         .eq("user_id", userId)
+        // Ordered, not just limited (audit M-17). The single-org assumption
+        // below means this returns one row today, but an unordered .limit(1)
+        // is not a choice — it is whatever Postgres hands back, so the day a
+        // user does hold two memberships they would flip between
+        // organizations from one request to the next. Oldest wins, which is
+        // at least stable and explicable.
+        .order("created_at", { ascending: true })
         .limit(1),
       client.from("branches").select("*").order("created_at", { ascending: true }),
       client

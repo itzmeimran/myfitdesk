@@ -4,7 +4,7 @@
 file; [AUDIT-BACKLOG.md](AUDIT-BACKLOG.md) is the full P0/P1/P2 item list with per-finding
 detail, and [CLAUDE.md](CLAUDE.md) is the project's general orientation layer.
 
-Last updated: **2026-09-08**.
+Last updated: **2026-09-08**, after the P2 pass.
 
 ---
 
@@ -18,19 +18,32 @@ https://claude.ai/code/artifact/300fcbf5-2164-4f91-b342-e64c60317e46
 | --- | --- |
 | **P0** | **Code-complete.** 9 of 11 done; the 2 open ones are not code (see "Needs you" below). |
 | **P1** | **Code-complete.** 11 of 12 done; only M-18's "one transaction" half is open. |
-| **P2** | 2 of 16 done (M-8 pulled forward; M-2 this pass). **This is where to pick up.** |
+| **P2** | **Code-complete.** 14 of 16 done; L-4 and L-8 are closed as judgements, not code. |
 
 Migrations `0036`–`0050` are all **applied to the live Supabase project** — `0044`–`0050`
 went in on 2026-09-08, in one transaction, with `0047`'s two `has_function_privilege` checks
 coming back as expected afterwards. **None of the seven has been re-verified against live data
-beyond that**, which is where to pick up (see "Do this first"). **Migration `0051` (M-2) is
-written and tested but NOT yet applied.**
+beyond that.** Migrations `0051`–`0055` (M-2 from another session, plus the rest of the P2
+pass) are written and locally tested but **not applied**. Both are where to pick up (see "Do
+this first").
 
 ---
 
 ## Do this first
 
-1. **Re-verify `0044`–`0050` against the live project.** They are applied and the privilege
+1. **Apply `0051`–`0055`, code first.** `0052` narrows `staff_memberships_select` to
+   "your own row, or any row if you are the owner", so a build that still reads a colleague's
+   row directly will come back empty. Deploy the code (which reads `org_staff_directory`
+   instead), then apply. After applying, check:
+   - `select has_function_privilege('anon', 'public.org_staff_directory(uuid)', 'execute')`
+     → **false**, and the same for the eight other functions `0052` revokes.
+   - Sign in as staff and as a trainer: the Roles screen must still show every colleague's
+     **name and role**, and must no longer show anyone else's phone/email/username.
+   - `select * from document_sequences` **before** applying `0053`, then again after: any
+     legacy `period_key = 'ALL'` counter must have carried its `next_value` into the year row.
+     Then record one cash payment and confirm the invoice number continues the branch's series
+     rather than restarting at `0001`.
+2. **Re-verify `0044`–`0050` against the live project.** They are applied and the privilege
    checks passed, but nothing else about them has been exercised against real rows. The
    per-finding checks are in AUDIT-BACKLOG.md's P1 section; the three worth doing first, because
    they touched existing data rather than only adding to it:
@@ -43,13 +56,34 @@ written and tested but NOT yet applied.**
      token gets nothing from `payment_gateway_secrets` / `whatsapp_secrets`.
    - **`0044`'s count** — sign in as the branch-scoped staff account and confirm the plan-limit
      count now matches the owner's (the 36-vs-54 shape).
-2. **Apply `0051` (M-2)** — low-risk by comparison, it only adds two nullable columns
-   (`payments.rejected_by`/`rejected_at`) and touches no existing data or policy.
-3. **Then continue P2**, in AUDIT-BACKLOG.md's listed order. M-5 and M-15 are next up with real
-   user-visible consequences; L-3 (unbounded event tables) is the one that gets worse with time.
+3. **Then the remaining open work**, in rough order of value: **M-18**'s other half (make
+   supersede + insert one transaction — the only P0/P1/P2 code item still open), the five live
+   checks in MEMBERSHIP-PAYMENT-RENEWAL.md §7, and an owner-facing audit-log screen.
 
 **An audit-log UI still does not exist.** H-9 gives owners a readable trail via RLS, but nothing
 surfaces it. Worth a small screen.
+
+---
+
+## What P2 actually changed
+
+Full detail and the verification for each is in AUDIT-BACKLOG.md's P2 section. In one line each:
+
+| ID | What changed | Migration |
+| --- | --- | --- |
+| **M-15** | `staff_memberships_select` narrowed to own-row-or-owner; `org_staff_directory()` returns names and roles only, never contact details | `0052` |
+| **L-5** | Nine (not four) `SECURITY DEFINER` functions revoked from `public, anon` — both revokes | `0052` |
+| **M-2** | Rejecting a payment writes `rejected_by` / `rejected_at`, not `confirmed_by` (from a parallel session; this pass dropped its own equivalent) | `0051` |
+| **L-1 / L-2** | The stored invoice prefix wins over the gym's current name, and the sequence keys on the year in the gym's own timezone; legacy counters are carried forward, not restarted | `0053` |
+| **L-3** | `prune_payment_provider_events()` (processed rows only) and `run_retention()`, called by the reminder cron | `0054` |
+| **L-6** | The last two functions with a mutable `search_path` are pinned | `0055` |
+| **M-5** | Restoring a member pre-checks who holds the phone number and names them, instead of a raw `23505` | — |
+| **M-6** | SMS reminders gained a trainer refusal, the billing guard and a rate limit | — |
+| **M-7** | Freeze/unfreeze resolve today in the branch's timezone, not UTC | — |
+| **M-17** | Multi-org membership resolves deterministically (oldest first) | — |
+| **L-7** | A failed login keeps the email in the field | — |
+| **L-4** | **Not done** — measured: the move works, but it breaks every future unqualified `citext` DDL | — |
+| **L-8** | **Deliberate** — no hard-delete path exists; a photo retention rule is M-19's call | — |
 
 ---
 
@@ -73,7 +107,7 @@ Full detail and the verification for each is in AUDIT-BACKLOG.md. In one line ea
 
 ---
 
-## How P1 was verified, and what that does *not* cover
+## How P1 and P2 were verified, and what that does *not* cover
 
 This session had **no network egress to Supabase and no credentials**, so instead of guessing,
 **a real PostgreSQL 16 was started locally and the entire migration history applied to it.**
@@ -95,7 +129,7 @@ rather than re-deriving:
 - RLS is exercised by `set local role authenticated; set local request.jwt.claim.sub = '<uuid>';`
   inside a transaction — exactly how Supabase evaluates it.
 
-**Result: all 50 migrations apply cleanly to an empty database, zero failures**, and every P1
+**Result: all 55 migrations apply cleanly to an empty database, zero failures**, and every P1
 behaviour was reproduced against real Postgres with a real owner / branch-scoped staff /
 trainer. The headline numbers, all measured rather than asserted:
 
@@ -108,6 +142,25 @@ trainer. The headline numbers, all measured rather than asserted:
 - **M-12's summary provably carries no payload** — checked against
   `pg_get_function_result`, not by reading the SQL.
 
+The P2 pass added, on the same replica:
+
+- **M-15's before/after is measured**: owner reads 3 staff rows, staff 1, trainer 1 — while
+  `org_staff_directory` still returns all three names to the trainer, and refuses another
+  tenant with `42501`.
+- **L-5 is confirmed by privilege, not by reading the grant statements**:
+  `has_function_privilege('anon', …)` is `false` for all nine functions afterwards.
+- **L-1/L-2 are exercised end to end**: `IY-2026-0001` → `0002`; renaming the gym and passing a
+  different prefix still yields `IY-2026-0003`; a new year opens `NG-2099-0001`; and a legacy
+  `'ALL'` counter sitting at 42 produces `IY-2026-0043`, not a re-issued `0001`.
+- **M-5's failure mode is real**: the `members_org_phone_uq` violation was reproduced, and the
+  new pre-check names the right member.
+- **L-6 leaves nothing behind**: excluding extension-owned functions, **zero** project functions
+  in `public` or `app` have a mutable `search_path`; the `updated_at` and payment-immutability
+  triggers both still behave after redefinition.
+- **L-4 was tested rather than assumed** — the move succeeds and `no_overlapping_terms` keeps
+  working, but `create table probe (v citext)` then fails with `type "citext" does not exist`.
+  That is why it is not being done.
+
 Plus, outside the database: 35/35 validation assertions (M-3), 18/18 date assertions for the
 reminder window and digest weekday (M-11/M-10), both digest email states rendered and measured
 in Chromium at 375/640/900 (M-10), and `tsc` / `eslint` / `next build` clean throughout.
@@ -118,15 +171,17 @@ in Chromium at 375/640/900 (M-10), and `tsc` / `eslint` / `next build` clean thr
   RLS behaves as intended; it says nothing about how the live project's four real tenants'
   existing data survives these migrations.
 - **No signed-in browser pass.** There were no credentials and no egress, so the new UI —
-  the Reminder activity card, the gateway-events retry, the Move-branch sheet, every new
-  validation message — has not been clicked through.
-- **Nothing went through PostgREST or GoTrue.** The app's own round trips (the two new RPC
-  calls, the secrets fallback, the retry action) are reasoned from the code plus the database
-  behaviour above.
+  the Reminder activity card, the gateway-events retry, the Move-branch sheet, the Roles screen
+  reading from the directory, the login email round-trip, every new validation message — has not
+  been clicked through.
+- **Nothing went through PostgREST or GoTrue.** The app's own round trips (the new RPC calls
+  including `org_staff_directory`, the secrets fallback, the retry action, the retention call in
+  the cron route) are reasoned from the code plus the database behaviour above.
 
-**M-2 (P2) re-ran this exact setup from scratch** — the earlier local cluster was gone (session
-restart), so it was rebuilt (same shim, same method) rather than assumed still correct. **All 51
-migrations, `0001`–`0051`, apply cleanly to a fresh empty database.** The specific fix — rejecting
+**M-2 re-ran this exact setup from scratch** in the parallel session that produced `0051` — the
+earlier local cluster was gone (session restart), so it was rebuilt (same shim, same method)
+rather than assumed still correct. **All migrations apply cleanly to a fresh empty database**
+(51 at the time; 55 after this pass). The specific fix — rejecting
 a pending UPI payment now writes `rejected_by`/`rejected_at` instead of `confirmed_by`/
 `confirmed_at` — was reproduced as a real owner under RLS: the UPDATE succeeds, `confirmed_by`/
 `confirmed_at` stay null, and `audit_log`'s `changed_fields` for that transition reads exactly
@@ -136,8 +191,8 @@ a pending UPI payment now writes `rejected_by`/`rejected_at` instead of `confirm
 
 ## Needs you, not code
 
-- **Apply `0051`** — see "Do this first". The live project has four real tenants on it, so
-  whether and when is your call.
+- **Apply `0051`–`0055`** — see "Do this first", and note the code has to ship before `0052`.
+  The live project has four real tenants on it, so whether and when is your call.
 - **M-16** — Supabase Dashboard → Authentication → enable leaked-password protection and raise
   the minimum length. One toggle; still flagged by the security advisor.
 - **M-19** — terms and privacy policy need drafting (and probably legal review) before charging

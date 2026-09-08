@@ -184,8 +184,30 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  // Retention, last (audit L-3). Four prune functions existed across 0026,
+  // 0039, 0042 and 0048 and NOTHING had ever called any of them, so five
+  // append-only tables grew forever — payment_provider_events without even
+  // a prune function to ignore. This is the only job in the app that
+  // already runs daily, so it does retention too rather than each table
+  // needing its own schedule.
+  //
+  // Deliberately after the sends and outside the per-organization loop: a
+  // failure to tidy up must never cost a member their reminder, so it is
+  // caught and reported alongside the rest rather than thrown.
+  let retention: Record<string, number> | null = null;
+  try {
+    const { data, error } = await supabase.rpc("run_retention");
+    if (error) throw new Error(error.message);
+    retention = (data ?? null) as Record<string, number> | null;
+  } catch (err) {
+    orgErrors.push({
+      organizationId: "retention",
+      error: err instanceof Error ? err.message : "Unknown error",
+    });
+  }
+
   return NextResponse.json(
-    { sent, failed, skipped, digests, organizations: (orgs ?? []).length, errors: orgErrors },
+    { sent, failed, skipped, digests, organizations: (orgs ?? []).length, retention, errors: orgErrors },
     // A run that could not complete for some gym is a real failure, and a
     // non-200 is what makes Vercel's own cron log show it as one instead of
     // burying it in a body nobody reads.

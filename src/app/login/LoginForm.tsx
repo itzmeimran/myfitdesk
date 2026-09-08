@@ -43,6 +43,13 @@ export function LoginForm({ authErrorMessage }: { authErrorMessage: string | nul
               type="text"
               autoComplete="username"
               placeholder="owner@fitdesk.demo"
+              // Keyed on the returned value so React re-mounts the input
+              // with it after a failed attempt (audit L-7). Without this a
+              // wrong password cleared the email too, so every retry meant
+              // typing both again — on the screen where people are already
+              // unsure which of the two they got wrong.
+              key={state.email ?? ""}
+              defaultValue={state.email ?? ""}
               required
               className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
             />
