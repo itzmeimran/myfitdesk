@@ -20,26 +20,28 @@ https://claude.ai/code/artifact/300fcbf5-2164-4f91-b342-e64c60317e46
 | **P1** | **Code-complete.** 11 of 12 done; only M-18's "one transaction" half is open. |
 | **P2** | 1 of 16 done (M-8, pulled forward). **This is where to pick up.** |
 
-Migrations `0036`–`0043` are **applied to the live Supabase project**.
-**Migrations `0044`–`0050` are written and tested but NOT applied** — that is the first thing
-to sort out, and it is the owner's call (see "Needs you").
+Migrations `0036`–`0050` are all **applied to the live Supabase project** — `0044`–`0050`
+went in on 2026-09-08, in one transaction, with `0047`'s two `has_function_privilege` checks
+coming back as expected afterwards. **None of the seven has been re-verified against live data
+beyond that**, which is where to pick up (see "Do this first").
 
 ---
 
 ## Do this first
 
-1. **Apply `0044`–`0050` to the live project, in order**, and re-verify each against it. What
-   each one is and what to check is in AUDIT-BACKLOG.md's P1 section. Two need care:
-   - **`0046` drops three columns** (`payment_gateway_integrations.key_secret_encrypted`,
-     `.webhook_secret_encrypted`, `whatsapp_integrations.access_token_encrypted`) after copying
-     them into owner-only side tables. **Deploy the code first, then apply it** — the code reads
-     the side table and falls back to the old columns, so it is correct either side of the
-     rollout, but an older build that only knows the old columns breaks the moment they go.
-     Look at the real rows before running it.
-   - **`0047` backfills invoice numbers** onto every succeeded payment that has none (14 of them
-     at audit time), in `paid_at` order, continuing each branch's own counter. It also revokes
-     `authenticated` execute on `next_invoice_number` — confirm with `has_function_privilege`
-     afterwards, per the trap below.
+1. **Re-verify `0044`–`0050` against the live project.** They are applied and the privilege
+   checks passed, but nothing else about them has been exercised against real rows. The
+   per-finding checks are in AUDIT-BACKLOG.md's P1 section; the three worth doing first, because
+   they touched existing data rather than only adding to it:
+   - **`0047` backfilled invoice numbers** onto every succeeded payment that had none (14 at
+     audit time), in `paid_at` order, continuing each branch's own counter. Read those rows back:
+     the numbers should be contiguous per branch and every succeeded payment should now carry
+     one.
+   - **`0046` moved the encrypted secrets into side tables and dropped the old columns.** Confirm
+     Settings still reports the gateway/WhatsApp integrations as connected, and that a staff
+     token gets nothing from `payment_gateway_secrets` / `whatsapp_secrets`.
+   - **`0044`'s count** — sign in as the branch-scoped staff account and confirm the plan-limit
+     count now matches the owner's (the 36-vs-54 shape).
 2. **Then start P2**, in AUDIT-BACKLOG.md's listed order. M-2, M-5 and M-15 are the ones with
    real user-visible consequences; L-3 (unbounded event tables) is the one that gets worse with
    time.
@@ -124,8 +126,6 @@ in Chromium at 375/640/900 (M-10), and `tsc` / `eslint` / `next build` clean thr
 
 ## Needs you, not code
 
-- **Apply `0044`–`0050`** — see "Do this first". The live project has four real tenants on it,
-  so whether and when is your call.
 - **M-16** — Supabase Dashboard → Authentication → enable leaked-password protection and raise
   the minimum length. One toggle; still flagged by the security advisor.
 - **M-19** — terms and privacy policy need drafting (and probably legal review) before charging
