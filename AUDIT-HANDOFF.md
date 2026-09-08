@@ -18,18 +18,19 @@ https://claude.ai/code/artifact/300fcbf5-2164-4f91-b342-e64c60317e46
 | --- | --- |
 | **P0** | **Code-complete.** 9 of 11 done; the 2 open ones are not code (see "Needs you" below). |
 | **P1** | **Code-complete.** 11 of 12 done; only M-18's "one transaction" half is open. |
-| **P2** | 1 of 16 done (M-8, pulled forward). **This is where to pick up.** |
+| **P2** | 2 of 16 done (M-8 pulled forward; M-2 this pass). **This is where to pick up.** |
 
 Migrations `0036`–`0043` are **applied to the live Supabase project**.
-**Migrations `0044`–`0050` are written and tested but NOT applied** — that is the first thing
+**Migrations `0044`–`0051` are written and tested but NOT applied** — that is the first thing
 to sort out, and it is the owner's call (see "Needs you").
 
 ---
 
 ## Do this first
 
-1. **Apply `0044`–`0050` to the live project, in order**, and re-verify each against it. What
-   each one is and what to check is in AUDIT-BACKLOG.md's P1 section. Two need care:
+1. **Apply `0044`–`0051` to the live project, in order**, and re-verify each against it. What
+   each one is and what to check is in AUDIT-BACKLOG.md's P1 (0044-0050) and P2 (0051) sections.
+   Two need care:
    - **`0046` drops three columns** (`payment_gateway_integrations.key_secret_encrypted`,
      `.webhook_secret_encrypted`, `whatsapp_integrations.access_token_encrypted`) after copying
      them into owner-only side tables. **Deploy the code first, then apply it** — the code reads
@@ -40,9 +41,10 @@ to sort out, and it is the owner's call (see "Needs you").
      at audit time), in `paid_at` order, continuing each branch's own counter. It also revokes
      `authenticated` execute on `next_invoice_number` — confirm with `has_function_privilege`
      afterwards, per the trap below.
-2. **Then start P2**, in AUDIT-BACKLOG.md's listed order. M-2, M-5 and M-15 are the ones with
-   real user-visible consequences; L-3 (unbounded event tables) is the one that gets worse with
-   time.
+   `0051` (M-2, this pass) is low-risk by comparison — it only adds two nullable columns
+   (`payments.rejected_by`/`rejected_at`) and touches no existing data or policy.
+2. **Then continue P2**, in AUDIT-BACKLOG.md's listed order. M-5 and M-15 are next up with real
+   user-visible consequences; L-3 (unbounded event tables) is the one that gets worse with time.
 
 **An audit-log UI still does not exist.** H-9 gives owners a readable trail via RLS, but nothing
 surfaces it. Worth a small screen.
@@ -120,11 +122,19 @@ in Chromium at 375/640/900 (M-10), and `tsc` / `eslint` / `next build` clean thr
   calls, the secrets fallback, the retry action) are reasoned from the code plus the database
   behaviour above.
 
+**M-2 (P2) re-ran this exact setup from scratch** — the earlier local cluster was gone (session
+restart), so it was rebuilt (same shim, same method) rather than assumed still correct. **All 51
+migrations, `0001`–`0051`, apply cleanly to a fresh empty database.** The specific fix — rejecting
+a pending UPI payment now writes `rejected_by`/`rejected_at` instead of `confirmed_by`/
+`confirmed_at` — was reproduced as a real owner under RLS: the UPDATE succeeds, `confirmed_by`/
+`confirmed_at` stay null, and `audit_log`'s `changed_fields` for that transition reads exactly
+`{status,rejected_at,rejected_by}`. Same caveats as above — no live project, no browser pass.
+
 ---
 
 ## Needs you, not code
 
-- **Apply `0044`–`0050`** — see "Do this first". The live project has four real tenants on it,
+- **Apply `0044`–`0051`** — see "Do this first". The live project has four real tenants on it,
   so whether and when is your call.
 - **M-16** — Supabase Dashboard → Authentication → enable leaked-password protection and raise
   the minimum length. One toggle; still flagged by the security advisor.

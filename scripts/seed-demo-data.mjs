@@ -286,7 +286,10 @@ async function main() {
 
     for (const p of spec.payments) {
       const paidAt = addDays(today, -p.daysAgo).toISOString();
-      const isConfirmable = p.method === "upi" && p.status !== "pending_confirmation";
+      // audit M-2: a cancelled (rejected) payment gets rejected_by/at, not
+      // confirmed_by/at — those are reserved for an actual confirmation.
+      const isConfirmed = p.method === "upi" && p.status === "succeeded";
+      const isRejected = p.method === "upi" && p.status === "cancelled";
       const { error } = await supabase.from("payments").insert({
         organization_id: org.id,
         branch_id: branch.id,
@@ -298,8 +301,10 @@ async function main() {
         status: p.status,
         paid_at: paidAt,
         recorded_by: owner.id,
-        confirmed_by: isConfirmable ? owner.id : null,
-        confirmed_at: isConfirmable ? paidAt : null,
+        confirmed_by: isConfirmed ? owner.id : null,
+        confirmed_at: isConfirmed ? paidAt : null,
+        rejected_by: isRejected ? owner.id : null,
+        rejected_at: isRejected ? paidAt : null,
       });
       if (error) throw error;
     }

@@ -380,7 +380,7 @@ code plus the database behaviour above, not clicked through.
 
 | ID | Title | Status |
 | --- | --- | --- |
-| M-2 | Rejecting a payment writes the rejecter into `confirmed_by` | `[ ]` |
+| M-2 | Rejecting a payment writes the rejecter into `confirmed_by` | `[x]` (`0051`) — dedicated `rejected_by`/`rejected_at` |
 | M-5 | Deleted member keeps an active term; restore can fail on the phone index | `[ ]` |
 | M-6 | SMS reminders: no role check, no billing guard, no rate limit | `[ ]` |
 | M-7 | Freeze/unfreeze use UTC `todayIsoDate()` — timezone bug re-entry | `[ ]` |
@@ -396,6 +396,24 @@ code plus the database behaviour above, not clicked through.
 | L-7 | Failed login clears the email field | `[ ]` |
 | L-8 | Avatar files never deleted | `[ ]` |
 | L-9 | Notification policies target `public`, not `authenticated` | `[x]` (`0045`) — same edit as H-7 |
+
+**M-2** — `cancelPendingPayment` wrote `confirmed_by`/`confirmed_at` on a *rejected* payment,
+the same columns `confirmPayment` writes for an actual confirmation — so a rejected payment's
+permanent record (and `audit_log`'s own `after` snapshot, migration `0042`) misattributed the
+rejecter as if they had confirmed it. Migration `0051` adds dedicated `rejected_by`/`rejected_at`
+columns, same shape as `refunded_by`/`refunded_at` (migration `0023`); `cancelPendingPayment` now
+writes those, falling back to the old `confirmed_by`/`confirmed_at` write via
+`isMissingColumnError` on a deployment that hasn't applied `0051` yet. Nothing currently *reads*
+`confirmed_by` for display (the receipt's "Collected by" line comes from `recorded_by`), so no UI
+was showing the wrong value — this was a data-correctness fix, not a visible-bug fix.
+`seed-demo-data.mjs` had the identical bug (a `cancelled` UPI seed row got `confirmed_by` set),
+fixed the same way. **Verified against real Postgres 16**: all 51 migrations apply cleanly to an
+empty database (fresh shim, see the P1 methodology above); as a real owner under RLS, rejecting a
+pending payment sets `rejected_by`/`rejected_at` and leaves `confirmed_by`/`confirmed_at` null, and
+`audit_log`'s `changed_fields` for that UPDATE reads exactly `{status,rejected_at,rejected_by}`.
+`tsc`/`eslint` clean. Not verified: the live project (no egress from this session), and the
+`isMissingColumnError` fallback path itself (exercised elsewhere in this codebase, not re-tested
+here).
 
 ---
 

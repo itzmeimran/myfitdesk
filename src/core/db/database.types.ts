@@ -384,6 +384,10 @@ export type Database = {
           confirmed_at: string | null;
           refunded_by: string | null;
           refunded_at: string | null;
+          /** migration 0051 — audit M-2. Set only by cancelPendingPayment;
+           * confirmed_by/confirmed_at are reserved for an actual confirm. */
+          rejected_by: string | null;
+          rejected_at: string | null;
           created_at: string;
           provider: "razorpay" | "phonepe" | null;
           provider_payment_id: string | null;
@@ -419,6 +423,8 @@ export type Database = {
           confirmed_at?: string | null;
           refunded_by?: string | null;
           refunded_at?: string | null;
+          rejected_by?: string | null;
+          rejected_at?: string | null;
           provider?: "razorpay" | "phonepe" | null;
           provider_payment_id?: string | null;
           provider_order_id?: string | null;

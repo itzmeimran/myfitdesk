@@ -6,6 +6,7 @@ import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
+import { isMissingColumnError } from "@/core/db/missing-table";
 import { attachInvoiceNumber } from "@/features/payments/invoice-number";
 import { sendPaymentReceiptEmail } from "@/features/payments/receipt-email";
 import {
@@ -298,15 +299,37 @@ export async function cancelPendingPayment(formData: FormData): Promise<void> {
   // shows what the member was trying to buy. `materialiseRenewalIntent` is
   // only ever reached from the two paths that move a payment to
   // `succeeded`, and it refuses a payment in any other status anyway.
+  //
+  // Audit finding M-2: this used to write confirmed_by/confirmed_at — the
+  // same columns confirmPayment uses for an actual confirmation — so a
+  // rejected payment's permanent record (and audit_log's `after` snapshot,
+  // migration 0042) misattributed the rejecter as if they had confirmed it.
+  // rejected_by/rejected_at (migration 0051) is the dedicated pair, the
+  // same shape as refunded_by/refunded_at.
   const { error } = await supabase
     .from("payments")
-    .update({ status: "cancelled", confirmed_by: ctx.userId, confirmed_at: new Date().toISOString() })
+    .update({ status: "cancelled", rejected_by: ctx.userId, rejected_at: new Date().toISOString() })
     .eq("organization_id", ctx.organization.id)
     .eq("id", paymentId)
     .eq("status", "pending_confirmation");
 
   if (error) {
-    throw new Error(`Couldn't reject this payment: ${error.message}`);
+    // A deployment that hasn't applied 0051 yet has no rejected_by/at
+    // columns at all — fall back to the pre-fix write rather than failing
+    // to reject the payment outright.
+    if (isMissingColumnError(error)) {
+      const { error: fallbackError } = await supabase
+        .from("payments")
+        .update({ status: "cancelled", confirmed_by: ctx.userId, confirmed_at: new Date().toISOString() })
+        .eq("organization_id", ctx.organization.id)
+        .eq("id", paymentId)
+        .eq("status", "pending_confirmation");
+      if (fallbackError) {
+        throw new Error(`Couldn't reject this payment: ${fallbackError.message}`);
+      }
+    } else {
+      throw new Error(`Couldn't reject this payment: ${error.message}`);
+    }
   }
 
   revalidatePath("/dashboard/payments");
