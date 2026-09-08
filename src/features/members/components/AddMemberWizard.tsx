@@ -38,15 +38,17 @@ const emptyWithPaymentState: SellMembershipWithPaymentState = { error: null };
 
 /**
  * The 3-step "New member" sheet: Basic info → Plan & start → Payment.
- * Step 1 only calls createMember (so a memberId exists for the "welcome"
- * WhatsApp link) — everything else is deferred to one combined
- * sellMembershipWithPayment call fired by the final "Collect"/"Add member"
- * action in step 3, so choosing a plan and stepping through the wizard
- * doesn't itself hit the network, and the whole flow is 2 server round
- * trips instead of 3 (see CLAUDE.md's Add-Member performance note). Each
- * server action is called directly (not bound to a <form>), so this
+ * Step 1 only calls createMember — everything else is deferred to one
+ * combined sellMembershipWithPayment call fired by the final "Collect"/"Add
+ * member" action in step 3, so choosing a plan and stepping through the
+ * wizard doesn't itself hit the network, and the whole flow is 2 server
+ * round trips instead of 3 (see CLAUDE.md's Add-Member performance note).
+ * Each server action is called directly (not bound to a <form>), so this
  * component calls router.refresh() itself after a successful step —
- * form-bound actions get that for free from Next, imperative calls don't.
+ * form-bound actions get that for free from Next, imperative calls don't —
+ * and each of those calls is wrapped in try/catch/finally so a thrown error
+ * (dropped connection, an unhandled server exception) always clears
+ * `pending` and surfaces a message, instead of leaving the button stuck.
  */
 export function AddMemberWizard({
   plans,
@@ -107,7 +109,6 @@ export function AddMemberWizard({
   const [phone, setPhone] = useState(prefillPhone);
   const [email, setEmail] = useState("");
   const [branchId, setBranchId] = useState(defaultBranchId);
-  const [welcome, setWelcome] = useState(false);
   const [doneName, setDoneName] = useState("");
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
@@ -168,7 +169,6 @@ export function AddMemberWizard({
     setPhone(prefillPhone);
     setEmail("");
     setBranchId(defaultBranchId);
-    setWelcome(false);
     setAvatarFile(null);
     setAvatarPreviewUrl(null);
     setAvatarCameraOpen(false);
@@ -208,41 +208,49 @@ export function AddMemberWizard({
     const lastName = rest.join(" ");
     setPending(true);
     setError(null);
-    const fd = new FormData();
-    fd.set("firstName", firstName);
-    fd.set("lastName", lastName);
-    fd.set("phone", phone);
-    fd.set("email", email);
-    fd.set("branchId", branchId);
-    const result = await createMember({ error: null }, fd);
-    if (result.error || !result.memberId) {
-      setPending(false);
-      setError(result.error ?? "Couldn't add this member.");
-      return;
-    }
-    setMemberId(result.memberId);
-    // Uploaded only now that a real memberId exists (replaceMemberAvatar
-    // needs one, for both the storage path and the ownership check) — the
-    // file was already picked and previewed locally in step 1, this is
-    // just the deferred network part. The member was already created
-    // successfully above, so a failed photo upload is surfaced without
-    // discarding that — they can still add/retry a photo from Edit member.
-    if (avatarFile) {
-      const avatarFormData = new FormData();
-      avatarFormData.set("file", avatarFile);
-      const avatarResult = await replaceMemberAvatar(result.memberId, avatarFormData);
-      if (avatarResult.error) {
-        setError(avatarResult.error);
+    // Everything below is a network round trip, and this handler is called
+    // directly from a click — not bound to a <form>, so React's own error
+    // boundary never sees a rejection here. Without this try/catch, a
+    // dropped connection or an unexpected server exception would leave the
+    // promise rejected, skip every line after it (including
+    // setPending(false)), and strand the button on "Saving…" forever with no
+    // explanation — exactly the "stuck on the final step" symptom this
+    // guards against. `finally` is what guarantees pending always clears.
+    try {
+      const fd = new FormData();
+      fd.set("firstName", firstName);
+      fd.set("lastName", lastName);
+      fd.set("phone", phone);
+      fd.set("email", email);
+      fd.set("branchId", branchId);
+      const result = await createMember({ error: null }, fd);
+      if (result.error || !result.memberId) {
+        setError(result.error ?? "Couldn't add this member.");
+        return;
       }
+      setMemberId(result.memberId);
+      // Uploaded only now that a real memberId exists (replaceMemberAvatar
+      // needs one, for both the storage path and the ownership check) — the
+      // file was already picked and previewed locally in step 1, this is
+      // just the deferred network part. The member was already created
+      // successfully above, so a failed photo upload is surfaced without
+      // discarding that — they can still add/retry a photo from Edit member.
+      if (avatarFile) {
+        const avatarFormData = new FormData();
+        avatarFormData.set("file", avatarFile);
+        const avatarResult = await replaceMemberAvatar(result.memberId, avatarFormData);
+        if (avatarResult.error) {
+          setError(avatarResult.error);
+        }
+      }
+      setDoneName(trimmedName);
+      router.refresh();
+      setStep(2);
+    } catch {
+      setError("Couldn't add this member — check your connection and try again.");
+    } finally {
+      setPending(false);
     }
-    setPending(false);
-    setDoneName(trimmedName);
-    router.refresh();
-    if (welcome && phone.trim()) {
-      const text = `Hi ${firstName}, welcome! We'll share your plan and payment details shortly.`;
-      window.open(`https://wa.me/91${phone}?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
-    }
-    setStep(2);
   }
 
   function handlePlanContinue() {
@@ -271,26 +279,37 @@ export function AddMemberWizard({
     }
     setPending(true);
     setError(null);
-    const fd = new FormData();
-    fd.set("memberId", memberId!);
-    fd.set("planId", selectedPlan.id);
-    fd.set("startDate", startDate);
-    fd.set("priceRupees", (selectedPlan.list_price_minor / 100).toFixed(2));
-    if (trainerId) fd.set("trainerId", trainerId);
-    if (method !== "pay_later") {
-      fd.set("paymentMethod", method);
-      fd.set("amountRupees", totalRupees);
+    // Same reasoning as handleDetailsNext above: this is an imperative
+    // network call with no surrounding <form>, so a thrown error (dropped
+    // connection, an unhandled server exception) has to be caught here or
+    // the "Collecting…" button never recovers — and since this one call is
+    // what creates both the membership and the payment, a failure this
+    // early is exactly why a member could end up with neither.
+    try {
+      const fd = new FormData();
+      fd.set("memberId", memberId!);
+      fd.set("planId", selectedPlan.id);
+      fd.set("startDate", startDate);
+      fd.set("priceRupees", (selectedPlan.list_price_minor / 100).toFixed(2));
+      if (trainerId) fd.set("trainerId", trainerId);
+      if (method !== "pay_later") {
+        fd.set("paymentMethod", method);
+        fd.set("amountRupees", totalRupees);
+      }
+      const result = await sellMembershipWithPayment(emptyWithPaymentState, fd);
+      if (result.error) {
+        setError(result.error);
+        return;
+      }
+      setSubscriptionId(result.subscriptionId ?? null);
+      setPaid(!!result.paymentRecorded);
+      router.refresh();
+      setStep(4);
+    } catch {
+      setError("Couldn't record the membership/payment — check your connection and try again.");
+    } finally {
+      setPending(false);
     }
-    const result = await sellMembershipWithPayment(emptyWithPaymentState, fd);
-    setPending(false);
-    if (result.error) {
-      setError(result.error);
-      return;
-    }
-    setSubscriptionId(result.subscriptionId ?? null);
-    setPaid(!!result.paymentRecorded);
-    router.refresh();
-    setStep(4);
   }
 
   return (
@@ -409,17 +428,6 @@ export function AddMemberWizard({
                 </div>
               </div>
             ) : null}
-
-            {/* Low-emphasis on purpose, off by default — this is a nice-to-have,
-                not the point of the step (requirement #19). */}
-            <div className="flex items-center gap-3 border-t border-line pt-3">
-              <Toggle
-                checked={welcome}
-                onChange={setWelcome}
-                label="Send welcome message"
-                hint="WhatsApp, opens after saving"
-              />
-            </div>
           </div>
         ) : null}
 

@@ -25,6 +25,18 @@ import {
   getMemberAvatarUrl,
 } from "@/core/storage/avatar-storage";
 
+/**
+ * Temporarily off, by explicit request: enrollment currently sends a
+ * "welcome" email the moment a member is created if they have an email on
+ * file, and that's paused for now. Everything the email needs — the
+ * template, `sendEmail()`, the `after()` scheduling — stays in place; this
+ * is the one switch to flip back to `true` to resume sending it. Deliberately
+ * scoped to just this trigger: `membership_created`/`payment_receipt`
+ * (fired when a membership is sold/paid for, whether during onboarding or
+ * later from a member's profile) are unrelated and keep sending as before.
+ */
+const ENROLLMENT_WELCOME_EMAIL_ENABLED = false;
+
 export type CreateMemberState = { error: string | null; memberId?: string };
 
 export async function createMember(
@@ -105,7 +117,7 @@ export async function createMember(
     createdBy: ctx.userId,
   });
 
-  if (parsed.data.email) {
+  if (parsed.data.email && ENROLLMENT_WELCOME_EMAIL_ENABLED) {
     const memberName = [parsed.data.firstName, parsed.data.lastName].filter(Boolean).join(" ");
     const organizationId = ctx.organization.id;
     const gymName = ctx.organization.name;
