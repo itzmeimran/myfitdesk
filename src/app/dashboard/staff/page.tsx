@@ -1,6 +1,11 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
-import { listStaffMemberships, listPendingInvitations } from "@/features/staff/queries";
+import {
+  listStaffMemberships,
+  listStaffDirectory,
+  listPendingInvitations,
+  type StaffMembershipRow,
+} from "@/features/staff/queries";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { InviteStaffForm } from "./InviteStaffForm";
 import { CreateStaffLoginForm } from "./CreateStaffLoginForm";
@@ -9,7 +14,7 @@ import { EditStaffMemberSheet } from "./EditStaffMemberSheet";
 import { ResetStaffLoginPasswordSheet } from "./ResetStaffLoginPasswordSheet";
 import { SubmitButton } from "@/components/SubmitButton";
 import { RemoveMemberIcon, RejectIcon } from "@/core/ui/icons";
-import { displayName } from "@/core/text/display-name";
+import { displayName, realName } from "@/core/text/display-name";
 import { statusPillClass } from "@/core/ui/status-style";
 
 export default async function StaffPage({
@@ -21,16 +26,48 @@ export default async function StaffPage({
   const isOwner = ctx.role === "owner";
   const supabase = await createClient();
 
-  const [staff, invitations] = await Promise.all([
-    listStaffMemberships(supabase, ctx.organization.id),
+  // Two shapes on purpose (audit M-15, migration 0052). The directory is
+  // names/roles/branches for everyone and is readable by every role — it is
+  // what the headcount cards below are built from. The full rows carry
+  // email and login username and are owner-only at the database now, so a
+  // non-owner asking for them would get back only their own row; the page
+  // therefore doesn't ask.
+  const [directory, staff, invitations] = await Promise.all([
+    listStaffDirectory(supabase, ctx.organization.id),
+    isOwner ? listStaffMemberships(supabase, ctx.organization.id) : Promise.resolve([]),
     isOwner ? listPendingInvitations(supabase, ctx.organization.id) : Promise.resolve([]),
   ]);
+
+  // One list to render. An owner gets the contact details; everyone else
+  // gets the same people without them, rather than a list of just
+  // themselves next to a headcount saying three.
+  const people = isOwner
+    ? staff.map((s) => ({
+        id: s.id,
+        user_id: s.user_id,
+        first_name: s.first_name,
+        last_name: s.last_name,
+        role: s.role,
+        branch_id: s.branch_id,
+        email: s.email as string | null,
+        username: s.username as string | null,
+      }))
+    : directory.map((s) => ({
+        id: s.id,
+        user_id: s.user_id,
+        first_name: s.first_name,
+        last_name: s.last_name,
+        role: s.role as StaffMembershipRow["role"],
+        branch_id: s.branch_id,
+        email: null as string | null,
+        username: null as string | null,
+      }));
 
   const branchName = (branchId: string | null) =>
     branchId ? (ctx.branches.find((b) => b.id === branchId)?.name ?? "Unknown branch") : "All branches";
 
   const roleCounts = { owner: 0, staff: 0, trainer: 0 } as Record<string, number>;
-  for (const s of staff) roleCounts[s.role] = (roleCounts[s.role] ?? 0) + 1;
+  for (const s of directory) roleCounts[s.role] = (roleCounts[s.role] ?? 0) + 1;
 
   const ROLE_INFO = [
     {
@@ -92,19 +129,26 @@ export default async function StaffPage({
 
       <div className="flex flex-col">
         <span className="mb-2 text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-          {staff.length} {staff.length === 1 ? "person" : "people"}
+          {people.length} {people.length === 1 ? "person" : "people"}
         </span>
 
         <div className="flex flex-col">
-          {staff.map((s) => {
-            const name = displayName({ firstName: s.first_name, lastName: s.last_name, email: s.email });
+          {people.map((s) => {
+            // A non-owner's rows carry no email now (M-15), and
+            // displayName's fallbacks assume one — with nothing to work
+            // from it returns "there", which is not a person's name. So
+            // prefer the real name, fall back to the email-derived form
+            // only when there IS an email, and say "Unnamed" otherwise.
+            const name =
+              realName({ firstName: s.first_name, lastName: s.last_name }) ??
+              (s.email ? displayName({ firstName: null, lastName: null, email: s.email }) : "Unnamed");
             return (
               <div key={s.id} className="flex items-center justify-between gap-3 border-b border-line py-3">
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <span className="truncate text-[13px] font-bold">{name}</span>
                   <span className="truncate text-[10.5px] text-mute">
                     {branchName(s.branch_id)}
-                    {s.username ? ` · @${s.username}` : name !== s.email ? ` · ${s.email}` : ""}
+                    {s.username ? ` · @${s.username}` : s.email && name !== s.email ? ` · ${s.email}` : ""}
                   </span>
                 </div>
                 <span className="flex-shrink-0 bg-sand px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">

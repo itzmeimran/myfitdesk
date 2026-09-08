@@ -6,8 +6,8 @@ import { getMemberById } from "@/features/members/queries";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { listActivePlans, listSubscriptionsForMember } from "@/features/subscriptions/queries";
 import { listPaymentsForMember } from "@/features/payments/queries";
-import { listStaffMemberships } from "@/features/staff/queries";
-import { displayName } from "@/core/text/display-name";
+import { listStaffDirectory } from "@/features/staff/queries";
+import { realName } from "@/core/text/display-name";
 import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { methodLabel } from "@/features/payments/method-label";
 import { paymentDateLabel, differsByDay } from "@/features/payments/format-payment-date";
@@ -66,7 +66,7 @@ export default async function MemberDetailPage({
     listActivePlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
     listSubscriptionsForMember(supabase, ctx.organization.id, memberId),
     listPaymentsForMember(supabase, ctx.organization.id, memberId),
-    listStaffMemberships(supabase, ctx.organization.id),
+    listStaffDirectory(supabase, ctx.organization.id),
     getPaymentGatewayIntegrationSummary(supabase, ctx.organization.id),
     // Where this member's next term belongs, what each of their terms still
     // owes, and which plans can be sold — resolved once, server-side, and
@@ -76,7 +76,7 @@ export default async function MemberDetailPage({
   ]);
   const branchNamesById = new Map(ctx.branches.map((b) => [b.id, b.name]));
   const staffNamesById = new Map(
-    staff.map((s) => [s.user_id, displayName({ firstName: s.first_name, lastName: s.last_name, email: s.email })]),
+    staff.map((s) => [s.user_id, realName({ firstName: s.first_name, lastName: s.last_name })]),
   );
   // P0.2: lifetime value is a financial total, so it is owner-only. It
   // would also be *wrong* to show a staff member, whose RLS scope is now

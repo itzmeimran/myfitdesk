@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing-guard";
+import { checkRateLimit } from "@/core/rate-limit";
 import { planLimitError } from "@/features/billing/limits";
 import { createClient } from "@/core/db/server-client";
 import { isMissingColumnError } from "@/core/db/missing-table";
@@ -618,6 +619,40 @@ export async function restoreMember(formData: FormData): Promise<void> {
   }
 
   const supabase = await createClient();
+
+  // members_org_phone_uq is a PARTIAL unique index — `where deleted_at is
+  // null` — so deleting a member frees their phone number for reuse, and
+  // restoring them puts it back into contention (audit M-5). If someone was
+  // added with that number in between, the restore fails on a 23505 whose
+  // raw text ("duplicate key value violates unique constraint
+  // members_org_phone_uq") tells the person at the desk nothing about what
+  // to do. Look first, so the answer names the member actually in the way.
+  const { data: restoring } = await supabase
+    .from("members")
+    .select("phone_e164")
+    .eq("id", memberId)
+    .eq("organization_id", ctx.organization.id)
+    .maybeSingle();
+
+  if (restoring?.phone_e164) {
+    const { data: clash } = await supabase
+      .from("members")
+      .select("id, first_name, last_name")
+      .eq("organization_id", ctx.organization.id)
+      .eq("phone_e164", restoring.phone_e164)
+      .is("deleted_at", null)
+      .neq("id", memberId)
+      .maybeSingle();
+
+    if (clash) {
+      const clashName = [clash.first_name, clash.last_name].filter(Boolean).join(" ").trim();
+      throw new Error(
+        `That mobile number is now on ${clashName || "another member"}'s record. ` +
+          "Change one of the two numbers, then restore.",
+      );
+    }
+  }
+
   const { error } = await supabase
     .from("members")
     .update({ status: "active", deleted_at: null })
@@ -625,16 +660,12 @@ export async function restoreMember(formData: FormData): Promise<void> {
     .eq("organization_id", ctx.organization.id);
 
   if (error) {
-    // Audit M-5: members_org_phone_uq is a *partial* unique index (`where
-    // deleted_at is null`), so a phone number frees up the moment its
-    // member is soft-deleted — a new member can genuinely take it over in
-    // the meantime. Restoring the original member then collides for real,
-    // and the raw Postgres message ("duplicate key value violates unique
-    // constraint...") is not something an owner should ever have to read.
+    // The check above closes the window it can, but two restores racing —
+    // or a member added between the check and this write — still lands
+    // here, and a raw constraint name is not an answer.
     if (error.code === "23505") {
       throw new Error(
-        "Couldn't restore this member — another member has since taken over their phone number. " +
-          "Change that member's phone number first, then try restoring again.",
+        "That mobile number belongs to another member now. Change one of the two numbers, then restore.",
       );
     }
     throw new Error(`Couldn't restore this member: ${error.message}`);
@@ -680,6 +711,28 @@ export async function sendRenewalReminderSms(
   }
 
   const ctx = await getSessionContext();
+
+  // Three guards this had none of (audit M-6). Sending an SMS spends the
+  // gym's own MSG91 credits and puts a message in front of a member, so it
+  // is a write in every sense that matters even though it stores nothing.
+  //
+  // Trainers are read-only on members everywhere else in this app
+  // (app.is_owner_or_staff gates the RLS), and nothing made this the
+  // exception.
+  if (ctx.role === "trainer") {
+    return { error: "Only an owner or staff member can send a reminder." };
+  }
+  // A gym in billing read-only should not be spending on outbound messages.
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+  // Shared limiter (migration 0039), so this is a real per-organization cap
+  // rather than a per-instance one. Without it a held-down button, or a
+  // script, bills the gym for as many messages as it can issue requests.
+  const allowed = await checkRateLimit(`sms:${ctx.organization.id}`, 30, 60_000);
+  if (!allowed) {
+    return { error: "Too many reminders just went out. Wait a minute and try again." };
+  }
+
   const supabase = await createClient();
   const { data: member, error } = await supabase
     .from("members")

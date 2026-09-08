@@ -820,6 +820,29 @@ export type Database = {
         Args: { p_org: string };
         Returns: number;
       };
+      /** migration 0052 — names/roles only, no email, phone or username.
+       * staff_memberships_select is owner-or-self since M-15 (0052), so this is
+       * how a non-owner resolves a colleague's display name. */
+      org_staff_directory: {
+        Args: { p_org: string };
+        Returns: {
+          id: string;
+          user_id: string;
+          first_name: string | null;
+          last_name: string | null;
+          role: string;
+          branch_id: string | null;
+        }[];
+      };
+      /** migration 0054 — service-role only; called by the reminders cron. */
+      run_retention: {
+        Args: Record<string, never>;
+        Returns: Record<string, number>;
+      };
+      prune_payment_provider_events: {
+        Args: { p_keep_days?: number };
+        Returns: number;
+      };
       next_invoice_number: {
         Args: {
           p_organization_id: string;

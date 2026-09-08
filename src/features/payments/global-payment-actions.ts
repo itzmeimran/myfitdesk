@@ -8,8 +8,8 @@ import {
   type MemberPaymentContext,
 } from "@/features/payments/payment-context";
 import { listActivePlans, type PlanRow } from "@/features/subscriptions/queries";
-import { listStaffMemberships } from "@/features/staff/queries";
-import { displayName } from "@/core/text/display-name";
+import { listStaffDirectory } from "@/features/staff/queries";
+import { realName } from "@/core/text/display-name";
 
 export type MemberSearchResult = { id: string; name: string; phone: string | null };
 
@@ -80,7 +80,7 @@ export async function getAddMemberOptions(): Promise<AddMemberOptions | null> {
   const supabase = await createClient();
   const [plans, staff] = await Promise.all([
     listActivePlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
-    listStaffMemberships(supabase, ctx.organization.id),
+    listStaffDirectory(supabase, ctx.organization.id),
   ]);
 
   return {
@@ -93,7 +93,7 @@ export async function getAddMemberOptions(): Promise<AddMemberOptions | null> {
       .filter((s) => s.role === "trainer" && s.branch_id)
       .map((s) => ({
         id: s.id,
-        name: displayName({ firstName: s.first_name, lastName: s.last_name, email: s.email }),
+        name: realName({ firstName: s.first_name, lastName: s.last_name }) ?? "Unnamed trainer",
         branchId: s.branch_id as string,
       })),
   };

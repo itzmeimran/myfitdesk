@@ -4,8 +4,8 @@ import { todayIsoInTimeZone } from "@/core/membership/status";
 import { createClient } from "@/core/db/server-client";
 import { listMembersWithStatus } from "@/features/members/queries";
 import { listActivePlans } from "@/features/subscriptions/queries";
-import { listStaffMemberships } from "@/features/staff/queries";
-import { displayName } from "@/core/text/display-name";
+import { listStaffDirectory } from "@/features/staff/queries";
+import { realName } from "@/core/text/display-name";
 import { AddMemberWizard } from "@/features/members/components/AddMemberWizard";
 import { ImportMembersSheet } from "@/features/members/components/ImportMembersSheet";
 import { MembersFilterBar } from "@/features/members/components/MembersFilterBar";
@@ -53,13 +53,13 @@ export default async function MembersPage({
       ctx.organization.grace_period_days,
     ),
     listActivePlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
-    listStaffMemberships(supabase, ctx.organization.id),
+    listStaffDirectory(supabase, ctx.organization.id),
   ]);
   const trainers = staff
     .filter((s) => s.role === "trainer" && s.branch_id)
     .map((s) => ({
       id: s.id,
-      name: displayName({ firstName: s.first_name, lastName: s.last_name, email: s.email }),
+      name: realName({ firstName: s.first_name, lastName: s.last_name }) ?? "Unnamed trainer",
       branchId: s.branch_id as string,
     }));
 

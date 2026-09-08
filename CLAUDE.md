@@ -2858,6 +2858,89 @@ PANICs the moment the checkpointer cannot reach `pg_control`).
 (no credentials, no egress), and nothing went through PostgREST or GoTrue — so the app's own
 round trips are reasoned from the code plus that database behaviour, not clicked through.
 
+### Pre-launch audit — P2 remediation (migrations 0051–0055)
+
+**P2 is code-complete** — 14 of 16, with L-4 and L-8 closed as recorded judgements rather than
+code. Per-finding detail and the verification for each is in [AUDIT-BACKLOG.md](AUDIT-BACKLOG.md);
+[AUDIT-HANDOFF.md](AUDIT-HANDOFF.md) says what to do next. **Migrations `0051`–`0055` are written
+and tested locally but NOT applied to the live project** (`0051`, the M-2 fix, came from a
+parallel session). `0052` narrows a select policy, so **deploy the code before applying it** —
+an older build reading a colleague's `staff_memberships` row directly gets nothing back the
+moment it lands.
+
+- **M-15 — RLS is row-level, so "staff can see the Roles list" meant "staff can read every
+  colleague's `email`, `phone`, `username` and `must_change_password`"**, whatever the app chose
+  to select. `staff_memberships_select` now returns **your own row, or any row if you are the
+  owner**, and `org_staff_directory(uuid)` (`0052`, SECURITY DEFINER) returns
+  `id / user_id / first_name / last_name / role / branch_id` and nothing else — which is all any
+  of the four call sites ever needed (a "Collected by" name, a trainer picker, a role headcount).
+  It raises `42501` for an organization the caller does not belong to rather than returning an
+  empty set, so a bug surfaces as an error instead of a missing name.
+  **`listStaffMemberships` is now owner-only — use `listStaffDirectory()` for anything a staff
+  member or trainer can see.** `displayName()`'s `email` is optional now, and the new
+  `realName()` returns `null` instead of falling back to an email local part, which also stops a
+  login like `Ikik790` printing on a member-facing receipt.
+- **L-5 — nine functions were `anon`-executable, not the four the audit found.** `0052` revokes
+  `public, anon` and regrants `authenticated, service_role` on all nine. Both revokes, per the
+  trap recorded in the P0 section — and confirmed with `has_function_privilege()` afterwards,
+  which is the only way to know.
+- **L-1 / L-2 — the invoice prefix followed the gym's *current* name and the year never reset.**
+  Renaming a gym mid-year silently re-prefixed every subsequent invoice, and `IY-2026-0400`
+  could be issued in 2027. `0053` makes the **stored** prefix win (the upsert increments
+  `next_value` and no longer overwrites `prefix`) and keys `period_key` on the year **in the
+  organization's own timezone** — the same class of bug as every other date in this app. A
+  seeding step carries any legacy `'ALL'` counter into the year row with `greatest(...)`, so a
+  live database continues its numbering instead of restarting at `0001`.
+- **M-2 — rejecting a payment wrote the rejecter into `confirmed_by`**, so a rejected payment
+  looked confirmed by someone. Fixed in `0051` by a parallel session with dedicated
+  `rejected_by` / `rejected_at`, which this pass took in preference to its own equivalent — one
+  column pair for one transition, and theirs carries an `isMissingColumnError` fallback for a
+  deployment that has not applied it yet.
+- **L-3 — `payment_provider_events` grew forever.** `0054` adds
+  `prune_payment_provider_events(p_keep_days default 90)` — **only** deleting rows with
+  `processed_at is not null`, because an unresolved event is M-12's entire surface and must
+  survive retention — and `run_retention()`, which returns a jsonb of all five prune counts. The
+  reminder cron calls it after the sends, inside its own try/catch, so retention failing can
+  never stop reminders going out.
+- **L-6 — the last two mutable `search_path` functions are pinned** (`0055`):
+  `app.set_updated_at` and `app.payments_money_is_immutable`, both trigger functions, both
+  SECURITY INVOKER. Neither is an escalation hole — an invoker function already runs with the
+  caller's rights — but **every function in this project pins its `search_path`**, and one
+  exception is how the next SECURITY DEFINER one gets written unpinned by copy-paste.
+- **M-5 / M-17 / M-6 / M-7 / L-7, no migration needed**: restoring a member pre-checks who holds
+  the phone number and names them (the partial index `members_org_phone_uq … where deleted_at is
+  null` means restore really can fail with `23505`); `getSessionContext` orders by `created_at`
+  before `.limit(1)` so a multi-org membership resolves deterministically; SMS reminders gained a
+  trainer refusal, the billing guard and a rate limit like every action beside them;
+  freeze/unfreeze resolve today in the branch's timezone rather than re-entering the UTC bug P0.1
+  fixed everywhere else; and a failed login keeps the email in the field.
+- **L-4 — deliberately not done, measured rather than assumed.** Moving `citext`/`btree_gist` out
+  of `public` succeeds and `no_overlapping_terms` keeps working, **but `create table probe (v
+  citext)` then fails with `type "citext" does not exist`** — so it breaks every future
+  unqualified `citext` DDL, including migrations written in this repo's own style. Making it safe
+  means putting `extensions` on the database `search_path`, which re-creates the exposure the
+  move was for. Not worth doing to a live database with four tenants for a linter warning.
+- **L-8 — deliberate, and the open question is M-19's.** Avatar files survive a member deletion
+  because deletion is *soft*, restore is a real feature, and a restored member keeps their photo
+  (already documented under the avatar-upload section above). There is no hard-delete path
+  anywhere in this app, so a cleanup would mean inventing a member-photo retention rule — a
+  privacy/DPDP decision, not a code fix.
+- **Verified** the same way as P1: a real PostgreSQL 16 locally with the Supabase-shaped shim,
+  **all 55 migrations applying cleanly to an empty database**, and each behaviour reproduced by
+  impersonating an owner / branch-scoped staff / trainer. Headline measurements: M-15 goes 3 rows
+  → 1 for staff and trainer while the directory still returns all three names; all nine L-5
+  functions come back `false` for `anon`; the invoice sequence produces `IY-2026-0001` → `0002`,
+  ignores a gym rename, opens `NG-2099-0001` next year, and carries a legacy `'ALL'` counter at
+  42 through to `IY-2026-0043`; the `23505` restore failure reproduces and the pre-check names
+  the right member; and **zero** project-owned functions in `public`/`app` are left with a
+  mutable `search_path`. `tsc`, `eslint` and `npm test` (20/20 + 16/16) clean, `next build` OK.
+- **Not verified**: no egress to Supabase and no credentials, so nothing ran against the live
+  database and there was **no signed-in browser pass** — the Roles screen reading from the
+  directory, the restore pre-check's message, the retention call in the cron route and the login
+  email round-trip are all type-checked and production-built but unclicked. `0053`'s
+  `document_sequences` seeding deserves a look at the real counters before it is applied; the
+  legacy-`'ALL'` case was reproduced synthetically, not against live data.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

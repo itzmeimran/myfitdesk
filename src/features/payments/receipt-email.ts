@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { displayName } from "@/core/text/display-name";
+import { realName } from "@/core/text/display-name";
 import { sendEmail } from "@/features/email/email.service";
 import { paymentReceiptEmail } from "@/features/email/templates";
 import { buildReceiptData } from "@/features/payments/receipt-data";
@@ -71,19 +71,18 @@ export async function sendPaymentReceiptEmail(
   if (payment.recorded_by) {
     const { data: staff } = await supabase
       .from("staff_memberships")
-      .select("first_name, last_name, email")
+      .select("first_name, last_name")
       .eq("organization_id", params.organizationId)
       .eq("user_id", payment.recorded_by)
       .maybeSingle();
-    // Only a real name reaches a member-facing document — displayName()'s
-    // email-local-part fallback would print a login like "Ikik790".
-    if (staff && (staff.first_name || staff.last_name)) {
-      collectedByName = displayName({
-        firstName: staff.first_name,
-        lastName: staff.last_name,
-        email: staff.email,
-      });
-    }
+    // Only a real name reaches a member-facing document. displayName()'s
+    // email-local-part fallback would print a login like "Ikik790" — and
+    // since migration 0052 this query cannot see a colleague's email at all
+    // (audit M-15), so realName's explicit null is the honest answer.
+    collectedByName = realName({
+      firstName: staff?.first_name ?? null,
+      lastName: staff?.last_name ?? null,
+    });
   }
 
   const memberName = [member.first_name, member.last_name].filter(Boolean).join(" ");
