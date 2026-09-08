@@ -787,6 +787,38 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["payment_provider_events"]["Insert"]>;
         Relationships: [];
       };
+      /** migration 0042 — H-9. Written only by app.write_audit() (a trigger
+       * on payments/member_subscriptions/membership_plans/staff_memberships);
+       * owner-only read via audit_log_select_owner, no client insert/update/
+       * delete policy at all. */
+      audit_log: {
+        Row: {
+          id: number;
+          organization_id: string;
+          actor_id: string | null;
+          action: "INSERT" | "UPDATE" | "DELETE";
+          table_name: string;
+          record_id: string | null;
+          before: Record<string, unknown> | null;
+          after: Record<string, unknown> | null;
+          changed_fields: string[] | null;
+          at: string;
+        };
+        Insert: {
+          id?: number;
+          organization_id: string;
+          actor_id?: string | null;
+          action: "INSERT" | "UPDATE" | "DELETE";
+          table_name: string;
+          record_id?: string | null;
+          before?: Record<string, unknown> | null;
+          after?: Record<string, unknown> | null;
+          changed_fields?: string[] | null;
+          at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["audit_log"]["Insert"]>;
+        Relationships: [];
+      };
     };
     // postgrest-js's GenericSchema requires these keys to exist even when
     // empty — omitting them silently collapses every row type to `never`.

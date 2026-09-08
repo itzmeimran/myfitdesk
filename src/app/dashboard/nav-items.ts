@@ -8,6 +8,7 @@ import {
   RolesIcon,
   ReportsIcon,
   SubscriptionIcon,
+  AuditLogIcon,
   SettingsIcon,
   AddIcon,
   ReceiptIcon,
@@ -57,6 +58,10 @@ export const NAV_ITEMS: NavItem[] = [
   // The read-only banner (BillingBanner) still tells everyone why writes
   // are paused, independent of whether they can see this menu item.
   { href: "/dashboard/billing", label: "Subscription", icon: SubscriptionIcon, roles: ["owner"] },
+  // H-9's owner-facing screen: audit_log (migration 0042) is readable only
+  // by an owner (audit_log_select_owner), same rule as everything else
+  // above this line — hiding the link is presentation, RLS is the gate.
+  { href: "/dashboard/audit-log", label: "Activity", icon: AuditLogIcon, roles: ["owner"] },
   { href: "/dashboard/settings", label: "Settings", icon: SettingsIcon },
 ];
 

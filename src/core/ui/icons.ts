@@ -45,6 +45,7 @@ export {
   LuShieldCheck as RolesIcon,
   LuChartNoAxesCombined as ReportsIcon,
   LuCrown as SubscriptionIcon,
+  LuHistory as AuditLogIcon,
   LuSettings as SettingsIcon,
   LuMenu as MenuIcon,
   LuEllipsis as MoreIcon,

@@ -2991,6 +2991,52 @@ term cancelled and no replacement, with nothing left running to fix it.
 - **Not verified**: the live project (no egress from this session) and the
   `isMissingFunctionError` fallback path itself.
 
+### H-9's owner-facing screen — Activity (`/dashboard/audit-log`)
+
+`audit_log` (migration `0042`) has been readable via RLS since the P0 pass, but nothing in the
+app read it — an owner could confirm the trail existed via the SQL Editor, and that was the whole
+UI. This closes that gap; no migration needed, since RLS was already correct.
+
+- **`src/features/audit-log/queries.ts`**: `listAuditLogEntries()`, newest first, cursoring on
+  `id` rather than `at`. Several rows written by one statement (e.g. `sell_membership_write`
+  cancelling two terms and inserting a third — see above) share the exact same `at`, since
+  Postgres's `now()` is constant for a statement's duration; an `at`-only cursor could silently
+  drop or duplicate rows across a page boundary, `id` (a bigserial) can't.
+- **Actor names** come from `org_staff_directory` (0052) — the same names-only RPC every
+  non-owner-facing screen already uses, reused here even though this page is owner-only, since
+  the row itself never carries anything richer than a `user_id`. A null `actor_id` (a webhook or
+  scheduled job, per the column's own comment) renders as "System".
+- **`src/features/audit-log/describe.ts`** holds the formatting: table/action labels, and —
+  the part that keeps the trail readable rather than a JSON dump — `meaningfulChangedFields()`
+  strips `created_at`/`updated_at` out of `changed_fields` before display. Every audited row
+  carries those two, so they say nothing about *what* changed; the row summary's "N fields
+  changed" count and the expanded diff both use this same filtered list, so they can't disagree
+  with each other.
+- **Expanding a row**: an `UPDATE` shows only the fields that actually changed, old → new; an
+  `INSERT`/`DELETE` shows the record's own fields (from `after`/`before` respectively) minus a
+  handful of purely internal ones (`id`, `organization_id`, `created_at`, `updated_at`) — no
+  per-table field list to hand-maintain, since the jsonb snapshot already has exactly what
+  changed.
+- **`AuditLogList.tsx`** ("Load more", client-side) calls a Server Action
+  (`app/dashboard/audit-log/actions.ts`) imperatively, same pattern as `AddMemberWizard`/
+  `NotificationsBell` — the RLS-scoped client can't be reached directly from a Client Component.
+- **`database.types.ts` gained the `audit_log` table** — it had never been added there despite
+  the table existing since `0042`, an oversight this pass closed as a side effect; without it
+  `@supabase/postgrest-js`'s generic resolution would have collapsed every row type to `never`
+  with no helpful error at the call site (this file's own documented gotcha).
+- **Owner-only**, matching every other screen with money or personnel visibility in this app —
+  RLS (`audit_log_select_owner`) is the actual gate; the page-level check and the nav item's
+  `roles: ["owner"]` are presentation, same relationship as Financial Reports and Subscription.
+- **Verified against a local PostgreSQL 16 replica**: triggered a real `UPDATE` on
+  `membership_plans` as an authenticated owner and confirmed the resulting row's
+  `changed_fields` reads `{updated_at,list_price_minor}` — exactly the shape the noise-filtering
+  is built to handle; the owner's own `select ... order by id desc` read all 4 seeded rows for
+  their org, the identical query as staff read **0**, and a second organization's rows were
+  confirmed invisible to the first owner (`0` cross-org leak). `tsc`/`eslint`/`next build` clean.
+- **Not verified**: the live project (no egress from this session) and a signed-in browser
+  click-through — the expand/collapse and "Load more" pagination are type-checked and
+  production-built but unclicked.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

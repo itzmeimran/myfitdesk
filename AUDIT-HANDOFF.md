@@ -4,7 +4,8 @@
 file; [AUDIT-BACKLOG.md](AUDIT-BACKLOG.md) is the full P0/P1/P2 item list with per-finding
 detail, and [CLAUDE.md](CLAUDE.md) is the project's general orientation layer.
 
-Last updated: **2026-09-08**, after M-18's remaining half (`0056`) closed P1 completely.
+Last updated: **2026-09-08**, after M-18's remaining half (`0056`) closed P1 completely and the
+H-9 audit-log screen shipped.
 
 ---
 
@@ -64,9 +65,11 @@ locally tested but **not applied**. Both are where to pick up (see "Do this firs
    function's catalog signature, so a check using the column's own type would silently check the
    wrong thing). Then sell a membership over an existing live term (Extend/Change plan) and
    confirm it still works exactly as before — the RPC is now the only path, not an alternative one.
-4. **Then what's left**: the five live checks in MEMBERSHIP-PAYMENT-RENEWAL.md §7, and an
-   owner-facing audit-log screen (H-9 gives owners a readable trail via RLS, but nothing surfaces
-   it yet — worth a small screen).
+4. **Then what's left**: the five live checks in MEMBERSHIP-PAYMENT-RENEWAL.md §7. The
+   owner-facing audit-log screen is built now (`/dashboard/audit-log`, "Activity" in the nav) —
+   no migration needed, since `audit_log`'s RLS has been in place since `0042`. Click through it
+   once real data exists: sign in as owner, make a change (sell a membership, edit a plan),
+   confirm it shows up with the right actor name and a sensible before/after diff.
 
 ---
 
@@ -217,6 +220,14 @@ cross-organization call is refused with `42501`. This also caught a real instanc
 revokes trap the P2 pass had just documented: `has_function_privilege('anon', ...)` still read
 `true` after revoking only from `public`, exactly as 0052's own comment warns — fixed by also
 revoking from `anon` explicitly, then reconfirmed `false`.
+
+**The H-9 audit-log screen was verified the same way**, no migration needed since `audit_log`'s
+RLS has been live since `0042`: triggered a real `UPDATE` as an authenticated owner and confirmed
+`changed_fields` came back `{updated_at,list_price_minor}` — the shape the UI's noise-filtering
+(drop `updated_at`/`created_at`, keep the rest) is built to handle; the owner's own `select ...
+order by id desc` read all 4 seeded rows for their org, the identical query as staff read `0`,
+and a second organization's rows were confirmed invisible to the first owner. `org_staff_directory`
+resolved both seeded users' names for the actor-name lookup correctly.
 
 ---
 

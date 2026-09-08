@@ -227,6 +227,34 @@ forge **0** rows; staff and trainers read none. Triggers cover `payments`,
 `member_subscriptions`, `membership_plans` and `staff_memberships`, capturing actor,
 before/after and `changed_fields` (a no-op UPDATE is skipped rather than recorded as noise).
 
+**The owner-facing screen that was missing now exists**: `/dashboard/audit-log` ("Activity" in
+the nav, owner-only). `src/features/audit-log/queries.ts` reads the trail newest-first,
+cursoring on `id` rather than `at` — several rows written by one statement (e.g.
+`sell_membership_write` cancelling two terms and inserting a third) share the exact same `at`,
+since Postgres's `now()` is constant for a statement's duration, so an `at`-only cursor could
+silently drop or duplicate rows across a page boundary. Actor names are resolved via
+`org_staff_directory` (0052) — the same names-only RPC every other non-owner-facing screen uses,
+reused here even though the *page* is owner-only, since the row itself never carries more than a
+`user_id`. Each row summarizes what happened; expanding one shows, for an `UPDATE`, only the
+fields that actually changed (old → new, with `created_at`/`updated_at` filtered out as noise —
+every audited row has those, so they say nothing about *what* changed) and, for an `INSERT`/
+`DELETE`, the record's own fields minus a few purely internal ones (`id`, `organization_id`,
+`created_at`, `updated_at`). No new access was opened: RLS already restricted `audit_log` to an
+owner reading their own organization, so this is a client for data that was already reachable via
+the SQL Editor, not a new exposure.
+`database.types.ts` gained the `audit_log` table (it had never been added there, despite the
+table existing since `0042` — an oversight this pass closed as a side effect).
+**Verified against a local PostgreSQL 16 replica**: triggered a real `UPDATE` on
+`membership_plans` as an authenticated owner and confirmed the resulting row's `changed_fields`
+reads `{updated_at,list_price_minor}` — exactly what the UI's noise-filtering is built to handle;
+confirmed the owner's `select ... order by id desc` reads all 4 rows for their org while the same
+query as staff reads **0**; confirmed a second organization's rows are invisible to the first
+owner (`0` cross-org leak); confirmed `org_staff_directory` resolves both seeded users' names
+correctly for the actor-name lookup. `tsc`/`eslint`/`next build` all clean.
+**Not verified**: the live project (no egress from this session) and a signed-in browser click-
+through — the row's expand/collapse and the "Load more" pagination action are type-checked and
+production-built but unclicked.
+
 The other half closes the hole itself: a settled payment's `amount_minor`, `currency`,
 `method`, `paid_at`, `member_id`, `branch_id`, `organization_id` and `created_at` are now
 **immutable**. Verified against the whole codebase first — no code path updates any of them on
