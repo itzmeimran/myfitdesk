@@ -2863,11 +2863,10 @@ round trips are reasoned from the code plus that database behaviour, not clicked
 
 **P2 is code-complete** — 14 of 16, with L-4 and L-8 closed as recorded judgements rather than
 code. Per-finding detail and the verification for each is in [AUDIT-BACKLOG.md](AUDIT-BACKLOG.md);
-[AUDIT-HANDOFF.md](AUDIT-HANDOFF.md) says what to do next. **Migrations `0051`–`0055` are written
-and tested locally but NOT applied to the live project** (`0051`, the M-2 fix, came from a
-parallel session). `0052` narrows a select policy, so **deploy the code before applying it** —
-an older build reading a colleague's `staff_memberships` row directly gets nothing back the
-moment it lands.
+[AUDIT-HANDOFF.md](AUDIT-HANDOFF.md) says what to do next. **Migrations `0051`–`0055` are applied
+to the live project** (2026-09-08, via a combined script run in the SQL Editor — `0051`, the M-2
+fix, came from a parallel session). `0052` narrows a select policy (`staff_memberships_select`);
+the code that reads `org_staff_directory` instead was already deployed on `main` before this ran.
 
 - **M-15 — RLS is row-level, so "staff can see the Roles list" meant "staff can read every
   colleague's `email`, `phone`, `username` and `must_change_password`"**, whatever the app chose
@@ -2988,8 +2987,12 @@ term cancelled and no replacement, with nothing left running to fix it.
   is attempted; a cross-organization call is refused with `42501`. `tsc`, `eslint`, `npm test`
   (20/20 + 16/16, now exercising the real RPC path through a new mock in
   `scripts/lib/fake-supabase.mjs`) and `next build` all clean.
-- **Not verified**: the live project (no egress from this session) and the
-  `isMissingFunctionError` fallback path itself.
+- **Applied to the live project** 2026-09-08, via a combined script (all of `0051`–`0056` in one
+  transaction) run in the SQL Editor. `has_function_privilege('anon',
+  'public.sell_membership_write(...)', 'execute')` confirmed `false` immediately after — the
+  live check the local-replica verification above couldn't reach.
+- **Not verified**: real data — selling a membership against a live term through the app itself,
+  and the `isMissingFunctionError` fallback path.
 
 ### H-9's owner-facing screen — Activity (`/dashboard/audit-log`)
 

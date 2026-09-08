@@ -4,8 +4,7 @@
 file; [AUDIT-BACKLOG.md](AUDIT-BACKLOG.md) is the full P0/P1/P2 item list with per-finding
 detail, and [CLAUDE.md](CLAUDE.md) is the project's general orientation layer.
 
-Last updated: **2026-09-08**, after M-18's remaining half (`0056`) closed P1 completely and the
-H-9 audit-log screen shipped.
+Last updated: **2026-09-08**, after migrations `0051`–`0056` were applied to the live project.
 
 ---
 
@@ -21,55 +20,45 @@ https://claude.ai/code/artifact/300fcbf5-2164-4f91-b342-e64c60317e46
 | **P1** | **Code-complete — all 12 of 12.** M-18's "one transaction" half closed by `0056`. |
 | **P2** | **Code-complete.** 14 of 16 done; L-4 and L-8 are closed as judgements, not code. |
 
-Migrations `0036`–`0050` are all **applied to the live Supabase project** — `0044`–`0050`
-went in on 2026-09-08, in one transaction, with `0047`'s two `has_function_privilege` checks
-coming back as expected afterwards. **None of the seven has been re-verified against live data
-beyond that.** Migrations `0051`–`0056` (`0051` — M-2 — and `0056` — M-18's remaining half —
-each came from a different parallel session than the `0052`–`0055` P2 batch) are written and
-locally tested but **not applied**. Both are where to pick up (see "Do this first").
+**Migrations `0036`–`0056` are all applied to the live Supabase project.** `0051`–`0056` went in
+on 2026-09-08 via a single combined script (all six concatenated into one `begin;`/`commit;`
+transaction, pasted into the SQL Editor). The both-revokes check came back as expected
+immediately afterward — every one of the ten functions that check covers
+(`org_staff_directory`, `complete_gym_signup`, `clear_must_change_password`,
+`clear_own_staff_deletion`, `request_own_staff_deletion`, `unread_notification_count`,
+`next_invoice_number`, `prune_payment_provider_events`, `run_retention`,
+`sell_membership_write`) read `has_function_privilege('anon', ..., 'execute') = false`. **None of
+`0044`–`0056` has been re-verified against live *data* beyond that one check** — that is where
+to pick up.
 
 ---
 
 ## Do this first
 
-1. **Apply `0051`–`0055`, code first.** `0052` narrows `staff_memberships_select` to
-   "your own row, or any row if you are the owner", so a build that still reads a colleague's
-   row directly will come back empty. Deploy the code (which reads `org_staff_directory`
-   instead), then apply. After applying, check:
-   - `select has_function_privilege('anon', 'public.org_staff_directory(uuid)', 'execute')`
-     → **false**, and the same for the eight other functions `0052` revokes.
-   - Sign in as staff and as a trainer: the Roles screen must still show every colleague's
-     **name and role**, and must no longer show anyone else's phone/email/username.
-   - `select * from document_sequences` **before** applying `0053`, then again after: any
-     legacy `period_key = 'ALL'` counter must have carried its `next_value` into the year row.
-     Then record one cash payment and confirm the invoice number continues the branch's series
-     rather than restarting at `0001`.
-2. **Re-verify `0044`–`0050` against the live project.** They are applied and the privilege
-   checks passed, but nothing else about them has been exercised against real rows. The
-   per-finding checks are in AUDIT-BACKLOG.md's P1 section; the three worth doing first, because
-   they touched existing data rather than only adding to it:
-   - **`0047` backfilled invoice numbers** onto every succeeded payment that had none (14 at
-     audit time), in `paid_at` order, continuing each branch's own counter. Read those rows back:
-     the numbers should be contiguous per branch and every succeeded payment should now carry
-     one.
-   - **`0046` moved the encrypted secrets into side tables and dropped the old columns.** Confirm
-     Settings still reports the gateway/WhatsApp integrations as connected, and that a staff
-     token gets nothing from `payment_gateway_secrets` / `whatsapp_secrets`.
-   - **`0044`'s count** — sign in as the branch-scoped staff account and confirm the plan-limit
-     count now matches the owner's (the 36-vs-54 shape).
-3. **Apply `0056`.** Makes `sellMembershipCore`'s cancel-then-insert one atomic call
-   (`sell_membership_write`) instead of two — no existing data is touched, only a new function.
-   After applying, check `select has_function_privilege('anon', 'public.sell_membership_write(uuid,
-   uuid,uuid,uuid,text,date,date,bigint,bigint,text,text,uuid,uuid[])', 'execute')` → **false**
-   (the exact parameter list matters here — Postgres drops `char(3)`'s length modifier from a
-   function's catalog signature, so a check using the column's own type would silently check the
-   wrong thing). Then sell a membership over an existing live term (Extend/Change plan) and
-   confirm it still works exactly as before — the RPC is now the only path, not an alternative one.
-4. **Then what's left**: the five live checks in MEMBERSHIP-PAYMENT-RENEWAL.md §7. The
-   owner-facing audit-log screen is built now (`/dashboard/audit-log`, "Activity" in the nav) —
-   no migration needed, since `audit_log`'s RLS has been in place since `0042`. Click through it
-   once real data exists: sign in as owner, make a change (sell a membership, edit a plan),
-   confirm it shows up with the right actor name and a sensible before/after diff.
+1. **Re-verify `0044`–`0056` against real rows and a signed-in browser.** The privilege checks
+   passed, but nothing else about any of these seventeen migrations has been exercised against
+   live data. Per-finding checks are in AUDIT-BACKLOG.md's P1 and P2 sections; worth doing first,
+   in roughly this order:
+   - **`0047`/`0053`'s invoice numbers** — `select * from document_sequences order by
+     organization_id, branch_id, period_key desc`. Confirm a `period_key` row exists for the
+     current year with `next_value` carried forward from any legacy `'ALL'` row (not reset to 1).
+     Then record one cash payment and confirm the invoice number continues the branch's series.
+   - **`0044`'s plan-limit count** — sign in as a branch-scoped staff account and confirm it
+     matches the owner's (the 36-vs-54 shape the audit found).
+   - **`0046`'s secrets migration** — confirm Settings still reports the gateway/WhatsApp
+     integrations as connected, and that a staff token gets nothing from
+     `payment_gateway_secrets` / `whatsapp_secrets`.
+   - **`0052`'s Roles screen** — sign in as staff and as a trainer: the Roles screen must still
+     show every colleague's **name and role**, and must no longer show anyone else's
+     phone/email/username.
+   - **`0056`'s `sell_membership_write`** — sell a membership over an existing live term
+     (Extend/Change plan) and confirm it still works exactly as before; the RPC is now the only
+     path, not an alternative one, so this is the one thing that would visibly break if something
+     about the migration were wrong.
+   - **`0042`'s audit trail, now with a screen** — sign in as owner, make a change (sell a
+     membership, edit a plan), then open `/dashboard/audit-log` ("Activity" in the nav) and
+     confirm it shows up with the right actor name and a sensible before/after diff.
+2. **Then what's left**: the five live checks in MEMBERSHIP-PAYMENT-RENEWAL.md §7.
 
 ---
 
@@ -233,8 +222,6 @@ resolved both seeded users' names for the actor-name lookup correctly.
 
 ## Needs you, not code
 
-- **Apply `0051`–`0056`** — see "Do this first", and note the code has to ship before `0052`.
-  The live project has four real tenants on it, so whether and when is your call.
 - **M-16** — Supabase Dashboard → Authentication → enable leaked-password protection and raise
   the minimum length. One toggle; still flagged by the security advisor.
 - **M-19** — terms and privacy policy need drafting (and probably legal review) before charging

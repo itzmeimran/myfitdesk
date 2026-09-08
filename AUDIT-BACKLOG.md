@@ -289,7 +289,10 @@ Reports/Plans all still load. Test rows removed afterwards.
 to the live project** (by the owner via the SQL Editor, 2026-09-08, in one transaction). The two
 privilege checks `0047` asks for came back as expected afterwards: `next_invoice_number` is
 **false** for `authenticated` and **true** for `service_role`, so the "both revokes" trap did not
-recur. M-18's remaining half is closed by `0056` — see below.
+recur. M-18's remaining half is closed by `0056` — see below. **`0056` (along with `0051`–`0055`)
+has since also been applied to the live project**, 2026-09-08, via a combined script run in the
+SQL Editor; `has_function_privilege('anon', 'public.sell_membership_write(...)', 'execute')`
+confirmed `false` immediately after.
 
 **M-18's other half — `sell_membership_write` (`0056`).** Cancel-then-insert was two separate
 RLS-client calls with manual restore-on-failure compensation, added by the P0 pass: correct
@@ -491,10 +494,13 @@ pending payment sets `rejected_by`/`rejected_at` and leaves `confirmed_by`/`conf
 here).
 
 **P2 is code-complete**, with the two `[~]` items closed as judgements rather than code (both
-reasoned below, one of them measured). Migrations `0051`–`0055` are written and tested but have
-**not** been applied to the live project — that is the owner's call and the first thing the next
-session should confirm. (`0051`, the M-2 fix, came from a parallel session; this pass took it in
-preference to its own equivalent rather than shipping two column pairs for one transition.)
+reasoned below, one of them measured). Migrations `0051`–`0055` (plus `0056`, M-18's remaining
+half — see the P1 table above) are **applied to the live project**, via a combined script run
+2026-09-08 in the Supabase SQL Editor. Confirmed immediately after: every function the
+both-revokes checks cover reads `has_function_privilege('anon', ..., 'execute') = false`. (`0051`,
+the M-2 fix, came from a parallel session; this pass took it in preference to its own equivalent
+rather than shipping two column pairs for one transition.) **Not yet re-verified against live
+data**: the per-finding checks below — see AUDIT-HANDOFF.md's "Do this first".
 
 ### What landed, and how each was actually verified
 
@@ -640,10 +646,6 @@ live project (no egress).
   raise the minimum password length.
 - **M-19** — terms and privacy policy need drafting (and probably legal review) before
   charging Indian gyms for member-data processing under the DPDP Act.
-- **Applying migrations `0051`–`0055`** — written and tested locally, not applied. Whether they
-  go to the live project is the owner's call, since it has 4 real tenants on it. `0052` narrows
-  `staff_memberships_select`, so **deploy the code first**: an older build still reading a
-  colleague's row directly would come back empty until it uses `org_staff_directory`.
 - **L-4** — if the extensions are ever moved out of `public`, it needs a database `search_path`
   change and a sweep of every migration for unqualified `citext`. Measured, see P2 above.
 - **L-8** — a retention rule for deleted members' avatar files is a privacy decision, not a
