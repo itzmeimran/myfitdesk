@@ -29,3 +29,16 @@ export function isMissingTableError(error: { code?: string | null } | null | und
 export function isMissingColumnError(error: { code?: string | null } | null | undefined): boolean {
   return error?.code === "PGRST204" || error?.code === "42703";
 }
+
+/**
+ * True when an error means "this *function* doesn't exist yet on this
+ * deployment" — the RPC-level twin of the two checks above, for a migration
+ * that adds a `SECURITY DEFINER` function callable via `supabase.rpc(...)`
+ * (e.g. `0056`'s `sell_membership_write`). `PGRST202` is what PostgREST
+ * returns when a call names a function its schema cache has never seen;
+ * `42883` (undefined_function) is Postgres's own code, kept as the
+ * defensive fallback for a request that reaches the database directly.
+ */
+export function isMissingFunctionError(error: { code?: string | null } | null | undefined): boolean {
+  return error?.code === "PGRST202" || error?.code === "42883";
+}

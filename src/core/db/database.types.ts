@@ -863,6 +863,27 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: string;
       };
+      /** migration 0056 — audit M-18's remaining half. Cancels
+       * `p_superseded_ids` and inserts the new term in one statement, so an
+       * unhandled exception from the insert rolls back the cancel too. */
+      sell_membership_write: {
+        Args: {
+          p_organization_id: string;
+          p_member_id: string;
+          p_branch_id: string;
+          p_plan_id: string | null;
+          p_plan_name_snapshot: string;
+          p_start_date: string;
+          p_end_date: string;
+          p_agreed_price_minor: number;
+          p_list_price_minor: number;
+          p_currency: string;
+          p_price_override_reason: string | null;
+          p_trainer_id: string | null;
+          p_superseded_ids: string[];
+        };
+        Returns: string;
+      };
       /** migration 0039 — true when the call may proceed, false when the key
        * is over its limit for the current window. service_role only. */
       consume_rate_limit: {

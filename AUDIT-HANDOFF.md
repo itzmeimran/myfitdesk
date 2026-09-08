@@ -4,7 +4,7 @@
 file; [AUDIT-BACKLOG.md](AUDIT-BACKLOG.md) is the full P0/P1/P2 item list with per-finding
 detail, and [CLAUDE.md](CLAUDE.md) is the project's general orientation layer.
 
-Last updated: **2026-09-08**, after the P2 pass.
+Last updated: **2026-09-08**, after M-18's remaining half (`0056`) closed P1 completely.
 
 ---
 
@@ -17,15 +17,15 @@ https://claude.ai/code/artifact/300fcbf5-2164-4f91-b342-e64c60317e46
 | Batch | State |
 | --- | --- |
 | **P0** | **Code-complete.** 9 of 11 done; the 2 open ones are not code (see "Needs you" below). |
-| **P1** | **Code-complete.** 11 of 12 done; only M-18's "one transaction" half is open. |
+| **P1** | **Code-complete — all 12 of 12.** M-18's "one transaction" half closed by `0056`. |
 | **P2** | **Code-complete.** 14 of 16 done; L-4 and L-8 are closed as judgements, not code. |
 
 Migrations `0036`–`0050` are all **applied to the live Supabase project** — `0044`–`0050`
 went in on 2026-09-08, in one transaction, with `0047`'s two `has_function_privilege` checks
 coming back as expected afterwards. **None of the seven has been re-verified against live data
-beyond that.** Migrations `0051`–`0055` (M-2 from another session, plus the rest of the P2
-pass) are written and locally tested but **not applied**. Both are where to pick up (see "Do
-this first").
+beyond that.** Migrations `0051`–`0056` (`0051` — M-2 — and `0056` — M-18's remaining half —
+each came from a different parallel session than the `0052`–`0055` P2 batch) are written and
+locally tested but **not applied**. Both are where to pick up (see "Do this first").
 
 ---
 
@@ -56,12 +56,17 @@ this first").
      token gets nothing from `payment_gateway_secrets` / `whatsapp_secrets`.
    - **`0044`'s count** — sign in as the branch-scoped staff account and confirm the plan-limit
      count now matches the owner's (the 36-vs-54 shape).
-3. **Then the remaining open work**, in rough order of value: **M-18**'s other half (make
-   supersede + insert one transaction — the only P0/P1/P2 code item still open), the five live
-   checks in MEMBERSHIP-PAYMENT-RENEWAL.md §7, and an owner-facing audit-log screen.
-
-**An audit-log UI still does not exist.** H-9 gives owners a readable trail via RLS, but nothing
-surfaces it. Worth a small screen.
+3. **Apply `0056`.** Makes `sellMembershipCore`'s cancel-then-insert one atomic call
+   (`sell_membership_write`) instead of two — no existing data is touched, only a new function.
+   After applying, check `select has_function_privilege('anon', 'public.sell_membership_write(uuid,
+   uuid,uuid,uuid,text,date,date,bigint,bigint,text,text,uuid,uuid[])', 'execute')` → **false**
+   (the exact parameter list matters here — Postgres drops `char(3)`'s length modifier from a
+   function's catalog signature, so a check using the column's own type would silently check the
+   wrong thing). Then sell a membership over an existing live term (Extend/Change plan) and
+   confirm it still works exactly as before — the RPC is now the only path, not an alternative one.
+4. **Then what's left**: the five live checks in MEMBERSHIP-PAYMENT-RENEWAL.md §7, and an
+   owner-facing audit-log screen (H-9 gives owners a readable trail via RLS, but nothing surfaces
+   it yet — worth a small screen).
 
 ---
 
@@ -104,6 +109,7 @@ Full detail and the verification for each is in AUDIT-BACKLOG.md. In one line ea
 | **M-13** | An owner can move a member (and their terms — never their payments) between branches | — |
 | **M-3** | One shared limits module bounds every form field's length and range | — |
 | **M-10** | The weekly owner digest is real; the payment-due toggle is hidden rather than lying | `0050` |
+| **M-18** (remaining half) | Cancel-then-insert is one atomic `SECURITY DEFINER` call, not two RLS-client calls with manual restore-on-failure | `0056` |
 
 ---
 
@@ -198,11 +204,25 @@ member-joined query returned `0`; then created a second member on the freed phon
 confirmed restoring the first raises `duplicate key value violates unique constraint
 "members_org_phone_uq"` verbatim — exactly the error the new `23505` branch catches.
 
+**M-18's remaining half (`0056`) also rebuilt the cluster from scratch** — a fresh shim, all 56
+migrations applying cleanly to an empty database. `sell_membership_write` was exercised directly
+(not through the app, since there is no live Supabase session to click through here): a normal
+sell inserts; a sell that correctly lists both of a member's overlapping terms cancels both and
+inserts the new one, in one call; a sell whose insert then collides with a *third*, un-listed
+overlapping term fails, and — the actual atomicity claim — the term the call **did** list as
+superseded is confirmed still `active` afterward, not `cancelled`, so the whole call rolled back
+together rather than leaving a half-cancelled member. A stale confirmation (a listed term already
+changed by the time the call runs) is refused with `P0002` before any insert is attempted; a
+cross-organization call is refused with `42501`. This also caught a real instance of the both-
+revokes trap the P2 pass had just documented: `has_function_privilege('anon', ...)` still read
+`true` after revoking only from `public`, exactly as 0052's own comment warns — fixed by also
+revoking from `anon` explicitly, then reconfirmed `false`.
+
 ---
 
 ## Needs you, not code
 
-- **Apply `0051`–`0055`** — see "Do this first", and note the code has to ship before `0052`.
+- **Apply `0051`–`0056`** — see "Do this first", and note the code has to ship before `0052`.
   The live project has four real tenants on it, so whether and when is your call.
 - **M-16** — Supabase Dashboard → Authentication → enable leaked-password protection and raise
   the minimum length. One toggle; still flagged by the security advisor.

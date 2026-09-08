@@ -247,6 +247,74 @@ export function createFakeSupabase(seed = {}) {
         payment.invoice_number = invoiceNumber;
         return { data: invoiceNumber, error: null };
       }
+      // Mirrors migration 0056's sell_membership_write(...): cancel the
+      // superseded terms and insert the new one as one call, so a caller
+      // whose insert would violate no_overlapping_terms sees the cancel
+      // rolled back too — real Postgres does this automatically because
+      // both statements run inside the one function call; this mock has to
+      // reproduce that by hand since it has no real transaction to rely on.
+      if (name === "sell_membership_write") {
+        const table = (db.tables.member_subscriptions ??= []);
+        const supersededIds = args.p_superseded_ids ?? [];
+        let restore = [];
+
+        if (supersededIds.length > 0) {
+          const matched = table.filter(
+            (row) =>
+              supersededIds.includes(row.id) &&
+              row.organization_id === args.p_organization_id &&
+              row.member_id === args.p_member_id &&
+              LIVE.includes(row.status),
+          );
+          if (matched.length !== supersededIds.length) {
+            return {
+              data: null,
+              error: { code: "P0002", message: "membership changed since it was last checked" },
+            };
+          }
+          restore = matched.map((row) => ({ row, priorStatus: row.status }));
+          for (const row of matched) row.status = "cancelled";
+        }
+
+        const newRow = {
+          organization_id: args.p_organization_id,
+          member_id: args.p_member_id,
+          branch_id: args.p_branch_id,
+          plan_id: args.p_plan_id,
+          plan_name_snapshot: args.p_plan_name_snapshot,
+          start_date: args.p_start_date,
+          end_date: args.p_end_date,
+          status: "active",
+          agreed_price_minor: args.p_agreed_price_minor,
+          list_price_minor: args.p_list_price_minor,
+          currency: args.p_currency,
+          price_override_reason: args.p_price_override_reason,
+          trainer_id: args.p_trainer_id,
+        };
+
+        const clash = table.find(
+          (existing) =>
+            existing.member_id === newRow.member_id &&
+            existing.deleted_at == null &&
+            LIVE.includes(existing.status) &&
+            overlaps(existing, newRow),
+        );
+        if (clash) {
+          for (const { row, priorStatus } of restore) row.status = priorStatus;
+          return {
+            data: null,
+            error: {
+              code: "23P01",
+              message: 'conflicting key value violates exclusion constraint "no_overlapping_terms"',
+            },
+          };
+        }
+
+        const row = { id: db.nextId("member_subscriptions"), created_at: new Date().toISOString(), ...newRow };
+        table.push(row);
+        db.log.push({ op: "insert", table: "member_subscriptions", row });
+        return { data: row.id, error: null };
+      }
       if (name === "subscription_paid_minor") {
         const total = (db.tables.payments ?? [])
           .filter((p) => p.subscription_id === args.p_subscription_id && p.status === "succeeded")

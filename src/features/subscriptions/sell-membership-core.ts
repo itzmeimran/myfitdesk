@@ -6,6 +6,7 @@ import { toMinorUnits } from "@/core/money/format";
 import { addDaysToIsoDate } from "@/core/dates/add-days";
 import { daysBetweenIso, todayIsoInTimeZone } from "@/core/membership/status";
 import { AMOUNT_OUT_OF_RANGE, isAcceptableAmountMinor } from "@/core/validation/limits";
+import { isMissingFunctionError } from "@/core/db/missing-table";
 import { recordMembershipCreated } from "@/features/subscriptions/membership-created-effects";
 
 export type SellMembershipInput = {
@@ -196,14 +197,141 @@ export async function sellMembershipCore(
     };
   }
 
-  if (superseded.length > 0) {
+  const supersededIds = superseded.map((s) => s.id);
+  const write = await writeMembershipAtomically(supabase, {
+    organizationId: ctx.organization.id,
+    memberId: input.memberId,
+    branchId,
+    planId: input.planId || null,
+    planNameSnapshot,
+    startDate: input.startDate,
+    endDate,
+    agreedPriceMinor,
+    listPriceMinor,
+    currency,
+    priceOverrideReason,
+    trainerId: input.trainerId,
+    supersededIds,
+    supersededPriorStatus: superseded.map((s) => s.status),
+  });
+
+  if (write.error !== null) {
+    return { error: write.error };
+  }
+
+  await recordMembershipCreated(supabase, {
+    organizationId: ctx.organization.id,
+    gymName: ctx.organization.name,
+    branchId,
+    memberId: input.memberId,
+    subscriptionId: write.subscriptionId,
+    planName: planNameSnapshot,
+    startDate: input.startDate,
+    endDate,
+    amountMinor: agreedPriceMinor,
+    currency,
+    notificationTitle: superseded.length > 0 ? "Membership changed" : "Membership sold",
+    createdBy: ctx.userId,
+    organization: ctx.organization,
+  });
+
+  return { error: null, subscriptionId: write.subscriptionId, endDate, agreedPriceMinor, currency, planNameSnapshot };
+}
+
+type AtomicWriteInput = {
+  organizationId: string;
+  memberId: string;
+  branchId: string;
+  planId: string | null;
+  planNameSnapshot: string;
+  startDate: string;
+  endDate: string;
+  agreedPriceMinor: number;
+  listPriceMinor: number;
+  currency: string;
+  priceOverrideReason: string | null;
+  trainerId: string | null;
+  supersededIds: string[];
+  /** Parallel to `supersededIds` — each term's status before this call, only
+   * used by the pre-`0056` fallback path's manual restore-on-failure. */
+  supersededPriorStatus: ("active" | "frozen" | "expired" | "cancelled")[];
+};
+
+type AtomicWriteResult = { error: null; subscriptionId: string } | { error: string; subscriptionId?: undefined };
+
+/**
+ * The actual "cancel what's superseded, insert the new term" write — audit
+ * finding M-18's remaining half. Cancel-then-insert used to be two separate
+ * RLS-client calls with manual restore-on-failure compensation: correct for
+ * an insert that fails cleanly, but not atomic — a crash or connection drop
+ * between the two calls left a member with every overlapping term cancelled
+ * and no replacement, with no code left running to fix it.
+ *
+ * `sell_membership_write` (migration `0056`) does both in one `SECURITY
+ * DEFINER` function call. Postgres runs everything a function does inside
+ * the single statement that invokes it, so an unhandled exception from the
+ * INSERT (`no_overlapping_terms`, the price-override check, ...) rolls back
+ * the UPDATE that already ran in the same call — no explicit transaction
+ * needed, and no window for a crash to land between the two.
+ */
+async function writeMembershipAtomically(
+  supabase: SupabaseClient<Database>,
+  input: AtomicWriteInput,
+): Promise<AtomicWriteResult> {
+  const { data, error } = await supabase.rpc("sell_membership_write", {
+    p_organization_id: input.organizationId,
+    p_member_id: input.memberId,
+    p_branch_id: input.branchId,
+    p_plan_id: input.planId,
+    p_plan_name_snapshot: input.planNameSnapshot,
+    p_start_date: input.startDate,
+    p_end_date: input.endDate,
+    p_agreed_price_minor: input.agreedPriceMinor,
+    p_list_price_minor: input.listPriceMinor,
+    p_currency: input.currency,
+    p_price_override_reason: input.priceOverrideReason,
+    p_trainer_id: input.trainerId,
+    p_superseded_ids: input.supersededIds,
+  });
+
+  if (!error) {
+    return { error: null, subscriptionId: data };
+  }
+
+  if (isMissingFunctionError(error)) {
+    // Migration 0056 hasn't been applied to this deployment yet — degrade to
+    // the pre-atomic two-step path rather than failing every sale outright.
+    return writeMembershipFallback(supabase, input);
+  }
+
+  if (error.code === "23P01") {
+    return { error: "This member already has an active membership covering this period." };
+  }
+  if (error.code === "23514") {
+    return { error: "The price is different from the plan price — add a reason." };
+  }
+  if (error.code === "P0002") {
+    return { error: "This member's membership changed since it was last checked — please try again." };
+  }
+  if (error.code === "42501") {
+    return { error: "You don't have permission to sell a membership for this member." };
+  }
+  return { error: `Couldn't sell this membership: ${error.message}` };
+}
+
+/**
+ * Pre-`0056` behaviour, preserved only as the fallback for a deployment that
+ * hasn't applied that migration yet. Not atomic — see the doc comment above.
+ */
+async function writeMembershipFallback(
+  supabase: SupabaseClient<Database>,
+  input: AtomicWriteInput,
+): Promise<AtomicWriteResult> {
+  if (input.supersededIds.length > 0) {
     const { error: supersedeError } = await supabase
       .from("member_subscriptions")
       .update({ status: "cancelled" })
-      .in(
-        "id",
-        superseded.map((s) => s.id),
-      );
+      .in("id", input.supersededIds);
     if (supersedeError) {
       return { error: `Couldn't update the current membership: ${supersedeError.message}` };
     }
@@ -212,45 +340,30 @@ export async function sellMembershipCore(
   const { data, error } = await supabase
     .from("member_subscriptions")
     .insert({
-      organization_id: ctx.organization.id,
+      organization_id: input.organizationId,
       member_id: input.memberId,
-      branch_id: branchId,
-      plan_id: input.planId || null,
-      plan_name_snapshot: planNameSnapshot,
+      branch_id: input.branchId,
+      plan_id: input.planId,
+      plan_name_snapshot: input.planNameSnapshot,
       start_date: input.startDate,
-      end_date: endDate,
-      agreed_price_minor: agreedPriceMinor,
-      list_price_minor: listPriceMinor,
-      currency,
-      price_override_reason: priceOverrideReason,
-      // Only included when set: migration 0014 (adds this column) may not
-      // be applied yet on every deployment, and PostgREST rejects the
-      // whole insert if a referenced column doesn't exist — omitting the
-      // key entirely when there's no trainer keeps every existing sell
-      // path (Extend/Change plan/Sell with no trainer picked) working
-      // whether or not that migration has landed yet.
+      end_date: input.endDate,
+      agreed_price_minor: input.agreedPriceMinor,
+      list_price_minor: input.listPriceMinor,
+      currency: input.currency,
+      price_override_reason: input.priceOverrideReason,
       ...(input.trainerId ? { trainer_id: input.trainerId } : {}),
     })
     .select("id")
     .single();
 
   if (error) {
-    // Put every superseded term back the way it was. Each is restored to its
-    // OWN previous status (a frozen term must not come back as active), so
-    // this is one update per row rather than one bulk update.
-    //
-    // A failure here used to be discarded, which is the worse of the two
-    // outcomes by a distance: the member ends up with no membership at all
-    // and the only thing shown is the original insert error, so nobody knows
-    // it happened (audit finding M-18). It is now surfaced explicitly — this
-    // is the one failure in this function a human has to act on.
     const failedRestores: string[] = [];
-    for (const s of superseded) {
+    for (let i = 0; i < input.supersededIds.length; i++) {
       const { error: restoreError } = await supabase
         .from("member_subscriptions")
-        .update({ status: s.status })
-        .eq("id", s.id);
-      if (restoreError) failedRestores.push(s.id);
+        .update({ status: input.supersededPriorStatus[i] })
+        .eq("id", input.supersededIds[i]);
+      if (restoreError) failedRestores.push(input.supersededIds[i]);
     }
 
     if (failedRestores.length > 0) {
@@ -273,21 +386,5 @@ export async function sellMembershipCore(
     return { error: `Couldn't sell this membership: ${error.message}` };
   }
 
-  await recordMembershipCreated(supabase, {
-    organizationId: ctx.organization.id,
-    gymName: ctx.organization.name,
-    branchId,
-    memberId: input.memberId,
-    subscriptionId: data.id,
-    planName: planNameSnapshot,
-    startDate: input.startDate,
-    endDate,
-    amountMinor: agreedPriceMinor,
-    currency,
-    notificationTitle: superseded.length > 0 ? "Membership changed" : "Membership sold",
-    createdBy: ctx.userId,
-    organization: ctx.organization,
-  });
-
-  return { error: null, subscriptionId: data.id, endDate, agreedPriceMinor, currency, planNameSnapshot };
+  return { error: null, subscriptionId: data.id };
 }

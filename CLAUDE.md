@@ -2782,8 +2782,9 @@ things a session with live access should do first.
 
 ### Pre-launch audit — P1 remediation (migrations 0044–0050)
 
-**P1 is now code-complete too** — 11 of 12, with only M-18's "make supersede+insert one
-transaction" half still open. Per-finding detail and the verification for each is in
+**P1 is now code-complete too** — 11 of 12 in this pass; M-18's "make supersede+insert one
+transaction" half was closed in a later pass (migration `0056`, see below). Per-finding detail
+and the verification for each is in
 [AUDIT-BACKLOG.md](AUDIT-BACKLOG.md); [AUDIT-HANDOFF.md](AUDIT-HANDOFF.md) says what to do next.
 **Migrations `0044`–`0050` have been applied to the live project** (by the owner via the SQL
 Editor on 2026-09-08, in one transaction — same route as every other migration noted this way
@@ -2940,6 +2941,55 @@ moment it lands.
   email round-trip are all type-checked and production-built but unclicked. `0053`'s
   `document_sequences` seeding deserves a look at the real counters before it is applied; the
   legacy-`'ALL'` case was reproduced synthetically, not against live data.
+
+### M-18's remaining half — sellMembershipCore made atomic (migration 0056)
+
+**This closes P1 completely — 12 of 12.** `sellMembershipCore`'s "cancel the overlapping
+term(s), then insert the new one" was two separate RLS-client calls with manual restore-on-
+failure compensation (added in the P0 pass) — correct when the insert failed cleanly, but not
+atomic: a crash or dropped connection between the two calls left a member with every overlapping
+term cancelled and no replacement, with nothing left running to fix it.
+
+- **`sell_membership_write`** (`SECURITY DEFINER`) does the cancel and the insert in one
+  statement from the caller's side. PostgREST has no multi-statement transaction of its own, so
+  a Postgres function is the only way to get one: everything a function does happens inside the
+  single statement that invokes it, so an unhandled exception from the insert
+  (`no_overlapping_terms`, the price-override check) rolls back the cancel that ran earlier in
+  the same call — no explicit `BEGIN`/`EXCEPTION` block needed, and no window for a crash to land
+  between the two. `sellMembershipCore`'s manual restore-on-failure code is gone outright, not
+  just unreached — there is no longer a failure mode it would need to handle.
+- **Re-verifies its own authorization**, mirroring `subscriptions_insert`/`subscriptions_update`
+  exactly (migration 0005), since `SECURITY DEFINER` bypasses RLS entirely. It also re-verifies
+  every superseded term still belongs to this member and is still live before cancelling it,
+  raising a distinct `P0002` if a race changed one since the confirmation screen was shown —
+  rather than silently cancelling fewer terms than the caller was told would be cancelled.
+- **`sellMembershipCore` calls it via `supabase.rpc(...)`**, falling back to the old two-step
+  path (new `isMissingFunctionError` in `core/db/missing-table.ts`, the RPC-level twin of the
+  existing missing-table/missing-column checks) on a deployment that hasn't applied `0056` yet.
+- **A new variant of the both-revokes trap, this time hiding a layer earlier.** The first draft
+  typed the `currency` parameter `char(3)` to match the column, and the revoke/grant statements
+  named it the same way — but Postgres drops a type *modifier* (the length) from a function
+  argument's catalog signature, storing it as plain `character`, so the revoke matched no
+  function at all and did nothing (`anon` still came back `true`). Switching the parameter to
+  plain `text` fixed that mismatch; a second, already-known instance of the both-revokes trap
+  then had to be fixed too — an initial edit reasoned, wrongly, that revoking from `public` alone
+  was enough here (a partial reading of `0038`'s comment), and measuring against a local replica
+  showed `anon` still `true` afterward, because Supabase's default privileges give `anon` its own
+  separate direct grant on function creation, independent of `PUBLIC`. Both are now confirmed
+  with `has_function_privilege()`, not assumed from reading the SQL.
+- **Verified against a local PostgreSQL 16 replica** (fresh shim, all 56 migrations applying
+  cleanly to an empty database): `has_function_privilege('anon', ...)` is `false`,
+  `'authenticated'`/`'service_role'` are `true`; a normal sell inserts; a sell that correctly
+  lists both of a member's overlapping terms cancels both and inserts the new one in one call; a
+  sell whose insert then collides with a *third*, un-listed overlapping term fails, and — the
+  actual atomicity claim — the term that call **did** list as superseded is confirmed still
+  `active` afterward, not `cancelled`, proving the whole call rolled back together rather than
+  leaving a half-cancelled member; a stale confirmation is refused with `P0002` before any insert
+  is attempted; a cross-organization call is refused with `42501`. `tsc`, `eslint`, `npm test`
+  (20/20 + 16/16, now exercising the real RPC path through a new mock in
+  `scripts/lib/fake-supabase.mjs`) and `next build` all clean.
+- **Not verified**: the live project (no egress from this session) and the
+  `isMissingFunctionError` fallback path itself.
 
 ## Not built yet
 

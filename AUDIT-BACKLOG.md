@@ -254,14 +254,59 @@ Reports/Plans all still load. Test rows removed afterwards.
 | M-9 | Username logins have no password-recovery path | `[x]` already shipped in `c55aabe` — verified, not rebuilt |
 | M-13 | A member can never be moved between branches | `[x]` no migration needed |
 | M-3 | Almost no max-length or range validation anywhere | `[x]` no migration needed |
-| M-18 | `sellMembership` supersede+insert is not atomic | `[~]` restore-failure now surfaced; still not one transaction |
+| M-18 | `sellMembership` supersede+insert is not atomic | `[x]` (`0056`) — genuinely one transaction now |
 | M-10 | Four Settings controls do nothing | `[x]` (`0050`) — **applied** |
 
-**P1 is code-complete, and migrations `0044`–`0050` have been applied to the live project**
-(by the owner via the SQL Editor, 2026-09-08, in one transaction). The two privilege checks
-`0047` asks for came back as expected afterwards: `next_invoice_number` is **false** for
-`authenticated` and **true** for `service_role`, so the "both revokes" trap did not recur.
-M-18's remaining half (one transaction) is the only P1 item still open.
+**P1 is now fully code-complete — all 12 of 12 — and migrations `0044`–`0050` have been applied
+to the live project** (by the owner via the SQL Editor, 2026-09-08, in one transaction). The two
+privilege checks `0047` asks for came back as expected afterwards: `next_invoice_number` is
+**false** for `authenticated` and **true** for `service_role`, so the "both revokes" trap did not
+recur. M-18's remaining half is closed by `0056` — see below.
+
+**M-18's other half — `sell_membership_write` (`0056`).** Cancel-then-insert was two separate
+RLS-client calls with manual restore-on-failure compensation, added by the P0 pass: correct
+when the insert failed cleanly, but not atomic — a crash or connection drop between the two
+calls left a member with every overlapping term cancelled and no replacement, with nothing left
+running to fix it. PostgREST has no multi-statement transaction of its own, so the only way to
+get one is a Postgres function: `sell_membership_write` (`SECURITY DEFINER`) does the cancel and
+the insert as one statement from the caller's side, and Postgres runs everything a function does
+inside the single statement that invokes it — an unhandled exception from the insert
+(`no_overlapping_terms`, the price-override check) rolls back the cancel that ran earlier in the
+same call, with no explicit transaction or exception block needed. `sellMembershipCore`'s
+manual restore-on-failure code is gone entirely, not just unreached — there is no longer a
+failure mode it would ever need to handle. It re-verifies the caller's authorization itself
+(mirroring `subscriptions_insert`/`subscriptions_update` exactly, since `SECURITY DEFINER`
+bypasses RLS) and re-verifies every superseded term still belongs to this member and is still
+live before touching it, raising a distinct error (`P0002`) if a race changed one since the
+confirmation screen was shown, rather than silently cancelling fewer terms than the caller was
+told would be cancelled. `sellMembershipCore` calls it via `supabase.rpc(...)`, falling back to
+the old two-step path (`isMissingFunctionError`, new in `core/db/missing-table.ts`) on a
+deployment that hasn't applied `0056` yet.
+**A new variant of the "both revokes" trap, caught by verifying rather than assuming**: the
+first draft typed the `currency` parameter `char(3)` to match the column, and the revoke/grant
+statements named it the same way — but Postgres drops a type *modifier* (the length) from a
+function argument's catalog signature, storing it as plain `character`, so the revoke matched no
+function at all and silently did nothing (`anon` still came back `true`). Switching the
+parameter to plain `text` fixed the signature mismatch; a second, unrelated instance of the
+*already-known* both-revokes trap then had to be fixed too (an initial edit reasoned — wrongly —
+that only `public` needed revoking here, based on a partial reading of 0038's comment; measured
+directly against a local replica: revoking from `public` alone left `anon` still `true`, because
+Supabase's default privileges give `anon` its own separate direct grant on function creation,
+independent of `PUBLIC` — revoking from both is what actually closes it). Both are now confirmed
+with `has_function_privilege()`, not assumed from the SQL.
+**Verified against a local PostgreSQL 16 replica** (fresh shim, all 56 migrations applying
+cleanly to an empty database): `has_function_privilege('anon', ...)` is `false`,
+`'authenticated'` and `'service_role'` are `true`; a normal sell (no overlap) inserts; a sell
+that supersedes two correctly-listed overlapping terms cancels both and inserts the new one, all
+in one call; a sell whose insert collides with a *third*, un-listed overlapping term fails with
+`no_overlapping_terms` — and, critically, the term that call *did* list as superseded is
+confirmed still `active` afterward, not `cancelled`, proving the whole call rolled back
+together, not just the insert; a stale confirmation (a term already changed since it was last
+checked) is refused with `P0002` before any insert is attempted; a cross-organization call is
+refused with `42501`. `tsc`, `eslint`, `npm test` (20/20 + 16/16, now exercising the real RPC
+path through a new mock in `scripts/lib/fake-supabase.mjs`) and `next build` all clean.
+**Not verified**: the live project (no egress from this session) and the `isMissingFunctionError`
+fallback path itself.
 
 ### What landed, and how each was actually verified
 
