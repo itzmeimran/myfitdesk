@@ -9,6 +9,7 @@ import {
   LIVE_TERM_STATUSES,
 } from "@/core/membership/status";
 import { resolveRenewalPlacement, termEndDate, type RenewalBasis } from "@/core/membership/renewal";
+import { listPendingRenewalReservations } from "@/features/subscriptions/renewal-placement";
 
 export type PaymentPlanOption = {
   id: string;
@@ -104,22 +105,9 @@ export async function getMemberPaymentContext(
   // days they are for: without counting them, two UPI renewals taken minutes
   // apart would both chain from the same end date and the second would be
   // rejected by no_overlapping_terms at confirmation time — after the money
-  // had been taken.
-  const { data: pendingIntents } = await supabase
-    .from("payments")
-    .select("id, renewal_plan_name, renewal_duration_days, renewal_start_date")
-    .eq("organization_id", ctx.organization.id)
-    .eq("member_id", memberId)
-    .eq("status", "pending_confirmation")
-    .not("renewal_start_date", "is", null);
-
-  const reserved = (pendingIntents ?? []).map((p) => ({
-    id: p.id,
-    status: "active",
-    start_date: p.renewal_start_date as string,
-    end_date: termEndDate(p.renewal_start_date as string, p.renewal_duration_days as number),
-    planName: p.renewal_plan_name as string,
-  }));
+  // had been taken. Loaded through the same helper the write paths use, so
+  // what this screen shows and what the server then does cannot disagree.
+  const reserved = await listPendingRenewalReservations(supabase, ctx.organization.id, memberId);
 
   const currentSub = pickCurrentTerm(subscriptions, todayIso);
 
@@ -161,9 +149,8 @@ export async function getMemberPaymentContext(
   );
 
   const currentPlan = currentSub?.plan_id ? plans.find((p) => p.id === currentSub.plan_id) : null;
-  const pending = reserved.length > 0
-    ? reserved.reduce((best, r) => (r.end_date > best.end_date ? r : best))
-    : null;
+  const pending =
+    reserved.length > 0 ? reserved.reduce((best, r) => (r.end_date > best.end_date ? r : best)) : null;
 
   return {
     memberId: member.id,
@@ -192,7 +179,7 @@ export async function getMemberPaymentContext(
     },
     pendingRenewal: pending
       ? {
-          paymentId: pending.id,
+          paymentId: pending.paymentId,
           planName: pending.planName,
           startDate: pending.start_date,
           endDate: pending.end_date,

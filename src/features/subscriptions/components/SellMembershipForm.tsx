@@ -18,6 +18,8 @@ export function SellMembershipForm({
   currentPlanId = null,
   currentPlanName = null,
   currentPlanDetail = null,
+  defaultStartDate = null,
+  chainedFromEndDate = null,
   submitLabel = "Sell membership",
   pendingLabel = "Selling…",
 }: {
@@ -32,6 +34,15 @@ export function SellMembershipForm({
   currentPlanName?: string | null;
   /** Price/period line shown next to currentPlanName, e.g. "₹2,800 · 12 Mar 2026 – 11 Mar 2027". */
   currentPlanDetail?: string | null;
+  /** Where the new term should begin, resolved server-side. For a member
+   * holding a live term this is the day AFTER it ends — defaulting to
+   * *today* (what this form used to do) put every sale on top of the live
+   * term, so the only way through was to cancel it and destroy whatever
+   * paid days were left. Still editable; it is a default, not a lock. */
+  defaultStartDate?: string | null;
+  /** The end date `defaultStartDate` was chained onto, when it was. Shown so
+   * the reason for the date is visible rather than mysterious. */
+  chainedFromEndDate?: string | null;
   submitLabel?: string;
   pendingLabel?: string;
 }) {
@@ -116,10 +127,15 @@ export function SellMembershipForm({
           <input
             name="startDate"
             type="date"
-            defaultValue={todayIsoDate()}
+            defaultValue={defaultStartDate ?? todayIsoDate()}
             required
             className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
           />
+          {chainedFromEndDate ? (
+            <span className="text-[10.5px] leading-relaxed text-mute">
+              Follows on from {formatIsoDateForDisplay(chainedFromEndDate)}, so no paid days are lost.
+            </span>
+          ) : null}
         </label>
         <input
           key={selectedPlan?.id ?? "custom"}

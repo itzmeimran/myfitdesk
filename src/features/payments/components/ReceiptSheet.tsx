@@ -10,7 +10,6 @@ import {
   PaymentLinkIcon,
   RejectIcon,
   ConfirmIcon,
-  RestoreIcon,
 } from "@/core/ui/icons";
 import { useToast } from "@/components/Toast";
 import { sendPaymentLink } from "@/features/payment-gateway/actions";
@@ -19,6 +18,7 @@ import { buildReceiptData, type ReceiptData } from "@/features/payments/receipt-
 import { buildReceiptMessage } from "@/features/payments/receipt-message";
 import { renderReceiptPng } from "@/features/payments/receipt-image";
 import { ReceiptPreview } from "@/features/payments/components/ReceiptPreview";
+import { RefundPaymentPanel } from "@/features/payments/components/RefundPaymentPanel";
 
 /** Triggers a browser download of a generated file — the universal
  * fallback whenever the Web Share API isn't available or doesn't support
@@ -436,16 +436,7 @@ export function ReceiptSheet({
         ) : null}
 
         {canRefund && status === "succeeded" && paymentId && refundAction ? (
-          <form action={refundAction}>
-            <input type="hidden" name="paymentId" value={paymentId} />
-            <SubmitButton
-              icon={RestoreIcon}
-              pendingLabel="Refunding…"
-              className="w-full border-[1.5px] border-line py-3 text-[12.5px] font-bold text-mute transition hover:border-accent hover:text-accent"
-            >
-              Refund payment
-            </SubmitButton>
-          </form>
+          <RefundPaymentPanel paymentId={paymentId} refundAction={refundAction} />
         ) : null}
       </Sheet>
     </>

@@ -6,6 +6,7 @@ import { formatMinor } from "@/core/money/format";
 import { attachInvoiceNumber } from "@/features/payments/invoice-number";
 import { sendPaymentReceiptEmail } from "@/features/payments/receipt-email";
 import { createNotification } from "@/features/notifications/create-notification";
+import { materialiseRenewalIntent } from "@/features/subscriptions/renewal-intent";
 
 export type SettleGatewayPaymentInput = {
   organizationId: string;
@@ -139,6 +140,23 @@ export async function settleGatewayPayment(
     return current && current.status !== "pending_confirmation"
       ? { outcome: "already_settled" }
       : { outcome: "not_updated" };
+  }
+
+  // Only a row THIS call transitioned gets here, which is what makes the
+  // membership the payment was buying safe to materialise exactly once.
+  const materialised = await materialiseRenewalIntent(supabase, {
+    organizationId: input.organizationId,
+    gymName: input.gymName,
+    paymentId: updated.id,
+    createdBy: input.confirmedBy ?? null,
+  });
+  if (materialised.outcome === "failed") {
+    // The money is settled and must stay settled — a membership that
+    // couldn't be created is a problem for a human to fix, not a reason to
+    // un-take a payment. Logged loudly; the intent stays on the row.
+    console.error(
+      `settleGatewayPayment: payment ${updated.id} settled but its membership was not created: ${materialised.message}`,
+    );
   }
 
   // One call, not allocate-then-update: the number and the row it goes on

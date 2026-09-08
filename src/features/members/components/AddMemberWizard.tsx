@@ -54,21 +54,57 @@ export function AddMemberWizard({
   defaultBranchId,
   trainers,
   compact = false,
+  prefillName = "",
+  prefillPhone = "",
+  hideTrigger = false,
+  open: controlledOpen,
+  onOpenChange,
+  onCompleted,
 }: {
   plans: PlanRow[];
   branches: { id: string; name: string }[];
   defaultBranchId: string;
   trainers: { id: string; name: string; branchId: string }[];
   compact?: boolean;
+  /** Seeded into step 1 — used when this wizard is opened from somewhere
+   * that already knows who is being added, e.g. the global Add-payment
+   * flow's "no member found" state, which hands over whatever was typed
+   * into its search box. */
+  prefillName?: string;
+  /** Bare local digits, no country prefix — PhoneInputIN owns the +91. */
+  prefillPhone?: string;
+  /** Renders no button of its own. The wizard is then driven entirely by
+   * `open`/`onOpenChange`, so it can be embedded in another flow rather
+   * than forked into a second copy of itself. */
+  hideTrigger?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** Fired once, with whatever the wizard actually achieved, when it
+   * closes after creating a member. `paymentRecorded` is false when the
+   * user chose "Pay later" — the caller can then carry on and collect. */
+  onCompleted?: (result: {
+    memberId: string;
+    name: string;
+    phone: string;
+    paymentRecorded: boolean;
+  }) => void;
 }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  // Controlled when a parent passes `open`, self-managing otherwise — one
+  // component either way, since forking it is exactly how the two would
+  // drift apart.
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setInternalOpen(next);
+    onOpenChange?.(next);
+  };
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [fullName, setFullName] = useState("");
-  const [phone, setPhone] = useState("");
+  const [fullName, setFullName] = useState(prefillName);
+  const [phone, setPhone] = useState(prefillPhone);
   const [email, setEmail] = useState("");
   const [branchId, setBranchId] = useState(defaultBranchId);
   const [welcome, setWelcome] = useState(false);
@@ -128,8 +164,8 @@ export function AddMemberWizard({
   function reset() {
     setStep(1);
     setError(null);
-    setFullName("");
-    setPhone("");
+    setFullName(prefillName);
+    setPhone(prefillPhone);
     setEmail("");
     setBranchId(defaultBranchId);
     setWelcome(false);
@@ -148,6 +184,12 @@ export function AddMemberWizard({
   }
 
   function close() {
+    // Report before resetting — `reset()` clears the very ids the caller
+    // needs. Fired on the X as much as on "Done": a member created a moment
+    // ago exists whether or not the wizard was seen through to the end.
+    if (memberId && onCompleted) {
+      onCompleted({ memberId, name: doneName || fullName.trim(), phone: phone.trim(), paymentRecorded: paid });
+    }
     setOpen(false);
     reset();
   }
@@ -253,19 +295,21 @@ export function AddMemberWizard({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label={compact ? "Add member" : undefined}
-        className={
-          compact
-            ? "press-scale flex h-11 w-11 flex-shrink-0 items-center justify-center border-none bg-ink text-hi transition hover:bg-accent hover:text-paper"
-            : "press-scale flex flex-shrink-0 items-center justify-center gap-2 border-none bg-ink px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.1em] text-hi"
-        }
-      >
-        <AddMemberIcon size={compact ? ICON_SIZE.nav : ICON_SIZE.button} aria-hidden />
-        {compact ? null : "Add member"}
-      </button>
+      {hideTrigger ? null : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          aria-label={compact ? "Add member" : undefined}
+          className={
+            compact
+              ? "press-scale flex h-11 w-11 flex-shrink-0 items-center justify-center border-none bg-ink text-hi transition hover:bg-accent hover:text-paper"
+              : "press-scale flex flex-shrink-0 items-center justify-center gap-2 border-none bg-ink px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.1em] text-hi"
+          }
+        >
+          <AddMemberIcon size={compact ? ICON_SIZE.nav : ICON_SIZE.button} aria-hidden />
+          {compact ? null : "Add member"}
+        </button>
+      )}
 
       <Sheet
         open={open}

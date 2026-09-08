@@ -8,7 +8,10 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "templates:auth-email": "node --experimental-strip-types scripts/generate-auth-email-templates.mjs"
+    "templates:auth-email": "node --experimental-strip-types scripts/generate-auth-email-templates.mjs",
+    "test:renewal": "node --import ./scripts/ts-alias-hook.mjs scripts/test-renewal-placement.mjs",
+    "test:payment-flow": "node --import ./scripts/test-server-hooks.mjs scripts/test-payment-renewal-flow.mjs",
+    "test": "npm run test:renewal && npm run test:payment-flow"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.5",

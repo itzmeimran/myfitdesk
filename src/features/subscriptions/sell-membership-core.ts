@@ -1,15 +1,12 @@
 import "server-only";
-import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SessionContext } from "@/core/auth/get-session-context";
 import type { Database } from "@/core/db/database.types";
-import { toMinorUnits, formatMinor } from "@/core/money/format";
-import { addDaysToIsoDate, formatIsoDateForDisplay } from "@/core/dates/add-days";
+import { toMinorUnits } from "@/core/money/format";
+import { addDaysToIsoDate } from "@/core/dates/add-days";
 import { daysBetweenIso, todayIsoInTimeZone } from "@/core/membership/status";
-import { sendEmail } from "@/features/email/email.service";
-import { membershipCreatedEmail, gymContactInfoFromOrg } from "@/features/email/templates";
-import { createNotification } from "@/features/notifications/create-notification";
 import { AMOUNT_OUT_OF_RANGE, isAcceptableAmountMinor } from "@/core/validation/limits";
+import { recordMembershipCreated } from "@/features/subscriptions/membership-created-effects";
 
 export type SellMembershipInput = {
   memberId: string;
@@ -276,51 +273,20 @@ export async function sellMembershipCore(
     return { error: `Couldn't sell this membership: ${error.message}` };
   }
 
-  const organizationId = ctx.organization.id;
-  const gymName = ctx.organization.name;
-  const memberId = input.memberId;
-  const startDate = input.startDate;
-  const emailAmount = formatMinor(agreedPriceMinor, currency);
-
-  await createNotification(supabase, {
-    organizationId,
+  await recordMembershipCreated(supabase, {
+    organizationId: ctx.organization.id,
+    gymName: ctx.organization.name,
     branchId,
-    type: "plan_changed",
-    title: superseded.length > 0 ? "Membership changed" : "Membership sold",
-    description: `${planNameSnapshot} — ${emailAmount}`,
-    entityType: "member_subscription",
-    entityId: data.id,
+    memberId: input.memberId,
+    subscriptionId: data.id,
+    planName: planNameSnapshot,
+    startDate: input.startDate,
+    endDate,
+    amountMinor: agreedPriceMinor,
+    currency,
+    notificationTitle: superseded.length > 0 ? "Membership changed" : "Membership sold",
     createdBy: ctx.userId,
-  });
-
-  after(async () => {
-    const { data: member } = await supabase
-      .from("members")
-      .select("email, first_name, last_name")
-      .eq("organization_id", organizationId)
-      .eq("id", memberId)
-      .maybeSingle();
-    if (!member?.email) return;
-
-    const memberName = [member.first_name, member.last_name].filter(Boolean).join(" ");
-    const { subject, html, text } = membershipCreatedEmail({
-      memberName,
-      gymName,
-      membershipName: planNameSnapshot,
-      startDate: formatIsoDateForDisplay(startDate),
-      expiryDate: formatIsoDateForDisplay(endDate),
-      amount: emailAmount,
-      gymInfo: gymContactInfoFromOrg(ctx.organization),
-    });
-    await sendEmail({
-      to: member.email,
-      subject,
-      html,
-      text,
-      organizationId,
-      memberId,
-      emailType: "membership_created",
-    });
+    organization: ctx.organization,
   });
 
   return { error: null, subscriptionId: data.id, endDate, agreedPriceMinor, currency, planNameSnapshot };

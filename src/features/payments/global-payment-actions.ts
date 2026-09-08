@@ -3,7 +3,13 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { quoteOrFilterValue } from "@/core/db/or-filter";
-import { listSubscriptionsForMember, type SubscriptionRow } from "@/features/subscriptions/queries";
+import {
+  getMemberPaymentContext,
+  type MemberPaymentContext,
+} from "@/features/payments/payment-context";
+import { listActivePlans, type PlanRow } from "@/features/subscriptions/queries";
+import { listStaffMemberships } from "@/features/staff/queries";
+import { displayName } from "@/core/text/display-name";
 
 export type MemberSearchResult = { id: string; name: string; phone: string | null };
 
@@ -38,8 +44,57 @@ export async function searchMembersForPayment(query: string): Promise<MemberSear
   }));
 }
 
-export async function getMemberSubscriptionsForPayment(memberId: string): Promise<SubscriptionRow[]> {
+/** Everything the payment form needs about one member, loaded on demand
+ * once they are picked in the global "Add payment" flow — the same context
+ * the member-detail page resolves server-side, so both entry points ask the
+ * same question and get the same defaults. */
+export async function getMemberPaymentContextForPayment(
+  memberId: string,
+): Promise<MemberPaymentContext | null> {
   const ctx = await getSessionContext();
   const supabase = await createClient();
-  return listSubscriptionsForMember(supabase, ctx.organization.id, memberId);
+  return getMemberPaymentContext(supabase, ctx, memberId);
+}
+
+export type AddMemberOptions = {
+  plans: PlanRow[];
+  branches: { id: string; name: string }[];
+  defaultBranchId: string;
+  trainers: { id: string; name: string; branchId: string }[];
+};
+
+/**
+ * What `AddMemberWizard` needs to run, loaded on demand.
+ *
+ * Passed as props everywhere else, but the global Add-payment sheet is
+ * rendered from `dashboard-chrome.tsx` — a Client Component in the layout,
+ * which structurally cannot read `?branch=` (see the branch-switcher notes
+ * in CLAUDE.md) and has no server data of its own. Fetching this only when
+ * someone actually chooses "Add new member" also keeps it off the cost of
+ * every dashboard navigation.
+ */
+export async function getAddMemberOptions(): Promise<AddMemberOptions | null> {
+  const ctx = await getSessionContext();
+  if (!ctx.currentBranch) return null;
+
+  const supabase = await createClient();
+  const [plans, staff] = await Promise.all([
+    listActivePlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
+    listStaffMemberships(supabase, ctx.organization.id),
+  ]);
+
+  return {
+    plans,
+    branches: ctx.branches
+      .filter((b) => b.status === "active")
+      .map((b) => ({ id: b.id, name: b.name })),
+    defaultBranchId: ctx.currentBranch.id,
+    trainers: staff
+      .filter((s) => s.role === "trainer" && s.branch_id)
+      .map((s) => ({
+        id: s.id,
+        name: displayName({ firstName: s.first_name, lastName: s.last_name, email: s.email }),
+        branchId: s.branch_id as string,
+      })),
+  };
 }
