@@ -267,6 +267,15 @@ export type Database = {
           description: string | null;
           price_minor: number;
           currency: string;
+          // AdminMyFitdesk migration 1008 widened this from a 2-value CHECK
+          // to an admin-defined label ("Quarterly" etc, for plan_id-owned
+          // rows) — narrowed back to "monthly" | "yearly" here on purpose:
+          // every legacy row this app's own code reads (listActivePackages
+          // filters plan_id IS NULL) is still exactly one of those two, and
+          // narrowing catches a typo if that filter is ever dropped by
+          // mistake. New dynamic-plan code reads billing_period as a plain
+          // string via its own separate type (see features/billing/queries.ts
+          // PlanCycle) rather than through this Row type.
           billing_period: "monthly" | "yearly";
           duration_days: number;
           max_branches: number | null;
@@ -275,6 +284,12 @@ export type Database = {
           features: string[];
           status: "active" | "archived";
           sort_order: number;
+          // AdminMyFitdesk migration 1008. NULL = legacy row (every package
+          // this app seeded via 0031/0032/0033). Non-null = one billing
+          // cycle of a plan created through AdminMyFitdesk's newer dynamic
+          // Plans system — see plans/plan_features/plan_offers below.
+          plan_id: string | null;
+          is_purchasable: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -293,8 +308,136 @@ export type Database = {
           features?: string[];
           status?: "active" | "archived";
           sort_order?: number;
+          plan_id?: string | null;
+          is_purchasable?: boolean;
         };
         Update: Partial<Database["public"]["Tables"]["platform_packages"]["Insert"]>;
+        Relationships: [
+          {
+            foreignKeyName: "platform_packages_plan_id_fkey";
+            columns: ["plan_id"];
+            isOneToOne: false;
+            referencedRelation: "plans";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      // AdminMyFitdesk migration 1008 — the dynamic Plans system's parent
+      // table. A row here groups one or more platform_packages "billing
+      // cycle" rows (plan_id pointing back at it) plus its own
+      // plan_features. Read-only from this app's side (RLS: open select to
+      // any authenticated user, same as platform_packages_select — no
+      // write policy, all writes are AdminMyFitdesk's admin_* RPCs).
+      plans: {
+        Row: {
+          id: string;
+          code: string;
+          name: string;
+          description: string | null;
+          status: "active" | "archived";
+          is_purchasable: boolean;
+          sort_order: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          code: string;
+          name: string;
+          description?: string | null;
+          status?: "active" | "archived";
+          is_purchasable?: boolean;
+          sort_order?: number;
+        };
+        Update: Partial<Database["public"]["Tables"]["plans"]["Insert"]>;
+        Relationships: [];
+      };
+      // AdminMyFitdesk migration 1008 — a dynamic plan's admin-CRUD'd
+      // marketing feature list (display only, no entitlement gating — see
+      // that migration's own header comment for why). Read-only here.
+      plan_features: {
+        Row: {
+          id: string;
+          plan_id: string;
+          name: string;
+          description: string | null;
+          is_enabled: boolean;
+          sort_order: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          plan_id: string;
+          name: string;
+          description?: string | null;
+          is_enabled?: boolean;
+          sort_order?: number;
+        };
+        Update: Partial<Database["public"]["Tables"]["plan_features"]["Insert"]>;
+        Relationships: [
+          {
+            foreignKeyName: "plan_features_plan_id_fkey";
+            columns: ["plan_id"];
+            isOneToOne: false;
+            referencedRelation: "plans";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      // AdminMyFitdesk migration 1008 — an optional discount on one specific
+      // dynamic billing cycle (package_id → platform_packages.id, always a
+      // plan_id-owned row). The authoritative payable amount is always
+      // computed server-side via plan_effective_price(), never read off
+      // this table directly for a real charge.
+      plan_offers: {
+        Row: {
+          id: string;
+          package_id: string;
+          discount_type: "percent" | "fixed";
+          discount_value: number;
+          starts_at: string | null;
+          expires_at: string | null;
+          is_enabled: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          package_id: string;
+          discount_type: "percent" | "fixed";
+          discount_value: number;
+          starts_at?: string | null;
+          expires_at?: string | null;
+          is_enabled?: boolean;
+        };
+        Update: Partial<Database["public"]["Tables"]["plan_offers"]["Insert"]>;
+        Relationships: [
+          {
+            foreignKeyName: "plan_offers_package_id_fkey";
+            columns: ["package_id"];
+            isOneToOne: false;
+            referencedRelation: "platform_packages";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      // AdminMyFitdesk migration 1008 — one-row singleton, the global
+      // Legacy/Dynamic switch. Open select to any authenticated user;
+      // written only by AdminMyFitdesk's admin_set_billing_model RPC.
+      platform_billing_settings: {
+        Row: {
+          id: boolean;
+          billing_model: "legacy" | "dynamic";
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: {
+          id?: boolean;
+          billing_model?: "legacy" | "dynamic";
+          updated_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["platform_billing_settings"]["Insert"]>;
         Relationships: [];
       };
       organization_subscriptions: {
@@ -972,6 +1115,25 @@ export type Database = {
       plan_resource_count: {
         Args: { p_org: string; p_resource: string };
         Returns: number;
+      };
+      /** AdminMyFitdesk migration 1008. Server-computed effective price for
+       * one dynamic billing cycle at a point in time — the ONLY place a
+       * discount is ever trusted for a real charge (features/billing's
+       * createPlanOrder calls this instead of reading price_minor
+       * directly). No admin gate: a public pricing lookup, same openness
+       * as platform_packages_select. */
+      plan_effective_price: {
+        Args: { p_package_id: string; p_at?: string };
+        Returns: {
+          package_id: string;
+          price_minor: number;
+          currency: string;
+          offer_id: string | null;
+          discount_type: "percent" | "fixed" | null;
+          discount_value: number | null;
+          discount_minor: number;
+          effective_price_minor: number;
+        }[];
       };
     };
     Enums: Record<string, never>;

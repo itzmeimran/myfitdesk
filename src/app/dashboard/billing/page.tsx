@@ -9,9 +9,15 @@ import {
   listActivePackages,
   getOrganizationSubscription,
   listPlatformPayments,
+  getBillingModel,
+  listActivePlans,
+  getRenewalPackage,
 } from "@/features/billing/queries";
 import { isPlatformBillingConfigured } from "@/features/billing/server/platform-gateway";
 import { PackagePicker } from "@/features/billing/components/PackagePicker";
+import { PlanPicker } from "@/features/billing/components/PlanPicker";
+import { BillingCheckoutButton } from "@/features/billing/components/BillingCheckoutButton";
+import { PlanCheckoutButton } from "@/features/billing/components/PlanCheckoutButton";
 
 function formatDate(iso: string | null): string {
   if (!iso) return "—";
@@ -73,8 +79,10 @@ export default async function BillingPage({
   }
 
   const supabase = await createClient();
-  const [packages, subscription, history] = await Promise.all([
+  const [billingModel, packages, plans, subscription, history] = await Promise.all([
+    getBillingModel(supabase),
     listActivePackages(supabase),
+    listActivePlans(supabase),
     getOrganizationSubscription(supabase, ctx.organization.id),
     listPlatformPayments(supabase, ctx.organization.id),
   ]);
@@ -83,6 +91,19 @@ export default async function BillingPage({
   const configured = isPlatformBillingConfigured();
   const planName = subscription?.packageName ?? "MyFitDesk";
   const periodEndIso = subscription?.currentPeriodEnd ?? null;
+
+  // Renewal continuity: the buyer's own current package must stay
+  // renewable no matter which catalogue is globally active right now. If
+  // it isn't already present in whichever list is about to render below,
+  // fetch it directly (works for a legacy or a dynamic row identically)
+  // and show a dedicated renew affordance instead of the picker grid.
+  const currentInLegacyList = packages.some((p) => p.id === subscription?.packageId);
+  const currentInDynamicList = plans.some((p) => p.cycles.some((c) => c.id === subscription?.packageId));
+  const currentInActiveList = billingModel === "dynamic" ? currentInDynamicList : currentInLegacyList;
+  const renewalPackage =
+    subscription?.packageId && !currentInActiveList
+      ? await getRenewalPackage(supabase, subscription.packageId)
+      : null;
 
   return (
     <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
@@ -157,18 +178,46 @@ export default async function BillingPage({
               This deployment has no Razorpay keys configured, so packages can&apos;t be bought here yet.
             </p>
           </div>
-        ) : packages.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-10 text-center">
-            <span className="font-display text-base">No packages available yet</span>
-            <p className="text-[12px] text-mute">
-              MyFitDesk hasn&apos;t published any packages. Your access is unaffected in the meantime.
-            </p>
-          </div>
         ) : (
-          <PackagePicker
-            packages={packages}
-            currentPackageId={subscription?.packageId ?? null}
-          />
+          <>
+            {renewalPackage ? (
+              <div className="flex flex-col gap-2 border-[1.5px] border-ink p-4">
+                <div className="flex flex-col gap-1">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
+                    Your current plan
+                  </span>
+                  <span className="font-display text-lg">{renewalPackage.name}</span>
+                </div>
+                {renewalPackage.isDynamic ? (
+                  <PlanCheckoutButton cycleId={renewalPackage.id} label="Renew" variant="primary" />
+                ) : (
+                  <BillingCheckoutButton packageId={renewalPackage.id} label="Renew" variant="primary" />
+                )}
+              </div>
+            ) : null}
+
+            {billingModel === "dynamic" ? (
+              plans.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-10 text-center">
+                  <span className="font-display text-base">No plans available yet</span>
+                  <p className="text-[12px] text-mute">
+                    MyFitDesk hasn&apos;t published any plans. Your access is unaffected in the meantime.
+                  </p>
+                </div>
+              ) : (
+                <PlanPicker plans={plans} currentPackageId={subscription?.packageId ?? null} />
+              )
+            ) : packages.length === 0 ? (
+              <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-10 text-center">
+                <span className="font-display text-base">No packages available yet</span>
+                <p className="text-[12px] text-mute">
+                  MyFitDesk hasn&apos;t published any packages. Your access is unaffected in the meantime.
+                </p>
+              </div>
+            ) : (
+              <PackagePicker packages={packages} currentPackageId={subscription?.packageId ?? null} />
+            )}
+          </>
         )}
       </section>
 

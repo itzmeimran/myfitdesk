@@ -2,9 +2,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
-import { listActivePackages } from "@/features/billing/queries";
+import { listActivePackages, listActivePlans, getBillingModel } from "@/features/billing/queries";
 import { isPlatformBillingConfigured } from "@/features/billing/server/platform-gateway";
 import { PackagePicker } from "@/features/billing/components/PackagePicker";
+import { PlanPicker } from "@/features/billing/components/PlanPicker";
 
 function formatDate(iso: string | null): string {
   if (!iso) return "—";
@@ -38,7 +39,11 @@ export default async function OnboardingSubscriptionPage() {
   }
 
   const supabase = await createClient();
-  const packages = await listActivePackages(supabase);
+  const [billingModel, packages, plans] = await Promise.all([
+    getBillingModel(supabase),
+    listActivePackages(supabase),
+    listActivePlans(supabase),
+  ]);
   const configured = isPlatformBillingConfigured();
   const trialEnds = ctx.billing.periodEnd ? formatDate(ctx.billing.periodEnd.toISOString()) : null;
 
@@ -67,6 +72,15 @@ export default async function OnboardingSubscriptionPage() {
               online payment is configured.
             </p>
           </div>
+        ) : billingModel === "dynamic" ? (
+          plans.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-10 text-center">
+              <span className="font-display text-base">No plans available yet</span>
+              <p className="text-[12px] text-mute">Continue on your free trial for now.</p>
+            </div>
+          ) : (
+            <PlanPicker plans={plans} mode="onboarding" />
+          )
         ) : packages.length === 0 ? (
           <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-10 text-center">
             <span className="font-display text-base">No packages available yet</span>

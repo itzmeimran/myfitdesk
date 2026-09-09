@@ -144,6 +144,125 @@ export async function createPackageOrder(packageId: string): Promise<CreatePacka
   };
 }
 
+/**
+ * The dynamic-plan counterpart to createPackageOrder — same owner-only,
+ * rate-limited, service-client-for-the-unforgeable-writes shape, but for a
+ * plan_id-owned billing cycle (AdminMyFitdesk migration 1008) instead of a
+ * legacy platform_packages row.
+ *
+ * The one real difference: the charge amount is never `pkg.price_minor`
+ * directly. It comes from `plan_effective_price(cycleId)` — a server-side
+ * RPC that looks up any currently-active offer and computes the discounted
+ * total — called here, through the RLS client, immediately before the
+ * payment row is written. This is the actual enforcement of "never trust a
+ * discount from the browser": the browser only ever sends a cycle id, never
+ * a price or a discount, and this function is the only place that number
+ * gets decided.
+ */
+export async function createPlanOrder(cycleId: string): Promise<CreatePackageOrderResult> {
+  const parsed = z.string().uuid().safeParse(cycleId);
+  if (!parsed.success) return { error: "Pick a plan first." };
+
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    return { error: "Only an owner can buy or renew a plan." };
+  }
+  if (!(await checkRateLimit(`billing:order:${ctx.organization.id}`, 20, 10 * 60 * 1000))) {
+    return { error: "Too many attempts. Wait a few minutes and try again." };
+  }
+
+  const credentials = getPlatformGatewayCredentials();
+  if (!credentials) {
+    return { error: "Online payment isn't configured yet. Please contact support to renew." };
+  }
+
+  const supabase = await createClient();
+  const { data: cycle, error: cycleError } = await supabase
+    .from("platform_packages")
+    .select("id, name, currency, status, is_purchasable, plan_id, plans(status, is_purchasable)")
+    .eq("id", parsed.data)
+    .maybeSingle();
+  if (cycleError) return { error: `Couldn't load that plan: ${cycleError.message}` };
+  if (!cycle) return { error: "That plan no longer exists." };
+  if (cycle.plan_id === null) return { error: "That isn't a plan-managed billing cycle." };
+  const plan = cycle.plans as { status: string; is_purchasable: boolean } | null;
+  if (cycle.status !== "active" || !cycle.is_purchasable || !plan || plan.status !== "active" || !plan.is_purchasable) {
+    return { error: "That plan is no longer offered." };
+  }
+
+  // The server-computed, offer-aware price — never a number from the
+  // browser, and never even `cycle.price_minor` read directly here.
+  const { data: priceRows, error: priceError } = await supabase.rpc("plan_effective_price", {
+    p_package_id: cycle.id,
+  });
+  if (priceError) return { error: `Couldn't price that plan: ${priceError.message}` };
+  const price = priceRows?.[0];
+  if (!price || price.effective_price_minor <= 0) return { error: "That plan has no price set yet." };
+
+  const service = createServiceClient();
+
+  const { data: payment, error: insertError } = await service
+    .from("platform_payments")
+    .insert({
+      organization_id: ctx.organization.id,
+      package_id: cycle.id,
+      amount_minor: price.effective_price_minor,
+      currency: price.currency,
+      status: "created",
+      provider: "razorpay",
+      initiated_by: ctx.userId,
+    })
+    .select("id")
+    .single();
+  if (insertError) return { error: `Couldn't start checkout: ${insertError.message}` };
+
+  let order;
+  try {
+    order = await razorpayClient.createCheckoutOrder(credentials, {
+      amountMinor: price.effective_price_minor,
+      currency: price.currency,
+      receipt: payment.id,
+      notes: {
+        fitdesk_platform_payment_id: payment.id,
+        fitdesk_organization_id: ctx.organization.id,
+        fitdesk_package: cycle.name,
+      },
+    });
+  } catch (err) {
+    await service.from("platform_payments").update({ status: "failed" }).eq("id", payment.id);
+    if (err instanceof RazorpayError && err.kind === "unauthorized") {
+      console.error("PLATFORM BILLING: Razorpay rejected MyFitDesk's own API keys.");
+      return { error: "Online payment is temporarily unavailable. Please try again shortly." };
+    }
+    return { error: err instanceof Error ? err.message : "Couldn't start checkout." };
+  }
+
+  const { error: saveError } = await service
+    .from("platform_payments")
+    .update({ provider_order_id: order.orderId })
+    .eq("id", payment.id);
+  if (saveError) return { error: `Couldn't start checkout: ${saveError.message}` };
+
+  return {
+    error: null,
+    session: {
+      key: credentials.keyId,
+      orderId: order.orderId,
+      amountMinor: order.amountMinor,
+      currency: order.currency,
+      platformPaymentId: payment.id,
+      packageName: cycle.name,
+      prefill: {
+        name: displayName(ctx),
+        email: ctx.email ?? "",
+        contact: "",
+      },
+      notes: { fitdesk_platform_payment_id: payment.id },
+      testMode: isPlatformTestMode(),
+    },
+  };
+}
+
 const verifySchema = z.object({
   platformPaymentId: z.string().uuid("Invalid payment."),
   razorpayOrderId: z.string().trim().min(1, "Missing order id."),
