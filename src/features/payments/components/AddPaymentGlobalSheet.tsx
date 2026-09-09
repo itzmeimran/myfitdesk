@@ -7,7 +7,7 @@ import { AddIcon, SearchIcon, NextPageIcon, RefreshIcon, AddMemberIcon } from "@
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { RecordPaymentForm } from "./RecordPaymentForm";
-import { AddMemberWizard } from "@/features/members/components/AddMemberWizard";
+import { AddMemberForm } from "@/features/members/components/AddMemberForm";
 import {
   searchMembersForPayment,
   getMemberPaymentContextForPayment,
@@ -145,36 +145,54 @@ export function AddPaymentGlobalSheet({
         </button>
       )}
 
-      {/* Embedded with no trigger of its own and driven by `wizardOpen` —
-          the real wizard, not a second copy of it. */}
+      {/* The real Add-member form, embedded in its own sheet rather than
+          forked into a second copy of itself — the same component the
+          dedicated /dashboard/members/new page renders, in its `sheet`
+          variant. Navigating away to that page would abandon the payment
+          this sheet exists to take. */}
       {addMemberOptions ? (
-        <AddMemberWizard
-          // Keyed on the prefill so searching again after backing out of the
-          // wizard reopens it seeded with the NEW query — a mounted wizard
-          // would otherwise keep the first one's initial state.
-          key={`${prefillName}|${prefillPhone}`}
-          plans={addMemberOptions.plans}
-          branches={addMemberOptions.branches}
-          defaultBranchId={addMemberOptions.defaultBranchId}
-          trainers={addMemberOptions.trainers}
-          hideTrigger
+        <Sheet
           open={wizardOpen}
-          onOpenChange={setWizardOpen}
-          prefillName={prefillName}
-          prefillPhone={prefillPhone}
-          onCompleted={({ memberId, name, phone, paymentRecorded }) => {
-            router.refresh();
-            if (paymentRecorded) {
-              // The wizard already collected the money — there is nothing
-              // left for this sheet to do.
-              close();
-              return;
-            }
-            // "Pay later": drop back here with the new member selected, so
-            // the payment can be taken without searching for them again.
-            void pickMember({ id: memberId, name, phone: phone || null });
-          }}
-        />
+          onClose={() => setWizardOpen(false)}
+          eyebrow="Payment"
+          title="New member"
+        >
+          <AddMemberForm
+            // Keyed on the prefill so searching again after backing out
+            // reopens the form seeded with the NEW query — a mounted form
+            // would otherwise keep the first one's initial state.
+            key={`${prefillName}|${prefillPhone}`}
+            variant="sheet"
+            plans={addMemberOptions.plans}
+            branches={addMemberOptions.branches}
+            defaultBranchId={addMemberOptions.defaultBranchId}
+            trainers={addMemberOptions.trainers}
+            prefillName={prefillName}
+            prefillPhone={prefillPhone}
+            onCompleted={({ memberId, name, phone, paymentRecorded }) => {
+              setWizardOpen(false);
+              router.refresh();
+              if (paymentRecorded) {
+                // The form already collected the money — there is nothing
+                // left for this sheet to do.
+                close();
+                return;
+              }
+              // "Pay later": drop back here with the new member selected, so
+              // the payment can be taken without searching for them again.
+              void pickMember({ id: memberId, name, phone: phone || null });
+            }}
+            onCancel={(created) => {
+              setWizardOpen(false);
+              if (!created) return;
+              // A member created a moment ago exists whether or not the rest
+              // of the form was finished — carry them back rather than
+              // making the user search for someone they just added.
+              router.refresh();
+              void pickMember({ id: created.memberId, name: created.name, phone: created.phone || null });
+            }}
+          />
+        </Sheet>
       ) : null}
 
       <Sheet

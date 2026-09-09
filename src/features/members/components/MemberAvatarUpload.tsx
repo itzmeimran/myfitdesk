@@ -15,9 +15,9 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
  * Change/remove an existing member's photo from the Edit member sheet.
  * Reuses replaceMemberAvatar/removeMemberAvatar (features/members/actions.ts)
  * — the same shared, server-side (Sharp resize/compress + storage cleanup)
- * pair AddMemberWizard's step 1 calls for a brand-new member — with the
+ * pair AddMemberForm's create flow calls for a brand-new member — with the
  * same immediate-persist pattern GymLogoUpload uses for the gym logo (pick
- * → upload → toast, with rollback-on-error). AddMemberWizard defers that
+ * → upload → toast, with rollback-on-error). AddMemberForm defers that
  * call until a memberId exists; here one already does, so there's nothing
  * to defer past — the photo saves as soon as it's picked, independent of
  * the surrounding name/phone/email form, so editing those fields can never

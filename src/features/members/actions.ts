@@ -344,7 +344,7 @@ export type ReplaceMemberAvatarState = { url: string | null; error: string | nul
 
 /**
  * The single shared "save a new avatar photo" path for both Create Member
- * (AddMemberWizard) and Edit Member (MemberAvatarUpload). The original
+ * (AddMemberForm) and Edit Member (MemberAvatarUpload). The original
  * file's bytes are sent here as a Server Action argument (Next.js supports
  * File values inside FormData; next.config.ts raises the framework's
  * default 1MB body limit to 6mb so a file up to MAX_AVATAR_UPLOAD_BYTES

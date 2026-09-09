@@ -4,7 +4,7 @@
  * Accessible on/off switch — replaces the two ad-hoc patterns previously
  * duplicated across the app (a bare checkbox in ReminderPreferencesForm,
  * and a hand-rolled segmented ON/OFF button pair duplicated twice in
- * AddMemberWizard). Real `role="switch"`, keyboard-operable (native
+ * AddMemberForm). Real `role="switch"`, keyboard-operable (native
  * `<button>` already gets Enter/Space for free), and the entire
  * label+control area is one click target — not just a small thumb.
  */

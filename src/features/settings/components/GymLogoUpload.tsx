@@ -11,7 +11,7 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
 
 /**
  * Owner-only gym logo uploader for Settings — same two-step pattern as
- * AddMemberWizard's photo picker (upload to Storage client-side, then a
+ * AddMemberForm's photo picker (upload to Storage client-side, then a
  * Server Action just persists the returned URL), except immediate rather
  * than deferred: the organization row already exists here, so there's no
  * "wait for a real id first" step to defer past. Falls back to the same

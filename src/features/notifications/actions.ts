@@ -31,7 +31,7 @@ const EMPTY: NotificationsSummary = {
  * `?branch=` scope, and layouts don't get `searchParams` in this Next.js
  * version (same reason BranchSwitchSheet and DashboardChrome are Client
  * Components) — the bell reads its own branch id client-side and calls this
- * directly, the same imperative-server-action pattern AddMemberWizard uses.
+ * directly, the same imperative-server-action pattern AddMemberForm uses.
  */
 export async function getNotificationsSummary(branchId?: string | null): Promise<NotificationsSummary> {
   const ctx = await getSessionContext(branchId ?? undefined);

@@ -19,7 +19,7 @@ function extractDigits(raw: string): string {
  * (src/core/phone/normalize.ts), which resolves a bare 10-digit Indian
  * number correctly on its own, so no "+91" needs to be prepended here.
  *
- * Controlled when both `value`/`onChange` are given (e.g. AddMemberWizard,
+ * Controlled when both `value`/`onChange` are given (e.g. AddMemberForm,
  * which tracks phone in its own state); otherwise uncontrolled, seeding
  * from `defaultValue` (e.g. EditMemberForm's plain `<form action>` — same
  * pattern its other fields already use).

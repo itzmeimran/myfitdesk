@@ -3,10 +3,6 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { createClient } from "@/core/db/server-client";
 import { listMembersWithStatus } from "@/features/members/queries";
-import { listActivePlans } from "@/features/subscriptions/queries";
-import { listStaffDirectory } from "@/features/staff/queries";
-import { realName } from "@/core/text/display-name";
-import { AddMemberWizard } from "@/features/members/components/AddMemberWizard";
 import { ImportMembersSheet } from "@/features/members/components/ImportMembersSheet";
 import { MembersFilterBar } from "@/features/members/components/MembersFilterBar";
 import { MembersPager } from "@/features/members/components/MembersPager";
@@ -15,6 +11,8 @@ import { statusPillClass } from "@/core/ui/status-style";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { Highlight } from "@/components/Highlight";
 import { Avatar } from "@/components/Avatar";
+import { AddMemberIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 
 const STATUSES: readonly string[] = ["Active", "Expiring", "Expired"];
 const PAGE_SIZES = [3, 5, 6, 10, 25];
@@ -43,25 +41,18 @@ export default async function MembersPage({
 
   const todayIso = todayIsoInTimeZone(ctx.currentBranch.timezone);
   const supabase = await createClient();
-  const [{ items: allMembers, truncated }, plans, staff] = await Promise.all([
-    listMembersWithStatus(
-      supabase,
-      ctx.organization.id,
-      ctx.currentBranch.id,
-      todayIso,
-      sp.q,
-      ctx.organization.grace_period_days,
-    ),
-    listActivePlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
-    listStaffDirectory(supabase, ctx.organization.id),
-  ]);
-  const trainers = staff
-    .filter((s) => s.role === "trainer" && s.branch_id)
-    .map((s) => ({
-      id: s.id,
-      name: realName({ firstName: s.first_name, lastName: s.last_name }) ?? "Unnamed trainer",
-      branchId: s.branch_id as string,
-    }));
+  // Plans and trainers used to be loaded here purely to feed the Add-member
+  // wizard's props. That form now lives on its own route
+  // (/dashboard/members/new) and loads them itself, so listing members costs
+  // two fewer round trips than it did.
+  const { items: allMembers, truncated } = await listMembersWithStatus(
+    supabase,
+    ctx.organization.id,
+    ctx.currentBranch.id,
+    todayIso,
+    sp.q,
+    ctx.organization.grace_period_days,
+  );
 
   const statusFilter = sp.status && STATUSES.includes(sp.status) ? sp.status : null;
   const filtered = statusFilter ? allMembers.filter((m) => m.status === statusFilter) : allMembers;
@@ -83,13 +74,13 @@ export default async function MembersPage({
       />
       <MembersFilterBar
         addTrigger={
-          <AddMemberWizard
-            plans={plans}
-            branches={ctx.branches.filter((b) => b.status === "active")}
-            defaultBranchId={ctx.currentBranch.id}
-            trainers={trainers}
-            compact
-          />
+          <Link
+            href={`/dashboard/members/new${branchSuffix}`}
+            aria-label="Add member"
+            className="press-scale flex h-11 w-11 flex-shrink-0 items-center justify-center border-none bg-ink text-hi transition hover:bg-accent hover:text-paper"
+          >
+            <AddMemberIcon size={ICON_SIZE.nav} aria-hidden />
+          </Link>
         }
       />
 

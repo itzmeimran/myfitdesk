@@ -409,7 +409,8 @@ mockup's bottom sheets. This pass converts all of them, on top of one new shared
 `src/components/Sheet.tsx` (+ `SheetRow`) — a dark backdrop and a panel sliding up from the screen
 bottom with an eyebrow/title header, matching the mockup's sheet chrome exactly. Every flow below
 is built on it:
-- **Add member** (`AddMemberWizard.tsx`, replaces the old `AddMemberForm`): the real 3-step wizard
+- **Add member** (`AddMemberWizard.tsx`, replaces the old `AddMemberForm`) — **superseded: the
+  wizard is deleted, see "Add Member rebuilt as a single dedicated page" below**: the real 3-step wizard
   from the mockup — Member details → Plan & start → Payment — chaining `createMember` →
   `sellMembership` → `recordPayment` across steps. Both of the first two actions were changed to
   return the created row's id (`memberId`/`subscriptionId`) so the wizard can chain them; this is
@@ -2750,8 +2751,9 @@ at all. Full audit, the rules decided, and the activity tracker: **[MEMBERSHIP-P
   would silently under-report), the branch's plans, the resolved placement, and any pending
   renewal already holding days.
 - **The global Add-payment sheet no longer dead-ends.** "No members match." is now a real empty
-  state offering **Add new member**, which opens the actual `AddMemberWizard` — embedded via
-  `hideTrigger` + `open`/`onOpenChange` + `onCompleted`, not forked — seeded from the search
+  state offering **Add new member**, which opens the actual add-member form — embedded, not
+  forked (today that is `AddMemberForm` in its `sheet` variant; it was `AddMemberWizard` when
+  this pass shipped) — seeded from the search
   query (phone if it looks numeric, else name). "Pay later" drops back into the sheet with that
   member selected. A payment is never recorded against a member who does not exist.
 
@@ -3127,6 +3129,57 @@ for why that's a deliberate simplification, not a gap.
   legacy object — including the 4 that were also just double-written under their new canonical key
   — is still exactly where it was. That cleanup is a deliberately separate step needing its own
   explicit go-ahead once R2 has been the live provider long enough to trust.
+
+### Add Member rebuilt as a single dedicated page (`/dashboard/members/new`)
+
+`AddMemberWizard` — the 3-step bottom sheet (Member details -> Plan & start -> Payment) — is
+**deleted**. Everything it collected now lives on one page, in four labelled sections:
+Personal information / Contact information / Membership / Payment, with a sticky summary +
+primary action beside them at `lg` and stacked below it on a phone. Not a transcription of the
+three steps one after another: fields were regrouped by what they are about rather than by which
+step they used to be on (home branch moved in with the plan, the photo sits with the name, the
+running total and summary sit next to the submit button instead of being a step of their own).
+
+- **`src/features/members/components/AddMemberForm.tsx`** is the one implementation, with a
+  `variant` prop. `page` renders the heading, Cancel link and success screen; `sheet` renders the
+  sections only and is what `AddPaymentGlobalSheet` embeds for its "no member found -> add them
+  first" detour — **navigating away to the page there would abandon the payment that sheet exists
+  to take**, so that flow keeps a sheet, but not a second copy of the form.
+- **Nothing about the server side changed.** Same two calls, same order, same failure semantics:
+  `createMember` (+ `replaceMemberAvatar`, which needs a real member id before it can upload),
+  then one combined `sellMembershipWithPayment`, skipped entirely for "Pay later". Both are still
+  called imperatively (not bound to a `<form action>`), so the component calls `router.refresh()`
+  itself and wraps each in try/catch/finally.
+- **The wizard's step-boundary validations are now one submit-time pass**, with the same messages
+  ("Enter a name and mobile number.", "Choose a plan.", "Enter a valid joining fee amount."). The
+  offending field is outlined and scrolled to, which a wizard got for free by only ever showing
+  one step. **A retry after a partial failure reuses the already-created `memberId`** rather than
+  calling `createMember` twice — the wizard had this via its step state; on one page it has to be
+  explicit, or a failed sell followed by a retry would hit the per-org phone uniqueness constraint.
+- **The Members list no longer loads plans or trainers.** Both were fetched purely to feed the
+  wizard's props; the new route loads them itself, so listing members costs two fewer round trips.
+- **Two honesty fixes** the wizard's step ordering had hidden: with no plan chosen the amount card
+  said "Plan plan / ₹0.00" and the CTA offered to "collect ₹0.00". Both now say so plainly instead.
+
+**Verified in a real signed-in browser** (Chrome over CDP against the live project — see
+[[verify-in-a-real-browser]]), not just `tsc`/`eslint`/`next build`, all of which are clean:
+29 assertions across four runs. Validation (empty submit, name-without-phone, plan-not-chosen,
+joining-fee-on-but-blank), conditional fields (joining-fee input appears/disappears with the
+toggle and leaves the total at the plan price, trainer select, branch chips), calculations
+(₹2,800 + ₹500 = ₹3,300 in the card, the CTA and the summary; start date 1 Dec -> ends 30 Dec for
+a 30-day plan), a duplicate phone surfacing "A member with this phone number already exists."
+with the form still usable afterwards, the pending "Saving…" state, both success screens,
+"Add another member" clearing the form, Cancel returning to the list, and zero horizontal
+overflow at 375px with no console errors anywhere.
+
+**Checked against the database, not just the screen**: a cash submission wrote
+`agreed_price_minor` 280000 (the plan's own price, *not* inflated by the joining fee) with a
+linked `succeeded` payment of 330000 and an allocated invoice number — the exact split the wizard
+produced. A "Pay later" submission wrote the membership with its trainer and **zero** payments.
+The embedded sheet variant was driven end to end from Payments -> Add payment -> search a name
+that matches nobody -> Add new member -> Pay later, and came back to the payment sheet with the
+new member selected and "₹1,800.00 outstanding". All three test members and their rows were
+deleted afterwards.
 
 ## Not built yet
 

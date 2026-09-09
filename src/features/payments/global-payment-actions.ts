@@ -64,7 +64,7 @@ export type AddMemberOptions = {
 };
 
 /**
- * What `AddMemberWizard` needs to run, loaded on demand.
+ * What `AddMemberForm` needs to run, loaded on demand.
  *
  * Passed as props everywhere else, but the global Add-payment sheet is
  * rendered from `dashboard-chrome.tsx` — a Client Component in the layout,

@@ -5,7 +5,7 @@ import { createClient } from "@/core/db/server-client";
 import { listAuditLogEntries, type AuditLogPage } from "@/features/audit-log/queries";
 
 /** "Load more" for the audit trail — an imperative Server Action, same
- * pattern as AddMemberWizard/NotificationsBell, since AuditLogList calls it
+ * pattern as AddMemberForm/NotificationsBell, since AuditLogList calls it
  * directly from a Client Component rather than binding it to a form. */
 export async function loadMoreAuditLog(cursor: number): Promise<AuditLogPage | { error: string }> {
   const ctx = await getSessionContext();
