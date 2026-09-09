@@ -63,6 +63,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       <Suspense fallback={<SidebarFallback />}>
         <DashboardSidebar
           organizationName={ctx.organization.name}
+          organizationLogoUrl={ctx.organization.logo_url}
           email={ctx.email}
           firstName={ctx.firstName}
           lastName={ctx.lastName}
@@ -83,6 +84,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           >
             <DashboardChrome
               organizationName={ctx.organization.name}
+              organizationLogoUrl={ctx.organization.logo_url}
               email={ctx.email}
               firstName={ctx.firstName}
               lastName={ctx.lastName}
@@ -105,6 +107,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           >
             <BranchSwitchSheet
               organizationName={ctx.organization.name}
+              organizationLogoUrl={ctx.organization.logo_url}
               branches={ctx.branches.filter((b) => b.status === "active")}
             />
           </Suspense>

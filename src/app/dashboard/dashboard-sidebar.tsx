@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { signOut } from "@/features/auth/actions";
 import { SubmitButton } from "@/components/SubmitButton";
+import { OrgBadge } from "@/components/OrgBadge";
 import { displayName, initialsFor } from "@/core/text/display-name";
 import { SignOutIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
@@ -18,6 +19,7 @@ import { useUnreadNotifications } from "@/features/notifications/components/Unre
  */
 export function DashboardSidebar({
   organizationName,
+  organizationLogoUrl,
   email,
   firstName,
   lastName,
@@ -25,6 +27,7 @@ export function DashboardSidebar({
   unreadNotifications = 0,
 }: {
   organizationName: string;
+  organizationLogoUrl?: string | null;
   email: string | null;
   firstName: string | null;
   lastName: string | null;
@@ -48,9 +51,11 @@ export function DashboardSidebar({
     <aside className="hidden md:fixed md:inset-y-0 md:left-0 md:z-10 md:flex md:h-dvh md:w-60 md:flex-shrink-0 md:flex-col md:justify-between md:overflow-y-auto md:border-r-[1.5px] md:border-ink md:bg-ink md:p-4 md:text-paper">
       <div className="flex flex-col gap-6">
         <span className="flex items-center gap-2.5 px-1.5">
-          <span className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center bg-hi text-[10.5px] font-bold text-ink">
-            {organizationName.slice(0, 2).toUpperCase()}
-          </span>
+          <OrgBadge
+            logoUrl={organizationLogoUrl ?? null}
+            name={organizationName}
+            className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center bg-hi text-[10.5px] font-bold text-ink"
+          />
           <span className="truncate text-[10.5px] font-bold uppercase tracking-[0.12em]">
             {organizationName}
           </span>

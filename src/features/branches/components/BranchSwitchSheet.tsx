@@ -3,6 +3,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
 import { Sheet } from "@/components/Sheet";
+import { OrgBadge } from "@/components/OrgBadge";
 import type { Database } from "@/core/db/database.types";
 import { getBranchSwitchStats } from "@/features/branches/actions-stats";
 import { BranchesIcon, ConfirmIcon, SpinnerIcon } from "@/core/ui/icons";
@@ -20,9 +21,11 @@ type BranchStat = { active: number; expiring: number };
  */
 export function BranchSwitchSheet({
   organizationName,
+  organizationLogoUrl,
   branches,
 }: {
   organizationName: string;
+  organizationLogoUrl?: string | null;
   branches: Branch[];
 }) {
   const [open, setOpen] = useState(false);
@@ -53,9 +56,11 @@ export function BranchSwitchSheet({
   const current = branches.find((b) => b.id === searchParams.get("branch")) ?? branches[0] ?? null;
 
   const badge = (
-    <span className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center bg-ink text-[10.5px] font-bold text-hi">
-      {organizationName.slice(0, 2).toUpperCase()}
-    </span>
+    <OrgBadge
+      logoUrl={organizationLogoUrl ?? null}
+      name={organizationName}
+      className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center bg-ink text-[10.5px] font-bold text-hi"
+    />
   );
 
   if (!current) {

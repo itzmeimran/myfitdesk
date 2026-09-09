@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { signOut } from "@/features/auth/actions";
 import { SubmitButton } from "@/components/SubmitButton";
+import { OrgBadge } from "@/components/OrgBadge";
 import { displayName, initialsFor } from "@/core/text/display-name";
 import { MenuIcon, CancelIcon, SignOutIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
@@ -23,6 +24,7 @@ import { AddPaymentGlobalSheet } from "@/features/payments/components/AddPayment
  */
 export function DashboardChrome({
   organizationName,
+  organizationLogoUrl,
   email,
   firstName,
   lastName,
@@ -30,6 +32,7 @@ export function DashboardChrome({
   unreadNotifications = 0,
 }: {
   organizationName: string;
+  organizationLogoUrl?: string | null;
   email: string | null;
   firstName: string | null;
   lastName: string | null;
@@ -94,9 +97,11 @@ export function DashboardChrome({
             <div className="flex flex-col gap-5">
               <div className="flex items-center justify-between gap-2.5 px-1.5">
                 <span className="flex items-center gap-2.5">
-                  <span className="flex h-[30px] w-[30px] items-center justify-center bg-hi text-[10.5px] font-bold text-ink">
-                    {organizationName.slice(0, 2).toUpperCase()}
-                  </span>
+                  <OrgBadge
+                    logoUrl={organizationLogoUrl ?? null}
+                    name={organizationName}
+                    className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center bg-hi text-[10.5px] font-bold text-ink"
+                  />
                   <span className="text-[10.5px] font-bold uppercase tracking-[0.12em]">
                     {organizationName}
                   </span>
