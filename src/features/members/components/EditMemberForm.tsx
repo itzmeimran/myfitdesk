@@ -45,7 +45,11 @@ export function EditMemberForm({
         </span>
         <input
           name="firstName"
-          defaultValue={firstName}
+          // `key` is load-bearing: React resets an uncontrolled field once a
+          // form Action completes, so re-keying on the echoed value is what
+          // puts the user's own text back after a rejected save.
+          key={`firstName:${state.values?.firstName ?? firstName}`}
+          defaultValue={state.values?.firstName ?? firstName}
           required
           className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
         />
@@ -56,7 +60,8 @@ export function EditMemberForm({
         </span>
         <input
           name="lastName"
-          defaultValue={lastName ?? ""}
+          key={`lastName:${state.values?.lastName ?? lastName ?? ""}`}
+          defaultValue={state.values?.lastName ?? lastName ?? ""}
           className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
         />
       </label>
@@ -73,7 +78,8 @@ export function EditMemberForm({
         </span>
         <input
           name="email"
-          defaultValue={email ?? ""}
+          key={`email:${state.values?.email ?? email ?? ""}`}
+          defaultValue={state.values?.email ?? email ?? ""}
           placeholder="for receipts"
           className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
         />

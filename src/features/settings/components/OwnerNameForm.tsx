@@ -43,7 +43,8 @@ export function OwnerNameForm({
           </span>
           <input
             name="firstName"
-            defaultValue={firstName ?? ""}
+            key={`firstName:${state.values?.firstName ?? firstName ?? ""}`}
+            defaultValue={state.values?.firstName ?? firstName ?? ""}
             required
             className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
           />
@@ -52,7 +53,8 @@ export function OwnerNameForm({
           <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Last name</span>
           <input
             name="lastName"
-            defaultValue={lastName ?? ""}
+            key={`lastName:${state.values?.lastName ?? lastName ?? ""}`}
+            defaultValue={state.values?.lastName ?? lastName ?? ""}
             className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
           />
         </label>

@@ -81,7 +81,16 @@ const updatePlanSchema = z.object({
   priceRupees: moneyInputField("Enter a price."),
 });
 
-export type UpdatePlanState = { error: string | null };
+/**
+ * `values` echoes back what was submitted. React resets an uncontrolled field
+ * once a form Action completes, so without it a rejected edit silently threw
+ * away the name, duration and price the owner had just typed and put the
+ * plan's stored values back.
+ */
+export type UpdatePlanState = {
+  error: string | null;
+  values?: { name: string; durationDays: string; priceRupees: string };
+};
 
 /**
  * Edits the catalogue entry itself — name/duration/list price. Doesn't
@@ -98,6 +107,12 @@ export async function updatePlan(
   _prev: UpdatePlanState,
   formData: FormData,
 ): Promise<UpdatePlanState> {
+  const asText = (v: FormDataEntryValue | null) => (typeof v === "string" ? v : "");
+  const submitted = {
+    name: asText(formData.get("name")),
+    durationDays: asText(formData.get("durationDays")),
+    priceRupees: asText(formData.get("priceRupees")),
+  };
   const parsed = updatePlanSchema.safeParse({
     planId: formData.get("planId"),
     name: formData.get("name"),
@@ -106,24 +121,24 @@ export async function updatePlan(
   });
 
   if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again.", values: submitted };
   }
 
   const listPriceMinor = toMinorUnits(parsed.data.priceRupees);
   if (listPriceMinor === null || listPriceMinor < 0) {
-    return { error: "That doesn't look like a valid price." };
+    return { error: "That doesn't look like a valid price.", values: submitted };
   }
   if (!isAcceptableAmountMinor(listPriceMinor)) {
-    return { error: AMOUNT_OUT_OF_RANGE };
+    return { error: AMOUNT_OUT_OF_RANGE, values: submitted };
   }
 
   const ctx = await getSessionContext();
   // A lapsed MyFitDesk package puts the gym in read-only (see
   // core/auth/billing-guard.ts). Checked here, not just in the UI.
   const billingError = billingWriteError(ctx);
-  if (billingError) return { error: billingError };
+  if (billingError) return { error: billingError, values: submitted };
   if (ctx.role !== "owner") {
-    return { error: "Only an owner can manage plans." };
+    return { error: "Only an owner can manage plans.", values: submitted };
   }
 
   const supabase = await createClient();
@@ -138,7 +153,7 @@ export async function updatePlan(
     .eq("id", parsed.data.planId);
 
   if (error) {
-    return { error: `Couldn't update this plan: ${error.message}` };
+    return { error: `Couldn't update this plan: ${error.message}`, values: submitted };
   }
 
   revalidatePath("/dashboard/plans");

@@ -7,6 +7,7 @@ import { CopyRow } from "@/components/CopyRow";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { AddIcon } from "@/core/ui/icons";
+import { USERNAME_INPUT_PATTERN, USERNAME_RULE_HINT } from "@/core/auth/staff-login";
 
 type Branch = Database["public"]["Tables"]["branches"]["Row"];
 
@@ -70,12 +71,22 @@ export function CreateStaffLoginForm({ branches }: { branches: Branch[] }) {
         <input
           name="firstName"
           placeholder="First name *"
+          // `key` is load-bearing: React resets an uncontrolled field once a
+          // form Action completes, so re-keying on the echoed submission is
+          // what avoids retyping all three fields to fix one. The field-name
+          // prefix keeps sibling keys distinct — two adjacent inputs that both
+          // key on an empty string collide, and React then mis-reconciles them
+          // into duplicate nodes.
+          key={`firstName:${state.values?.firstName ?? ""}`}
+          defaultValue={state.values?.firstName ?? ""}
           required
           className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
         />
         <input
           name="lastName"
           placeholder="Last name (optional)"
+          key={`lastName:${state.values?.lastName ?? ""}`}
+          defaultValue={state.values?.lastName ?? ""}
           className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
         />
       </div>
@@ -83,10 +94,13 @@ export function CreateStaffLoginForm({ branches }: { branches: Branch[] }) {
       <input
         name="username"
         placeholder="Username, e.g. priya.branch1 *"
+        key={`username:${state.values?.username ?? ""}`}
+        defaultValue={state.values?.username ?? ""}
         autoCapitalize="none"
         autoCorrect="off"
         required
-        pattern="[a-zA-Z0-9._-]{3,32}"
+        pattern={USERNAME_INPUT_PATTERN}
+        title={USERNAME_RULE_HINT}
         className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
       />
 

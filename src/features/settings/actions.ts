@@ -31,15 +31,31 @@ const updateGymProfileSchema = z.object({
   postalCode: z.string().trim().regex(/^[0-9]{6}$/, "Enter 6 digits."),
 });
 
+/**
+ * `values` echoes back what was submitted. React resets an uncontrolled field
+ * once a form Action completes, so without this a rejected save wiped the
+ * address, contact email and opening hours the owner had just typed, while the
+ * controlled city/postal-code fields kept theirs — losing real work on a
+ * twelve-field form and giving no hint that it had happened.
+ */
 export type UpdateGymProfileState = {
   fieldErrors: Record<string, string>;
   formError: string | null;
+  values?: Record<string, string>;
 };
 
 export async function updateGymProfile(
   _prev: UpdateGymProfileState,
   formData: FormData,
 ): Promise<UpdateGymProfileState> {
+  const submitted: Record<string, string> = {};
+  for (const key of [
+    "name", "timezone", "currency", "contactPhone", "contactEmail",
+    "opensAt", "closesAt", "address", "country", "state", "city", "postalCode",
+  ]) {
+    const v = formData.get(key);
+    submitted[key] = typeof v === "string" ? v : "";
+  }
   const parsed = updateGymProfileSchema.safeParse({
     name: formData.get("name"),
     timezone: formData.get("timezone"),
@@ -61,12 +77,12 @@ export async function updateGymProfile(
       const key = issue.path[0];
       if (typeof key === "string" && !fieldErrors[key]) fieldErrors[key] = issue.message;
     }
-    return { fieldErrors, formError: null };
+    return { fieldErrors, formError: null, values: submitted };
   }
 
   const { country, state, city } = parsed.data;
   const states = GEO[country];
-  if (!states) return { fieldErrors: { country: "Select a country from the list." }, formError: null };
+  if (!states) return { fieldErrors: { country: "Select a country from the list." }, formError: null, values: submitted };
   // States/UTs are a genuinely fixed, enumerable set (36 for India), so
   // this stays a strict membership check. Cities are not — see P4.6: the
   // form's city field is free text with GEO's list only as suggestions, so
@@ -75,7 +91,7 @@ export async function updateGymProfile(
   // would have made this the actual, permanent enforcement point for "your
   // city doesn't exist" even after the client-side dropdown was relaxed.
   if (!(state in states)) {
-    return { fieldErrors: { state: "Select a state from the list." }, formError: null };
+    return { fieldErrors: { state: "Select a state from the list." }, formError: null, values: submitted };
   }
   // `city` itself is already guaranteed non-empty by the schema's
   // `.min(1)` above — no further check needed now that it's free text.
@@ -90,12 +106,12 @@ export async function updateGymProfile(
   const trimmedPhone = parsed.data.contactPhone?.trim();
   const contactPhoneE164 = trimmedPhone ? toE164(trimmedPhone) : null;
   if (trimmedPhone && !contactPhoneE164) {
-    return { fieldErrors: { contactPhone: "That doesn't look like a valid mobile number." }, formError: null };
+    return { fieldErrors: { contactPhone: "That doesn't look like a valid mobile number." }, formError: null, values: submitted };
   }
 
   const ctx = await getSessionContext();
   if (ctx.role !== "owner") {
-    return { fieldErrors: {}, formError: "Only an owner can edit gym settings." };
+    return { fieldErrors: {}, formError: "Only an owner can edit gym settings.", values: submitted };
   }
 
   const supabase = await createClient();
@@ -118,7 +134,7 @@ export async function updateGymProfile(
     .eq("id", ctx.organization.id);
 
   if (error) {
-    return { fieldErrors: {}, formError: `Couldn't save these details: ${error.message}` };
+    return { fieldErrors: {}, formError: `Couldn't save these details: ${error.message}`, values: submitted };
   }
 
   revalidatePath("/dashboard", "layout");

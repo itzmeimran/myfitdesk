@@ -30,12 +30,19 @@ const inviteStaffSchema = z.object({
   branchId: z.string().uuid().nullish().or(z.literal("")),
 });
 
-export type InviteStaffState = { error: string | null };
+/**
+ * `values` echoes back what was submitted. React resets an uncontrolled field
+ * once a form Action completes, so a rejected invite emptied the email box the
+ * owner had just typed — the same problem the login form's `state.email` fixes.
+ */
+export type InviteStaffState = { error: string | null; values?: { email: string } };
 
 export async function inviteStaff(
   _prev: InviteStaffState,
   formData: FormData,
 ): Promise<InviteStaffState> {
+  const submittedEmail = typeof formData.get("email") === "string" ? (formData.get("email") as string) : "";
+  const submitted = { email: submittedEmail };
   const parsed = inviteStaffSchema.safeParse({
     email: formData.get("email"),
     role: formData.get("role"),
@@ -43,29 +50,29 @@ export async function inviteStaff(
   });
 
   if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again.", values: submitted };
   }
 
   const ctx = await getSessionContext();
   const billingError = billingWriteError(ctx);
-  if (billingError) return { error: billingError };
+  if (billingError) return { error: billingError, values: submitted };
   if (ctx.role !== "owner") {
-    return { error: "Only an owner can invite staff." };
+    return { error: "Only an owner can invite staff.", values: submitted };
   }
 
   const branchId = parsed.data.role !== "owner" ? parsed.data.branchId || null : null;
   if (parsed.data.role !== "owner" && !branchId) {
-    return { error: "Pick a branch for this person." };
+    return { error: "Pick a branch for this person.", values: submitted };
   }
   if (branchId && !ctx.branches.some((b) => b.id === branchId && b.status === "active")) {
-    return { error: "That branch doesn't belong to this organization, or has been archived." };
+    return { error: "That branch doesn't belong to this organization, or has been archived.", values: submitted };
   }
 
   const supabase = await createClient();
 
   if (parsed.data.role !== "owner") {
     const limitError = await planLimitError(supabase, ctx, "staff");
-    if (limitError) return { error: limitError };
+    if (limitError) return { error: limitError, values: submitted };
   }
 
   const { error: insertError } = await supabase.from("staff_invitations").insert({
@@ -79,9 +86,9 @@ export async function inviteStaff(
 
   if (insertError) {
     if (insertError.code === "23505") {
-      return { error: "There's already a pending invitation for this email." };
+      return { error: "There's already a pending invitation for this email.", values: submitted };
     }
-    return { error: `Couldn't create this invitation: ${insertError.message}` };
+    return { error: `Couldn't create this invitation: ${insertError.message}`, values: submitted };
   }
 
   const serviceClient = createServiceClient();
@@ -112,7 +119,7 @@ export async function inviteStaff(
         .eq("organization_id", ctx.organization.id)
         .eq("email", parsed.data.email)
         .eq("status", "pending");
-      return { error: `Couldn't create this invitation: ${linkError.message}` };
+      return { error: `Couldn't create this invitation: ${linkError.message}`, values: submitted };
     }
 
     const confirmationUrl = `${await resolveOrigin()}/auth/confirm?token_hash=${encodeURIComponent(
@@ -135,7 +142,7 @@ export async function inviteStaff(
         .eq("organization_id", ctx.organization.id)
         .eq("email", parsed.data.email)
         .eq("status", "pending");
-      return { error: `Couldn't send the invite email: ${sendResult.error}` };
+      return { error: `Couldn't send the invite email: ${sendResult.error}`, values: submitted };
     }
   } else {
     const redirectTo = `${await resolveOrigin()}/auth/callback?next=/invite/accept`;
@@ -151,7 +158,7 @@ export async function inviteStaff(
         .eq("organization_id", ctx.organization.id)
         .eq("email", parsed.data.email)
         .eq("status", "pending");
-      return { error: `Couldn't send the invite email: ${inviteError.message}` };
+      return { error: `Couldn't send the invite email: ${inviteError.message}`, values: submitted };
     }
   }
 
@@ -204,9 +211,16 @@ const createStaffLoginSchema = z.object({
     .refine(isValidUsername, "Use only lowercase letters, numbers, dots, underscores or hyphens."),
 });
 
+/**
+ * `values` echoes back what was submitted. React resets an uncontrolled field
+ * once a form Action completes, so a rejected create (a taken username, most
+ * often) emptied the first name, last name and username the owner had just
+ * typed, making them retype all three to fix one.
+ */
 export type CreateStaffLoginState = {
   error: string | null;
   created: { username: string; password: string; role: "staff" | "trainer" } | null;
+  values?: { firstName: string; lastName: string; username: string };
 };
 
 /** Readable temp password: avoids visually-ambiguous characters (0/O, 1/l/I)
@@ -236,6 +250,12 @@ export async function createStaffLogin(
   _prev: CreateStaffLoginState,
   formData: FormData,
 ): Promise<CreateStaffLoginState> {
+  const asText = (v: FormDataEntryValue | null) => (typeof v === "string" ? v : "");
+  const submitted = {
+    firstName: asText(formData.get("firstName")),
+    lastName: asText(formData.get("lastName")),
+    username: asText(formData.get("username")),
+  };
   const parsed = createStaffLoginSchema.safeParse({
     firstName: formData.get("firstName"),
     lastName: formData.get("lastName"),
@@ -245,22 +265,22 @@ export async function createStaffLogin(
   });
 
   if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again.", created: null };
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again.", created: null, values: submitted };
   }
 
   const ctx = await getSessionContext();
   const billingError = billingWriteError(ctx);
-  if (billingError) return { error: billingError, created: null };
+  if (billingError) return { error: billingError, created: null, values: submitted };
   if (ctx.role !== "owner") {
-    return { error: "Only an owner can create a staff login.", created: null };
+    return { error: "Only an owner can create a staff login.", created: null, values: submitted };
   }
   if (!ctx.branches.some((b) => b.id === parsed.data.branchId && b.status === "active")) {
-    return { error: "That branch doesn't belong to this organization, or has been archived.", created: null };
+    return { error: "That branch doesn't belong to this organization, or has been archived.", created: null, values: submitted };
   }
 
   const supabase = await createClient();
   const limitError = await planLimitError(supabase, ctx, "staff");
-  if (limitError) return { error: limitError, created: null };
+  if (limitError) return { error: limitError, created: null, values: submitted };
 
   const email = usernameToSyntheticEmail(parsed.data.username);
   const password = generateTempPassword();
@@ -278,9 +298,9 @@ export async function createStaffLogin(
 
   if (createError || !created.user) {
     if (createError?.code === "email_exists") {
-      return { error: "That username is already taken.", created: null };
+      return { error: "That username is already taken.", created: null, values: submitted };
     }
-    return { error: `Couldn't create this login: ${createError?.message ?? "unknown error"}`, created: null };
+    return { error: `Couldn't create this login: ${createError?.message ?? "unknown error"}`, created: null, values: submitted };
   }
 
   const { error: membershipError } = await supabase.from("staff_memberships").insert({
@@ -306,9 +326,9 @@ export async function createStaffLogin(
       };
     }
     if (membershipError.code === "23505") {
-      return { error: "That username is already taken.", created: null };
+      return { error: "That username is already taken.", created: null, values: submitted };
     }
-    return { error: `Couldn't finish creating this login: ${membershipError.message}`, created: null };
+    return { error: `Couldn't finish creating this login: ${membershipError.message}`, created: null, values: submitted };
   }
 
   revalidatePath("/dashboard/staff");

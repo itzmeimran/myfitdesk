@@ -148,12 +148,29 @@ const updateMemberSchema = z.object({
   email: z.string().trim().email("Enter a valid email.").optional().or(z.literal("")),
 });
 
-export type UpdateMemberState = { error: string | null; ok?: boolean };
+/**
+ * `values` echoes back what the user submitted. React resets an uncontrolled
+ * field once a form Action completes, so without this a rejected save silently
+ * reverted every text field to the member's stored values — the phone kept its
+ * typed value (it is controlled) while an edited name quietly went back, and a
+ * corrected resubmit then saved the OLD name with no indication.
+ */
+export type UpdateMemberState = {
+  error: string | null;
+  ok?: boolean;
+  values?: { firstName: string; lastName: string; email: string };
+};
 
 export async function updateMember(
   _prev: UpdateMemberState,
   formData: FormData,
 ): Promise<UpdateMemberState> {
+  const asText = (v: FormDataEntryValue | null) => (typeof v === "string" ? v : "");
+  const submitted = {
+    firstName: asText(formData.get("firstName")),
+    lastName: asText(formData.get("lastName")),
+    email: asText(formData.get("email")),
+  };
   const parsed = updateMemberSchema.safeParse({
     memberId: formData.get("memberId"),
     firstName: formData.get("firstName"),
@@ -163,24 +180,24 @@ export async function updateMember(
   });
 
   if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again.", values: submitted };
   }
 
   const phoneE164 = toE164(parsed.data.phone);
   if (!phoneE164) {
-    return { error: "That doesn't look like a valid mobile number." };
+    return { error: "That doesn't look like a valid mobile number.", values: submitted };
   }
 
   const ctx = await getSessionContext();
   // A lapsed MyFitDesk package puts the gym in read-only (see
   // core/auth/billing-guard.ts). Checked here, not just in the UI.
   const billingError = billingWriteError(ctx);
-  if (billingError) return { error: billingError };
+  if (billingError) return { error: billingError, values: submitted };
   // Mirrors the members_update RLS policy (app.is_owner_or_staff) — trainers
   // have read-only access to members, by design (see CLAUDE.md's roles
   // decision), so this is defense-in-depth, not the only gate.
   if (ctx.role === "trainer") {
-    return { error: "Only an owner or staff member can edit members." };
+    return { error: "Only an owner or staff member can edit members.", values: submitted };
   }
 
   const supabase = await createClient();
@@ -198,9 +215,9 @@ export async function updateMember(
   if (error) {
     // 23505 = unique_violation — most likely the per-org phone uniqueness constraint.
     if (error.code === "23505") {
-      return { error: "A member with this phone number already exists." };
+      return { error: "A member with this phone number already exists.", values: submitted };
     }
-    return { error: `Couldn't update this member: ${error.message}` };
+    return { error: `Couldn't update this member: ${error.message}`, values: submitted };
   }
 
   revalidatePath("/dashboard/members");

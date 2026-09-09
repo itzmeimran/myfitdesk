@@ -5,10 +5,13 @@ import type { SessionContext } from "@/core/auth/get-session-context";
 
 export type PlanLimitResource = "branches" | "members" | "staff";
 
-const RESOURCE_LABEL: Record<PlanLimitResource, string> = {
-  branches: "branches",
-  members: "members",
-  staff: "staff and trainer logins",
+/** Singular and plural, because the Starter tier's branch cap is exactly 1 —
+ * so the unpluralised form ("allows up to 1 branches") is what every Starter
+ * customer sees on the upgrade prompt, not a rare edge case. */
+const RESOURCE_LABEL: Record<PlanLimitResource, { one: string; many: string }> = {
+  branches: { one: "branch", many: "branches" },
+  members: { one: "member", many: "members" },
+  staff: { one: "staff or trainer login", many: "staff and trainer logins" },
 };
 
 /**
@@ -42,7 +45,8 @@ export async function planLimitError(
 
   const count = await countResource(supabase, ctx.organization.id, resource);
   if (count >= limit) {
-    return `Your package allows up to ${limit} ${RESOURCE_LABEL[resource]}. Upgrade under Subscription to add more.`;
+    const label = limit === 1 ? RESOURCE_LABEL[resource].one : RESOURCE_LABEL[resource].many;
+    return `Your package allows up to ${limit} ${label}. Upgrade under Subscription to add more.`;
   }
   return null;
 }

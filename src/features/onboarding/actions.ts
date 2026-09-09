@@ -14,7 +14,16 @@ const finishSignupSchema = z.object({
   phone: lineField(MAX.phone).nullish(),
 });
 
-export type FinishSignupState = { error: string | null };
+/**
+ * `values` echoes back what was submitted. React resets an uncontrolled field
+ * once a form Action completes, so without it a rejected submit wiped the name
+ * and gym name mid-onboarding and put the (possibly empty) signup metadata
+ * back — on the very first screen a new owner ever fills in.
+ */
+export type FinishSignupState = {
+  error: string | null;
+  values?: { firstName: string; lastName: string; gymName: string; phone: string };
+};
 
 // Entirely RLS-scoped — the actual privileged work (creating the org, gym,
 // branch and this user's owner membership) happens inside the
@@ -24,6 +33,13 @@ export async function completeGymSignup(
   _prev: FinishSignupState,
   formData: FormData,
 ): Promise<FinishSignupState> {
+  const asText = (v: FormDataEntryValue | null) => (typeof v === "string" ? v : "");
+  const submitted = {
+    firstName: asText(formData.get("firstName")),
+    lastName: asText(formData.get("lastName")),
+    gymName: asText(formData.get("gymName")),
+    phone: asText(formData.get("phone")),
+  };
   const parsed = finishSignupSchema.safeParse({
     firstName: formData.get("firstName"),
     lastName: formData.get("lastName"),
@@ -32,7 +48,7 @@ export async function completeGymSignup(
   });
 
   if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again.", values: submitted };
   }
 
   let ownerPhone: string | null = null;
@@ -40,7 +56,7 @@ export async function completeGymSignup(
   if (trimmedPhone) {
     ownerPhone = toE164(trimmedPhone);
     if (!ownerPhone) {
-      return { error: "Enter a valid phone number." };
+      return { error: "Enter a valid phone number.", values: submitted };
     }
   }
 
@@ -71,11 +87,11 @@ export async function completeGymSignup(
     }
 
     if (error.code !== "23505") {
-      return { error: error.message };
+      return { error: error.message, values: submitted };
     }
   }
 
-  return { error: "Couldn't create your gym — try again." };
+  return { error: "Couldn't create your gym — try again.", values: submitted };
 }
 
 const setInitialPasswordSchema = z

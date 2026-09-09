@@ -13,7 +13,13 @@ const updateOwnerNameSchema = z.object({
   lastName: lineField(MAX.name).nullish(),
 });
 
-export type UpdateOwnerNameState = { error: string | null; ok?: boolean };
+export type UpdateOwnerNameState = {
+  error: string | null;
+  ok?: boolean;
+  /** Echoes the submission back: React resets an uncontrolled field once a
+   * form Action completes, so a rejected save reverted the typed name. */
+  values?: { firstName: string; lastName: string };
+};
 
 /**
  * P4.7 — Settings had no way to edit the owner's own name after signup or
@@ -33,18 +39,20 @@ export async function updateOwnerName(
   _prev: UpdateOwnerNameState,
   formData: FormData,
 ): Promise<UpdateOwnerNameState> {
+  const asText = (v: FormDataEntryValue | null) => (typeof v === "string" ? v : "");
+  const submitted = { firstName: asText(formData.get("firstName")), lastName: asText(formData.get("lastName")) };
   const parsed = updateOwnerNameSchema.safeParse({
     firstName: formData.get("firstName"),
     lastName: formData.get("lastName"),
   });
 
   if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again.", values: submitted };
   }
 
   const ctx = await getSessionContext();
   if (ctx.role !== "owner") {
-    return { error: "Only an owner can edit this." };
+    return { error: "Only an owner can edit this.", values: submitted };
   }
 
   const supabase = await createClient();
@@ -58,7 +66,7 @@ export async function updateOwnerName(
     .eq("organization_id", ctx.organization.id);
 
   if (error) {
-    return { error: `Couldn't save your name: ${error.message}` };
+    return { error: `Couldn't save your name: ${error.message}`, values: submitted };
   }
 
   // "layout" so the sidebar footer and dashboard greeting — both read from

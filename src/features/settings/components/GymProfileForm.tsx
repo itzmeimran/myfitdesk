@@ -88,7 +88,11 @@ export function GymProfileForm({
         </span>
         <input
           name="name"
-          defaultValue={name}
+          // `key` is load-bearing: React resets an uncontrolled field once a
+          // form Action completes, so re-keying on the echoed submission is
+          // what puts the owner's own text back after a rejected save.
+          key={`name:${formState.values?.name ?? name}`}
+          defaultValue={formState.values?.name ?? name}
           required
           className={inputClass(!!errors.name)}
         />
@@ -101,7 +105,7 @@ export function GymProfileForm({
             Timezone
             <RequiredMark />
           </span>
-          <input name="timezone" defaultValue={timezone} required className={inputClass(!!errors.timezone)} />
+          <input name="timezone" key={`timezone:${formState.values?.timezone ?? timezone}`} defaultValue={formState.values?.timezone ?? timezone} required className={inputClass(!!errors.timezone)} />
         </label>
         <label className="flex flex-col gap-1.5">
           <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
@@ -110,7 +114,8 @@ export function GymProfileForm({
           </span>
           <input
             name="currency"
-            defaultValue={currency}
+            key={`currency:${formState.values?.currency ?? currency}`}
+            defaultValue={formState.values?.currency ?? currency}
             required
             maxLength={3}
             className={`${inputClass(!!errors.currency)} uppercase`}
@@ -121,11 +126,11 @@ export function GymProfileForm({
       <div className="grid grid-cols-2 gap-2.5">
         <label className="flex flex-col gap-1.5">
           <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Opens at</span>
-          <input type="time" name="opensAt" defaultValue={opensAt ?? ""} className={inputClass(false)} />
+          <input type="time" name="opensAt" key={`opensAt:${formState.values?.opensAt ?? opensAt ?? ""}`} defaultValue={formState.values?.opensAt ?? opensAt ?? ""} className={inputClass(false)} />
         </label>
         <label className="flex flex-col gap-1.5">
           <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Closes at</span>
-          <input type="time" name="closesAt" defaultValue={closesAt ?? ""} className={inputClass(false)} />
+          <input type="time" name="closesAt" key={`closesAt:${formState.values?.closesAt ?? closesAt ?? ""}`} defaultValue={formState.values?.closesAt ?? closesAt ?? ""} className={inputClass(false)} />
         </label>
       </div>
 
@@ -133,7 +138,8 @@ export function GymProfileForm({
         <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Contact number</span>
         <PhoneInputIN
           name="contactPhone"
-          defaultValue={contactPhone ?? ""}
+          key={`contactPhone:${formState.values?.contactPhone ?? contactPhone ?? ""}`}
+          defaultValue={formState.values?.contactPhone ?? contactPhone ?? ""}
           prefixClassName={`flex flex-shrink-0 items-center border-[1.5px] border-r-0 px-3 text-[13px] font-bold text-mute2 ${
             errors.contactPhone ? "border-accent" : "border-line"
           } bg-sand`}
@@ -152,7 +158,8 @@ export function GymProfileForm({
         <input
           type="email"
           name="contactEmail"
-          defaultValue={contactEmail ?? ""}
+          key={`contactEmail:${formState.values?.contactEmail ?? contactEmail ?? ""}`}
+          defaultValue={formState.values?.contactEmail ?? contactEmail ?? ""}
           required
           className={inputClass(!!errors.contactEmail)}
         />
@@ -169,7 +176,8 @@ export function GymProfileForm({
         <textarea
           name="address"
           rows={2}
-          defaultValue={address ?? ""}
+          key={`address:${formState.values?.address ?? address ?? ""}`}
+          defaultValue={formState.values?.address ?? address ?? ""}
           placeholder="2nd Floor, 100 Ft Road, Indiranagar"
           required
           className={`${inputClass(!!errors.address)} resize-none leading-relaxed`}

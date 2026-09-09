@@ -38,6 +38,11 @@ export function InviteStaffForm({ branches }: { branches: Branch[] }) {
         name="email"
         type="email"
         placeholder="Email address *"
+        // `key` is load-bearing: React resets an uncontrolled field once a form
+        // Action completes, so re-keying on the echoed value is what keeps the
+        // typed address after a rejected invite.
+        key={`email:${state.values?.email ?? ""}`}
+        defaultValue={state.values?.email ?? ""}
         required
         className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
       />

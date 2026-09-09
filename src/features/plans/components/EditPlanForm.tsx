@@ -36,7 +36,11 @@ export function EditPlanForm({
       <input
         name="name"
         placeholder="Plan name (e.g. Monthly, Quarterly) *"
-        defaultValue={defaultName}
+        // `key` is load-bearing: React resets an uncontrolled field once a form
+        // Action completes, so re-keying on the echoed submission is what puts
+        // the owner's own text back after a rejected save.
+        key={`name:${state.values?.name ?? defaultName}`}
+        defaultValue={state.values?.name ?? defaultName}
         required
         className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
       />
@@ -46,14 +50,16 @@ export function EditPlanForm({
           type="number"
           min="1"
           placeholder="Duration (days) *"
-          defaultValue={defaultDurationDays}
+          key={`durationDays:${state.values?.durationDays ?? String(defaultDurationDays)}`}
+          defaultValue={state.values?.durationDays ?? String(defaultDurationDays)}
           required
           className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
         />
         <input
           name="priceRupees"
           placeholder="Price (₹) *"
-          defaultValue={defaultPriceRupees}
+          key={`priceRupees:${state.values?.priceRupees ?? defaultPriceRupees}`}
+          defaultValue={state.values?.priceRupees ?? defaultPriceRupees}
           required
           className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
         />

@@ -32,7 +32,11 @@ export function FinishSignupForm({
           </span>
           <input
             name="firstName"
-            defaultValue={defaultFirstName}
+            // `key` is load-bearing: React resets an uncontrolled field once a
+            // form Action completes, so re-keying on the echoed submission is
+            // what puts the user's own text back after a rejected submit.
+            key={`firstName:${state.values?.firstName ?? defaultFirstName}`}
+            defaultValue={state.values?.firstName ?? defaultFirstName}
             autoComplete="given-name"
             required
             className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
@@ -44,7 +48,8 @@ export function FinishSignupForm({
           </span>
           <input
             name="lastName"
-            defaultValue={defaultLastName}
+            key={`lastName:${state.values?.lastName ?? defaultLastName}`}
+            defaultValue={state.values?.lastName ?? defaultLastName}
             autoComplete="family-name"
             className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
           />
@@ -58,7 +63,8 @@ export function FinishSignupForm({
         </span>
         <input
           name="gymName"
-          defaultValue={defaultGymName}
+          key={`gymName:${state.values?.gymName ?? defaultGymName}`}
+          defaultValue={state.values?.gymName ?? defaultGymName}
           required
           className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
         />
@@ -70,7 +76,8 @@ export function FinishSignupForm({
         </span>
         <PhoneInputIN
           name="phone"
-          defaultValue={defaultPhone}
+          key={`phone:${state.values?.phone ?? defaultPhone}`}
+          defaultValue={state.values?.phone ?? defaultPhone}
           prefixClassName="flex flex-shrink-0 items-center border-[1.5px] border-r-0 border-ink bg-sand px-3 text-sm font-bold text-mute"
           inputClassName="min-w-0 flex-1 border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
         />

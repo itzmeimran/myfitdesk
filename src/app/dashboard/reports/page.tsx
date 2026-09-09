@@ -196,15 +196,24 @@ export default async function ReportsPage({
                   value={String(membership.transactions)}
                   hint={`Average ${money(membership.averageMinor)} per payment.`}
                 />
+                {/* The count and the amount deliberately measure different
+                    things: the count is terms that *started* in this period,
+                    the amount is money *paid* in it (see
+                    fetchTermsStartedInPeriod). Paying a renewal ahead is
+                    normal here — renewals chain onto the end of a live term —
+                    so a period routinely collects renewal money for terms that
+                    begin later. The wording has to say which is which, or the
+                    pair reads as a contradiction ("Renewals 0 · ₹8,400
+                    collected"). */}
                 <SummaryCard
                   label="New memberships"
                   value={String(membership.startedNew)}
-                  hint={`Started in this period · ${money(membership.newRevenueMinor)} collected.`}
+                  hint={`Started in this period. ${money(membership.newRevenueMinor)} collected from first memberships, whenever they start.`}
                 />
                 <SummaryCard
                   label="Renewals"
                   value={String(membership.startedRenewal)}
-                  hint={`Started in this period · ${money(membership.renewalRevenueMinor)} collected.`}
+                  hint={`Started in this period. ${money(membership.renewalRevenueMinor)} collected from renewals, whenever they start.`}
                 />
               </div>
             </section>
