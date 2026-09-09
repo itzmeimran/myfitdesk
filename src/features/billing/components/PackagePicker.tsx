@@ -67,12 +67,16 @@ export function PackagePicker({
     return [...byTier.values()].sort((a, b) => a.sortOrder - b.sortOrder);
   }, [packages]);
 
-  // The middle tier is the featured/"Recommended" one — the classic
-  // good/better/best pattern the reference design itself uses (its
-  // featured "Pro" card sits in the visual middle column). Computed by
-  // position rather than a hardcoded tier name, so it still makes sense if
-  // the catalogue ever gains or loses a tier.
-  const featuredIndex = tiers.length > 0 ? Math.floor((tiers.length - 1) / 2) : -1;
+  // "Growth" is pinned as the recommended tier by name (owner decision) —
+  // not by position, since an archived variant on either side (as happened
+  // when pro_monthly was archived but pro_yearly wasn't) can shift which
+  // index is "middle" without changing which tier is actually the
+  // recommended one. Falls back to the middle position if no tier is named
+  // "Growth", so this still makes sense for a catalogue that doesn't have
+  // that tier at all.
+  const namedFeaturedIndex = tiers.findIndex((t) => (t.monthly ?? t.yearly)?.name.toLowerCase() === "growth");
+  const featuredIndex =
+    namedFeaturedIndex !== -1 ? namedFeaturedIndex : tiers.length > 0 ? Math.floor((tiers.length - 1) / 2) : -1;
 
   const hasYearlyOption = tiers.some((t) => t.monthly && t.yearly);
   const [period, setPeriod] = useState<Period>("monthly");
