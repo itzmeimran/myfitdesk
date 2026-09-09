@@ -78,7 +78,7 @@ export default async function FinishSignupPage() {
             Almost there.
           </h1>
           <p className="max-w-[260px] text-[12.5px] leading-relaxed text-mute3">
-            Confirm your details to finish setting up your account.
+            Finishing setup with the details from your signup — this only takes a moment.
           </p>
         </div>
 
