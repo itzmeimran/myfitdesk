@@ -4,6 +4,12 @@ import { useMemo, useState } from "react";
 import { formatMinor } from "@/core/money/format";
 import type { PlatformPackage } from "@/features/billing/queries";
 import { BillingCheckoutButton } from "@/features/billing/components/BillingCheckoutButton";
+import {
+  featuredIndexFor,
+  PeriodToggle,
+  PricingGrid,
+  type PricingCardData,
+} from "@/features/billing/components/PricingCards";
 
 /**
  * A package's `code` carries its tier and period as `<tier>_monthly` /
@@ -20,14 +26,19 @@ type Period = "monthly" | "yearly";
 /**
  * The Monthly/Yearly package picker shared by /dashboard/billing and
  * /onboarding/subscription — one tier per card (Starter/Growth/Pro), priced
- * for whichever period is toggled. Visual layout follows the "Pricing
- * Cards" design (Claude Design project cc080fd1) — a single bordered grid
- * on desktop with the middle tier ink-highlighted as "Recommended" — but
- * NOT that design's separate static "Pro annual" card (superseded by this
- * toggle, per owner decision) and NOT its ✓/— feature comparison (every
- * tier's `features` list is deliberately identical, migration 0031 — only
- * the limits table actually differs between tiers, so every feature here
- * always shows ✓, never a fabricated "not included" dash).
+ * for whichever period is toggled.
+ *
+ * The card, the toggle and the grid all come from PricingCards, which this
+ * shares with PlanPicker; this component only decides which packages exist,
+ * how they group into tiers, and what the button on each one says. In
+ * particular the grid is sized from the number of tiers actually on offer
+ * (see `pricingGridClass`) — the catalogue really does vary between one, two
+ * and three active packages, and this used to be a hardcoded three-column
+ * grid that left an empty column whenever fewer than three were published.
+ *
+ * There is deliberately no ✓/— feature comparison: every tier's `features`
+ * list is identical (migration 0031) and only the limits differ, so every
+ * feature always shows ✓, never a fabricated "not included" dash.
  *
  * Toggling is purely a display choice over the already-fetched `packages` —
  * no extra fetch, since the yearly variant of every tier is already in the
@@ -68,11 +79,10 @@ export function PackagePicker({
   }, [packages]);
 
   // The middle tier is the featured/"Recommended" one — the classic
-  // good/better/best pattern the reference design itself uses (its
-  // featured "Pro" card sits in the visual middle column). Computed by
-  // position rather than a hardcoded tier name, so it still makes sense if
-  // the catalogue ever gains or loses a tier.
-  const featuredIndex = tiers.length > 0 ? Math.floor((tiers.length - 1) / 2) : -1;
+  // good/better/best pattern. Computed by position rather than a hardcoded
+  // tier name, so it still makes sense if the catalogue gains or loses a
+  // tier; a single tier is never featured.
+  const featuredIndex = featuredIndexFor(tiers.length);
 
   const hasYearlyOption = tiers.some((t) => t.monthly && t.yearly);
   const [period, setPeriod] = useState<Period>("monthly");
@@ -90,124 +100,56 @@ export function PackagePicker({
     return percent > 0 ? percent : null;
   }, [tiers]);
 
+  const cards: PricingCardData[] = tiers.flatMap((tier, index) => {
+    const p = tier[period] ?? tier.monthly ?? tier.yearly;
+    if (!p) return [];
+    const isCurrent = currentPackageId != null && currentPackageId === p.id;
+    const isFeatured = index === featuredIndex;
+    return [
+      {
+        key: tierKeyOf(p.code),
+        name: p.name,
+        description: p.description,
+        priceLabel: formatMinor(p.priceMinor, p.currency),
+        periodLabel: p.billingPeriod === "yearly" ? "year" : "month",
+        durationDays: p.durationDays,
+        limits: [
+          { label: "Branches", value: p.maxBranches },
+          { label: "Members", value: p.maxMembers },
+          { label: "Staff logins", value: p.maxStaff },
+        ],
+        features: p.features,
+        isCurrent,
+        isFeatured,
+        action: (
+          <BillingCheckoutButton
+            packageId={p.id}
+            label={mode === "onboarding" ? "Choose this package" : isCurrent ? "Renew" : "Choose"}
+            // The featured card's background is ink, so an outline button
+            // would be invisible on it — it always gets the solid fill, as
+            // does the tier the org is already on.
+            variant={mode === "onboarding" || isCurrent || isFeatured ? "primary" : "secondary"}
+            activatedHref={mode === "onboarding" ? "/dashboard" : undefined}
+          />
+        ),
+      },
+    ];
+  });
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 sm:gap-5">
       {hasYearlyOption ? (
-        <div className="mx-auto flex items-center gap-[3px] border-[1.5px] border-ink p-[3px]">
-          {(["monthly", "yearly"] as const).map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => setPeriod(p)}
-              className={`px-4 py-1.5 text-[12px] font-bold transition ${
-                period === p ? "bg-ink text-paper" : "bg-transparent text-mute"
-              }`}
-            >
-              {p === "monthly" ? "Monthly" : `Yearly${savingsPercent ? ` · save ${savingsPercent}%` : ""}`}
-            </button>
-          ))}
-        </div>
+        <PeriodToggle
+          options={[
+            { value: "monthly", label: "Monthly" },
+            { value: "yearly", label: `Yearly${savingsPercent ? ` · save ${savingsPercent}%` : ""}` },
+          ]}
+          value={period}
+          onChange={(next) => setPeriod(next as Period)}
+        />
       ) : null}
 
-      <div className="flex flex-col gap-3 md:grid md:grid-cols-3 md:gap-0 md:border-[1.5px] md:border-ink">
-        {tiers.map((tier, index) => {
-          const p = tier[period] ?? tier.monthly ?? tier.yearly;
-          if (!p) return null;
-          const isCurrent = currentPackageId != null && currentPackageId === p.id;
-          const isFeatured = index === featuredIndex;
-          return (
-            <div
-              key={tierKeyOf(p.code)}
-              className={`flex h-full flex-col gap-3 border-[1.5px] p-4 md:border-0 md:p-8 ${
-                isFeatured ? "bg-ink text-paper" : ""
-              } ${isCurrent || isFeatured ? "border-ink" : "border-line"}`}
-            >
-              <div className="flex flex-col gap-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={`text-[12px] font-bold uppercase tracking-[0.13em] ${
-                      isFeatured ? "text-paper" : "text-mute"
-                    }`}
-                  >
-                    {p.name}
-                  </span>
-                  {isCurrent ? (
-                    <span
-                      className={`text-[9.5px] font-bold uppercase tracking-[0.12em] ${
-                        isFeatured ? "text-paper" : "text-mute"
-                      }`}
-                    >
-                      Current
-                    </span>
-                  ) : isFeatured ? (
-                    <span className="bg-hi px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.1em] text-on-hi">
-                      Recommended
-                    </span>
-                  ) : null}
-                </div>
-                <span className="font-display text-2xl">{formatMinor(p.priceMinor, p.currency)}</span>
-                <span className={`text-[11.5px] ${isFeatured ? "text-paper/70" : "text-mute"}`}>
-                  per {p.billingPeriod === "yearly" ? "year" : "month"} · {p.durationDays} days
-                </span>
-              </div>
-
-              {p.description ? (
-                <p className={`text-[12px] ${isFeatured ? "text-paper/70" : "text-mute"}`}>{p.description}</p>
-              ) : null}
-
-              <ul className={`flex flex-col border-b-[1.5px] text-[12.5px] ${isFeatured ? "border-paper/25" : "border-line"}`}>
-                <Limit label="Branches" value={p.maxBranches} isFeatured={isFeatured} />
-                <Limit label="Members" value={p.maxMembers} isFeatured={isFeatured} />
-                <Limit label="Staff logins" value={p.maxStaff} isFeatured={isFeatured} />
-              </ul>
-
-              {p.features.length > 0 ? (
-                <ul className="flex flex-1 flex-col gap-1.5 text-[12px]">
-                  {p.features.map((feature) => (
-                    <li key={feature} className="flex items-start gap-1.5 leading-snug">
-                      <span aria-hidden className={`mt-[3px] ${isFeatured ? "text-hi" : "text-accent"}`}>
-                        ✓
-                      </span>
-                      <span className={isFeatured ? "text-paper" : "text-ink"}>{feature}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-
-              <BillingCheckoutButton
-                packageId={p.id}
-                label={mode === "onboarding" ? "Choose this package" : isCurrent ? "Renew" : "Choose"}
-                // The featured card's background is ink, so an outline
-                // button would be invisible on it — it always gets the
-                // solid fill, as does the tier the org is already on.
-                variant={mode === "onboarding" || isCurrent || isFeatured ? "primary" : "secondary"}
-                activatedHref={mode === "onboarding" ? "/dashboard" : undefined}
-              />
-            </div>
-          );
-        })}
-      </div>
+      <PricingGrid cards={cards} />
     </div>
-  );
-}
-
-function Limit({
-  label,
-  value,
-  isFeatured,
-}: {
-  label: string;
-  value: number | null;
-  isFeatured: boolean;
-}) {
-  return (
-    <li
-      className={`flex items-center justify-between gap-2 border-t-[1.5px] py-2.5 ${
-        isFeatured ? "border-paper/25" : "border-line"
-      }`}
-    >
-      <span className={isFeatured ? "text-paper/70" : "text-mute"}>{label}</span>
-      <span className="font-bold">{value === null ? "Unlimited" : value}</span>
-    </li>
   );
 }

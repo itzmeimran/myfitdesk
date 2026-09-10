@@ -3181,6 +3181,55 @@ that matches nobody -> Add new member -> Pay later, and came back to the payment
 new member selected and "₹1,800.00 outstanding". All three test members and their rows were
 deleted afterwards.
 
+### Subscription cards redesigned, and the grid made count-aware (`PricingCards.tsx`)
+
+Reported from the live billing screen: with only two packages published, the cards sat in a
+hardcoded `md:grid-cols-3` inside one shared bordered box whose children were `md:border-0` — so
+the empty third column read as part of the second card, a big blank area inside the box. The
+catalogue genuinely varies (an admin can publish or archive a plan at any time), so the layout
+now follows the count.
+
+- **`src/features/billing/components/PricingCards.tsx` (new) is the one card.** `PackagePicker`
+  (fixed Starter/Growth/Pro catalogue) and `PlanPicker` (dynamic admin-defined plans) had the
+  entire card, the period toggle and the grid built twice — the exact drift shape this file keeps
+  recording elsewhere. Each picker now only maps its own row type into `PricingCardData` and
+  supplies its own checkout button as an `action` node. **Add a field to `PricingCardData`, never
+  to one picker's copy of the card.** The action is a node rather than a render-prop because
+  functions cannot cross the RSC boundary — but both pickers are themselves Client Components, so
+  passing a node between them is fine (the crash recorded under "Billing/dashboard crash fixes"
+  was a *Server* Component passing a function).
+- **`pricingGridClass(count)` is the fix.** 1 → a single card centred at `max-w-md` rather than
+  stretched across the content column; 2 → a capped `max-w-3xl` pair; 3 → `sm:2 lg:3`; 4 → a
+  capped 2×2; 5+ → `sm:2 lg:3`, wrapping. Cards are now individually bordered with a gap instead
+  of one shared box, which is what lets any count (including a wrapped second row) look
+  deliberate — the old shared box could not survive wrapping, since a second row had no top
+  border.
+- **Nothing ever goes four-across, and that is measured, not taste.** The dashboard content column
+  is capped at `max-w-4xl` (896px) with the 240px sidebar beside it, so a fourth column puts each
+  card at ~196px — which was observed rendering `₹1,499.0` / `0`, a price broken across two lines.
+  Same reasoning pins card padding at `p-5` until `lg` (not `md`): the md range is exactly where
+  the sidebar appears and the content column is at its narrowest.
+- **`featuredIndexFor(count)` returns -1 for a single card.** A lone package used to render
+  ink-filled with a "Recommended" ribbon, which recommends it over nothing. **Unchanged and worth
+  an owner decision:** with exactly two tiers, `floor((n-1)/2)` features the *cheaper* one — that
+  is the current live behaviour (Starter is highlighted over Growth), and flipping it to the
+  upsell is a pricing call, not a layout one.
+- **`periodNoun()`** fixes "per annual · 365 days" on dynamic plans (the label is admin-typed and
+  was only being lowercased). Known labels map to a noun; anything unrecognised falls through
+  lowercased exactly as before, so no period is ever invented.
+- **Verified by rendering it, not just by `tsc`/`eslint`/`next build`** (all clean, plus `npm test`
+  20/20 + 16/16). A throwaway `/dev-pricing-preview` route drove the *real* pickers through
+  Chromium at 320 / 375 / 768 / 900 / 1280 / 1600 with 1, 2, 3, 4 and 5 packages, and separately
+  the dynamic `PlanPicker` with a three-cycle toggle (Monthly/Quarterly/Annual) and percentage
+  offers. **Zero horizontal overflow and zero console errors at every width × every count**,
+  nothing clipped, and CTA bottoms pixel-identical within each row (equal-height cards).
+  The harness reproduced the real shell (`md:pl-60` + `max-w-4xl` + `px-4 md:px-8`) so the widths
+  measured are the widths the cards actually get. It was deleted afterwards, along with the
+  placeholder `.env.local` the build needed.
+- **Not verified**: this session had no Supabase egress or credentials, so nothing was clicked
+  through as a signed-in owner against real packages — the fixtures matched the live catalogue's
+  shape (name, price, description, three limits, feature list) but are not the live rows.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
