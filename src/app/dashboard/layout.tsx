@@ -9,6 +9,7 @@ import { initialsFor } from "@/core/text/display-name";
 import { ToastProvider } from "@/components/Toast";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { BillingBanner } from "@/features/billing/components/BillingBanner";
+import { SubscriptionStatusPill } from "@/features/billing/components/SubscriptionStatusPill";
 import { DashboardChrome } from "./dashboard-chrome";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { BOTTOM_TABS } from "./nav-items";
@@ -96,7 +97,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           <Suspense
             fallback={
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-[9.5px] font-bold uppercase tracking-[0.13em] text-mute">
+                <span className="truncate text-[9.5px] font-bold uppercase tracking-[0.13em] text-mute">
                   {ctx.organization.name}
                 </span>
                 <span className="truncate text-[13px] font-bold tracking-[-0.01em]">
@@ -112,6 +113,18 @@ export default async function DashboardLayout({ children }: { children: React.Re
             />
           </Suspense>
 
+          {/* Account-level subscription state, immediately before the bell.
+              Owner-only, matching /dashboard/billing itself. Needs no
+              Suspense boundary: unlike its neighbours it reads nothing from
+              useSearchParams(), so it renders straight from ctx.billing,
+              which this layout has already resolved. */}
+          {ctx.role === "owner" ? (
+            <SubscriptionStatusPill
+              access={ctx.billing}
+              timeZone={ctx.organization.default_timezone}
+            />
+          ) : null}
+
           <Suspense fallback={<span className="h-[34px] w-[34px] flex-shrink-0" />}>
             <NotificationsBell initialCount={unreadNotifications} />
           </Suspense>
@@ -124,7 +137,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
         <main className="flex-1 overflow-y-auto bg-paper pb-20 md:pb-8">
           {/* Outside the max-w wrapper so it spans the full canvas — a
               read-only gym should not have to notice a narrow strip. */}
-          <BillingBanner access={ctx.billing} role={ctx.role} />
+          <BillingBanner
+            access={ctx.billing}
+            role={ctx.role}
+            timeZone={ctx.organization.default_timezone}
+          />
           <div className="mx-auto w-full md:max-w-4xl">{children}</div>
         </main>
       </div>

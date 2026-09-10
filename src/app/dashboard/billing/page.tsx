@@ -4,7 +4,7 @@ import { createClient } from "@/core/db/server-client";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { statusPillClass } from "@/core/ui/status-style";
-import type { BillingAccess } from "@/features/billing/access";
+import { formatBillingDate, type BillingAccess } from "@/features/billing/access";
 import {
   listActivePackages,
   getOrganizationSubscription,
@@ -19,9 +19,14 @@ import { PlanPicker } from "@/features/billing/components/PlanPicker";
 import { BillingCheckoutButton } from "@/features/billing/components/BillingCheckoutButton";
 import { PlanCheckoutButton } from "@/features/billing/components/PlanCheckoutButton";
 
-function formatDate(iso: string | null): string {
+/** Dates here are formatted in the gym's own timezone, not the server's —
+ * see formatBillingDate. `current_period_end` is a timestamptz, so an IST
+ * gym reads a day early for the last 5½ hours of every day otherwise, and
+ * would disagree with the header's own subscription pill. */
+function formatDate(iso: string | null, timeZone: string): string {
   if (!iso) return "—";
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? "—" : formatBillingDate(date, timeZone);
 }
 
 const STATE_LABEL: Record<string, string> = {
@@ -34,8 +39,13 @@ const STATE_LABEL: Record<string, string> = {
 /** The one-sentence status line (req: "Active" / "Free Trial" / "Expiring
  * Soon" / "Expired" — always built from the real subscription dates, never
  * a hardcoded label). */
-function statusSentence(access: BillingAccess, planName: string, periodEndIso: string | null): string {
-  const periodEnd = formatDate(periodEndIso);
+function statusSentence(
+  access: BillingAccess,
+  planName: string,
+  periodEndIso: string | null,
+  timeZone: string,
+): string {
+  const periodEnd = formatDate(periodEndIso, timeZone);
   if (access.state === "read_only") {
     return `Your subscription expired on ${periodEnd}. Your account is currently in read-only mode.`;
   }
@@ -46,6 +56,12 @@ function statusSentence(access: BillingAccess, planName: string, periodEndIso: s
   if (access.state === "trialing") {
     const d = access.daysUntilExpiry ?? 0;
     return d <= 0 ? "Your free trial ends today." : `Your free trial ends in ${d} ${d === 1 ? "day" : "days"}.`;
+  }
+  // Cancelled but still inside the paid period: fully active, yet it will
+  // not renew. Saying "active until" without saying why it stops there
+  // reads as a renewal date, which is the one thing it isn't.
+  if (access.status === "cancelled") {
+    return `Your ${planName} plan is cancelled and stays active until ${periodEnd}. It won't renew after that.`;
   }
   const d = access.daysUntilExpiry;
   if (d !== null && d <= 7) {
@@ -91,6 +107,7 @@ export default async function BillingPage({
   const configured = isPlatformBillingConfigured();
   const planName = subscription?.packageName ?? "MyFitDesk";
   const periodEndIso = subscription?.currentPeriodEnd ?? null;
+  const timeZone = ctx.organization.default_timezone;
 
   // Renewal continuity: the buyer's own current package must stay
   // renewable no matter which catalogue is globally active right now. If
@@ -114,7 +131,7 @@ export default async function BillingPage({
             Subscription expired
           </span>
           <p className="text-[13.5px] font-bold text-ink">
-            Your subscription expired on {formatDate(periodEndIso)}.
+            Your subscription expired on {formatDate(periodEndIso, timeZone)}.
           </p>
           <p className="text-[12px] text-mute">
             Your account is in read-only mode — you can still see every member, payment and report.
@@ -132,21 +149,43 @@ export default async function BillingPage({
               {subscription?.packageName ?? "No package selected"}
             </span>
           </div>
-          <span className={statusPillClass(access.state === "read_only" ? "expired" : "active")}>
-            {STATE_LABEL[access.state] ?? access.state}
+          {/* A cancelled package inside its paid period resolves to state
+              "active" — true of its access, misleading as a label, since
+              nothing will renew. Named for what it is, matching the header
+              pill. */}
+          <span
+            className={statusPillClass(
+              access.state === "read_only"
+                ? "expired"
+                : access.status === "cancelled" && access.state === "active"
+                  ? "cancelled"
+                  : "active",
+            )}
+          >
+            {access.status === "cancelled" && access.state === "active"
+              ? "Cancelled"
+              : (STATE_LABEL[access.state] ?? access.state)}
           </span>
         </div>
 
-        <p className="text-[13px] font-medium text-ink">{statusSentence(access, planName, periodEndIso)}</p>
+        <p className="text-[13px] font-medium text-ink">
+          {statusSentence(access, planName, periodEndIso, timeZone)}
+        </p>
 
         <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-[12.5px]">
           <Field
-            label={access.state === "read_only" ? "Expired on" : "Renews on"}
-            value={formatDate(periodEndIso)}
+            label={
+              access.state === "read_only"
+                ? "Expired on"
+                : access.status === "cancelled"
+                  ? "Ends on"
+                  : "Renews on"
+            }
+            value={formatDate(periodEndIso, timeZone)}
           />
           <Field
             label="Read-only from"
-            value={access.readOnlyFrom ? formatDate(access.readOnlyFrom.toISOString()) : "—"}
+            value={access.readOnlyFrom ? formatDate(access.readOnlyFrom.toISOString(), timeZone) : "—"}
           />
         </div>
 
@@ -160,7 +199,7 @@ export default async function BillingPage({
         {access.state === "trialing" ? (
           <p className="text-[12px] text-mute">
             You&apos;re on the free trial. Pick a package below to keep full access after{" "}
-            {formatDate(periodEndIso)}.
+            {formatDate(periodEndIso, timeZone)}.
           </p>
         ) : null}
       </section>
@@ -238,9 +277,9 @@ export default async function BillingPage({
                 <div className="flex flex-col gap-0.5">
                   <span className="text-[13px] font-bold">{h.packageName ?? "Package"}</span>
                   <span className="text-[11.5px] text-mute">
-                    {formatDate(h.paidAt ?? h.createdAt)}
+                    {formatDate(h.paidAt ?? h.createdAt, timeZone)}
                     {h.invoiceNumber ? ` · ${h.invoiceNumber}` : ""}
-                    {h.periodEnd ? ` · until ${formatDate(h.periodEnd)}` : ""}
+                    {h.periodEnd ? ` · until ${formatDate(h.periodEnd, timeZone)}` : ""}
                   </span>
                 </div>
                 <div className="flex flex-col items-end gap-0.5">

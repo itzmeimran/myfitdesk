@@ -77,7 +77,7 @@ export function BranchSwitchSheet({
       <span className="flex min-w-0 flex-1 items-center gap-2">
         {badge}
         <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-[9.5px] font-bold uppercase tracking-[0.13em] text-mute">
+          <span className="truncate text-[9.5px] font-bold uppercase tracking-[0.13em] text-mute">
             {organizationName}
           </span>
           <span className="truncate text-[13px] font-bold tracking-[-0.01em]">{current.name}</span>
@@ -95,7 +95,7 @@ export function BranchSwitchSheet({
       >
         {badge}
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-[9.5px] font-bold uppercase tracking-[0.13em] text-mute">
+          <span className="truncate text-[9.5px] font-bold uppercase tracking-[0.13em] text-mute">
             {organizationName}
           </span>
           <span className="truncate text-[13px] font-bold tracking-[-0.01em]">{current.name}</span>

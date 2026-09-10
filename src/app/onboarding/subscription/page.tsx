@@ -2,14 +2,17 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { formatBillingDate } from "@/features/billing/access";
 import { listActivePackages, listActivePlans, getBillingModel } from "@/features/billing/queries";
 import { isPlatformBillingConfigured } from "@/features/billing/server/platform-gateway";
 import { PackagePicker } from "@/features/billing/components/PackagePicker";
 import { PlanPicker } from "@/features/billing/components/PlanPicker";
 
-function formatDate(iso: string | null): string {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+// Formatted in the gym's own timezone, not the server's — see
+// formatBillingDate. `current_period_end` is a timestamptz, so an IST gym
+// reads a day early for the last 5½ hours of every day otherwise.
+function formatDate(date: Date | null, timeZone: string): string {
+  return date ? formatBillingDate(date, timeZone) : "—";
 }
 
 /**
@@ -45,7 +48,9 @@ export default async function OnboardingSubscriptionPage() {
     listActivePlans(supabase),
   ]);
   const configured = isPlatformBillingConfigured();
-  const trialEnds = ctx.billing.periodEnd ? formatDate(ctx.billing.periodEnd.toISOString()) : null;
+  const trialEnds = ctx.billing.periodEnd
+    ? formatDate(ctx.billing.periodEnd, ctx.organization.default_timezone)
+    : null;
 
   return (
     <div className="flex min-h-screen flex-col items-center px-4 py-10">

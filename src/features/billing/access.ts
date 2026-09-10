@@ -29,6 +29,18 @@ export type BillingAccess = {
   state: BillingAccessState;
   /** The single flag every mutation checks. */
   canWrite: boolean;
+  /**
+   * The owner's stated intent, straight off the row — null when there is
+   * no subscription row at all.
+   *
+   * `state` says what is true today; this says what happens next, and only
+   * this can tell the two apart in the one case where they disagree: a
+   * **cancelled** package inside its paid period resolves to `state:
+   * "active"` (it is, and must stay, fully usable) but it will not renew.
+   * Announcing "Renews 24 Sep" there would be a plain lie, so anything
+   * that words a renewal has to read this too.
+   */
+  status: SubscriptionRow["status"] | null;
   periodEnd: Date | null;
   /** When read-only actually begins: periodEnd + grace_days. */
   readOnlyFrom: Date | null;
@@ -87,6 +99,7 @@ export function resolveBillingAccess(
     return {
       state: "active",
       canWrite: true,
+      status: null,
       periodEnd: null,
       readOnlyFrom: null,
       daysUntilExpiry: null,
@@ -108,6 +121,7 @@ export function resolveBillingAccess(
     return {
       state: "active",
       canWrite: true,
+      status: subscription.status,
       periodEnd: null,
       readOnlyFrom: null,
       daysUntilExpiry: null,
@@ -132,6 +146,7 @@ export function resolveBillingAccess(
   return {
     state,
     canWrite: state !== "read_only",
+    status: subscription.status,
     periodEnd,
     readOnlyFrom,
     daysUntilExpiry,
@@ -140,31 +155,221 @@ export function resolveBillingAccess(
   };
 }
 
-/** Copy for the banner. Returns null when there is nothing worth saying —
- * a gym comfortably inside its period should not be nagged. */
-export function billingNotice(access: BillingAccess): { tone: "info" | "warn" | "stop"; message: string } | null {
+/** How loud a piece of billing UI should be. Maps to the same three
+ * treatments the dashboard already uses elsewhere: quiet sand, an accent
+ * outline, and a filled accent block. */
+export type BillingTone = "neutral" | "warn" | "stop";
+
+/** Inside this many days of the period ending, the owner is told about it.
+ * Renewal here is manual — nothing auto-debits (see CLAUDE.md, "Auto-debit
+ * is not built") — so an approaching end date is genuinely something the
+ * owner has to act on, not an FYI. */
+const NOTICE_WINDOW_DAYS = 7;
+
+/** Inside this many days, the *trial* pill stops being quiet. Short enough
+ * that it still means something when it happens. */
+const TRIAL_URGENT_DAYS = 3;
+
+function plural(n: number, word: string): string {
+  return `${n} ${n === 1 ? word : `${word}s`}`;
+}
+
+/**
+ * A period end as the gym would write it — "24 Sep", or "24 Sep 2027" once
+ * it is no longer this year, since a bare day/month is ambiguous on a
+ * yearly package.
+ *
+ * `timeZone` is not optional on purpose. `current_period_end` is a
+ * `timestamptz`, so formatting it in the server's zone (UTC on Vercel) puts
+ * an IST gym on the wrong date for the last 5½ hours of every day — the
+ * same class of bug P0.1 fixed across the rest of this app.
+ */
+export function formatBillingDate(date: Date, timeZone: string): string {
+  const year = (d: Date) => new Intl.DateTimeFormat("en-GB", { timeZone, year: "numeric" }).format(d);
+  const sameYear = year(date) === year(new Date());
+
+  // Assembled from parts rather than taken as a formatted string, for one
+  // reason: ICU's en-GB abbreviated months are three letters except
+  // September, which it renders "Sept". That single odd token is wide
+  // enough to matter in a compact header pill, and it makes the app
+  // inconsistent with itself for one month a year. Truncating the month
+  // part to three characters is correct for every English abbreviation,
+  // not a special case for September.
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    day: "numeric",
+    month: "short",
+    ...(sameYear ? {} : { year: "numeric" }),
+  }).formatToParts(date);
+
+  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
+  const day = value("day");
+  const month = value("month").slice(0, 3);
+  return sameYear ? `${day} ${month}` : `${day} ${month} ${value("year")}`;
+}
+
+export type BillingStatusPill = {
+  tone: BillingTone;
+  /** The state itself: "Trial" / "Active" / "Cancelled" / "Expired". */
+  label: string;
+  /** The validity half — "5 days left", "Renews 24 Sep", "Renew now".
+   * Null when there is genuinely nothing to say (no renewal date on file). */
+  detail: string | null;
+  /** What survives on a narrow header, where the full pill would push the
+   * branch name out. Never longer than "Trial · 5d". */
+  short: string;
+  /** The whole thing as a sentence, for the pill's tooltip — so the
+   * information the short form drops is still one hover/long-press away. */
+  title: string;
+};
+
+/**
+ * The header pill's copy and tone, derived from the same `BillingAccess`
+ * every mutation is gated on. Presentation only: it decides nothing, it
+ * just words what `resolveBillingAccess` already worked out.
+ *
+ * Kept here beside `billingNotice` so the pill and the banner cannot drift
+ * into describing the same subscription two different ways.
+ */
+export function billingStatusPill(access: BillingAccess, timeZone: string): BillingStatusPill {
+  const end = access.periodEnd ? formatBillingDate(access.periodEnd, timeZone) : null;
+
+  // Expired, whether or not the grace window still permits writes. The
+  // period is over either way, and "you have 2 days before the dashboard
+  // locks" is the banner's job to explain — the pill says the actionable
+  // half. Filled accent: this is the one state the owner must not miss.
+  if (access.state === "read_only" || access.state === "grace") {
+    return {
+      tone: "stop",
+      label: "Expired",
+      detail: "Renew now",
+      short: "Expired",
+      title: end
+        ? `Your MyFitDesk subscription expired on ${end}. Renew to continue.`
+        : "Your MyFitDesk subscription has expired. Renew to continue.",
+    };
+  }
+
+  if (access.state === "trialing") {
+    const d = access.daysUntilExpiry ?? 0;
+    const endsToday = d <= 0;
+    return {
+      tone: endsToday || d <= TRIAL_URGENT_DAYS ? "warn" : "neutral",
+      label: "Trial",
+      detail: endsToday ? "Ends today" : `${plural(d, "day")} left`,
+      short: endsToday ? "Trial · today" : `Trial · ${d}d`,
+      title: endsToday
+        ? "Your MyFitDesk free trial ends today. Choose a package to keep full access."
+        : `Your MyFitDesk free trial ends in ${plural(d, "day")}${end ? ` on ${end}` : ""}.`,
+    };
+  }
+
+  // Cancelled, but paid up to the end of the billing period. Still fully
+  // active — it simply will not renew, so it must never say "Renews".
+  if (access.status === "cancelled") {
+    return {
+      tone: "warn",
+      label: "Cancelled",
+      detail: end ? `Ends ${end}` : "Ending",
+      short: "Cancelled",
+      title: end
+        ? `Your MyFitDesk subscription is cancelled and stays active until ${end}. It will not renew.`
+        : "Your MyFitDesk subscription is cancelled and will not renew.",
+    };
+  }
+
+  // Paid and healthy. No renewal date on file (a missing subscription row,
+  // or an unparseable date — both degrade open) means the honest thing to
+  // show is the state alone, not a fabricated date.
+  if (!end) {
+    return {
+      tone: "neutral",
+      label: "Active",
+      detail: null,
+      short: "Active",
+      title: "Your MyFitDesk subscription is active.",
+    };
+  }
+
+  const d = access.daysUntilExpiry;
+  return {
+    tone: d !== null && d <= NOTICE_WINDOW_DAYS ? "warn" : "neutral",
+    label: "Active",
+    detail: `Renews ${end}`,
+    short: "Active",
+    title:
+      d !== null && d <= NOTICE_WINDOW_DAYS
+        ? `Your MyFitDesk subscription needs renewing in ${plural(d, "day")}, on ${end}.`
+        : `Your MyFitDesk subscription is active until ${end}.`,
+  };
+}
+
+export type BillingNotice = {
+  tone: BillingTone;
+  title: string;
+  message: string;
+  /** What the button says. The banner only renders it for an owner —
+   * staff and trainers can't buy a package. */
+  ctaLabel: string;
+};
+
+/**
+ * Copy for the dashboard banner. Returns null when there is nothing worth
+ * saying — a gym comfortably inside its period is **not** nagged, and an
+ * account in good standing gets no banner at all; the header pill carries
+ * that quietly instead.
+ */
+export function billingNotice(access: BillingAccess, timeZone: string): BillingNotice | null {
+  const end = access.periodEnd ? formatBillingDate(access.periodEnd, timeZone) : null;
+
   if (access.state === "read_only") {
     return {
       tone: "stop",
-      message: "Your package has expired. You can still see everything, but adding members, taking payments and other changes are paused until you renew.",
+      title: "Your subscription has expired",
+      message: `Renew your subscription to continue managing your gym.${end ? ` It expired on ${end}.` : ""} You can still see everything — adding members, taking payments and other changes are paused until you renew. Nothing has been deleted.`,
+      ctaLabel: "Renew subscription",
     };
   }
+
   if (access.state === "grace") {
     const d = access.daysUntilReadOnly ?? 0;
     return {
-      tone: "warn",
-      message: `Your package expired. You have ${d} ${d === 1 ? "day" : "days"} of full access left before the dashboard becomes read-only.`,
+      tone: "stop",
+      title: "Your subscription has expired",
+      message: `Renew your subscription to continue managing your gym. You have ${plural(d, "day")} of full access left before the dashboard becomes read-only.`,
+      ctaLabel: "Renew subscription",
     };
   }
-  const left = access.daysUntilExpiry;
-  if (left !== null && left <= 7) {
+
+  const d = access.daysUntilExpiry;
+  if (d === null || d > NOTICE_WINDOW_DAYS) return null;
+
+  if (access.state === "trialing") {
     return {
-      tone: access.state === "trialing" ? "warn" : "info",
-      message:
-        access.state === "trialing"
-          ? `Your trial ends in ${left} ${left === 1 ? "day" : "days"}. Choose a package to keep full access.`
-          : `Your package renews in ${left} ${left === 1 ? "day" : "days"}.`,
+      tone: "warn",
+      title: d <= 0 ? "Your trial ends today" : `Your trial ends in ${plural(d, "day")}`,
+      message: "Upgrade your plan to continue using MyFitDesk without interruption.",
+      ctaLabel: "View plans",
     };
   }
-  return null;
+
+  // Cancelled and running out: it will not renew itself, so this is the
+  // last window in which the owner can keep the account without a gap.
+  if (access.status === "cancelled") {
+    return {
+      tone: "warn",
+      title: d <= 0 ? "Your subscription ends today" : `Your subscription ends in ${plural(d, "day")}`,
+      message: `Your plan is cancelled and won't renew${end ? ` after ${end}` : ""}. Renew to keep managing your gym without interruption.`,
+      ctaLabel: "Renew subscription",
+    };
+  }
+
+  // Paid, still active, but close to the end. Renewal is manual here, so
+  // this is a genuine to-do rather than a courtesy heads-up.
+  return {
+    tone: "warn",
+    title: d <= 0 ? "Your subscription ends today" : `Your subscription renews in ${plural(d, "day")}`,
+    message: `Renew${end ? ` by ${end}` : ""} to continue using MyFitDesk without interruption.`,
+    ctaLabel: "Renew subscription",
+  };
 }

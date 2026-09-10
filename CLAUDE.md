@@ -3181,6 +3181,72 @@ that matches nobody -> Add new member -> Pay later, and came back to the payment
 new member selected and "₹1,800.00 outstanding". All three test members and their rows were
 deleted afterwards.
 
+### Account subscription status in the dashboard header
+
+The gym's own MyFitDesk subscription was only visible by navigating to the Subscription sidebar
+page. It is account-level information, so it is now on every dashboard screen — **without adding a
+card to Overview when the account is healthy**, and without touching the member-membership tiles
+(Active Memberships / Total Members / Expiring in 7 Days / Expired), which are a different concept
+entirely and were deliberately not merged with it.
+
+- **No new source of truth, no new query.** `resolveBillingAccess()` already runs once per request
+  inside `getSessionContext()` and is on `ctx.billing` for every dashboard render, so the pill and
+  the banner are pure presentation over it. Nothing here re-derives an expiry date or re-reads
+  `organization_subscriptions`.
+- **`BillingAccess` gained `status`** (the raw `trialing | active | cancelled`, null with no row).
+  This was the one genuine gap: a **cancelled** package inside its paid period resolves to `state:
+  "active"` — correct, it stays fully usable — so without the raw status the header would have said
+  "Renews 24 Sep" about a subscription that will do no such thing. `state` says what is true today;
+  `status` says what happens next, and anything wording a renewal needs both.
+- **`SubscriptionStatusPill`** (`features/billing/components/`) sits immediately before the
+  notifications bell, `h-[34px]` to match the bell and avatar badge. Owner-only, matching
+  `/dashboard/billing` itself (which refuses non-owners) and the Subscription nav item — sending
+  staff there would be a dead end. Staff/trainers still learn why writes are paused from
+  BillingBanner, which everyone sees.
+- **Responsive by dropping the detail half, not by truncating it**: below `sm` the pill renders
+  "Trial · 5d" / "Active" / "Cancelled" / "Expired" (≤13 chars, asserted by a test), with the full
+  sentence in `title`/`aria-label`. A clipped date is worse than an absent one.
+- **`billingNotice()` reshaped** to `{ tone, title, message, ctaLabel }` — the banner is now the
+  requested title + body + button rather than a one-line link, and it still returns null for a
+  healthy account, so the dashboard stays uncluttered for the gyms that are fine. It now also
+  distinguishes a *cancelled* plan running out ("won't renew after 14 Sep") from a paid one due for
+  renewal. Copy for both surfaces lives beside each other in `access.ts` so they cannot drift into
+  describing the same subscription two different ways.
+- **A paid subscription inside 7 days is treated as action-needed, not an FYI.** Renewal here is
+  manual — auto-debit is not built — so "Your package renews in 5 days" was passive about something
+  only the owner can do. It now asks.
+- **Dates are formatted in the gym's own timezone** (`organizations.default_timezone`), via a shared
+  `formatBillingDate()`. `current_period_end` is a `timestamptz`, and the billing and onboarding
+  pages were each formatting it with a local zone-naive `toLocaleDateString`, which puts an IST gym
+  a day out for the last 5½ hours of every day — the same class of bug P0.1 fixed everywhere else.
+  Both pages now use the shared helper, so the header and the Subscription page cannot disagree.
+  It also assembles from `formatToParts` and trims the month to three characters: ICU's `en-GB`
+  renders September as **"Sept"**, the wart already recorded under the receipt-redesign section,
+  which is wide enough to matter in a compact pill.
+- **The Subscription page keeps its job** (plan, dates, history, packages, renew) and gained only
+  cancelled-awareness so it does not contradict the header: the pill reads "Cancelled", the field
+  label reads "Ends on" rather than "Renews on", and the sentence says it won't renew.
+- **`BranchSwitchSheet`'s org-name eyebrow gained `truncate`** (the branch name beside it always had
+  it). It wrapped to three or four lines for a long gym name on a phone, and the pill's width made
+  that worse — measured, then fixed, so the header stays a uniform two-line block.
+- **Verified**: `npm run test:billing-status` (**20/20**, wired into `npm test`) walks the whole
+  lifecycle — trial → ending soon → ends today → expired → paid → renewal approaching → cancelled →
+  billing period ends → read-only — plus no-subscription-row, an unparseable date, zero grace days,
+  the IST/UTC boundary, the year rollover, and "the banner appears only when there is something to
+  do". **Mutation-tested**: making cancelled indistinguishable from active, and dropping the
+  timezone, each turn 20/20 into 19/20.
+  Then **rendered and measured in headless Chromium over CDP** (a throwaway `/dev-billing-pill`
+  route, since this session has no Supabase egress or credentials to sign in with; route and its
+  placeholder `.env.local` both deleted afterwards): all ten states at 375 / 414 / 768 / 1280 —
+  zero horizontal overflow, zero console errors, header overflow 0 in every case, pill a uniform
+  34px, month rendering "Sep", and the three tones resolving to sand / accent-outline /
+  filled-accent as intended. `tsc`, `eslint` (0 errors) and `next build` all clean.
+- **Not verified**: no signed-in browser pass against live data was possible from this session (no
+  egress, no credentials), so the pill has not been seen against a real organization's own
+  subscription row, and the click-through to `/dashboard/billing` is type-checked and
+  production-built but unclicked. Every state was driven from real `resolveBillingAccess` output
+  rather than hand-written props, so what is unproven is the data reaching it, not the rendering.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
