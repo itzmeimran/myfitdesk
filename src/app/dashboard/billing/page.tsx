@@ -18,6 +18,8 @@ import { PackagePicker } from "@/features/billing/components/PackagePicker";
 import { PlanPicker } from "@/features/billing/components/PlanPicker";
 import { BillingCheckoutButton } from "@/features/billing/components/BillingCheckoutButton";
 import { PlanCheckoutButton } from "@/features/billing/components/PlanCheckoutButton";
+import { PlanUsagePanel } from "@/features/billing/components/PlanUsagePanel";
+import { getPlanUsage } from "@/features/billing/plan-usage";
 
 /** Dates here are formatted in the gym's own timezone, not the server's —
  * see formatBillingDate. `current_period_end` is a timestamptz, so an IST
@@ -106,6 +108,7 @@ export default async function BillingPage({
   const access = ctx.billing;
   const configured = isPlatformBillingConfigured();
   const planName = subscription?.packageName ?? "MyFitDesk";
+  const usage = await getPlanUsage(supabase, ctx);
   const periodEndIso = subscription?.currentPeriodEnd ?? null;
   const timeZone = ctx.organization.default_timezone;
 
@@ -203,6 +206,8 @@ export default async function BillingPage({
           </p>
         ) : null}
       </section>
+
+      <PlanUsagePanel usage={usage} />
 
       {/* ── Packages ─────────────────────────────────────────────────── */}
       <section className="flex flex-col gap-3">

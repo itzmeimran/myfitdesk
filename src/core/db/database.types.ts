@@ -645,6 +645,26 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["notification_preferences"]["Insert"]>;
         Relationships: [];
       };
+      user_preferences: {
+        Row: {
+          user_id: string;
+          bell_show_expiring: boolean;
+          bell_show_pending_payments: boolean;
+          weekly_digest_opt_in: boolean;
+          show_plan_usage_widget: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          bell_show_expiring?: boolean;
+          bell_show_pending_payments?: boolean;
+          weekly_digest_opt_in?: boolean;
+          show_plan_usage_widget?: boolean;
+        };
+        Update: Partial<Database["public"]["Tables"]["user_preferences"]["Insert"]>;
+        Relationships: [];
+      };
       whatsapp_integrations: {
         Row: {
           id: string;

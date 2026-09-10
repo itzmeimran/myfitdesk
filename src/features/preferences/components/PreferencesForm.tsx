@@ -1,0 +1,133 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import { updateUserPreferences, type UpdateUserPreferencesState } from "@/features/preferences/actions";
+import { Toggle } from "@/components/Toggle";
+import { ButtonLabel } from "@/components/ButtonLabel";
+import { SaveIcon } from "@/core/ui/icons";
+
+const initialState: UpdateUserPreferencesState = { error: null };
+
+/**
+ * Personal preferences — belong to the signed-in user, not the gym, so
+ * unlike every other Settings form this one has no `ctx.role === "owner"`
+ * gate: RLS (`user_preferences_update_own`) already refuses a write to
+ * anyone but the caller's own row, and every role has preferences worth
+ * setting (the bell toggles apply to staff and trainers too).
+ *
+ * Deliberately separate from ReminderPreferencesForm just above it in
+ * Settings — that form is gym policy ("does this gym remind ITS MEMBERS"),
+ * owner-only, stored in notification_preferences; this one is personal
+ * ("what does THIS PERSON want to see"), stored in user_preferences
+ * (migration 0057). Keeping the two forms apart is deliberate, not an
+ * oversight — merging them would blur exactly the scope boundary this
+ * audit was asked to draw.
+ */
+export function PreferencesForm({
+  bellShowExpiring,
+  bellShowPendingPayments,
+  weeklyDigestOptIn,
+  showPlanUsageWidget,
+  canSeePendingPayments,
+  canSeePlanUsage,
+}: {
+  bellShowExpiring: boolean;
+  bellShowPendingPayments: boolean;
+  weeklyDigestOptIn: boolean;
+  showPlanUsageWidget: boolean;
+  /** Trainers have no payment access at all (payments_select RLS) — showing
+   * this toggle to one would control a section they can never see anyway. */
+  canSeePendingPayments: boolean;
+  /** Plan/subscription data is owner-only everywhere else in the app — see
+   * canSeeFinancialReports's neighbor, and /dashboard/billing's own
+   * owner-only gate — so only an owner gets a reason to hide its widget. */
+  canSeePlanUsage: boolean;
+}) {
+  const [state, formAction, pending] = useActionState(updateUserPreferences, initialState);
+  const [expiring, setExpiring] = useState(bellShowExpiring);
+  const [pendingPayments, setPendingPayments] = useState(bellShowPendingPayments);
+  const [digest, setDigest] = useState(weeklyDigestOptIn);
+  const [planUsage, setPlanUsage] = useState(showPlanUsageWidget);
+
+  return (
+    <form action={formAction} className="flex flex-col gap-3 border-[1.5px] border-line p-4">
+      {/* Fields hidden from a role that can't see the thing they control
+          still round-trip their existing value, rather than silently
+          flipping to false the moment a trainer saves this form. */}
+      {!canSeePendingPayments && bellShowPendingPayments ? (
+        <input type="hidden" name="bellShowPendingPayments" value="on" />
+      ) : null}
+      {!canSeePlanUsage && showPlanUsageWidget ? (
+        <input type="hidden" name="showPlanUsageWidget" value="on" />
+      ) : null}
+
+      <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
+        Personal preferences
+      </span>
+      <p className="text-[11.5px] leading-relaxed text-mute">
+        These are yours alone — signing in on another device keeps them, and changing them never
+        affects a colleague&apos;s view.
+      </p>
+
+      <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
+        <Toggle
+          name="bellShowExpiring"
+          checked={expiring}
+          onChange={setExpiring}
+          label="Show expiring memberships in the bell"
+          hint="The notifications sheet's list of members expiring this week."
+        />
+      </div>
+
+      {canSeePendingPayments ? (
+        <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
+          <Toggle
+            name="bellShowPendingPayments"
+            checked={pendingPayments}
+            onChange={setPendingPayments}
+            label="Show pending payments in the bell"
+            hint="Payments still waiting on a UPI confirmation."
+          />
+        </div>
+      ) : null}
+
+      <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
+        <Toggle
+          name="weeklyDigestOptIn"
+          checked={digest}
+          onChange={setDigest}
+          label="Receive the weekly owner digest"
+          hint="Only sent when this gym's weekly digest is switched on above, and only to owners."
+        />
+      </div>
+
+      {canSeePlanUsage ? (
+        <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
+          <Toggle
+            name="showPlanUsageWidget"
+            checked={planUsage}
+            onChange={setPlanUsage}
+            label="Show plan usage on Overview"
+            hint="A compact members/staff/validity summary. Full detail always stays on Subscription."
+          />
+        </div>
+      ) : null}
+
+      {state.error ? (
+        <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
+          {state.error}
+        </p>
+      ) : null}
+
+      <button
+        type="submit"
+        disabled={pending}
+        className="flex items-center justify-center press-scale bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi disabled:pointer-events-none disabled:opacity-60"
+      >
+        <ButtonLabel icon={SaveIcon} pending={pending}>
+          {pending ? "Saving…" : "Save preferences"}
+        </ButtonLabel>
+      </button>
+    </form>
+  );
+}

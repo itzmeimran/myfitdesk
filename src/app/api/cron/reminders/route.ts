@@ -508,25 +508,47 @@ async function runWeeklyDigest(
   return anySent;
 }
 
-/** Every owner of this gym who has a real email address to send to.
- * Owner-provisioned staff logins use a synthetic
- * `@staff.myfitdesk.internal` address that no inbox exists for, so those
- * are excluded rather than bounced. */
+/** Every owner of this gym who has a real email address to send to, and who
+ * hasn't personally opted out (user_preferences.weekly_digest_opt_in,
+ * migration 0057 — a personal preference layered on top of this gym's own
+ * "send a digest at all" toggle, notification_preferences.
+ * weekly_digest_enabled, already checked by the caller). Owner-provisioned
+ * staff logins use a synthetic `@staff.myfitdesk.internal` address that no
+ * inbox exists for, so those are excluded rather than bounced. */
 async function digestRecipients(
   supabase: ReturnType<typeof createServiceClient>,
   organizationId: string,
 ): Promise<{ email: string; name: string }[]> {
   const { data, error } = await supabase
     .from("staff_memberships")
-    .select("email, first_name, last_name")
+    .select("user_id, email, first_name, last_name")
     .eq("organization_id", organizationId)
     .eq("role", "owner");
   if (error) throw new Error(error.message);
 
-  return (data ?? [])
-    .filter((row): row is typeof row & { email: string } =>
-      Boolean(row.email) && !row.email!.endsWith("@staff.myfitdesk.internal"),
-    )
+  const owners = (data ?? []).filter((row): row is typeof row & { email: string } =>
+    Boolean(row.email) && !row.email!.endsWith("@staff.myfitdesk.internal"),
+  );
+  if (owners.length === 0) return [];
+
+  // Migration 0057 may not be applied yet — degrade to "nobody has opted
+  // out" (the column's own default) rather than dropping every recipient
+  // this gym's digest would otherwise reach.
+  const { data: prefs, error: prefsError } = await supabase
+    .from("user_preferences")
+    .select("user_id, weekly_digest_opt_in")
+    .in(
+      "user_id",
+      owners.map((o) => o.user_id),
+    );
+  if (prefsError && !isMissingTableError(prefsError)) throw new Error(prefsError.message);
+
+  const optedOut = new Set(
+    (prefs ?? []).filter((p) => !p.weekly_digest_opt_in).map((p) => p.user_id),
+  );
+
+  return owners
+    .filter((row) => !optedOut.has(row.user_id))
     .map((row) => ({
       email: row.email,
       name: displayName({ firstName: row.first_name, lastName: row.last_name, email: row.email }),

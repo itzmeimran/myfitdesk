@@ -104,6 +104,9 @@ export async function createMember(
 
   revalidatePath("/dashboard/members");
   revalidatePath("/dashboard");
+  // Plan usage (Members bar) changes with every member added — see
+  // features/billing/plan-usage.ts.
+  revalidatePath("/dashboard/billing");
 
   const memberFullName = [parsed.data.firstName, parsed.data.lastName].filter(Boolean).join(" ");
   await createNotification(supabase, {
@@ -608,6 +611,7 @@ export async function deleteMember(
 
   revalidatePath("/dashboard/members");
   revalidatePath("/dashboard");
+  revalidatePath("/dashboard/billing");
 
   return { error: null, ok: true };
 }
@@ -680,6 +684,7 @@ export async function restoreMember(formData: FormData): Promise<void> {
   revalidatePath("/dashboard/members");
   revalidatePath("/dashboard/members/deleted");
   revalidatePath("/dashboard");
+  revalidatePath("/dashboard/billing");
 }
 
 const sendRenewalReminderSmsSchema = z.object({

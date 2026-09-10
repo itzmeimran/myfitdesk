@@ -67,7 +67,13 @@ export async function planLimitError(
  * failing closed would refuse to add a member at every gym the moment the
  * function was missing.
  */
-async function countResource(
+/**
+ * Exported for `features/billing/plan-usage.ts` (the Plan Usage panel on
+ * Subscription/Overview) — the exact same count `planLimitError` checks a
+ * write against, reused rather than re-implemented so "how many members can
+ * I add" and "how many members am I using" can never disagree.
+ */
+export async function countResource(
   supabase: SupabaseClient<Database>,
   organizationId: string,
   resource: PlanLimitResource,

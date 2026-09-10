@@ -19,6 +19,8 @@ import { displayName } from "@/core/text/display-name";
 import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { AddPaymentGlobalSheet } from "@/features/payments/components/AddPaymentGlobalSheet";
+import { PlanUsageCompact } from "@/features/billing/components/PlanUsageCompact";
+import { getPlanUsage } from "@/features/billing/plan-usage";
 
 function waLink(phone: string, memberName: string): string {
   const digits = phone.replace(/[^0-9]/g, "");
@@ -67,7 +69,14 @@ async function OverviewStats({
 }) {
   const supabase = await createClient();
 
-  const [stats, revenue, branchStrip, expiringSoon, lapsed] = await Promise.all([
+  // Plan/subscription data is owner-only (same rule as revenue — see
+  // showFinancials), further gated by this viewer's own personal
+  // "show plan usage on Overview" preference (user_preferences, migration
+  // 0057). The compact widget is the same getPlanUsage() the Subscription
+  // page's detailed panel reads, so the two numbers can never disagree.
+  const showPlanUsage = showFinancials && ctx.preferences.showPlanUsageWidget;
+
+  const [stats, revenue, branchStrip, expiringSoon, lapsed, planUsage] = await Promise.all([
     getOverviewStats(supabase, ctx.organization.id, branchId, tz),
     showFinancials
       ? getRevenueSummary(supabase, ctx.organization.id, branchId, tz)
@@ -79,6 +88,7 @@ async function OverviewStats({
     ),
     getExpiringSoon(supabase, ctx.organization.id, branchId, tz),
     getLapsedSummary(supabase, ctx.organization.id, branchId, tz),
+    showPlanUsage ? getPlanUsage(supabase, ctx) : Promise.resolve(null),
   ]);
 
   const tiles = [
@@ -130,6 +140,8 @@ async function OverviewStats({
             duesHref={`/dashboard/payments${branchSuffix}&dues=1`}
           />
           ) : null}
+
+          {planUsage ? <PlanUsageCompact usage={planUsage} /> : null}
 
           {ctx.branches.length > 1 ? (
             <div className="flex flex-col gap-2.5">

@@ -7,6 +7,9 @@ import { createClient } from "@/core/db/server-client";
 import { GEO } from "@/features/settings/geo";
 import { toE164 } from "@/core/phone/normalize";
 import { MAX, RANGE, emailField, labelField, lineField } from "@/core/validation/limits";
+import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
+import { processLogoImage } from "@/core/storage/process-logo-image";
+import { gymLogoKey, uploadGymLogoObject, deleteGymLogoObject } from "@/core/storage/gym-logo-storage";
 
 const updateGymProfileSchema = z.object({
   name: labelField("Name this gym."),
@@ -125,24 +128,88 @@ export async function updateGymProfile(
   return { fieldErrors: {}, formError: null };
 }
 
-const setGymLogoSchema = z.object({
-  logoUrl: z.string().url().max(2048, "That URL is too long.").nullable(),
-});
+export type ReplaceGymLogoState = { url: string | null; error: string | null };
 
-/** Persists the public URL uploadGymLogo() already wrote to Supabase
- * Storage — the upload itself happens client-side (see
- * src/core/storage/upload-gym-logo.ts), this just records it on the org
- * row. Owner-only, same gate as every other gym-profile field
- * (updateGymProfile above); also enforced at the storage layer itself by
- * the gym-logos bucket's own RLS policies (migration 0018), so a
- * non-owner can't upload a replacement file even if they called the
- * storage API directly. Pass null to remove an existing logo. */
-export async function setGymLogo(logoUrl: string | null): Promise<{ error: string | null }> {
-  const parsed = setGymLogoSchema.safeParse({ logoUrl });
-  if (!parsed.success) {
-    return { error: "Couldn't save this logo." };
+/**
+ * Uploads and persists a gym's logo, server-side end to end — replaces the
+ * old two-step "resize in the browser, upload straight to Supabase Storage,
+ * then a Server Action just records the URL" pipeline
+ * (core/storage/upload-gym-logo.ts, now deleted), which is exactly the
+ * shape member-avatar uploads moved off of in the earlier R2 hardening pass
+ * and for the same two reasons: a client-side upload can only ever target
+ * Supabase Storage's own client SDK, never R2 (whose credentials must stay
+ * server-only), and nothing server-side ever re-validated that the uploaded
+ * bytes were really an image. Mirrors replaceMemberAvatar's own shape
+ * (features/members/actions.ts) closely — same size cap, same Sharp
+ * validate-by-decoding step, same "processed but not yet uploaded" failure
+ * safety — with `fit: "contain"` instead of a square crop (see
+ * process-logo-image.ts) and a durable, provider-appropriate URL
+ * (core/storage/gym-logo-storage.ts) rather than a resolved-per-request one,
+ * since this URL gets embedded directly in emails.
+ *
+ * Owner-only, same gate as every other gym-profile field (updateGymProfile
+ * above); also enforced at the storage layer by the gym-logos bucket's own
+ * RLS policies (migration 0018) for the Supabase provider.
+ */
+export async function replaceGymLogo(formData: FormData): Promise<ReplaceGymLogoState> {
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    return { url: null, error: "Only an owner can change the gym's logo." };
   }
 
+  const file = formData.get("file");
+  if (!(file instanceof File)) {
+    return { url: null, error: "Choose an image to upload." };
+  }
+  if (!file.type.startsWith("image/")) {
+    return { url: null, error: "Choose an image file." };
+  }
+  if (file.size > MAX_AVATAR_UPLOAD_BYTES) {
+    return { url: null, error: `Image size must be less than ${AVATAR_MAX_SIZE_LABEL}.` };
+  }
+
+  let processed;
+  try {
+    const bytes = Buffer.from(await file.arrayBuffer());
+    processed = await processLogoImage(bytes);
+  } catch (err) {
+    // Nothing has been uploaded — the existing logo, if any, is untouched.
+    return { url: null, error: err instanceof Error ? err.message : "Couldn't process this image." };
+  }
+
+  const supabase = await createClient();
+  const key = gymLogoKey(ctx.organization.id);
+  const { url, error: uploadError } = await uploadGymLogoObject(
+    supabase,
+    key,
+    processed.buffer,
+    processed.contentType,
+  );
+  if (uploadError || !url) {
+    return { url: null, error: uploadError ?? "Couldn't upload this logo." };
+  }
+
+  const { error: updateError } = await supabase
+    .from("organizations")
+    .update({ logo_url: url })
+    .eq("id", ctx.organization.id);
+
+  if (updateError) {
+    // Uploaded but nothing points at it yet — remove the orphan rather than
+    // leaving it in storage, and leave the org's existing logo as it was.
+    await deleteGymLogoObject(supabase, key);
+    return { url: null, error: `Couldn't save this logo: ${updateError.message}` };
+  }
+
+  revalidatePath("/dashboard", "layout");
+  return { url, error: null };
+}
+
+/** Clears the gym's logo and deletes the underlying file. The key is
+ * deterministic (gymLogoKey), so — unlike member avatars, which have to
+ * carry a legacy fallback for a pre-deterministic-key file — there's never
+ * a stored path to look up first. */
+export async function removeGymLogo(): Promise<{ error: string | null }> {
   const ctx = await getSessionContext();
   if (ctx.role !== "owner") {
     return { error: "Only an owner can change the gym's logo." };
@@ -151,12 +218,14 @@ export async function setGymLogo(logoUrl: string | null): Promise<{ error: strin
   const supabase = await createClient();
   const { error } = await supabase
     .from("organizations")
-    .update({ logo_url: parsed.data.logoUrl })
+    .update({ logo_url: null })
     .eq("id", ctx.organization.id);
 
   if (error) {
-    return { error: `Couldn't save this logo: ${error.message}` };
+    return { error: `Couldn't remove this logo: ${error.message}` };
   }
+
+  await deleteGymLogoObject(supabase, gymLogoKey(ctx.organization.id));
 
   revalidatePath("/dashboard", "layout");
   return { error: null };

@@ -16,9 +16,11 @@ import { ExportMembersButton } from "@/features/settings/components/ExportMember
 import { ChangePasswordForm } from "@/features/settings/components/ChangePasswordForm";
 import { DeleteAccountSheet } from "@/features/settings/components/DeleteAccountSheet";
 import { OwnerNameForm } from "@/features/settings/components/OwnerNameForm";
+import { PreferencesForm } from "@/features/preferences/components/PreferencesForm";
 import { signOut } from "@/features/auth/actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { SignOutIcon } from "@/core/ui/icons";
+import { canHandlePayments } from "@/core/auth/permissions";
 
 // WhatsApp Business messaging and the Razorpay payment-gateway connection
 // are temporarily hidden from Settings — see the requirement to keep
@@ -60,6 +62,15 @@ export default async function SettingsPage() {
         </div>
         <p className="text-[11.5px] text-mute">Only an owner can change these settings.</p>
 
+        <PreferencesForm
+          bellShowExpiring={ctx.preferences.bellShowExpiring}
+          bellShowPendingPayments={ctx.preferences.bellShowPendingPayments}
+          weeklyDigestOptIn={ctx.preferences.weeklyDigestOptIn}
+          showPlanUsageWidget={ctx.preferences.showPlanUsageWidget}
+          canSeePendingPayments={canHandlePayments(ctx.role)}
+          canSeePlanUsage={false}
+        />
+
         <ChangePasswordForm />
 
         <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
@@ -85,7 +96,7 @@ export default async function SettingsPage() {
     <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <h1 className="font-display text-2xl tracking-[-0.025em]">Settings</h1>
 
-      <GymLogoUpload organizationId={org.id} gymName={org.name} logoUrl={org.logo_url} />
+      <GymLogoUpload gymName={org.name} logoUrl={org.logo_url} />
 
       <GymProfileForm
         name={org.name}
@@ -115,6 +126,15 @@ export default async function SettingsPage() {
         timeZone={org.default_timezone}
       />
       <MembershipPolicyForm gracePeriodDays={org.grace_period_days} weekStart={org.week_start} />
+
+      <PreferencesForm
+        bellShowExpiring={ctx.preferences.bellShowExpiring}
+        bellShowPendingPayments={ctx.preferences.bellShowPendingPayments}
+        weeklyDigestOptIn={ctx.preferences.weeklyDigestOptIn}
+        showPlanUsageWidget={ctx.preferences.showPlanUsageWidget}
+        canSeePendingPayments={canHandlePayments(ctx.role)}
+        canSeePlanUsage
+      />
 
       <ChangePasswordForm />
 

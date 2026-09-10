@@ -39,13 +39,22 @@ export async function getNotificationsSummary(branchId?: string | null): Promise
 
   // Trainers have no payment access at all (payments_select RLS excludes
   // them) — skip those two queries rather than let them fail under RLS.
-  const canSeePayments = canHandlePayments(ctx.role);
+  // A user can additionally turn either section off for themselves
+  // (user_preferences.bell_show_*, Settings' "Personal preferences" card) —
+  // that's a personal display choice, independent of what RLS would allow
+  // them to see.
+  const canSeePayments = canHandlePayments(ctx.role) && ctx.preferences.bellShowPendingPayments;
+  const showExpiring = ctx.preferences.bellShowExpiring;
 
   const supabase = await createClient();
   const tz = ctx.currentBranch.timezone;
   const [expiring, stats, pendingPayments, revenue] = await Promise.all([
-    getExpiringSoon(supabase, ctx.organization.id, ctx.currentBranch.id, tz),
-    getOverviewStats(supabase, ctx.organization.id, ctx.currentBranch.id, tz),
+    showExpiring
+      ? getExpiringSoon(supabase, ctx.organization.id, ctx.currentBranch.id, tz)
+      : Promise.resolve([]),
+    showExpiring
+      ? getOverviewStats(supabase, ctx.organization.id, ctx.currentBranch.id, tz)
+      : Promise.resolve(null),
     canSeePayments
       ? listPendingConfirmationPayments(supabase, ctx.organization.id, ctx.currentBranch.id)
       : Promise.resolve([]),
@@ -57,9 +66,9 @@ export async function getNotificationsSummary(branchId?: string | null): Promise
   return {
     branchName: ctx.currentBranch.name,
     expiring,
-    expiringTotal: stats.expiringIn7Days,
+    expiringTotal: stats?.expiringIn7Days ?? 0,
     pendingPayments,
-    pendingTotal: revenue.pendingCount,
+    pendingTotal: canSeePayments ? revenue.pendingCount : 0,
   };
 }
 

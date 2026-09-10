@@ -3,28 +3,30 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
-import { uploadGymLogo } from "@/core/storage/upload-gym-logo";
-import { setGymLogo } from "@/features/settings/actions";
+import { replaceGymLogo, removeGymLogo } from "@/features/settings/actions";
+import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { UploadImageIcon, DeleteIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
 /**
- * Owner-only gym logo uploader for Settings — same two-step pattern as
- * AddMemberForm's photo picker (upload to Storage client-side, then a
- * Server Action just persists the returned URL), except immediate rather
- * than deferred: the organization row already exists here, so there's no
- * "wait for a real id first" step to defer past. Falls back to the same
- * ink/hi monogram badge every other gym-initials spot in this app uses
- * (BranchSwitchSheet's header badge, ReceiptPreview) when no logo is set —
- * this component's preview is just that same convention made editable.
+ * Owner-only gym logo uploader for Settings. The bytes are sent to
+ * replaceGymLogo (features/settings/actions.ts) as a Server Action
+ * argument, the same imperative-FormData pattern MemberAvatarUpload uses —
+ * processed with Sharp and uploaded through the storage-provider-
+ * independent gym-logo service (core/storage/gym-logo-storage.ts: Supabase
+ * Storage today, Cloudflare R2 once AVATAR_STORAGE_PROVIDER=r2) rather than
+ * the old client-side canvas-resize-then-direct-upload path, which could
+ * only ever target Supabase and never re-validated the uploaded bytes were
+ * really an image. Falls back to the same ink/hi monogram badge every other
+ * gym-initials spot in this app uses (BranchSwitchSheet's header badge,
+ * ReceiptPreview) when no logo is set — this component's preview is just
+ * that same convention made editable.
  */
 export function GymLogoUpload({
-  organizationId,
   gymName,
   logoUrl,
 }: {
-  organizationId: string;
   gymName: string;
   logoUrl: string | null;
 }) {
@@ -41,19 +43,27 @@ export function GymLogoUpload({
     e.target.value = "";
     if (!file || pending) return;
 
+    if (!file.type.startsWith("image/")) {
+      toast.error("Choose an image file.");
+      return;
+    }
+    if (file.size > MAX_AVATAR_UPLOAD_BYTES) {
+      toast.error(`Image size must be less than ${AVATAR_MAX_SIZE_LABEL}.`);
+      return;
+    }
+
     setPending(true);
     const localPreview = URL.createObjectURL(file);
     setPreviewUrl(localPreview);
 
     try {
-      const uploadResult = await uploadGymLogo(file, organizationId);
-      if (uploadResult.error || !uploadResult.url) {
-        throw new Error(uploadResult.error ?? "Couldn't upload this logo.");
+      const formData = new FormData();
+      formData.set("file", file);
+      const result = await replaceGymLogo(formData);
+      if (result.error || !result.url) {
+        throw new Error(result.error ?? "Couldn't upload this logo.");
       }
-      const saveResult = await setGymLogo(uploadResult.url);
-      if (saveResult.error) {
-        throw new Error(saveResult.error);
-      }
+      setPreviewUrl(result.url);
       toast.success("Logo updated.");
       router.refresh();
     } catch (err) {
@@ -71,7 +81,7 @@ export function GymLogoUpload({
     const previous = previewUrl;
     setPreviewUrl(null);
     try {
-      const result = await setGymLogo(null);
+      const result = await removeGymLogo();
       if (result.error) throw new Error(result.error);
       toast.success("Logo removed.");
       router.refresh();

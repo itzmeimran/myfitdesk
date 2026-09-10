@@ -3302,6 +3302,94 @@ entirely and were deliberately not merged with it.
   production-built but unclicked. Every state was driven from real `resolveBillingAccess` output
   rather than hand-written props, so what is unproven is the data reaching it, not the rendering.
 
+### Personal preferences (migration `0057`) and Plan Usage, gym logo onto the avatar-storage R2 pipeline
+
+An audit of Settings found every existing "preference" already correctly scoped to the gym
+(`organizations`, `notification_preferences` — the member-facing reminder policy, not a personal
+setting) — nothing was actually mis-scoped. What was genuinely missing was a place for a setting
+that belongs to *the signed-in person*, independent of which gym they're looking at, and a way to
+see how much of the subscribed MyFitDesk package a gym is actually using.
+
+- **`user_preferences`** (one row per `auth.users` id, RLS: select/insert/update restricted to
+  `user_id = auth.uid()`, no owner carve-out — unlike almost every other table here, a colleague's
+  preferences are none of an owner's business): `bell_show_expiring` / `bell_show_pending_payments`
+  (what the notifications bell's ephemeral summary offers, separate from `notification_reads`'
+  per-user *read state* — this gates content, not seen/unseen), `weekly_digest_opt_in` (layered on
+  top of `notification_preferences.weekly_digest_enabled`, which stays the gym's own "send one at
+  all" switch — this is "does *this* owner personally want it," checked in `digestRecipients()` in
+  `src/app/api/cron/reminders/route.ts`), and `show_plan_usage_widget` (Overview's compact widget,
+  below). Lazy-row, same convention `notification_preferences` already established: no row means
+  the column defaults, so an existing user needs no backfill and a new one needs no insert trigger
+  — `src/features/preferences/{queries,actions}.ts` upsert on first save.
+  `getSessionContext()` resolves this in the same parallel batch as `organization_subscriptions`
+  (session cost stays flat, same trick that batch already relies on), so every dashboard render has
+  `ctx.preferences` for free. Settings' new "Personal preferences" card renders for every role — it
+  is the one form in Settings with no `ctx.role === "owner"` gate, since RLS is what actually
+  restricts a write to the caller's own row and every role has bell preferences worth setting.
+- **Plan Usage** (`src/features/billing/plan-usage.ts`) computes Members/Staff usage and
+  subscription/trial validity from sources that already existed and were already the real limit a
+  write is gated on — nothing here is a second counter that can drift. Members/Staff usage reuses
+  `countResource()` (newly exported from `features/billing/limits.ts`, the exact function
+  `planLimitError` already calls via the `plan_resource_count` RPC — staff is accepted non-owner
+  memberships **plus** pending invitations, one combined limit, not separate staff/trainer caps,
+  since that's what the existing schema and RPC already do); validity reuses `ctx.billing`
+  (`resolveBillingAccess`), the same source the header pill and the Subscription page's status
+  sentence already read. Status tiers (LOW/MEDIUM/HIGH/OVER LIMIT for usage; LOW/MEDIUM/HIGH/EXPIRED
+  for validity, `>30`/`8–30`/`0–7` days) map onto the app's existing three-tone system
+  (`BillingTone` — quiet sand / accent outline / filled accent) via `usageTone()`, not a new colour.
+  A cancelled-but-still-active package reads "Active until \<date\>", never "N days remaining" —
+  same distinction `billingStatusPill` already makes for the header pill, reused rather than
+  re-derived.
+  `PlanUsagePanel` (detailed — Members/Staff bars + validity) sits on `/dashboard/billing` right
+  under the existing "Current plan" section. `PlanUsageCompact` (three lines, coloured dots, no
+  bars, "Details →" link) sits on Overview, gated by both `ctx.role === "owner"` (plan data,
+  same rule as revenue) **and** the viewer's own `show_plan_usage_widget` preference — deliberately
+  thin, per this feature's own "don't duplicate the detail page" instruction. Member/staff/staff-
+  invite mutations (`createMember`, `deleteMember`, `restoreMember`, `inviteStaff`,
+  `revokeInvitation`, `createStaffLogin`, `removeStaffMember`) now also `revalidatePath("/dashboard/
+  billing")`, matching how they already revalidate `/dashboard`/`/dashboard/members`/`/dashboard/
+  staff` — no new realtime channel, consistent with the P2 pass's own recorded decision that member/
+  staff writes aren't time-critical the way a payment is.
+- **Gym logo moved onto the same server-side, provider-abstracted pipeline member avatars already
+  use** — it was the one piece of that R2 hardening pass explicitly left "out of scope," still doing
+  a client-side canvas resize and a direct-to-Supabase-Storage upload (`upload-gym-logo.ts`, now
+  deleted) that could only ever target Supabase and never re-validated the bytes were really an
+  image. `replaceGymLogo`/`removeGymLogo` (`features/settings/actions.ts`) mirror
+  `replaceMemberAvatar`/`removeMemberAvatar` closely: Sharp validates-by-decoding
+  (`process-logo-image.ts`, `fit: "contain"` on a transparent canvas rather than a square crop — a
+  logo shown intact beside the gym's name on a receipt, not cropped into a circle), then uploads
+  through `core/storage/gym-logo-storage.ts`, a second small provider pair sharing the *same*
+  `AVATAR_STORAGE_PROVIDER` switch as member avatars (one object-storage backend for the app, not a
+  second independent toggle). **Deliberately not the same `AvatarStorageProvider` interface**: a
+  logo is embedded as a literal `<img src>` in transactional emails that may be opened days later,
+  so it needs a URL that stays valid indefinitely — the R2 gym-logo provider therefore requires a
+  new optional `R2_PUBLIC_URL_BASE` (a genuinely public bucket/custom domain, not R2's private
+  signed-URL pattern member avatars use) and refuses with a clear error rather than emitting a URL
+  that will later 403 if it's unset. `organizations.logo_url` needed no schema change and no
+  read-site changes across the 18 files that already read it directly — it still stores a full,
+  ready-to-use URL, just written by the server now instead of the browser. `AVATAR_STORAGE_PROVIDER`
+  stays at its existing default (`"supabase"`) — this doesn't flip it, it just makes the gym-logo
+  half genuinely R2-capable once the member-avatar migration and `R2_PUBLIC_URL_BASE` are both
+  actually ready, same "built, not yet the live default" state member avatars are already in.
+- **Verified against the live project** (this session had real Supabase MCP access — `apply_migration`
+  ran `0057` directly, confirmed via `information_schema.columns`/`pg_policies` and `get_advisors`
+  showing no new findings) **and against a real signed-in browser** (headless Chrome over CDP per
+  this project's own established method, signed in as the demo owner): toggling **only** the "Show
+  plan usage on Overview" switch (via `aria-label`, not fragile DOM traversal) left the bell
+  preference switch untouched, persisted through a reload, correctly hid/showed the Overview widget,
+  and both Overview's compact widget and the Subscription page's detailed panel rendered the exact
+  live numbers (Members 54/Unlimited, Staff 2/Unlimited) — independently cross-checked against a
+  direct SQL count of `members`/`staff_memberships`/`staff_invitations`, which matched exactly. The
+  gym-logo upload was driven through a real file input (`DOM.setFileInputFiles`) end to end: the
+  resulting `organizations.logo_url` was fetched directly and confirmed to be a genuine 650-byte
+  WebP image (`RIFF...WEBP` header, `content-type: image/webp`) served from the real `gym-logos`
+  Supabase bucket — then removed again via the UI, confirmed `null` in the database, so no test
+  artifact was left on the demo account. `tsc`, `eslint` (0 errors) and `next build` all clean.
+- **Not verified**: the R2 side of the gym-logo pipeline (`R2_PUBLIC_URL_BASE` unset in this
+  deployment, matching member avatars' own not-yet-flipped state) — only the Supabase provider path
+  was exercised live. The non-owner Settings branch (staff/trainer) renders `PreferencesForm` too
+  but was reasoned from the code's role gates, not clicked through as a non-owner session.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

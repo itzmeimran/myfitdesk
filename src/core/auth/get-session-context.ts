@@ -5,6 +5,7 @@ import { createClient } from "@/core/db/server-client";
 import { isMissingTableError } from "@/core/db/missing-table";
 import { isJwtClockSkewError, JWT_SKEW_RETRY_DELAYS_MS, delay } from "@/core/db/clock-skew";
 import { resolveBillingAccess, type BillingAccess, type SubscriptionRow } from "@/features/billing/access";
+import { DEFAULT_USER_PREFERENCES, type UserPreferences } from "@/features/preferences/queries";
 import type { Database } from "@/core/db/database.types";
 
 type Organization = Database["public"]["Tables"]["organizations"]["Row"];
@@ -24,6 +25,10 @@ export type SessionContext = {
    * from its subscription dates, never from a stored flag. Read it through
    * `assertCanWrite(ctx)` in a mutation rather than testing it by hand. */
   billing: BillingAccess;
+  /** This signed-in user's own personal preferences (migration 0057) — never
+   * a colleague's, and never gym configuration. Defaults when the user has
+   * never saved one (see getUserPreferences's own doc comment). */
+  preferences: UserPreferences;
 };
 
 /**
@@ -94,6 +99,11 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
   // trip: `organization_subscriptions_select` already restricts the caller
   // to their own organization's row, so an unfiltered select returns
   // exactly that one row — the same trick the branches query relies on.
+  //
+  // Preferences join it the same way, for a different reason: it's keyed on
+  // `user_id` directly (RLS: `user_preferences_select_own`), so it never
+  // needed the org resolved first — nothing about this row depends on
+  // anything else in this function.
   const loadSessionRows = (client: Awaited<ReturnType<typeof createClient>>) =>
     Promise.all([
       client
@@ -113,6 +123,7 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
         .from("organization_subscriptions")
         .select("status, current_period_end, grace_days, platform_packages(max_branches, max_members, max_staff)")
         .limit(1),
+      client.from("user_preferences").select("*").eq("user_id", userId).maybeSingle(),
     ]);
 
   // This is the first Supabase call of every single request, and the one
@@ -134,7 +145,7 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
     // retry goes through a client that opts out of it. See createClient.
     results = await loadSessionRows(await createClient({ bustRequestMemoization: true }));
   }
-  const [membershipResult, branchesResult, subscriptionResult] = results;
+  const [membershipResult, branchesResult, subscriptionResult, preferencesResult] = results;
 
   // Billing must never be the reason the whole app fails to load. A missing
   // table (migration 0028 not applied) or any read error degrades to full
@@ -157,6 +168,21 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
       ? { ...rawSubscriptionRow, package_limits: rawSubscriptionRow.platform_packages }
       : null,
   );
+
+  // Same "never the reason the whole app fails to load" treatment as
+  // billing above — migration 0057 not being applied yet, or any transient
+  // read error, degrades to defaults rather than throwing.
+  if (preferencesResult.error && !isMissingTableError(preferencesResult.error)) {
+    console.error("Failed to read user preferences", preferencesResult.error.message);
+  }
+  const preferences: UserPreferences = preferencesResult.data
+    ? {
+        bellShowExpiring: preferencesResult.data.bell_show_expiring,
+        bellShowPendingPayments: preferencesResult.data.bell_show_pending_payments,
+        weeklyDigestOptIn: preferencesResult.data.weekly_digest_opt_in,
+        showPlanUsageWidget: preferencesResult.data.show_plan_usage_widget,
+      }
+    : DEFAULT_USER_PREFERENCES;
 
   const { data: memberships, error: membershipsError } = membershipResult;
 
@@ -239,6 +265,7 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
     branches,
     currentBranch,
     billing,
+    preferences,
   };
 }
 

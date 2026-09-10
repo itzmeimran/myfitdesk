@@ -156,6 +156,10 @@ export async function inviteStaff(
   }
 
   revalidatePath("/dashboard/staff");
+  // A pending invitation counts against the staff cap (see
+  // features/billing/limits.ts's countResourceThroughCallerScope), so the
+  // Plan Usage panel/widget needs a fresh count too.
+  revalidatePath("/dashboard/billing");
   return { error: null };
 }
 
@@ -179,6 +183,7 @@ export async function revokeInvitation(formData: FormData): Promise<void> {
   }
 
   revalidatePath("/dashboard/staff");
+  revalidatePath("/dashboard/billing");
 }
 
 // ─────────────────────────────────────────────────────────────────────────
@@ -312,6 +317,7 @@ export async function createStaffLogin(
   }
 
   revalidatePath("/dashboard/staff");
+  revalidatePath("/dashboard/billing");
   return {
     error: null,
     created: { username: parsed.data.username, password, role: parsed.data.role },
@@ -378,6 +384,7 @@ export async function removeStaffMember(formData: FormData): Promise<void> {
   }
 
   revalidatePath("/dashboard/staff");
+  revalidatePath("/dashboard/billing");
 }
 
 const updateStaffMemberSchema = z.object({

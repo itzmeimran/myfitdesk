@@ -69,9 +69,22 @@ const serverEnvSchema = z.object({
   R2_ACCESS_KEY_ID: z.string().min(1).optional(),
   R2_SECRET_ACCESS_KEY: z.string().min(1).optional(),
   R2_BUCKET_NAME: z.string().min(1).optional(),
-  // "supabase" (default) or "r2" — which provider every *new* avatar write
-  // goes to. Not per-record; see avatar-storage.ts's own doc comment for
-  // why flipping this requires the R2 migration to be fully verified first.
+  // Only needed for the gym-logo half of R2 storage, not member avatars.
+  // Member avatars are served through a short-lived presigned URL (private
+  // bucket, resolved fresh on every render — see r2-avatar-provider.ts); a
+  // gym logo is embedded as a literal <img src> in transactional emails
+  // that may be opened days later, so it needs a URL that stays valid
+  // indefinitely, which a presigned URL cannot provide. This is the base
+  // URL of a *public* R2 bucket/custom domain (Cloudflare's own "Public
+  // Development URL" or a connected custom domain) — set up once in the
+  // R2 dashboard, outside anything code can do. Unset, the gym-logo R2
+  // provider refuses with a clear error rather than emitting a URL that
+  // will 403.
+  R2_PUBLIC_URL_BASE: z.string().url().optional(),
+  // "supabase" (default) or "r2" — which provider every *new* avatar/gym-logo
+  // write goes to. Not per-record; see avatar-storage.ts's own doc comment
+  // for why flipping this requires the R2 migration to be fully verified
+  // first.
   AVATAR_STORAGE_PROVIDER: z.enum(["supabase", "r2"]).default("supabase"),
 });
 
@@ -97,6 +110,7 @@ const parsed = serverEnvSchema.safeParse({
   R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID,
   R2_SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY,
   R2_BUCKET_NAME: process.env.R2_BUCKET_NAME,
+  R2_PUBLIC_URL_BASE: process.env.R2_PUBLIC_URL_BASE,
   AVATAR_STORAGE_PROVIDER: process.env.AVATAR_STORAGE_PROVIDER,
 });
 
@@ -137,5 +151,6 @@ export const serverEnv = {
   R2_ACCESS_KEY_ID: parsed.data.R2_ACCESS_KEY_ID,
   R2_SECRET_ACCESS_KEY: parsed.data.R2_SECRET_ACCESS_KEY,
   R2_BUCKET_NAME: parsed.data.R2_BUCKET_NAME,
+  R2_PUBLIC_URL_BASE: parsed.data.R2_PUBLIC_URL_BASE,
   AVATAR_STORAGE_PROVIDER: parsed.data.AVATAR_STORAGE_PROVIDER,
 };
