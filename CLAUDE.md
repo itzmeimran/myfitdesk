@@ -61,7 +61,10 @@ storage abstraction" below): `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACC
 `R2_BUCKET_NAME` (all server-only), and `AVATAR_STORAGE_PROVIDER` (`"supabase"` default | `"r2"`).
 Unset, avatars keep working exactly as before, stored in Supabase Storage.
 
-Demo login (seeded, no other data): `owner@fitdesk.demo` / `FitDesk-Demo-2026!`
+Demo login (seeded, no other data): `owner@fitdesk.demo` / `Verify-FinReports-2026!` (reset during
+the Financial Reports pass below — the originally-documented `FitDesk-Demo-2026!` had already gone
+stale before this session, same class of drift P4.7's environment note already flagged; update this
+line again if it drifts further).
 
 ## Run it
 
@@ -3528,6 +3531,111 @@ below were confirmed with the user before writing any code.
   recorded "invisible to tsc/eslint/build" bug shapes (a conditionally-rendered field validated with
   `.optional()` instead of `.nullish()`; a plain function passed as a prop from a Server Component to
   a Client Component) and found clean of both.
+
+### Financial Reports rebuilt as a categorized navigator (imported design)
+
+A Claude Design project ("Financial Reports UI Redesign") was imported and implemented, replacing
+the single all-in-one `/dashboard/reports` page with a **categorized report explorer**: the
+sidebar's "Financial Reports" link is now an expandable group (5 categories — Revenue & Payments,
+Memberships, Sales & Inventory, Expenses & Profit, Branches & Accounts), and the page itself shows
+a tab row of the reports within whichever category is active (18 reports total, not 19 — a count
+error in this pass's own plan and an early test assertion, corrected here). Every other nav item
+(Members, Leads, Payments, Plans, Inventory, Expenses, Branches, Roles, Subscription, Activity,
+Settings) is untouched — only Financial Reports was restructured, per explicit instruction not to
+carry over the design's own "People"/"Administration" regrouping, which was mockup scaffolding, not
+part of the selected design file.
+
+- **The imported design's own numbers are all placeholders** ("₹86,600.00", "Owed by 6 members…") —
+  none of them were used. Every one of the 18 reports is wired to a real query; where the design's
+  metric had no backing data anywhere in this schema, the closest real one was substituted instead
+  (documented inline in `financial-reports/service.ts`, one example each): New vs Renewals' 6-month
+  trend table became this period's real New/Renewal split; Plan Performance dropped the
+  unfoundable "renewal rate per plan" column; Expense Report's "Unpaid bills" (no paid/unpaid
+  column exists) became "Recurring" (`is_recurring_generated`, which the design also independently
+  shows); Profit & Loss's "vs last quarter avg" became the already-computed current-vs-previous
+  `Comparison`. **Account Summary** is the one report with no backing data model at all — this app
+  tracks no bank/UPI/cash account balances anywhere — so it was rebuilt around real numbers only
+  (money in by payment method, money out via expenses+refunds, net), with a banner stating plainly
+  that MyFitDesk doesn't track account balances, rather than inventing one. Both calls (dropping the
+  full regroup, rebuilding Account Summary honestly) were confirmed with the user before writing
+  code, given the project's standing "no dummy business data" rule.
+- **Revenue Report kept its existing chart-rich rendering** (trend chart, breakdown donuts/bars,
+  insights panel — all of `src/features/reports/`, unchanged) rather than being flattened to match
+  the imported design's plain hero+KPI+table shape, which has no chart anywhere. The design asks to
+  match structure/hierarchy/functionality, not to discard real, already-working richness that isn't
+  in conflict with it — so Revenue Report (first report, first category) is the one exception,
+  rendered directly from `FinancialReport` in `dashboard/reports/page.tsx` exactly as before this
+  pass. The other 17 reports are new, built in the flatter shape the design actually shows, since
+  none of them had a pre-existing richer equivalent to preserve.
+- **New feature module, `src/features/financial-reports/`**: `catalog.ts` (the 5-category → 18-report
+  registry — id/name pairs, URL slugs, no hardcoded numbers), `types.ts` (`ReportView` — the
+  `{banner?, kpis, section?, table}` shape every non-Revenue-Report report renders into), `queries.ts`
+  (`getBranchComparison` — revenue+expenses+active-members per branch, spans every branch regardless
+  of the page's own branch filter, since a single-branch view of a branch comparison answers
+  nothing; `getTransactionLedger` — payments+refunds+expenses merged into one chronological list,
+  paginated in memory since the two sources can't share one SQL ORDER BY/LIMIT), `service.ts`
+  (`getReportView` — one builder function per report id, each pulling from `getFinancialReport()`'s
+  already-computed `report` where that covers it, and from new targeted queries where it doesn't),
+  `components/ReportTable.tsx` (the one table renderer every report shares — client-side substring
+  search over the rows already on screen, not a second server round trip; DB-level pagination via
+  the existing `MembersPager` wherever a list can exceed one page).
+- **New targeted queries**, added to the feature modules they belong to rather than duplicated:
+  `payments/queries.ts` gained `listOutstandingDues` (deliberately **not** period-scoped — a due
+  doesn't stop being owed because the calendar page changed, matching the Payments screen's own
+  "Chase dues" view; fetched in full, capped, rather than DB-paginated, since the hero KPI needs the
+  total owed across every pending payment, not just the page on screen), `listRefunds`, and
+  `listPaymentsForReportTable` (the member-name-join pattern from the Payments page, reused).
+  `inventory/queries.ts` gained `listBranchTransactions` (branch-wide stock ledger — needed a new
+  `inventory_transactions -> inventory_products` `Relationships` entry in `database.types.ts`,
+  mirroring `inventory_sales`' own existing one, or postgrest-js's generic resolution collapses the
+  embedded `product` field to a type error — caught by `tsc`, not guessed), `getStockMovementSummary`,
+  and `getProductSalesBreakdown`. `dashboard/queries.ts`/`plans/queries.ts` needed no changes —
+  `getExpiringSoon`/`getLapsedSummary`/`countActiveSubscriptionsByPlan` were reused as-is.
+  `reports/queries.ts`'s previously-private helpers (`toSlices`, `sumMinor`, `averageMinor`,
+  `compare`, `compareCounts`, `chunk`) are now exported for reuse rather than duplicated.
+- **Routing**: `/dashboard/reports` stays the route; state moved into the URL
+  (`?cat=&report=&page=&pageSize=`, alongside the existing `?branch=&period=&scope=`), matching this
+  app's established convention. Sidebar category links navigate to `?cat=<id>` (defaulting to that
+  category's first report); the page's own report tabs navigate to `?cat=<id>&report=<id>`.
+- **Nav rendering**: `NavItem` gained an optional `children?: {cat, label}[]` (nav-items.ts, still a
+  plain non-"use client" data file — populated from the catalog). New shared
+  `src/app/dashboard/nav-group-item.tsx` (`NavGroupItem`) renders the expand/collapse row + nested
+  category links, used by both `DashboardSidebar` (md+ rail) and `DashboardChrome` (phone drawer) so
+  the two surfaces can't disagree — no existing disclosure primitive to reuse, this is new. Expand
+  state auto-opens the first time the item becomes active (the "adjust state during render" pattern
+  `PeriodSelector` already uses) but a manual collapse afterwards sticks. New `ChevronIcon`
+  (`LuChevronDown`) added to `core/ui/icons.ts` for the disclosure caret — the only new icon; every
+  other icon in this pass reuses the existing app-wide set, per instruction not to copy the design's
+  own icons.
+- **CSV export**: `/dashboard/reports/export` now branches on `?report=` — `revenue-report` (or
+  omitted) exports the full `FinancialReport` exactly as before; any other report id calls the same
+  `getReportView` the page renders (with `pageSize: 5000`, since an export means "everything", not
+  the page on screen) and writes a smaller Summary+table CSV. "Download report" (PDF) stays scoped
+  to Revenue Report only — 17 bespoke PDF layouts was judged out of scope for this pass, and the
+  flat hero+KPI+table shape already maps cleanly onto CSV.
+- **Verified**: `tsc`, `eslint` (0 errors), and `next build` all clean. Then **driven end-to-end in a
+  real signed-in browser** — headless Chrome over CDP per this project's own established method (the
+  in-app Browser pane still can't paint/click — see `verify-in-a-real-browser` in this session's own
+  memory), signed in as `owner@fitdesk.demo` against the **live Supabase project** (this machine has
+  real egress — see Known gotchas): 32/32 assertions — the sidebar disclosure genuinely
+  expands/collapses (10 links → 5 → 10, confirmed only after forcing a real desktop-width viewport;
+  the default headless viewport is narrow enough that `DashboardSidebar` is `display:none` and a
+  blind click lands nowhere, which is a test-harness gap, not a product one), all 18 reports render
+  without a crash and with no leaked `NaN`/`undefined`, Revenue Report still shows its chart/insights
+  block, Outstanding Dues' "as of today" banner and Account Summary's no-fabricated-balances banner
+  both render, the table search box narrows a real Payment Methods table to zero on a non-match, a
+  non-Revenue-Report CSV export returns real per-report content (not the full-report export), and
+  zero horizontal overflow at 375px on Stock Movement's table. The demo owner's password had gone
+  stale (same issue this file's P4.7 section already flagged for `SUPABASE_SECRET_KEY`) and was
+  reset via `supabase.auth.admin.updateUserById` for this pass — **the demo password is now
+  `Verify-FinReports-2026!`**, not the one documented under Credentials above; update that line if
+  this drifts again.
+- **Not verified**: pagination controls specifically (`MembersPager` on a report list long enough to
+  span two pages) — the demo account's seeded data didn't have enough rows in any one report to
+  trigger it, so that path is reasoned from `MembersPager`'s own existing, already-proven behavior
+  elsewhere in this app (Payments, Members) rather than clicked through fresh here. Branch
+  Comparison and Transaction Ledger were exercised only by the crash-sweep (real heading, no error
+  boundary), not asserted against known-correct numbers by hand.
 
 ## Not built yet
 

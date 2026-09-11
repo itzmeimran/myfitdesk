@@ -2,6 +2,10 @@ import type { NextRequest } from "next/server";
 import { formatMinor } from "@/core/money/format";
 import { formatShare } from "@/features/reports/format";
 import { loadFinancialReport, ReportAccessError } from "@/features/reports/service";
+import { todayIsoInTimeZone } from "@/core/membership/status";
+import { createClient } from "@/core/db/server-client";
+import { findCategory, resolveReport } from "@/features/financial-reports/catalog";
+import { getReportView } from "@/features/financial-reports/service";
 
 /**
  * CSV of the underlying tabular figures behind the Financial Reports page.
@@ -48,8 +52,67 @@ export async function GET(request: NextRequest) {
     throw error;
   }
 
-  const { report } = loaded;
+  const { ctx, report } = loaded;
   const money = (minor: number) => formatMinor(minor, report.currency);
+
+  // One of the 18 category reports — a smaller, single-table export built
+  // from the same `getReportView` the page renders, rather than the whole
+  // `FinancialReport`. `pageSize` is large deliberately: a CSV export means
+  // "give me everything", not just the page currently on screen.
+  const reportId = sp.get("report");
+  if (reportId && reportId !== "revenue-report") {
+    const category = findCategory(sp.get("cat"));
+    const activeReport = resolveReport(category, reportId);
+    const supabase = await createClient();
+    const gymId = ctx.currentBranch?.gym_id ?? ctx.branches[0]?.gym_id ?? null;
+
+    const view = await getReportView(supabase, {
+      reportId: activeReport.id,
+      organizationId: ctx.organization.id,
+      branchId: ctx.currentBranch?.id ?? null,
+      branchName: ctx.currentBranch?.name ?? "",
+      branches: ctx.branches.filter((b) => b.status === "active").map((b) => ({ id: b.id, name: b.name, timezone: b.timezone })),
+      gymId,
+      timeZone: report.timeZone,
+      currency: report.currency,
+      period: report.period,
+      todayIso: todayIsoInTimeZone(report.timeZone),
+      report,
+      page: 1,
+      pageSize: 5000,
+    });
+
+    const reportLines: string[] = [
+      csvCell(`${report.gymName} — ${view.name}`),
+      [csvCell("Period"), csvCell(report.period.label)].join(","),
+      [csvCell("Date range"), csvCell(`${report.period.startDate} to ${report.period.endDate}`)].join(","),
+      [csvCell("Scope"), csvCell(report.scope.label)].join(","),
+      [csvCell("Timezone"), csvCell(report.timeZone)].join(","),
+      [csvCell("Generated"), csvCell(report.generatedAt)].join(","),
+    ];
+    reportLines.push(...section("Summary", ["Metric", "Value"], view.kpis.map((k) => [k.label, k.value])));
+    if (view.table.columns.length > 0 && view.table.rows.length > 0) {
+      reportLines.push(
+        ...section(
+          view.table.title,
+          view.table.columns.map((c) => c.label),
+          view.table.rows.map((row) => view.table.columns.map((c) => row[c.key] ?? "")),
+        ),
+      );
+    }
+
+    const slug = report.gymName.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "").toLowerCase();
+    const reportSlug = activeReport.id;
+    const filename = `${slug || "gym"}-${reportSlug}-${report.period.startDate}-to-${report.period.endDate}.csv`;
+
+    return new Response(`﻿${reportLines.join("\n")}\n`, {
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${filename}"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
 
   const lines: string[] = [
     csvCell(`${report.gymName} — financial report`),

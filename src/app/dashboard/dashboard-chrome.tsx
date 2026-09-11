@@ -10,6 +10,7 @@ import { displayName, initialsFor } from "@/core/text/display-name";
 import { MenuIcon, CancelIcon, SignOutIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { BOTTOM_TABS, navItemsForRole } from "./nav-items";
+import { NavGroupItem } from "./nav-group-item";
 import { useUnreadNotifications } from "@/features/notifications/components/UnreadNotificationsProvider";
 import { AddPaymentGlobalSheet } from "@/features/payments/components/AddPaymentGlobalSheet";
 
@@ -49,6 +50,8 @@ export function DashboardChrome({
   const searchParams = useSearchParams();
   const branchParam = searchParams.get("branch");
   const suffix = branchParam ? `?branch=${encodeURIComponent(branchParam)}` : "";
+  const childSuffix = branchParam ? `&branch=${encodeURIComponent(branchParam)}` : "";
+  const activeCat = searchParams.get("cat");
 
   const isActive = (href: string) =>
     href === "/dashboard" ? pathname === href : pathname.startsWith(href);
@@ -119,6 +122,19 @@ export function DashboardChrome({
               <div className="flex flex-col gap-0.5">
                 {navItemsForRole(role).map((item) => {
                   const active = isActive(item.href);
+                  if (item.children && item.children.length > 0) {
+                    return (
+                      <NavGroupItem
+                        key={item.href}
+                        item={item as typeof item & { children: NonNullable<typeof item.children> }}
+                        active={active}
+                        activeCat={activeCat}
+                        suffix={childSuffix}
+                        rowMinHeightClass="min-h-[48px]"
+                        onNavigate={() => setMenuOpen(false)}
+                      />
+                    );
+                  }
                   return (
                     <Link
                       key={item.href}

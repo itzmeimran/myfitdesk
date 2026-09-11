@@ -108,7 +108,7 @@ async function fetchPaymentsInRange(
 }
 
 /** `.in()` has a practical URL-length ceiling, so id lookups go in chunks. */
-function chunk<T>(items: T[], size = ID_CHUNK): T[][] {
+export function chunk<T>(items: T[], size = ID_CHUNK): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
   return out;
@@ -259,7 +259,7 @@ async function fetchInventorySnapshot(
   };
 }
 
-function compare(currentMinor: number, previousMinor: number): Comparison {
+export function compare(currentMinor: number, previousMinor: number): Comparison {
   const differenceMinor = currentMinor - previousMinor;
   return {
     currentMinor,
@@ -272,7 +272,7 @@ function compare(currentMinor: number, previousMinor: number): Comparison {
   };
 }
 
-function compareCounts(current: number, previous: number): CountComparison {
+export function compareCounts(current: number, previous: number): CountComparison {
   const difference = current - previous;
   return {
     current,
@@ -283,17 +283,17 @@ function compareCounts(current: number, previous: number): CountComparison {
   };
 }
 
-function sumMinor(rows: { amount_minor: number }[]): number {
+export function sumMinor(rows: { amount_minor: number }[]): number {
   return rows.reduce((total, r) => total + r.amount_minor, 0);
 }
 
 /** Integer-safe mean in minor units — rounds to the nearest paisa rather
  * than carrying a float through to the display layer. */
-function averageMinor(totalMinor: number, count: number): number {
+export function averageMinor(totalMinor: number, count: number): number {
   return count === 0 ? 0 : Math.round(totalMinor / count);
 }
 
-function toSlices(
+export function toSlices(
   entries: { key: string; label: string; amountMinor: number; count: number }[],
 ): BreakdownSlice[] {
   const total = entries.reduce((sum, e) => sum + e.amountMinor, 0);

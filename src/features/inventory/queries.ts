@@ -4,6 +4,7 @@ import type { Database } from "@/core/db/database.types";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { addDaysToIsoDate } from "@/core/dates/add-days";
 import { startOfZonedDayUtcIso } from "@/core/dates/timezone";
+import { isMissingTableError } from "@/core/db/missing-table";
 
 export type ProductRow = Database["public"]["Tables"]["inventory_products"]["Row"];
 export type PurchaseRow = Database["public"]["Tables"]["inventory_purchases"]["Row"];
@@ -96,6 +97,182 @@ export async function listRecentSales(
     throw new Error(`Failed to load recent sales: ${error.message}`);
   }
   return (data ?? []) as (SaleRow & { product: { name: string } | null })[];
+}
+
+export type BranchTransactionRow = TransactionRow & { product: { name: string } | null };
+
+/** The branch-wide stock ledger — every purchase/sale/adjustment/damaged/
+ * expired/return across every product, newest first. `listProductTransactions`
+ * is scoped to one product's own history page; this is the same idea without
+ * the product filter, for the Financial Reports "Stock Movement" report,
+ * joining the product name the same way `listRecentSales` already does. */
+export async function listBranchTransactions(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+  /** Instant range on `created_at` — the Financial Reports "Stock Movement"
+   * report scopes this to the selected period, matching every other report
+   * under that same filter bar. `null` (e.g. a product's own history page,
+   * if this were ever reused there) means all time. */
+  range: { fromInstant: string; toInstantExclusive: string } | null,
+  page = 1,
+  pageSize = 25,
+): Promise<{ rows: BranchTransactionRow[]; total: number }> {
+  const from = (page - 1) * pageSize;
+  const to = from + pageSize - 1;
+
+  let query = supabase
+    .from("inventory_transactions")
+    .select("*, product:inventory_products(name)", { count: "exact" })
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId);
+
+  if (range) query = query.gte("created_at", range.fromInstant).lt("created_at", range.toInstantExclusive);
+
+  const { data, error, count } = await query.order("created_at", { ascending: false }).range(from, to);
+
+  if (error) throw new Error(`Failed to load stock movement: ${error.message}`);
+  return { rows: (data ?? []) as BranchTransactionRow[], total: count ?? 0 };
+}
+
+export type StockMovementSummary = {
+  restockedUnits: number;
+  restockedValueMinor: number;
+  soldUnits: number;
+  soldValueMinor: number;
+  writtenOffUnits: number;
+  writtenOffValueMinor: number;
+  netUnits: number;
+};
+
+const STOCK_SUMMARY_CAP = 5000;
+
+/** Aggregate stock movement for the period — restocked/sold/written-off
+ * units and their value at recorded cost, folded from a bounded fetch (same
+ * cap convention as `reports/queries.ts`'s own period-bound "extras"). Kept
+ * separate from `listBranchTransactions` so the table can stay DB-paginated
+ * while these KPIs see the whole period, not just the page on screen. */
+export async function getStockMovementSummary(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+  range: { fromInstant: string; toInstantExclusive: string },
+): Promise<StockMovementSummary> {
+  const { data, error } = await supabase
+    .from("inventory_transactions")
+    .select("transaction_type, quantity_change, unit_cost_minor")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .gte("created_at", range.fromInstant)
+    .lt("created_at", range.toInstantExclusive)
+    .limit(STOCK_SUMMARY_CAP);
+
+  if (error) {
+    if (isMissingTableError(error)) {
+      return {
+        restockedUnits: 0,
+        restockedValueMinor: 0,
+        soldUnits: 0,
+        soldValueMinor: 0,
+        writtenOffUnits: 0,
+        writtenOffValueMinor: 0,
+        netUnits: 0,
+      };
+    }
+    throw new Error(`Failed to load stock movement: ${error.message}`);
+  }
+
+  let restockedUnits = 0;
+  let restockedValueMinor = 0;
+  let soldUnits = 0;
+  let soldValueMinor = 0;
+  let writtenOffUnits = 0;
+  let writtenOffValueMinor = 0;
+  let netUnits = 0;
+
+  for (const t of data ?? []) {
+    const units = Math.abs(t.quantity_change);
+    const valueMinor = units * (t.unit_cost_minor ?? 0);
+    netUnits += t.quantity_change;
+    if (t.transaction_type === "purchase" || t.transaction_type === "return") {
+      restockedUnits += units;
+      restockedValueMinor += valueMinor;
+    } else if (t.transaction_type === "sale") {
+      soldUnits += units;
+      soldValueMinor += valueMinor;
+    } else if (t.transaction_type === "damaged" || t.transaction_type === "expired") {
+      writtenOffUnits += units;
+      writtenOffValueMinor += valueMinor;
+    }
+  }
+
+  return { restockedUnits, restockedValueMinor, soldUnits, soldValueMinor, writtenOffUnits, writtenOffValueMinor, netUnits };
+}
+
+export type ProductSalesBreakdownRow = {
+  productId: string;
+  productName: string;
+  unitsSold: number;
+  revenueMinor: number;
+  costMinor: number;
+  marginMinor: number;
+};
+
+/** Period-scoped sales grouped by product — "Product Sales" report table.
+ * Bounded the same way `reports/queries.ts`'s own inventory-sales fetch is
+ * (this app's scale doesn't approach needing real pagination for one
+ * period's sales); degrades to an empty list on a deployment that hasn't
+ * applied migration 0058 yet, same convention as every other Inventory
+ * query reused by Financial Reports. */
+export async function getProductSalesBreakdown(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+  fromIso: string,
+  toIso: string,
+): Promise<ProductSalesBreakdownRow[]> {
+  const { data, error } = await supabase
+    .from("inventory_sales")
+    .select("product_id, quantity, base_amount_minor, total_cost_minor, product:inventory_products(name)")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .gte("sale_date", fromIso)
+    .lte("sale_date", toIso)
+    .limit(5000);
+
+  if (error) {
+    if (isMissingTableError(error)) return [];
+    throw new Error(`Failed to load product sales: ${error.message}`);
+  }
+
+  const totals = new Map<string, ProductSalesBreakdownRow>();
+  for (const row of (data ?? []) as {
+    product_id: string;
+    quantity: number;
+    base_amount_minor: number;
+    total_cost_minor: number;
+    product: { name: string } | null;
+  }[]) {
+    const existing = totals.get(row.product_id);
+    if (existing) {
+      existing.unitsSold += row.quantity;
+      existing.revenueMinor += row.base_amount_minor;
+      existing.costMinor += row.total_cost_minor;
+    } else {
+      totals.set(row.product_id, {
+        productId: row.product_id,
+        productName: row.product?.name ?? "Unknown product",
+        unitsSold: row.quantity,
+        revenueMinor: row.base_amount_minor,
+        costMinor: row.total_cost_minor,
+        marginMinor: 0,
+      });
+    }
+  }
+
+  return [...totals.values()]
+    .map((r) => ({ ...r, marginMinor: r.revenueMinor - r.costMinor }))
+    .sort((a, b) => b.revenueMinor - a.revenueMinor);
 }
 
 export type InventoryDashboardStats = {

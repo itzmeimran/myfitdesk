@@ -17,6 +17,7 @@ import {
   LeadsIcon,
   type IconType,
 } from "@/core/ui/icons";
+import { REPORT_CATEGORIES } from "@/features/financial-reports/catalog";
 
 // Plain data, deliberately NOT in a "use client" file. dashboard-chrome.tsx (a
 // Client Component) and layout.tsx (a Server Component, for its Suspense
@@ -42,6 +43,12 @@ export type NavItem = {
    * `canSeeFinancialReports`), and the route itself refuses a staff or
    * trainer session independently of this list. */
   roles?: readonly string[];
+  /** Sub-links shown when this item is expanded in the sidebar/drawer —
+   * currently only Financial Reports uses this, for its 5 report
+   * categories (see catalog.ts). `cat` is the `?cat=` value each link
+   * navigates to; the report itself is picked by tabs on the page, not by
+   * a third nav level, so children never nest further. */
+  children?: { cat: string; label: string }[];
 };
 
 export const NAV_ITEMS: NavItem[] = [
@@ -53,8 +60,18 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard/leads", label: "Leads", icon: LeadsIcon, roles: ["owner", "staff"] },
   { href: "/dashboard/payments", label: "Payments", icon: PaymentsIcon },
   // Sits directly after Payments: it is the aggregate view of exactly the
-  // data that screen lists one row at a time.
-  { href: "/dashboard/reports", label: "Financial Reports", icon: ReportsIcon, roles: ["owner"] },
+  // data that screen lists one row at a time. Expandable — see NavItem's
+  // `children` doc comment — into the 5 categories from catalog.ts, matching
+  // the grouping/hierarchy of the imported "Financial Reports UI Redesign"
+  // design (only this one nav item was restructured; every other item here
+  // stays exactly where it was, per the brief).
+  {
+    href: "/dashboard/reports",
+    label: "Financial Reports",
+    icon: ReportsIcon,
+    roles: ["owner"],
+    children: REPORT_CATEGORIES.map((c) => ({ cat: c.id, label: c.name })),
+  },
   { href: "/dashboard/plans", label: "Plans", icon: PlansIcon },
   // Owner+staff, matching inventory_products_select — staff record sales,
   // an owner manages the catalogue/purchases/adjustments.

@@ -1199,7 +1199,19 @@ export type Database = {
           created_by?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["inventory_transactions"]["Insert"]>;
-        Relationships: [];
+        // Described (not left as []) so postgrest-js can resolve the
+        // `inventory_transactions -> inventory_products` embed used by
+        // listBranchTransactions (Financial Reports' Stock Movement report)
+        // — same reasoning as inventory_sales' own Relationships entry above.
+        Relationships: [
+          {
+            foreignKeyName: "inventory_transactions_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "inventory_products";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       /** migration 0058 — owner-only. A recurring template's own generated
        * occurrences carry is_recurring_generated/recurring_expense_id. */

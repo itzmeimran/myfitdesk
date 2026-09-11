@@ -49,6 +49,7 @@ export {
   LuSettings as SettingsIcon,
   LuMenu as MenuIcon,
   LuEllipsis as MoreIcon,
+  LuChevronDown as ChevronIcon,
   LuPackage as InventoryIcon,
   LuCircleDollarSign as ExpensesIcon,
   LuUserSearch as LeadsIcon,
