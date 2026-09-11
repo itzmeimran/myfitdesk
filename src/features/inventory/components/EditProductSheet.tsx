@@ -7,7 +7,7 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
 import { EditProductForm } from "./EditProductForm";
 import type { ProductRow } from "../queries";
 
-export function EditProductSheet({ product }: { product: ProductRow }) {
+export function EditProductSheet({ product, imageUrl }: { product: ProductRow; imageUrl: string | null }) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -22,7 +22,7 @@ export function EditProductSheet({ product }: { product: ProductRow }) {
       </button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Edit product" title={product.name}>
-        <EditProductForm product={product} onSuccess={() => setOpen(false)} />
+        <EditProductForm product={product} imageUrl={imageUrl} onSuccess={() => setOpen(false)} />
       </Sheet>
     </>
   );

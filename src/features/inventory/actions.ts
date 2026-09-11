@@ -8,6 +8,18 @@ import { createClient } from "@/core/db/server-client";
 import { toMinorUnits } from "@/core/money/format";
 import { isMissingFunctionError } from "@/core/db/missing-table";
 import {
+  compressProductImage,
+  deleteProductImage,
+  isProductImageStorageConfigured,
+  productImageKey,
+  uploadProductImage,
+} from "@/core/storage/product-image-storage";
+import {
+  MAX_PRODUCT_IMAGE_UPLOAD_BYTES,
+  PRODUCT_IMAGE_MAX_SIZE_LABEL,
+} from "@/core/storage/product-image-limits";
+import { PRODUCT_CATEGORY_KEYS } from "./categories";
+import {
   AMOUNT_OUT_OF_RANGE,
   gstPercentField,
   isAcceptableAmountMinor,
@@ -23,9 +35,54 @@ function parseMoney(raw: string): number | null {
   return minor;
 }
 
+/** The picked image, compressed and validated — or null when none was
+ * chosen. An empty <input type="file"> still submits a zero-byte File, which
+ * is "no image", not an error. Runs BEFORE anything is written, so a bad
+ * file never leaves a half-created product behind. */
+async function readProductImage(formData: FormData): Promise<{ buffer: Buffer | null; error: string | null }> {
+  const file = formData.get("image");
+  if (!(file instanceof File) || file.size === 0) return { buffer: null, error: null };
+  if (!file.type.startsWith("image/")) return { buffer: null, error: "Choose an image file." };
+  if (file.size > MAX_PRODUCT_IMAGE_UPLOAD_BYTES) {
+    return { buffer: null, error: `Image size must be less than ${PRODUCT_IMAGE_MAX_SIZE_LABEL}.` };
+  }
+  if (!isProductImageStorageConfigured()) {
+    return { buffer: null, error: "Image storage isn't configured for this deployment — save without an image." };
+  }
+  try {
+    return { buffer: await compressProductImage(Buffer.from(await file.arrayBuffer())), error: null };
+  } catch (err) {
+    return { buffer: null, error: err instanceof Error ? err.message : "Couldn't process this image." };
+  }
+}
+
+/** Uploads to the product's deterministic R2 key (an overwrite on replace),
+ * then records the key. If recording fails the object is removed again so
+ * nothing in the bucket is left unreferenced. */
+async function storeProductImage(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  organizationId: string,
+  productId: string,
+  buffer: Buffer,
+): Promise<string | null> {
+  const key = productImageKey(organizationId, productId);
+  const { error: uploadError } = await uploadProductImage(key, buffer);
+  if (uploadError) return uploadError;
+  const { error } = await supabase
+    .from("inventory_products")
+    .update({ image_path: key })
+    .eq("organization_id", organizationId)
+    .eq("id", productId);
+  if (error) {
+    await deleteProductImage(key);
+    return error.message;
+  }
+  return null;
+}
+
 const productFieldsSchema = z.object({
   name: labelField("Name this product."),
-  category: lineField(80).optional(),
+  category: z.enum(PRODUCT_CATEGORY_KEYS, { message: "Choose a category." }),
   sku: lineField(60).optional(),
   description: lineField(500).optional(),
   supplier: lineField(120).optional(),
@@ -51,7 +108,7 @@ export async function createProduct(
 ): Promise<ProductFormState> {
   const parsed = productFieldsSchema.safeParse({
     name: formData.get("name"),
-    category: formData.get("category") || undefined,
+    category: formData.get("category"),
     sku: formData.get("sku") || undefined,
     description: formData.get("description") || undefined,
     supplier: formData.get("supplier") || undefined,
@@ -72,6 +129,9 @@ export async function createProduct(
   if (purchasePriceMinor === null || sellingPriceMinor === null) {
     return { error: AMOUNT_OUT_OF_RANGE };
   }
+
+  const image = await readProductImage(formData);
+  if (image.error) return { error: image.error };
 
   const openingStockRaw = formData.get("openingStock");
   const openingStock = openingStockRaw ? Number(openingStockRaw) : 0;
@@ -92,7 +152,7 @@ export async function createProduct(
       organization_id: ctx.organization.id,
       branch_id: ctx.currentBranch.id,
       name: parsed.data.name,
-      category: parsed.data.category || null,
+      category: parsed.data.category,
       sku: parsed.data.sku || null,
       description: parsed.data.description || null,
       supplier: parsed.data.supplier || null,
@@ -112,6 +172,8 @@ export async function createProduct(
     return { error: `Couldn't create this product: ${error?.message ?? "unknown error"}` };
   }
 
+  const warnings: string[] = [];
+
   if (openingStock > 0) {
     const { error: purchaseError } = await supabase.rpc("record_inventory_purchase", {
       p_organization_id: ctx.organization.id,
@@ -126,13 +188,19 @@ export async function createProduct(
       p_notes: null,
     });
     if (purchaseError) {
-      return {
-        error: `Product created, but recording opening stock failed: ${purchaseError.message}. Add it as a purchase from the product page instead.`,
-      };
+      warnings.push(
+        `recording opening stock failed (${purchaseError.message}) — add it as a purchase from the product page`,
+      );
     }
   }
 
+  if (image.buffer) {
+    const imageError = await storeProductImage(supabase, ctx.organization.id, product.id, image.buffer);
+    if (imageError) warnings.push(`the image couldn't be saved (${imageError}) — add it from Edit`);
+  }
+
   revalidatePath("/dashboard/inventory");
+  if (warnings.length > 0) return { error: `Product created, but ${warnings.join("; and ")}.` };
   return { error: null };
 }
 
@@ -147,7 +215,7 @@ export async function updateProduct(
   const parsed = updateProductSchema.safeParse({
     productId: formData.get("productId"),
     name: formData.get("name"),
-    category: formData.get("category") || undefined,
+    category: formData.get("category"),
     sku: formData.get("sku") || undefined,
     description: formData.get("description") || undefined,
     supplier: formData.get("supplier") || undefined,
@@ -169,17 +237,21 @@ export async function updateProduct(
     return { error: AMOUNT_OUT_OF_RANGE };
   }
 
+  const image = await readProductImage(formData);
+  if (image.error) return { error: image.error };
+  const removeImage = !image.buffer && formData.get("removeImage") === "on";
+
   const ctx = await getSessionContext();
   const billingError = billingWriteError(ctx);
   if (billingError) return { error: billingError };
   if (ctx.role !== "owner") return { error: "Only an owner can manage inventory products." };
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from("inventory_products")
     .update({
       name: parsed.data.name,
-      category: parsed.data.category || null,
+      category: parsed.data.category,
       sku: parsed.data.sku || null,
       description: parsed.data.description || null,
       supplier: parsed.data.supplier || null,
@@ -189,12 +261,30 @@ export async function updateProduct(
       gst_percent: parsed.data.gstEnabled ? (parsed.data.gstPercent ?? null) : null,
       low_stock_threshold: parsed.data.lowStockThreshold ?? 5,
       expiry_date: parsed.data.expiryDate || null,
+      ...(removeImage ? { image_path: null } : {}),
     })
     .eq("organization_id", ctx.organization.id)
-    .eq("id", parsed.data.productId);
+    .eq("id", parsed.data.productId)
+    .is("deleted_at", null)
+    .select("id");
 
   if (error) {
     return { error: `Couldn't update this product: ${error.message}` };
+  }
+  if (!updated || updated.length === 0) {
+    return { error: "This product no longer exists." };
+  }
+
+  if (removeImage) {
+    // DB first, then the object: a failed delete leaves an unreferenced file,
+    // never a product pointing at a missing one.
+    await deleteProductImage(productImageKey(ctx.organization.id, parsed.data.productId));
+  } else if (image.buffer) {
+    const imageError = await storeProductImage(supabase, ctx.organization.id, parsed.data.productId, image.buffer);
+    if (imageError) {
+      revalidatePath(`/dashboard/inventory/${parsed.data.productId}`);
+      return { error: `Changes saved, but the image couldn't be uploaded: ${imageError}` };
+    }
   }
 
   revalidatePath("/dashboard/inventory");
@@ -214,12 +304,49 @@ export async function setProductStatus(formData: FormData): Promise<void> {
     .from("inventory_products")
     .update({ status })
     .eq("organization_id", ctx.organization.id)
-    .eq("id", productId);
+    .eq("id", productId)
+    .is("deleted_at", null);
 
   if (error) throw new Error(`Couldn't update this product: ${error.message}`);
 
   revalidatePath("/dashboard/inventory");
   revalidatePath(`/dashboard/inventory/${productId}`);
+}
+
+export type DeleteProductState = { error: string | null };
+
+/** Owner-only soft delete (migration 0060's delete_inventory_product): the
+ * product disappears from every list, any remaining stock is written off
+ * through a real ledger row, and its purchase/sale/stock history stays for
+ * the reports. The R2 image is removed once the database has committed —
+ * after that nothing references it. */
+export async function deleteProduct(productId: string): Promise<DeleteProductState> {
+  const parsedId = z.string().uuid().safeParse(productId);
+  if (!parsedId.success) return { error: "Couldn't delete this product." };
+
+  const ctx = await getSessionContext();
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+  if (ctx.role !== "owner") return { error: "Only an owner can delete a product." };
+
+  const supabase = await createClient();
+  const { data: imagePath, error } = await supabase.rpc("delete_inventory_product", {
+    p_organization_id: ctx.organization.id,
+    p_product_id: parsedId.data,
+  });
+
+  if (error) {
+    if (isMissingFunctionError(error)) {
+      return { error: "Deleting products isn't available on this deployment yet — the schema migration hasn't run." };
+    }
+    return { error: error.message };
+  }
+
+  if (imagePath) await deleteProductImage(imagePath);
+
+  revalidatePath("/dashboard/inventory");
+  revalidatePath(`/dashboard/inventory/${parsedId.data}`);
+  return { error: null };
 }
 
 const purchaseSchema = z.object({

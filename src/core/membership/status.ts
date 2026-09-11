@@ -174,3 +174,32 @@ export function deriveMemberStatus(
 ): MembershipStatus {
   return deriveMembershipStatus(pickCurrentTerm(subs, todayIso), todayIso, gracePeriodDays);
 }
+
+/** The three buckets bulk renewal reminders (src/features/communications)
+ * group members into. Not a new status concept — every one of these is a
+ * split of what `deriveMembershipStatus` already reports, kept here so
+ * there's exactly one place that decides "expiring vs. expired vs. due". */
+export type BulkReminderCategory = "due" | "expiring_soon" | "expired";
+
+/**
+ * `deriveMembershipStatus`'s "Expiring" bucket already covers two distinct
+ * real-world situations — a term that's ended but is still inside the
+ * gym's grace period (renew *now*, nothing is stopping them yet), and a
+ * term that's still live but ending within EXPIRING_SOON_DAYS (renew
+ * *soon*, nothing has happened yet) — and picks one label for both. Bulk
+ * reminders need to tell those apart (a "your membership expires on {date}"
+ * message reads wrong once that date is already in the past), so this
+ * splits the same "Expiring" bucket on the one fact that distinguishes
+ * them: whether end_date has already passed. "Expired" maps straight
+ * through; Active/Frozen/No plan never get a bulk-reminder category.
+ */
+export function deriveBulkReminderCategory(
+  sub: TermLike | null | undefined,
+  todayIso: string,
+  gracePeriodDays = 0,
+): BulkReminderCategory | null {
+  const status = deriveMembershipStatus(sub, todayIso, gracePeriodDays);
+  if (status === "Expired") return "expired";
+  if (status !== "Expiring" || !sub) return null;
+  return sub.end_date < todayIso ? "due" : "expiring_soon";
+}

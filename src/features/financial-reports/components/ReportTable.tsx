@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { SearchIcon, PrevPageIcon, NextPageIcon } from "@/core/ui/icons";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useNavigationPending } from "@/components/NavigationPending";
+import { SearchIcon, PrevPageIcon, NextPageIcon, SpinnerIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import type { ReportTableData } from "../types";
 
@@ -305,19 +306,27 @@ function TablePager({
   pageSize: number;
   unit: string;
 }) {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const { pendingHref, navigate } = useNavigationPending();
 
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
   const to = Math.min(page * pageSize, total);
 
-  const goTo = (nextPage: number) => {
+  const hrefFor = (nextPage: number) => {
     const params = new URLSearchParams(searchParams.toString());
     params.set("page", String(nextPage));
-    router.push(`${pathname}?${params.toString()}`, { scroll: false });
+    return `${pathname}?${params.toString()}`;
   };
+  const prevHref = hrefFor(Math.max(1, page - 1));
+  const nextHref = hrefFor(Math.min(pages, page + 1));
+  // Both buttons lock while any page change is in flight — a second click
+  // during the first would just queue another round trip.
+  const paging = pendingHref === prevHref || pendingHref === nextHref;
+
+  const buttonClass =
+    "flex items-center gap-1.5 border-[1.5px] border-line px-2.5 py-1.5 text-[11.5px] font-bold text-mute transition-colors hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line disabled:hover:text-mute";
 
   return (
     <div className="flex items-center gap-2.5">
@@ -327,21 +336,29 @@ function TablePager({
       <span className="flex gap-1.5">
         <button
           type="button"
-          disabled={page <= 1}
-          onClick={() => goTo(Math.max(1, page - 1))}
-          className="flex items-center gap-1.5 border-[1.5px] border-line px-2.5 py-1.5 text-[11.5px] font-bold text-mute transition-colors hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line disabled:hover:text-mute"
+          disabled={page <= 1 || paging}
+          onClick={() => navigate(prevHref, { scroll: false })}
+          className={buttonClass}
         >
-          <PrevPageIcon size={13} aria-hidden />
+          {pendingHref === prevHref ? (
+            <SpinnerIcon size={13} className="animate-spin" aria-hidden />
+          ) : (
+            <PrevPageIcon size={13} aria-hidden />
+          )}
           Previous
         </button>
         <button
           type="button"
-          disabled={page >= pages}
-          onClick={() => goTo(Math.min(pages, page + 1))}
-          className="flex items-center gap-1.5 border-[1.5px] border-line px-2.5 py-1.5 text-[11.5px] font-bold text-mute transition-colors hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line disabled:hover:text-mute"
+          disabled={page >= pages || paging}
+          onClick={() => navigate(nextHref, { scroll: false })}
+          className={buttonClass}
         >
           Next
-          <NextPageIcon size={13} aria-hidden />
+          {pendingHref === nextHref ? (
+            <SpinnerIcon size={13} className="animate-spin" aria-hidden />
+          ) : (
+            <NextPageIcon size={13} aria-hidden />
+          )}
         </button>
       </span>
     </div>

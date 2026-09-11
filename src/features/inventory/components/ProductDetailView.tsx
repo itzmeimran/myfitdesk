@@ -6,11 +6,13 @@ import { PurchaseSheet } from "./PurchaseSheet";
 import { SaleSheet } from "./SaleSheet";
 import { AdjustmentSheet } from "./AdjustmentSheet";
 import { EditProductSheet } from "./EditProductSheet";
+import { DeleteProductButton } from "./DeleteProductButton";
+import { productCategoryLabel } from "../categories";
 import { setProductStatus } from "../actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { formatMinor } from "@/core/money/format";
 import { statusPillClass } from "@/core/ui/status-style";
-import { ArchiveIcon, UnarchiveIcon, BackIcon } from "@/core/ui/icons";
+import { ArchiveIcon, UnarchiveIcon, BackIcon, InventoryIcon } from "@/core/ui/icons";
 
 const TYPE_LABEL: Record<TransactionRow["transaction_type"], string> = {
   purchase: "Purchase",
@@ -23,12 +25,14 @@ const TYPE_LABEL: Record<TransactionRow["transaction_type"], string> = {
 
 export function ProductDetailView({
   product,
+  imageUrl,
   transactions,
   isOwner,
   canSell,
   branchSuffix,
 }: {
   product: ProductRow;
+  imageUrl: string | null;
   transactions: TransactionRow[];
   isOwner: boolean;
   canSell: boolean;
@@ -42,9 +46,22 @@ export function ProductDetailView({
 
       <div className="flex flex-col gap-2 border-[1.5px] border-line p-4">
         <div className="flex items-start justify-between gap-3">
-          <div className="flex flex-col gap-0.5">
-            <span className="font-display text-[19px] tracking-[-0.02em]">{product.name}</span>
-            <span className="text-[11px] text-mute">{product.category ?? "Uncategorised"}{product.sku ? ` · ${product.sku}` : ""}</span>
+          <div className="flex min-w-0 items-start gap-3">
+            <div className="flex h-20 w-20 flex-shrink-0 items-center justify-center overflow-hidden border-[1.5px] border-line bg-sand">
+              {imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element -- presigned R2 URLs expire; next/image would cache them
+                <img src={imageUrl} alt={product.name} className="h-full w-full object-cover" />
+              ) : (
+                <InventoryIcon size={24} aria-hidden className="text-mute" />
+              )}
+            </div>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="font-display text-[19px] tracking-[-0.02em]">{product.name}</span>
+              <span className="text-[11px] text-mute">
+                {productCategoryLabel(product.category)}
+                {product.sku ? ` · ${product.sku}` : ""}
+              </span>
+            </div>
           </div>
           <span className={`flex-shrink-0 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(product.status)}`}>
             {product.status}
@@ -69,7 +86,7 @@ export function ProductDetailView({
 
       {isOwner ? (
         <div className="flex flex-wrap items-center gap-2">
-          <EditProductSheet product={product} />
+          <EditProductSheet product={product} imageUrl={imageUrl} />
           <form action={setProductStatus}>
             <input type="hidden" name="productId" value={product.id} />
             <input type="hidden" name="status" value={product.status === "active" ? "inactive" : "active"} />
@@ -81,6 +98,12 @@ export function ProductDetailView({
               {product.status === "active" ? "Mark inactive" : "Mark active"}
             </SubmitButton>
           </form>
+          <DeleteProductButton
+            productId={product.id}
+            productName={product.name}
+            currentStock={product.current_stock}
+            listHref={`/dashboard/inventory${branchSuffix}`}
+          />
         </div>
       ) : null}
 

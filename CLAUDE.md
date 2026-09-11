@@ -3694,6 +3694,85 @@ brand consistency with every other screen for a font the brief never asked to ch
   expected rows); Revenue Report's now-slightly-taller hero card wasn't re-checked for overflow at
   320px specifically (only 375px, same as the first pass).
 
+### Bulk Communication — SMS/WhatsApp reminders for due/expiring/expired members (migration `0059`)
+
+Owner-only bulk reminders at `/dashboard/communications` ("Bulk Reminders" in the nav). Audited
+first: SMS (MSG91, template-only) and WhatsApp (`sendWhatsAppMessage()`, Meta Cloud API,
+template-only) both already existed as *single-member* senders — WhatsApp's had no caller at all
+yet — and no bulk sending, bulk audit trail, or bulk UI existed anywhere. This feature adds the
+bulk layer on top of both without touching either sender's own code.
+
+- **Who's eligible reuses the existing status source of truth, not a new calculation.**
+  `deriveBulkReminderCategory()` (`core/membership/status.ts`) is a thin split of
+  `deriveMembershipStatus`'s existing "Expiring" bucket — which already conflated two different
+  situations (a term past `end_date` but still inside the grace period, and a term still live but
+  ending within `EXPIRING_SOON_DAYS`) — into **Due** (past end_date, in grace — renew now) and
+  **Expiring Soon** (still live, ending soon); **Expired** maps straight through. Built on
+  `pickCurrentTerm`/`deriveMembershipStatus` exactly as the Members list and Overview tiles are,
+  so it can never disagree with them about who is expiring. Handles every edge case req 10 lists:
+  multiple terms (the live one wins via `pickCurrentTerm`), cancelled terms (ignored — never
+  active/frozen), frozen terms (never a bulk category, matching the dashboard tiles), no phone
+  (excluded from the send, counted separately as skipped), branch scoping (same `?branch=`-scoped
+  query every other screen uses), and the org's own timezone (`todayIsoInTimeZone`).
+- **Schema** (`bulk_message_templates`, `bulk_communication_runs`, `bulk_communication_recipients`
+  — all owner-only RLS, `app.is_owner(organization_id)`): a lazy per-org row for owner-editable
+  message overrides; one row per send (the audit trail — tenant/branch/initiator/channel/category/
+  message/counts/timestamps, req 8); one row per recipient (the claim queue a chunked, resumable
+  batch processor needs, since this app has no queue/worker infra — same shape
+  `reminder_dispatches` already established). A partial unique index
+  (`bulk_communication_runs_one_active`, `where status = 'running'`) blocks a second concurrent run
+  for the same org/branch/category/channel — the DB-level half of req 12's duplicate-click
+  protection.
+- **Sending is a claim-and-poll loop, not a background job.** `startBulkCommunication()` resolves
+  recipients and creates the run + recipient rows; `processBulkCommunicationBatch()` atomically
+  claims a small pending chunk (`status: pending -> sending` in one UPDATE — what makes a
+  concurrent/duplicate call safe), sends each via the existing `sendWhatsAppMessage()`/
+  `sendTemplateSms()`, and is called repeatedly by the client (`SendBulkMessageSheet.tsx`) until
+  done. Paced under both providers' own limits — `checkRateLimit` is checked before every send, and
+  a throttled recipient is put back to `pending` (not marked failed) so the next poll resumes it
+  rather than wasting the attempt.
+- **Two new WhatsApp templates** (`membership_due`, `membership_expired`, in the existing
+  `WHATSAPP_TEMPLATES` registry) alongside the reused `membership_expiry` for Expiring Soon — same
+  rule as every existing template: must be created and Meta-approved in the gym's own WhatsApp
+  Manager before a send using it actually works. **Two new optional SMS env vars**
+  (`MSG91_EXPIRING_TEMPLATE_ID`, `MSG91_EXPIRED_TEMPLATE_ID`) alongside the existing
+  `MSG91_RENEWAL_TEMPLATE_ID` (now reused for "Due"), each independently optional — a category
+  with no template configured shows "not configured" in the UI rather than attempting a send.
+- **Templates are owner-editable** (`bulk_message_templates`, a "Message templates" card on the
+  page) — this affects the confirmation-modal preview and the audit trail's stored
+  `message_template`, not the provider's own approved wording, which SMS/WhatsApp both still
+  govern (this is inherent to both platforms, not a limitation introduced here — see the note in
+  `features/communications/templates.ts`).
+- **Owner-only throughout** (req 9's "prefer owner-only" default, since no granular communication
+  permission exists in this app's role model) — nav item `roles: ["owner"]`, RLS on all three
+  tables, and every Server Action re-checks `ctx.role === "owner"` independently of the UI.
+- **Verified against the live project**: migration `0059` applied and `get_advisors` shows no new
+  findings; `has_function_privilege` confirms `prune_bulk_communication_runs` is `anon`=false/
+  `authenticated`=false/`service_role`=true (both revokes, per the recorded trap). Impersonated
+  owner/staff/trainer sessions against real Demo Gym data confirm: an owner can insert a run and
+  its recipients and read them back; staff and trainer both read **0** rows for the same run id;
+  staff's own insert attempt is refused `42501`; a second concurrent 'running' row for the same
+  category/channel is refused `23505` (exactly the code `startBulkCommunication` catches); a
+  different org's owner reads **0** rows for another org's run (tenant isolation). Manually
+  cross-checked several real members' categorization against the code by hand (a cancelled term
+  correctly ignored in favor of a live one, a frozen term correctly excluded from every bulk
+  category, a member with only a lapsed `status='expired'` row correctly landing in Expired).
+  **Then driven in a real signed-in browser** (headless Chrome over CDP, this project's own
+  established method): signed in as the demo owner, `/dashboard/communications` rendered real
+  counts for Main Branch (Due 0, Expiring Soon 1, Expired 10), the Due card's Send button was
+  correctly `disabled` at zero, clicking an enabled category's Send button opened the sheet and
+  correctly showed "No messaging channel is set up yet" (accurate — Demo Gym has neither WhatsApp
+  connected nor an SMS template configured), zero horizontal overflow, zero console exceptions.
+  Test rows deleted afterward.
+- **Not verified**: an actual send, since no organization in this environment has a connected
+  WhatsApp integration or a configured MSG91 SMS template — the "no channel configured" path is
+  exercised, but `sendOne()`'s two branches (the real Graph API / MSG91 calls) are not. The
+  progress-polling UI (`SendBulkMessageSheet`'s repeated `processBulkCommunicationBatch` calls) is
+  reasoned from the same patterns `PaymentProcessingOverlay`/`use-payment-settlement.ts` already use
+  successfully elsewhere in this app, but wasn't watched running against a real multi-recipient
+  send. Connect a real WhatsApp integration or MSG91 template, then send to a small real category,
+  to close this out.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

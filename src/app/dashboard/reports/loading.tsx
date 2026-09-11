@@ -1,16 +1,15 @@
-import { SkelBlock, SkelTileGrid, SkelRows } from "@/features/dashboard/components/Skeleton";
+import { SkelBlock } from "@/features/dashboard/components/Skeleton";
+import { ReportBodySkeleton } from "@/features/financial-reports/components/ReportBodySkeleton";
 
 /**
- * Loading UI for the reports route — this Suspense boundary re-fires on
- * every navigation this async Server Component page suspends for, which
- * includes a plain `<Link>` switching `?report=`/`?cat=` (not just the
- * route's very first load): the report tabs and sidebar category links are
- * ordinary links, not `useTransition` navigations, so this skeleton is the
- * only pending feedback a report switch gets. Shaped for the KPI+table
- * layout every report but Revenue Report uses (17 of 18) — Revenue Report's
- * own chart-heavy load is close enough to this shape (KPI band, then a
- * couple of block-sized areas) that a second bespoke skeleton wasn't worth
- * building for the one exception.
+ * First-load skeleton for the reports route (arriving from another route).
+ *
+ * This is NOT what shows when switching between reports: tabs and sidebar
+ * categories only change `?searchParams` on this same route, which never
+ * re-mounts the segment, so this fallback never fires for them. Those get
+ * their loading state from `ReportTabs` + `ReportPendingContent` instead —
+ * which render the very same `ReportBodySkeleton` below, so both loading
+ * states have one shape.
  */
 export default function ReportsLoading() {
   return (
@@ -30,9 +29,7 @@ export default function ReportsLoading() {
         <SkelBlock className="h-3 w-24" />
         <SkelBlock className="h-3 w-20" />
       </div>
-      <SkelTileGrid />
-      <SkelBlock className="h-4 w-1/3" />
-      <SkelRows count={5} />
+      <ReportBodySkeleton />
     </div>
   );
 }

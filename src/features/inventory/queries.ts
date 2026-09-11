@@ -21,7 +21,8 @@ export async function listProducts(
     .from("inventory_products")
     .select("*")
     .eq("organization_id", organizationId)
-    .eq("branch_id", branchId);
+    .eq("branch_id", branchId)
+    .is("deleted_at", null);
 
   if (statusFilter !== "all") {
     query = query.eq("status", statusFilter);
@@ -46,6 +47,7 @@ export async function getProduct(
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .eq("id", productId)
+    .is("deleted_at", null)
     .maybeSingle();
 
   if (error) {
@@ -307,7 +309,8 @@ export async function getInventoryDashboardStats(
       .from("inventory_products")
       .select("current_stock, average_cost_minor, low_stock_threshold, expiry_date, status")
       .eq("organization_id", organizationId)
-      .eq("branch_id", branchId),
+      .eq("branch_id", branchId)
+      .is("deleted_at", null),
     supabase
       .from("inventory_sales")
       .select("final_amount_minor")

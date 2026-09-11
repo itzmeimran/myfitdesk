@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { useNavigationPending } from "@/components/NavigationPending";
 import { SpinnerIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { MAX_CUSTOM_RANGE_DAYS, type PeriodKind } from "../period";
@@ -44,10 +45,15 @@ export function PeriodSelector({
   scope: "branch" | "all";
   currentBranchId: string | null;
 }) {
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [isPending, startTransition] = useTransition();
+  // The shared dashboard transition rather than a local one, so a period or
+  // branch change also shows the top progress bar and lets
+  // ReportPendingContent dim the current figures while the new ones load.
+  const { pendingHref, navigate } = useNavigationPending();
+  // Only for navigations within this page — the shared state is also set by
+  // a sidebar link to another screen, which shouldn't read as "Updating".
+  const isPending = pendingHref !== null && pendingHref.split("?")[0] === pathname;
 
   const [draftStart, setDraftStart] = useState(startDate);
   const [draftEnd, setDraftEnd] = useState(endDate);
@@ -71,9 +77,10 @@ export function PeriodSelector({
       if (value === null) next.delete(key);
       else next.set(key, value);
     }
-    startTransition(() => {
-      router.push(`${pathname}?${next.toString()}`, { scroll: false });
-    });
+    // A new period or scope means a new result set, so a table sitting on
+    // page 4 of the old one would land past the end of the new one.
+    next.delete("page");
+    navigate(`${pathname}?${next.toString()}`, { scroll: false });
   };
 
   const selectPreset = (kind: PeriodKind) => {

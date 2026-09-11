@@ -236,6 +236,7 @@ async function fetchInventorySnapshot(
     .select("current_stock, average_cost_minor, low_stock_threshold, expiry_date, status")
     .eq("organization_id", organizationId)
     .in("branch_id", branchIds)
+    .is("deleted_at", null)
     .limit(EXTRAS_CAP);
 
   if (error) {

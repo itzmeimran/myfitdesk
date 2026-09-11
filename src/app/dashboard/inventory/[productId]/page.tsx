@@ -4,6 +4,7 @@ import { createClient } from "@/core/db/server-client";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { getProduct, listProductTransactions } from "@/features/inventory/queries";
 import { ProductDetailView } from "@/features/inventory/components/ProductDetailView";
+import { getProductImageUrl } from "@/core/storage/product-image-storage";
 
 export default async function ProductDetailPage({
   params,
@@ -27,12 +28,14 @@ export default async function ProductDetailPage({
 
   if (!product) notFound();
 
+  const imageUrl = await getProductImageUrl(product.image_path);
   const branchSuffix = `?branch=${ctx.currentBranch.id}`;
 
   return (
     <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <ProductDetailView
         product={product}
+        imageUrl={imageUrl}
         transactions={transactions}
         isOwner={ctx.role === "owner"}
         canSell={ctx.role === "owner" || ctx.role === "staff"}

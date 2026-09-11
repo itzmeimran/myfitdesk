@@ -1,0 +1,199 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/core/db/database.types";
+import {
+  pickCurrentTerm,
+  deriveBulkReminderCategory,
+  todayIsoInTimeZone,
+  type BulkReminderCategory,
+} from "@/core/membership/status";
+import { isMissingTableError } from "@/core/db/missing-table";
+import { smsTemplateIdFor } from "@/core/sms/config";
+import { getWhatsAppIntegrationSummary } from "@/features/whatsapp/queries";
+import { DEFAULT_BULK_MESSAGES } from "./templates";
+
+export type BulkCandidate = {
+  memberId: string;
+  subscriptionId: string | null;
+  name: string;
+  phone: string | null;
+  planName: string | null;
+  endDate: string | null;
+};
+
+export type BulkCandidatesByCategory = Record<BulkReminderCategory, BulkCandidate[]>;
+
+/**
+ * Every member on this branch bucketed into due/expiring_soon/expired.
+ * Reuses `deriveBulkReminderCategory` (itself built on
+ * `deriveMembershipStatus`/`pickCurrentTerm`) — the exact same source of
+ * truth the Members list and Overview tiles already use — so this feature
+ * can never disagree with them about who is expiring or expired. Mirrors
+ * `listMembersWithStatus`'s own fetch-members-then-fetch-terms shape.
+ */
+export async function listBulkReminderCandidates(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+  timezone: string,
+  gracePeriodDays: number,
+): Promise<BulkCandidatesByCategory> {
+  const todayIso = todayIsoInTimeZone(timezone);
+  const result: BulkCandidatesByCategory = { due: [], expiring_soon: [], expired: [] };
+
+  const { data: members, error: membersError } = await supabase
+    .from("members")
+    .select("id, first_name, last_name, phone_e164")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .is("deleted_at", null);
+  if (membersError) throw new Error(`Failed to load members: ${membersError.message}`);
+  if (!members || members.length === 0) return result;
+
+  const { data: subs, error: subsError } = await supabase
+    .from("member_subscriptions")
+    .select("id, member_id, plan_name_snapshot, start_date, end_date, status")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .is("deleted_at", null)
+    .in(
+      "member_id",
+      members.map((m) => m.id),
+    );
+  if (subsError) throw new Error(`Failed to load memberships: ${subsError.message}`);
+
+  const termsByMember = new Map<string, NonNullable<typeof subs>>();
+  for (const s of subs ?? []) {
+    const list = termsByMember.get(s.member_id);
+    if (list) list.push(s);
+    else termsByMember.set(s.member_id, [s]);
+  }
+
+  for (const m of members) {
+    const terms = termsByMember.get(m.id) ?? [];
+    const current = pickCurrentTerm(terms, todayIso);
+    const category = deriveBulkReminderCategory(current, todayIso, gracePeriodDays);
+    if (!category) continue;
+    result[category].push({
+      memberId: m.id,
+      subscriptionId: current?.id ?? null,
+      name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
+      phone: m.phone_e164,
+      planName: current?.plan_name_snapshot ?? null,
+      endDate: current?.end_date ?? null,
+    });
+  }
+
+  return result;
+}
+
+export type BulkCategoryCounts = { total: number; eligible: number };
+
+/** `total` is every member in the category; `eligible` is how many of them
+ * have a valid mobile number and would actually receive anything — req 3's
+ * "do not send messages to members who do not have a valid mobile number"
+ * and req 12's "clearly display recipient count before sending" both need
+ * this distinction shown, not just the raw category size. */
+export function summarizeBulkCandidates(list: BulkCandidate[]): BulkCategoryCounts {
+  return { total: list.length, eligible: list.filter((c) => Boolean(c.phone)).length };
+}
+
+export type BulkMessageTemplates = Record<BulkReminderCategory, string>;
+
+/** The effective message per category — an owner's saved override
+ * (bulk_message_templates) when one exists and isn't blank, the built-in
+ * default otherwise. */
+export async function getBulkMessageTemplates(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+): Promise<BulkMessageTemplates> {
+  const { data, error } = await supabase
+    .from("bulk_message_templates")
+    .select("due_message, expiring_soon_message, expired_message")
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+
+  if (error && !isMissingTableError(error)) {
+    throw new Error(`Failed to load message templates: ${error.message}`);
+  }
+
+  return {
+    due: data?.due_message?.trim() || DEFAULT_BULK_MESSAGES.due,
+    expiring_soon: data?.expiring_soon_message?.trim() || DEFAULT_BULK_MESSAGES.expiring_soon,
+    expired: data?.expired_message?.trim() || DEFAULT_BULK_MESSAGES.expired,
+  };
+}
+
+export type ChannelAvailability = {
+  whatsapp: boolean;
+  sms: Record<BulkReminderCategory, boolean>;
+};
+
+/** Whether each channel is actually usable right now — WhatsApp needs a
+ * connected integration for this org, SMS needs (per category) MSG91's auth
+ * key/sender plus that category's own DLT template id. Read once and passed
+ * down so the page, the confirmation sheet and the send action can't
+ * disagree about what's available. */
+export async function getChannelAvailability(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+): Promise<ChannelAvailability> {
+  const wa = await getWhatsAppIntegrationSummary(supabase, organizationId);
+  return {
+    whatsapp: wa?.status === "connected",
+    sms: {
+      due: Boolean(smsTemplateIdFor("due")),
+      expiring_soon: Boolean(smsTemplateIdFor("expiring_soon")),
+      expired: Boolean(smsTemplateIdFor("expired")),
+    },
+  };
+}
+
+export type BulkRunRow = {
+  id: string;
+  channel: "sms" | "whatsapp";
+  category: BulkReminderCategory;
+  totalRecipients: number;
+  sentCount: number;
+  failedCount: number;
+  skippedNoPhoneCount: number;
+  status: "running" | "completed" | "failed";
+  createdAt: string;
+  completedAt: string | null;
+};
+
+/** Recent sends for this org, newest first — the visible half of the audit
+ * trail (req 8); the full per-recipient detail lives in
+ * bulk_communication_recipients for anyone who needs to dig further via SQL. */
+export async function listRecentBulkRuns(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  limit = 15,
+): Promise<BulkRunRow[]> {
+  const { data, error } = await supabase
+    .from("bulk_communication_runs")
+    .select(
+      "id, channel, category, total_recipients, sent_count, failed_count, skipped_no_phone_count, status, created_at, completed_at",
+    )
+    .eq("organization_id", organizationId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    if (isMissingTableError(error)) return [];
+    throw new Error(`Failed to load recent sends: ${error.message}`);
+  }
+
+  return (data ?? []).map((r) => ({
+    id: r.id,
+    channel: r.channel,
+    category: r.category,
+    totalRecipients: r.total_recipients,
+    sentCount: r.sent_count,
+    failedCount: r.failed_count,
+    skippedNoPhoneCount: r.skipped_no_phone_count,
+    status: r.status,
+    createdAt: r.created_at,
+    completedAt: r.completed_at,
+  }));
+}

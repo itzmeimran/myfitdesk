@@ -3,6 +3,10 @@
 //   supabase gen types typescript --project-id <ref> > src/core/db/database.types.ts
 // and delete this comment.
 
+/** inventory_products.category's check constraint (migration 0060). Labels
+ * live in src/features/inventory/categories.ts. */
+export type ProductCategoryKey = "supplements" | "apparels" | "snacks" | "equipments" | "other";
+
 export type Database = {
   public: {
     Tables: {
@@ -639,6 +643,92 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["reminder_dispatches"]["Insert"]>;
         Relationships: [];
       };
+      bulk_message_templates: {
+        Row: {
+          organization_id: string;
+          due_message: string | null;
+          expiring_soon_message: string | null;
+          expired_message: string | null;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: {
+          organization_id: string;
+          due_message?: string | null;
+          expiring_soon_message?: string | null;
+          expired_message?: string | null;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["bulk_message_templates"]["Insert"]>;
+        Relationships: [];
+      };
+      bulk_communication_runs: {
+        Row: {
+          id: string;
+          organization_id: string;
+          branch_id: string;
+          initiated_by: string;
+          channel: "sms" | "whatsapp";
+          category: "due" | "expiring_soon" | "expired";
+          message_template: string;
+          total_recipients: number;
+          sent_count: number;
+          failed_count: number;
+          skipped_no_phone_count: number;
+          status: "running" | "completed" | "failed";
+          created_at: string;
+          completed_at: string | null;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          branch_id: string;
+          initiated_by: string;
+          channel: "sms" | "whatsapp";
+          category: "due" | "expiring_soon" | "expired";
+          message_template: string;
+          total_recipients?: number;
+          sent_count?: number;
+          failed_count?: number;
+          skipped_no_phone_count?: number;
+          status?: "running" | "completed" | "failed";
+          completed_at?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["bulk_communication_runs"]["Insert"]>;
+        Relationships: [];
+      };
+      bulk_communication_recipients: {
+        Row: {
+          id: string;
+          run_id: string;
+          organization_id: string;
+          member_id: string;
+          subscription_id: string | null;
+          member_name: string;
+          phone_e164: string;
+          status: "pending" | "sending" | "sent" | "failed";
+          error_message: string | null;
+          provider_message_id: string | null;
+          attempted_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          run_id: string;
+          organization_id: string;
+          member_id: string;
+          subscription_id?: string | null;
+          member_name: string;
+          phone_e164: string;
+          status?: "pending" | "sending" | "sent" | "failed";
+          error_message?: string | null;
+          provider_message_id?: string | null;
+          attempted_at?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["bulk_communication_recipients"]["Insert"]>;
+        Relationships: [];
+      };
       notification_preferences: {
         Row: {
           organization_id: string;
@@ -1016,7 +1106,9 @@ export type Database = {
           organization_id: string;
           branch_id: string;
           name: string;
-          category: string | null;
+          /** One of the five keys in features/inventory/categories.ts
+           * (migration 0060's check constraint). */
+          category: ProductCategoryKey;
           sku: string | null;
           description: string | null;
           supplier: string | null;
@@ -1030,6 +1122,10 @@ export type Database = {
           low_stock_threshold: number;
           expiry_date: string | null;
           status: "active" | "inactive";
+          /** R2 object key of the compressed photo — never a URL (0060). */
+          image_path: string | null;
+          /** Soft delete (0060) — history rows keep referencing the product. */
+          deleted_at: string | null;
           created_by: string | null;
           created_at: string;
           updated_at: string;
@@ -1039,7 +1135,7 @@ export type Database = {
           organization_id: string;
           branch_id: string;
           name: string;
-          category?: string | null;
+          category?: ProductCategoryKey;
           sku?: string | null;
           description?: string | null;
           supplier?: string | null;
@@ -1053,6 +1149,8 @@ export type Database = {
           low_stock_threshold?: number;
           expiry_date?: string | null;
           status?: "active" | "inactive";
+          image_path?: string | null;
+          deleted_at?: string | null;
           created_by?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["inventory_products"]["Insert"]>;
@@ -1623,6 +1721,13 @@ export type Database = {
           p_reason: string;
         };
         Returns: number;
+      };
+      /** Migration 0060 — soft-deletes a product (writing any remaining
+       * stock off through the ledger) and returns its R2 image key so the
+       * caller can remove the object; null when there was none. */
+      delete_inventory_product: {
+        Args: { p_organization_id: string; p_product_id: string };
+        Returns: string | null;
       };
     };
     Enums: Record<string, never>;

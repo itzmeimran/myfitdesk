@@ -1,17 +1,20 @@
 "use client";
 
-import { useId, useState } from "react";
-import { SUGGESTED_PRODUCT_CATEGORIES } from "../categories";
+import { useState } from "react";
+import { PRODUCT_CATEGORIES } from "../categories";
+import { Select } from "@/components/Select";
+import { ProductImageField } from "./ProductImageField";
 
 const fieldClass =
   "border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink";
 
 /** The product-form field set, shared by AddProductForm and EditProductForm
- * so the ~11 fields (Phase 2's "Product Master") aren't duplicated the way
+ * so the ~12 fields (Phase 2's "Product Master") aren't duplicated the way
  * Plans' 3-field form is — this is a presentational fieldset only, each
  * caller still owns its own <form action={...}> and useActionState. */
 export function ProductFieldset({
   defaults,
+  imageUrl,
 }: {
   defaults?: {
     name: string;
@@ -26,12 +29,14 @@ export function ProductFieldset({
     lowStockThreshold: number;
     expiryDate: string;
   };
+  /** Presigned URL of the product's current photo (edit form only). */
+  imageUrl?: string | null;
 }) {
   const [gstEnabled, setGstEnabled] = useState(defaults?.gstEnabled ?? false);
-  const categoryListId = useId();
 
   return (
     <>
+      <ProductImageField existingUrl={imageUrl} />
       <input
         name="name"
         placeholder="Product name (e.g. Whey Protein) *"
@@ -40,18 +45,15 @@ export function ProductFieldset({
         className={fieldClass}
       />
       <div className="grid grid-cols-2 gap-2.5">
-        <input
+        <Select
           name="category"
-          list={categoryListId}
-          placeholder="Category"
-          defaultValue={defaults?.category}
-          className={fieldClass}
+          options={PRODUCT_CATEGORIES}
+          defaultValue={defaults?.category ?? ""}
+          placeholder="Category *"
+          aria-label="Category"
+          required
+          requiredMessage="Choose a category."
         />
-        <datalist id={categoryListId}>
-          {SUGGESTED_PRODUCT_CATEGORIES.map((c) => (
-            <option key={c} value={c} />
-          ))}
-        </datalist>
         <input name="sku" placeholder="SKU (optional)" defaultValue={defaults?.sku} className={fieldClass} />
       </div>
       <input

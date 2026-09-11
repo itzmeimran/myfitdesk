@@ -7,6 +7,7 @@ import { NotificationsBell } from "@/features/notifications/components/Notificat
 import { UnreadNotificationsProvider } from "@/features/notifications/components/UnreadNotificationsProvider";
 import { initialsFor } from "@/core/text/display-name";
 import { ToastProvider } from "@/components/Toast";
+import { NavigationPendingProvider } from "@/components/NavigationPending";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { BillingBanner } from "@/features/billing/components/BillingBanner";
 import { SubscriptionStatusPill } from "@/features/billing/components/SubscriptionStatusPill";
@@ -60,6 +61,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
       userId={ctx.userId}
       initialCount={unreadNotifications}
     >
+    {/* Wraps sidebar, header and page alike so a click in any of them —
+        a report tab, a sidebar category, a pager — shares one pending
+        state and one progress bar. See NavigationPending.tsx for why
+        loading.tsx alone can't cover these navigations. */}
+    <NavigationPendingProvider>
     <div className="flex h-dvh flex-col overflow-hidden md:flex-row">
       <Suspense fallback={<SidebarFallback />}>
         <DashboardSidebar
@@ -146,6 +152,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         </main>
       </div>
     </div>
+    </NavigationPendingProvider>
     </UnreadNotificationsProvider>
     </ToastProvider>
   );

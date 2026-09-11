@@ -50,6 +50,7 @@ export {
   LuMenu as MenuIcon,
   LuEllipsis as MoreIcon,
   LuChevronDown as ChevronIcon,
+  LuBriefcaseBusiness as OperationsIcon,
   LuPackage as InventoryIcon,
   LuCircleDollarSign as ExpensesIcon,
   LuUserSearch as LeadsIcon,

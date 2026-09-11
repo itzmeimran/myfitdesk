@@ -15,6 +15,8 @@ export type WhatsAppTemplateKey =
   | "welcome_member"
   | "membership_renewal"
   | "membership_expiry"
+  | "membership_due"
+  | "membership_expired"
   | "payment_success"
   | "payment_reminder";
 
@@ -46,8 +48,28 @@ export const WHATSAPP_TEMPLATES: Record<WhatsAppTemplateKey, WhatsAppTemplateDef
     name: "membership_expiry",
     language: "en",
     variableCount: 3,
-    description: "Sent ahead of a membership's expiry date.",
+    description: "Sent ahead of a membership's expiry date. Also used by bulk WhatsApp's \"Expiring Soon\" category — same message.",
     sample: "Hi {{1}}, your membership at {{2}} expires on {{3}}.",
+  },
+  // Bulk WhatsApp (src/features/communications) needs these two on top of
+  // the three templates above: "due" has no specific date to name (the term
+  // has already lapsed into the gym's grace period, membership_expiry's
+  // "expires on {{3}}" would read wrong), and "expired" is past tense,
+  // which membership_expiry also isn't. Same rule as every template above:
+  // must already be created and Meta-approved before a send using it works.
+  membership_due: {
+    name: "membership_due",
+    language: "en",
+    variableCount: 2,
+    description: "Bulk reminder for members whose membership is due for renewal (no specific date).",
+    sample: "Hi {{1}}, your membership at {{2}} is due for renewal. Please renew to continue your workouts.",
+  },
+  membership_expired: {
+    name: "membership_expired",
+    language: "en",
+    variableCount: 3,
+    description: "Bulk reminder for members whose membership has already expired.",
+    sample: "Hi {{1}}, your membership at {{2}} expired on {{3}}. Please renew to continue your workouts.",
   },
   payment_success: {
     name: "payment_success",

@@ -5,6 +5,7 @@ import { listProducts, getInventoryDashboardStats } from "@/features/inventory/q
 import { InventoryBoard } from "@/features/inventory/components/InventoryBoard";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { addDaysToIsoDate } from "@/core/dates/add-days";
+import { getProductImageUrls } from "@/core/storage/product-image-storage";
 
 export default async function InventoryPage({
   searchParams,
@@ -24,6 +25,7 @@ export default async function InventoryPage({
     getInventoryDashboardStats(supabase, ctx.organization.id, ctx.currentBranch.id, timezone),
   ]);
 
+  const imageUrls = await getProductImageUrls(products);
   const todayIso = todayIsoInTimeZone(timezone);
   const branchSuffix = `?branch=${ctx.currentBranch.id}`;
 
@@ -32,6 +34,7 @@ export default async function InventoryPage({
       <h1 className="font-display text-[22px] tracking-[-0.02em]">Inventory</h1>
       <InventoryBoard
         products={products}
+        imageUrls={imageUrls}
         stats={stats}
         currency={ctx.organization.default_currency}
         isOwner={ctx.role === "owner"}

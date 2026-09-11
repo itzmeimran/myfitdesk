@@ -15,9 +15,12 @@ import {
   InventoryIcon,
   ExpensesIcon,
   LeadsIcon,
+  SendIcon,
+  OperationsIcon,
+  TrendUpIcon,
   type IconType,
 } from "@/core/ui/icons";
-import { REPORT_CATEGORIES, REPORT_COUNT } from "@/features/financial-reports/catalog";
+import { REPORT_CATEGORIES, REPORT_COUNT, type ReportCategoryId } from "@/features/financial-reports/catalog";
 
 // Plain data, deliberately NOT in a "use client" file. dashboard-chrome.tsx (a
 // Client Component) and layout.tsx (a Server Component, for its Suspense
@@ -32,10 +35,28 @@ import { REPORT_CATEGORIES, REPORT_COUNT } from "@/features/financial-reports/ca
 // in @/core/ui/icons — they replaced the typographic glyphs ("◫", "▤", "₹",
 // "◈") this nav used to draw, which were geometric shapes rather than
 // anything that said "Members" or "Roles".
-export type NavItem = {
+
+export type NavChild = {
   href: string;
   label: string;
+  icon?: IconType;
+  /** Same rule as NavItem.roles — presentation only; RLS/the route is the gate. */
+  roles?: readonly string[];
+  /** A real count shown as plain muted text on the right (each report
+   * category's own report count). */
+  count?: number;
+  /** Active even when this child's query param is absent from the URL — the
+   * first report category, which is what bare /dashboard/reports shows. */
+  isDefault?: boolean;
+};
+
+export type NavItem = {
+  /** Stable React key. Groups have no href of their own, so this can't be it. */
+  key: string;
+  label: string;
   icon: IconType;
+  /** Present for a plain link; absent for a group. */
+  href?: string;
   /** Roles allowed to see the item at all. Omitted means everyone.
    *
    * This is presentation only — hiding a link is never the access control.
@@ -43,69 +64,142 @@ export type NavItem = {
    * `canSeeFinancialReports`), and the route itself refuses a staff or
    * trainer session independently of this list. */
   roles?: readonly string[];
-  /** A real count shown as a filled pill next to the label — currently only
-   * Financial Reports (total report count). Never a placeholder/decorative
-   * number: if it's shown, it's `REPORT_COUNT` from catalog.ts. */
+  /** A real count shown as a filled pill beside the label — currently only
+   * Financial Reports' total report count. Never decorative. */
   badge?: number;
-  /** Sub-links shown when this item is expanded in the sidebar/drawer —
-   * currently only Financial Reports uses this, for its 5 report
-   * categories (see catalog.ts). `cat` is the `?cat=` value each link
-   * navigates to; `count` is that category's own report count, shown as
-   * plain muted text (not a pill — only the parent's total gets one, per
-   * the imported design). The report itself is picked by tabs on the page,
-   * not by a third nav level, so children never nest further. */
-  children?: { cat: string; label: string; count: number }[];
+  /** Present for a group: the links it expands to. */
+  children?: NavChild[];
+};
+
+// Grouped to match the imported "Financial Reports UI Redesign" design's
+// sidebar — People, Financial Reports and Administration are its own
+// groupings; Operations holds the day-to-day money/stock/outreach screens the
+// design's mockup didn't place (owner decision, 2026-09-11). Overview and
+// Notifications stay flat so the live unread badge is never hidden inside a
+// collapsed group.
+const REPORT_CATEGORY_ICONS: Record<ReportCategoryId, IconType> = {
+  revenue: PaymentsIcon,
+  memberships: PlansIcon,
+  sales: InventoryIcon,
+  expenses: TrendUpIcon,
+  accounts: BranchesIcon,
 };
 
 export const NAV_ITEMS: NavItem[] = [
-  { href: "/dashboard", label: "Overview", icon: OverviewIcon },
-  { href: "/dashboard/notifications", label: "Notifications", icon: NotificationsIcon },
-  { href: "/dashboard/members", label: "Members", icon: MembersIcon },
-  // Owner+staff, matching leads_select — a trainer has no reason to see the
-  // sales pipeline any more than they see payments.
-  { href: "/dashboard/leads", label: "Leads", icon: LeadsIcon, roles: ["owner", "staff"] },
-  { href: "/dashboard/payments", label: "Payments", icon: PaymentsIcon },
-  // Sits directly after Payments: it is the aggregate view of exactly the
-  // data that screen lists one row at a time. Expandable — see NavItem's
-  // `children` doc comment — into the 5 categories from catalog.ts, matching
-  // the grouping/hierarchy of the imported "Financial Reports UI Redesign"
-  // design (only this one nav item was restructured; every other item here
-  // stays exactly where it was, per the brief).
+  { key: "overview", href: "/dashboard", label: "Overview", icon: OverviewIcon },
+  { key: "notifications", href: "/dashboard/notifications", label: "Notifications", icon: NotificationsIcon },
   {
-    href: "/dashboard/reports",
+    key: "people",
+    label: "People",
+    icon: MembersIcon,
+    children: [
+      { href: "/dashboard/members", label: "Members", icon: MembersIcon },
+      // Owner+staff, matching leads_select — a trainer has no reason to see
+      // the sales pipeline any more than they see payments.
+      { href: "/dashboard/leads", label: "Leads", icon: LeadsIcon, roles: ["owner", "staff"] },
+      { href: "/dashboard/plans", label: "Plans", icon: PlansIcon },
+    ],
+  },
+  {
+    key: "operations",
+    label: "Operations",
+    icon: OperationsIcon,
+    children: [
+      { href: "/dashboard/payments", label: "Payments", icon: PaymentsIcon },
+      // Owner-only (req 9 of the bulk-communication spec: "prefer owner-only
+      // access unless the existing permission model already supports granular
+      // communication permissions" — it doesn't, so this follows Financial
+      // Reports/Expenses/Activity/Subscription's precedent). RLS on
+      // bulk_communication_runs/recipients (migration 0059) is the real gate.
+      { href: "/dashboard/communications", label: "Bulk Reminders", icon: SendIcon, roles: ["owner"] },
+      // Owner+staff, matching inventory_products_select — staff record sales,
+      // an owner manages the catalogue/purchases/adjustments.
+      { href: "/dashboard/inventory", label: "Inventory", icon: InventoryIcon, roles: ["owner", "staff"] },
+      // Owner-only, matching expenses_all_owner — one level more sensitive
+      // than payments, same rule as Financial Reports/Subscription/Activity.
+      { href: "/dashboard/expenses", label: "Expenses", icon: ExpensesIcon, roles: ["owner"] },
+    ],
+  },
+  {
+    // The aggregate view of exactly the data Operations lists one row at a
+    // time. Its children are the report *categories* (catalog.ts); the
+    // report itself is picked by tabs on the page, not a third nav level.
+    key: "reports",
     label: "Financial Reports",
     icon: ReportsIcon,
     roles: ["owner"],
     badge: REPORT_COUNT,
-    children: REPORT_CATEGORIES.map((c) => ({ cat: c.id, label: c.name, count: c.reports.length })),
+    children: REPORT_CATEGORIES.map((c, i) => ({
+      href: `/dashboard/reports?cat=${c.id}`,
+      label: c.name,
+      icon: REPORT_CATEGORY_ICONS[c.id],
+      count: c.reports.length,
+      isDefault: i === 0,
+    })),
   },
-  { href: "/dashboard/plans", label: "Plans", icon: PlansIcon },
-  // Owner+staff, matching inventory_products_select — staff record sales,
-  // an owner manages the catalogue/purchases/adjustments.
-  { href: "/dashboard/inventory", label: "Inventory", icon: InventoryIcon, roles: ["owner", "staff"] },
-  // Owner-only, matching expenses_all_owner — one level more sensitive than
-  // payments, same rule as Financial Reports/Subscription/Activity above.
-  { href: "/dashboard/expenses", label: "Expenses", icon: ExpensesIcon, roles: ["owner"] },
-  { href: "/dashboard/branches", label: "Branches", icon: BranchesIcon },
-  { href: "/dashboard/staff", label: "Roles", icon: RolesIcon },
-  // Owner-only for the same reason billing itself is (dashboard/billing/
-  // page.tsx): what the gym pays MyFitDesk isn't staff/trainer business,
-  // same rule that already makes gym revenue owner-only (migration 0025).
-  // The read-only banner (BillingBanner) still tells everyone why writes
-  // are paused, independent of whether they can see this menu item.
-  { href: "/dashboard/billing", label: "Subscription", icon: SubscriptionIcon, roles: ["owner"] },
-  // H-9's owner-facing screen: audit_log (migration 0042) is readable only
-  // by an owner (audit_log_select_owner), same rule as everything else
-  // above this line — hiding the link is presentation, RLS is the gate.
-  { href: "/dashboard/audit-log", label: "Activity", icon: AuditLogIcon, roles: ["owner"] },
-  { href: "/dashboard/settings", label: "Settings", icon: SettingsIcon },
+  {
+    key: "administration",
+    label: "Administration",
+    icon: SettingsIcon,
+    children: [
+      { href: "/dashboard/branches", label: "Branches", icon: BranchesIcon },
+      { href: "/dashboard/staff", label: "Roles", icon: RolesIcon },
+      // Owner-only for the same reason billing itself is (dashboard/billing/
+      // page.tsx): what the gym pays MyFitDesk isn't staff/trainer business,
+      // same rule that already makes gym revenue owner-only (migration 0025).
+      // The read-only banner (BillingBanner) still tells everyone why writes
+      // are paused, independent of whether they can see this menu item.
+      { href: "/dashboard/billing", label: "Subscription", icon: SubscriptionIcon, roles: ["owner"] },
+      // H-9's owner-facing screen: audit_log (migration 0042) is readable
+      // only by an owner (audit_log_select_owner) — hiding the link is
+      // presentation, RLS is the gate.
+      { href: "/dashboard/audit-log", label: "Activity", icon: AuditLogIcon, roles: ["owner"] },
+      { href: "/dashboard/settings", label: "Settings", icon: SettingsIcon },
+    ],
+  },
 ];
 
-/** The nav items a given role may see. Used by both navigation surfaces
- * (the md+ sidebar and the phone drawer) so they can never disagree about
- * what exists. */
+const allowed = (roles: readonly string[] | undefined, role: string) => !roles || roles.includes(role);
+
+/** The nav items a given role may see — children filtered too, and a group
+ * left with no visible children dropped entirely rather than shown empty.
+ * Used by both navigation surfaces (the md+ sidebar and the phone drawer) so
+ * they can never disagree about what exists. */
 export function navItemsForRole(role: string): NavItem[] {
-  return NAV_ITEMS.filter((item) => !item.roles || item.roles.includes(role));
+  return NAV_ITEMS.filter((item) => allowed(item.roles, role)).flatMap((item) => {
+    if (!item.children) return [item];
+    const children = item.children.filter((c) => allowed(c.roles, role));
+    return children.length > 0 ? [{ ...item, children }] : [];
+  });
+}
+
+/** Whether `href` is the page the user is on. A path matches itself and its
+ * sub-routes (/dashboard/members/new keeps Members active) — except the bare
+ * /dashboard, which would otherwise match everything. Query params in `href`
+ * must match too, with `isDefault` letting an absent param count as a match. */
+export function isNavHrefActive(
+  href: string,
+  pathname: string,
+  searchParams: { get(name: string): string | null },
+  isDefault = false,
+): boolean {
+  const [path, query] = href.split("?");
+  const pathMatches =
+    path === "/dashboard" ? pathname === path : pathname === path || pathname.startsWith(`${path}/`);
+  if (!pathMatches) return false;
+  if (!query) return true;
+  for (const [key, value] of new URLSearchParams(query)) {
+    const current = searchParams.get(key);
+    if (current === null ? !isDefault : current !== value) return false;
+  }
+  return true;
+}
+
+/** Carries the active `?branch=` forward onto a nav href, whether or not the
+ * href already has a query string of its own. */
+export function withBranchParam(href: string, branch: string | null): string {
+  if (!branch) return href;
+  return `${href}${href.includes("?") ? "&" : "?"}branch=${encodeURIComponent(branch)}`;
 }
 
 // P4.3: the design's 5-item mobile nav — Overview / Members / New Payment /

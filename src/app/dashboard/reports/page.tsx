@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { formatMinor } from "@/core/money/format";
 import { formatShare } from "@/features/reports/format";
 import { todayIsoInTimeZone } from "@/core/membership/status";
@@ -14,6 +13,8 @@ import type { BreakdownSlice } from "@/features/reports/types";
 import { findCategory, resolveReport } from "@/features/financial-reports/catalog";
 import { getReportView } from "@/features/financial-reports/service";
 import { ReportTable } from "@/features/financial-reports/components/ReportTable";
+import { ReportTabs } from "@/features/financial-reports/components/ReportTabs";
+import { ReportPendingContent } from "@/features/financial-reports/components/ReportPendingContent";
 import { CsvIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
@@ -25,10 +26,12 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
  * so the CSV route enforces exactly the same rule. Hiding the nav item (see
  * nav-items.ts) is presentation; this is the gate.
  *
- * The sidebar's "Financial Reports" group (see dashboard/nav-group-item.tsx)
+ * The sidebar's "Financial Reports" group (see dashboard/nav-list.tsx)
  * picks a *category* (`?cat=`); this page's own tab row, below, picks a
  * *report* within it (`?report=`) — matching the imported design's own split
- * between the two. "Revenue Report" is the one report still rendered from
+ * between the two. Both are same-route searchParams navigations, which never
+ * show this route's loading.tsx; `ReportTabs` + `ReportPendingContent` give
+ * them their loading state instead (see components/NavigationPending.tsx). "Revenue Report" is the one report still rendered from
  * the existing chart-rich `FinancialReport` object almost exactly as before
  * this pass (trend chart, breakdown charts, insights) — the imported design
  * has no chart on this screen at all, but discarding real, working chart
@@ -194,27 +197,17 @@ export default async function ReportsPage({
       />
 
       {category.reports.length > 1 ? (
-        <div className="border-b border-line">
-          <nav className="flex gap-5 overflow-x-auto" aria-label="Reports in this category">
-            {category.reports.map((r) => {
-              const active = r.id === activeReport.id;
-              return (
-                <Link
-                  key={r.id}
-                  href={reportHref(r.id)}
-                  aria-current={active ? "page" : undefined}
-                  className={`flex-shrink-0 whitespace-nowrap border-b-2 pb-3 text-[13px] ${
-                    active ? "border-ink font-bold text-ink" : "border-transparent text-mute hover:text-ink"
-                  }`}
-                >
-                  {r.name}
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
+        <ReportTabs
+          tabs={category.reports.map((r) => ({
+            id: r.id,
+            name: r.name,
+            href: reportHref(r.id),
+            active: r.id === activeReport.id,
+          }))}
+        />
       ) : null}
 
+      <ReportPendingContent reportId={activeReport.id}>
       {isRevenueReport ? (
         <>
           {/* Stated once, prominently, and repeated in every export. Only a
@@ -543,7 +536,10 @@ export default async function ReportsPage({
             </section>
           ) : null}
 
-          <ReportTable data={view.table} />
+          {/* Keyed by report so its local sort/search/date filter reset on a
+              report switch instead of silently filtering the next report's
+              rows — they still persist across pages of the same report. */}
+          <ReportTable key={view.id} data={view.table} />
 
           <p className="text-[10.5px] leading-relaxed text-mute2">
             Figures reflect payments, expenses and inventory activity recorded in MyFitDesk for the
@@ -551,6 +547,7 @@ export default async function ReportsPage({
           </p>
         </>
       ) : null}
+      </ReportPendingContent>
     </div>
   );
 }

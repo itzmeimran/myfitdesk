@@ -110,6 +110,31 @@ body {
     transform: translateY(0);
   }
 }
+/* The dashboard's shared navigation progress bar (components/
+   NavigationPending.tsx). Sweeps while motion is allowed; under
+   prefers-reduced-motion it is a static full-width bar instead — the global
+   safety net below would otherwise stop the sweep on its final keyframe,
+   which is off-screen, leaving no loading indicator at all. */
+@keyframes nav-progress {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nav-progress-bar {
+    animation: nav-progress 1.1s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nav-progress-bar {
+    width: 100% !important;
+    transform: none !important;
+    animation: none !important;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   .toast-in {
     animation: toast-in 0.22s ease-out;

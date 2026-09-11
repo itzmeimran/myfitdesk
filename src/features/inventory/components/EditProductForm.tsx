@@ -9,7 +9,15 @@ import type { ProductRow } from "../queries";
 
 const initialState: ProductFormState = { error: null };
 
-export function EditProductForm({ product, onSuccess }: { product: ProductRow; onSuccess?: () => void }) {
+export function EditProductForm({
+  product,
+  imageUrl,
+  onSuccess,
+}: {
+  product: ProductRow;
+  imageUrl: string | null;
+  onSuccess?: () => void;
+}) {
   const [state, formAction, pending] = useActionState(updateProduct, initialState);
   const wasPending = useRef(false);
 
@@ -26,7 +34,7 @@ export function EditProductForm({ product, onSuccess }: { product: ProductRow; o
       <ProductFieldset
         defaults={{
           name: product.name,
-          category: product.category ?? "",
+          category: product.category,
           sku: product.sku ?? "",
           description: product.description ?? "",
           supplier: product.supplier ?? "",
@@ -37,6 +45,7 @@ export function EditProductForm({ product, onSuccess }: { product: ProductRow; o
           lowStockThreshold: product.low_stock_threshold,
           expiryDate: product.expiry_date ?? "",
         }}
+        imageUrl={imageUrl}
       />
 
       {state.error ? (

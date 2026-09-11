@@ -1,16 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { signOut } from "@/features/auth/actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { OrgBadge } from "@/components/OrgBadge";
+import { PendingLink, useNavigationPending } from "@/components/NavigationPending";
 import { displayName, initialsFor } from "@/core/text/display-name";
-import { MenuIcon, CancelIcon, SignOutIcon } from "@/core/ui/icons";
+import { MenuIcon, CancelIcon, SignOutIcon, SpinnerIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
-import { BOTTOM_TABS, navItemsForRole } from "./nav-items";
-import { NavGroupItem } from "./nav-group-item";
+import { BOTTOM_TABS, isNavHrefActive, withBranchParam } from "./nav-items";
+import { NavList } from "./nav-list";
 import { useUnreadNotifications } from "@/features/notifications/components/UnreadNotificationsProvider";
 import { AddPaymentGlobalSheet } from "@/features/payments/components/AddPaymentGlobalSheet";
 
@@ -49,12 +49,8 @@ export function DashboardChrome({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const branchParam = searchParams.get("branch");
-  const suffix = branchParam ? `?branch=${encodeURIComponent(branchParam)}` : "";
-  const childSuffix = branchParam ? `&branch=${encodeURIComponent(branchParam)}` : "";
-  const activeCat = searchParams.get("cat");
-
-  const isActive = (href: string) =>
-    href === "/dashboard" ? pathname === href : pathname.startsWith(href);
+  const { pendingHref } = useNavigationPending();
+  const pendingPath = pendingHref ? pendingHref.split("?")[0] : null;
 
   return (
     <>
@@ -70,19 +66,25 @@ export function DashboardChrome({
       <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t-[1.5px] border-ink bg-paper md:hidden">
         {BOTTOM_TABS.map((tab) =>
           tab.kind === "link" ? (
-            <Link
+            <PendingLink
               key={tab.href}
-              href={`${tab.href}${suffix}`}
+              href={withBranchParam(tab.href, branchParam)}
               className={`flex min-h-[62px] flex-col items-center justify-center gap-1.5 px-0.5 ${
-                isActive(tab.href) ? "bg-ink text-hi" : "text-mute"
+                isNavHrefActive(tab.href, pathname, searchParams) ? "bg-ink text-hi" : "text-mute"
               }`}
             >
-              <tab.icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
+              {/* The tab being navigated to swaps its icon for a spinner — the
+                  same fixed-size slot, so nothing shifts. */}
+              {pendingPath === tab.href && pendingPath !== pathname ? (
+                <SpinnerIcon size={ICON_SIZE.nav} className="flex-shrink-0 animate-spin" aria-hidden />
+              ) : (
+                <tab.icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
+              )}
               {/* P4.3: bumped from 10.5px so bottom-tab labels read slightly
                   more confidently at a glance — still small enough that
                   five labels fit one row without wrapping. */}
               <span className="text-[11px] font-bold leading-none">{tab.label}</span>
-            </Link>
+            </PendingLink>
           ) : (
             <AddPaymentGlobalSheet
               key="new-payment"
@@ -120,42 +122,15 @@ export function DashboardChrome({
               </div>
 
               <div className="flex flex-col gap-0.5">
-                {navItemsForRole(role).map((item) => {
-                  const active = isActive(item.href);
-                  if (item.children && item.children.length > 0) {
-                    return (
-                      <NavGroupItem
-                        key={item.href}
-                        item={item as typeof item & { children: NonNullable<typeof item.children> }}
-                        active={active}
-                        activeCat={activeCat}
-                        suffix={childSuffix}
-                        rowMinHeightClass="min-h-[48px]"
-                        onNavigate={() => setMenuOpen(false)}
-                      />
-                    );
-                  }
-                  return (
-                    <Link
-                      key={item.href}
-                      href={`${item.href}${suffix}`}
-                      onClick={() => setMenuOpen(false)}
-                      className={`flex min-h-[48px] items-center gap-3.5 border-l-2 px-3 text-[14px] ${
-                        active
-                          ? "border-hi bg-[#302620] font-bold text-paper"
-                          : "border-transparent text-mute3 hover:bg-[#302620] hover:text-paper"
-                      }`}
-                    >
-                      <item.icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
-                      <span className="flex-1">{item.label}</span>
-                      {item.href === "/dashboard/notifications" && liveUnreadNotifications > 0 ? (
-                        <span className="flex h-[17px] min-w-[17px] flex-shrink-0 items-center justify-center bg-accent px-1 text-[9px] font-bold text-paper">
-                          {liveUnreadNotifications > 9 ? "9+" : liveUnreadNotifications}
-                        </span>
-                      ) : null}
-                    </Link>
-                  );
-                })}
+                {/* Closing the drawer on click (not on arrival) is deliberate:
+                    it reveals the page underneath, where the progress bar and
+                    the page's own pending state are already showing. */}
+                <NavList
+                  role={role}
+                  unreadNotifications={liveUnreadNotifications}
+                  rowMinHeightClass="min-h-[48px]"
+                  onNavigate={() => setMenuOpen(false)}
+                />
               </div>
             </div>
 
