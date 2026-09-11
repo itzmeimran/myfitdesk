@@ -11,6 +11,7 @@ import { ReminderPreferencesForm } from "@/features/settings/components/Reminder
 import { ReminderActivityCard } from "@/features/settings/components/ReminderActivityCard";
 import { GatewayEventsCard } from "@/features/settings/components/GatewayEventsCard";
 import { MembershipPolicyForm } from "@/features/settings/components/MembershipPolicyForm";
+import { GstSettingsForm } from "@/features/settings/components/GstSettingsForm";
 import { SendTestEmailButton } from "@/features/email/components/SendTestEmailButton";
 import { ExportMembersButton } from "@/features/settings/components/ExportMembersButton";
 import { ChangePasswordForm } from "@/features/settings/components/ChangePasswordForm";
@@ -126,6 +127,7 @@ export default async function SettingsPage() {
         timeZone={org.default_timezone}
       />
       <MembershipPolicyForm gracePeriodDays={org.grace_period_days} weekStart={org.week_start} />
+      <GstSettingsForm gstEnabled={org.gst_enabled} gstDefaultPercent={org.gst_default_percent} />
 
       <PreferencesForm
         bellShowExpiring={ctx.preferences.bellShowExpiring}

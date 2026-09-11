@@ -23,6 +23,9 @@ export type PaymentHistoryEntry = {
   provider: "razorpay" | "phonepe" | null;
   providerMetadata: Record<string, unknown> | null;
   invoiceNumber: string | null;
+  baseAmountMinor: number | null;
+  gstPercent: number | null;
+  gstAmountMinor: number | null;
   paymentLinkUrl: string | null;
   planName: string | null;
   nextExpiryOn: string | null;
@@ -99,6 +102,9 @@ export function PaymentHistoryList({
             provider={entry.provider}
             providerMetadata={entry.providerMetadata}
             invoiceNumber={entry.invoiceNumber}
+            baseAmountMinor={entry.baseAmountMinor}
+            gstPercent={entry.gstPercent}
+            gstAmountMinor={entry.gstAmountMinor}
             paymentLinkUrl={entry.paymentLinkUrl}
             gatewayConnected={gatewayConnected}
             paymentId={entry.id}

@@ -19,7 +19,7 @@ import type { SupersededTerm } from "@/features/subscriptions/sell-membership-co
 import { PAYMENT_TARGETS, RENEWAL_MODES } from "@/features/payments/payment-target";
 import { createNotification } from "@/features/notifications/create-notification";
 import { materialiseRenewalIntent } from "@/features/subscriptions/renewal-intent";
-import { formatMinor } from "@/core/money/format";
+import { formatMinor, toMinorUnits } from "@/core/money/format";
 import { MAX, lineField, moneyInputField } from "@/core/validation/limits";
 import { todayIsoInTimeZone, daysBetweenIso, LIVE_TERM_STATUSES } from "@/core/membership/status";
 
@@ -44,6 +44,14 @@ const recordMemberPaymentSchema = z.object({
   method: z.enum(PAYMENT_METHODS),
   reference: lineField(MAX.line).nullish(),
   paidAtDate: z.string().trim().nullish(),
+  // Set only when the form's displayed amount is exactly the selected
+  // plan's price + GST, untouched by the person at the desk (see
+  // RecordPaymentForm) — so base + gst always sums to amountRupees exactly.
+  // Absent whenever GST doesn't apply or the amount was hand-edited; a
+  // payment never gets a GST breakdown that doesn't actually add up.
+  gstBaseRupees: z.string().nullish(),
+  gstPercent: z.string().nullish(),
+  gstAmountRupees: z.string().nullish(),
 });
 
 export type RecordMemberPaymentState = {
@@ -128,6 +136,14 @@ export async function recordMemberPayment(
         }
       : null;
 
+  const gstBaseMinor = data.gstBaseRupees ? toMinorUnits(data.gstBaseRupees) : null;
+  const gstAmountMinor = data.gstAmountRupees ? toMinorUnits(data.gstAmountRupees) : null;
+  const gstPercentValue = data.gstPercent ? Number(data.gstPercent) : null;
+  const gstBreakdown =
+    gstBaseMinor !== null && gstAmountMinor !== null && gstPercentValue !== null && Number.isFinite(gstPercentValue)
+      ? { baseMinor: gstBaseMinor, percent: gstPercentValue, amountMinor: gstAmountMinor }
+      : null;
+
   const result = await recordPaymentCore(supabase, ctx, {
     memberId: data.memberId,
     subscriptionId: data.target === "current" ? data.subscriptionId || null : null,
@@ -137,6 +153,7 @@ export async function recordMemberPayment(
     paidAtDate: data.paidAtDate ?? null,
     confirmDuplicate: formData.get("confirmDuplicate") === "1",
     renewalIntent,
+    gstBreakdown,
   });
 
   if (result.error) return { error: result.error };

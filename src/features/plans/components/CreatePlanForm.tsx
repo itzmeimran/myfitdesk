@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { createPlan, type CreatePlanState } from "@/features/plans/actions";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { AddIcon } from "@/core/ui/icons";
@@ -11,6 +11,7 @@ export function CreatePlanForm({ onSuccess }: { onSuccess?: () => void } = {}) {
   const [state, formAction, pending] = useActionState(createPlan, initialState);
   const formRef = useRef<HTMLFormElement>(null);
   const wasPending = useRef(false);
+  const [gstEnabled, setGstEnabled] = useState(false);
 
   useEffect(() => {
     if (wasPending.current && !pending && !state.error) {
@@ -48,6 +49,27 @@ export function CreatePlanForm({ onSuccess }: { onSuccess?: () => void } = {}) {
           className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
         />
       </div>
+
+      <label className="flex items-center gap-2.5 border-[1.5px] border-line px-3 py-2.5 text-[12.5px] font-bold">
+        <input
+          type="checkbox"
+          name="gstEnabled"
+          onChange={(e) => setGstEnabled(e.target.checked)}
+          className="h-4 w-4"
+        />
+        Apply GST to this plan
+      </label>
+      {gstEnabled ? (
+        <input
+          name="gstPercent"
+          type="number"
+          step="0.01"
+          min="0"
+          max="100"
+          placeholder="GST % (blank uses the gym's default)"
+          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
+        />
+      ) : null}
 
       {state.error ? (
         <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">

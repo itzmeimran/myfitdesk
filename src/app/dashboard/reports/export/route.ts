@@ -64,7 +64,11 @@ export async function GET(request: NextRequest) {
     [csvCell("Generated"), csvCell(report.generatedAt)].join(","),
     [
       csvCell("Note"),
-      csvCell("Recorded revenue only. Expenses are not tracked, so these figures are not profit."),
+      csvCell(
+        report.expenses.transactions > 0 || report.product !== null
+          ? "Cost of goods and operating expenses below are this gym's own recorded figures."
+          : "Recorded revenue only. No expenses recorded, so these figures are not profit.",
+      ),
     ].join(","),
   ];
 
@@ -119,6 +123,90 @@ export async function GET(request: NextRequest) {
           ["Revenue from renewals", money(report.membership.renewalRevenueMinor)],
           ["Memberships started (new members)", report.membership.startedNew],
           ["Memberships started (renewals)", report.membership.startedRenewal],
+        ],
+      ),
+    );
+  }
+
+  if (report.product) {
+    lines.push(
+      ...section(
+        "Product sales",
+        ["Metric", "Value"],
+        [
+          ["Product revenue (net of GST)", money(report.product.revenueMinor)],
+          ["Cost of goods sold", money(report.product.cogsMinor)],
+          ["Gross profit", money(report.product.grossProfitMinor)],
+          ["Units sold", report.product.unitsSold],
+          ["Sales", report.product.transactions],
+          ["Average sale", money(report.product.averageMinor)],
+        ],
+      ),
+    );
+  }
+
+  if (report.expenses.transactions > 0) {
+    lines.push(
+      ...section(
+        "Expenses",
+        ["Metric", "Value"],
+        [
+          ["Total recorded expenses", money(report.expenses.totalMinor)],
+          ["Operating expenses (excludes \"Inventory Purchase\" category)", money(report.expenses.operatingMinor)],
+          ["Entries", report.expenses.transactions],
+        ],
+      ),
+    );
+    lines.push(
+      ...section(
+        "Expenses by category",
+        ["Category", "Amount", "Share", "Entries"],
+        report.expenses.byCategory.map((c) => [c.label, money(c.amountMinor), formatShare(c.share), c.count]),
+      ),
+    );
+  }
+
+  if (report.expenses.transactions > 0 || report.product) {
+    lines.push(
+      ...section(
+        "Profitability",
+        ["Metric", "Value"],
+        [
+          ["Gross profit", money(report.profitability.grossProfitMinor)],
+          ["Operating expenses", money(report.profitability.operatingExpensesMinor)],
+          ["Net profit", money(report.profitability.netProfitMinor)],
+        ],
+      ),
+    );
+  }
+
+  if (report.gst.collectedMinor > 0 || report.gst.paidOnPurchasesMinor > 0) {
+    lines.push(
+      ...section(
+        "GST",
+        ["Metric", "Value"],
+        [
+          ["GST collected on memberships", money(report.gst.collectedOnMembershipsMinor)],
+          ["GST collected on products", money(report.gst.collectedOnProductsMinor)],
+          ["Total GST collected", money(report.gst.collectedMinor)],
+          ["GST paid on purchases", money(report.gst.paidOnPurchasesMinor)],
+          ["Net GST", money(report.gst.netMinor)],
+        ],
+      ),
+    );
+  }
+
+  if (report.inventory) {
+    lines.push(
+      ...section(
+        "Inventory snapshot (current, not scoped to this period)",
+        ["Metric", "Value"],
+        [
+          ["Products", report.inventory.totalProducts],
+          ["Total quantity", report.inventory.totalQuantity],
+          ["Inventory value", money(report.inventory.valueMinor)],
+          ["Low on stock", report.inventory.lowStockCount],
+          ["Expiring within 30 days", report.inventory.expiringCount],
         ],
       ),
     );

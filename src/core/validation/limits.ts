@@ -60,6 +60,12 @@ export const RANGE = {
   /** Days a gym lets a membership run past its end date before treating it
    * as expired. */
   gracePeriodDays: { min: 0, max: 90 },
+  /** A stock quantity — a purchase, a sale, an adjustment. Comfortably above
+   * any real single transaction and below the point where a mistyped figure
+   * (an extra zero) looks plausible. */
+  quantity: { min: 1, max: 100_000 },
+  /** A GST/tax percentage. */
+  gstPercent: { min: 0, max: 100 },
 } as const;
 
 /** A person's name. */
@@ -116,6 +122,24 @@ export function durationDaysField(message: string) {
     .int(message)
     .min(RANGE.durationDays.min, message)
     .max(RANGE.durationDays.max, `A membership can run for at most ${RANGE.durationDays.max} days.`);
+}
+
+/** A stock quantity — purchase, sale, or adjustment magnitude. */
+export function quantityField(message: string) {
+  return z.coerce
+    .number()
+    .int(message)
+    .min(RANGE.quantity.min, message)
+    .max(RANGE.quantity.max, `Enter a quantity of at most ${RANGE.quantity.max.toLocaleString("en-IN")}.`);
+}
+
+/** A GST/tax percentage, 0–100. Optional at the schema level — callers that
+ * need it mandatory add `.min(...)` themselves. */
+export function gstPercentField() {
+  return z.coerce
+    .number()
+    .min(RANGE.gstPercent.min, "GST percent can't be negative.")
+    .max(RANGE.gstPercent.max, "GST percent can't exceed 100.");
 }
 
 /** True when a converted minor-unit amount is inside the accepted range.

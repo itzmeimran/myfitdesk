@@ -11,8 +11,10 @@ export type ReceiptStatus = "pending_confirmation" | "succeeded" | "cancelled" |
  * and WhatsApp message) is built from — assembled once here so all three
  * render surfaces stay in sync and none of them re-derive a label/format
  * differently. Every field is either a real stored value or explicitly
- * null/omitted; nothing here is fabricated (no invented tagline, no GST —
- * this schema has neither, see CLAUDE.md "Decisions already made").
+ * null/omitted; nothing here is fabricated (no invented tagline). GST rows
+ * (Base amount / GST %) appear only when the underlying payment actually
+ * has base_amount_minor/gst_amount_minor set — never shown for a payment
+ * that didn't go through GST (migration 0058).
  */
 export type ReceiptData = {
   gym: {
@@ -134,6 +136,14 @@ export function buildReceiptData(input: {
   invoiceNumber?: string | null;
   planName?: string | null;
   nextExpiryOn?: string | null;
+  /** Present only when this payment went through a GST-enabled plan —
+   * migration 0058's payments.base_amount_minor/gst_percent/gst_amount_minor.
+   * amountMinor above already equals baseAmountMinor + gstAmountMinor; these
+   * are shown purely so tax stays separately identifiable on the document,
+   * not re-derived from them. */
+  baseAmountMinor?: number | null;
+  gstPercent?: number | null;
+  gstAmountMinor?: number | null;
 }): ReceiptData {
   const gymName = input.gymName || "MyFitDesk";
   const timeZone = input.timeZone || "Asia/Kolkata";
@@ -179,9 +189,22 @@ export function buildReceiptData(input: {
       ? paymentDateLabel(input.createdAt, timeZone, true)
       : null;
 
+  const hasGst =
+    input.baseAmountMinor !== null &&
+    input.baseAmountMinor !== undefined &&
+    input.gstAmountMinor !== null &&
+    input.gstAmountMinor !== undefined;
+
   const detailRows: { label: string; value: string }[] = [
     { label: "Payment method", value: resolvedMethodLabel },
   ];
+  if (hasGst) {
+    detailRows.push({ label: "Base amount", value: formatMinor(input.baseAmountMinor!, input.currency) });
+    detailRows.push({
+      label: `GST${input.gstPercent !== null && input.gstPercent !== undefined ? ` (${input.gstPercent}%)` : ""}`,
+      value: formatMinor(input.gstAmountMinor!, input.currency),
+    });
+  }
   if (instrument) detailRows.push({ label: "Instrument", value: instrument });
   if (paidFrom) detailRows.push({ label: "Paid from", value: paidFrom });
   if (input.reference) {

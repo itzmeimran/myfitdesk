@@ -73,6 +73,13 @@ export type RecordPaymentInput = {
   /** Set when this payment buys a membership. Omitted/null records money
    * against an existing term (or none), exactly as before. */
   renewalIntent?: PaymentRenewalIntent | null;
+  /** GST breakdown for this exact amount, when it applies — the caller
+   * (RecordPaymentForm) only supplies this when amountRupees is precisely
+   * the selected plan's price plus GST, untouched by the person recording
+   * it, so base + gst always equals amount_minor. Omitted/null leaves the
+   * three new payments.* GST columns null, exactly matching every payment
+   * recorded before GST existed. */
+  gstBreakdown?: { baseMinor: number; percent: number; amountMinor: number } | null;
 };
 
 export type RecordPaymentResult = {
@@ -325,6 +332,11 @@ export async function recordPaymentCore(
       reference: input.reference || null,
       recorded_by: ctx.userId,
       paid_at: paidAt,
+      // Nullable columns, exactly like every other pre-GST payment when
+      // this is absent — see this field's own doc comment above.
+      base_amount_minor: input.gstBreakdown?.baseMinor ?? null,
+      gst_percent: input.gstBreakdown?.percent ?? null,
+      gst_amount_minor: input.gstBreakdown?.amountMinor ?? null,
       ...(intentColumns ?? {}),
     })
     .select("id")

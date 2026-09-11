@@ -20,7 +20,7 @@ export async function sendPaymentReceiptEmail(
   const { data: payment } = await supabase
     .from("payments")
     .select(
-      "member_id, branch_id, amount_minor, currency, method, status, reference, subscription_id, paid_at, created_at, recorded_by, provider, provider_metadata, invoice_number",
+      "member_id, branch_id, amount_minor, currency, method, status, reference, subscription_id, paid_at, created_at, recorded_by, provider, provider_metadata, invoice_number, base_amount_minor, gst_percent, gst_amount_minor",
     )
     .eq("organization_id", params.organizationId)
     .eq("id", params.paymentId)
@@ -114,6 +114,9 @@ export async function sendPaymentReceiptEmail(
     provider: payment.provider,
     providerMetadata: payment.provider_metadata,
     invoiceNumber: payment.invoice_number,
+    baseAmountMinor: payment.base_amount_minor,
+    gstPercent: payment.gst_percent,
+    gstAmountMinor: payment.gst_amount_minor,
     planName: membershipName,
   });
 

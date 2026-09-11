@@ -11,11 +11,15 @@ export function EditPlanSheet({
   name,
   durationDays,
   priceRupees,
+  gstEnabled,
+  gstPercent,
 }: {
   planId: string;
   name: string;
   durationDays: number;
   priceRupees: string;
+  gstEnabled: boolean;
+  gstPercent: string;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -36,6 +40,8 @@ export function EditPlanSheet({
           defaultName={name}
           defaultDurationDays={durationDays}
           defaultPriceRupees={priceRupees}
+          defaultGstEnabled={gstEnabled}
+          defaultGstPercent={gstPercent}
           onSuccess={() => setOpen(false)}
         />
       </Sheet>

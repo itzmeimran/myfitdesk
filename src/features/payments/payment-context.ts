@@ -17,6 +17,12 @@ export type PaymentPlanOption = {
   durationDays: number;
   listPriceMinor: number;
   currency: string;
+  /** Null means "no GST on this plan" — never present a rate the plan
+   * didn't actually ask for. When the plan has gst_enabled but no percent
+   * of its own, this already falls back to the org's gst_default_percent
+   * (Phase 4's own rule), so nothing downstream has to know about that
+   * fallback a second time. */
+  effectiveGstPercent: number | null;
 };
 
 export type PaymentTermOption = {
@@ -167,6 +173,7 @@ export async function getMemberPaymentContext(
       durationDays: p.duration_days,
       listPriceMinor: p.list_price_minor,
       currency: p.currency,
+      effectiveGstPercent: p.gst_enabled ? (p.gst_percent ?? ctx.organization.gst_default_percent) : null,
     })),
     renewal: {
       basis: placement.basis,

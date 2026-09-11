@@ -1,0 +1,43 @@
+import { notFound } from "next/navigation";
+import { getSessionContext } from "@/core/auth/get-session-context";
+import { createClient } from "@/core/db/server-client";
+import { resolveBranchParam } from "@/core/navigation/branch-param";
+import { getProduct, listProductTransactions } from "@/features/inventory/queries";
+import { ProductDetailView } from "@/features/inventory/components/ProductDetailView";
+
+export default async function ProductDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ productId: string }>;
+  searchParams: Promise<{ branch?: string }>;
+}) {
+  const { productId } = await params;
+  const ctx = await getSessionContext(resolveBranchParam(await searchParams));
+
+  if (!ctx.currentBranch) {
+    return <div className="px-4 py-10 text-center text-sm text-mute">No branch selected.</div>;
+  }
+
+  const supabase = await createClient();
+  const [product, transactions] = await Promise.all([
+    getProduct(supabase, ctx.organization.id, ctx.currentBranch.id, productId),
+    listProductTransactions(supabase, ctx.organization.id, ctx.currentBranch.id, productId),
+  ]);
+
+  if (!product) notFound();
+
+  const branchSuffix = `?branch=${ctx.currentBranch.id}`;
+
+  return (
+    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
+      <ProductDetailView
+        product={product}
+        transactions={transactions}
+        isOwner={ctx.role === "owner"}
+        canSell={ctx.role === "owner" || ctx.role === "staff"}
+        branchSuffix={branchSuffix}
+      />
+    </div>
+  );
+}

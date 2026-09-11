@@ -121,6 +121,9 @@ export function ReceiptSheet({
   gymCountry,
   planName,
   nextExpiryOn,
+  baseAmountMinor,
+  gstPercent,
+  gstAmountMinor,
 }: {
   children: React.ReactNode;
   className?: string;
@@ -168,6 +171,11 @@ export function ReceiptSheet({
   gymCountry?: string | null;
   planName?: string | null;
   nextExpiryOn?: string | null;
+  /** migration 0058 — present only for a payment against a GST-enabled
+   * plan; see receipt-data.ts's own doc comment. */
+  baseAmountMinor?: number | null;
+  gstPercent?: number | null;
+  gstAmountMinor?: number | null;
 }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -207,6 +215,9 @@ export function ReceiptSheet({
         invoiceNumber,
         planName,
         nextExpiryOn,
+        baseAmountMinor,
+        gstPercent,
+        gstAmountMinor,
       }),
     [
       gymName,
@@ -236,6 +247,9 @@ export function ReceiptSheet({
       invoiceNumber,
       planName,
       nextExpiryOn,
+      baseAmountMinor,
+      gstPercent,
+      gstAmountMinor,
     ],
   );
 

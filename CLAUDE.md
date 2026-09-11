@@ -3390,6 +3390,145 @@ see how much of the subscribed MyFitDesk package a gym is actually using.
   was exercised live. The non-owner Settings branch (staff/trainer) renders `PreferencesForm` too
   but was reasoned from the code's role gates, not clicked through as a non-owner session.
 
+### Mobile API for the Android app (`/api/mobile/actions/[action]`)
+
+The Android app (`../FitDeskAndroid`, Expo) calls the **same server actions the web uses** through one route:
+`POST /api/mobile/actions/<name>` with `Authorization: Bearer <the user's Supabase access token>`. No action
+was copied or changed.
+
+- `src/app/api/mobile/actions/registry.ts` — the allowlist, name → existing action. Nothing unlisted is
+  reachable. An app feature needing another action is one line here. Renaming or re-signing a registered
+  action breaks this file's typecheck — keep the mobile name stable and tell the app side if arguments change.
+- `src/core/auth/bearer-session.ts` — AsyncLocalStorage holding the token for that one call.
+  `createClient()` (`core/db/server-client.ts`) uses it instead of cookies, handing the token to supabase-js
+  as a stored session so `getClaims()` / `getUser()` / RLS all behave exactly as for a browser. Browser
+  requests never take this path, whatever headers they carry.
+- `src/core/http/mobile-api.ts` — token check up front, JSON only. getSessionContext's gate redirects become
+  401/403 with codes `unauthenticated` / `no_membership` / `must_change_password` / `deactivated`; any
+  other redirect is `{ result: null, redirectTo }`; a thrown Error is 422 `{ error, code: "failed" }`.
+  Cookies are never read there and no CORS headers are sent.
+- Route handlers don't get `serverActions.bodySizeLimit`, and Vercel caps request bodies at 4.5MB — the
+  app must shrink photos before `members.replaceAvatar` / `settings.replaceGymLogo`.
+- Verified locally (`next build && next start`): no token, cookie-only, garbage, anon-key and forged
+  ES256/HS256 tokens all get a JSON 401; GET is 405. A real signed-in call is verified from the phone
+  after deploy (the app's notification bell uses `notifications.getUnreadCount`).
+
+### Inventory, Expenses, GST and Leads (migration `0058`)
+
+Four new modules, implemented against a full external spec ("Inventory Management, Expenses
+Management, GST Configuration, Leads Management, Financial Analysis Integration") by analyzing the
+existing app first and reusing its exact conventions — same `organization_id`/`branch_id` tenancy
+shape, same RLS predicate functions, same Sheet/SubmitButton/useActionState UI pattern, same
+`app.write_audit()` trail — rather than inventing a parallel architecture. All four scope decisions
+below were confirmed with the user before writing any code.
+
+- **Inventory** (`src/features/inventory/`, `/dashboard/inventory`) — **branch-scoped** product
+  catalogue (owner decision: matches members/payments/plans exactly, not a shared org-wide catalogue
+  with per-branch stock — simpler, and this app has no other example of that second shape). Four
+  tables: `inventory_products`, `inventory_purchases`, `inventory_sales`,
+  `inventory_transactions` (the append-only stock ledger — **every** stock change, including a new
+  product's opening stock, is a real purchase transaction, never a bare edit to `current_stock`).
+  Three `SECURITY DEFINER` functions — `record_inventory_purchase` (owner-only),
+  `record_inventory_sale` (owner-or-staff, matches `payments_insert`'s own rule),
+  `record_inventory_adjustment` (owner-only, `p_reason` mandatory) — mirror `sell_membership_write`'s
+  (migration `0056`) "one Postgres function = the stock update AND the ledger row, so a crash between
+  them can't happen" pattern exactly; `inventory_purchases`/`inventory_sales`/`inventory_transactions`
+  have **no insert/update/delete RLS policy for any client role** — writes only ever happen through
+  these three functions, the same shape as `payment_provider_events`/`document_sequences`. Cost basis
+  is **moving weighted-average cost** (`inventory_products.average_cost_minor`, recomputed on every
+  purchase), snapshotted onto each sale as `unit_cost_minor`/`total_cost_minor` at the moment of sale
+  so a later purchase's price can never rewrite a past sale's recorded profit — documented explicitly
+  since the spec asked for the costing method to be stated, not assumed. Categories are free-text
+  with `<datalist>` suggestions (`categories.ts`), not a lookup table — same choice this app already
+  made for city/state in the P4.6 pass.
+- **Expenses** (`src/features/expenses/`, `/dashboard/expenses`) — **owner-only** (select/insert/
+  update/delete), one level more sensitive than payments, matching how Financial Reports/
+  Subscription/Activity are already owner-only (owner decision, confirmed against the existing
+  `canSeeFinancialReports` precedent). `expenses` + `recurring_expenses` + `recurring_expense_dispatches`
+  (the last one a **structural** dedupe table, not a date match: a dispatch row is claimed —
+  inserted — *before* its expense is created, unique on `(recurring_expense_id, period_key)`, the
+  exact `reminder_dispatches` shape audit finding M-11 already established in this app). Recurring
+  expenses **do** auto-generate real `expenses` rows (owner decision — the spec's own hedge, "unless
+  the implementation has a reliable mechanism," is satisfied by reusing the Vercel Cron mechanism
+  `/api/cron/reminders` already established, not inventing a new one):
+  `/api/cron/recurring-expenses` (`vercel.json`, `30 3 * * *`, same `CRON_SECRET` bearer-auth shape as
+  the reminders cron) attempts every active, in-window recurring expense on every daily run —
+  `periodKeyFor()`/`isWithinRecurringWindow()` (`recurring-schedule.ts`, pure, no Supabase) decide
+  *which* period, and the unique index alone decides whether that period has already been generated,
+  which is what makes "just attempt it daily" safe instead of needing "does today match the start
+  date's day of month" logic (which breaks on a 31st in a 30-day month).
+- **GST** (Phase 4/5) — off by default, never mandatory, fully backward compatible: every new column
+  (`organizations.gst_enabled`/`gst_default_percent`, `membership_plans.gst_enabled`/`gst_percent`,
+  `payments.base_amount_minor`/`gst_percent`/`gst_amount_minor`) is nullable/defaulted, so an existing
+  gym or payment is byte-identical unless GST is explicitly turned on somewhere. Settings gained a
+  `GstSettingsForm`; Plans' create/edit forms gained a GST checkbox + rate. The genuinely delicate
+  part was wiring it into **membership sale/renewal**, since `RecordPaymentForm`'s amount field is
+  manually editable (a member can pay a partial/custom amount) — GST could not simply be computed
+  and enforced server-side without breaking that flexibility. Resolved by computing the breakdown
+  **client-side** in `RecordPaymentForm.tsx` (`payment-context.ts`'s `PaymentPlanOption.
+  effectiveGstPercent` resolves the plan's own rate, falling back to the org default) and only
+  submitting `gstBaseRupees`/`gstPercent`/`gstAmountRupees` as hidden fields when the amount on
+  screen is **still exactly** the plan's price + GST, untouched by the person recording it
+  (`gstBreakdownApplies` in that component) — so `recordPaymentCore`'s new optional `gstBreakdown`
+  parameter, stored straight onto the three new `payments.*` columns, can never disagree with
+  `amount_minor`. `ReceiptSheet`/`ReceiptPreview`/the receipt email all gained Base amount/GST rows,
+  shown only when the underlying payment actually has them (`receipt-data.ts`).
+- **Leads** (`src/features/leads/`, `/dashboard/leads`) — **owner + staff**, branch-scoped, no
+  trainer access (matches the spec's own Phase 10 breakdown, which never mentions trainer access to
+  leads). Converting a lead reuses `AddMemberForm`'s existing `sheet` variant (`ConvertLeadSheet.tsx`)
+  rather than a second member-creation form — the same reasoning the global Add-payment sheet's own
+  "no member found, add one" detour already established — and only marks the lead `converted` (via
+  `convertLead`) once that flow reports back a real `memberId`; the lead row is never deleted,
+  matching the spec's own "do not delete the original lead information" rule.
+- **Financial Reports integration** (Phase 7) — `FinancialReport` gained `product`
+  (`ProductMetrics | null`, from `inventory_sales`), `expenses` (`ExpenseMetrics`, from `expenses`,
+  with `operatingMinor` explicitly excluding whatever is categorised "Inventory Purchase" — Phase 7's
+  own "do not double-count inventory purchases as both COGS and Operating Expense" rule, since a real
+  purchase's cost already reaches profit through COGS when it's *sold*, via `inventory_sales.
+  total_cost_minor`), `gst` (`GstSummary`, collected vs. paid, kept separate from revenue per Phase
+  4's "GST collected should NOT simply be treated as revenue" rule), `inventory`
+  (`InventorySnapshot | null`, a point-in-time stock value — deliberately **not** period-bound, unlike
+  everything else on the page), and `profitability` (`grossProfitMinor`/`operatingExpensesMinor`/
+  `netProfitMinor`). `revenue.gstCollectedMinor` was added alongside the existing `revenue.totalMinor`
+  rather than changing what that field means — every existing reader of `totalMinor` is unaffected.
+  **Profit language only ever appears when there is genuine cost data behind it** — gated on
+  `expenses.transactions > 0 || product !== null` (`hasCostData`, the same predicate repeated in
+  `insights.ts`, `report-pdf.ts` and the page) — a gym that has recorded no expenses/product sales
+  still sees exactly the old "recorded revenue, not profit" framing, never a net-profit figure that
+  would just equal revenue. `insights.ts`'s own doc comment (and its "never imply profit" rule) is
+  updated to describe this gate rather than an absolute ban. `report-pdf.ts` gained a "Cost &
+  profitability" section (skipped entirely when `!hasCostData`) and both of its hardcoded "expenses
+  are not tracked" sentences are now conditional; the CSV export gained matching Product
+  sales/Expenses/Profitability/GST/Inventory-snapshot sections.
+- **Verified against the live project**, not just `tsc`/`eslint`/`next build` (all three clean,
+  including the six new/changed route segments appearing in the build's route list): this session
+  had real Supabase MCP access (`apply_migration`, `execute_sql`, `get_advisors`) and real network
+  egress, so the migration was applied directly and re-verified with impersonated sessions
+  (`set local role authenticated; set local request.jwt.claim.sub = '<uuid>'`) against Demo Gym's
+  real data — reproducing the spec's own worked example exactly (10 units purchased @ ₹2,000, 1 unit
+  sold @ ₹2,500 → COGS ₹2,000, gross profit ₹500, confirmed by reading the row back, not just by
+  the RPC returning success); an 18%-GST sale (₹5,000 base → ₹900 GST → ₹5,900 final) and an
+  18%-GST expense (₹8,500 → ₹1,530 GST → ₹10,030 total) both computed correctly; overselling stock
+  and an adjustment with an empty reason were both refused by the RPCs' own guards with the exact
+  messages coded; a staff session was refused `record_inventory_purchase` (owner-only) and allowed
+  `record_inventory_sale` (owner-or-staff); a trainer session was refused `record_inventory_sale`
+  and read **0** rows from both `expenses` and `leads` under RLS. All test rows were deleted
+  afterward. `get_advisors(security)` before and after the migration shows no new findings — the
+  same pre-existing admin-app/legacy warnings either way.
+- **Not verified**: no browser click-through. A local dev server was started and the Browser pane
+  opened successfully (login page rendered, `get_page_text` read its content, no console errors),
+  but the pane reported **"currently hidden"** with a **0×0 viewport** the whole time — this is the
+  exact known limitation CLAUDE.md's own P0-pass notes already recorded ("the in-app Browser pane
+  cannot do this — it holds a 0×0 viewport while hidden, so React never paints and clicks do not
+  land; drive the installed Chrome headless over CDP instead") — so `read_page`'s interactive
+  elements collapsed to generic roles and neither `computer` clicks nor `form_input` could be driven
+  reliably enough to sign in and click through the new screens. A session with that CDP workaround
+  set up, or the owner clicking through Inventory/Expenses/Leads/GST/Reports themselves, is what
+  would close this out — the code was instead self-audited against this project's own two
+  recorded "invisible to tsc/eslint/build" bug shapes (a conditionally-rendered field validated with
+  `.optional()` instead of `.nullish()`; a plain function passed as a prop from a Server Component to
+  a Client Component) and found clean of both.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
@@ -3489,7 +3628,10 @@ offline recording + manual owner confirmation stays the default path; a gym can 
 connect its own Razorpay account (migration `0009` — see "Real payment-gateway integration" below)
 to send real payment links for a pending UPI payment, with the gateway's own webhook — never a
 client callback — the only thing allowed to mark it succeeded. No shared MyFitDesk-level gateway
-account exists or is planned; every gym brings its own, same multi-tenant shape as WhatsApp. Tax: explicitly
-excluded from MVP — `tax_minor`-style columns are NOT even in this trimmed schema yet (add them
-when tax is actually built, per plan.md §12.3's reasoning). No dummy/mock business data anywhere —
-every screen must earn its data from a real write path, empty state until then.
+account exists or is planned; every gym brings its own, same multi-tenant shape as WhatsApp. Tax:
+**this line is now stale — GST is built** (migration `0058`, see the "Inventory, Expenses, GST and
+Leads" section above). `organizations.gst_enabled`/`gst_default_percent`,
+`membership_plans.gst_enabled`/`gst_percent`, and `payments.base_amount_minor`/`gst_percent`/
+`gst_amount_minor` all exist; every one of them is nullable/defaulted and off by default, so an
+existing gym or payment is untouched unless GST is explicitly turned on. No dummy/mock business
+data anywhere — every screen must earn its data from a real write path, empty state until then.

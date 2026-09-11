@@ -12,6 +12,9 @@ import {
   SettingsIcon,
   AddIcon,
   ReceiptIcon,
+  InventoryIcon,
+  ExpensesIcon,
+  LeadsIcon,
   type IconType,
 } from "@/core/ui/icons";
 
@@ -45,11 +48,20 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", label: "Overview", icon: OverviewIcon },
   { href: "/dashboard/notifications", label: "Notifications", icon: NotificationsIcon },
   { href: "/dashboard/members", label: "Members", icon: MembersIcon },
+  // Owner+staff, matching leads_select — a trainer has no reason to see the
+  // sales pipeline any more than they see payments.
+  { href: "/dashboard/leads", label: "Leads", icon: LeadsIcon, roles: ["owner", "staff"] },
   { href: "/dashboard/payments", label: "Payments", icon: PaymentsIcon },
   // Sits directly after Payments: it is the aggregate view of exactly the
   // data that screen lists one row at a time.
   { href: "/dashboard/reports", label: "Financial Reports", icon: ReportsIcon, roles: ["owner"] },
   { href: "/dashboard/plans", label: "Plans", icon: PlansIcon },
+  // Owner+staff, matching inventory_products_select — staff record sales,
+  // an owner manages the catalogue/purchases/adjustments.
+  { href: "/dashboard/inventory", label: "Inventory", icon: InventoryIcon, roles: ["owner", "staff"] },
+  // Owner-only, matching expenses_all_owner — one level more sensitive than
+  // payments, same rule as Financial Reports/Subscription/Activity above.
+  { href: "/dashboard/expenses", label: "Expenses", icon: ExpensesIcon, roles: ["owner"] },
   { href: "/dashboard/branches", label: "Branches", icon: BranchesIcon },
   { href: "/dashboard/staff", label: "Roles", icon: RolesIcon },
   // Owner-only for the same reason billing itself is (dashboard/billing/

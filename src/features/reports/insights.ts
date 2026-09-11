@@ -12,10 +12,15 @@ import type { FinancialReport, Insight } from "./types";
  *     is only quoted when the previous period was non-zero, a "highest
  *     month" only when there is more than one bucket to be highest among,
  *     a share only when there is a total to take a share of.
- *  2. **Never imply profit.** Expenses are not recorded anywhere in this
- *     application, so every phrasing here says *collected* or *recorded
- *     revenue*, never "earned", "made" or "profit". The page repeats that
- *     distinction in its own words; this module must not undo it.
+ *  2. **Never imply profit from revenue alone.** A gym that has recorded no
+ *     expenses has no profit figure worth saying out loud — its
+ *     `profitability.netProfitMinor` would just equal revenue, which reads
+ *     as "you kept all of this" and isn't true. Revenue-only insights keep
+ *     saying *collected* or *recorded revenue*, never "earned", "made" or
+ *     "profit". Profit/expense language below is gated on `expenses.
+ *     transactions > 0` or `product !== null` — genuine data from the
+ *     Expenses/Inventory modules, not a derived number with nothing behind
+ *     it (migration 0058).
  *
  * Insights are ordered by how much they tell an owner they did not already
  * read off a card, and capped, so the section stays a short read rather
@@ -43,7 +48,11 @@ export function buildInsights(
 ): Insight[] {
   const insights: Insight[] = [];
   const money = (minor: number) => formatMinor(minor, report.currency);
-  const { revenue, membership, period, trend, sources, methods, plans, statuses } = report;
+  const { revenue, membership, product, expenses, profitability, period, trend, sources, methods, plans, statuses } =
+    report;
+  // Genuine signal that this gym actually uses Expenses/Inventory, not just
+  // a derived number with a real expense behind it — see rule 2 above.
+  const hasCostData = expenses.transactions > 0 || product !== null;
 
   if (!report.hasData) return insights;
 
@@ -182,6 +191,73 @@ export function buildInsights(
       text: `${money(other.amountMinor)} came from payments not tied to a membership (${share(
         other.share,
       )} of recorded revenue).`,
+    });
+  }
+
+  // --- product sales / COGS ---------------------------------------------
+  if (product && product.transactions > 0) {
+    insights.push({
+      id: "product-sales",
+      tone: product.grossProfitMinor >= 0 ? "positive" : "negative",
+      text: `Product sales brought in ${money(product.revenueMinor)} across ${product.transactions} sale${
+        product.transactions === 1 ? "" : "s"
+      }, at a gross profit of ${money(product.grossProfitMinor)} after ${money(product.cogsMinor)} in cost of goods.`,
+    });
+  }
+
+  // --- expense change -----------------------------------------------------
+  const expenseComparison = expenses.comparison;
+  if (
+    expenses.transactions > 0 &&
+    expenseComparison.percentChange !== null &&
+    Math.abs(expenseComparison.percentChange) >= MATERIAL_CHANGE_PERCENT
+  ) {
+    const up = expenseComparison.direction === "up";
+    insights.push({
+      id: "expense-change",
+      tone: up ? "negative" : "positive",
+      text: `Operating expenses ${up ? "rose" : "fell"} by ${pct(expenseComparison.percentChange)} (${money(
+        Math.abs(expenseComparison.differenceMinor),
+      )}) compared with ${period.previous.label}.`,
+    });
+  }
+
+  // --- top expense category ----------------------------------------------
+  if (expenses.byCategory.length >= 1 && expenses.byCategory[0].amountMinor > 0) {
+    const top = expenses.byCategory[0];
+    insights.push({
+      id: "top-expense-category",
+      tone: "neutral",
+      text: `${top.label} was your largest expense category, at ${money(top.amountMinor)} (${share(
+        top.share,
+      )} of recorded expenses).`,
+    });
+  }
+
+  // --- net profit ----------------------------------------------------------
+  // Only when there is genuine cost data behind it (see hasCostData above) —
+  // otherwise this would just restate revenue as if nothing had been spent.
+  if (hasCostData && revenue.totalMinor > 0) {
+    insights.push({
+      id: "net-profit",
+      tone: profitability.netProfitMinor >= 0 ? "positive" : "negative",
+      text:
+        profitability.netProfitMinor >= 0
+          ? `After cost of goods and operating expenses, net profit for ${period.label} was ${money(
+              profitability.netProfitMinor,
+            )}.`
+          : `Operating expenses and cost of goods exceeded revenue for ${period.label} by ${money(
+              Math.abs(profitability.netProfitMinor),
+            )}.`,
+    });
+  }
+
+  // --- GST collected --------------------------------------------------------
+  if (report.gst.collectedMinor > 0) {
+    insights.push({
+      id: "gst-collected",
+      tone: "neutral",
+      text: `${money(report.gst.collectedMinor)} of the revenue recorded this period is GST, not income — kept separate from the figures above.`,
     });
   }
 

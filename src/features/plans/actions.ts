@@ -9,6 +9,7 @@ import { toMinorUnits } from "@/core/money/format";
 import {
   AMOUNT_OUT_OF_RANGE,
   durationDaysField,
+  gstPercentField,
   isAcceptableAmountMinor,
   labelField,
   moneyInputField,
@@ -18,6 +19,8 @@ const createPlanSchema = z.object({
   name: labelField("Name this plan."),
   durationDays: durationDaysField("Enter how many days this plan runs for."),
   priceRupees: moneyInputField("Enter a price."),
+  gstEnabled: z.coerce.boolean().optional(),
+  gstPercent: gstPercentField().nullish(),
 });
 
 export type CreatePlanState = { error: string | null };
@@ -30,6 +33,8 @@ export async function createPlan(
     name: formData.get("name"),
     durationDays: formData.get("durationDays"),
     priceRupees: formData.get("priceRupees"),
+    gstEnabled: formData.get("gstEnabled") === "on",
+    gstPercent: formData.get("gstPercent") || null,
   });
 
   if (!parsed.success) {
@@ -64,6 +69,8 @@ export async function createPlan(
     duration_days: parsed.data.durationDays,
     list_price_minor: listPriceMinor,
     currency: ctx.organization.default_currency,
+    gst_enabled: parsed.data.gstEnabled ?? false,
+    gst_percent: parsed.data.gstEnabled ? (parsed.data.gstPercent ?? null) : null,
   });
 
   if (error) {
@@ -79,6 +86,8 @@ const updatePlanSchema = z.object({
   name: labelField("Name this plan."),
   durationDays: durationDaysField("Enter how many days this plan runs for."),
   priceRupees: moneyInputField("Enter a price."),
+  gstEnabled: z.coerce.boolean().optional(),
+  gstPercent: gstPercentField().nullish(),
 });
 
 export type UpdatePlanState = { error: string | null };
@@ -103,6 +112,8 @@ export async function updatePlan(
     name: formData.get("name"),
     durationDays: formData.get("durationDays"),
     priceRupees: formData.get("priceRupees"),
+    gstEnabled: formData.get("gstEnabled") === "on",
+    gstPercent: formData.get("gstPercent") || null,
   });
 
   if (!parsed.success) {
@@ -133,6 +144,8 @@ export async function updatePlan(
       name: parsed.data.name,
       duration_days: parsed.data.durationDays,
       list_price_minor: listPriceMinor,
+      gst_enabled: parsed.data.gstEnabled ?? false,
+      gst_percent: parsed.data.gstEnabled ? (parsed.data.gstPercent ?? null) : null,
     })
     .eq("organization_id", ctx.organization.id)
     .eq("id", parsed.data.planId);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { updatePlan, type UpdatePlanState } from "@/features/plans/actions";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { SaveIcon } from "@/core/ui/icons";
@@ -12,16 +12,21 @@ export function EditPlanForm({
   defaultName,
   defaultDurationDays,
   defaultPriceRupees,
+  defaultGstEnabled,
+  defaultGstPercent,
   onSuccess,
 }: {
   planId: string;
   defaultName: string;
   defaultDurationDays: number;
   defaultPriceRupees: string;
+  defaultGstEnabled: boolean;
+  defaultGstPercent: string;
   onSuccess?: () => void;
 }) {
   const [state, formAction, pending] = useActionState(updatePlan, initialState);
   const wasPending = useRef(false);
+  const [gstEnabled, setGstEnabled] = useState(defaultGstEnabled);
 
   useEffect(() => {
     if (wasPending.current && !pending && !state.error) {
@@ -58,6 +63,29 @@ export function EditPlanForm({
           className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
         />
       </div>
+
+      <label className="flex items-center gap-2.5 border-[1.5px] border-line px-3 py-2.5 text-[12.5px] font-bold">
+        <input
+          type="checkbox"
+          name="gstEnabled"
+          defaultChecked={defaultGstEnabled}
+          onChange={(e) => setGstEnabled(e.target.checked)}
+          className="h-4 w-4"
+        />
+        Apply GST to this plan
+      </label>
+      {gstEnabled ? (
+        <input
+          name="gstPercent"
+          type="number"
+          step="0.01"
+          min="0"
+          max="100"
+          placeholder="GST % (blank uses the gym's default)"
+          defaultValue={defaultGstPercent}
+          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
+        />
+      ) : null}
 
       {state.error ? (
         <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">

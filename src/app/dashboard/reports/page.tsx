@@ -73,6 +73,11 @@ export default async function ReportsPage({
   }
   exportParams.set("scope", applied.scope);
 
+  // Genuine signal this gym uses Expenses/Inventory — see insights.ts's own
+  // hasCostData for why profit language is gated on this rather than shown
+  // whenever revenue is non-zero.
+  const hasCostData = report.expenses.transactions > 0 || report.product !== null;
+
   const membership = report.membership;
   const newVsRenewal: BreakdownSlice[] = membership
     ? [
@@ -122,13 +127,23 @@ export default async function ReportsPage({
         currentBranchId={applied.branchId}
       />
 
-      {/* Stated once, prominently, and repeated in every export. The
-          application records money coming in and nothing going out, so any
-          reading of these figures as profit would be wrong. */}
+      {/* Stated once, prominently, and repeated in every export. Only a gym
+          actually recording expenses/product sales has a real profit figure
+          — see hasCostData above. */}
       <p className="border-l-2 border-ink bg-sand/40 px-3 py-2.5 text-[11.5px] leading-relaxed text-mute">
-        <span className="font-bold text-ink">Revenue recorded by MyFitDesk.</span> These are payments
-        collected from members. MyFitDesk does not record gym expenses, so nothing here is profit,
-        margin or cash flow.
+        {hasCostData ? (
+          <>
+            <span className="font-bold text-ink">Revenue, cost of goods and expenses recorded by MyFitDesk.</span>{" "}
+            Profit figures below come from this gym&apos;s own recorded Inventory and Expenses entries — not an
+            estimate.
+          </>
+        ) : (
+          <>
+            <span className="font-bold text-ink">Revenue recorded by MyFitDesk.</span> These are payments
+            collected from members. No expenses or product sales are recorded for this gym yet, so nothing
+            here is profit, margin or cash flow.
+          </>
+        )}
       </p>
 
       {!report.hasData ? (
@@ -210,6 +225,80 @@ export default async function ReportsPage({
             </section>
           ) : null}
 
+          {hasCostData ? (
+            <section className="flex flex-col gap-2.5">
+              <h2 className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
+                Cost & profitability
+              </h2>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <SummaryCard
+                  label="Cost of goods sold"
+                  value={money(report.product?.cogsMinor ?? 0)}
+                  hint={report.product ? `${report.product.unitsSold} unit${report.product.unitsSold === 1 ? "" : "s"} sold` : undefined}
+                />
+                <SummaryCard
+                  label="Operating expenses"
+                  value={money(report.profitability.operatingExpensesMinor)}
+                  comparison={report.expenses.transactions > 0 ? report.expenses.comparison : undefined}
+                  comparisonLabel={report.period.previous.label}
+                />
+                <SummaryCard
+                  label="Gross profit"
+                  value={money(report.profitability.grossProfitMinor)}
+                />
+                <SummaryCard
+                  label="Net profit"
+                  value={money(report.profitability.netProfitMinor)}
+                  emphasis
+                />
+              </div>
+              {report.gst.collectedMinor > 0 || report.gst.paidOnPurchasesMinor > 0 ? (
+                <p className="text-[11px] leading-relaxed text-mute">
+                  GST collected {money(report.gst.collectedMinor)} · GST paid on purchases{" "}
+                  {money(report.gst.paidOnPurchasesMinor)} · net {money(report.gst.netMinor)} — kept separate
+                  from revenue and expenses above.
+                </p>
+              ) : null}
+            </section>
+          ) : null}
+
+          {report.product ? (
+            <section className="flex flex-col gap-2.5">
+              <h2 className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
+                Product sales
+              </h2>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <SummaryCard
+                  label="Product revenue"
+                  value={money(report.product.revenueMinor)}
+                  comparison={report.product.comparison}
+                  comparisonLabel={report.period.previous.label}
+                />
+                <SummaryCard label="Sales" value={String(report.product.transactions)} />
+                <SummaryCard label="Units sold" value={String(report.product.unitsSold)} />
+                <SummaryCard label="Average sale" value={money(report.product.averageMinor)} />
+              </div>
+            </section>
+          ) : null}
+
+          {report.inventory ? (
+            <section className="flex flex-col gap-2.5">
+              <h2 className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
+                Inventory on hand <span className="normal-case text-mute2">— current, not scoped to this period</span>
+              </h2>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <SummaryCard label="Products" value={String(report.inventory.totalProducts)} />
+                <SummaryCard label="Total quantity" value={String(report.inventory.totalQuantity)} />
+                <SummaryCard label="Inventory value" value={money(report.inventory.valueMinor)} />
+                <SummaryCard
+                  label="Low stock"
+                  value={String(report.inventory.lowStockCount)}
+                  hint={report.inventory.expiringCount > 0 ? `${report.inventory.expiringCount} expiring within 30 days` : undefined}
+                />
+              </div>
+            </section>
+          ) : null}
+
           <InsightsPanel insights={report.insights} />
 
           <RevenueTrendChart
@@ -286,6 +375,23 @@ export default async function ReportsPage({
                 currency={report.currency}
                 totalLabel="Total revenue"
                 emptyMessage="No branch revenue in this period."
+              />
+            ) : null}
+
+            {report.expenses.byCategory.length > 0 ? (
+              <BreakdownChart
+                eyebrow="Expenses"
+                title="Expenses by category"
+                description="Recorded operating expenses for this period, by category."
+                slices={report.expenses.byCategory}
+                currency={report.currency}
+                totalLabel="Total expenses"
+                emptyMessage="No expenses recorded in this period."
+                footnote={
+                  report.expenses.inventoryPurchaseCategoryMinor > 0
+                    ? `${money(report.expenses.inventoryPurchaseCategoryMinor)} categorised "Inventory Purchase" is excluded from operating expenses above, to avoid double-counting cost of goods.`
+                    : undefined
+                }
               />
             ) : null}
           </div>

@@ -181,6 +181,9 @@ export default async function PaymentsPage({
                 provider={p.provider}
                 providerMetadata={p.provider_metadata}
                 invoiceNumber={p.invoice_number}
+                baseAmountMinor={p.base_amount_minor}
+                gstPercent={p.gst_percent}
+                gstAmountMinor={p.gst_amount_minor}
                 paymentLinkUrl={p.payment_link_url}
                 gatewayConnected={gatewayConnected}
                 paymentId={p.id}

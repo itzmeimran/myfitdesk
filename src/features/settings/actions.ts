@@ -6,7 +6,7 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { GEO } from "@/features/settings/geo";
 import { toE164 } from "@/core/phone/normalize";
-import { MAX, RANGE, emailField, labelField, lineField } from "@/core/validation/limits";
+import { MAX, RANGE, emailField, gstPercentField, labelField, lineField } from "@/core/validation/limits";
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
 import { processLogoImage } from "@/core/storage/process-logo-image";
 import { gymLogoKey, uploadGymLogoObject, deleteGymLogoObject } from "@/core/storage/gym-logo-storage";
@@ -323,5 +323,53 @@ export async function updateMembershipPolicy(
   }
 
   revalidatePath("/dashboard/settings");
+  return { error: null };
+}
+
+const updateGstSettingsSchema = z.object({
+  gstEnabled: z.coerce.boolean(),
+  gstDefaultPercent: gstPercentField(),
+});
+
+export type UpdateGstSettingsState = { error: string | null };
+
+/** GST OFF by default and never mandatory (Phase 4's own rule) — this only
+ * sets the org-wide default percent a plan/product falls back to when it has
+ * gst_enabled but no percent override of its own. Turning it off here does
+ * not clear any individual plan/product's own gst_enabled flag; it only
+ * stops the org default from applying to ones that rely on it. */
+export async function updateGstSettings(
+  _prev: UpdateGstSettingsState,
+  formData: FormData,
+): Promise<UpdateGstSettingsState> {
+  const parsed = updateGstSettingsSchema.safeParse({
+    gstEnabled: formData.get("gstEnabled") === "on",
+    gstDefaultPercent: formData.get("gstDefaultPercent"),
+  });
+
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+  }
+
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    return { error: "Only an owner can change GST settings." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("organizations")
+    .update({
+      gst_enabled: parsed.data.gstEnabled,
+      gst_default_percent: parsed.data.gstDefaultPercent,
+    })
+    .eq("id", ctx.organization.id);
+
+  if (error) {
+    return { error: `Couldn't save GST settings: ${error.message}` };
+  }
+
+  revalidatePath("/dashboard/settings");
+  revalidatePath("/dashboard/plans");
   return { error: null };
 }

@@ -49,6 +49,15 @@ export {
   LuSettings as SettingsIcon,
   LuMenu as MenuIcon,
   LuEllipsis as MoreIcon,
+  LuPackage as InventoryIcon,
+  LuCircleDollarSign as ExpensesIcon,
+  LuUserSearch as LeadsIcon,
+  LuTruck as PurchaseIcon,
+  LuShoppingCart as SaleIcon,
+  LuBoxes as AdjustmentIcon,
+  LuTriangleAlert as WarningIcon,
+  LuClipboardList as HistoryIcon,
+  LuCalendarClock as RecurringIcon,
 
   // Create / edit / destroy
   LuPlus as AddIcon,

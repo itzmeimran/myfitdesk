@@ -26,6 +26,11 @@ export type Database = {
           week_start: "Monday" | "Sunday";
           deletion_requested_at: string | null;
           logo_url: string | null;
+          /** migration 0058 — org-level GST switch. Off by default; a plan
+           * with its own gst_enabled falls back to gst_default_percent when
+           * its own gst_percent is null. */
+          gst_enabled: boolean;
+          gst_default_percent: number;
           created_at: string;
           updated_at: string;
         };
@@ -48,6 +53,8 @@ export type Database = {
           week_start?: "Monday" | "Sunday";
           deletion_requested_at?: string | null;
           logo_url?: string | null;
+          gst_enabled?: boolean;
+          gst_default_percent?: number;
         };
         Update: Partial<Database["public"]["Tables"]["organizations"]["Insert"]>;
         Relationships: [];
@@ -202,6 +209,11 @@ export type Database = {
           list_price_minor: number;
           currency: string;
           status: "active" | "archived";
+          /** migration 0058 — null gst_percent with gst_enabled true means
+           * "use the org's gst_default_percent" (resolved in app code, not
+           * stored redundantly here). */
+          gst_enabled: boolean;
+          gst_percent: number | null;
           created_at: string;
           updated_at: string;
         };
@@ -214,6 +226,8 @@ export type Database = {
           list_price_minor: number;
           currency?: string;
           status?: "active" | "archived";
+          gst_enabled?: boolean;
+          gst_percent?: number | null;
         };
         Update: Partial<Database["public"]["Tables"]["membership_plans"]["Insert"]>;
         Relationships: [];
@@ -548,6 +562,13 @@ export type Database = {
           renewal_duration_days: number | null;
           renewal_start_date: string | null;
           renewal_price_minor: number | null;
+          /** migration 0058 — populated only when the plan sold has
+           * gst_enabled; amount_minor keeps meaning exactly what it always
+           * has (base + gst) either way, so every existing reader is
+           * unaffected. */
+          base_amount_minor: number | null;
+          gst_percent: number | null;
+          gst_amount_minor: number | null;
         };
         Insert: {
           id?: string;
@@ -580,6 +601,9 @@ export type Database = {
           renewal_duration_days?: number | null;
           renewal_start_date?: string | null;
           renewal_price_minor?: number | null;
+          base_amount_minor?: number | null;
+          gst_percent?: number | null;
+          gst_amount_minor?: number | null;
         };
         Update: Partial<Database["public"]["Tables"]["payments"]["Insert"]>;
         Relationships: [];
@@ -982,6 +1006,387 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["audit_log"]["Insert"]>;
         Relationships: [];
       };
+      /** migration 0058 — branch-scoped product catalogue. current_stock and
+       * average_cost_minor are never written directly by the app; only the
+       * three record_inventory_* functions change them, as a side effect of
+       * a row in inventory_transactions. */
+      inventory_products: {
+        Row: {
+          id: string;
+          organization_id: string;
+          branch_id: string;
+          name: string;
+          category: string | null;
+          sku: string | null;
+          description: string | null;
+          supplier: string | null;
+          purchase_price_minor: number;
+          selling_price_minor: number;
+          currency: string;
+          gst_enabled: boolean;
+          gst_percent: number | null;
+          current_stock: number;
+          average_cost_minor: number;
+          low_stock_threshold: number;
+          expiry_date: string | null;
+          status: "active" | "inactive";
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          branch_id: string;
+          name: string;
+          category?: string | null;
+          sku?: string | null;
+          description?: string | null;
+          supplier?: string | null;
+          purchase_price_minor?: number;
+          selling_price_minor?: number;
+          currency?: string;
+          gst_enabled?: boolean;
+          gst_percent?: number | null;
+          current_stock?: number;
+          average_cost_minor?: number;
+          low_stock_threshold?: number;
+          expiry_date?: string | null;
+          status?: "active" | "inactive";
+          created_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["inventory_products"]["Insert"]>;
+        Relationships: [];
+      };
+      /** migration 0058 — insert-only from record_inventory_purchase; no
+       * insert/update/delete RLS policy exists for any client role. */
+      inventory_purchases: {
+        Row: {
+          id: string;
+          organization_id: string;
+          branch_id: string;
+          product_id: string;
+          quantity: number;
+          unit_cost_minor: number;
+          total_cost_minor: number;
+          gst_percent: number | null;
+          gst_amount_minor: number;
+          currency: string;
+          supplier: string | null;
+          purchase_date: string | null;
+          reference: string | null;
+          notes: string | null;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          branch_id: string;
+          product_id: string;
+          quantity: number;
+          unit_cost_minor: number;
+          total_cost_minor: number;
+          gst_percent?: number | null;
+          gst_amount_minor?: number;
+          currency?: string;
+          supplier?: string | null;
+          purchase_date?: string | null;
+          reference?: string | null;
+          notes?: string | null;
+          created_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["inventory_purchases"]["Insert"]>;
+        Relationships: [];
+      };
+      /** migration 0058 — insert-only from record_inventory_sale.
+       * unit_cost_minor/total_cost_minor are the COGS snapshot taken at the
+       * moment of sale (moving average cost), never recomputed later. */
+      inventory_sales: {
+        Row: {
+          id: string;
+          organization_id: string;
+          branch_id: string;
+          product_id: string;
+          member_id: string | null;
+          quantity: number;
+          unit_price_minor: number;
+          discount_minor: number;
+          gst_percent: number | null;
+          gst_amount_minor: number;
+          base_amount_minor: number;
+          final_amount_minor: number;
+          unit_cost_minor: number;
+          total_cost_minor: number;
+          currency: string;
+          payment_method: "cash" | "upi" | "card" | "bank_transfer" | "cheque";
+          sale_date: string;
+          notes: string | null;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          branch_id: string;
+          product_id: string;
+          member_id?: string | null;
+          quantity: number;
+          unit_price_minor: number;
+          discount_minor?: number;
+          gst_percent?: number | null;
+          gst_amount_minor?: number;
+          base_amount_minor: number;
+          final_amount_minor: number;
+          unit_cost_minor: number;
+          total_cost_minor: number;
+          currency?: string;
+          payment_method: "cash" | "upi" | "card" | "bank_transfer" | "cheque";
+          sale_date?: string;
+          notes?: string | null;
+          created_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["inventory_sales"]["Insert"]>;
+        // Described (not left as []) so postgrest-js can resolve the
+        // `inventory_sales -> inventory_products` embed used by
+        // listRecentSales — same reasoning as notification_reads' own
+        // Relationships entry above.
+        Relationships: [
+          {
+            foreignKeyName: "inventory_sales_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "inventory_products";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      /** migration 0058 — the append-only stock ledger. "Never treat stock
+       * as one editable number": every current_stock change on
+       * inventory_products has a matching row here, written inside the same
+       * SECURITY DEFINER function that changed the stock. No update/delete
+       * policy exists for any client role. */
+      inventory_transactions: {
+        Row: {
+          id: number;
+          organization_id: string;
+          branch_id: string;
+          product_id: string;
+          transaction_type: "purchase" | "sale" | "adjustment" | "damaged" | "expired" | "return";
+          quantity_change: number;
+          stock_before: number;
+          stock_after: number;
+          unit_cost_minor: number | null;
+          reference_table: "inventory_purchases" | "inventory_sales" | null;
+          reference_id: string | null;
+          reason: string | null;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: number;
+          organization_id: string;
+          branch_id: string;
+          product_id: string;
+          transaction_type: "purchase" | "sale" | "adjustment" | "damaged" | "expired" | "return";
+          quantity_change: number;
+          stock_before: number;
+          stock_after: number;
+          unit_cost_minor?: number | null;
+          reference_table?: "inventory_purchases" | "inventory_sales" | null;
+          reference_id?: string | null;
+          reason?: string | null;
+          created_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["inventory_transactions"]["Insert"]>;
+        Relationships: [];
+      };
+      /** migration 0058 — owner-only. A recurring template's own generated
+       * occurrences carry is_recurring_generated/recurring_expense_id. */
+      expenses: {
+        Row: {
+          id: string;
+          organization_id: string;
+          branch_id: string;
+          category: string;
+          amount_minor: number;
+          gst_enabled: boolean;
+          gst_percent: number | null;
+          gst_amount_minor: number;
+          total_amount_minor: number;
+          currency: string;
+          expense_date: string;
+          vendor: string | null;
+          payment_method: "cash" | "upi" | "card" | "bank_transfer" | "cheque" | null;
+          description: string | null;
+          notes: string | null;
+          is_recurring_generated: boolean;
+          recurring_expense_id: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          branch_id: string;
+          category: string;
+          amount_minor: number;
+          gst_enabled?: boolean;
+          gst_percent?: number | null;
+          gst_amount_minor?: number;
+          total_amount_minor: number;
+          currency?: string;
+          expense_date: string;
+          vendor?: string | null;
+          payment_method?: "cash" | "upi" | "card" | "bank_transfer" | "cheque" | null;
+          description?: string | null;
+          notes?: string | null;
+          is_recurring_generated?: boolean;
+          recurring_expense_id?: string | null;
+          created_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["expenses"]["Insert"]>;
+        Relationships: [];
+      };
+      /** migration 0058 — owner-only. A template only; generating the
+       * actual expenses table row happens in the recurring-expenses cron
+       * route (see recurring_expense_dispatches). */
+      recurring_expenses: {
+        Row: {
+          id: string;
+          organization_id: string;
+          branch_id: string;
+          category: string;
+          amount_minor: number;
+          gst_enabled: boolean;
+          gst_percent: number | null;
+          currency: string;
+          frequency: "weekly" | "monthly" | "yearly";
+          start_date: string;
+          end_date: string | null;
+          vendor: string | null;
+          description: string | null;
+          active: boolean;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          branch_id: string;
+          category: string;
+          amount_minor: number;
+          gst_enabled?: boolean;
+          gst_percent?: number | null;
+          currency?: string;
+          frequency: "weekly" | "monthly" | "yearly";
+          start_date: string;
+          end_date?: string | null;
+          vendor?: string | null;
+          description?: string | null;
+          active?: boolean;
+          created_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["recurring_expenses"]["Insert"]>;
+        Relationships: [];
+      };
+      /** migration 0058 — same claim-before-generate dedupe shape as
+       * reminder_dispatches (0048): a row here is inserted BEFORE its
+       * expense is created, and the unique index on
+       * (recurring_expense_id, period_key) is the whole dedupe guarantee.
+       * Owner-readable; only the cron's service client writes it. */
+      recurring_expense_dispatches: {
+        Row: {
+          id: string;
+          organization_id: string;
+          recurring_expense_id: string;
+          period_key: string;
+          expense_id: string | null;
+          status: "generated" | "failed";
+          error_message: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          recurring_expense_id: string;
+          period_key: string;
+          expense_id?: string | null;
+          status?: "generated" | "failed";
+          error_message?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["recurring_expense_dispatches"]["Insert"]>;
+        Relationships: [];
+      };
+      /** migration 0058 — owner+staff, branch-scoped; no trainer access. */
+      leads: {
+        Row: {
+          id: string;
+          organization_id: string;
+          branch_id: string;
+          name: string;
+          phone_e164: string | null;
+          email: string | null;
+          age: number | null;
+          gender: "male" | "female" | "other" | null;
+          source:
+            | "walk_in"
+            | "instagram"
+            | "facebook"
+            | "website"
+            | "whatsapp"
+            | "referral"
+            | "advertisement"
+            | "other";
+          interested_plan_id: string | null;
+          interested_service: string | null;
+          assigned_staff_id: string | null;
+          status: "new" | "contacted" | "follow_up" | "trial" | "converted" | "lost";
+          expected_joining_date: string | null;
+          follow_up_date: string | null;
+          notes: string | null;
+          last_contacted_at: string | null;
+          converted_at: string | null;
+          converted_member_id: string | null;
+          created_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          branch_id: string;
+          name: string;
+          phone_e164?: string | null;
+          email?: string | null;
+          age?: number | null;
+          gender?: "male" | "female" | "other" | null;
+          source:
+            | "walk_in"
+            | "instagram"
+            | "facebook"
+            | "website"
+            | "whatsapp"
+            | "referral"
+            | "advertisement"
+            | "other";
+          interested_plan_id?: string | null;
+          interested_service?: string | null;
+          assigned_staff_id?: string | null;
+          status?: "new" | "contacted" | "follow_up" | "trial" | "converted" | "lost";
+          expected_joining_date?: string | null;
+          follow_up_date?: string | null;
+          notes?: string | null;
+          last_contacted_at?: string | null;
+          converted_at?: string | null;
+          converted_member_id?: string | null;
+          created_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["leads"]["Insert"]>;
+        Relationships: [];
+      };
     };
     // postgrest-js's GenericSchema requires these keys to exist even when
     // empty — omitting them silently collapses every row type to `never`.
@@ -1154,6 +1559,58 @@ export type Database = {
           discount_minor: number;
           effective_price_minor: number;
         }[];
+      };
+      /** migration 0058 — mirrors sell_membership_write (0056): one
+       * statement does the stock update AND writes the ledger row, so a
+       * crash between the two can't happen. Owner-only (matches
+       * inventory_products_write_owner). Returns the new purchase's id. */
+      record_inventory_purchase: {
+        Args: {
+          p_organization_id: string;
+          p_branch_id: string;
+          p_product_id: string;
+          p_quantity: number;
+          p_unit_cost_minor: number;
+          p_gst_percent: number | null;
+          p_supplier: string | null;
+          p_purchase_date: string | null;
+          p_reference: string | null;
+          p_notes: string | null;
+        };
+        Returns: string;
+      };
+      /** migration 0058 — owner or staff (matches payments_insert's own
+       * rule). Refuses with errcode 23514 if p_quantity exceeds current
+       * stock. Returns the new sale's id. */
+      record_inventory_sale: {
+        Args: {
+          p_organization_id: string;
+          p_branch_id: string;
+          p_product_id: string;
+          p_member_id: string | null;
+          p_quantity: number;
+          p_unit_price_minor: number;
+          p_discount_minor: number | null;
+          p_gst_percent: number | null;
+          p_payment_method: string;
+          p_sale_date: string | null;
+          p_notes: string | null;
+        };
+        Returns: string;
+      };
+      /** migration 0058 — owner-only. p_transaction_type is one of
+       * 'adjustment' | 'damaged' | 'expired' | 'return'; p_reason is
+       * mandatory. Returns the new ledger row's bigint id. */
+      record_inventory_adjustment: {
+        Args: {
+          p_organization_id: string;
+          p_branch_id: string;
+          p_product_id: string;
+          p_transaction_type: string;
+          p_quantity_change: number;
+          p_reason: string;
+        };
+        Returns: number;
       };
     };
     Enums: Record<string, never>;

@@ -164,6 +164,8 @@ export function PlansBoard({
                         name={p.name}
                         durationDays={p.duration_days}
                         priceRupees={(p.list_price_minor / 100).toFixed(2)}
+                        gstEnabled={p.gst_enabled}
+                        gstPercent={p.gst_percent !== null ? String(p.gst_percent) : ""}
                       />
                       {archived ? (
                         <form action={unarchivePlan}>

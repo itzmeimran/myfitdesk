@@ -134,6 +134,13 @@ export function RecordPaymentForm({
     ? Math.round((Number(customPrice) || 0) * 100)
     : selectedPlan?.listPriceMinor ?? 0;
 
+  // GST only ever applies to a real plan, never a custom membership — there
+  // is no gst_enabled/gst_percent on a one-off custom term. null means "no
+  // GST on this plan", not "0%".
+  const gstPercent = !isCustom ? selectedPlan?.effectiveGstPercent ?? null : null;
+  const gstAmountMinor = gstPercent !== null ? Math.round((membershipPriceMinor * gstPercent) / 100) : 0;
+  const membershipTotalMinor = membershipPriceMinor + gstAmountMinor;
+
   const chaining = context.renewal.basis === "extend";
   /** UPI lands as `pending_confirmation`, so its membership is created only
    * when the money is confirmed. Cancelling a live term for a transfer that
@@ -159,10 +166,17 @@ export function RecordPaymentForm({
   // effect, so changing target or package updates it in the same render
   // instead of a beat later.
   const suggestedAmountMinor =
-    target === "current" ? outstandingMinor ?? null : target === "renew" ? membershipPriceMinor : null;
+    target === "current" ? outstandingMinor ?? null : target === "renew" ? membershipTotalMinor : null;
   const amount =
     amountOverride ??
     (suggestedAmountMinor && suggestedAmountMinor > 0 ? rupees(suggestedAmountMinor) : "");
+  // Only carried through to the server when the amount on screen is still
+  // exactly the plan's price + GST — the instant the person at the desk
+  // types their own figure (a partial payment, a discount), this goes
+  // false and the payment is recorded with no GST breakdown at all rather
+  // than one that no longer adds up to what was actually collected.
+  const gstBreakdownApplies =
+    target === "renew" && !isCustom && gstPercent !== null && amountOverride === null && membershipTotalMinor > 0;
 
   useEffect(() => {
     // Neither a duplicate warning nor a supersede warning is a success —
@@ -481,10 +495,28 @@ export function RecordPaymentForm({
       </div>
 
       {target === "renew" && membershipPriceMinor > 0 ? (
-        <p className="text-[11px] leading-relaxed text-mute">
-          Membership price {formatMinor(membershipPriceMinor, context.currency)} — collect less now
-          and the rest can be recorded against it later.
-        </p>
+        <div className="flex flex-col gap-0.5">
+          {gstPercent !== null ? (
+            <p className="text-[11px] leading-relaxed text-mute">
+              Membership price {formatMinor(membershipPriceMinor, context.currency)} + GST {gstPercent}%{" "}
+              {formatMinor(gstAmountMinor, context.currency)} = {formatMinor(membershipTotalMinor, context.currency)}
+            </p>
+          ) : (
+            <p className="text-[11px] leading-relaxed text-mute">
+              Membership price {formatMinor(membershipPriceMinor, context.currency)}
+            </p>
+          )}
+          <p className="text-[11px] leading-relaxed text-mute">
+            Collect less now and the rest can be recorded against it later.
+          </p>
+        </div>
+      ) : null}
+      {gstBreakdownApplies ? (
+        <>
+          <input type="hidden" name="gstBaseRupees" value={rupees(membershipPriceMinor)} />
+          <input type="hidden" name="gstPercent" value={String(gstPercent)} />
+          <input type="hidden" name="gstAmountRupees" value={rupees(gstAmountMinor)} />
+        </>
       ) : null}
 
       <label className="flex flex-col gap-1.5">

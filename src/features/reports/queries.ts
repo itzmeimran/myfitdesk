@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { addDaysIso } from "@/core/membership/status";
 import { startOfZonedDayUtcIso, zonedDayIso } from "@/core/dates/timezone";
+import { isMissingTableError } from "@/core/db/missing-table";
 import { methodLabel } from "@/features/payments/method-label";
 import {
   bucketKeyFor,
@@ -19,8 +20,13 @@ import type {
   BreakdownSlice,
   Comparison,
   CountComparison,
+  ExpenseMetrics,
   FinancialReport,
+  GstSummary,
+  InventorySnapshot,
   MembershipMetrics,
+  Profitability,
+  ProductMetrics,
   ReportScope,
   StatusSlice,
   TrendPoint,
@@ -63,10 +69,14 @@ type PaymentSlim = {
   subscription_id: string | null;
   member_id: string;
   branch_id: string;
+  /** migration 0058 — 0/null on every payment that isn't against a
+   * GST-enabled plan. Already included in amount_minor; broken out for
+   * revenue.gstCollectedMinor. */
+  gst_amount_minor: number | null;
 };
 
 const PAYMENT_COLUMNS =
-  "amount_minor, currency, method, status, paid_at, refunded_at, subscription_id, member_id, branch_id";
+  "amount_minor, currency, method, status, paid_at, refunded_at, subscription_id, member_id, branch_id, gst_amount_minor";
 
 async function fetchPaymentsInRange(
   supabase: SupabaseClient<Database>,
@@ -120,6 +130,133 @@ export function periodInstantRange(
 
 function inRange(paidAt: string, from: string, toExclusive: string): boolean {
   return paidAt >= from && paidAt < toExclusive;
+}
+
+// A bounded cap, not full pagination like fetchPaymentsInRange — inventory
+// sales/purchases/expenses at this app's scale don't approach payments'
+// volume, and this only ever covers one report period at a time. Revisit
+// with real pagination if a gym's actual data ever gets close to this.
+const EXTRAS_CAP = 5000;
+
+type InventorySaleSlim = {
+  base_amount_minor: number;
+  total_cost_minor: number;
+  gst_amount_minor: number;
+  quantity: number;
+};
+
+/** inventory_sales.sale_date is a plain `date`, not a `timestamptz` — no
+ * timezone conversion needed, unlike payments.paid_at. */
+async function fetchInventorySalesInRange(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchIds: string[],
+  fromIso: string,
+  toIso: string,
+): Promise<InventorySaleSlim[]> {
+  const { data, error } = await supabase
+    .from("inventory_sales")
+    .select("base_amount_minor, total_cost_minor, gst_amount_minor, quantity")
+    .eq("organization_id", organizationId)
+    .in("branch_id", branchIds)
+    .gte("sale_date", fromIso)
+    .lte("sale_date", toIso)
+    .limit(EXTRAS_CAP);
+
+  if (error) {
+    if (isMissingTableError(error)) return [];
+    throw new Error(`Failed to load product sales for the report: ${error.message}`);
+  }
+  return data ?? [];
+}
+
+type InventoryPurchaseSlim = { gst_amount_minor: number; total_cost_minor: number };
+
+async function fetchInventoryPurchasesInRange(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchIds: string[],
+  fromIso: string,
+  toIso: string,
+): Promise<InventoryPurchaseSlim[]> {
+  const { data, error } = await supabase
+    .from("inventory_purchases")
+    .select("gst_amount_minor, total_cost_minor")
+    .eq("organization_id", organizationId)
+    .in("branch_id", branchIds)
+    // purchase_date is optional (Phase 2's own rule) — a purchase logged
+    // with no date can't be placed in any period, so it's excluded here
+    // rather than silently attributed to one.
+    .not("purchase_date", "is", null)
+    .gte("purchase_date", fromIso)
+    .lte("purchase_date", toIso)
+    .limit(EXTRAS_CAP);
+
+  if (error) {
+    if (isMissingTableError(error)) return [];
+    throw new Error(`Failed to load inventory purchases for the report: ${error.message}`);
+  }
+  return data ?? [];
+}
+
+type ExpenseSlim = { category: string; amount_minor: number; total_amount_minor: number };
+
+async function fetchExpensesInRange(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchIds: string[],
+  fromIso: string,
+  toIso: string,
+): Promise<ExpenseSlim[]> {
+  const { data, error } = await supabase
+    .from("expenses")
+    .select("category, amount_minor, total_amount_minor")
+    .eq("organization_id", organizationId)
+    .in("branch_id", branchIds)
+    .gte("expense_date", fromIso)
+    .lte("expense_date", toIso)
+    .limit(EXTRAS_CAP);
+
+  if (error) {
+    if (isMissingTableError(error)) return [];
+    throw new Error(`Failed to load expenses for the report: ${error.message}`);
+  }
+  return data ?? [];
+}
+
+/** Current stock snapshot — deliberately not period-bound (see
+ * InventorySnapshot's own doc comment). */
+async function fetchInventorySnapshot(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchIds: string[],
+): Promise<InventorySnapshot | null> {
+  const { data, error } = await supabase
+    .from("inventory_products")
+    .select("current_stock, average_cost_minor, low_stock_threshold, expiry_date, status")
+    .eq("organization_id", organizationId)
+    .in("branch_id", branchIds)
+    .limit(EXTRAS_CAP);
+
+  if (error) {
+    if (isMissingTableError(error)) return null;
+    throw new Error(`Failed to load the inventory snapshot: ${error.message}`);
+  }
+  if (!data || data.length === 0) return null;
+
+  const active = data.filter((p) => p.status === "active");
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const horizonIso = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+
+  return {
+    totalProducts: active.length,
+    totalQuantity: active.reduce((sum, p) => sum + p.current_stock, 0),
+    valueMinor: active.reduce((sum, p) => sum + p.current_stock * p.average_cost_minor, 0),
+    lowStockCount: active.filter((p) => p.current_stock <= p.low_stock_threshold).length,
+    expiringCount: active.filter(
+      (p) => p.expiry_date !== null && p.expiry_date <= horizonIso && p.expiry_date >= todayIso,
+    ).length,
+  };
 }
 
 function compare(currentMinor: number, previousMinor: number): Comparison {
@@ -461,6 +598,117 @@ export async function getFinancialReport(
   const currency =
     succeeded[0]?.currency ?? currentRows[0]?.currency ?? input.currency ?? "INR";
 
+  // ---- product sales, expenses, GST, inventory snapshot ---------------
+  // Entirely separate data sources from the payments scan above (Inventory
+  // and Expenses, migration 0058) — none of this touches or is touched by
+  // the membership/payments logic. Fetched here rather than earlier so a
+  // deployment where these tables don't exist yet (isMissingTableError
+  // inside each fetch) degrades to zero/null without disturbing anything
+  // above, which already worked before either module existed.
+  const [
+    productSalesCurrent,
+    productSalesPrevious,
+    expensesCurrent,
+    expensesPrevious,
+    purchasesCurrent,
+    inventorySnapshot,
+  ] = await Promise.all([
+    fetchInventorySalesInRange(supabase, organizationId, branchIds, period.startDate, period.endDate),
+    fetchInventorySalesInRange(
+      supabase,
+      organizationId,
+      branchIds,
+      period.previous.startDate,
+      period.previous.endDate,
+    ),
+    fetchExpensesInRange(supabase, organizationId, branchIds, period.startDate, period.endDate),
+    fetchExpensesInRange(
+      supabase,
+      organizationId,
+      branchIds,
+      period.previous.startDate,
+      period.previous.endDate,
+    ),
+    fetchInventoryPurchasesInRange(supabase, organizationId, branchIds, period.startDate, period.endDate),
+    fetchInventorySnapshot(supabase, organizationId, branchIds),
+  ]);
+
+  const productRevenueMinor = sumMinor(
+    productSalesCurrent.map((s) => ({ amount_minor: s.base_amount_minor })),
+  );
+  const productCogsMinor = productSalesCurrent.reduce((sum, s) => sum + s.total_cost_minor, 0);
+  const productGstMinor = productSalesCurrent.reduce((sum, s) => sum + s.gst_amount_minor, 0);
+  const previousProductRevenueMinor = sumMinor(
+    productSalesPrevious.map((s) => ({ amount_minor: s.base_amount_minor })),
+  );
+  const product: ProductMetrics | null =
+    productSalesCurrent.length === 0 && productSalesPrevious.length === 0
+      ? null
+      : {
+          revenueMinor: productRevenueMinor,
+          cogsMinor: productCogsMinor,
+          grossProfitMinor: productRevenueMinor - productCogsMinor,
+          unitsSold: productSalesCurrent.reduce((sum, s) => sum + s.quantity, 0),
+          transactions: productSalesCurrent.length,
+          averageMinor: averageMinor(productRevenueMinor, productSalesCurrent.length),
+          comparison: compare(productRevenueMinor, previousProductRevenueMinor),
+        };
+
+  const expenseCategoryTotals = new Map<string, { amountMinor: number; count: number }>();
+  let expensesTotalMinor = 0;
+  let inventoryPurchaseCategoryMinor = 0;
+  for (const e of expensesCurrent) {
+    expensesTotalMinor += e.amount_minor;
+    if (e.category.trim().toLowerCase() === "inventory purchase") {
+      inventoryPurchaseCategoryMinor += e.amount_minor;
+    }
+    const entry = expenseCategoryTotals.get(e.category) ?? { amountMinor: 0, count: 0 };
+    entry.amountMinor += e.amount_minor;
+    entry.count += 1;
+    expenseCategoryTotals.set(e.category, entry);
+  }
+  const previousExpensesTotalMinor = expensesPrevious.reduce((sum, e) => sum + e.amount_minor, 0);
+  const expenses: ExpenseMetrics = {
+    totalMinor: expensesTotalMinor,
+    operatingMinor: expensesTotalMinor - inventoryPurchaseCategoryMinor,
+    inventoryPurchaseCategoryMinor,
+    transactions: expensesCurrent.length,
+    byCategory: toSlices(
+      [...expenseCategoryTotals.entries()].map(([key, v]) => ({ key, label: key, ...v })),
+    ),
+    comparison: compare(expensesTotalMinor, previousExpensesTotalMinor),
+  };
+
+  const gstCollectedOnMembershipsMinor = succeeded.reduce(
+    (sum, p) => sum + (p.gst_amount_minor ?? 0),
+    0,
+  );
+  const purchasesGstMinor = purchasesCurrent.reduce((sum, p) => sum + p.gst_amount_minor, 0);
+  const gst: GstSummary = {
+    collectedOnMembershipsMinor: gstCollectedOnMembershipsMinor,
+    collectedOnProductsMinor: productGstMinor,
+    collectedMinor: gstCollectedOnMembershipsMinor + productGstMinor,
+    paidOnPurchasesMinor: purchasesGstMinor,
+    netMinor: gstCollectedOnMembershipsMinor + productGstMinor - purchasesGstMinor,
+  };
+
+  // Every input here is already net of GST: membershipRevenueMinor/
+  // otherPayments come from amount_minor minus gst_amount_minor's share
+  // isn't separately tracked per row, so — matching how revenue.netMinor
+  // itself already includes GST when present — grossProfit nets GST out
+  // ONLY via the membership/other split's own totalMinor, which still
+  // includes it. Subtracting gstCollectedOnMembershipsMinor here is what
+  // turns "revenue collected" into "revenue that is actually the gym's".
+  const netMembershipAndOtherRevenueMinor =
+    totalMinor - refundedMinor - gstCollectedOnMembershipsMinor;
+  const grossProfitMinor =
+    netMembershipAndOtherRevenueMinor + productRevenueMinor - productCogsMinor;
+  const profitability: Profitability = {
+    grossProfitMinor,
+    operatingExpensesMinor: expenses.operatingMinor,
+    netProfitMinor: grossProfitMinor - expenses.operatingMinor,
+  };
+
   const report: FinancialReport = {
     generatedAt: new Date().toISOString(),
     timeZone,
@@ -487,10 +735,16 @@ export async function getFinancialReport(
       comparison: compare(totalMinor - refundedMinor, previousTotalMinor - previousRefundedMinor),
       transactionsComparison: compareCounts(succeeded.length, previousSucceeded.length),
       averageComparison: compare(avg, previousAvg),
+      gstCollectedMinor: gstCollectedOnMembershipsMinor,
     },
     membership,
     other: { revenueMinor: sumMinor(otherPayments), transactions: otherPayments.length },
     outstanding: { pendingMinor: sumMinor(pending), pendingCount: pending.length },
+    product,
+    expenses,
+    gst,
+    inventory: inventorySnapshot,
+    profitability,
     trend,
     sources,
     plans,
@@ -707,10 +961,29 @@ function emptyReport(
       comparison: zero,
       transactionsComparison: compareCounts(0, 0),
       averageComparison: zero,
+      gstCollectedMinor: 0,
     },
     membership: null,
     other: { revenueMinor: 0, transactions: 0 },
     outstanding: { pendingMinor: 0, pendingCount: 0 },
+    product: null,
+    expenses: {
+      totalMinor: 0,
+      operatingMinor: 0,
+      inventoryPurchaseCategoryMinor: 0,
+      transactions: 0,
+      byCategory: [],
+      comparison: zero,
+    },
+    gst: {
+      collectedOnMembershipsMinor: 0,
+      collectedOnProductsMinor: 0,
+      collectedMinor: 0,
+      paidOnPurchasesMinor: 0,
+      netMinor: 0,
+    },
+    inventory: null,
+    profitability: { grossProfitMinor: 0, operatingExpensesMinor: 0, netProfitMinor: 0 },
     trend: [],
     sources: [],
     plans: [],

@@ -54,6 +54,7 @@ export async function downloadReportPdf(
   cursor.y = 168;
 
   cursor.y = drawSummary(doc, report, cursor.y);
+  cursor.y = drawProfitability(doc, report, cursor.y, cursor);
   cursor.y = drawTrend(doc, report, cursor.y, cursor);
   cursor.y = drawBreakdowns(doc, report, cursor.y, cursor);
   cursor.y = drawTables(doc, report, cursor.y, cursor);
@@ -110,13 +111,18 @@ function drawCoverBand(doc: Doc, report: FinancialReport, logoDataUrl: string | 
     104,
   );
 
-  // The one sentence this document must never be read without.
+  // The one sentence this document must never be read without. Only a gym
+  // actually using Expenses/Inventory (migration 0058) has a real profit
+  // figure behind it — see hasCostData's own reasoning in insights.ts.
+  const hasCostData = report.expenses.transactions > 0 || report.product !== null;
   doc.setFillColor(...SAND);
   doc.rect(0, 132, PAGE.width, 22, "F");
   doc.setTextColor(...MUTE);
   doc.setFontSize(8.5);
   doc.text(
-    "Revenue recorded by MyFitDesk. Expenses are not tracked, so these figures are not profit.",
+    hasCostData
+      ? "Revenue recorded by MyFitDesk. Cost of goods and operating expenses are this gym's own recorded figures."
+      : "Revenue recorded by MyFitDesk. No expenses recorded this period, so these figures are not profit.",
     MARGIN,
     146,
   );
@@ -229,6 +235,106 @@ function drawSummary(doc: Doc, report: FinancialReport, startY: number): number 
   }
 
   return y + 10;
+}
+
+/** Cost of goods, operating expenses, gross/net profit and the GST split —
+ * drawn only when there is genuine data behind it (a gym using no
+ * Inventory/Expenses feature at all sees no section here rather than a
+ * profit figure that would just equal revenue). Mirrors the same
+ * `hasCostData` gate insights.ts uses so the PDF and the on-screen insights
+ * can't disagree about whether this gym "has" cost data. */
+function drawProfitability(doc: Doc, report: FinancialReport, startY: number, cursor: Cursor): number {
+  const hasCostData = report.expenses.transactions > 0 || report.product !== null;
+  if (!hasCostData) return startY;
+
+  let y = ensureSpace(doc, startY, 140, cursor);
+  y = sectionTitle(doc, "Cost & profitability", y);
+
+  const cards: { label: string; value: string }[] = [
+    { label: "COST OF GOODS SOLD", value: formatMoneyCode(report.product?.cogsMinor ?? 0, report.currency) },
+    { label: "OPERATING EXPENSES", value: formatMoneyCode(report.profitability.operatingExpensesMinor, report.currency) },
+    { label: "GROSS PROFIT", value: formatMoneyCode(report.profitability.grossProfitMinor, report.currency) },
+    { label: "NET PROFIT", value: formatMoneyCode(report.profitability.netProfitMinor, report.currency) },
+  ];
+
+  const cardWidth = (CONTENT - 24) / 4;
+  cards.forEach((card, index) => {
+    const x = MARGIN + index * (cardWidth + 8);
+    doc.setDrawColor(...hex(CHART_GRID));
+    doc.setLineWidth(1);
+    doc.rect(x, y, cardWidth, 50);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(6.5);
+    doc.setTextColor(...MUTE);
+    doc.text(truncate(doc, card.label, cardWidth - 16, 6.5), x + 8, y + 14, { charSpace: 0.6 });
+    doc.setFontSize(13);
+    doc.setTextColor(...INK);
+    doc.text(truncate(doc, card.value, cardWidth - 16, 13), x + 8, y + 34);
+  });
+  y += 64;
+
+  const lines: string[] = [];
+  if (report.product) {
+    lines.push(
+      `Product revenue: ${formatMoneyCode(report.product.revenueMinor, report.currency)} across ${
+        report.product.unitsSold
+      } unit${report.product.unitsSold === 1 ? "" : "s"} sold in ${report.product.transactions} sale${
+        report.product.transactions === 1 ? "" : "s"
+      }`,
+    );
+  }
+  if (report.expenses.transactions > 0) {
+    lines.push(
+      `Recorded expenses: ${formatMoneyCode(report.expenses.totalMinor, report.currency)} across ${
+        report.expenses.transactions
+      } entr${report.expenses.transactions === 1 ? "y" : "ies"}${
+        report.expenses.inventoryPurchaseCategoryMinor > 0
+          ? ` (${formatMoneyCode(report.expenses.inventoryPurchaseCategoryMinor, report.currency)} categorised "Inventory Purchase", excluded here to avoid double-counting cost of goods)`
+          : ""
+      }`,
+    );
+  }
+  if (report.gst.collectedMinor > 0 || report.gst.paidOnPurchasesMinor > 0) {
+    lines.push(
+      `GST collected: ${formatMoneyCode(report.gst.collectedMinor, report.currency)} · GST paid on purchases: ${formatMoneyCode(
+        report.gst.paidOnPurchasesMinor,
+        report.currency,
+      )} · net ${formatMoneyCode(report.gst.netMinor, report.currency)}`,
+    );
+  }
+  if (report.inventory) {
+    lines.push(
+      `Inventory on hand: ${formatMoneyCode(report.inventory.valueMinor, report.currency)} across ${
+        report.inventory.totalQuantity
+      } unit${report.inventory.totalQuantity === 1 ? "" : "s"} (${report.inventory.totalProducts} product${
+        report.inventory.totalProducts === 1 ? "" : "s"
+      }, ${report.inventory.lowStockCount} low on stock) — a current snapshot, not scoped to this period`,
+    );
+  }
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8.5);
+  doc.setTextColor(...INK);
+  for (const line of lines) {
+    const wrapped = doc.splitTextToSize(pdfSafe(line), CONTENT) as string[];
+    doc.text(wrapped, MARGIN, y);
+    y += wrapped.length * 12;
+  }
+
+  if (report.expenses.byCategory.length > 0) {
+    y = ensureSpace(doc, y + 8, 100, cursor);
+    y = sectionTitle(doc, "Expenses by category", y);
+    y = drawTable(
+      doc,
+      ["Category", "Entries", "Amount", "Share"],
+      report.expenses.byCategory
+        .slice(0, 8)
+        .map((c) => [c.label, String(c.count), formatMoneyCode(c.amountMinor, report.currency), formatShare(c.share)]),
+      y,
+    );
+  }
+
+  return y + 6;
 }
 
 const CHART_HEIGHT = 150;
@@ -534,10 +640,13 @@ function drawScopeNote(doc: Doc, report: FinancialReport, cursor: Cursor) {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
   doc.setTextColor(...MUTE);
+  const hasCostData = report.expenses.transactions > 0 || report.product !== null;
   const notes = [
     `Scope: ${report.scope.label}. Dates and daily boundaries are evaluated in ${report.timeZone}.`,
     "Revenue counts payments recorded as succeeded. Payments awaiting confirmation, rejected payments and refunds are reported separately and are not included in revenue totals.",
-    "MyFitDesk does not record gym expenses, so this report shows recorded revenue only — not profit, margin or cash flow.",
+    hasCostData
+      ? "Gross and net profit are computed from this gym's own recorded product cost of goods and operating expenses — not an estimate. A category not recorded here is not included."
+      : "No product sales or expenses were recorded for this gym in the periods shown, so this report covers recorded revenue only — not profit, margin or cash flow.",
   ];
   let noteY = y + 14;
   for (const line of notes) {
