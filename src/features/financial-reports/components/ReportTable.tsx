@@ -1,27 +1,78 @@
 "use client";
 
-import { useState } from "react";
-import { MembersPager } from "@/features/members/components/MembersPager";
-import { SearchIcon } from "@/core/ui/icons";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { SearchIcon, PrevPageIcon, NextPageIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import type { ReportTableData } from "../types";
 
 /**
  * The one table renderer every non-Revenue-Report report shares.
  *
- * Search is deliberately client-side over the rows already on screen, not a
- * second server round trip — the underlying list is either small enough to
- * show in one page, or already DB-paginated (via `pagination`, rendered with
- * the existing `MembersPager`, which reads/writes `?page=`/`?pageSize=` and
- * preserves every other search param). Searching "the whole list" would need
- * a server search per report shape; this searches what's visible, honestly.
+ * Search and the date filter are both client-side over the rows already on
+ * screen, not a second server round trip — the underlying list is either
+ * small enough to show in one page, or already DB-paginated (`pagination`,
+ * a real Previous/Next control that reads/writes `?page=`/`?pageSize=` and
+ * preserves every other search param, rendered whenever the table has real
+ * columns — even a one-page list, matching the imported design, which shows
+ * this control on every table regardless of size). Sorting re-orders the
+ * rows already on screen by their displayed values (currency/number-aware),
+ * so it never disagrees with what's printed in the cell.
  */
 export function ReportTable({ data }: { data: ReportTableData }) {
   const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<{ key: string; dir: "asc" | "desc" } | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const popoverRef = useRef<HTMLDivElement>(null);
+
   const q = query.trim().toLowerCase();
-  const filteredRows = q
+  const searched = q
     ? data.rows.filter((row) => Object.values(row).some((v) => v.toLowerCase().includes(q)))
     : data.rows;
+
+  const dateFiltered = useMemo(() => {
+    if (!data.dateColumnKey || (!dateFrom && !dateTo)) return searched;
+    const fromTime = dateFrom ? new Date(`${dateFrom}T00:00:00`).getTime() : -Infinity;
+    const toTime = dateTo ? new Date(`${dateTo}T23:59:59`).getTime() : Infinity;
+    return searched.filter((row) => {
+      const raw = row[data.dateColumnKey as string];
+      const t = raw ? new Date(raw).getTime() : NaN;
+      if (Number.isNaN(t)) return true; // don't hide a row we can't parse
+      return t >= fromTime && t <= toTime;
+    });
+  }, [searched, data.dateColumnKey, dateFrom, dateTo]);
+
+  const filteredRows = useMemo(() => {
+    if (!sort) return dateFiltered;
+    const copy = [...dateFiltered];
+    copy.sort((a, b) => compareCells(a[sort.key], b[sort.key], sort.key === data.dateColumnKey));
+    if (sort.dir === "desc") copy.reverse();
+    return copy;
+  }, [dateFiltered, sort, data.dateColumnKey]);
+
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
+        setFiltersOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [filtersOpen]);
+
+  const toggleSort = (key: string) => {
+    setSort((prev) => {
+      if (!prev || prev.key !== key) return { key, dir: "asc" };
+      if (prev.dir === "asc") return { key, dir: "desc" };
+      return null;
+    });
+  };
+
+  const dateFilterActive = Boolean(dateFrom || dateTo);
+  const hasRows = data.columns.length > 0 && data.rows.length > 0;
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -30,40 +81,117 @@ export function ReportTable({ data }: { data: ReportTableData }) {
           <h2 className="font-display text-[17px] tracking-[-0.01em]">{data.title}</h2>
           {data.note ? <p className="mt-1 text-[12px] text-mute">{data.note}</p> : null}
         </div>
-        {data.columns.length > 0 && data.rows.length > 0 ? (
-          <label className="flex items-center gap-2 border-[1.5px] border-line bg-paper px-3 py-2 text-mute focus-within:border-ink">
-            <SearchIcon size={ICON_SIZE.button} aria-hidden />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder={data.searchPlaceholder}
-              className="w-[170px] border-0 bg-transparent text-[12.5px] text-ink outline-none placeholder:text-mute"
-            />
-          </label>
+        {hasRows ? (
+          <div className="flex flex-shrink-0 items-center gap-2">
+            <label className="flex items-center gap-2 border-[1.5px] border-line bg-paper px-3 py-2 text-mute focus-within:border-ink">
+              <SearchIcon size={ICON_SIZE.button} aria-hidden />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={data.searchPlaceholder}
+                className="w-[150px] border-0 bg-transparent text-[12.5px] text-ink outline-none placeholder:text-mute sm:w-[170px]"
+              />
+            </label>
+            {data.dateColumnKey ? (
+              <div className="relative" ref={popoverRef}>
+                <button
+                  type="button"
+                  onClick={() => setFiltersOpen((o) => !o)}
+                  aria-expanded={filtersOpen}
+                  className={`flex min-h-[38px] items-center gap-2 border-[1.5px] px-3 text-[12.5px] font-bold transition-colors ${
+                    dateFilterActive ? "border-ink bg-sand/50 text-ink" : "border-line text-mute hover:border-ink hover:text-ink"
+                  }`}
+                >
+                  <FunnelIcon />
+                  <span className="hidden sm:inline">Filters</span>
+                  {dateFilterActive ? <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden /> : null}
+                </button>
+                {filtersOpen ? (
+                  <div className="absolute right-0 top-[calc(100%+6px)] z-10 flex w-[min(280px,80vw)] flex-col gap-3 border-[1.5px] border-ink bg-paper p-3.5 shadow-[0_10px_30px_rgba(20,14,10,0.18)]">
+                    <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-mute">
+                      Filter by date
+                    </span>
+                    <div className="flex items-end gap-2.5">
+                      <label className="flex flex-1 flex-col gap-1">
+                        <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">From</span>
+                        <input
+                          type="date"
+                          value={dateFrom}
+                          onChange={(e) => setDateFrom(e.target.value)}
+                          className="min-h-[36px] w-full border-[1.5px] border-line bg-paper px-2 text-[12px] focus:border-ink focus:outline-none"
+                        />
+                      </label>
+                      <label className="flex flex-1 flex-col gap-1">
+                        <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">To</span>
+                        <input
+                          type="date"
+                          value={dateTo}
+                          onChange={(e) => setDateTo(e.target.value)}
+                          className="min-h-[36px] w-full border-[1.5px] border-line bg-paper px-2 text-[12px] focus:border-ink focus:outline-none"
+                        />
+                      </label>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDateFrom("");
+                          setDateTo("");
+                        }}
+                        className="text-[11px] font-bold text-mute hover:text-ink"
+                      >
+                        Clear
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFiltersOpen(false)}
+                        className="bg-ink px-3 py-1.5 text-[11px] font-bold text-paper"
+                      >
+                        Done
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
         ) : null}
       </div>
 
       <div className="overflow-x-auto border-[1.5px] border-line bg-paper">
-        {data.columns.length === 0 || data.rows.length === 0 ? (
+        {!hasRows ? (
           <p className="px-4 py-8 text-center text-[12px] text-mute">{data.emptyMessage}</p>
         ) : filteredRows.length === 0 ? (
-          <p className="px-4 py-8 text-center text-[12px] text-mute">No rows match your search.</p>
+          <p className="px-4 py-8 text-center text-[12px] text-mute">No rows match your search or filter.</p>
         ) : (
           <table className="w-full min-w-[560px] border-collapse">
             <thead>
               <tr className="bg-sand/60">
-                {data.columns.map((c) => (
-                  <th
-                    key={c.key}
-                    scope="col"
-                    className={`whitespace-nowrap border-b-[1.5px] border-line px-3 py-2.5 text-[9.5px] font-bold uppercase tracking-[0.1em] text-mute ${
-                      c.align === "right" ? "text-right" : "text-left"
-                    }`}
-                  >
-                    {c.label}
-                  </th>
-                ))}
+                {data.columns.map((c) => {
+                  const active = sort?.key === c.key;
+                  return (
+                    <th
+                      key={c.key}
+                      scope="col"
+                      aria-sort={active ? (sort!.dir === "asc" ? "ascending" : "descending") : "none"}
+                      className={`whitespace-nowrap border-b-[1.5px] border-line px-3 py-2.5 text-[9.5px] font-bold uppercase tracking-[0.1em] text-mute ${
+                        c.align === "right" ? "text-right" : "text-left"
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleSort(c.key)}
+                        className={`inline-flex items-center gap-1 outline-offset-2 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink ${
+                          c.align === "right" ? "flex-row-reverse" : ""
+                        } ${active ? "text-ink" : ""}`}
+                      >
+                        {c.label}
+                        <SortGlyph active={active} dir={active ? sort!.dir : undefined} />
+                      </button>
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>
@@ -84,20 +212,138 @@ export function ReportTable({ data }: { data: ReportTableData }) {
             </tbody>
           </table>
         )}
-        {data.footer ? (
-          <p className="border-t-[1.5px] border-line bg-sand/30 px-3 py-2 text-[11px] text-mute">{data.footer}</p>
+
+        {data.footer || data.pagination ? (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t-[1.5px] border-line bg-sand/30 px-3 py-2">
+            {data.footer ? <span className="text-[11px] text-mute">{data.footer}</span> : <span />}
+            {data.pagination ? <TablePager {...data.pagination} /> : null}
+          </div>
         ) : null}
       </div>
+    </div>
+  );
+}
 
-      {data.pagination ? (
-        <MembersPager
-          total={data.pagination.total}
-          page={data.pagination.page}
-          pageSize={data.pagination.pageSize}
-          unit={data.pagination.unit}
-          pageSizes={[10, 25, 50, 100]}
+/** Parses a formatted display cell back into something comparable: an ISO/
+ * human date, a signed money or count value (strips ₹, commas, %, units),
+ * or falls back to a case-insensitive string compare. Never mutates the
+ * underlying row — sorting is purely a re-order of what's already shown. */
+function compareCells(a: string | undefined, b: string | undefined, isDate: boolean): number {
+  const av = a ?? "";
+  const bv = b ?? "";
+  if (isDate) {
+    const at = new Date(av).getTime();
+    const bt = new Date(bv).getTime();
+    if (!Number.isNaN(at) && !Number.isNaN(bt)) return at - bt;
+  }
+  const an = parseNumeric(av);
+  const bn = parseNumeric(bv);
+  if (an !== null && bn !== null) return an - bn;
+  return av.localeCompare(bv, undefined, { sensitivity: "base" });
+}
+
+function parseNumeric(value: string): number | null {
+  const negative = /^[−-]/.test(value.trim()) || /^\(.*\)$/.test(value.trim());
+  const cleaned = value.replace(/[₹,%()−]/g, "").replace(/[a-zA-Z\s]/g, "").trim();
+  if (cleaned === "" || cleaned === "-" || cleaned === "+") return null;
+  const n = Number(cleaned);
+  if (Number.isNaN(n)) return null;
+  return negative ? -Math.abs(n) : n;
+}
+
+function SortGlyph({ active, dir }: { active: boolean; dir?: "asc" | "desc" }) {
+  return (
+    <svg width="9" height="9" viewBox="0 0 24 24" fill="none" aria-hidden className="flex-shrink-0">
+      <path
+        d="M7 10l5-5 5 5M7 14l5 5 5-5"
+        stroke="currentColor"
+        strokeWidth={active ? 3 : 1.6}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={!active ? 0.45 : dir === "asc" ? 1 : 0.35}
+      />
+      {active ? (
+        <path
+          d={dir === "asc" ? "M7 10l5-5 5 5" : "M7 14l5 5 5-5"}
+          stroke="currentColor"
+          strokeWidth={2.4}
+          strokeLinecap="round"
+          strokeLinejoin="round"
         />
       ) : null}
+    </svg>
+  );
+}
+
+function FunnelIcon() {
+  return (
+    <svg width={ICON_SIZE.button} height={ICON_SIZE.button} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M4 5h16l-6 7.5V19l-4 2v-8.5L4 5Z"
+        stroke="currentColor"
+        strokeWidth={1.7}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** A real Previous/Next control — reads/writes `?page=`/`?pageSize=`,
+ * preserving every other search param, same convention as `MembersPager`.
+ * Unlike that component, this one never hides itself below a row-count
+ * threshold: the imported design shows this control on every table, and a
+ * correctly-disabled button is honest UI, not a fake one. */
+function TablePager({
+  total,
+  page,
+  pageSize,
+  unit,
+}: {
+  total: number;
+  page: number;
+  pageSize: number;
+  unit: string;
+}) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const from = total === 0 ? 0 : (page - 1) * pageSize + 1;
+  const to = Math.min(page * pageSize, total);
+
+  const goTo = (nextPage: number) => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("page", String(nextPage));
+    router.push(`${pathname}?${params.toString()}`, { scroll: false });
+  };
+
+  return (
+    <div className="flex items-center gap-2.5">
+      <span className="text-[11px] text-mute">
+        {from}–{to} of {total} {unit}
+      </span>
+      <span className="flex gap-1.5">
+        <button
+          type="button"
+          disabled={page <= 1}
+          onClick={() => goTo(Math.max(1, page - 1))}
+          className="flex items-center gap-1.5 border-[1.5px] border-line px-2.5 py-1.5 text-[11.5px] font-bold text-mute transition-colors hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line disabled:hover:text-mute"
+        >
+          <PrevPageIcon size={13} aria-hidden />
+          Previous
+        </button>
+        <button
+          type="button"
+          disabled={page >= pages}
+          onClick={() => goTo(Math.min(pages, page + 1))}
+          className="flex items-center gap-1.5 border-[1.5px] border-line px-2.5 py-1.5 text-[11.5px] font-bold text-mute transition-colors hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line disabled:hover:text-mute"
+        >
+          Next
+          <NextPageIcon size={13} aria-hidden />
+        </button>
+      </span>
     </div>
   );
 }

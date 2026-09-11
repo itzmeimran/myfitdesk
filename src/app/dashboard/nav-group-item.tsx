@@ -60,6 +60,9 @@ export function NavGroupItem({
       >
         <item.icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
         <span className="flex-1 truncate text-left">{item.label}</span>
+        {item.badge !== undefined ? (
+          <span className="flex-shrink-0 bg-hi px-1.5 py-0.5 text-[10px] font-bold text-ink">{item.badge}</span>
+        ) : null}
         <ChevronIcon
           size={13}
           aria-hidden
@@ -67,7 +70,7 @@ export function NavGroupItem({
         />
       </button>
       {expanded ? (
-        <div className="flex flex-col gap-0.5 py-0.5 pl-[31px]">
+        <div className="flex flex-col gap-0.5 py-0.5 pl-[19px]">
           {item.children.map((child) => {
             const childActive = active && activeCat === child.cat;
             return (
@@ -75,11 +78,14 @@ export function NavGroupItem({
                 key={child.cat}
                 href={`${item.href}?cat=${child.cat}${suffix}`}
                 onClick={onNavigate}
-                className={`flex min-h-[34px] items-center px-3 text-[12.5px] ${
-                  childActive ? "font-bold text-paper" : "text-mute3 hover:text-paper"
+                className={`flex min-h-[36px] items-center gap-2 border-l-2 px-3 text-[12.5px] ${
+                  childActive
+                    ? "border-hi bg-[#3a2d24] font-bold text-paper"
+                    : "border-transparent text-mute3 hover:bg-[#302620] hover:text-paper"
                 }`}
               >
-                {child.label}
+                <span className="flex-1 truncate">{child.label}</span>
+                <span className="flex-shrink-0 text-[10.5px] text-mute3">{child.count}</span>
               </Link>
             );
           })}

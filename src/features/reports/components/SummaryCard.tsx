@@ -19,6 +19,7 @@ export function SummaryCard({
   comparison,
   comparisonLabel,
   emphasis,
+  hero,
 }: {
   label: string;
   value: string;
@@ -26,17 +27,32 @@ export function SummaryCard({
   comparison?: Comparison | CountComparison | null;
   comparisonLabel?: string;
   emphasis?: boolean;
+  /** The one solid-filled, white-on-accent tile that leads a KPI band —
+   * matches the imported Financial Reports design's own "hero" tile, which
+   * is visually distinct from every plain (bordered) card beside it, `emphasis`
+   * included. Takes priority over `emphasis` when both are passed. */
+  hero?: boolean;
 }) {
   return (
     <div
       className={`flex min-h-[104px] flex-col justify-between gap-2 border-[1.5px] p-3 ${
-        emphasis ? "border-ink bg-sand/50" : "border-line"
+        hero
+          ? "border-accent bg-accent text-paper"
+          : emphasis
+            ? "border-ink bg-sand/50"
+            : "border-line"
       }`}
     >
-      <span className="text-[9px] font-bold uppercase leading-tight tracking-[0.12em] text-mute">
+      <span
+        className={`text-[9px] font-bold uppercase leading-tight tracking-[0.12em] ${
+          hero ? "text-on-accent" : "text-mute"
+        }`}
+      >
         {label}
       </span>
-      <span className="font-display text-[19px] leading-none tracking-[-0.025em]">{value}</span>
+      <span className={`font-display text-[19px] leading-none tracking-[-0.025em] ${hero ? "text-paper" : ""}`}>
+        {value}
+      </span>
       {/* A hint used to render only when there was NO comparison, so a card
           passing both silently lost it. That hid the one thing the revenue
           card exists to explain — why net differs from what was collected —
@@ -45,9 +61,11 @@ export function SummaryCard({
       {comparison || hint ? (
         <span className="flex flex-col gap-0.5">
           {comparison ? (
-            <DeltaLine comparison={comparison} comparisonLabel={comparisonLabel ?? "previous period"} />
+            <DeltaLine comparison={comparison} comparisonLabel={comparisonLabel ?? "previous period"} hero={hero} />
           ) : null}
-          {hint ? <span className="text-[10px] leading-snug text-mute">{hint}</span> : null}
+          {hint ? (
+            <span className={`text-[10px] leading-snug ${hero ? "text-on-accent" : "text-mute"}`}>{hint}</span>
+          ) : null}
         </span>
       ) : (
         <span className="text-[10px]">&nbsp;</span>
@@ -59,9 +77,11 @@ export function SummaryCard({
 function DeltaLine({
   comparison,
   comparisonLabel,
+  hero,
 }: {
   comparison: Comparison | CountComparison;
   comparisonLabel: string;
+  hero?: boolean;
 }) {
   const percent = formatPercentChange(comparison.percentChange);
   const previousIsZero = "previousMinor" in comparison
@@ -70,7 +90,7 @@ function DeltaLine({
 
   if (percent === null) {
     return (
-      <span className="text-[10px] leading-snug text-mute">
+      <span className={`text-[10px] leading-snug ${hero ? "text-on-accent" : "text-mute"}`}>
         {previousIsZero
           ? `Nothing recorded in ${comparisonLabel}, so there is no change to compare.`
           : `No comparison available for ${comparisonLabel}.`}
@@ -81,11 +101,13 @@ function DeltaLine({
   return (
     <span
       className={`flex items-center gap-1 text-[10px] font-bold leading-snug ${
-        comparison.direction === "up"
-          ? "text-[#0a8a6f]"
-          : comparison.direction === "down"
-            ? "text-accent"
-            : "text-mute"
+        hero
+          ? "text-paper"
+          : comparison.direction === "up"
+            ? "text-[#0a8a6f]"
+            : comparison.direction === "down"
+              ? "text-accent"
+              : "text-mute"
       }`}
     >
       {comparison.direction === "up" ? (
@@ -97,7 +119,7 @@ function DeltaLine({
       )}
       <span>
         {percent}{" "}
-        <span className="font-normal text-mute">vs {comparisonLabel}</span>
+        <span className={`font-normal ${hero ? "text-on-accent" : "text-mute"}`}>vs {comparisonLabel}</span>
       </span>
     </span>
   );

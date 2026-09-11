@@ -26,13 +26,21 @@ export type ReportTableData = {
   columns: ReportTableColumn[];
   /** Every cell already formatted for display — money, dates, counts, all
    * as strings, matching how `report-pdf.ts`/the CSV route already render
-   * this app's other tabular exports. */
+   * this app's other tabular exports. Columns are sortable client-side over
+   * these same displayed strings (numeric/currency-aware), so no separate
+   * raw-value channel is needed. */
   rows: Record<string, string>[];
   emptyMessage: string;
   footer?: string;
-  /** Present only when the underlying list can exceed one page — rendered
-   * with the existing `MembersPager`, which already reads/writes `?page=`
-   * and `?pageSize=` and preserves every other search param untouched. */
+  /** The column whose cells are a formatted date ("10 Sep 2026") — enables
+   * the table's "Filters" date-range control. Omitted for a table with no
+   * natural date column (e.g. Payment Methods, Plan Performance), which
+   * shows no Filters button rather than one that filters nothing real. */
+  dateColumnKey?: string;
+  /** Present whenever the table has real columns — even a list that fits on
+   * one page still renders a real, correctly-disabled Previous/Next control,
+   * matching every report in the imported design. Absent only for an empty/
+   * no-branch-selected view. */
   pagination?: { total: number; page: number; pageSize: number; unit: string };
 };
 

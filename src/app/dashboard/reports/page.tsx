@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { formatMinor } from "@/core/money/format";
+import { formatShare } from "@/features/reports/format";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { createClient } from "@/core/db/server-client";
 import { loadFinancialReport, ReportAccessError } from "@/features/reports/service";
@@ -256,7 +257,7 @@ export default async function ReportsPage({
                   }
                   comparison={report.revenue.comparison}
                   comparisonLabel={report.period.previous.label}
-                  emphasis
+                  hero
                 />
                 <SummaryCard
                   label="Successful payments"
@@ -285,9 +286,17 @@ export default async function ReportsPage({
 
               {membership ? (
                 <section className="flex flex-col gap-2.5">
-                  <h2 className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-                    Membership revenue
-                  </h2>
+                  <div className="flex items-center gap-3">
+                    <h2 className="whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
+                      Membership revenue
+                    </h2>
+                    <span className="h-px flex-1 bg-line" aria-hidden />
+                    {report.revenue.netMinor > 0 ? (
+                      <span className="whitespace-nowrap bg-hi px-2.5 py-1 text-[10.5px] font-bold text-ink">
+                        {formatShare(membership.revenueMinor / report.revenue.netMinor)} of recorded revenue
+                      </span>
+                    ) : null}
+                  </div>
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                     <SummaryCard
                       label="From memberships"
@@ -509,16 +518,21 @@ export default async function ReportsPage({
 
           <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             {view.kpis.map((kpi, i) => (
-              <SummaryCard key={kpi.label} {...kpi} emphasis={i === 0} />
+              <SummaryCard key={kpi.label} {...kpi} hero={i === 0} />
             ))}
           </section>
 
           {view.section ? (
             <section className="flex flex-col gap-2.5">
               <div className="flex items-center gap-3">
-                <h2 className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">{view.section.label}</h2>
+                <h2 className="whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
+                  {view.section.label}
+                </h2>
+                <span className="h-px flex-1 bg-line" aria-hidden />
                 {view.section.badge ? (
-                  <span className="bg-hi px-2 py-0.5 text-[10px] font-bold text-ink">{view.section.badge}</span>
+                  <span className="whitespace-nowrap bg-hi px-2.5 py-1 text-[10.5px] font-bold text-ink">
+                    {view.section.badge}
+                  </span>
                 ) : null}
               </div>
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">

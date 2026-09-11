@@ -3637,6 +3637,63 @@ part of the selected design file.
   Comparison and Transaction Ledger were exercised only by the crash-sweep (real heading, no error
   boundary), not asserted against known-correct numbers by hand.
 
+### Follow-up revision: hero-tile fill, sortable/filterable/always-paginated tables, sidebar badges
+
+The user pushed back on the first pass, attaching a screenshot of the imported design's own Revenue
+Report screen: the solid-orange hero KPI tile, the "MEMBERSHIP REVENUE ─── 87.5% of recorded
+revenue" divider+badge pattern, and the sidebar's per-category counts + a total "18" pill on
+Financial Reports itself were all missing from what shipped, along with any loading feedback when
+switching report tabs, and every table lacked sorting, date filtering and a visible Previous/Next —
+all things the design's own screenshot shows on even a 4-row table. Font/typography was
+deliberately **not** changed to the design's Poppins — this app's own "Clay & Rust" tokens
+(`--accent #bf3b15`, `--hi #f2c14e`, `--ink #1b1512`…) are already close enough to the mockup's own
+palette (`#bf3f11`/`#f2c34a`/`#1b1511`) that the visual gap was a missing *hero-tile treatment*, not
+a colour mismatch — confirmed by measuring the rendered hero background as `rgb(191, 59, 21)`,
+`--accent` exactly. Swapping the app's Archivo Black/Space Grotesk for Poppins would have fractured
+brand consistency with every other screen for a font the brief never asked to change.
+
+- **`SummaryCard` gained a `hero` prop** (solid `--accent` fill, `--paper`/`--on-accent` text,
+  `DeltaLine` re-themed for legibility on that background) — distinct from the existing `emphasis`
+  (pale bordered) variant, which stays exactly as it was for the one place that used it for something
+  *other* than the report's true first tile (Revenue Report's "Net profit" card, which the design
+  itself doesn't treat as a hero either). Both the existing Revenue Report page and every generic
+  `getReportView` report now pass `hero` on `kpis[0]` only.
+- **The "Membership revenue" section header** (and the generic `view.section` renderer every other
+  report already used) gained the divider-line + badge pattern — for Revenue Report the badge is a
+  **real** computed `membership.revenueMinor / revenue.netMinor` share, not the design's hardcoded
+  "87.5%".
+- **`ReportTable` rebuilt**: every column header is now a real sort toggle (asc → desc → none),
+  comparing the same displayed strings already on screen (currency/percent/unit-aware parsing, date-
+  aware for the date column) — no separate raw-value channel, so a sort can never disagree with what
+  the cell shows. A **Filters** button (date range) appears only on tables that have a real date
+  column (`ReportTableData.dateColumnKey`, set per report in `service.ts`) — omitted rather than
+  shown-but-useless on Payment Methods/Plan Performance/etc., which have none. A real Previous/Next
+  control now renders on **every** table with columns, not just ones spanning more than one page —
+  `singlePagePagination()` in `service.ts` gives a one-page table `page 1 of 1`, correctly disabling
+  both buttons rather than hiding the control outright, matching the design's own always-shown
+  pager. `buildExpenseReport` (the one builder whose underlying `listExpenses` has no `.range()`
+  support) now pages in memory, the same "fetch bounded, slice for the page" shape
+  `listOutstandingDues`/`getTransactionLedger` already used.
+- **Sidebar**: `NavItem` gained `badge?: number` (the parent's filled-pill total, `REPORT_COUNT` from
+  catalog.ts — never a placeholder) and each `children[]` entry gained a real `count` (that
+  category's own report count), rendered as plain muted text per the design, not a second pill.
+- **`loading.tsx` rewritten** to the new tabbed KPI+table shape (was still the old chart-page
+  skeleton) — this Suspense boundary is what gives a plain `<Link>` report-tab click its only pending
+  feedback (tabs aren't `useTransition`, unlike `PeriodSelector`), so a skeleton shaped like the
+  *previous* screen read as "no loading state" even though the boundary itself was firing.
+- **Verified**: `tsc`/`eslint`/`next build` all clean, then 14/14 assertions in the same real
+  signed-in-browser-over-CDP method as the first pass: the hero tile's computed background colour
+  (`rgb(191, 59, 21)`), the real percentage badge text, the sidebar's total-18 and per-category-5/4/
+  3/3/3 counts, clicking a column header genuinely re-ordering rows (asc vs. desc produce different
+  orders), the Filters popover rendering real date inputs, its absence on a no-date-column table, the
+  Previous button correctly `disabled` on a genuine one-page table, and zero horizontal overflow at
+  375px both before and after opening the Filters popover.
+- **Not verified**: a table with enough real rows to make Previous/Next actually *change* the page
+  (same seeded-data limitation as the first pass); the date filter's own narrowing behavior end-to-
+  end (confirmed the inputs render and accept dates, not that picking a real range removes the
+  expected rows); Revenue Report's now-slightly-taller hero card wasn't re-checked for overflow at
+  320px specifically (only 375px, same as the first pass).
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

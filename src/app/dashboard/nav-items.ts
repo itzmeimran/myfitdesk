@@ -17,7 +17,7 @@ import {
   LeadsIcon,
   type IconType,
 } from "@/core/ui/icons";
-import { REPORT_CATEGORIES } from "@/features/financial-reports/catalog";
+import { REPORT_CATEGORIES, REPORT_COUNT } from "@/features/financial-reports/catalog";
 
 // Plain data, deliberately NOT in a "use client" file. dashboard-chrome.tsx (a
 // Client Component) and layout.tsx (a Server Component, for its Suspense
@@ -43,12 +43,18 @@ export type NavItem = {
    * `canSeeFinancialReports`), and the route itself refuses a staff or
    * trainer session independently of this list. */
   roles?: readonly string[];
+  /** A real count shown as a filled pill next to the label — currently only
+   * Financial Reports (total report count). Never a placeholder/decorative
+   * number: if it's shown, it's `REPORT_COUNT` from catalog.ts. */
+  badge?: number;
   /** Sub-links shown when this item is expanded in the sidebar/drawer —
    * currently only Financial Reports uses this, for its 5 report
    * categories (see catalog.ts). `cat` is the `?cat=` value each link
-   * navigates to; the report itself is picked by tabs on the page, not by
-   * a third nav level, so children never nest further. */
-  children?: { cat: string; label: string }[];
+   * navigates to; `count` is that category's own report count, shown as
+   * plain muted text (not a pill — only the parent's total gets one, per
+   * the imported design). The report itself is picked by tabs on the page,
+   * not by a third nav level, so children never nest further. */
+  children?: { cat: string; label: string; count: number }[];
 };
 
 export const NAV_ITEMS: NavItem[] = [
@@ -70,7 +76,8 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Financial Reports",
     icon: ReportsIcon,
     roles: ["owner"],
-    children: REPORT_CATEGORIES.map((c) => ({ cat: c.id, label: c.name })),
+    badge: REPORT_COUNT,
+    children: REPORT_CATEGORIES.map((c) => ({ cat: c.id, label: c.name, count: c.reports.length })),
   },
   { href: "/dashboard/plans", label: "Plans", icon: PlansIcon },
   // Owner+staff, matching inventory_products_select — staff record sales,

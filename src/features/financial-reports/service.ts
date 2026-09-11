@@ -187,6 +187,7 @@ async function buildPaymentCollections(
         { key: "method", label: "Method", align: "right" },
         { key: "amount", label: "Amount", align: "right" },
       ],
+      dateColumnKey: "date",
       rows: rows.map((r) => ({
         receipt: r.invoiceNumber ?? "—",
         member: r.memberName,
@@ -195,7 +196,7 @@ async function buildPaymentCollections(
         amount: money(r.amountMinor, r.currency),
       })),
       emptyMessage: "No successful payments in this period.",
-      pagination: total > pageSize ? { total, page, pageSize, unit: "payments" } : undefined,
+      pagination: { total, page, pageSize, unit: "payments" },
     },
   };
 }
@@ -247,6 +248,7 @@ function buildPaymentMethods(params: ReportViewParams): ReportView {
       })),
       emptyMessage: "No successful payments in this period.",
       footer: `${report.methods.length} method${report.methods.length === 1 ? "" : "s"} · ${money(totalMinor, currency)} total`,
+      pagination: singlePagePagination(report.methods.length, "methods"),
     },
   };
 }
@@ -304,6 +306,7 @@ async function buildOutstandingDues(
         { key: "days", label: "Days", align: "right" },
         { key: "amount", label: "Amount", align: "right" },
       ],
+      dateColumnKey: "since",
       rows: rows.map((r) => ({
         member: r.memberName,
         plan: r.planName ?? "—",
@@ -312,7 +315,7 @@ async function buildOutstandingDues(
         amount: money(r.amountMinor, r.currency),
       })),
       emptyMessage: "Nothing outstanding on this branch.",
-      pagination: total > pageSize ? { total, page, pageSize, unit: "payments" } : undefined,
+      pagination: { total, page, pageSize, unit: "payments" },
     },
   };
 }
@@ -351,6 +354,7 @@ async function buildRefunds(supabase: SupabaseClient<Database>, params: ReportVi
         { key: "method", label: "Method", align: "right" },
         { key: "amount", label: "Amount", align: "right" },
       ],
+      dateColumnKey: "date",
       rows: rows.map((r) => ({
         reference: r.invoiceNumber ?? "—",
         member: r.memberName,
@@ -359,7 +363,7 @@ async function buildRefunds(supabase: SupabaseClient<Database>, params: ReportVi
         amount: `−${money(r.amountMinor, r.currency)}`,
       })),
       emptyMessage: "No refunds in this period.",
-      pagination: total > pageSize ? { total, page, pageSize, unit: "refunds" } : undefined,
+      pagination: { total, page, pageSize, unit: "refunds" },
     },
   };
 }
@@ -408,6 +412,7 @@ function buildMembershipRevenue(params: ReportViewParams): ReportView {
       })),
       emptyMessage: "No membership payments in this period.",
       footer: `${report.plans.length} plan${report.plans.length === 1 ? "" : "s"} · ${money(m.revenueMinor, currency)} total`,
+      pagination: singlePagePagination(report.plans.length, "plans"),
     },
   };
 }
@@ -440,6 +445,7 @@ function buildNewVsRenewals(params: ReportViewParams): ReportView {
         { kind: "Renewals", count: String(m?.startedRenewal ?? 0), revenue: money(m?.renewalRevenueMinor ?? 0, currency) },
       ],
       emptyMessage: "No memberships started in this period.",
+      pagination: singlePagePagination(2, "rows"),
     },
   };
 }
@@ -486,6 +492,7 @@ async function buildPlanPerformance(
       })),
       emptyMessage: "No plans in the catalogue yet.",
       footer: `${plans.length} plan${plans.length === 1 ? "" : "s"}`,
+      pagination: singlePagePagination(plans.length, "plans"),
     },
   };
 }
@@ -529,6 +536,7 @@ async function buildExpiringChurn(
         { key: "expires", label: "Expires", align: "right" },
         { key: "days", label: "Days left", align: "right" },
       ],
+      dateColumnKey: "expires",
       rows: visibleRows.map((r) => ({
         member: r.name,
         plan: r.plan,
@@ -536,7 +544,7 @@ async function buildExpiringChurn(
         days: String(r.daysLeft),
       })),
       emptyMessage: "Nothing expiring in the next 7 days.",
-      pagination: expiring.length > pageSize ? { total: expiring.length, page, pageSize, unit: "memberships" } : undefined,
+      pagination: { total: expiring.length, page, pageSize, unit: "memberships" },
     },
   };
 }
@@ -590,6 +598,7 @@ async function buildProductSales(
       })),
       emptyMessage: "No product sales in this period.",
       footer: rows.length > 0 ? `${rows.length} product${rows.length === 1 ? "" : "s"} sold` : undefined,
+      pagination: singlePagePagination(rows.length, "products"),
     },
   };
 }
@@ -640,6 +649,7 @@ async function buildInventoryValuation(
       })),
       emptyMessage: "No products in Inventory yet.",
       footer: products.length > 0 ? `${products.length} product${products.length === 1 ? "" : "s"} · ${money(inv?.valueMinor ?? 0, currency)} at cost` : undefined,
+      pagination: singlePagePagination(products.length, "products"),
     },
   };
 }
@@ -681,6 +691,7 @@ async function buildStockMovement(
         { key: "type", label: "Type", align: "right" },
         { key: "change", label: "Change", align: "right" },
       ],
+      dateColumnKey: "date",
       rows: rows.map((r) => ({
         date: paymentDateLabel(r.created_at, timeZone, true),
         product: r.product?.name ?? "Unknown product",
@@ -688,7 +699,7 @@ async function buildStockMovement(
         change: `${r.quantity_change >= 0 ? "+" : ""}${r.quantity_change}`,
       })),
       emptyMessage: "No stock movement in this period.",
-      pagination: total > pageSize ? { total, page, pageSize, unit: "entries" } : undefined,
+      pagination: { total, page, pageSize, unit: "entries" },
     },
   };
 }
@@ -711,12 +722,18 @@ async function buildExpenseReport(
   supabase: SupabaseClient<Database>,
   params: ReportViewParams,
 ): Promise<ReportView> {
-  const { report, branchId, currency, period } = params;
+  const { report, branchId, currency, period, page, pageSize } = params;
   if (!branchId) return emptyView(params, "Pick a branch to see expenses.");
 
-  const rows = await listExpenses(supabase, params.organizationId, branchId, { fromIso: period.startDate, toIso: period.endDate }, 500);
-  const largest = rows.reduce((max, r) => (r.total_amount_minor > (max?.total_amount_minor ?? -1) ? r : max), rows[0]);
-  const recurringMinor = rows.filter((r) => r.is_recurring_generated).reduce((s, r) => s + r.total_amount_minor, 0);
+  // `listExpenses` has no `.range()` support of its own (it's a bounded,
+  // capped fetch everywhere else it's used) — paged here in memory, the
+  // same "fetch bounded, slice for the page" pattern `listOutstandingDues`
+  // and `getTransactionLedger` already use, so every KPI below still sees
+  // the whole period's expenses while the table shows one page at a time.
+  const allRows = await listExpenses(supabase, params.organizationId, branchId, { fromIso: period.startDate, toIso: period.endDate }, 500);
+  const largest = allRows.reduce((max, r) => (r.total_amount_minor > (max?.total_amount_minor ?? -1) ? r : max), allRows[0]);
+  const recurringMinor = allRows.filter((r) => r.is_recurring_generated).reduce((s, r) => s + r.total_amount_minor, 0);
+  const rows = allRows.slice((page - 1) * pageSize, page * pageSize);
 
   return {
     ...base(params.reportId),
@@ -740,6 +757,7 @@ async function buildExpenseReport(
         { key: "paidBy", label: "Paid by", align: "right" },
         { key: "amount", label: "Amount", align: "right" },
       ],
+      dateColumnKey: "date",
       rows: rows.map((r) => ({
         date: isoDateLabel(r.expense_date),
         description: r.description ?? r.vendor ?? "—",
@@ -748,7 +766,8 @@ async function buildExpenseReport(
         amount: money(r.total_amount_minor, r.currency),
       })),
       emptyMessage: "No expenses recorded in this period.",
-      footer: `Showing ${rows.length} entr${rows.length === 1 ? "y" : "ies"}${rows.length >= 500 ? " (capped)" : ""}`,
+      footer: allRows.length >= 500 ? "Capped at the first 500 entries this period." : undefined,
+      pagination: { total: allRows.length, page, pageSize, unit: "entries" },
     },
   };
 }
@@ -782,6 +801,7 @@ function buildExpenseCategories(params: ReportViewParams): ReportView {
       })),
       emptyMessage: "No expenses recorded in this period.",
       footer: `${report.expenses.byCategory.length} categor${report.expenses.byCategory.length === 1 ? "y" : "ies"} · ${money(report.expenses.totalMinor, currency)} total`,
+      pagination: singlePagePagination(report.expenses.byCategory.length, "categories"),
     },
   };
 }
@@ -823,6 +843,7 @@ function buildProfitLoss(params: ReportViewParams): ReportView {
       })),
       emptyMessage: "Nothing recorded in this period.",
       footer: `Net profit ${money(report.profitability.netProfitMinor, currency)}`,
+      pagination: singlePagePagination(lines.length, "lines"),
     },
   };
 }
@@ -871,6 +892,7 @@ async function buildBranchComparison(
       })),
       emptyMessage: "No branches to compare yet.",
       footer: `${rows.length} branch${rows.length === 1 ? "" : "es"} · ${money(groupRevenue, currency)} group revenue`,
+      pagination: singlePagePagination(rows.length, "branches"),
     },
   };
 }
@@ -905,6 +927,7 @@ async function buildTransactionLedger(
         { key: "direction", label: "Direction", align: "right" },
         { key: "amount", label: "Amount", align: "right" },
       ],
+      dateColumnKey: "date",
       rows: rows.map((r) => ({
         date: paymentDateLabel(r.date, timeZone, true),
         entry: r.description,
@@ -912,7 +935,7 @@ async function buildTransactionLedger(
         amount: `${r.direction === "out" ? "−" : ""}${money(r.amountMinor, currency)}`,
       })),
       emptyMessage: "No recorded money movement in this period.",
-      pagination: total > pageSize ? { total, page, pageSize, unit: "entries" } : undefined,
+      pagination: { total, page, pageSize, unit: "entries" },
     },
   };
 }
@@ -950,6 +973,7 @@ function buildAccountSummary(params: ReportViewParams): ReportView {
         share: formatShare(m.share),
       })),
       emptyMessage: "No successful payments in this period.",
+      pagination: singlePagePagination(report.methods.length, "methods"),
     },
   };
 }
@@ -957,6 +981,15 @@ function buildAccountSummary(params: ReportViewParams): ReportView {
 // ---------------------------------------------------------------------------
 // Shared helpers
 // ---------------------------------------------------------------------------
+
+/** For a table whose entire list is already fetched in one shot (no natural
+ * next page — Payment Methods, Plan Performance, etc.): still returns a real
+ * `pagination` object, page 1 of 1, so the same always-visible Previous/Next
+ * control renders everywhere, correctly disabled both ways, matching the
+ * imported design. Not fake — it is an honest "there is nothing more". */
+function singlePagePagination(count: number, unit: string) {
+  return { total: count, page: 1, pageSize: Math.max(count, 1), unit };
+}
 
 function emptyTable(title: string, searchPlaceholder: string, emptyMessage: string) {
   return {
