@@ -1,6 +1,8 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
+import { currentBearerToken } from "@/core/auth/bearer-session";
 import { publicEnv } from "@/core/config/public";
 import { createInstrumentedFetch } from "@/core/perf/instrumented-fetch";
 import { readPerfContextFromHeaders } from "@/core/perf/server-context";
@@ -13,7 +15,6 @@ import type { Database } from "./database.types";
  */
 export async function createClient(options?: { bustRequestMemoization?: boolean }) {
   ensureServerPerfSinks();
-  const cookieStore = await cookies();
 
   // Times every call this client makes and tags it with the request it
   // belongs to — see src/core/perf. This is the client almost the whole app
@@ -40,6 +41,15 @@ export async function createClient(options?: { bustRequestMemoization?: boolean 
         instrumented(input, { ...init, signal: init?.signal ?? new AbortController().signal })
     : instrumented;
 
+  // A request from the Android app, run by src/app/api/mobile — it carries
+  // the user's access token instead of cookies (core/auth/bearer-session.ts).
+  const bearerToken = currentBearerToken();
+  if (bearerToken) {
+    return createBearerClient(bearerToken, fetchImpl);
+  }
+
+  const cookieStore = await cookies();
+
   return createServerClient<Database>(
     publicEnv.NEXT_PUBLIC_SUPABASE_URL,
     publicEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
@@ -64,4 +74,66 @@ export async function createClient(options?: { bustRequestMemoization?: boolean 
       },
     },
   );
+}
+
+const BEARER_STORAGE_KEY = "sb-mobile-bearer-session";
+
+/**
+ * The same RLS-scoped client, authenticated by the mobile app's access token
+ * instead of cookies. The token is presented to supabase-js as a stored
+ * session, so everything written against the cookie client works unchanged:
+ * `auth.getClaims()` in getSessionContext (still a local signature check),
+ * `auth.getUser()` in a few actions, and the Authorization header PostgREST
+ * sees. There is no refresh token — the app refreshes its own session, and an
+ * expired token fails `getClaims()` exactly the way an expired cookie does.
+ */
+function createBearerClient(
+  accessToken: string,
+  fetchImpl: typeof fetch,
+): ReturnType<typeof createServerClient<Database>> {
+  const storage = new Map([[BEARER_STORAGE_KEY, JSON.stringify(sessionFromAccessToken(accessToken))]]);
+
+  return createSupabaseClient<Database>(
+    publicEnv.NEXT_PUBLIC_SUPABASE_URL,
+    publicEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    {
+      global: { fetch: fetchImpl },
+      auth: {
+        storageKey: BEARER_STORAGE_KEY,
+        storage: {
+          getItem: (key) => storage.get(key) ?? null,
+          setItem: (key, value) => {
+            storage.set(key, value);
+          },
+          removeItem: (key) => {
+            storage.delete(key);
+          },
+        },
+        persistSession: true,
+        autoRefreshToken: false,
+        detectSessionInUrl: false,
+      },
+    },
+  );
+}
+
+/** Only the expiry is read here, and only so supabase-js can tell an expired
+ * session from a live one. Nothing is trusted from it — the signature is
+ * checked by `getClaims()`, and a malformed token simply fails that. */
+function sessionFromAccessToken(accessToken: string) {
+  let expiresAt = 0;
+  try {
+    const payload = JSON.parse(Buffer.from(accessToken.split(".")[1] ?? "", "base64url").toString("utf8"));
+    if (typeof payload?.exp === "number") expiresAt = payload.exp;
+  } catch {
+    // Left at 0: getClaims() rejects the token itself.
+  }
+  return {
+    access_token: accessToken,
+    refresh_token: "",
+    token_type: "bearer",
+    expires_at: expiresAt,
+    expires_in: Math.max(0, expiresAt - Math.floor(Date.now() / 1000)),
+    user: null,
+  };
 }

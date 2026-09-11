@@ -1,0 +1,185 @@
+import "server-only";
+import {
+  createMember,
+  deleteMember,
+  removeMemberAvatar,
+  replaceMemberAvatar,
+  restoreMember,
+  sendRenewalReminderSms,
+  transferMemberToBranch,
+  updateMember,
+} from "@/features/members/actions";
+import { bulkImportMembers, notifyCsvImportCompleted } from "@/features/members/bulk-import-actions";
+import {
+  cancelPendingPayment,
+  confirmPayment,
+  getRefundImpact,
+  recordMemberPayment,
+  refundPayment,
+} from "@/features/payments/actions";
+import {
+  getAddMemberOptions,
+  getMemberPaymentContextForPayment,
+  searchMembersForPayment,
+} from "@/features/payments/global-payment-actions";
+import { sendPaymentLink } from "@/features/payment-gateway/actions";
+import { createCheckoutOrder, verifyCheckoutPayment } from "@/features/payment-gateway/checkout-actions";
+import { freezeSubscription, sellMembership, unfreezeSubscription } from "@/features/subscriptions/actions";
+import { sellMembershipWithPayment } from "@/features/subscriptions/sell-with-payment-actions";
+import { archivePlan, createPlan, unarchivePlan, updatePlan } from "@/features/plans/actions";
+import { archiveBranch, createBranch, unarchiveBranch, updateBranch } from "@/features/branches/actions";
+import { getBranchSwitchStats } from "@/features/branches/actions-stats";
+import {
+  createStaffLogin,
+  inviteStaff,
+  removeStaffMember,
+  resetStaffLoginPassword,
+  revokeInvitation,
+  updateStaffMember,
+} from "@/app/dashboard/staff/actions";
+import {
+  getNotificationsSummary,
+  getUnreadNotificationCount,
+  markAllNotificationsRead,
+  markNotificationRead,
+} from "@/features/notifications/actions";
+import {
+  removeGymLogo,
+  replaceGymLogo,
+  updateGymProfile,
+  updateMembershipPolicy,
+  updateReminderPreferences,
+} from "@/features/settings/actions";
+import { sendTestEmail } from "@/features/email/actions";
+import { changePassword, requestAccountDeletion, updateOwnerName } from "@/features/settings/account-actions";
+import { updateUserPreferences } from "@/features/preferences/actions";
+import { loadMoreAuditLog } from "@/app/dashboard/audit-log/actions";
+import { createPackageOrder, createPlanOrder, verifyPackagePayment } from "@/app/dashboard/billing/actions";
+import { completeGymSignup } from "@/features/onboarding/actions";
+import { acceptInvitation } from "@/app/invite/accept/actions";
+
+/**
+ * Every server action the Android app may call, by name. Nothing outside
+ * this list is reachable through `/api/mobile/actions/[action]`.
+ *
+ * Each entry is the web's own action, called unchanged — validation, role
+ * checks, the billing read-only gate, plan limits, rate limits and RLS all
+ * happen inside it, exactly as for a browser. Server actions are already
+ * public endpoints that must treat their arguments as untrusted, and JSON is
+ * a subset of what React's action protocol accepts, so this adds no input a
+ * browser couldn't already send.
+ *
+ * Deliberately absent: sign-in/out and password reset (the app talks to
+ * Supabase Auth directly), signup and forgot-password (unauthenticated — they
+ * need their own rate-limited route when the app gets those screens), and
+ * the WhatsApp / payment-gateway / webhook settings, which stay web-only.
+ */
+
+export type MobileAction =
+  | { kind: "form"; run: (formData: FormData) => Promise<unknown> }
+  | { kind: "args"; run: (args: unknown[]) => Promise<unknown> };
+
+/** A `(prevState, formData)` action, called the way `useActionState` first
+ * calls it on the web — none of these read the previous state. */
+function formState<S>(action: (prev: S, formData: FormData) => Promise<S>, initial: S): MobileAction {
+  return { kind: "form", run: (formData) => action(initial, formData) };
+}
+
+/** A `<form action>`-style action taking only FormData. */
+function form(action: (formData: FormData) => Promise<unknown>): MobileAction {
+  return { kind: "form", run: action };
+}
+
+/** A plain function action, called with the JSON `args` array. */
+function args<A extends unknown[]>(action: (...a: A) => Promise<unknown>): MobileAction {
+  return { kind: "args", run: (input) => action(...(input as A)) };
+}
+
+export const MOBILE_ACTIONS: Record<string, MobileAction> = {
+  // Members
+  "members.create": formState(createMember, { error: null }),
+  "members.update": formState(updateMember, { error: null }),
+  "members.transfer": formState(transferMemberToBranch, { error: null }),
+  "members.delete": formState(deleteMember, { error: null }),
+  "members.restore": form(restoreMember),
+  "members.sendRenewalReminderSms": formState(sendRenewalReminderSms, { error: null }),
+  // replaceMemberAvatar takes the member id as its own argument; the app
+  // sends it as a form field alongside the photo.
+  "members.replaceAvatar": {
+    kind: "form",
+    run: (formData) => replaceMemberAvatar(String(formData.get("memberId") ?? ""), formData),
+  },
+  "members.removeAvatar": args(removeMemberAvatar),
+  "members.bulkImport": args(bulkImportMembers),
+  "members.notifyCsvImportCompleted": args(notifyCsvImportCompleted),
+
+  // Payments
+  "payments.record": formState(recordMemberPayment, { error: null }),
+  "payments.confirm": form(confirmPayment),
+  "payments.cancelPending": form(cancelPendingPayment),
+  "payments.getRefundImpact": args(getRefundImpact),
+  "payments.refund": form(refundPayment),
+  "payments.searchMembers": args(searchMembersForPayment),
+  "payments.getMemberPaymentContext": args(getMemberPaymentContextForPayment),
+  "payments.getAddMemberOptions": args(getAddMemberOptions),
+  "payments.sendPaymentLink": args(sendPaymentLink),
+  "payments.createCheckoutOrder": args(createCheckoutOrder),
+  "payments.verifyCheckoutPayment": args(verifyCheckoutPayment),
+
+  // Memberships
+  "subscriptions.sell": formState(sellMembership, { error: null }),
+  "subscriptions.sellWithPayment": formState(sellMembershipWithPayment, { error: null }),
+  "subscriptions.freeze": form(freezeSubscription),
+  "subscriptions.unfreeze": form(unfreezeSubscription),
+
+  // Plans
+  "plans.create": formState(createPlan, { error: null }),
+  "plans.update": formState(updatePlan, { error: null }),
+  "plans.archive": form(archivePlan),
+  "plans.unarchive": form(unarchivePlan),
+
+  // Branches
+  "branches.create": formState(createBranch, { error: null }),
+  "branches.update": formState(updateBranch, { error: null }),
+  "branches.archive": form(archiveBranch),
+  "branches.unarchive": form(unarchiveBranch),
+  "branches.getSwitchStats": args(getBranchSwitchStats),
+
+  // Roles
+  "staff.invite": formState(inviteStaff, { error: null }),
+  "staff.revokeInvitation": form(revokeInvitation),
+  "staff.createLogin": formState(createStaffLogin, { error: null, created: null }),
+  "staff.update": formState(updateStaffMember, { error: null }),
+  "staff.resetLoginPassword": formState(resetStaffLoginPassword, { error: null, reset: null }),
+  "staff.remove": form(removeStaffMember),
+
+  // Notifications
+  "notifications.getSummary": args(getNotificationsSummary),
+  "notifications.getUnreadCount": args(getUnreadNotificationCount),
+  "notifications.markAllRead": args(markAllNotificationsRead),
+  "notifications.markRead": args(markNotificationRead),
+
+  // Settings & account
+  "settings.updateGymProfile": formState(updateGymProfile, { fieldErrors: {}, formError: null }),
+  "settings.replaceGymLogo": form(replaceGymLogo),
+  "settings.removeGymLogo": args(removeGymLogo),
+  "settings.updateReminderPreferences": formState(updateReminderPreferences, { error: null }),
+  "settings.updateMembershipPolicy": formState(updateMembershipPolicy, { error: null }),
+  "settings.sendTestEmail": args(sendTestEmail),
+  "account.updateOwnerName": formState(updateOwnerName, { error: null }),
+  "account.changePassword": formState(changePassword, { error: null }),
+  "account.requestDeletion": formState(requestAccountDeletion, { error: null }),
+  "preferences.update": formState(updateUserPreferences, { error: null }),
+
+  // Activity
+  "auditLog.loadMore": args(loadMoreAuditLog),
+
+  // Subscription (MyFitDesk package)
+  "billing.createPackageOrder": args(createPackageOrder),
+  "billing.createPlanOrder": args(createPlanOrder),
+  "billing.verifyPackagePayment": args(verifyPackagePayment),
+
+  // Signed in, not yet in a gym
+  "onboarding.completeGymSignup": formState(completeGymSignup, { error: null }),
+  "invite.accept": formState(acceptInvitation, { error: null }),
+};
