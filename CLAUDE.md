@@ -21,6 +21,12 @@ business rules it implements, the activity tracker (all complete), and the five 
 with live database access should verify first. Read it before touching renewal placement,
 `recordPaymentCore`, or the payment/refund forms.
 
+WhatsApp (Meta Cloud API + Embedded Signup) has its own working document,
+[WHATSAPP-INTEGRATION.md](WHATSAPP-INTEGRATION.md) — the 2026-09-12 audit, the bugs that block
+first real use (webhook timestamps fail on the live DB; cron credit checks use `session_user`),
+the Meta setup still needed, and the tracker. Despite the "production-ready" section title further
+down, nothing has connected or sent yet. Read it before touching `src/features/whatsapp/`.
+
 ## Current status — 2026-09-12
 
 A snapshot for whoever picks this up next. The dated sections under "What's built" hold the
