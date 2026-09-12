@@ -793,6 +793,8 @@ export type Database = {
           connected_by: string | null;
           connected_at: string | null;
           disconnected_at: string | null;
+          expiry_reminder_enabled: boolean;
+          expiry_reminder_days: number;
           created_at: string;
           updated_at: string;
         };
@@ -809,6 +811,8 @@ export type Database = {
           connected_by?: string | null;
           connected_at?: string | null;
           disconnected_at?: string | null;
+          expiry_reminder_enabled?: boolean;
+          expiry_reminder_days?: number;
         };
         Update: Partial<Database["public"]["Tables"]["whatsapp_integrations"]["Insert"]>;
         Relationships: [];
@@ -822,7 +826,7 @@ export type Database = {
           template_name: string | null;
           message_type: "template" | "text";
           direction: "outbound" | "inbound";
-          status: "queued" | "sent" | "delivered" | "read" | "failed";
+          status: "queued" | "processing" | "sent" | "delivered" | "read" | "failed";
           meta_message_id: string | null;
           error_code: string | null;
           error_message: string | null;
@@ -830,6 +834,16 @@ export type Database = {
           delivered_at: string | null;
           read_at: string | null;
           created_at: string;
+          attempts: number;
+          max_attempts: number;
+          next_attempt_at: string | null;
+          locked_at: string | null;
+          category: "utility" | "marketing" | "authentication";
+          credits_used: number;
+          payload: Record<string, unknown> | null;
+          origin: "single" | "bulk" | "cron_reminder" | "webhook_inbound";
+          reminder_due_date: string | null;
+          failed_at: string | null;
         };
         Insert: {
           id?: string;
@@ -839,15 +853,84 @@ export type Database = {
           template_name?: string | null;
           message_type?: "template" | "text";
           direction?: "outbound" | "inbound";
-          status?: "queued" | "sent" | "delivered" | "read" | "failed";
+          status?: "queued" | "processing" | "sent" | "delivered" | "read" | "failed";
           meta_message_id?: string | null;
           error_code?: string | null;
           error_message?: string | null;
           sent_at?: string | null;
           delivered_at?: string | null;
           read_at?: string | null;
+          attempts?: number;
+          max_attempts?: number;
+          next_attempt_at?: string | null;
+          locked_at?: string | null;
+          category?: "utility" | "marketing" | "authentication";
+          credits_used?: number;
+          payload?: Record<string, unknown> | null;
+          origin?: "single" | "bulk" | "cron_reminder" | "webhook_inbound";
+          reminder_due_date?: string | null;
+          failed_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["whatsapp_messages"]["Insert"]>;
+        Relationships: [];
+      };
+      /** migration 0061 — one row per org, lazily created. Mutated only via
+       * consume_whatsapp_credits/purchase_whatsapp_credits (SECURITY
+       * DEFINER); no client write policy exists on this table. */
+      whatsapp_credit_balances: {
+        Row: {
+          organization_id: string;
+          balance: number;
+          purchased_total: number;
+          used_total: number;
+          updated_at: string;
+        };
+        Insert: {
+          organization_id: string;
+          balance?: number;
+          purchased_total?: number;
+          used_total?: number;
+        };
+        Update: Partial<Database["public"]["Tables"]["whatsapp_credit_balances"]["Insert"]>;
+        Relationships: [];
+      };
+      /** migration 0061 — the ledger; owner-only select, no client writes. */
+      whatsapp_credit_transactions: {
+        Row: {
+          id: string;
+          organization_id: string;
+          delta: number;
+          reason: "purchase" | "consumption" | "adjustment";
+          message_id: string | null;
+          balance_after: number;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          delta: number;
+          reason: "purchase" | "consumption" | "adjustment";
+          message_id?: string | null;
+          balance_after: number;
+          created_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["whatsapp_credit_transactions"]["Insert"]>;
+        Relationships: [];
+      };
+      /** migration 0061 — global reference data (not org-scoped); readable
+       * by any signed-in user, no client write policy. */
+      whatsapp_credit_rates: {
+        Row: {
+          category: "utility" | "marketing" | "authentication";
+          credits_cost: number;
+          updated_at: string;
+        };
+        Insert: {
+          category: "utility" | "marketing" | "authentication";
+          credits_cost?: number;
+        };
+        Update: Partial<Database["public"]["Tables"]["whatsapp_credit_rates"]["Insert"]>;
         Relationships: [];
       };
       email_log: {
@@ -1593,6 +1676,32 @@ export type Database = {
           p_superseded_ids: string[];
         };
         Returns: string;
+      };
+      /** migration 0061 — race-safe, replay-safe credit deduction. Raises
+       * (errcode 'P0001', message "Insufficient WhatsApp credits.") when the
+       * balance can't cover the category's rate; a retry for a message id
+       * that already has a 'consumption' ledger row is a no-op that returns
+       * the balance unchanged rather than deducting a second time. */
+      consume_whatsapp_credits: {
+        Args: {
+          p_organization_id: string;
+          p_message_id: string;
+          p_category?: string;
+        };
+        Returns: number;
+      };
+      /** migration 0061 — owner-only (or service_role). Adds credits and
+       * records the purchase on the ledger; returns the new balance. */
+      purchase_whatsapp_credits: {
+        Args: {
+          p_organization_id: string;
+          p_amount: number;
+        };
+        Returns: number;
+      };
+      prune_whatsapp_messages: {
+        Args: { p_keep_days?: number };
+        Returns: number;
       };
       /** migration 0039 — true when the call may proceed, false when the key
        * is over its limit for the current window. service_role only. */

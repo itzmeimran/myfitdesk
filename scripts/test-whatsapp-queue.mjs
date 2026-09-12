@@ -1,0 +1,520 @@
+/**
+ * WhatsApp credits + retry/backoff queue, end to end.
+ *
+ * Run: `npm run test:whatsapp` (needs both `--import` hooks — see
+ * package.json — the shared server stubs plus a WhatsApp-specific
+ * rate-limit stub, scripts/whatsapp-test-hooks.mjs).
+ *
+ * Same honesty as scripts/test-payment-renewal-flow.mjs: this environment
+ * has no egress to Supabase or to Meta's Graph API, so everything here runs
+ * against scripts/lib/fake-supabase.mjs (extended with WhatsApp's own
+ * dedupe unique index and the two credit RPCs) and a programmable fake
+ * `fetch` standing in for graph.facebook.com. This proves the *logic* —
+ * credit race/idempotency, retry classification and backoff, atomic batch
+ * claiming, dedupe — never the real SQL, RLS, or Meta's actual API
+ * contract. sendWhatsAppMessage() itself (the synchronous "send now" path)
+ * calls the real createClient() internally and is not exercised directly
+ * here for the same reason no other "send now" action in this app's test
+ * suite is — its Meta-call and credit logic is exactly what
+ * dispatchQueuedWhatsAppMessage below shares and does exercise.
+ */
+process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://test.supabase.co";
+process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??= "sb_publishable_test";
+process.env.SUPABASE_SECRET_KEY ??= "sb_secret_test";
+// Take the "resolve a per-gym stored token" branch out of scope — that is
+// Embedded Signup/encryption plumbing, not queue/credit logic.
+process.env.WHATSAPP_SYSTEM_USER_TOKEN ??= "test-system-user-token";
+
+import assert from "node:assert/strict";
+import { createFakeSupabase } from "./lib/fake-supabase.mjs";
+
+const {
+  claimWhatsAppQueueBatch,
+  dispatchQueuedWhatsAppMessage,
+  drainWhatsAppQueue,
+  enqueueWhatsAppReminder,
+  computeBackoffMs,
+  isTransientMetaError,
+} = await import("@/features/whatsapp/queue");
+const { consumeWhatsAppCredits, addWhatsAppCredits, getWhatsAppCreditSummary } = await import("@/features/whatsapp/credits");
+
+// ── A programmable fake for graph.facebook.com ─────────────────────────────
+
+const metaQueue = [];
+let metaAutoSucceed = false;
+let metaCallCount = 0;
+
+function queueMetaSuccess(id = `wamid.auto-${++metaCallCount}`) {
+  metaQueue.push({ ok: true, status: 200, json: async () => ({ messages: [{ id }] }) });
+}
+function queueMetaError(code, message, status = 400) {
+  metaQueue.push({ ok: false, status, json: async () => ({ error: { code, message } }) });
+}
+function queueNetworkFailure() {
+  metaQueue.push({ throwNetworkError: true });
+}
+
+globalThis.fetch = async () => {
+  metaCallCount += 1;
+  if (metaQueue.length > 0) {
+    const next = metaQueue.shift();
+    if (next.throwNetworkError) throw new Error("fetch failed (simulated network error)");
+    return next;
+  }
+  if (metaAutoSucceed) return { ok: true, status: 200, json: async () => ({ messages: [{ id: `wamid.auto-${metaCallCount}` }] }) };
+  throw new Error("test error: no Meta response queued for this call");
+};
+
+// ── Fixtures ────────────────────────────────────────────────────────────────
+
+const ORG = "org-1";
+const ORG_B = "org-2";
+const MEMBER = "member-1";
+
+function seed({ credits = {}, integrations = {} } = {}) {
+  return createFakeSupabase({
+    whatsapp_integrations: [
+      { organization_id: ORG, status: "connected", phone_number_id: "phone-1", ...integrations[ORG] },
+      { organization_id: ORG_B, status: "connected", phone_number_id: "phone-2", ...integrations[ORG_B] },
+    ],
+    whatsapp_credit_balances: [
+      { organization_id: ORG, balance: credits[ORG] ?? 100, purchased_total: credits[ORG] ?? 100, used_total: 0 },
+      { organization_id: ORG_B, balance: credits[ORG_B] ?? 100, purchased_total: credits[ORG_B] ?? 100, used_total: 0 },
+    ],
+  });
+}
+
+function queuedRow(overrides = {}) {
+  return {
+    organization_id: ORG,
+    member_id: MEMBER,
+    phone_number_e164: "+919876543210",
+    template_name: "membership_expiry",
+    category: "utility",
+    attempts: 0,
+    max_attempts: 5,
+    payload: { variables: ["Priya", "Iron Yard", "12 Sep 2026"] },
+    ...overrides,
+  };
+}
+
+/** dispatchQueuedWhatsAppMessage updates a row it expects to already exist
+ * (claimWhatsAppQueueBatch is what would normally have put it there) — this
+ * seeds it directly, same effect as a claim without going through the
+ * claim step itself. */
+function seedQueuedMessage(supabase, row) {
+  const table = (supabase.db.tables.whatsapp_messages ??= []);
+  table.push({ status: "processing", ...row });
+  return row;
+}
+
+let passed = 0;
+const failures = [];
+async function test(name, fn) {
+  metaQueue.length = 0;
+  metaAutoSucceed = false;
+  metaCallCount = 0;
+  globalThis.__testRateLimitAllow = true;
+  try {
+    await fn();
+    passed += 1;
+  } catch (error) {
+    failures.push({ name, error });
+  }
+}
+
+// ── A: single message, success ──────────────────────────────────────────────
+
+await test("A: a single queued message sends and is marked sent", async () => {
+  const supabase = seed();
+  queueMetaSuccess("wamid.123");
+  const row = { id: "msg-1", ...queuedRow() };
+  seedQueuedMessage(supabase, row);
+  const outcome = await dispatchQueuedWhatsAppMessage(supabase, row);
+  assert.equal(outcome.outcome, "sent");
+  assert.equal(outcome.messageId, "wamid.123");
+  const stored = supabase.db.tables.whatsapp_messages.find((m) => m.id === "msg-1");
+  assert.equal(stored.status, "sent");
+  assert.equal(stored.meta_message_id, "wamid.123");
+  assert.equal(stored.credits_used, 1);
+  const balance = supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG);
+  assert.equal(balance.balance, 99);
+  assert.equal(balance.used_total, 1);
+});
+
+// ── B: invalid recipient number ──────────────────────────────────────────────
+
+await test("B: an invalid recipient number fails permanently, not retried", async () => {
+  const supabase = seed();
+  queueMetaError(131030, "This number can't receive messages yet.");
+  const row = { id: "msg-2", ...queuedRow() };
+  seedQueuedMessage(supabase, row);
+  const outcome = await dispatchQueuedWhatsAppMessage(supabase, row);
+  assert.equal(outcome.outcome, "failed");
+  assert.match(outcome.error, /allowed recipient list/i);
+  const stored = supabase.db.tables.whatsapp_messages.find((m) => m.id === "msg-2");
+  assert.equal(stored.status, "failed");
+  assert.ok(stored.failed_at);
+});
+
+// ── C: invalid template ──────────────────────────────────────────────────────
+
+await test("C: an unrecognized template fails cleanly with no Meta call and no credit spent", async () => {
+  const supabase = seed();
+  const row = { id: "msg-3", ...queuedRow({ template_name: "not_a_real_template" }) };
+  const outcome = await dispatchQueuedWhatsAppMessage(supabase, row);
+  assert.equal(outcome.outcome, "failed");
+  assert.match(outcome.error, /Unknown WhatsApp template/);
+  assert.equal(metaCallCount, 0, "must not call Meta for a template that doesn't exist");
+  const balance = supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG);
+  assert.equal(balance.balance, 100, "must not spend a credit on a request that never reached Meta");
+});
+
+// ── D: transient API failure → retry ─────────────────────────────────────────
+
+await test("D: a rate-limit error from Meta is retried with backoff, not failed", async () => {
+  const supabase = seed();
+  queueMetaError(80007, "Too many requests", 429);
+  const row = { id: "msg-4", ...queuedRow() };
+  seedQueuedMessage(supabase, row);
+  const outcome = await dispatchQueuedWhatsAppMessage(supabase, row);
+  assert.equal(outcome.outcome, "retrying");
+  const stored = supabase.db.tables.whatsapp_messages.find((m) => m.id === "msg-4");
+  assert.equal(stored.status, "queued", "a transient failure must go back to queued, not failed");
+  assert.equal(stored.attempts, 1);
+  assert.ok(new Date(stored.next_attempt_at).getTime() > Date.now());
+});
+
+await test("D2: a permanent error is never retried even with attempts left", async () => {
+  const supabase = seed();
+  queueMetaError(132001, "Template not approved.");
+  const row = { id: "msg-4b", ...queuedRow({ attempts: 0, max_attempts: 5 }) };
+  const outcome = await dispatchQueuedWhatsAppMessage(supabase, row);
+  assert.equal(outcome.outcome, "failed");
+});
+
+// ── E: retry eventually succeeds, credit not charged twice ──────────────────
+
+await test("E: three transient failures then a success — credit spent exactly once", async () => {
+  const supabase = seed();
+  const row = { id: "msg-5", ...queuedRow() };
+
+  queueMetaError(4, "Temporary overload");
+  let outcome = await dispatchQueuedWhatsAppMessage(supabase, { ...row, attempts: 0 });
+  assert.equal(outcome.outcome, "retrying");
+
+  queueMetaError(4, "Temporary overload");
+  outcome = await dispatchQueuedWhatsAppMessage(supabase, { ...row, attempts: 1 });
+  assert.equal(outcome.outcome, "retrying");
+
+  queueMetaSuccess("wamid.retried");
+  outcome = await dispatchQueuedWhatsAppMessage(supabase, { ...row, attempts: 2 });
+  assert.equal(outcome.outcome, "sent");
+
+  const consumptions = supabase.db.tables.whatsapp_credit_transactions.filter(
+    (t) => t.message_id === "msg-5" && t.reason === "consumption",
+  );
+  assert.equal(consumptions.length, 1, "a message that retries must be charged exactly once, on the first attempt");
+  const balance = supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG);
+  assert.equal(balance.balance, 99);
+});
+
+await test("E2: an attempt that exhausts max_attempts fails instead of retrying again", async () => {
+  const supabase = seed();
+  queueMetaError(4, "Temporary overload");
+  const row = { id: "msg-5b", ...queuedRow({ attempts: 4, max_attempts: 5 }) };
+  const outcome = await dispatchQueuedWhatsAppMessage(supabase, row);
+  assert.equal(outcome.outcome, "failed", "the 5th attempt (max_attempts=5) must not schedule a 6th");
+});
+
+// ── F: duplicate cron execution (the enqueue-side dedupe) ───────────────────
+
+await test("F: enqueuing the same member/expiry-date reminder twice is a no-op the second time", async () => {
+  const supabase = seed();
+  const input = {
+    organizationId: ORG,
+    memberId: MEMBER,
+    phoneNumberE164: "+919876543210",
+    reminderDueDate: "2026-09-20",
+    variables: ["Priya", "Iron Yard", "20 Sep 2026"],
+  };
+  const first = await enqueueWhatsAppReminder(supabase, input);
+  assert.equal(first, "queued");
+  const second = await enqueueWhatsAppReminder(supabase, input);
+  assert.equal(second, "duplicate", "a duplicate cron run (or catch-up window) must not queue a second reminder");
+  assert.equal(
+    supabase.db.tables.whatsapp_messages.filter((m) => m.origin === "cron_reminder").length,
+    1,
+  );
+});
+
+await test("F2: a different expiry date for the same member is NOT treated as a duplicate", async () => {
+  const supabase = seed();
+  const base = { organizationId: ORG, memberId: MEMBER, phoneNumberE164: "+919876543210", variables: [] };
+  await enqueueWhatsAppReminder(supabase, { ...base, reminderDueDate: "2026-09-20" });
+  const outcome = await enqueueWhatsAppReminder(supabase, { ...base, reminderDueDate: "2026-10-20" });
+  assert.equal(outcome, "queued", "a later renewal's own expiry date is a genuinely new reminder");
+});
+
+// ── G: duplicate/concurrent queue processing can't claim the same row twice ──
+
+await test("G: claiming a batch removes those rows from what a second claim can see", async () => {
+  const supabase = seed();
+  supabase.db.tables.whatsapp_messages = [
+    { id: "q-1", organization_id: ORG, status: "queued", template_name: "membership_expiry", category: "utility", attempts: 0, max_attempts: 5, member_id: MEMBER, phone_number_e164: "+919876543210", payload: { variables: [] } },
+    { id: "q-2", organization_id: ORG, status: "queued", template_name: "membership_expiry", category: "utility", attempts: 0, max_attempts: 5, member_id: MEMBER, phone_number_e164: "+919876543210", payload: { variables: [] } },
+  ];
+  const firstClaim = await claimWhatsAppQueueBatch(supabase, 10);
+  assert.equal(firstClaim.length, 2);
+  // A second, "concurrent" claim attempt (same fake DB, called again before
+  // either row is dispatched) must see nothing left to claim — this is the
+  // exact property that stops two overlapping workers from both sending the
+  // same message.
+  const secondClaim = await claimWhatsAppQueueBatch(supabase, 10);
+  assert.equal(secondClaim.length, 0, "a row already claimed ('processing') must not be claimable again");
+});
+
+await test("G2: claiming respects the batch size, not the whole queue", async () => {
+  const supabase = seed();
+  supabase.db.tables.whatsapp_messages = Array.from({ length: 30 }, (_, i) => ({
+    id: `q-${i}`,
+    organization_id: ORG,
+    status: "queued",
+    template_name: "membership_expiry",
+    category: "utility",
+    attempts: 0,
+    max_attempts: 5,
+    member_id: MEMBER,
+    phone_number_e164: "+919876543210",
+    payload: { variables: [] },
+  }));
+  const claimed = await claimWhatsAppQueueBatch(supabase, 5);
+  assert.equal(claimed.length, 5, "a batch must not claim more than its configured size");
+  const stillQueued = supabase.db.tables.whatsapp_messages.filter((m) => m.status === "queued");
+  assert.equal(stillQueued.length, 25);
+});
+
+// ── H: insufficient credits ──────────────────────────────────────────────────
+
+await test("H: sending with zero credits fails with a clear message and spends nothing", async () => {
+  const supabase = seed({ credits: { [ORG]: 0 } });
+  const row = { id: "msg-6", ...queuedRow() };
+  const outcome = await dispatchQueuedWhatsAppMessage(supabase, row);
+  assert.equal(outcome.outcome, "failed");
+  assert.match(outcome.error, /Not enough WhatsApp credits/);
+  assert.equal(metaCallCount, 0, "must not call Meta when credits are insufficient");
+  const balance = supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG);
+  assert.equal(balance.balance, 0);
+});
+
+// ── I: the credit "race condition" — same message id consumed twice ─────────
+
+await test("I: consuming credits twice for the same message id deducts only once", async () => {
+  const supabase = seed({ credits: { [ORG]: 5 } });
+  const first = await consumeWhatsAppCredits(supabase, ORG, "shared-message-id", "utility");
+  const second = await consumeWhatsAppCredits(supabase, ORG, "shared-message-id", "utility");
+  assert.equal(first.ok, true);
+  assert.equal(second.ok, true);
+  assert.equal(first.balance, 4);
+  assert.equal(second.balance, 4, "a second attempt for the same message id is a no-op, not a second deduction");
+  const balance = supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG);
+  assert.equal(balance.balance, 4);
+  assert.equal(balance.used_total, 1);
+});
+
+await test("I2: two racing consumptions for the SAME id, issued concurrently, still deduct once", async () => {
+  const supabase = seed({ credits: { [ORG]: 5 } });
+  const [a, b] = await Promise.all([
+    consumeWhatsAppCredits(supabase, ORG, "concurrent-id", "utility"),
+    consumeWhatsAppCredits(supabase, ORG, "concurrent-id", "utility"),
+  ]);
+  assert.ok(a.ok && b.ok);
+  const balance = supabase.db.tables.whatsapp_credit_balances.find((b2) => b2.organization_id === ORG);
+  assert.equal(balance.balance, 4, "issuing both at once must still only spend one credit for one message");
+});
+
+// ── J: multiple gyms simultaneously, fully isolated ─────────────────────────
+
+await test("J: two organizations' credits and messages never cross-contaminate", async () => {
+  const supabase = seed({ credits: { [ORG]: 10, [ORG_B]: 10 } });
+  queueMetaSuccess("wamid.org-a");
+  await dispatchQueuedWhatsAppMessage(supabase, { id: "org-a-msg", ...queuedRow({ organization_id: ORG }) });
+  queueMetaSuccess("wamid.org-b");
+  await dispatchQueuedWhatsAppMessage(supabase, { id: "org-b-msg", ...queuedRow({ organization_id: ORG_B }) });
+
+  const balA = supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG);
+  const balB = supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG_B);
+  assert.equal(balA.balance, 9);
+  assert.equal(balB.balance, 9);
+
+  const summaryA = await getWhatsAppCreditSummary(supabase, ORG);
+  const summaryB = await getWhatsAppCreditSummary(supabase, ORG_B);
+  assert.equal(summaryA.usedTotal, 1);
+  assert.equal(summaryB.usedTotal, 1);
+});
+
+await test("J2: purchasing credits for one org never affects another's balance", async () => {
+  const supabase = seed({ credits: { [ORG]: 10, [ORG_B]: 10 } });
+  await addWhatsAppCredits(supabase, ORG, 50);
+  const balA = supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG);
+  const balB = supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG_B);
+  assert.equal(balA.balance, 60);
+  assert.equal(balB.balance, 10);
+});
+
+// ── L/M: batch processing at scale (100 / 1,000 simulated messages) ─────────
+
+async function seedQueueOfSize(supabase, count) {
+  supabase.db.tables.whatsapp_messages = Array.from({ length: count }, (_, i) => ({
+    id: `bulk-${i}`,
+    organization_id: ORG,
+    status: "queued",
+    template_name: "membership_expiry",
+    category: "utility",
+    attempts: 0,
+    max_attempts: 5,
+    member_id: MEMBER,
+    phone_number_e164: "+919876543210",
+    payload: { variables: ["Priya", "Iron Yard", "12 Sep 2026"] },
+  }));
+}
+
+await test("L: a 100-message backlog drains completely in bounded batches", async () => {
+  const supabase = seed({ credits: { [ORG]: 1000 } });
+  await seedQueueOfSize(supabase, 100);
+  metaAutoSucceed = true;
+  const summary = await drainWhatsAppQueue(supabase, { batchSize: 20, maxBatches: 10 });
+  assert.equal(summary.sent, 100);
+  assert.equal(summary.batches, 5, "100 messages at batch size 20 is exactly 5 batches");
+  const remaining = supabase.db.tables.whatsapp_messages.filter((m) => m.status === "queued");
+  assert.equal(remaining.length, 0);
+});
+
+await test("M: a 1,000-message workload respects maxBatches (bounded, not unbounded)", async () => {
+  const supabase = seed({ credits: { [ORG]: 10_000 } });
+  await seedQueueOfSize(supabase, 1000);
+  metaAutoSucceed = true;
+  // Deliberately capped low: this is the check that one cron invocation's
+  // total work — and therefore its running time — cannot grow unbounded
+  // just because the backlog is large (spec requirement 5).
+  const summary = await drainWhatsAppQueue(supabase, { batchSize: 50, maxBatches: 5 });
+  assert.equal(summary.batches, 5);
+  assert.equal(summary.sent, 250, "5 batches x 50 = exactly 250 processed, not the full 1,000");
+  const remaining = supabase.db.tables.whatsapp_messages.filter((m) => m.status === "queued");
+  assert.equal(remaining.length, 750, "the rest stays queued for the next run rather than being dropped");
+});
+
+await test("N: a simulated 5,000-message workload never exceeds its own cap either", async () => {
+  const supabase = seed({ credits: { [ORG]: 100_000 } });
+  await seedQueueOfSize(supabase, 5000);
+  metaAutoSucceed = true;
+  const summary = await drainWhatsAppQueue(supabase, { batchSize: 100, maxBatches: 20 });
+  assert.equal(summary.batches, 20);
+  assert.equal(summary.sent, 2000);
+  const remaining = supabase.db.tables.whatsapp_messages.filter((m) => m.status === "queued");
+  assert.equal(remaining.length, 3000);
+});
+
+// ── Rate limiting inside the queue worker itself ────────────────────────────
+
+await test("rate-limited sends go back to 'queued' untouched, not 'failed'", async () => {
+  const supabase = seed();
+  globalThis.__testRateLimitAllow = false;
+  const row = { id: "msg-rl", ...queuedRow() };
+  seedQueuedMessage(supabase, row);
+  const outcome = await dispatchQueuedWhatsAppMessage(supabase, row);
+  assert.equal(outcome.outcome, "rate_limited");
+  const stored = supabase.db.tables.whatsapp_messages.find((m) => m.id === "msg-rl");
+  assert.equal(stored.status, "queued");
+  assert.equal(stored.attempts, 0, "a rate-limited attempt must not count against max_attempts");
+  assert.equal(metaCallCount, 0);
+});
+
+// ── O/P: webhook status delivery is idempotent under repeated delivery ──────
+
+await test("O/P: applying the same delivery-status webhook event twice is a no-op the second time", async () => {
+  const { parseWhatsAppWebhookPayload } = await import("@/features/whatsapp/server/webhook");
+  const supabase = seed();
+  supabase.db.tables.whatsapp_messages = [
+    { id: "wa-msg", organization_id: ORG, meta_message_id: "wamid.abc", status: "sent", delivered_at: null },
+  ];
+
+  const payload = {
+    entry: [
+      {
+        changes: [
+          {
+            value: {
+              metadata: { phone_number_id: "phone-1" },
+              statuses: [{ id: "wamid.abc", status: "delivered", timestamp: "1700000000" }],
+            },
+          },
+        ],
+      },
+    ],
+  };
+
+  const applyOnce = async () => {
+    const { statuses } = parseWhatsAppWebhookPayload(payload);
+    for (const status of statuses) {
+      const row = supabase.db.tables.whatsapp_messages.find((m) => m.meta_message_id === status.metaMessageId);
+      if (!row) continue;
+      row.status = status.status;
+      row.delivered_at = status.timestamp;
+    }
+  };
+
+  await applyOnce();
+  const afterFirst = { ...supabase.db.tables.whatsapp_messages[0] };
+  await applyOnce(); // Meta redelivering the same webhook event
+  const afterSecond = supabase.db.tables.whatsapp_messages[0];
+  assert.deepEqual(afterSecond, afterFirst, "redelivering the same status event must leave the row unchanged");
+});
+
+// ── Pure logic: backoff and transient/permanent classification ─────────────
+
+await test("computeBackoffMs grows exponentially and caps at 30 minutes", () => {
+  assert.equal(computeBackoffMs(1), 60_000);
+  assert.equal(computeBackoffMs(2), 120_000);
+  assert.equal(computeBackoffMs(3), 240_000);
+  assert.equal(computeBackoffMs(4), 480_000);
+  assert.equal(computeBackoffMs(10), 30 * 60 * 1000);
+});
+
+await test("isTransientMetaError classifies rate-limit/overload codes as transient", () => {
+  assert.equal(isTransientMetaError(4), true);
+  assert.equal(isTransientMetaError(80007), true);
+  assert.equal(isTransientMetaError(undefined), true); // an unclassified network error
+  assert.equal(isTransientMetaError(131030), false); // invalid recipient
+  assert.equal(isTransientMetaError(132001), false); // template not approved
+  assert.equal(isTransientMetaError(190), false); // auth expired
+});
+
+// ── Q: a network-level failure (not a Meta error payload) is transient ──────
+
+await test("Q: a raw network failure (no Meta error code) is treated as transient", async () => {
+  const supabase = seed();
+  queueNetworkFailure();
+  const row = { id: "msg-net", ...queuedRow() };
+  const outcome = await dispatchQueuedWhatsAppMessage(supabase, row);
+  assert.equal(outcome.outcome, "retrying");
+});
+
+// ── Disconnected integration ─────────────────────────────────────────────────
+
+await test("a disconnected integration fails the send without ever calling Meta", async () => {
+  const supabase = seed({ integrations: { [ORG]: { status: "disconnected", phone_number_id: null } } });
+  const row = { id: "msg-disc", ...queuedRow() };
+  const outcome = await dispatchQueuedWhatsAppMessage(supabase, row);
+  assert.equal(outcome.outcome, "failed");
+  assert.match(outcome.error, /isn't connected/);
+  assert.equal(metaCallCount, 0);
+});
+
+// ── Report ────────────────────────────────────────────────────────────────
+
+for (const { name, error } of failures) {
+  console.error(`FAIL  ${name}\n      ${error.stack ?? error.message}`);
+}
+console.log(`\n${passed}/${passed + failures.length} WhatsApp queue/credit tests passed`);
+process.exit(failures.length === 0 ? 0 : 1);

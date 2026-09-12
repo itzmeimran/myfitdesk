@@ -94,7 +94,17 @@ export function WhatsAppConnectButton({ appId, configId }: { appId: string; conf
         config_id: configId,
         response_type: "code",
         override_default_response_type: true,
-        extras: { feature: "whatsapp_embedded_signup", sessionInfoVersion: 3 },
+        // Embedded Signup v4's documented shape for a standard WABA/phone
+        // connection (not the separate "Coexistence"/WhatsApp Business app
+        // import flow, which additionally needs featureType). v2/v3's
+        // `{ feature: "whatsapp_embedded_signup", sessionInfoVersion: 3 }`
+        // is deprecated — Meta is retiring it on 2026-10-15, and the old
+        // `feature` key "does nothing" under v4 per Meta's own migration
+        // guidance. The completion postMessage's shape (type:
+        // "WA_EMBEDDED_SIGNUP", event: "FINISH"/"FINISH_ONLY_WABA",
+        // data.waba_id/data.phone_number_id) is unchanged in v4, so
+        // handleMessage below needs no change.
+        extras: { setup: {} },
       },
     );
   }

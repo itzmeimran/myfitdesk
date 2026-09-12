@@ -1,4 +1,6 @@
 import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/core/db/database.types";
 import { createClient } from "@/core/db/server-client";
 import { WHATSAPP_TEMPLATES, resolveTemplateVariables, type WhatsAppTemplateKey } from "@/features/whatsapp/templates";
 import { MetaGraphError, sendTemplateMessage } from "@/features/whatsapp/server/graph-client";
@@ -6,6 +8,9 @@ import { resolveSendCredentials } from "@/features/whatsapp/server/token";
 import { loadWhatsAppSecret } from "@/features/whatsapp/server/secrets";
 import { describeMetaError } from "@/features/whatsapp/errors";
 import { checkRateLimit } from "@/core/rate-limit";
+import { consumeWhatsAppCredits, getWhatsAppCreditRate, type WhatsAppMessageCategory } from "@/features/whatsapp/credits";
+
+type Client = SupabaseClient<Database>;
 
 export type SendWhatsAppMessageInput = {
   /** Always the caller's own ctx.organization.id from getSessionContext() —
@@ -15,20 +20,76 @@ export type SendWhatsAppMessageInput = {
   recipientPhoneE164: string;
   template: WhatsAppTemplateKey;
   variables: string[];
+  /** Determines the credit cost (whatsapp_credit_rates) — defaults to
+   * 'utility', the cheapest and most common category (renewal/expiry/
+   * payment notices are all service messages, not marketing). */
+  category?: WhatsAppMessageCategory;
+  /** Who initiated this send — purely descriptive, for the admin dashboard
+   * and reporting; never affects behavior. */
+  origin?: "single" | "bulk";
 };
 
 export type SendWhatsAppMessageResult = { ok: true; messageId: string } | { ok: false; error: string };
 
+type ConnectedIntegration = { phoneNumberId: string };
+
+async function loadConnectedIntegration(
+  supabase: Client,
+  organizationId: string,
+): Promise<{ ok: true; integration: ConnectedIntegration } | { ok: false; error: string }> {
+  const { data: integration, error } = await supabase
+    .from("whatsapp_integrations")
+    .select("status, phone_number_id")
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+
+  if (error) return { ok: false, error: `Couldn't load the WhatsApp connection: ${error.message}` };
+  if (!integration || integration.status !== "connected" || !integration.phone_number_id) {
+    return { ok: false, error: "WhatsApp isn't connected for this gym yet. Connect it in Settings." };
+  }
+  return { ok: true, integration: { phoneNumberId: integration.phone_number_id } };
+}
+
 /**
- * The single entry point for sending a WhatsApp message anywhere in this
- * app. Isolated here specifically so future triggers — membership
- * created/expiring/expired, payment success/failed/reminder, birthday,
- * attendance (see CLAUDE.md "Not built yet") — only ever need to call this
- * function with a template key and variables, never touch the Graph API,
- * token storage, or template plumbing directly.
+ * The one place that actually calls Meta — shared by the synchronous
+ * "send now" path (sendWhatsAppMessage) and the queue worker
+ * (dispatchQueuedWhatsAppMessage), so credential resolution and the Graph
+ * API call itself can never drift between the two.
+ */
+async function callMeta(
+  supabase: Client,
+  organizationId: string,
+  integration: ConnectedIntegration,
+  templateDef: (typeof WHATSAPP_TEMPLATES)[WhatsAppTemplateKey],
+  variables: string[],
+  recipientPhoneE164: string,
+): Promise<{ metaMessageId: string }> {
+  const secret = await loadWhatsAppSecret(supabase, organizationId);
+  const { accessToken } = await resolveSendCredentials(secret);
+  return sendTemplateMessage({
+    phoneNumberId: integration.phoneNumberId,
+    accessToken,
+    to: recipientPhoneE164,
+    templateName: templateDef.name,
+    languageCode: templateDef.language,
+    bodyParameters: variables,
+  });
+}
+
+/**
+ * The single entry point for sending a WhatsApp message *right now*
+ * anywhere in this app (single sends from a member's page, and each
+ * recipient inside a bulk-communications batch). Isolated here specifically
+ * so future triggers — membership created/expiring/expired, payment
+ * success/failed/reminder, birthday, attendance — only ever need to call
+ * this function with a template key and variables, never touch the Graph
+ * API, token storage, credits, or template plumbing directly.
  *
- * Runs the same "identify tenant → load integration → verify active →
- * send → record result" sequence Feature 6 describes, every time.
+ * Runs "identify tenant → load integration → verify active → check credits
+ * → send → record result → deduct credits" every time. For an *automated,
+ * retryable* send (the expiry-reminder cron), use the queue instead —
+ * enqueueWhatsAppReminder + dispatchQueuedWhatsAppMessage — which adds
+ * backoff/retry on top of this same callMeta/credits core.
  */
 export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Promise<SendWhatsAppMessageResult> {
   if (!(await checkRateLimit(`whatsapp:send:${input.organizationId}`, 30, 60 * 1000))) {
@@ -36,18 +97,8 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
   }
 
   const supabase = await createClient();
-  const { data: integration, error: loadError } = await supabase
-    .from("whatsapp_integrations")
-    .select("status, phone_number_id")
-    .eq("organization_id", input.organizationId)
-    .maybeSingle();
-
-  if (loadError) {
-    return { ok: false, error: `Couldn't load the WhatsApp connection: ${loadError.message}` };
-  }
-  if (!integration || integration.status !== "connected" || !integration.phone_number_id) {
-    return { ok: false, error: "WhatsApp isn't connected for this gym yet. Connect it in Settings." };
-  }
+  const loaded = await loadConnectedIntegration(supabase, input.organizationId);
+  if (!loaded.ok) return { ok: false, error: loaded.error };
 
   let variables: string[];
   try {
@@ -57,50 +108,72 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
   }
 
   const templateDef = WHATSAPP_TEMPLATES[input.template];
+  const category: WhatsAppMessageCategory = input.category ?? "utility";
 
-  try {
-    // Owner-only since migration 0046 (audit M-14). Nothing calls this
-    // function yet; when a staff-triggered send is built it must resolve
-    // its token through a service-client path (as the reminders cron
-    // does), not the caller's own client.
-    const secret = await loadWhatsAppSecret(supabase, input.organizationId);
-    const { accessToken } = await resolveSendCredentials(secret);
-    const result = await sendTemplateMessage({
-      phoneNumberId: integration.phone_number_id,
-      accessToken,
-      to: input.recipientPhoneE164,
-      templateName: templateDef.name,
-      languageCode: templateDef.language,
-      bodyParameters: variables,
-    });
-
-    await supabase.from("whatsapp_messages").insert({
+  // Insert the message row first (status='processing') so credit
+  // consumption has a stable id to key off of before any Meta call is
+  // made — a message that can't be paid for is never sent.
+  const { data: row, error: insertError } = await supabase
+    .from("whatsapp_messages")
+    .insert({
       organization_id: input.organizationId,
       member_id: input.memberId ?? null,
       phone_number_e164: input.recipientPhoneE164,
       template_name: templateDef.name,
       message_type: "template",
-      status: "sent",
-      meta_message_id: result.metaMessageId,
-      sent_at: new Date().toISOString(),
-    });
+      status: "processing",
+      category,
+      origin: input.origin ?? "single",
+      payload: { variables },
+      attempts: 1,
+    })
+    .select("id")
+    .single();
+
+  if (insertError || !row) {
+    return { ok: false, error: `Couldn't record this WhatsApp message: ${insertError?.message ?? "unknown error"}` };
+  }
+
+  const rate = await getWhatsAppCreditRate(supabase, category);
+  const credit = await consumeWhatsAppCredits(supabase, input.organizationId, row.id, category);
+  if (!credit.ok) {
+    await supabase
+      .from("whatsapp_messages")
+      .update({ status: "failed", failed_at: new Date().toISOString(), error_message: credit.error })
+      .eq("id", row.id);
+    return { ok: false, error: credit.error };
+  }
+
+  try {
+    const result = await callMeta(supabase, input.organizationId, loaded.integration, templateDef, variables, input.recipientPhoneE164);
+
+    await supabase
+      .from("whatsapp_messages")
+      .update({
+        status: "sent",
+        meta_message_id: result.metaMessageId,
+        sent_at: new Date().toISOString(),
+        credits_used: rate,
+      })
+      .eq("id", row.id);
 
     return { ok: true, messageId: result.metaMessageId };
   } catch (err) {
-    const message = err instanceof MetaGraphError
-      ? describeMetaError(err.code, err.message)
-      : "Couldn't send this WhatsApp message.";
+    const message = err instanceof MetaGraphError ? describeMetaError(err.code, err.message) : "Couldn't send this WhatsApp message.";
 
-    await supabase.from("whatsapp_messages").insert({
-      organization_id: input.organizationId,
-      member_id: input.memberId ?? null,
-      phone_number_e164: input.recipientPhoneE164,
-      template_name: templateDef.name,
-      message_type: "template",
-      status: "failed",
-      error_code: err instanceof MetaGraphError && err.code !== undefined ? String(err.code) : null,
-      error_message: message,
-    });
+    await supabase
+      .from("whatsapp_messages")
+      .update({
+        status: "failed",
+        failed_at: new Date().toISOString(),
+        error_code: err instanceof MetaGraphError && err.code !== undefined ? String(err.code) : null,
+        error_message: message,
+        // The credit was already spent above (a Meta failure after a
+        // confirmed deduction is not refunded — see credits.ts's own
+        // doc comment on why this app doesn't implement refunds).
+        credits_used: rate,
+      })
+      .eq("id", row.id);
 
     return { ok: false, error: message };
   }

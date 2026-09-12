@@ -57,6 +57,23 @@ class Query {
     if (operator === "is" && value === null) return this.#push((row) => row[column] != null);
     throw new Error(`fake-supabase: unsupported not(${operator})`);
   }
+  /** PostgREST's `.or("a.is.null,b.lte.<iso>")` — matches a row if ANY of
+   * the comma-separated `column.op.value` clauses is true. Enough for the
+   * WhatsApp queue worker's claimable-rows scan (is/lte). */
+  or(filterString) {
+    const clauses = filterString.split(",").map((clause) => {
+      const [column, op, ...rest] = clause.split(".");
+      return { column, op, value: rest.join(".") };
+    });
+    return this.#push((row) =>
+      clauses.some(({ column, op, value }) => {
+        if (op === "is") return value === "null" ? row[column] == null : row[column] === value;
+        if (op === "lte") return row[column] != null && row[column] <= value;
+        if (op === "eq") return row[column] === value;
+        throw new Error(`fake-supabase: unsupported or() op "${op}"`);
+      }),
+    );
+  }
   lte(column, value) {
     return this.#push((row) => row[column] <= value);
   }
@@ -116,6 +133,26 @@ class Query {
         // null, not undefined. Match that here rather than in app code.
         row.invoice_number ??= null;
       }
+      if (this.table === "whatsapp_messages" && row.origin === "cron_reminder" && row.reminder_due_date != null) {
+        // Mirrors whatsapp_messages_reminder_dedupe_uq (migration 0061):
+        // (organization_id, member_id, template_name, reminder_due_date)
+        // where origin='cron_reminder'. This is the entire "a duplicate
+        // cron run must not double-send" guarantee.
+        const clash = table.find(
+          (existing) =>
+            existing.origin === "cron_reminder" &&
+            existing.organization_id === row.organization_id &&
+            existing.member_id === row.member_id &&
+            existing.template_name === row.template_name &&
+            existing.reminder_due_date === row.reminder_due_date,
+        );
+        if (clash) {
+          return new Result(null, {
+            code: "23505",
+            message: 'duplicate key value violates unique constraint "whatsapp_messages_reminder_dedupe_uq"',
+          });
+        }
+      }
       if (this.table === "member_subscriptions") {
         row.status ??= "active";
         const clash = table.find(
@@ -144,7 +181,11 @@ class Query {
         delete this.db.failNextUpdate[this.table];
         return new Result(null, failure);
       }
-      const rows = this.#matching();
+      // Real PostgREST applies LIMIT to an UPDATE too — this is what makes
+      // an atomic "claim a bounded batch" UPDATE (e.g. the WhatsApp queue
+      // worker) actually bounded rather than touching every matching row.
+      let rows = this.#matching();
+      if (this.limitCount != null) rows = rows.slice(0, this.limitCount);
       for (const row of rows) Object.assign(row, this.payload);
       this.db.log.push({ op: "update", table: this.table, count: rows.length, values: this.payload });
       return new Result(rows);
@@ -314,6 +355,54 @@ export function createFakeSupabase(seed = {}) {
         table.push(row);
         db.log.push({ op: "insert", table: "member_subscriptions", row });
         return { data: row.id, error: null };
+      }
+      // Mirrors migration 0061's consume_whatsapp_credits: race-safe (this
+      // mock is single-threaded, so "race-safe" here means "idempotent
+      // regardless of call order/count") and replay-safe — a second
+      // consumption attempt for the same message_id is a no-op, matching
+      // the real function's unique_violation-catch behaviour.
+      if (name === "consume_whatsapp_credits") {
+        const RATES = { utility: 1, marketing: 3, authentication: 1 };
+        const cost = RATES[args.p_category] ?? 1;
+        const balances = (db.tables.whatsapp_credit_balances ??= []);
+        let balance = balances.find((b) => b.organization_id === args.p_organization_id);
+        if (!balance) {
+          balance = { organization_id: args.p_organization_id, balance: 0, purchased_total: 0, used_total: 0 };
+          balances.push(balance);
+        }
+        const txns = (db.tables.whatsapp_credit_transactions ??= []);
+        const already = txns.find((t) => t.message_id === args.p_message_id && t.reason === "consumption");
+        if (already) return { data: balance.balance, error: null };
+
+        if (balance.balance < cost) {
+          return { data: null, error: { code: "P0001", message: "Insufficient WhatsApp credits." } };
+        }
+        balance.balance -= cost;
+        balance.used_total += cost;
+        txns.push({
+          id: db.nextId("whatsapp_credit_transactions"),
+          organization_id: args.p_organization_id,
+          delta: -cost,
+          reason: "consumption",
+          message_id: args.p_message_id,
+          balance_after: balance.balance,
+          created_at: new Date().toISOString(),
+        });
+        return { data: balance.balance, error: null };
+      }
+      if (name === "purchase_whatsapp_credits") {
+        if (!args.p_amount || args.p_amount <= 0) {
+          return { data: null, error: { code: "22023", message: "Amount must be a positive number of credits." } };
+        }
+        const balances = (db.tables.whatsapp_credit_balances ??= []);
+        let balance = balances.find((b) => b.organization_id === args.p_organization_id);
+        if (!balance) {
+          balance = { organization_id: args.p_organization_id, balance: 0, purchased_total: 0, used_total: 0 };
+          balances.push(balance);
+        }
+        balance.balance += args.p_amount;
+        balance.purchased_total += args.p_amount;
+        return { data: balance.balance, error: null };
       }
       if (name === "subscription_paid_minor") {
         const total = (db.tables.payments ?? [])

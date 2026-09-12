@@ -5,6 +5,9 @@ import {
   listRecentReminderFailures,
   listUnresolvedGatewayEvents,
 } from "@/features/settings/queries";
+import { getWhatsAppIntegrationSummary, listRecentWhatsAppMessages } from "@/features/whatsapp/queries";
+import { WhatsAppSettingsCard } from "@/features/whatsapp/components/WhatsAppSettingsCard";
+import { publicEnv } from "@/core/config/public";
 import { GymProfileForm } from "@/features/settings/components/GymProfileForm";
 import { GymLogoUpload } from "@/features/settings/components/GymLogoUpload";
 import { ReminderPreferencesForm } from "@/features/settings/components/ReminderPreferencesForm";
@@ -23,16 +26,13 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { SignOutIcon } from "@/core/ui/icons";
 import { canHandlePayments } from "@/core/auth/permissions";
 
-// WhatsApp Business messaging and the Razorpay payment-gateway connection
-// are temporarily hidden from Settings — see the requirement to keep
-// unimplemented communication channels out of the UI until they're
-// actually usable by most gyms (WhatsApp needs Meta App Review; Razorpay
-// needs a gym's own keys). Not deleted: WhatsAppSettingsCard,
-// PaymentGatewaySettingsCard, and their queries (getWhatsAppIntegrationSummary,
-// listRecentWhatsAppMessages, getPaymentGatewayIntegrationSummary) are all
-// still fully implemented in src/features/whatsapp/ and
-// src/features/payment-gateway/ — re-enable by restoring their imports and
-// JSX below, and the Promise.all fetches they need.
+// The Razorpay payment-gateway connection is still temporarily hidden from
+// Settings (a gym needs its own Razorpay keys, which most don't have yet) —
+// PaymentGatewaySettingsCard and getPaymentGatewayIntegrationSummary are
+// unaffected and still fully implemented in src/features/payment-gateway/;
+// re-enable the same way WhatsApp was re-enabled below. WhatsApp itself is
+// no longer hidden: it now has real credits, retry/backoff and an
+// automated expiry-reminder cron behind it, not just a connect button.
 
 export default async function SettingsPage() {
   const ctx = await getSessionContext();
@@ -42,12 +42,14 @@ export default async function SettingsPage() {
   const preferences = await getNotificationPreferences(supabase, ctx.organization.id);
   // Owner-only: reminder_dispatches is readable by the owner alone (0048),
   // and a staff member has no reminder settings to reason about anyway.
-  const [reminderFailures, gatewayEvents] = isOwner
+  const [reminderFailures, gatewayEvents, whatsappIntegration, whatsappMessages] = isOwner
     ? await Promise.all([
         listRecentReminderFailures(supabase, ctx.organization.id),
         listUnresolvedGatewayEvents(supabase, ctx.organization.id),
+        getWhatsAppIntegrationSummary(supabase, ctx.organization.id),
+        listRecentWhatsAppMessages(supabase, ctx.organization.id),
       ])
-    : [[], []];
+    : [[], [], null, []];
 
   if (!isOwner) {
     return (
@@ -118,6 +120,12 @@ export default async function SettingsPage() {
         paymentRemindersEnabled={preferences.paymentRemindersEnabled}
         weeklyDigestEnabled={preferences.weeklyDigestEnabled}
         defaultChannel={preferences.defaultChannel}
+      />
+      <WhatsAppSettingsCard
+        integration={whatsappIntegration}
+        recentMessages={whatsappMessages}
+        appId={publicEnv.NEXT_PUBLIC_META_APP_ID ?? null}
+        configId={publicEnv.NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID ?? null}
       />
       <GatewayEventsCard events={gatewayEvents} />
       <ReminderActivityCard

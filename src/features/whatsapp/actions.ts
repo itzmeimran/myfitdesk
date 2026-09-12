@@ -18,6 +18,7 @@ import { resolveSendCredentials } from "@/features/whatsapp/server/token";
 import { loadWhatsAppSecret, saveWhatsAppSecret } from "@/features/whatsapp/server/secrets";
 import { describeMetaError } from "@/features/whatsapp/errors";
 import { checkRateLimit } from "@/core/rate-limit";
+import { addWhatsAppCredits as purchaseCredits } from "@/features/whatsapp/credits";
 
 export type WhatsAppActionResult = { error: string | null };
 
@@ -230,4 +231,87 @@ export async function testWhatsAppConnection(): Promise<WhatsAppActionResult> {
 
   revalidatePath("/dashboard/settings");
   return { error: null };
+}
+
+const reminderSettingsSchema = z.object({
+  enabled: z.boolean(),
+  days: z.coerce.number().int().min(1).max(60),
+});
+
+export type UpdateWhatsAppReminderSettingsState = { error: string | null };
+
+/** Spec section 6 — per-org "remind N days before expiry" toggle. Requires
+ * an already-connected integration (the same row it lives on): there's
+ * nothing to schedule a reminder from until a number is connected. Bound to
+ * a plain `<form action>` via useActionState, same shape as
+ * updateReminderPreferences (features/settings/actions.ts). */
+export async function updateWhatsAppReminderSettings(
+  _prev: UpdateWhatsAppReminderSettingsState,
+  formData: FormData,
+): Promise<UpdateWhatsAppReminderSettingsState> {
+  const parsed = reminderSettingsSchema.safeParse({
+    enabled: formData.get("enabled") === "on",
+    days: formData.get("days"),
+  });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Pick a number of days between 1 and 60." };
+  }
+
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    return { error: "Only an owner can change WhatsApp reminder settings." };
+  }
+
+  const supabase = await createClient();
+  const { data: integration, error: loadError } = await supabase
+    .from("whatsapp_integrations")
+    .select("status")
+    .eq("organization_id", ctx.organization.id)
+    .maybeSingle();
+  if (loadError) return { error: `Couldn't load the WhatsApp connection: ${loadError.message}` };
+  if (!integration || integration.status !== "connected") {
+    return { error: "Connect WhatsApp before configuring expiry reminders." };
+  }
+
+  const { error } = await supabase
+    .from("whatsapp_integrations")
+    .update({ expiry_reminder_enabled: parsed.data.enabled, expiry_reminder_days: parsed.data.days })
+    .eq("organization_id", ctx.organization.id);
+  if (error) return { error: `Couldn't save the reminder settings: ${error.message}` };
+
+  revalidatePath("/dashboard/settings/whatsapp");
+  return { error: null };
+}
+
+export type AddWhatsAppCreditsResult = { error: string | null; balance?: number };
+
+/**
+ * A manual, owner-only credit top-up — not a real checkout. This app has no
+ * pricing decision or payment flow behind WhatsApp credits yet, and its own
+ * rule throughout is that a screen never offers a capability that doesn't
+ * actually exist (see CLAUDE.md's "no dummy business data"/"no fabricated
+ * capability" rule). The ledger, the atomic race-safe deduction, and the
+ * replay-safe consumption are all real and production-ready regardless of
+ * how a balance gets topped up — wiring this to a real payment (e.g. the
+ * gym's own connected Razorpay account, mirroring platform billing) is
+ * future work once pricing is decided, not a gap in this function.
+ */
+export async function addWhatsAppCredits(amount: number): Promise<AddWhatsAppCreditsResult> {
+  const parsed = z.coerce.number().int().min(1).max(100_000).safeParse(amount);
+  if (!parsed.success) return { error: "Enter a whole number of credits between 1 and 100,000." };
+
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") {
+    return { error: "Only an owner can add WhatsApp credits." };
+  }
+  if (!(await checkRateLimit(`whatsapp:credits:${ctx.organization.id}`, 10, 60 * 1000))) {
+    return { error: "Too many attempts. Wait a minute and try again." };
+  }
+
+  const supabase = await createClient();
+  const result = await purchaseCredits(supabase, ctx.organization.id, parsed.data);
+  if (!result.ok) return { error: result.error };
+
+  revalidatePath("/dashboard/settings/whatsapp");
+  return { error: null, balance: result.balance };
 }

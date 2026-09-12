@@ -42,6 +42,14 @@ const serverEnvSchema = z.object({
   // documented convention). Optional: unset, the route just refuses every
   // request rather than failing the whole app's env validation.
   CRON_SECRET: z.string().min(1).optional(),
+  // How many WhatsApp queue rows one drain pass claims per batch, and how
+  // many batches one cron invocation runs before stopping — spec
+  // requirement 5's "batch size and concurrency configurable". Both
+  // optional with conservative defaults (see
+  // src/app/api/cron/whatsapp-reminders) so a deployment that never sets
+  // them still behaves safely.
+  WHATSAPP_QUEUE_BATCH_SIZE: z.coerce.number().int().positive().max(200).optional(),
+  WHATSAPP_QUEUE_MAX_BATCHES_PER_RUN: z.coerce.number().int().positive().max(200).optional(),
   // MyFitDesk's OWN Razorpay account — used to bill gym owners for their
   // SaaS package (features/billing/). This is the production path for that
   // flow, not a fallback.
@@ -103,6 +111,8 @@ const parsed = serverEnvSchema.safeParse({
   EMAIL_FROM: process.env.EMAIL_FROM,
   EMAIL_FROM_NAME: process.env.EMAIL_FROM_NAME,
   CRON_SECRET: process.env.CRON_SECRET,
+  WHATSAPP_QUEUE_BATCH_SIZE: process.env.WHATSAPP_QUEUE_BATCH_SIZE,
+  WHATSAPP_QUEUE_MAX_BATCHES_PER_RUN: process.env.WHATSAPP_QUEUE_MAX_BATCHES_PER_RUN,
   RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID,
   RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET,
   RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET,
@@ -144,6 +154,8 @@ export const serverEnv = {
   EMAIL_FROM: parsed.data.EMAIL_FROM,
   EMAIL_FROM_NAME: parsed.data.EMAIL_FROM_NAME,
   CRON_SECRET: parsed.data.CRON_SECRET,
+  WHATSAPP_QUEUE_BATCH_SIZE: parsed.data.WHATSAPP_QUEUE_BATCH_SIZE,
+  WHATSAPP_QUEUE_MAX_BATCHES_PER_RUN: parsed.data.WHATSAPP_QUEUE_MAX_BATCHES_PER_RUN,
   RAZORPAY_KEY_ID: parsed.data.RAZORPAY_KEY_ID,
   RAZORPAY_KEY_SECRET: parsed.data.RAZORPAY_KEY_SECRET,
   RAZORPAY_WEBHOOK_SECRET: parsed.data.RAZORPAY_WEBHOOK_SECRET,

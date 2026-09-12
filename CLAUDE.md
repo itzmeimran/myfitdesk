@@ -57,6 +57,11 @@ categories, product images, product delete, and a real dropdown").
    and locally against the live DB, including R2 object removal. See that section's tracker.
 4. **Report tables past one page**, and the date filter actually narrowing rows — seeded data never
    has enough rows in one report.
+5. **WhatsApp credits/queue/automated expiry reminders (migration `0061`)** — built and verified
+   against a local Postgres replica + 25/25 mocked tests (see that section under "What's built"),
+   but migration `0061` has not been applied to the live project and nothing has been clicked
+   through in a signed-in browser. Apply the migration, then click through
+   `/dashboard/settings/whatsapp`.
 
 **Pending — needs the owner, not code:**
 - ~~R2 env vars on Vercel Production~~ — **confirmed present 2026-09-12** by a real upload on the
@@ -64,6 +69,10 @@ categories, product images, product delete, and a real dropdown").
 - **A messaging channel for Bulk Reminders** — a Meta app with approved templates (including the
   new `membership_due` / `membership_expired`), or MSG91 DLT templates (`MSG91_RENEWAL_TEMPLATE_ID`,
   `MSG91_EXPIRING_TEMPLATE_ID`, `MSG91_EXPIRED_TEMPLATE_ID`). It sends nothing until one exists.
+- **A v4 Meta Embedded Signup Configuration ID** — Embedded Signup v2/v3 is deprecated by Meta on
+  2026-10-15; `WhatsAppConnectButton.tsx` now sends v4's request shape, but the Configuration ID
+  itself (`NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID`) must be created/confirmed as v4-compatible in the
+  Meta App Dashboard — that's a dashboard step, not something code can do.
 - Supabase Auth Redirect URLs allowlist and Resend domain verification (see "Known gotchas"), and
   the two open P0 audit items that aren't code (see AUDIT-HANDOFF.md).
 
@@ -4010,6 +4019,155 @@ Nothing is waiting on the owner:
   nothing about component state. **Use it for any new dropdown in the app** — the other native
   `<select>`s (staff forms, settings, payments) were left alone because they weren't asked about.
 
+### WhatsApp made production-ready: credits, a retry/backoff queue, automated expiry reminders (migration 0061)
+
+Audited the existing WhatsApp integration (migration 0006, hardened 0046) before writing anything:
+Embedded Signup onboarding, per-org encrypted token storage, `sendWhatsAppMessage()` as the single
+send entry point, the Meta webhook, and Bulk Communications' (0059) own manual claim-and-poll send
+loop were all already real and working. What was missing against the full spec this pass was asked
+to close — a credit system, a genuine retry/backoff queue, and an *automated, per-org-configurable*
+expiry-reminder cron (Bulk Communications is owner-triggered, not scheduled) — without duplicating
+any of that existing machinery. It was also **hidden from Settings** ("temporarily hidden... until
+they're actually usable by most gyms") — re-enabled here now that a real credit/retry system exists
+behind it, at a new `/dashboard/settings/whatsapp` page rather than crowding the existing card.
+
+- **No new queue table.** `whatsapp_messages` (0006) already models "one row per send attempt with
+  a status" — a queued message and a sent message are the same entity moving through a lifecycle,
+  not two records to keep in sync. It gained `attempts`/`max_attempts`/`next_attempt_at`/
+  `locked_at` (the retry/backoff state), `category`/`credits_used` (billing), `origin` (single/
+  bulk/cron_reminder/webhook_inbound, so the admin dashboard can tell them apart), and
+  `reminder_due_date` + a partial unique index — `(organization_id, member_id, template_name,
+  reminder_due_date) where origin='cron_reminder'` — which **is** the entire "a duplicate cron run
+  must not double-send" guarantee (spec requirement 7), a database constraint exactly as required
+  rather than an application-level check alone. `reminder_dispatches` (0048, the email cron's own
+  dedupe table) was deliberately **not** reused or extended — it has no channel concept and its
+  `kind` check is scoped to email templates; adding a parallel dedupe key directly on the table the
+  row already lives in needed no cross-table join and no schema surgery on a table something else
+  owns.
+- **Credits, separate from the MyFitDesk subscription** (`whatsapp_credit_balances` — balance/
+  purchased_total/used_total, one lazy row per org; `whatsapp_credit_transactions` — the ledger;
+  `whatsapp_credit_rates` — global, configurable cost per category, seeded utility=1/marketing=3/
+  authentication=1). Both tables have **no client write policy at all** — every change goes through
+  two `SECURITY DEFINER` functions:
+  - `consume_whatsapp_credits(org, message_id, category)` — locks the balance row
+    (`for update`), checks sufficiency, and inserts a ledger row keyed uniquely on `message_id`
+    (`whatsapp_credit_transactions_consumption_uq`, `where reason='consumption'`). A second call for
+    the *same* message id — a retry — hits that unique index, is caught (`exception when
+    unique_violation`), and returns the balance **unchanged**: the whole "do not deduct credits
+    multiple times if a request is retried" requirement, enforced by the database, not by the
+    caller remembering to check first. Raises a distinct `Insufficient WhatsApp credits.` (`P0001`)
+    when the balance can't cover it.
+  - `purchase_whatsapp_credits(org, amount)` — owner-only, positive-amount-only, adds to the balance
+    and records a `purchase` ledger row.
+  - Both check `session_user = 'service_role' or ...` alongside the normal
+    `app.current_user_org_ids()`/`app.is_owner()` checks — SECURITY DEFINER changes what
+    `current_user` evaluates to but never touches `session_user`, so this is what lets the cron
+    (service-role, no signed-in user) and a normal owner/staff session share one function safely.
+    Same idiom migrations 0042/0055 already use for `current_user = 'postgres'`.
+  - **Deliberately no refund path.** A credit is spent once, on a message's first attempt,
+    regardless of whether Meta's call then succeeds, fails, or is retried — see credits.ts's own
+    doc comment. Refunding a failed send would need its own idempotent, race-safe ledger entry for
+    the same reasons consumption does, for a case the spec didn't ask for.
+  - **"Add credits" is a manual owner-only top-up, not a real checkout** (`addWhatsAppCredits`,
+    `WhatsAppCreditsPanel`) — there is no pricing or payment decision behind WhatsApp credits yet,
+    and this project's own rule throughout is that a screen never offers a capability that doesn't
+    actually exist. The ledger and the atomic, race-safe, replay-safe deduction underneath it are
+    real and production-ready regardless of how a balance gets topped up; wiring a real purchase
+    (e.g. through the gym's own connected Razorpay account, mirroring platform billing's packages)
+    is future work once pricing is decided.
+- **Retry/backoff** (`src/features/whatsapp/queue.ts`, new): `dispatchQueuedWhatsAppMessage(supabase,
+  row)` takes an **explicit** Supabase client rather than resolving one itself — this module lives
+  inside `features/**` and therefore cannot import the service client (eslint boundary), so
+  dependency injection is what lets the cron's service-role client and a future RLS-scoped "retry
+  now" button share the same function. It classifies a Meta error as transient (rate limiting,
+  `4`/`80007`/`1`/`2`, or no code at all — a raw network failure) versus permanent (bad template,
+  bad recipient, revoked auth, disconnected account) — `isTransientMetaError()`, same source
+  `describeMetaError()` already uses. A transient failure goes back to `queued` with
+  `next_attempt_at` set by `computeBackoffMs()` (1m → 2m → 4m → … capped at 30m) and
+  `attempts` incremented; a permanent one, or a transient one that has exhausted `max_attempts`
+  (5), goes straight to `failed`. `claimWhatsAppQueueBatch()` claims a bounded batch via one
+  `UPDATE … WHERE status='queued' … LIMIT n` — the exact same "the UPDATE itself is the claim"
+  pattern `bulk_communication_recipients` already uses, so two overlapping workers can never both
+  send the same message. `drainWhatsAppQueue()` loops bounded batches up to a configurable
+  `maxBatches`, so one invocation's total work — and running time — stays bounded regardless of
+  backlog size (spec requirement 5); anything left over stays `queued` for the next invocation
+  rather than being dropped or attempted all at once.
+- **The daily expiry-reminder cron** (`/api/cron/whatsapp-reminders`, new; `0 4 * * *` in
+  `vercel.json`) — per-org configurable via two new `whatsapp_integrations` columns,
+  `expiry_reminder_enabled`/`expiry_reminder_days` (1–60), a `WhatsAppReminderSettingsForm` on the
+  new WhatsApp dashboard page. Same shape as the email reminders cron: resolves "today" per
+  organization's own timezone (`todayIsoInTimeZone`), and scans a `CATCH_UP_DAYS`-wide window so a
+  missed run (a deploy, an outage) goes out late rather than never — safe specifically because the
+  dedupe unique index makes every enqueue attempt idempotent regardless of how many times the same
+  date is rescanned. It only **enqueues** (no Meta calls in the cron loop itself, per spec
+  requirement 6's "do not directly perform thousands of WhatsApp API calls inside the cron"), then
+  calls `drainWhatsAppQueue()` once, bounded, so a small/medium backlog goes out the same run.
+  `/api/cron/whatsapp-queue` (new) is the same drain with no discovery step, for working down a
+  larger backlog without waiting for tomorrow's run — see that route's own doc comment for why it
+  isn't scheduled more often here (Vercel Hobby-plan cron is capped at once/day; bump the schedule
+  if this deployment is on a plan that allows more).
+- **Templates**: no new ones needed — `membership_expiry`/`payment_success`/`payment_reminder`
+  already covered exactly the three the spec asks for (expiry reminder, payment receipt, payment
+  due), unchanged.
+- **Embedded Signup upgraded to v4** (`WhatsAppConnectButton.tsx`) — checked against Meta's current
+  docs before touching anything, per the explicit instruction to verify the currently-supported
+  approach rather than assume: **Embedded Signup v2/v3 is deprecated by Meta on 2026-10-15**, one
+  month from this pass. The old `extras: { feature: "whatsapp_embedded_signup", sessionInfoVersion:
+  3 }` is v2/v3's shape and "does nothing" under v4 per Meta's own migration guidance; v4's
+  documented shape for a standard (non-Coexistence) connection is `extras: { setup: {} }`, now in
+  place. The completion `postMessage` shape (`type: "WA_EMBEDDED_SIGNUP"`, `event: "FINISH"`/
+  `"FINISH_ONLY_WABA"`, `data.waba_id`/`data.phone_number_id`) is unchanged in v4, so
+  `handleMessage` needed no change. **A Meta Configuration ID created against v4** is required —
+  under v4 the Configuration (not the JS call) drives which products/assets/permissions the flow
+  requests, per Meta's own documentation.
+- **Admin UI**: `/dashboard/settings/whatsapp` (owner-only, new) — connection panel (unchanged from
+  the existing card, just relocated), `WhatsAppCreditsPanel` (balance/purchased/used + the manual
+  top-up), `WhatsAppReminderSettingsForm`, and `WhatsAppMessagesTable` — a filterable
+  (All/Sent/Delivered/Read/Failed) message list showing origin, credits spent, and a human-readable
+  failure reason. The existing compact `WhatsAppSettingsCard` (restored into Settings, no longer
+  hidden) gained a "Manage WhatsApp →" link to this page rather than growing further itself.
+- **Verified**: `tsc`, `eslint` and `next build` all clean (same throwaway placeholder-`.env.local`
+  pattern as every other build-only verification recorded in this file). **25/25** new tests
+  (`npm run test:whatsapp`, wired into `npm test`) cover single-send success, invalid
+  recipient/template, transient-vs-permanent classification and backoff, three retries then a
+  success with credits spent exactly once, exhausting `max_attempts`, duplicate cron enqueues (both
+  the true-duplicate and the different-expiry-date cases), atomic batch claiming (a second claim
+  attempt sees nothing left), batch-size limits, insufficient credits, the credit "race" (two
+  concurrent consumptions for the same message id still deduct once, issued via `Promise.all`),
+  full multi-org isolation, 100/1,000/5,000-message simulated backlogs staying within their
+  configured batch caps, rate-limiting inside the worker, repeated webhook delivery being a no-op,
+  and a raw network failure being classified transient — against a programmable fake `fetch`
+  standing in for `graph.facebook.com` and `scripts/lib/fake-supabase.mjs` (extended with `.or()`
+  support, an UPDATE-respects-LIMIT fix, the reminder dedupe index, and the two credit RPCs).
+  **Mutation-tested**: breaking the transient/permanent retry classification turned 25/25 into
+  22/25. `sendWhatsAppMessage()` itself (the synchronous "send now" path used by single/bulk sends)
+  calls the real `createClient()` internally and isn't exercised directly by this suite, for the
+  same reason no other "send now" action in this app's test suite is — its Meta-call and credit
+  logic is exactly what `dispatchQueuedWhatsAppMessage` shares and does exercise.
+  **Migration `0061` was also applied to a local PostgreSQL 16 instance** (this session had real
+  `psql`/`postgres` binaries but no live Supabase egress) against a small hand-built shim
+  (organizations/staff_memberships/auth.users, the `app.*` predicate functions, Supabase's own
+  default-privileges shape reproduced so the both-revokes trap can't hide) — confirmed live, not
+  assumed: `has_function_privilege` is `false` for `anon` and `true` for `authenticated`/
+  `service_role` on both new functions (and `prune_whatsapp_messages` is `service_role`-only);
+  purchase is refused for staff and for a non-positive amount; a replayed consumption for the same
+  message id leaves the balance unchanged (9 → 9, not 8); a cross-org consumption is refused
+  (`42501`); draining a real balance to exactly zero across 9 real message rows then raises
+  `Insufficient WhatsApp credits.` (`P0001`); RLS lets staff read their own org's balance but
+  **not** the transaction ledger (owner-only) and **not** another org's balance at all; a true
+  duplicate reminder (same org/member/template/expiry-date, a real non-null member id) is refused
+  with `23505` while a different expiry date for the same member succeeds; and
+  `prune_whatsapp_messages` deletes only old terminal-status rows.
+- **Not verified**: this session had no egress to Supabase or to Meta's Graph API, so migration
+  `0061` has not been applied to the live project, no real WhatsApp message has been sent, the v4
+  Embedded Signup flow has not been run against a real Meta popup, and no signed-in browser pass
+  happened against the new `/dashboard/settings/whatsapp` page — it is type-checked and
+  production-built but unclicked. Also unverified for the same reason every prior pass in this file
+  says so: Gym A genuinely cannot reach Gym B's WhatsApp data (RLS is exercised on a local replica
+  above, not the live project). Apply `0061`, create a v4 Configuration ID in the Meta App
+  Dashboard, connect a real WhatsApp Business number, and click through Settings → WhatsApp to close
+  this out.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
@@ -4025,9 +4183,12 @@ above. Still to build:
 3. ~~An actual notification/reminder system~~ — **largely built since this was written.**
    `/api/cron/reminders` (daily, idempotent through `reminder_dispatches`, audit M-11) sends
    `membership_renewal_reminder` and `membership_expired`, plus the weekly owner digest
-   (`gym_owner_notification`); `/api/cron/recurring-expenses` generates recurring expenses; and
-   Bulk Reminders (`0059`) sends on demand. **Still never sent:** `payment_failed` — there is a
-   template, but this schema has no failed-payment state to trigger it from.
+   (`gym_owner_notification`); `/api/cron/recurring-expenses` generates recurring expenses;
+   Bulk Reminders (`0059`) sends WhatsApp/SMS on demand; and `/api/cron/whatsapp-reminders` (daily,
+   idempotent through `whatsapp_messages`' own dedupe index) automatically sends a WhatsApp expiry
+   reminder per gym's own configured lead time, with `/api/cron/whatsapp-queue` to drain a larger
+   backlog on demand. **Still never sent:** `payment_failed` — there is a template, but this schema
+   has no failed-payment state to trigger it from.
 
 ## Known gotchas
 

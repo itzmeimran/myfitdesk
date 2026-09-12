@@ -1,9 +1,11 @@
+import Link from "next/link";
 import { WhatsAppConnectButton } from "@/features/whatsapp/components/WhatsAppConnectButton";
 import { WhatsAppConnectedActions } from "@/features/whatsapp/components/WhatsAppConnectedActions";
 import type { WhatsAppIntegrationSummary, WhatsAppMessageRow } from "@/features/whatsapp/queries";
 
 const STATUS_LABEL: Record<WhatsAppMessageRow["status"], string> = {
   queued: "Queued",
+  processing: "Sending…",
   sent: "Sent",
   delivered: "Delivered",
   read: "Read",
@@ -97,6 +99,13 @@ export function WhatsAppSettingsCard({
           ) : null}
         </>
       )}
+
+      <Link
+        href="/dashboard/settings/whatsapp"
+        className="press-scale border-[1.5px] border-ink py-2.5 text-center text-[12px] font-bold uppercase tracking-[0.1em] text-ink hover:bg-ink hover:text-paper"
+      >
+        {connected ? "Manage WhatsApp — credits, reminders, messages →" : "WhatsApp credits & settings →"}
+      </Link>
     </div>
   );
 }
