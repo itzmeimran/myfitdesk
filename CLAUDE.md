@@ -46,16 +46,25 @@ driven in headless Chrome against the live project, with every write read back f
 and R2. Detail and the remaining unverified edges are in that section's tracker ("Inventory
 categories, product images, product delete, and a real dropdown").
 
+**Completed and verified 2026-09-12 — Navigation loading states + grouped sidebar browser pass:**
+all six click-through items from this item's own punch list confirmed against the live production
+deployment (`https://myfitdesk.vercel.app`, signed in as the demo owner): a report tab shows the
+underline move, a tab spinner and the `ReportBodySkeleton` immediately on click; a sidebar category
+row shows its own spinner plus the top accent progress bar during a real cross-route navigation;
+the Members and Payments pagers both show a spinner on a page-size-forced page change; changing the
+report period dims the current figures (KPI tiles + insights fade under an `aria-busy` wrapper)
+rather than blanking them, with an "UPDATING" chip next to the period row; the Financial Reports
+sidebar group auto-expands when a report URL is opened directly; and a ctrl-click on a nav link
+opens a real new tab while leaving the current page's URL unchanged. See that section's tracker
+below for method and the one caveat (Next's own automatic link-prefetching had to be blocked during
+the test, or every navigation resolved from the client Router Cache too fast to observe).
+
 **Pending — built, never exercised end to end:**
-1. **Navigation loading states + grouped sidebar** — committed before any browser pass. Click
-   through: a report tab shows the skeleton and a tab spinner immediately; a sidebar category
-   shows a row spinner and the top progress bar; the Members/Payments pager spins; a period
-   change dims the figures; groups open to the active page; cmd/ctrl-click still opens a new tab.
-2. **Bulk Reminders real send** — no organization has a connected WhatsApp integration or an MSG91
+1. **Bulk Reminders real send** — no organization has a connected WhatsApp integration or an MSG91
    template configured, and the live DB has **0** bulk runs.
-3. ~~Inventory images and product delete against real data~~ — **done 2026-09-12**, on the live site
+2. ~~Inventory images and product delete against real data~~ — **done 2026-09-12**, on the live site
    and locally against the live DB, including R2 object removal. See that section's tracker.
-4. **Report tables past one page**, and the date filter actually narrowing rows — seeded data never
+3. **Report tables past one page**, and the date filter actually narrowing rows — seeded data never
    has enough rows in one report.
 
 **Pending — needs the owner, not code:**
@@ -3874,9 +3883,59 @@ loading state at all, and the sidebar wasn't grouped like the design's.
   first time it becomes active, a manual collapse sticks, and the active *child* — not the parent —
   gets the accent bar. New icon alias `OperationsIcon` (`LuBriefcaseBusiness`). The 5-tab bottom bar
   keeps its tabs; it only gained `PendingLink` and a spinner in the icon slot.
-- **Verified**: `tsc`/`eslint` clean. **Not verified in a browser** — this landed in `38c16a9`
-  alongside two other bodies of work before its browser run happened. "Current status" at the top
-  of this file lists what to click.
+- **Verified**: `tsc`/`eslint` clean. `38c16a9` landed this alongside two other bodies of work
+  before its browser run happened — closed out in a follow-up pass, below.
+
+**Browser pass (2026-09-12)** — driven against `https://myfitdesk.vercel.app` (the live production
+deployment, signed in as the demo owner) with headless Chrome over CDP, per this project's own
+established method (this session had no local Supabase credentials, but the deployed app resolves
+auth client-side against the public Supabase project, so a real signed-in session needed nothing
+beyond network egress to the deployed site). All six items from this section's own click-through
+list, confirmed:
+- **Report tab switch** — clicking an inactive tab moves the underline immediately, shows the
+  tab's own spinner in its fixed-width slot, and swaps the body for `ReportBodySkeleton` (screenshot:
+  Payment Collections tab underlined + spinner, KPI/table area showing shimmer blocks while the
+  stale "Revenue Report" heading above it is still mid-transition — expected, since the heading is
+  server-rendered per report and only the body is wrapped by `ReportPendingContent`).
+- **Sidebar category row + top progress bar** — clicking a Financial Reports category link (a real
+  cross-route navigation, /dashboard → /dashboard/reports) showed the accent progress bar across the
+  very top of the viewport and a spinner next to the clicked row inside the sidebar, at the same
+  time the group had auto-expanded showing all 5 categories with their real report-count badges (4,
+  3, 3, 3) and the parent's total-18 pill.
+- **Members/Payments pager spinner** — forced `?pageSize=3` on both routes (real seeded data:
+  Members has 36, Payments has more than 3), clicked Next, confirmed a spinner appears next to the
+  page-count text during the transition on both screens.
+- **Period-change dimming** — switching Revenue Report from "This month" to "This quarter" showed
+  the "UPDATING" chip next to the period row and the whole KPI/insights block visibly faded under
+  its `aria-busy` wrapper while staying on screen (not blanked) — screenshot confirms the exact
+  behavior `ReportPendingContent`'s doc comment describes for a same-report period/scope change.
+  Also drops `?page=` on a period/scope change, matching the code's own stated behavior.
+- **Groups open to the active page** — a fresh `page.goto()` straight to
+  `/dashboard/reports?cat=memberships` (no prior client-side navigation, no prior expand click)
+  rendered the Financial Reports sidebar group already expanded (`aria-expanded="true"`).
+- **cmd/ctrl-click still opens a new tab** — a ctrl-click on the Members link inside the expanded
+  "People" sidebar group opened a genuine new browser tab/page (confirmed via Playwright's `page`
+  event) at `/dashboard/members`, while the original tab's URL stayed on `/dashboard` — the
+  transition never fired for a modified click, exactly as `PendingLink`'s own modifier-key check
+  intends.
+- **Method note, worth keeping**: a plain click-and-check-50ms-later approach initially produced
+  false negatives on the tab/sidebar/progress-bar checks — not because the feature is broken, but
+  because Next's own automatic link-prefetching (on-mount/in-viewport, independent of anything this
+  pass added) had already populated the client Router Cache for those exact hrefs before the test
+  ever clicked them, so `router.push` resolved from memory in under a frame with nothing to observe.
+  Blocking requests carrying the `next-router-prefetch` header (so the cache never gets populated)
+  and adding a deliberate ~1.1s delay to real navigation fetches (requests carrying the `rsc`
+  header) made every one of the six behaviors reliably observable regardless of how fast the real
+  network round trip would otherwise be. **If a future browser pass needs to catch a
+  `useTransition`-driven pending state on this app, prefetching is almost certainly what makes a
+  naive click-then-check flaky — block it or add a real network delay, don't just poll longer.**
+- Zero genuine console errors — the only `console.error` entries captured during the run were the
+  intentionally-aborted prefetch requests reporting `net::ERR_FAILED`, an expected side effect of
+  the test method above, not an application defect.
+- **Not covered by this pass**: the phone-width bottom-tab-bar and hamburger-drawer variant of this
+  same nav (only the md+ sidebar was exercised, at a 1280px viewport) — the underlying pending-state
+  plumbing (`NavigationPending.tsx`, `PendingLink`) is shared code already covered above, but the
+  drawer's own open/close interaction and the 5-tab bottom bar weren't separately clicked through.
 
 ### Inventory categories, product images, product delete, and a real dropdown (migration `0060`)
 
