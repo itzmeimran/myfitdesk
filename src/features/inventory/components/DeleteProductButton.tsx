@@ -16,11 +16,17 @@ export function DeleteProductButton({
   productName,
   currentStock,
   listHref,
+  className = "flex min-h-[38px] items-center gap-1.5 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]",
+  iconOnly = false,
 }: {
   productId: string;
   productName: string;
   currentStock: number;
   listHref: string;
+  className?: string;
+  /** Renders the trigger as the design's square icon button (the label moves
+   * to aria-label so it is still announced). */
+  iconOnly?: boolean;
 }) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
@@ -49,10 +55,11 @@ export function DeleteProductButton({
       <button
         type="button"
         onClick={() => setConfirming(true)}
-        className="flex min-h-[38px] items-center gap-1.5 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
+        className={className}
+        aria-label={iconOnly ? `Delete ${productName}` : undefined}
       >
         <DeleteIcon size={ICON_SIZE.button} aria-hidden />
-        Delete
+        {iconOnly ? null : "Delete"}
       </button>
     );
   }

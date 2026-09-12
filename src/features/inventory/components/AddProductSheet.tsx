@@ -6,7 +6,13 @@ import { AddIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { AddProductForm } from "./AddProductForm";
 
-export function AddProductSheet() {
+export function AddProductSheet({
+  label = "Add a product",
+  className = "flex min-h-[46px] items-center justify-center gap-2 border-[1.5px] border-ink bg-transparent text-[12.5px] font-bold text-ink hover:bg-ink hover:text-paper",
+}: {
+  label?: string;
+  className?: string;
+} = {}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -14,10 +20,10 @@ export function AddProductSheet() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex min-h-[46px] items-center justify-center gap-2 border-[1.5px] border-ink bg-transparent text-[12.5px] font-bold text-ink hover:bg-ink hover:text-paper"
+        className={className}
       >
         <AddIcon size={ICON_SIZE.button} aria-hidden />
-        Add a product
+        {label}
       </button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="New product" title="Add a product">

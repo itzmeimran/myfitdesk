@@ -7,7 +7,10 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
 import { SaleForm } from "./SaleForm";
 import type { ProductRow } from "../queries";
 
-export function SaleSheet({ product }: { product: ProductRow }) {
+const DEFAULT_TRIGGER =
+  "flex min-h-[46px] flex-1 items-center justify-center gap-2 border-[1.5px] border-line bg-transparent text-[12px] font-bold text-ink hover:border-ink";
+
+export function SaleSheet({ product, className }: { product: ProductRow; className?: string }) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -15,7 +18,7 @@ export function SaleSheet({ product }: { product: ProductRow }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex min-h-[46px] flex-1 items-center justify-center gap-2 bg-hi text-[12px] font-bold text-ink hover:bg-ink hover:text-hi"
+        className={className ?? DEFAULT_TRIGGER}
       >
         <SaleIcon size={ICON_SIZE.button} aria-hidden />
         Sell

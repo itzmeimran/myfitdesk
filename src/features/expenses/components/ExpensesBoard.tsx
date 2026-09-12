@@ -1,15 +1,22 @@
 "use client";
 
 import { useMemo } from "react";
-import Link from "next/link";
 import { deleteExpense } from "../actions";
-import { AddExpenseSheet } from "./AddExpenseSheet";
 import { EditExpenseSheet } from "./EditExpenseSheet";
 import { RecurringExpensesList } from "./RecurringExpensesList";
 import { SubmitButton } from "@/components/SubmitButton";
+import { SectionHeading } from "@/components/SectionHeading";
+import { KpiBand } from "@/components/KpiBand";
 import { DeleteIcon, RecurringIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 import { formatMinor } from "@/core/money/format";
 import type { ExpenseRow, RecurringExpenseRow } from "../queries";
+
+/** The entries table's track: date / category / paid to / amount / actions.
+ * "Paid to" is the column a phone drops — it is the one field the category
+ * and amount already imply most of. */
+const ENTRY_GRID =
+  "grid-cols-[58px_minmax(0,1fr)_auto_auto] lg:grid-cols-[76px_minmax(160px,1.4fr)_minmax(0,1fr)_130px_82px]";
 
 export function ExpensesBoard({
   expenses,
@@ -18,8 +25,7 @@ export function ExpensesBoard({
   isOwner,
   range,
   monthLabel,
-  monthHref,
-  allHref,
+  todayIso,
 }: {
   expenses: ExpenseRow[];
   recurringExpenses: RecurringExpenseRow[];
@@ -27,8 +33,7 @@ export function ExpensesBoard({
   isOwner: boolean;
   range: "month" | "all";
   monthLabel: string;
-  monthHref: string;
-  allHref: string;
+  todayIso: string;
 }) {
   const totalMinor = useMemo(() => expenses.reduce((sum, e) => sum + e.total_amount_minor, 0), [expenses]);
   const gstMinor = useMemo(() => expenses.reduce((sum, e) => sum + e.gst_amount_minor, 0), [expenses]);
@@ -40,6 +45,15 @@ export function ExpensesBoard({
     return [...map.entries()].sort((a, b) => b[1] - a[1]);
   }, [expenses]);
 
+  const recurringMonthlyMinor = useMemo(
+    () =>
+      recurringExpenses
+        .filter((r) => r.active && r.frequency === "monthly")
+        .reduce((sum, r) => sum + r.amount_minor, 0),
+    [recurringExpenses],
+  );
+  const activeRecurringCount = recurringExpenses.filter((r) => r.active).length;
+
   if (!isOwner) {
     return (
       <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
@@ -49,105 +63,145 @@ export function ExpensesBoard({
     );
   }
 
-  return (
-    <div className="flex flex-col gap-5">
-      <div className="flex border-[1.5px] border-line">
-        <Link
-          href={monthHref}
-          className={`flex min-h-[42px] flex-1 items-center justify-center text-[11.5px] font-bold ${
-            range === "month" ? "bg-ink text-paper" : "text-mute hover:bg-sand hover:text-ink"
-          }`}
-        >
-          {monthLabel}
-        </Link>
-        <Link
-          href={allHref}
-          className={`flex min-h-[42px] flex-1 items-center justify-center border-l-[1.5px] border-line text-[11.5px] font-bold ${
-            range === "all" ? "bg-ink text-paper" : "text-mute hover:bg-sand hover:text-ink"
-          }`}
-        >
-          All time
-        </Link>
-      </div>
+  const [largestName, largestMinor] = byCategory[0] ?? [null, 0];
+  const periodLabel = range === "month" ? monthLabel : "All time";
 
-      <div className="grid grid-cols-2 gap-2.5">
-        <div className="flex min-h-[92px] flex-col gap-1.5 border-[1.5px] border-line p-3">
-          <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">Total expenses</span>
-          <span className="font-display text-[21px] leading-none tracking-[-0.02em]">{formatMinor(totalMinor, currency)}</span>
-        </div>
-        <div className="flex min-h-[92px] flex-col gap-1.5 border-[1.5px] border-line p-3">
-          <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">GST included</span>
-          <span className="font-display text-[21px] leading-none tracking-[-0.02em]">{formatMinor(gstMinor, currency)}</span>
-        </div>
-      </div>
+  return (
+    <div className="flex flex-col gap-6 md:gap-7">
+      <KpiBand
+        heroFill="ink"
+        hero={{
+          label: "Total expenses",
+          value: formatMinor(totalMinor, currency),
+          note: `${periodLabel} · ${byCategory.length} categor${byCategory.length === 1 ? "y" : "ies"}`,
+        }}
+        items={[
+          {
+            label: "GST included",
+            value: formatMinor(gstMinor, currency),
+            note: gstMinor > 0 ? "Already inside the total" : "No tax-inclusive entries",
+          },
+          {
+            label: "Largest line",
+            value: largestName ?? "—",
+            note:
+              largestName && totalMinor > 0
+                ? `${formatMinor(largestMinor, currency)} · ${Math.round((largestMinor / totalMinor) * 100)}% of total`
+                : "Nothing recorded yet",
+          },
+          {
+            label: "Recurring",
+            value: formatMinor(recurringMonthlyMinor, currency),
+            note: `Per month, ${activeRecurringCount} active charge${activeRecurringCount === 1 ? "" : "s"}`,
+          },
+        ]}
+      />
 
       {byCategory.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">By category</span>
-          {byCategory.map(([category, minor]) => {
-            const share = totalMinor > 0 ? Math.round((minor / totalMinor) * 100) : 0;
-            return (
-              <div key={category} className="flex flex-col gap-1">
-                <div className="flex items-center justify-between text-[11.5px]">
-                  <span className="font-bold">{category}</span>
-                  <span className="text-mute">{formatMinor(minor, currency)}</span>
+        <section className="flex flex-col gap-3">
+          <SectionHeading label="Where it went" note="Share of total" />
+          <div className="border-[1.5px] border-line bg-paper">
+            {byCategory.map(([category, minor], i) => {
+              const share = totalMinor > 0 ? Math.round((minor / totalMinor) * 100) : 0;
+              const width = largestMinor > 0 ? Math.max(1.5, (minor / largestMinor) * 100) : 0;
+              return (
+                <div key={category} className="flex flex-col gap-2.5 border-b border-line px-4 py-4 md:px-5">
+                  <div className="flex items-baseline gap-3">
+                    <span className="text-[10.5px] font-bold tabular-nums text-mute3">
+                      {String(i + 1).padStart(2, "0")}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-[13px] font-bold">{category}</span>
+                    <span className="text-[11px] tabular-nums text-mute2">{share}%</span>
+                    <span className="min-w-[92px] text-right text-[13px] font-bold tabular-nums">
+                      {formatMinor(minor, currency)}
+                    </span>
+                  </div>
+                  <div className="h-1.5 bg-sand">
+                    <div
+                      className={`h-1.5 ${i === 0 ? "bg-accent" : "bg-ink"}`}
+                      style={{ width: `${width}%` }}
+                    />
+                  </div>
                 </div>
-                <div className="flex h-1.5 bg-sand">
-                  <span className="bg-ink" style={{ width: `${share}%` }} />
-                </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        </section>
       ) : null}
 
-      <div className="flex flex-col gap-2.5">
-        <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-          {expenses.length} expense{expenses.length === 1 ? "" : "s"}
-        </span>
-        {expenses.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-            <span className="font-display text-base">No expenses recorded</span>
-            <p className="text-[12px] text-mute">Record one below to start tracking operating costs.</p>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2">
-            {expenses.map((e) => (
-              <div key={e.id} className="flex items-center justify-between gap-2.5 border-[1.5px] border-line p-2.5">
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="flex items-center gap-1.5 truncate text-[12.5px] font-bold">
-                    {e.category}
-                    {e.is_recurring_generated ? <RecurringIcon size={11} className="flex-shrink-0 text-mute" aria-hidden /> : null}
-                  </span>
-                  <span className="truncate text-[10.5px] text-mute">
-                    {e.expense_date}
-                    {e.vendor ? ` · ${e.vendor}` : ""}
-                  </span>
-                </div>
-                <div className="flex flex-shrink-0 items-center gap-1.5">
-                  <span className="font-display text-[15px]">{formatMinor(e.total_amount_minor, currency)}</span>
-                  <EditExpenseSheet expense={e} />
-                  <form action={deleteExpense}>
-                    <input type="hidden" name="expenseId" value={e.id} />
-                    <SubmitButton
-                      pendingLabel=""
-                      className="flex h-8 w-8 items-center justify-center text-mute hover:text-accent"
-                    >
-                      <DeleteIcon size={15} aria-hidden />
-                    </SubmitButton>
-                  </form>
-                </div>
+      <section className="flex flex-col gap-3">
+        <SectionHeading
+          label="Entries"
+          note={`${expenses.length} expense${expenses.length === 1 ? "" : "s"}`}
+        />
+        <div className="border-[1.5px] border-line bg-paper">
+          {expenses.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 px-6 py-14 text-center">
+              <span className="font-display text-base">No expenses recorded</span>
+              <p className="text-[12px] text-mute">Record one to start tracking operating costs.</p>
+            </div>
+          ) : (
+            <>
+              <div
+                className={`grid gap-3 border-b-[1.5px] border-line px-4 py-3 text-[9.5px] font-bold uppercase tracking-[0.14em] text-mute2 md:px-5 ${ENTRY_GRID}`}
+              >
+                <span>Date</span>
+                <span>Category</span>
+                <span className="hidden lg:block">Paid to</span>
+                <span className="text-right">Amount</span>
+                <span className="sr-only">Actions</span>
               </div>
-            ))}
-          </div>
-        )}
-      </div>
+              {expenses.map((e) => (
+                <div
+                  key={e.id}
+                  className={`grid items-center gap-3 border-b border-line px-4 py-3 transition-colors hover:bg-sand/50 md:px-5 ${ENTRY_GRID}`}
+                >
+                  <span className="text-[11px] tabular-nums text-mute">{shortDate(e.expense_date)}</span>
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-[13px] font-bold">{e.category}</span>
+                    {e.is_recurring_generated ? (
+                      <RecurringIcon size={11} className="flex-shrink-0 text-mute2" aria-label="Generated by a recurring charge" />
+                    ) : null}
+                  </span>
+                  <span className="hidden min-w-0 truncate text-[12px] text-mute lg:block">{e.vendor ?? "—"}</span>
+                  <span className="text-right text-[13px] font-bold tabular-nums">
+                    {formatMinor(e.total_amount_minor, currency)}
+                  </span>
+                  <span className="flex items-center justify-end gap-1">
+                    <EditExpenseSheet expense={e} />
+                    <form action={deleteExpense}>
+                      <input type="hidden" name="expenseId" value={e.id} />
+                      <SubmitButton
+                        pendingLabel=""
+                        ariaLabel={`Delete ${e.category} expense`}
+                        className="flex h-9 w-9 items-center justify-center border-[1.5px] border-transparent text-mute2 transition-colors hover:border-accent/40 hover:text-accent md:h-8 md:w-8"
+                      >
+                        <DeleteIcon size={ICON_SIZE.button} aria-hidden />
+                      </SubmitButton>
+                    </form>
+                  </span>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      </section>
 
-      <AddExpenseSheet />
+      <RecurringExpensesList
+        recurringExpenses={recurringExpenses}
+        currency={currency}
+        todayIso={todayIso}
+      />
 
-      <div className="mt-2 border-t-[1.5px] border-line pt-5">
-        <RecurringExpensesList recurringExpenses={recurringExpenses} currency={currency} />
-      </div>
     </div>
   );
+}
+
+/** "12 Sep" — the design's compact entry date. */
+function shortDate(isoDate: string): string {
+  return new Date(`${isoDate}T00:00:00Z`).toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    timeZone: "UTC",
+  });
 }

@@ -27,17 +27,21 @@ export function SubmitButton({
   pendingLabel,
   className,
   icon,
+  ariaLabel,
 }: {
   children: React.ReactNode;
   pendingLabel: string;
   className: string;
   icon?: IconType;
+  /** For an icon-only button, whose visible children are a glyph. */
+  ariaLabel?: string;
 }) {
   const { pending } = useFormStatus();
   return (
     <button
       type="submit"
       disabled={pending}
+      aria-label={ariaLabel}
       className={`press-scale inline-flex items-center justify-center ${className} disabled:pointer-events-none disabled:opacity-60`}
     >
       <ButtonLabel icon={icon} pending={pending}>

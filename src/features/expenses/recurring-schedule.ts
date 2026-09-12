@@ -42,3 +42,34 @@ export function isWithinRecurringWindow(
   if (r.end_date && todayIso > r.end_date) return false;
   return true;
 }
+
+/** The next date this recurring expense is due to generate an expense, as an
+ * ISO date — the first occurrence on or after `todayIso`, stepping from
+ * `start_date` by the frequency. Returns null once the schedule has ended.
+ *
+ * Derived rather than stored: `recurring_expenses` has no "next run" column,
+ * and adding one would mean a second source of truth for something the cron
+ * already decides from `start_date` + `frequency` on every run. */
+export function nextChargeIso(
+  r: { frequency: RecurringFrequency; start_date: string; end_date: string | null },
+  todayIso: string,
+): string | null {
+  if (todayIso <= r.start_date) {
+    return r.end_date && r.start_date > r.end_date ? null : r.start_date;
+  }
+
+  const [sy, sm, sd] = r.start_date.split("-").map(Number);
+  const cursor = new Date(Date.UTC(sy, sm - 1, sd));
+  const today = new Date(`${todayIso}T00:00:00Z`);
+  // Bounded: at most ~5 years of weekly steps, so a very old start date can
+  // never spin here.
+  for (let i = 0; i < 300 && cursor.getTime() < today.getTime(); i += 1) {
+    if (r.frequency === "weekly") cursor.setUTCDate(cursor.getUTCDate() + 7);
+    else if (r.frequency === "monthly") cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+    else cursor.setUTCFullYear(cursor.getUTCFullYear() + 1);
+  }
+  const iso = cursor.toISOString().slice(0, 10);
+  if (iso < todayIso) return null;
+  if (r.end_date && iso > r.end_date) return null;
+  return iso;
+}

@@ -7,7 +7,13 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
 import { EditExpenseForm } from "./EditExpenseForm";
 import type { ExpenseRow } from "../queries";
 
-export function EditExpenseSheet({ expense }: { expense: ExpenseRow }) {
+export function EditExpenseSheet({
+  expense,
+  className = "flex h-9 w-9 flex-shrink-0 items-center justify-center border-[1.5px] border-transparent text-mute2 transition-colors hover:border-line hover:text-ink md:h-8 md:w-8",
+}: {
+  expense: ExpenseRow;
+  className?: string;
+}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -16,7 +22,7 @@ export function EditExpenseSheet({ expense }: { expense: ExpenseRow }) {
         type="button"
         onClick={() => setOpen(true)}
         aria-label={`Edit ${expense.category} expense`}
-        className="flex h-8 w-8 flex-shrink-0 items-center justify-center text-mute hover:text-ink"
+        className={className}
       >
         <EditIcon size={ICON_SIZE.button} aria-hidden />
       </button>

@@ -4315,6 +4315,78 @@ own badge — an organization can have more than one owner account.
   `payments`/`expenses`/etc.) exercises the other side, to confirm the live increment and the
   cross-owner isolation together.
 
+### Operations screens rebuilt from the imported design (Inventory, Product, Expenses, Transactions)
+
+A second Claude Design export ("Financial Reports UI Redesign" folder, file `Operations.dc.html` —
+the same folder's `Financial Reports.dc.html` was already implemented by the passes above) redesigns
+the four Operations screens. All four are rebuilt against it. **No migration, no schema change, no
+new data source** — every figure on these screens already existed; what changed is the layout.
+
+- **Three new shared primitives**, so the four screens share one implementation rather than four
+  copies: `src/components/PageHeader.tsx` (tracked eyebrow / large display title / summary line /
+  right-aligned actions), `src/components/KpiBand.tsx` (`KpiBand` — the bordered band whose first
+  cell is solid-filled; `KpiStrip` — the smaller no-hero variant), and
+  `src/components/SectionHeading.tsx` (the `LABEL ──── badge` rule, which the Financial Reports page
+  already rendered inline in two places). `src/core/ui/button-styles.ts` holds the design's
+  primary / secondary / danger / icon treatments as plain class strings — **not** a `<Button>`
+  component, because every button here is already one of four different elements (`<button>`,
+  `<Link>`, `SubmitButton`, `AsyncButton`) and wrapping all four would fight all four.
+- **The KPI band's hairlines are per-cell top/left borders on a grid pulled up and left by their own
+  width, clipped by an `overflow-hidden` wrapper** — not `gap` over a coloured container, and not
+  plain left borders. This matters because the band wraps: on a phone its four cells become two
+  rows, where `gap`-as-rule paints the container colour into the empty tail of the last row (a grey
+  block, observed) and left-only borders leave a wrapped row with no divider above it. The two
+  auto-fit minimum column widths live in `globals.css` as `.kpi-band`, since a Tailwind arbitrary
+  value can't carry a custom property through `repeat(auto-fit, minmax(...))` reliably.
+- **Responsive breakpoints here are NOT the design's.** The design has its own 248px sidebar and a
+  1320px content cap; this app's shell has a 240px sidebar and caps content at `max-w-4xl` (896px),
+  so at a 768px viewport the content column is only ~464px and at 1024px ~720px. Controls that the
+  design puts on one row at its own breakpoint therefore stack until `lg` here, and the 5-column
+  product table only appears at `xl`. **If you add a column or a control row to these screens,
+  measure against the content column, not the viewport.**
+- **Two capabilities were deliberately not faked.** The design's Inventory header has a "Stock take"
+  button — no such feature exists, so it is omitted rather than shipped dead. The Transactions
+  header's "Export" points at the existing Financial Reports Transaction Ledger CSV (owner-only),
+  which is the one real export this data has.
+- **Transactions' method filter is a real database filter** — `listPaymentsForBranch` gained a
+  `method` parameter, same reasoning as `duesOnly` (P3.3): filtering in the query keeps the total
+  count and the pager honest, which a client-side slice of one page could not. The **search box is
+  client-side over the loaded page** (a member-name search needs a join this query does not do), and
+  its placeholder says "on this page" rather than implying it reaches the whole history.
+- **`TransactionsList.tsx` receives already-built `ReceiptSheet` elements as `node` on each item**,
+  rather than re-plumbing that component's 35 props through a new client component. Grouping by day
+  and the search filter are the only things it owns; every prop stays wired exactly where it was.
+- **`recurring-schedule.ts` gained `nextChargeIso`** — the "next charge 1 Oct 2026" line. Derived
+  from `start_date` + `frequency`, not stored: `recurring_expenses` has no next-run column and
+  adding one would be a second source of truth for something the cron already recomputes every run.
+- Several existing sheet triggers gained `label`/`className` props (`AddProductSheet`,
+  `AddExpenseSheet`, `RecurringExpenseSheet`, `PurchaseSheet`, `SaleSheet`, `AdjustmentSheet`,
+  `EditProductSheet`, `EditExpenseSheet`, `DeleteProductButton`) so a page header can render them as
+  the design's primary button without a second copy of the sheet. `SubmitButton` gained `ariaLabel`
+  for the icon-only delete in the Expenses table.
+- **Verified in a real signed-in browser** (headless Chrome over CDP against the live project — see
+  [[verify-in-a-real-browser]]), not just `tsc` / `eslint` (0 errors) / `next build`, all clean.
+  Three products and five expenses were created **through the real UI** so the populated tables
+  could be checked, then deleted (both lists read 0 afterwards). Across all four screens at
+  320 / 375 / 414 / 768 / 1024 / 1280 / 1600px: **zero document overflow, zero console errors, zero
+  exceptions, and no element escaping `main`** — the only flagged overflow is the Inventory tab
+  strip, which is `overflow-x: auto` exactly as the design specifies. Method chips and amount
+  columns were measured to a single shared edge across rows.
+  **Four defects came out of that browser pass rather than from reading the code**, and all four
+  were invisible to the three checks: bottom-aligned KPI cells (a cell with no note sat lower than
+  its neighbours), the grey wrapped-row block described above, the 768px control-row overflow, and
+  payment-row method chips that didn't line up because the amount column was auto-sized.
+- **Not built: the design's fifth screen, "Edit product".** It is a full-page form; this app edits a
+  product in a bottom sheet (`EditProductSheet`), and it is also the one screen the design file
+  never wires up — `isEdit`/`fName`/`save` are in its markup but absent from its `renderVals`, so it
+  is unreachable in the design's own runtime. Building it would mean a new route duplicating the
+  existing sheet. Left as an open decision, not an oversight.
+- **Not verified**: the phone-width bottom-tab-bar and hamburger-drawer chrome were not separately
+  exercised (only the md+ sidebar layout was, at the four widths above), and no non-owner session
+  was driven through these screens — the staff/trainer branches (no Add product button, the
+  owner-only Expenses wall, the staff "payments you recorded" note) are reasoned from their role
+  gates rather than clicked through.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

@@ -6,7 +6,13 @@ import { RecurringIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { RecurringExpenseForm } from "./RecurringExpenseForm";
 
-export function RecurringExpenseSheet() {
+export function RecurringExpenseSheet({
+  label = "Add a recurring expense",
+  className = "flex min-h-[42px] items-center justify-center gap-2 border-[1.5px] border-line bg-transparent text-[11.5px] font-bold text-ink hover:border-ink",
+}: {
+  label?: string;
+  className?: string;
+} = {}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -14,10 +20,10 @@ export function RecurringExpenseSheet() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex min-h-[42px] items-center justify-center gap-2 border-[1.5px] border-line bg-transparent text-[11.5px] font-bold text-ink hover:border-ink"
+        className={className}
       >
         <RecurringIcon size={ICON_SIZE.button} aria-hidden />
-        Add a recurring expense
+        {label}
       </button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="New recurring expense" title="Recurring expense">

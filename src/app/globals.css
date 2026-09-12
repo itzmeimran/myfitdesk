@@ -173,3 +173,17 @@ body {
   }
 }
 
+
+/* The Operations design's KPI band (components/KpiBand.tsx). An auto-fit
+   track whose minimum column width differs between phone and desktop — a
+   Tailwind arbitrary value cannot carry a custom property through
+   `repeat(auto-fit, minmax(...))` reliably, so the two tracks live here and
+   the component only sets --kpi-min / --kpi-min-md. */
+.kpi-band {
+  grid-template-columns: repeat(auto-fit, minmax(var(--kpi-min, 150px), 1fr));
+}
+@media (min-width: 768px) {
+  .kpi-band {
+    grid-template-columns: repeat(auto-fit, minmax(var(--kpi-min-md, 200px), 1fr));
+  }
+}

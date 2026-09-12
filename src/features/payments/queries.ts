@@ -27,6 +27,11 @@ export async function listPaymentsForBranch(
    * keeps that same query shape rather than fetching everything and
    * filtering after the fact. */
   duesOnly = false,
+  /** Restricts to one payment method at the database level, for the
+   * Transactions screen's method filter — same reasoning as `duesOnly`:
+   * filtering here keeps the total count and the pager honest, which a
+   * client-side slice of one page could not. `null` means every method. */
+  method: PaymentRow["method"] | null = null,
 ): Promise<PaginatedPayments> {
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
@@ -38,6 +43,7 @@ export async function listPaymentsForBranch(
     .eq("branch_id", branchId);
 
   if (duesOnly) query = query.eq("status", "pending_confirmation");
+  if (method) query = query.eq("method", method);
 
   // created_at as a tiebreaker: backdated payments (Payment Date, see
   // paid-at.ts) can now land on the same calendar day, or even collide

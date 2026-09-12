@@ -1,16 +1,17 @@
 import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
-import { listPaymentsForBranch } from "@/features/payments/queries";
+import { listPaymentsForBranch, type PaymentRow } from "@/features/payments/queries";
 import { confirmPayment, cancelPendingPayment, refundPayment } from "@/features/payments/actions";
 import { ReceiptSheet } from "@/features/payments/components/ReceiptSheet";
+import { TransactionsList, type TransactionItem } from "@/features/payments/components/TransactionsList";
 import { getRevenueSummary, EMPTY_REVENUE } from "@/features/dashboard/queries";
 import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { formatMinor } from "@/core/money/format";
 import { methodLabel } from "@/features/payments/method-label";
 import { paymentDateLabel, differsByDay } from "@/features/payments/format-payment-date";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { NextPageIcon } from "@/core/ui/icons";
+import { NextPageIcon, ExportIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { listStaffDirectory } from "@/features/staff/queries";
 import { realName } from "@/core/text/display-name";
@@ -18,13 +19,26 @@ import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { AddPaymentGlobalSheet } from "@/features/payments/components/AddPaymentGlobalSheet";
 import { MembersPager } from "@/features/members/components/MembersPager";
+import { PageHeader } from "@/components/PageHeader";
+import { KpiBand } from "@/components/KpiBand";
+import { BTN_PRIMARY, BTN_SECONDARY } from "@/core/ui/button-styles";
 
 const PAGE_SIZES = [10, 25, 50, 100];
+
+/** The design's method filter. `null` is "All"; every other value is a real
+ * `payments.method` and is applied in the query, not in the browser. */
+const METHOD_FILTERS: { value: PaymentRow["method"] | null; label: string }[] = [
+  { value: null, label: "All" },
+  { value: "cash", label: "Cash" },
+  { value: "card", label: "Card" },
+  { value: "upi", label: "UPI" },
+  { value: "bank_transfer", label: "Bank" },
+];
 
 export default async function PaymentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ branch?: string; page?: string; pageSize?: string; dues?: string }>;
+  searchParams: Promise<{ branch?: string; page?: string; pageSize?: string; dues?: string; method?: string }>;
 }) {
   const sp = await searchParams;
   const ctx = await getSessionContext(resolveBranchParam(sp));
@@ -46,6 +60,8 @@ export default async function PaymentsPage({
   // page, so pagination and the "N payments" count both reflect the
   // filtered set, not the whole branch.
   const duesOnly = sp.dues === "1";
+  const method =
+    METHOD_FILTERS.find((m) => m.value !== null && m.value === sp.method)?.value ?? null;
 
   const supabase = await createClient();
   // P0.2: the Collected/Pending summary tiles are financial reporting —
@@ -55,7 +71,7 @@ export default async function PaymentsPage({
   const showFinancials = canSeeFinancialReports(ctx.role);
   const tz = ctx.currentBranch.timezone;
   const [{ payments, total }, revenue, staff, paymentGateway] = await Promise.all([
-    listPaymentsForBranch(supabase, ctx.organization.id, ctx.currentBranch.id, page, pageSize, duesOnly),
+    listPaymentsForBranch(supabase, ctx.organization.id, ctx.currentBranch.id, page, pageSize, duesOnly, method),
     showFinancials
       ? getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id, tz)
       : Promise.resolve(EMPTY_REVENUE),
@@ -86,146 +102,260 @@ export default async function PaymentsPage({
   const planEndDateBySubscriptionId = new Map((subscriptionRows ?? []).map((s) => [s.id, s.end_date]));
 
   const isOwner = ctx.role === "owner";
+  const base = `/dashboard/payments?branch=${ctx.currentBranch.id}${duesOnly ? "&dues=1" : ""}`;
+
+  // Rendered here (its links are server-side navigations) but handed to
+  // TransactionsList so it shares one row with that component's search box,
+  // as the design lays it out.
+  const methodFilterRow = (
+    <div className="flex w-full flex-shrink-0 overflow-x-auto border-[1.5px] border-line lg:w-auto">
+      {METHOD_FILTERS.map((f) => {
+        const selected = (f.value ?? null) === method;
+        return (
+          <Link
+            key={f.label}
+            href={f.value ? `${base}&method=${f.value}` : base}
+            className={`flex min-h-[42px] flex-1 flex-shrink-0 items-center justify-center px-4 text-[12.5px] transition-colors lg:flex-none lg:px-5 ${
+              selected ? "bg-ink font-bold text-paper" : "text-mute hover:text-ink"
+            }`}
+          >
+            {f.label}
+          </Link>
+        );
+      })}
+    </div>
+  );
+
+  const items: TransactionItem[] = payments.map((p) => {
+    const isPending = p.status === "pending_confirmation";
+    const memberName = memberNames.get(p.member_id) ?? "Member";
+    const planName = p.subscription_id ? planNamesBySubscriptionId.get(p.subscription_id) : null;
+    const title = planName ? `${planName} renewal` : `${methodLabel(p.method)} payment`;
+    const paymentDay = paymentDateLabel(p.paid_at, tz);
+    // "(recorded X)" only when the entry date genuinely differs from the
+    // payment date — the common case (recorded the same day) is just the
+    // one date, matching the pre-existing row shape.
+    const dateSegment = differsByDay(p.paid_at, p.created_at, tz)
+      ? `${paymentDay} (recorded ${paymentDateLabel(p.created_at, tz)})`
+      : paymentDay;
+    const subtitle = `${title} · ${dateSegment}`;
+
+    return {
+      id: p.id,
+      search: `${memberName} ${title} ${methodLabel(p.method)}`.toLowerCase(),
+      dayKey: dayKeyInZone(p.paid_at, tz),
+      dayLabel: dayLabelInZone(p.paid_at, tz),
+      amountMinor: p.amount_minor,
+      currency: p.currency,
+      node: (
+        <ReceiptSheet
+          className="flex w-full items-center gap-3.5 border-b border-line px-4 py-3.5 text-left transition-colors last:border-b-0 hover:bg-sand/50 md:px-5 lg:grid lg:grid-cols-[minmax(0,1fr)_132px_150px]"
+          memberName={memberName}
+          memberPhone={memberPhones.get(p.member_id) ?? null}
+          amountMinor={p.amount_minor}
+          currency={p.currency}
+          method={p.method}
+          status={p.status}
+          reference={p.reference}
+          paidAt={p.paid_at}
+          createdAt={p.created_at}
+          timeZone={tz}
+          branchName={branchNamesById.get(p.branch_id) ?? null}
+          collectedByName={p.recorded_by ? staffNamesById.get(p.recorded_by) ?? null : null}
+          provider={p.provider}
+          providerMetadata={p.provider_metadata}
+          invoiceNumber={p.invoice_number}
+          baseAmountMinor={p.base_amount_minor}
+          gstPercent={p.gst_percent}
+          gstAmountMinor={p.gst_amount_minor}
+          paymentLinkUrl={p.payment_link_url}
+          gatewayConnected={gatewayConnected}
+          paymentId={p.id}
+          canConfirm={isOwner && isPending}
+          confirmAction={confirmPayment}
+          rejectAction={cancelPendingPayment}
+          canRefund={isOwner}
+          refundAction={refundPayment}
+          gymName={ctx.organization.name}
+          gymLogoUrl={ctx.organization.logo_url}
+          gymContactPhone={ctx.organization.contact_phone}
+          gymContactEmail={ctx.organization.contact_email}
+          gymAddressLine={ctx.organization.address_line}
+          gymCity={ctx.organization.city}
+          gymState={ctx.organization.state}
+          gymPostalCode={ctx.organization.postal_code}
+          gymCountry={ctx.organization.country}
+          planName={planName ?? null}
+          nextExpiryOn={p.subscription_id ? planEndDateBySubscriptionId.get(p.subscription_id) ?? null : null}
+        >
+          <span className="flex min-w-0 flex-1 items-center gap-3.5">
+            <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center bg-sand text-[10.5px] font-bold text-mute">
+              {initialsOf(memberName)}
+            </span>
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="truncate text-[13.5px] font-bold tracking-[-0.005em]">{memberName}</span>
+              <span className="truncate text-[11px] text-mute">{subtitle}</span>
+            </span>
+          </span>
+          <span className="hidden w-fit border-[1.5px] border-line px-2 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] text-mute lg:block">
+            {isPending ? "Awaiting" : methodLabel(p.method)}
+          </span>
+          <span className="flex flex-shrink-0 items-center justify-end gap-3.5">
+            <span className="flex flex-col items-end gap-0.5">
+              <span className={`text-[14px] font-bold tabular-nums ${isPending ? "text-accent" : ""}`}>
+                {formatMinor(p.amount_minor, p.currency)}
+              </span>
+              {isPending ? (
+                <span className="text-[9px] font-bold uppercase tracking-[0.08em] text-accent">Due</span>
+              ) : null}
+            </span>
+            <NextPageIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute3" aria-hidden />
+          </span>
+        </ReceiptSheet>
+      ),
+    };
+  });
+
+  const periodSummary =
+    payments.length > 0
+      ? `${total} payment${total === 1 ? "" : "s"} · ${paymentDateLabel(
+          payments[payments.length - 1].paid_at,
+          tz,
+        )} – ${paymentDateLabel(payments[0].paid_at, tz)}`
+      : `${total} payment${total === 1 ? "" : "s"}`;
 
   return (
-    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
+    <div className="flex flex-col gap-6 px-4 py-6 md:gap-7 md:px-8 md:py-9">
       <RealtimeRefresher table="payments" filter={`branch_id=eq.${ctx.currentBranch.id}`} />
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex flex-col gap-1">
-          <h1 className="font-display text-2xl tracking-[-0.025em]">
-            {duesOnly ? "Outstanding dues" : "Transactions"}
-          </h1>
-          {duesOnly ? (
-            <Link
-              href={`/dashboard/payments?branch=${ctx.currentBranch.id}`}
-              className="text-[11px] font-bold text-accent"
-            >
-              ← All transactions
-            </Link>
-          ) : null}
-        </div>
-        <AddPaymentGlobalSheet />
-      </div>
+
+      <PageHeader
+        eyebrow="Operations"
+        title={duesOnly ? "Outstanding dues" : "Transactions"}
+        subtitle={periodSummary}
+        actions={
+          <>
+            <AddPaymentGlobalSheet label="Add payment" className={BTN_PRIMARY} />
+            {/* The one export this screen genuinely has: Financial Reports'
+                own Transaction Ledger CSV, which is the same payments plus
+                refunds and expenses. Owner-only, like that report itself. */}
+            {isOwner ? (
+              <Link
+                href={`/dashboard/reports/export?branch=${ctx.currentBranch.id}&cat=accounts&report=transaction-ledger`}
+                className={BTN_SECONDARY}
+              >
+                <ExportIcon size={ICON_SIZE.button} aria-hidden />
+                Export
+              </Link>
+            ) : null}
+          </>
+        }
+      />
+
+      {duesOnly ? (
+        <Link
+          href={`/dashboard/payments?branch=${ctx.currentBranch.id}`}
+          className="w-fit text-[11.5px] font-bold text-accent"
+        >
+          ← All transactions
+        </Link>
+      ) : null}
 
       {showFinancials ? (
-        <div className="flex gap-2.5 sm:max-w-sm">
-          <div className="flex flex-1 flex-col gap-1 border-[1.5px] border-line p-2.5">
-            <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">Collected</span>
-            <span className="font-display text-[17px] tracking-[-0.02em]">
-              {formatMinor(revenue.collectedMinor, revenue.currency)}
-            </span>
-          </div>
-          <div className="flex flex-1 flex-col gap-1 border-[1.5px] border-line p-2.5">
-            <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">Pending</span>
-            <span className="font-display text-[17px] tracking-[-0.02em] text-accent">
-              {formatMinor(revenue.pendingMinor, revenue.currency)}
-            </span>
-          </div>
-        </div>
+        <KpiBand
+          heroFill="accent"
+          hero={{
+            label: "Collected",
+            value: formatMinor(revenue.collectedMinor, revenue.currency),
+            note: "Cleared payments on this branch",
+          }}
+          items={[
+            {
+              label: "Pending",
+              value: formatMinor(revenue.pendingMinor, revenue.currency),
+              tone: revenue.pendingMinor > 0 ? "accent" : "positive",
+              note: revenue.pendingMinor > 0 ? "Awaiting confirmation" : "Nothing overdue",
+            },
+            {
+              label: "Payments",
+              value: String(total),
+              note: duesOnly ? "Awaiting confirmation" : method ? `Paid by ${methodLabel(method)}` : "In this view",
+            },
+            {
+              label: "Average",
+              value:
+                payments.length > 0
+                  ? formatMinor(
+                      Math.round(payments.reduce((sum, p) => sum + p.amount_minor, 0) / payments.length),
+                      payments[0].currency,
+                    )
+                  : formatMinor(0, revenue.currency),
+              note: "Per payment on this page",
+            },
+          ]}
+        />
       ) : (
         // Staff see only the payments they recorded (migration 0025), so a
         // "Collected" total here would be a fraction of the branch's real
         // takings shown as if it were the whole. Say what the list is
         // instead of showing a number that means something else.
-        <p className="border-[1.5px] border-line p-2.5 text-[11px] leading-relaxed text-mute sm:max-w-sm">
+        <p className="border-[1.5px] border-line bg-paper p-3.5 text-[11.5px] leading-relaxed text-mute">
           Payments you recorded. Branch totals are visible to the gym owner.
         </p>
       )}
 
-      <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-        {total} payment{total === 1 ? "" : "s"}
-      </span>
-
       {payments.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
+        <>
+          {methodFilterRow}
+          <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
           <span className="font-display text-base">
-            {duesOnly ? "Nothing outstanding" : "No payments yet"}
+            {duesOnly ? "Nothing outstanding" : method ? "No payments by this method" : "No payments yet"}
           </span>
           <p className="text-[12px] text-mute">
             {duesOnly
               ? "Every UPI payment on this branch has been confirmed or rejected."
-              : "Record one from a member's page."}
-          </p>
-        </div>
+              : method
+                ? "Try another method, or clear the filter."
+                : "Record one from a member's page."}
+            </p>
+          </div>
+        </>
       ) : (
-        <div className="flex flex-col">
-          {payments.map((p) => {
-            const isPending = p.status === "pending_confirmation";
-            const planName = p.subscription_id ? planNamesBySubscriptionId.get(p.subscription_id) : null;
-            const title = planName ? `${planName} renewal` : `${methodLabel(p.method)} payment`;
-            const paymentDay = paymentDateLabel(p.paid_at, tz);
-            // "(recorded X)" only when the entry date genuinely differs from
-            // the payment date — the common case (recorded the same day) is
-            // just the one date, matching the pre-existing row shape.
-            const dateSegment = differsByDay(p.paid_at, p.created_at, tz)
-              ? `${paymentDay} (recorded ${paymentDateLabel(p.created_at, tz)})`
-              : paymentDay;
-            const subtitle = `${title} · ${dateSegment} · ${isPending ? "Awaiting" : methodLabel(p.method)}`;
-
-            return (
-              <ReceiptSheet
-                key={p.id}
-                className="flex w-full items-center gap-3 border-b border-line py-3 text-left transition-colors hover:bg-sand/40"
-                memberName={memberNames.get(p.member_id) ?? "Member"}
-                memberPhone={memberPhones.get(p.member_id) ?? null}
-                amountMinor={p.amount_minor}
-                currency={p.currency}
-                method={p.method}
-                status={p.status}
-                reference={p.reference}
-                paidAt={p.paid_at}
-                createdAt={p.created_at}
-                timeZone={tz}
-                branchName={branchNamesById.get(p.branch_id) ?? null}
-                collectedByName={p.recorded_by ? staffNamesById.get(p.recorded_by) ?? null : null}
-                provider={p.provider}
-                providerMetadata={p.provider_metadata}
-                invoiceNumber={p.invoice_number}
-                baseAmountMinor={p.base_amount_minor}
-                gstPercent={p.gst_percent}
-                gstAmountMinor={p.gst_amount_minor}
-                paymentLinkUrl={p.payment_link_url}
-                gatewayConnected={gatewayConnected}
-                paymentId={p.id}
-                canConfirm={isOwner && isPending}
-                confirmAction={confirmPayment}
-                rejectAction={cancelPendingPayment}
-                canRefund={isOwner}
-                refundAction={refundPayment}
-                gymName={ctx.organization.name}
-                gymLogoUrl={ctx.organization.logo_url}
-                gymContactPhone={ctx.organization.contact_phone}
-                gymContactEmail={ctx.organization.contact_email}
-                gymAddressLine={ctx.organization.address_line}
-                gymCity={ctx.organization.city}
-                gymState={ctx.organization.state}
-                gymPostalCode={ctx.organization.postal_code}
-                gymCountry={ctx.organization.country}
-                planName={planName ?? null}
-                nextExpiryOn={p.subscription_id ? planEndDateBySubscriptionId.get(p.subscription_id) ?? null : null}
-              >
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="truncate text-[13px] font-bold">
-                    {memberNames.get(p.member_id) ?? "Member"}
-                  </span>
-                  <span className="text-[10.5px] text-mute">{subtitle}</span>
-                </span>
-                <span className="flex flex-shrink-0 flex-col items-end gap-0.5">
-                  <span className={`text-[13px] font-bold ${isPending ? "text-accent" : ""}`}>
-                    {formatMinor(p.amount_minor, p.currency)}
-                  </span>
-                  {isPending ? (
-                    <span className="text-[9px] font-bold uppercase tracking-[0.08em] text-accent">Due</span>
-                  ) : null}
-                </span>
-                <NextPageIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute3" aria-hidden />
-              </ReceiptSheet>
-            );
-          })}
-        </div>
+        <TransactionsList items={items} filters={methodFilterRow} />
       )}
 
       <MembersPager total={total} page={page} pageSize={pageSize} unit="payments" pageSizes={PAGE_SIZES} />
     </div>
   );
+}
+
+/** "2026-09-08" in the branch's own timezone — the day-group key. */
+function dayKeyInZone(instant: string, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(instant));
+  return parts;
+}
+
+/** "MONDAY, 8 SEPTEMBER" — the design's day heading, in the branch's zone. */
+function dayLabelInZone(instant: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone,
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+  })
+    .format(new Date(instant))
+    .toUpperCase();
+}
+
+function initialsOf(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
 }

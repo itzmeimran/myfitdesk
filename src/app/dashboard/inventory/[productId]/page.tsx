@@ -32,7 +32,7 @@ export default async function ProductDetailPage({
   const branchSuffix = `?branch=${ctx.currentBranch.id}`;
 
   return (
-    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
+    <div className="flex flex-col gap-6 px-4 py-6 md:px-8 md:py-9">
       <ProductDetailView
         product={product}
         imageUrl={imageUrl}
@@ -40,6 +40,7 @@ export default async function ProductDetailPage({
         isOwner={ctx.role === "owner"}
         canSell={ctx.role === "owner" || ctx.role === "staff"}
         branchSuffix={branchSuffix}
+        timeZone={ctx.currentBranch.timezone}
       />
     </div>
   );
