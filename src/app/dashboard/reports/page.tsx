@@ -15,6 +15,7 @@ import { getReportView } from "@/features/financial-reports/service";
 import { ReportTable } from "@/features/financial-reports/components/ReportTable";
 import { ReportTabs } from "@/features/financial-reports/components/ReportTabs";
 import { ReportPendingContent } from "@/features/financial-reports/components/ReportPendingContent";
+import { ReportCategoryViewTracker } from "@/features/financial-reports/components/ReportCategoryViewTracker";
 import { CsvIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
@@ -159,6 +160,10 @@ export default async function ReportsPage({
 
   return (
     <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
+      {/* Marks this category "seen" for the signed-in owner once the page
+          has actually mounted, clearing its sidebar badge — see the
+          tracker's own comment for why not during this server render. */}
+      <ReportCategoryViewTracker category={category.id} />
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">

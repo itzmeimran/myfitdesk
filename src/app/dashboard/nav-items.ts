@@ -20,7 +20,7 @@ import {
   TrendUpIcon,
   type IconType,
 } from "@/core/ui/icons";
-import { REPORT_CATEGORIES, REPORT_COUNT, type ReportCategoryId } from "@/features/financial-reports/catalog";
+import { REPORT_CATEGORIES, type ReportCategoryId } from "@/features/financial-reports/catalog";
 
 // Plain data, deliberately NOT in a "use client" file. dashboard-chrome.tsx (a
 // Client Component) and layout.tsx (a Server Component, for its Suspense
@@ -42,9 +42,15 @@ export type NavChild = {
   icon?: IconType;
   /** Same rule as NavItem.roles — presentation only; RLS/the route is the gate. */
   roles?: readonly string[];
-  /** A real count shown as plain muted text on the right (each report
-   * category's own report count). */
+  /** A real count shown as plain muted text on the right. Not currently
+   * used by anything live — see `reportCategoryId` for the Financial
+   * Reports children, which get a live accent badge instead. */
   count?: number;
+  /** Set on each Financial Reports category child. NavList looks this up
+   * against ReportBadgesProvider's live per-category "unseen activity"
+   * count (migration 0061) instead of rendering `count` as a static
+   * number — see that migration's own comment for what "unseen" means. */
+  reportCategoryId?: ReportCategoryId;
   /** Active even when this child's query param is absent from the URL — the
    * first report category, which is what bare /dashboard/reports shows. */
   isDefault?: boolean;
@@ -64,9 +70,15 @@ export type NavItem = {
    * `canSeeFinancialReports`), and the route itself refuses a staff or
    * trainer session independently of this list. */
   roles?: readonly string[];
-  /** A real count shown as a filled pill beside the label — currently only
-   * Financial Reports' total report count. Never decorative. */
+  /** A real, static count shown as a filled pill beside the label. Not
+   * currently used by anything — Financial Reports used to carry its fixed
+   * report-type total here (REPORT_COUNT) until it became a live badge; see
+   * `liveBadgeFromChildren`. */
   badge?: number;
+  /** True for the Financial Reports group: its pill is the *sum* of its
+   * own children's live `reportCategoryId` counts (ReportBadgesProvider),
+   * recomputed by NavList on every render — not a static `badge` number. */
+  liveBadgeFromChildren?: boolean;
   /** Present for a group: the links it expands to. */
   children?: NavChild[];
 };
@@ -128,12 +140,12 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Financial Reports",
     icon: ReportsIcon,
     roles: ["owner"],
-    badge: REPORT_COUNT,
+    liveBadgeFromChildren: true,
     children: REPORT_CATEGORIES.map((c, i) => ({
       href: `/dashboard/reports?cat=${c.id}`,
       label: c.name,
       icon: REPORT_CATEGORY_ICONS[c.id],
-      count: c.reports.length,
+      reportCategoryId: c.id,
       isDefault: i === 0,
     })),
   },

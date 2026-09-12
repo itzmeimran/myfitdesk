@@ -11,6 +11,8 @@ import { NavigationPendingProvider } from "@/components/NavigationPending";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { BillingBanner } from "@/features/billing/components/BillingBanner";
 import { SubscriptionStatusPill } from "@/features/billing/components/SubscriptionStatusPill";
+import { getReportCategoryBadges, ZERO_REPORT_BADGES } from "@/features/financial-reports/badges";
+import { ReportBadgesProvider } from "@/features/financial-reports/components/ReportBadgesProvider";
 import { DashboardChrome } from "./dashboard-chrome";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { BOTTOM_TABS } from "./nav-items";
@@ -48,11 +50,15 @@ function SidebarFallback() {
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const ctx = await getSessionContext();
   const supabase = await createClient();
-  // The only query this layout still runs. The per-branch counts that used
-  // to be computed here on every navigation now load when the branch-switch
-  // sheet is actually opened (getBranchSwitchStats), and the bell no longer
-  // re-fetches this number client-side on top of it.
+  // The per-branch counts that used to be computed here on every navigation
+  // now load when the branch-switch sheet is actually opened
+  // (getBranchSwitchStats), and the bell no longer re-fetches this number
+  // client-side on top of it.
   const unreadNotifications = await countUnreadNotifications(supabase, ctx.organization.id);
+  // Only an owner ever sees the Financial Reports nav group (nav-items.ts:
+  // roles: ["owner"]) — skip the round trip entirely for staff/trainer.
+  const reportBadges =
+    ctx.role === "owner" ? await getReportCategoryBadges(supabase, ctx.organization.id) : ZERO_REPORT_BADGES;
 
   return (
     <ToastProvider>
@@ -61,6 +67,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       userId={ctx.userId}
       initialCount={unreadNotifications}
     >
+    <ReportBadgesProvider organizationId={ctx.organization.id} userId={ctx.userId} initialBadges={reportBadges}>
     {/* Wraps sidebar, header and page alike so a click in any of them —
         a report tab, a sidebar category, a pager — shares one pending
         state and one progress bar. See NavigationPending.tsx for why
@@ -153,6 +160,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       </div>
     </div>
     </NavigationPendingProvider>
+    </ReportBadgesProvider>
     </UnreadNotificationsProvider>
     </ToastProvider>
   );

@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { PendingLink, useNavigationPending } from "@/components/NavigationPending";
 import { ChevronIcon, SpinnerIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
+import { useReportCategoryBadges } from "@/features/financial-reports/components/ReportBadgesProvider";
 import { isNavHrefActive, navItemsForRole, withBranchParam, type NavChild, type NavItem } from "./nav-items";
 
 /**
@@ -34,6 +35,7 @@ export function NavList({
   const branch = searchParams.get("branch");
   const { pendingHref } = useNavigationPending();
   const pendingTarget = pendingHref ? parseHref(pendingHref) : null;
+  const reportBadges = useReportCategoryBadges();
 
   const isPendingFor = (href: string, isDefault?: boolean) =>
     pendingTarget !== null && isNavHrefActive(href, pendingTarget.pathname, pendingTarget.params, isDefault);
@@ -51,6 +53,7 @@ export function NavList({
             rowMinHeightClass={rowMinHeightClass}
             isPendingFor={isPendingFor}
             onNavigate={onNavigate}
+            reportBadges={reportBadges}
           />
         ) : (
           <PendingLink
@@ -87,6 +90,7 @@ function NavGroup({
   rowMinHeightClass,
   isPendingFor,
   onNavigate,
+  reportBadges,
 }: {
   item: NavItem & { children: NavChild[] };
   pathname: string;
@@ -95,8 +99,17 @@ function NavGroup({
   rowMinHeightClass: string;
   isPendingFor: (href: string, isDefault?: boolean) => boolean;
   onNavigate?: () => void;
+  reportBadges: ReturnType<typeof useReportCategoryBadges>;
 }) {
   const active = item.children.some((c) => isNavHrefActive(c.href, pathname, searchParams, c.isDefault));
+
+  // Financial Reports' pill is the sum of its own children's live
+  // "unseen activity" counts (ReportBadgesProvider) rather than the fixed
+  // report-type total this used to carry — see nav-items.ts's own comment
+  // on `liveBadgeFromChildren`.
+  const liveBadge = item.liveBadgeFromChildren
+    ? item.children.reduce((sum, c) => sum + (c.reportCategoryId ? reportBadges[c.reportCategoryId] ?? 0 : 0), 0)
+    : item.badge;
 
   // Adjust-during-render (the same pattern PeriodSelector uses): opens
   // automatically the first time the group becomes active, but a manual
@@ -122,8 +135,10 @@ function NavGroup({
       >
         <item.icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
         <span className="flex-1 truncate text-left">{item.label}</span>
-        {item.badge !== undefined ? (
-          <span className="flex-shrink-0 bg-hi px-1.5 py-0.5 text-[10px] font-bold text-ink">{item.badge}</span>
+        {liveBadge !== undefined && liveBadge > 0 ? (
+          <span className="flex h-[17px] min-w-[17px] flex-shrink-0 items-center justify-center bg-accent px-1 text-[9px] font-bold text-paper">
+            {liveBadge > 9 ? "9+" : liveBadge}
+          </span>
         ) : null}
         <ChevronIcon
           size={13}
@@ -151,6 +166,12 @@ function NavGroup({
                 <span className="flex-1 truncate">{child.label}</span>
                 {childPending ? (
                   <SpinnerIcon size={13} className="flex-shrink-0 animate-spin text-mute3" aria-hidden />
+                ) : child.reportCategoryId ? (
+                  reportBadges[child.reportCategoryId] > 0 ? (
+                    <span className="flex h-[16px] min-w-[16px] flex-shrink-0 items-center justify-center bg-accent px-1 text-[9px] font-bold text-paper">
+                      {reportBadges[child.reportCategoryId] > 9 ? "9+" : reportBadges[child.reportCategoryId]}
+                    </span>
+                  ) : null
                 ) : child.count !== undefined ? (
                   <span className="flex-shrink-0 text-[10.5px] text-mute3">{child.count}</span>
                 ) : null}

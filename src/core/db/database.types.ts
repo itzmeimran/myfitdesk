@@ -952,6 +952,26 @@ export type Database = {
           },
         ];
       };
+      /** migration 0061 — per-(user, organization, category) "last viewed"
+       * marks backing the Financial Reports sidebar's live badges. No
+       * embed anywhere reaches this from another table, so Relationships
+       * stays empty (unlike notification_reads above). */
+      report_category_views: {
+        Row: {
+          user_id: string;
+          organization_id: string;
+          category: string;
+          last_viewed_at: string;
+        };
+        Insert: {
+          user_id: string;
+          organization_id: string;
+          category: string;
+          last_viewed_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["report_category_views"]["Insert"]>;
+        Relationships: [];
+      };
       /** migration 0046 — the encrypted gateway secrets, split off
        * payment_gateway_integrations so a staff `select=*` can no longer
        * reach them (audit M-14). Owner-only RLS. */
@@ -1529,6 +1549,14 @@ export type Database = {
       unread_notification_count: {
         Args: { p_org: string };
         Returns: number;
+      };
+      /** migration 0061 — one row per Financial Reports category, each
+       * counting real activity since the caller's own last-viewed mark
+       * (report_category_views). See the migration's own comment for the
+       * category -> source-table mapping. */
+      report_category_badges: {
+        Args: { p_org: string };
+        Returns: { category: string; unread_count: number }[];
       };
       /** migration 0052 — names/roles only, no email, phone or username.
        * staff_memberships_select is owner-or-self since M-15 (0052), so this is

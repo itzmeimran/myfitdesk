@@ -4069,6 +4069,66 @@ Nothing is waiting on the owner:
   nothing about component state. **Use it for any new dropdown in the app** — the other native
   `<select>`s (staff forms, settings, payments) were left alone because they weren't asked about.
 
+### Financial Reports sidebar badges made real and per-owner (migration `0061`)
+
+The 18/5/4/3/3/3 numbers the Financial Reports sidebar group has shown since the "hero-tile fill,
+sortable/filterable tables, sidebar badges" pass were `REPORT_COUNT`/`c.reports.length` —  fixed
+counts of how many *report types* exist in each category, never anything that happens. The user
+flagged these as the "hardcoded badges" to fix: real, live "unseen activity" counts that clear to
+zero for the viewing owner the moment they open that category, and must never clear a co-owner's
+own badge — an organization can have more than one owner account.
+
+- **What "unseen" means, per category** — the real source table each category's reports are
+  actually built from (`financial-reports/service.ts`): revenue → `payments`, memberships →
+  `member_subscriptions`, sales → `inventory_sales`, expenses → `expenses`, accounts → `payments` +
+  `expenses` (Branch Comparison/Transaction Ledger/Account Summary have no dedicated table of their
+  own — they're downstream of exactly those two). A category's badge is the count of rows in its
+  source table(s) created after this owner last opened it.
+- **`report_category_views`** (one row per `(user_id, organization_id, category)`, RLS restricted
+  to `user_id = auth.uid()` for select/insert/update) is the per-owner "last viewed" mark — same
+  shape as `notification_reads` (0024) and for the same reason: absence of a row means "never
+  viewed", so a category starts as new rather than silently pre-read, and no owner can clear a
+  co-owner's row even with a hand-written PostgREST call. Existing owners are backfilled to "caught
+  up right now" at migration time (same rollout-safety reasoning as 0028's 365-day trial backfill)
+  — without it, every payment/membership/sale/expense a gym has ever recorded would count as new
+  the first time an existing owner saw the rebuilt sidebar.
+- **`report_category_badges(p_org uuid)`** is one round trip for all five counts — SECURITY
+  INVOKER, so a staff or trainer session calling it directly (bypassing the owner-only nav item)
+  only ever counts what their own RLS already lets them see, never a privilege escalation. Both
+  revokes applied per this project's own recorded trap (0038/0040/0052), though not
+  security-critical here.
+- **Marking a category viewed happens client-side, on mount, never during the page's own server
+  render.** `ReportCategoryViewTracker` (a `useEffect` calling the new `markReportCategoryViewed`
+  Server Action) sits on `/dashboard/reports`. Next prefetches a hovered or in-viewport `<Link>`'s
+  RSC payload ahead of an actual click (see the "Navigation loading states" pass above) — a
+  mutation during that render would clear a badge nobody actually looked at yet.
+- **`ReportBadgesProvider`** mirrors `UnreadNotificationsProvider`'s shape closely: one realtime
+  subscription for the whole dashboard shell, mounted once in `dashboard/layout.tsx`, local
+  increment/decrement instead of a full refresh, resynced from the server-computed value on every
+  full navigation. `INSERT` on `payments`/`member_subscriptions`/`inventory_sales`/`expenses`
+  (org-scoped) bumps the relevant categories live; an `INSERT`/`UPDATE` on `report_category_views`
+  filtered to `user_id=eq.<this user>` zeroes a category the instant *this* owner marks it viewed
+  from any tab/device — filtered by user id, so a co-owner's own write is invisible to this client,
+  which is what actually delivers the isolation the user asked for (RLS is the enforcement; this is
+  just what makes it visible live rather than only on next navigation). Only mounted with real data
+  for an owner — `dashboard/layout.tsx` skips the RPC entirely for staff/trainer, who never see this
+  nav group, and the provider degrades to all-zero outside itself.
+- **`inventory_sales` and `expenses` added to the `supabase_realtime` publication** — `payments`/
+  `member_subscriptions` were already in it (0013).
+- Verified: `tsc`, `eslint` (0 errors) and `next build` all clean, including the new
+  `report_category_views` table and `report_category_badges` function types added to
+  `database.types.ts` (Relationships: `[]` for the table — nothing embeds it — per this file's own
+  documented gotcha on why that field can't be skipped). `npm test`'s three existing suites
+  (renewal/payment-flow/billing-status, unrelated to this change) still pass.
+- **Not verified**: this session had no Supabase egress or credentials, so migration `0061` has not
+  run against the live project, and there was no signed-in browser pass — the realtime increment/
+  decrement, the backfill's exact row counts against real production data, and the sidebar's visual
+  badge (bg-accent pill, matching the Notifications badge's own styling rather than the old bg-hi
+  static pill) are type-checked and production-built but unclicked. Apply the migration, then open
+  Financial Reports as one owner while a second owner account (or a direct SQL insert into
+  `payments`/`expenses`/etc.) exercises the other side, to confirm the live increment and the
+  cross-owner isolation together.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
