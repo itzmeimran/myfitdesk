@@ -11,3 +11,8 @@ export const PRODUCT_IMAGE_MAX_SIZE_LABEL = "4 MB";
 export const CLIENT_RESIZE_THRESHOLD_BYTES = 1024 * 1024;
 /** Longest edge the browser downscales to before upload. */
 export const CLIENT_RESIZE_MAX_EDGE = 1600;
+/** Shown when an iPhone HEIC photo reaches a browser that can't convert it
+ * (Chrome/Firefox on desktop) — Safari converts it to JPEG before upload,
+ * and the server can't decode HEIC at all. */
+export const HEIC_UNSUPPORTED =
+  "This is an iPhone HEIC photo, which this browser can't convert. Open it, export or share it as JPG, and upload that.";

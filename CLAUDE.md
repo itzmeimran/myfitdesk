@@ -53,16 +53,14 @@ categories, product images, product delete, and a real dropdown").
    change dims the figures; groups open to the active page; cmd/ctrl-click still opens a new tab.
 2. **Bulk Reminders real send** — no organization has a connected WhatsApp integration or an MSG91
    template configured, and the live DB has **0** bulk runs.
-3. **Inventory images and product delete against real data** — the live DB has **0** products with
-   an image and **0** soft-deleted products.
+3. ~~Inventory images and product delete against real data~~ — **done 2026-09-12**, on the live site
+   and locally against the live DB, including R2 object removal. See that section's tracker.
 4. **Report tables past one page**, and the date filter actually narrowing rows — seeded data never
    has enough rows in one report.
 
 **Pending — needs the owner, not code:**
-- **R2 env vars on Vercel Production** (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
-  `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`). Product images are R2-only with no Supabase
-  fallback; they're in `.env.local` but unconfirmed on Vercel, where uploads are refused without
-  them.
+- ~~R2 env vars on Vercel Production~~ — **confirmed present 2026-09-12** by a real upload on the
+  live site (thumbnail served from R2). Nothing to do.
 - **A messaging channel for Bulk Reminders** — a Meta app with approved templates (including the
   new `membership_due` / `membership_expired`), or MSG91 DLT templates (`MSG91_RENEWAL_TEMPLATE_ID`,
   `MSG91_EXPIRING_TEMPLATE_ID`, `MSG91_EXPIRED_TEMPLATE_ID`). It sends nothing until one exists.
@@ -3933,20 +3931,38 @@ write read back from the database or R2 rather than trusted from the screen:
   Weekly/Monthly/Yearly. Zero console errors across every run.
 - Test product (with its ledger + purchase rows) and test expense deleted afterwards.
 
-Not verified:
-- The category dropdown's reset after a successful add. `AddProductForm` closes its sheet on
-  success, which unmounts the form, so the `reset` listener never gets a chance to run there.
-- A HEIC photo from an iPhone. Chrome can't decode HEIC in `createImageBitmap`, so it skips the
-  browser downscale and is sent as-is; the server then relies on Sharp's HEIC support, which
-  wasn't tested.
-- The actual deployed site. Everything above ran on a local `next start`.
+Closed in a follow-up pass (2026-09-12):
+- [x] **The live site** (`27bec11` deployed): signed in on https://myfitdesk.vercel.app, added a
+  product with an image (thumbnail from R2), then deleted it — the R2 object was gone afterwards and
+  the row soft-deleted. Test row cleaned up.
+- [x] **The add form comes back clean after a save**, checked on the live site: reopening "Add a
+  product" shows an empty name, the category placeholder with an empty submitted value, and no
+  leftover preview. (It's a fresh mount — the sheet unmounts the form on success — so the `reset`
+  listener in `Select` is what covers forms that reset while staying mounted.)
+- [x] **HEIC — found and fixed a real gap.** Sharp's prebuilt libheif decodes AVIF only
+  (`sharp.format.heif.input.fileSuffix` is `[".avif"]`), so a HEIC reaching the server can't be
+  read. Worse, Chrome on Windows reports an **empty MIME type** for `.heic`, so the picker's
+  "Choose an image file." check fired first and gave a misleading message. Now: `isHeic()` (MIME or
+  `.heic`/`.heif` extension) is checked before the MIME test on both sides; the picker always tries
+  the browser conversion for a HEIC whatever its size, and keeps the JPEG even when it's larger;
+  if the browser can't convert it, the picker stops with `HEIC_UNSUPPORTED` ("…export or share it
+  as JPG…") and uploads nothing; the server returns the same message if one ever arrives.
+  Verified in Chrome with a HEIC-headed file: message shown, no preview, file input cleared; a
+  PNG still previews and is sent unchanged; a 3.8 MB JPEG is still downscaled.
 
-Waiting on the owner (not code):
-- [ ] **R2 env vars on Vercel.** Product images are R2-only by design — there is no Supabase
-  fallback. `.env.local` has all four `R2_*` vars; if Vercel Production doesn't, uploads are refused
-  with "Image storage isn't configured for this deployment" (the product still saves, without an
-  image) and existing images simply don't render. Add `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
-  `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME` there.
+Still not verified:
+- The **Safari conversion path** for HEIC (Safari's `createImageBitmap` decodes HEIC, so an iPhone
+  should get a JPEG uploaded). No Safari in this environment, and no real HEIC can be generated here.
+  iOS usually hands `accept="image/*"` inputs a JPEG anyway.
+- The server-side HEIC guard is unreachable through the UI (the picker clears the input first); it's
+  defence in depth, reasoned from the code.
+
+Nothing is waiting on the owner:
+- [x] **R2 env vars on Vercel — confirmed present** (2026-09-12), by uploading on the live site
+  rather than reading the dashboard: a product created on https://myfitdesk.vercel.app got a
+  thumbnail served from `r2.cloudflarestorage.com`. Product images are R2-only by design (no
+  Supabase fallback), so if those vars are ever removed, uploads are refused with "Image storage
+  isn't configured for this deployment" and the product still saves without an image.
 
 **How it works — the decisions worth knowing**
 

@@ -5,19 +5,28 @@ import { DeleteIcon, InventoryIcon, UploadImageIcon } from "@/core/ui/icons";
 import {
   CLIENT_RESIZE_MAX_EDGE,
   CLIENT_RESIZE_THRESHOLD_BYTES,
+  HEIC_UNSUPPORTED,
   MAX_PRODUCT_IMAGE_UPLOAD_BYTES,
   PRODUCT_IMAGE_MAX_SIZE_LABEL,
 } from "@/core/storage/product-image-limits";
+
+/** iPhone photos. The server's Sharp build decodes AVIF but not HEVC-based
+ * HEIC, so a HEIC file must be converted in the browser or not sent at all. */
+export function isHeic(file: File): boolean {
+  return /^image\/hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name);
+}
 
 /** Shrinks a large photo in the browser before it's sent — a phone camera
  * shot is routinely 5–10 MB, and Vercel refuses a function request body
  * over 4.5 MB before the server action ever runs. This is only the "get it
  * there" step; the server re-compresses to WebP with Sharp regardless, so
- * the quality chosen here barely matters. Returns the original file if the
- * browser can't decode it (e.g. HEIC on Chrome) — the size check then
- * decides. */
+ * the quality chosen here barely matters. A HEIC is always converted,
+ * whatever its size (Safari can decode it; Chrome can't). Returns the
+ * original file if the browser can't decode it — the caller decides what
+ * that means. */
 async function downscaleForUpload(file: File): Promise<File> {
-  if (file.size <= CLIENT_RESIZE_THRESHOLD_BYTES) return file;
+  const heic = isHeic(file);
+  if (!heic && file.size <= CLIENT_RESIZE_THRESHOLD_BYTES) return file;
   try {
     const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
     const scale = Math.min(1, CLIENT_RESIZE_MAX_EDGE / Math.max(bitmap.width, bitmap.height));
@@ -27,7 +36,9 @@ async function downscaleForUpload(file: File): Promise<File> {
     canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
     bitmap.close();
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
-    if (!blob || blob.size >= file.size) return file;
+    if (!blob) return file;
+    // A converted HEIC is kept even if the JPEG is larger — the original can't be read at all.
+    if (!heic && blob.size >= file.size) return file;
     return new File([blob], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" });
   } catch {
     return file;
@@ -70,7 +81,9 @@ export function ProductImageField({ existingUrl }: { existingUrl?: string | null
     const file = input.files?.[0];
     setError(null);
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
+    // A HEIC is let through to conversion even with an empty MIME type —
+    // Chrome on Windows reports "" for .heic when no HEIF codec is installed.
+    if (!isHeic(file) && !file.type.startsWith("image/")) {
       input.value = "";
       setError("Choose an image file.");
       return;
@@ -78,6 +91,13 @@ export function ProductImageField({ existingUrl }: { existingUrl?: string | null
     setBusy(true);
     const ready = await downscaleForUpload(file);
     setBusy(false);
+    if (isHeic(ready)) {
+      // Conversion failed, and the server can't read HEIC — stop here with
+      // instructions rather than upload something that will be refused.
+      input.value = "";
+      setError(HEIC_UNSUPPORTED);
+      return;
+    }
     if (ready.size > MAX_PRODUCT_IMAGE_UPLOAD_BYTES) {
       input.value = "";
       setError(`Image size must be less than ${PRODUCT_IMAGE_MAX_SIZE_LABEL}.`);

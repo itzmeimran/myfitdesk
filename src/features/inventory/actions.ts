@@ -15,6 +15,7 @@ import {
   uploadProductImage,
 } from "@/core/storage/product-image-storage";
 import {
+  HEIC_UNSUPPORTED,
   MAX_PRODUCT_IMAGE_UPLOAD_BYTES,
   PRODUCT_IMAGE_MAX_SIZE_LABEL,
 } from "@/core/storage/product-image-limits";
@@ -42,6 +43,13 @@ function parseMoney(raw: string): number | null {
 async function readProductImage(formData: FormData): Promise<{ buffer: Buffer | null; error: string | null }> {
   const file = formData.get("image");
   if (!(file instanceof File) || file.size === 0) return { buffer: null, error: null };
+  // The picker converts HEIC to JPEG in the browser when it can; one that
+  // still arrives as HEIC can't be decoded here (Sharp's prebuilt libheif
+  // reads AVIF only), so say what to do instead of "not a valid image".
+  // Checked before the MIME test: Chrome on Windows sends "" for .heic.
+  if (/^image\/hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name)) {
+    return { buffer: null, error: HEIC_UNSUPPORTED };
+  }
   if (!file.type.startsWith("image/")) return { buffer: null, error: "Choose an image file." };
   if (file.size > MAX_PRODUCT_IMAGE_UPLOAD_BYTES) {
     return { buffer: null, error: `Image size must be less than ${PRODUCT_IMAGE_MAX_SIZE_LABEL}.` };
