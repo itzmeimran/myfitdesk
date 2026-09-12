@@ -511,6 +511,98 @@ await test("a disconnected integration fails the send without ever calling Meta"
   assert.equal(metaCallCount, 0);
 });
 
+// ── Migration 0063 / webhook fixes (WHATSAPP-INTEGRATION.md bugs 1, 5, 8) ──
+
+await test("R: webhook timestamps convert Meta's Unix seconds to ISO", async () => {
+  const { metaTimestampToIso } = await import("@/features/whatsapp/server/webhook");
+  // The exact shape Meta sends. Postgres rejects this string outright for a
+  // timestamptz column, which is why every status update silently failed.
+  assert.equal(metaTimestampToIso("1694512345"), "2023-09-12T09:52:25.000Z");
+  assert.equal(metaTimestampToIso(1694512345), "2023-09-12T09:52:25.000Z");
+  // Unusable values fall back to "now" rather than writing something invalid.
+  for (const bad of [undefined, null, "", "not-a-number", 0, -5]) {
+    assert.ok(!Number.isNaN(Date.parse(metaTimestampToIso(bad))), `fallback failed for ${String(bad)}`);
+  }
+});
+
+await test("S: a parsed status event carries an ISO timestamp, not an epoch string", async () => {
+  const { parseWhatsAppWebhookPayload } = await import("@/features/whatsapp/server/webhook");
+  const { statuses } = parseWhatsAppWebhookPayload({
+    entry: [
+      {
+        changes: [
+          {
+            value: {
+              metadata: { phone_number_id: "pn-1" },
+              statuses: [{ id: "wamid.1", status: "delivered", timestamp: "1694512345" }],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  assert.equal(statuses.length, 1);
+  assert.equal(statuses[0].timestamp, "2023-09-12T09:52:25.000Z");
+});
+
+await test("T: a row abandoned in 'processing' is re-claimed; one still in flight is not", async () => {
+  const supabase = seed();
+  const table = (supabase.db.tables.whatsapp_messages ??= []);
+  const base = queuedRow();
+  table.push({
+    id: "msg-abandoned",
+    ...base,
+    status: "processing",
+    created_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    locked_at: new Date(Date.now() - 40 * 60 * 1000).toISOString(),
+  });
+  table.push({
+    id: "msg-inflight",
+    ...base,
+    status: "processing",
+    created_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    locked_at: new Date(Date.now() - 60 * 1000).toISOString(),
+  });
+
+  const claimed = await claimWhatsAppQueueBatch(supabase, 50);
+  const ids = claimed.map((r) => r.id);
+  assert.ok(ids.includes("msg-abandoned"), "a crashed run's row must return to the queue");
+  assert.ok(!ids.includes("msg-inflight"), "a genuinely in-flight send must not be double-sent");
+});
+
+await test("U: the claim never returns more than the batch size asked for", async () => {
+  const supabase = seed();
+  await seedQueueOfSize(supabase, 30);
+  // The bug this guards: PostgREST ignores `limit` on an UPDATE, so the
+  // previous query-level claim returned all 30 regardless of batch size.
+  for (const size of [1, 5, 20]) {
+    const supabaseForSize = seed();
+    await seedQueueOfSize(supabaseForSize, 30);
+    const claimed = await claimWhatsAppQueueBatch(supabaseForSize, size);
+    assert.equal(claimed.length, size, `batch size ${size} was not honoured`);
+  }
+});
+
+await test("V: reminders skip a member who already has a later term booked", async () => {
+  const { findMembersWithLaterTerm } = await import("@/features/subscriptions/renewed-members");
+  const supabase = seed();
+  supabase.db.tables.member_subscriptions = [
+    // Priya renewed: a second term starts the day after the expiring one.
+    { id: "s1", organization_id: ORG, member_id: "m-priya", status: "active", deleted_at: null, start_date: "2026-08-01", end_date: "2026-09-30" },
+    { id: "s2", organization_id: ORG, member_id: "m-priya", status: "active", deleted_at: null, start_date: "2026-10-01", end_date: "2026-10-31" },
+    // Arjun has not renewed.
+    { id: "s3", organization_id: ORG, member_id: "m-arjun", status: "active", deleted_at: null, start_date: "2026-08-01", end_date: "2026-09-30" },
+  ];
+
+  const expiring = [
+    { member_id: "m-priya", end_date: "2026-09-30" },
+    { member_id: "m-arjun", end_date: "2026-09-30" },
+  ];
+  const renewed = await findMembersWithLaterTerm(supabase, ORG, expiring);
+  assert.ok(renewed.has("m-priya"), "a member with a booked renewal must not be chased");
+  assert.ok(!renewed.has("m-arjun"), "a member who has not renewed must still be reminded");
+});
+
 // ── Report ────────────────────────────────────────────────────────────────
 
 for (const { name, error } of failures) {

@@ -22,10 +22,22 @@ with live database access should verify first. Read it before touching renewal p
 `recordPaymentCore`, or the payment/refund forms.
 
 WhatsApp (Meta Cloud API + Embedded Signup) has its own working document,
-[WHATSAPP-INTEGRATION.md](WHATSAPP-INTEGRATION.md) — the 2026-09-12 audit, the bugs that block
-first real use (webhook timestamps fail on the live DB; cron credit checks use `session_user`),
-the Meta setup still needed, and the tracker. Despite the "production-ready" section title further
-down, nothing has connected or sent yet. Read it before touching `src/features/whatsapp/`.
+[WHATSAPP-INTEGRATION.md](WHATSAPP-INTEGRATION.md) — the 2026-09-12 audit, the 2026-09-12
+remediation pass (migrations `0063`/`0064`: the cron's credit authorization, a queue claim that
+actually honours its batch size, stale-lock recovery, webhook timestamps, order-safe delivery
+status, phone `/register`), the Meta setup still needed, and the tracker. Despite the
+"production-ready" section title further down, **nothing has connected or sent yet** — every
+Graph-facing path is built and unit-tested, never run against Meta. Read it before touching
+`src/features/whatsapp/`.
+
+**Two traps from that pass worth not rediscovering.** First: **PostgREST ignores `limit` on an
+UPDATE** — measured on this project, a claim asking for 2 of 5 rows updated all 5, with and without
+an `order`. Any "claim N rows" needs a Postgres function with `FOR UPDATE SKIP LOCKED`, not a
+query-level limit; `bulk_communication_recipients` still has this bug. Second: **`session_user` is
+never `service_role` through the API.** PostgREST connects as `authenticator` and `SET ROLE`s to
+the JWT's role, which moves `current_user` only — gate a service-role bypass on the JWT claim
+(`app.is_service_role()`), never `session_user`. A local replica connecting *as* `service_role`
+hides this, which is exactly how `0062` shipped broken.
 
 ## Current status — 2026-09-12
 

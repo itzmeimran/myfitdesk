@@ -112,6 +112,38 @@ export async function getPhoneNumberDetails(phoneNumberId: string, accessToken: 
   };
 }
 
+/**
+ * Registers a phone number for Cloud API use. A number that has just come
+ * through Embedded Signup is associated with the WABA but **not yet
+ * enabled for sending** — until it is registered, every send fails (Meta
+ * error 133010, "Phone number not registered"). This is a distinct step
+ * from verifying the number itself, which the owner already completed
+ * inside the signup flow.
+ *
+ * `pin` is the number's six-digit two-step verification PIN. Meta requires
+ * one on registration; for a number newly created through Embedded Signup
+ * there is no pre-existing PIN, so this app sets its own and stores nothing
+ * — a number that already has a PIN the owner chose elsewhere will be
+ * rejected here (error 133005/`two_step_pin_mismatch`), which the caller
+ * surfaces rather than guessing at.
+ */
+export async function registerPhoneNumber(phoneNumberId: string, accessToken: string, pin: string): Promise<void> {
+  await graphFetch(`/${phoneNumberId}/register`, {
+    method: "POST",
+    headers: { ...authHeader(accessToken), "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", pin }),
+  });
+}
+
+/** The Business Portfolio that owns this WABA. Stored so a support
+ * conversation with Meta can identify the gym's business without another
+ * round trip, and so a future Tech Provider flow has the id it needs. */
+export async function getWabaOwnerBusinessId(wabaId: string, accessToken: string): Promise<string | null> {
+  const json = await graphFetch(`/${wabaId}?fields=owner_business_info`, { headers: authHeader(accessToken) });
+  const owner = json.owner_business_info as { id?: string } | undefined;
+  return typeof owner?.id === "string" ? owner.id : null;
+}
+
 export async function sendTemplateMessage(params: {
   phoneNumberId: string;
   accessToken: string;

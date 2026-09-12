@@ -13,6 +13,7 @@ import {
 import { formatMinor } from "@/core/money/format";
 import { displayName } from "@/core/text/display-name";
 import { startOfZonedDayUtcIso } from "@/core/dates/timezone";
+import { findMembersWithLaterTerm } from "@/features/subscriptions/renewed-members";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { addDaysIso, todayIsoInTimeZone } from "@/core/membership/status";
 
@@ -261,8 +262,20 @@ async function runForOrganization(
   if (renewalRes.error) throw new Error(renewalRes.error.message);
   if (expiredRes.error) throw new Error(expiredRes.error.message);
 
-  const renewalSubs = (renewalRes.data ?? []) as ReminderSubscription[];
-  const expiredSubs = (expiredRes.data ?? []) as ReminderSubscription[];
+  const renewalCandidates = (renewalRes.data ?? []) as ReminderSubscription[];
+  const expiredCandidates = (expiredRes.data ?? []) as ReminderSubscription[];
+
+  // Drop anyone who has already renewed — see findMembersWithLaterTerm for
+  // why an expiring term stays in these results after a renewal is booked.
+  // This covers the expired notice too: telling someone their membership
+  // lapsed when they renewed a fortnight ago is worse than saying nothing.
+  const renewedMemberIds = await findMembersWithLaterTerm(supabase, org.id, [
+    ...renewalCandidates,
+    ...expiredCandidates,
+  ]);
+  const renewalSubs = renewalCandidates.filter((s) => !renewedMemberIds.has(s.member_id));
+  const expiredSubs = expiredCandidates.filter((s) => !renewedMemberIds.has(s.member_id));
+
   const memberIds = [...new Set([...renewalSubs, ...expiredSubs].map((s) => s.member_id))];
 
   const membersById = new Map<string, { email: string | null; first_name: string; last_name: string | null }>();

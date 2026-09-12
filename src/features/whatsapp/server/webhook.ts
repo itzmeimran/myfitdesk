@@ -14,6 +14,26 @@ export function verifyWebhookSignature(rawBody: string, signatureHeader: string 
   return crypto.timingSafeEqual(expectedBuf, actualBuf);
 }
 
+/**
+ * Meta sends webhook timestamps as Unix **seconds**, usually as a string
+ * ("1694512345"). Those land in `sent_at`/`delivered_at`/`read_at`, which
+ * are `timestamptz` — and Postgres rejects a bare epoch string outright
+ * (`pg_input_is_valid('1694512345','timestamptz')` is false on this
+ * project's own database). Every status update therefore failed, silently,
+ * because the route never checked the error. Convert here, once, so no
+ * caller has to remember.
+ *
+ * Falls back to "now" for a missing or unparseable value rather than
+ * writing something invalid — the delivery state is worth recording even
+ * when its exact instant is not trustworthy.
+ */
+export function metaTimestampToIso(raw: unknown): string {
+  const seconds = typeof raw === "string" ? Number(raw) : typeof raw === "number" ? raw : Number.NaN;
+  if (!Number.isFinite(seconds) || seconds <= 0) return new Date().toISOString();
+  const date = new Date(seconds * 1000);
+  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
+}
+
 export type WhatsAppStatusEvent = {
   phoneNumberId: string;
   metaMessageId: string;
@@ -71,7 +91,7 @@ export function parseWhatsAppWebhookPayload(body: unknown): ParsedWebhookPayload
             status,
             errorCode: firstError && "code" in firstError ? String(firstError.code) : null,
             errorMessage: firstError && typeof firstError.title === "string" ? firstError.title : null,
-            timestamp: typeof raw.timestamp === "string" ? raw.timestamp : new Date().toISOString(),
+            timestamp: metaTimestampToIso(raw.timestamp),
           });
         }
       }
@@ -83,7 +103,7 @@ export function parseWhatsAppWebhookPayload(body: unknown): ParsedWebhookPayload
             phoneNumberId,
             from: raw.from,
             metaMessageId: raw.id,
-            timestamp: typeof raw.timestamp === "string" ? raw.timestamp : new Date().toISOString(),
+            timestamp: metaTimestampToIso(raw.timestamp),
           });
         }
       }

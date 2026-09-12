@@ -16,6 +16,27 @@ back in MyFitDesk → configuration stored automatically → shows "Connected".
 
 **Sending:** gym's WhatsApp number → Meta Cloud API → MyFitDesk backend → member's WhatsApp.
 
+## Remediation — 2026-09-12 (migrations `0063`, `0064`)
+
+Acted on the audit below. **Five of the bugs are fixed and verified against the live database;
+the Meta-facing half is untouched because nothing here can reach Meta.** Detail per bug is in
+"Bugs — fixed" and the tracker.
+
+What is genuinely proven: the cron can now spend credits (it could not), the queue claims the
+batch size it asks for (it claimed everything), abandoned rows come back, webhook timestamps are
+valid `timestamptz`, and neither cron chases a member who already renewed.
+
+What is **not** proven, and no amount of further code work here will change it: no WhatsApp
+message has ever been sent, no Embedded Signup has ever run, no webhook has ever arrived. Every
+Graph-facing path — token exchange, `/register`, sending, delivery receipts — is built and
+unit-tested against a fake `fetch`, never against Meta. That needs the owner's Meta setup first.
+
+`tsc` and `eslint` are clean on everything touched, and `npm run test:whatsapp` is **30/30** (25
+pre-existing plus 5 new, all mutation-tested). `next build` currently fails, but on a **parallel
+session's in-flight expenses work** (`dashboard/expenses/page.tsx`, `ExpensesBoard.tsx`) — files
+untouched here, confirmed by the errors changing between two runs seconds apart while those files
+were being edited.
+
 ## Audit — 2026-09-12
 
 Read-only audit of `main` at `2c8b496` (after pulling the WhatsApp credits/queue work), plus
@@ -84,47 +105,69 @@ read-only queries against the live Supabase project. No code was changed by the 
   categories. `payment_success`, `payment_reminder`, `welcome_member`, `membership_renewal` are
   defined but nothing calls them; receipts still use a `wa.me` deep link.
 
-### ❌ Not done
+### ⚠️ Bugs — fixed 2026-09-12 (migrations `0063`, `0064`)
 
-- **Phone number registration** — no `POST /{phone_number_id}/register` (PIN) step after Embedded
-  Signup. A newly onboarded number generally cannot send on Cloud API until registered.
-- **Business Portfolio / Business ID** — not captured or stored.
-- **Token refresh / expiry monitoring** — `token_expires_at` is stored, nothing reads it.
-- **Scale beyond ~100:** per-gym limit is 30 sends/minute, and `/api/cron/whatsapp-queue` has no
-  schedule in `vercel.json`, so each daily run gets roughly 30 reminders per gym out and leaves the
-  rest for the next day. 1,000 / 5,000 messages is not realistic today. Sends inside a batch are
-  sequential and no `maxDuration` is set.
-- **Automated payment-receipt and payment-due WhatsApp messages.**
-
-### ⚠️ Needs fixing (bugs)
-
-1. **Webhook status updates always fail — verified.** Meta sends `timestamp` as Unix seconds
-   (`"1694512345"`); `src/app/api/webhooks/whatsapp/route.ts` writes it straight into the
-   `sent_at` / `delivered_at` / `read_at` `timestamptz` columns. On the live database
-   `pg_input_is_valid('1694512345','timestamptz')` is **false**. The update's error is never
-   checked, so sent/delivered/read/failed would silently never be recorded. Fix: convert
-   `new Date(Number(ts) * 1000).toISOString()` in `server/webhook.ts`, and check the update error.
-2. **Cron reminders will very likely all fail on credits.** `consume_whatsapp_credits` and
-   `purchase_whatsapp_credits` (migration `0062`, lines ~214 and ~275) let the cron in only when
-   `session_user = 'service_role'`. Through Supabase's API the connection user is `authenticator`
-   (confirmed the role exists live), so the check never passes and every queued reminder fails as
-   "Not authorized". The local-replica test that passed it connected as `service_role` directly,
-   which hides this. Not proven through PostgREST yet — reason from how Supabase connects. Fix:
-   check the JWT role (`auth.role()` / `request.jwt.claims ->> 'role'`) instead, via a new
-   migration.
-3. **Token handling may be wrong for Embedded Signup.** The code treats the code-exchange result as
-   a user token and re-exchanges it with `fb_exchange_token` for a 60-day one
-   (`graph-client.ts#getLongLivedToken`). Embedded Signup's exchange normally returns a business
-   integration system-user token; the extra step may fail or be pointless. Test against a real
-   account.
+1. **Webhook status updates always failed — fixed.** Meta sends `timestamp` as Unix seconds
+   (`"1694512345"`), written straight into the `sent_at` / `delivered_at` / `read_at` `timestamptz`
+   columns; on the live database `pg_input_is_valid('1694512345','timestamptz')` is **false**, and
+   the update's error was never checked, so no delivery status would ever have been recorded.
+   `metaTimestampToIso()` (`server/webhook.ts`) now converts once, at parse time, and the route
+   checks and logs both update errors.
+2. **Cron reminders would all have failed on credits — fixed, and proven both ways.**
+   `consume_whatsapp_credits` / `purchase_whatsapp_credits` admitted the cron only when
+   `session_user = 'service_role'`. PostgREST connects as `authenticator` and then `SET ROLE`s to
+   the JWT's role — `SET ROLE` moves `current_user` and leaves `session_user` alone. **Measured on
+   the live database**: after `SET ROLE service_role`, `session_user` is unchanged while
+   `auth.role()` reads `service_role`, and calling `consume_whatsapp_credits` as service-role
+   raised `42501 Not authorized`. `0063` replaces the check with `app.is_service_role()` (verified
+   JWT claim, with `session_user`/`current_user` kept only for direct psql connections). Re-run
+   after the fix: the same call now passes authorization and reaches the real balance check, while
+   a stranger and an `authenticated` caller are both still refused `42501`.
+3. **Token handling may be wrong for Embedded Signup.** Still open — the code treats the
+   code-exchange result as a user token and re-exchanges it with `fb_exchange_token`
+   (`graph-client.ts#getLongLivedToken`). Embedded Signup normally returns a business integration
+   system-user token; the extra step may fail or be pointless. **Only a real account can settle
+   this.**
 4. **Credits can be added for free** by any owner (`addWhatsAppCredits`, up to 100,000 per call).
-5. **Stuck `processing` rows** never return to the queue.
-6. **Reminders reach members who already renewed.**
-7. **`0062` not recorded in the migration history** — apply future WhatsApp migrations through
-   `apply_migration` so the history matches reality.
-8. **Unverified:** the queue claim is an `update … .select().limit(n)`. Confirm PostgREST honours the
-   limit on an UPDATE without an `order`; if it doesn't, one run claims every queued row at once.
-   `bulk_communication_recipients` uses the same shape.
+   Still open — it needs a pricing decision, not a code fix.
+5. **Stuck `processing` rows — fixed.** `locked_at` was written and never read. The claim now
+   re-claims any row locked longer than 15 minutes (deliberately generous, so a genuinely in-flight
+   send is never double-sent). Verified live: a row locked 40 minutes ago came back, one locked 1
+   minute ago did not.
+6. **Reminders reached members who already renewed — fixed.** Terms chain rather than overlap, so a
+   renewal is a *later* row and matching on `end_date` alone cannot see it.
+   `findMembersWithLaterTerm` (`src/features/subscriptions/renewed-members.ts`) is now the one
+   filter, used by **both** the WhatsApp and the email cron, which reports `skippedRenewed`.
+7. **Migration history — reconciled.** `0061` and `0062` were applied by hand and missing from
+   `list_migrations`; every object each creates was confirmed present and both are now recorded.
+   `0063`/`0064` were applied through `apply_migration`, so the history matches the database.
+8. **The queue claim was broken, and it was worse than "unverified" — fixed.** Measured against
+   this project's own API: **PostgREST ignores `limit` on an UPDATE.** A claim asking for 2 of 5
+   queued rows updated and returned **all 5**, with and without an `order`. So `batchSize` and
+   `maxBatches` were decorative, one invocation claimed the whole backlog, and a timeout stranded
+   every message in `processing` at once. `0063` adds `claim_whatsapp_queue_batch`
+   (`FOR UPDATE SKIP LOCKED`), which cannot be expressed through PostgREST at all. Verified live:
+   batch sizes 1/5/20 each return exactly that many, and a second concurrent claim overlaps the
+   first by **0** rows. **`bulk_communication_recipients` uses the same broken shape and has not
+   been fixed** — its "bounded" claim also takes every pending row.
+
+**The test suite passed against this bug the whole time**, because
+`scripts/lib/fake-supabase.mjs` *did* honour `limit` on an UPDATE — the mock was more correct than
+production. The claim is now modelled as its own operation in the mock. **When a mock implements a
+query builder, the risk is not that it is too strict but that it is too capable.**
+
+### ❌ Still not done
+
+- **Phone number registration** — now implemented (`registerPhoneNumber`, called during connect;
+  `phone_registered_at` in `0064`), but **never run against Meta**, so it is built, not proven.
+- **Token refresh / expiry monitoring** — `token_expires_at` is stored, nothing reads it.
+  (`business_id` is now captured, closing the other half of that item.)
+- **Scale beyond ~100/gym/day:** the per-gym cap is 30 sends/minute and Meta's own 250
+  business-initiated conversations per 24h for a new number. `/api/cron/whatsapp-queue` is now
+  scheduled daily and both queue routes set `maxDuration = 300`, but sends inside a batch remain
+  sequential.
+- **Automated payment-receipt and payment-due WhatsApp messages.**
+- **A real credit purchase** replacing the free manual top-up.
 
 ### Environment variables (names only)
 
@@ -158,15 +201,20 @@ Read by `src/core/config/{public,server}.ts`; documented in `.env.example`. None
 
 ## Next steps, in order
 
-1. Fix the three first-use blockers: webhook timestamps, the cron credit authorization check, phone
-   `/register`.
-2. Finish the Meta setup, add the env vars on Vercel, connect one real test gym, send one template
-   end to end and watch the status webhook land.
-3. Make unattended sending safe: recover stuck `processing` rows, schedule the queue route,
-   skip members with a booked renewal, make status updates order-safe.
-4. Decide credit pricing; replace the free top-up with a real purchase; decide on refunds for
+Steps 1 and 3 of the original plan are done (2026-09-12) — see the tracker. What remains:
+
+1. **The owner's turn, and everything else is blocked behind it.** Finish the Meta setup, add the
+   env vars on Vercel, connect one real test gym, send one template end to end and watch the status
+   webhook land. Nothing in this integration has ever talked to Meta, so every code path that
+   touches Graph is built-and-tested-in-isolation, never proven.
+2. While doing that, settle bug 3 (does Embedded Signup's code exchange return a system-user token,
+   making `getLongLivedToken` wrong or pointless?) and confirm the new `/register` step actually
+   registers the number.
+3. Decide credit pricing; replace the free top-up with a real purchase; decide on refunds for
    failed sends.
-5. Wire payment receipts and payment-due reminders; store Business ID and act on token expiry.
+4. Wire payment receipts and payment-due reminders; act on token expiry.
+5. Fix `bulk_communication_recipients`' claim, which has the same ignored-`limit` bug the WhatsApp
+   queue just had — its "bounded" batch takes every pending row for the run.
 
 ## Tracker
 
@@ -174,19 +222,44 @@ Tick items as they land and record how each was verified.
 
 - [x] **Audit** — 2026-09-12. Code read on `main` at `2c8b496`; live DB queried read-only
   (counts, migration state, `pg_input_is_valid` for bug 1, function source for bug 2, privileges).
-- [ ] Bug 1 — webhook Unix timestamps converted; update errors checked
-- [ ] Bug 2 — credit functions authorize the cron by JWT role, not `session_user`
-- [ ] Phone number `/register` step after Embedded Signup
+- [x] **Remediation pass** — 2026-09-12, migrations `0063`/`0064` applied to the live project via
+  `apply_migration`. Every live check ran inside a rolled-back `DO` block, and the database was
+  confirmed clean afterwards (0 messages, credit balance back to its pre-test 100).
+- [x] **Bug 1 — webhook Unix timestamps converted; update errors checked** — 2026-09-12.
+  `metaTimestampToIso()` converts at parse time; the route checks and logs both update errors.
+  Tests R and S assert the exact epoch Meta sends becomes `2023-09-12T09:52:25.000Z`;
+  mutation-tested (passing the raw string through turns 30/30 into 23/30).
+- [x] **Bug 2 — credit functions authorize by JWT role, not `session_user`** — 2026-09-12,
+  migration `0063`, applied and verified on the live database. Before: service-role call raised
+  `42501 Not authorized`. After: it passes authorization and reaches the balance check, while an
+  unrelated `authenticated` caller is still refused `42501`. `has_function_privilege` re-confirmed
+  `anon` = false on both functions (both revokes held).
+- [x] **Bug 5 — stuck `processing` recovery** — 2026-09-12, folded into the new claim. Verified
+  live: locked-40-minutes-ago reclaimed, locked-1-minute-ago left alone. Test T.
+- [x] **Bug 8 — queue claim limit** — 2026-09-12. **PostgREST ignores `limit` on an UPDATE**
+  (measured: asked for 2 of 5, got 5). Replaced by `claim_whatsapp_queue_batch`
+  (`FOR UPDATE SKIP LOCKED`). Verified live: sizes 1/5/20 honoured exactly, second concurrent claim
+  overlaps by 0. Test U; mutation-tested.
+- [x] **Expiry reminders skip members with a booked renewal (WhatsApp and email crons)** —
+  2026-09-12, one shared `findMembersWithLaterTerm`. Test V. **Not yet run against real data.**
+- [x] **Status webhooks order-safe (never downgrade `read` → `delivered`)** — 2026-09-12, via
+  `OVERWRITABLE_BY_STATUS`; an out-of-order event still records its own timestamp column without
+  moving `status` backwards. **Reasoned + typechecked, not exercised against a real webhook.**
+- [x] **`/api/cron/whatsapp-queue` scheduled** — 2026-09-12, `vercel.json` (`30 4 * * *`, kept
+  daily for Hobby-plan cron limits); both queue routes set `maxDuration = 300`.
+- [x] **Phone number `/register` step after Embedded Signup** — 2026-09-12, `registerPhoneNumber`
+  called during connect, outcome recorded in `phone_registered_at` (`0064`). Deliberately
+  non-fatal, so an already-registered number still connects. **Never run against Meta.**
+- [x] **Business ID stored** — 2026-09-12, `whatsapp_integrations.business_id` (`0064`).
+- [x] **`0061`/`0062` reconciled with the migration history** — 2026-09-12. Every object each one
+  creates was confirmed present first; both recorded, and `0063`/`0064` applied through
+  `apply_migration`.
 - [ ] Bug 3 — token exchange confirmed against a real Embedded Signup account
 - [ ] Meta App, Embedded Signup config, webhook, App Review, System User token (owner)
 - [ ] Env vars on Vercel (owner)
 - [ ] First real connect + template send + status webhook, verified in the DB
-- [ ] Stuck `processing` recovery
-- [ ] `/api/cron/whatsapp-queue` scheduled (or another drain trigger)
-- [ ] Expiry reminders skip members with a booked renewal (WhatsApp and email crons)
-- [ ] Status webhooks order-safe (never downgrade `read` → `delivered`)
-- [ ] Queue claim limit confirmed on PostgREST (bug 8)
+- [ ] Token expiry monitored (`token_expires_at` is stored, still nothing reads it)
 - [ ] Real credit purchase replaces free top-up; refund policy decided
 - [ ] Payment receipt + payment-due WhatsApp triggers
-- [ ] Business ID stored; token expiry monitored
-- [ ] `0062` reconciled with the migration history
+- [ ] `bulk_communication_recipients`' claim has the same ignored-`limit` bug (out of scope here)
+- [ ] A signed-in browser pass over `/dashboard/settings/whatsapp` (still never clicked through)

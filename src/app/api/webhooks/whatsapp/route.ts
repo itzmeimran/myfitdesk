@@ -6,6 +6,22 @@ import type { Database } from "@/core/db/database.types";
 
 type WhatsAppMessageUpdate = Database["public"]["Tables"]["whatsapp_messages"]["Update"];
 
+/**
+ * Which stored statuses each incoming status is allowed to replace —
+ * a message only ever moves forward along queued → processing → sent →
+ * delivered → read. `failed` is absent because it is terminal and always
+ * wins (Meta only reports it when the send genuinely did not land), which
+ * `undefined` here means: apply with no status filter at all.
+ */
+type StoredStatus = Database["public"]["Tables"]["whatsapp_messages"]["Row"]["status"];
+
+const OVERWRITABLE_BY_STATUS: Record<"sent" | "delivered" | "read" | "failed", StoredStatus[] | undefined> = {
+  sent: ["queued", "processing"],
+  delivered: ["queued", "processing", "sent"],
+  read: ["queued", "processing", "sent", "delivered"],
+  failed: undefined,
+};
+
 // Meta's webhook endpoint for this app's WhatsApp Cloud API subscription.
 // Lives outside src/features/** on purpose: Meta calls this directly, with
 // no signed-in user, so it's one of the carve-outs allowed to use the
@@ -64,20 +80,57 @@ export async function POST(request: NextRequest) {
     const organizationId = orgIdByPhoneNumberId.get(status.phoneNumberId);
     if (!organizationId) continue; // event for a phone number this app doesn't recognize — ignore
 
-    const update: WhatsAppMessageUpdate = { status: status.status };
+    // The per-status timestamp column is always recorded, but `status`
+    // itself is only ever moved forward. Meta does not guarantee delivery
+    // order, and it retries: a late `delivered` arriving after `read` would
+    // otherwise walk the message backwards and make the history lie about
+    // what the member actually did.
+    const update: WhatsAppMessageUpdate = {};
     if (status.status === "sent") update.sent_at = status.timestamp;
     if (status.status === "delivered") update.delivered_at = status.timestamp;
     if (status.status === "read") update.read_at = status.timestamp;
     if (status.status === "failed") {
       update.error_code = status.errorCode;
       update.error_message = status.errorMessage;
+      update.failed_at = status.timestamp;
     }
 
-    await supabase
+    // `failed` is terminal and always wins; otherwise only overwrite a
+    // status this one ranks above.
+    const overwritable = OVERWRITABLE_BY_STATUS[status.status];
+    const forward = supabase
       .from("whatsapp_messages")
-      .update(update)
+      .update({ ...update, status: status.status })
       .eq("organization_id", organizationId)
       .eq("meta_message_id", status.metaMessageId);
+
+    const { data: advanced, error } = await (overwritable ? forward.in("status", overwritable) : forward).select("id");
+
+    if (error) {
+      console.error(
+        `Failed to record WhatsApp status "${status.status}" for message ${status.metaMessageId}`,
+        error.message,
+      );
+      continue;
+    }
+
+    // Matched nothing: either this event arrived out of order (a late
+    // `delivered` behind a `read`) or it is for a message this app never
+    // sent. Record the event's own timestamp column anyway — it carries
+    // real information — without touching `status`.
+    if ((advanced ?? []).length === 0 && Object.keys(update).length > 0) {
+      const { error: stampError } = await supabase
+        .from("whatsapp_messages")
+        .update(update)
+        .eq("organization_id", organizationId)
+        .eq("meta_message_id", status.metaMessageId);
+      if (stampError) {
+        console.error(
+          `Failed to record WhatsApp ${status.status} timestamp for message ${status.metaMessageId}`,
+          stampError.message,
+        );
+      }
+    }
   }
 
   for (const event of inbound) {

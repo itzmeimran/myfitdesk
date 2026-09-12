@@ -787,7 +787,9 @@ export type Database = {
           waba_id: string | null;
           phone_number_id: string | null;
           business_name: string | null;
+          business_id: string | null;
           phone_number_e164: string | null;
+          phone_registered_at: string | null;
           token_expires_at: string | null;
           last_error: string | null;
           connected_by: string | null;
@@ -805,7 +807,9 @@ export type Database = {
           waba_id?: string | null;
           phone_number_id?: string | null;
           business_name?: string | null;
+          business_id?: string | null;
           phone_number_e164?: string | null;
+          phone_registered_at?: string | null;
           token_expires_at?: string | null;
           last_error?: string | null;
           connected_by?: string | null;
@@ -1730,6 +1734,19 @@ export type Database = {
       prune_whatsapp_messages: {
         Args: { p_keep_days?: number };
         Returns: number;
+      };
+      /** migration 0063 — service_role only. Claims at most p_batch_size due
+       * outbound messages with FOR UPDATE SKIP LOCKED, moving them to
+       * 'processing'. Exists because PostgREST ignores `limit` on an UPDATE,
+       * so the previous query-level claim took the whole backlog at once.
+       * Also re-claims rows left in 'processing' longer than
+       * p_stale_lock_minutes by a crashed run. */
+      claim_whatsapp_queue_batch: {
+        Args: {
+          p_batch_size?: number;
+          p_stale_lock_minutes?: number;
+        };
+        Returns: Database["public"]["Tables"]["whatsapp_messages"]["Row"][];
       };
       /** migration 0039 — true when the call may proceed, false when the key
        * is over its limit for the current window. service_role only. */

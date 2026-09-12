@@ -80,6 +80,12 @@ class Query {
   gte(column, value) {
     return this.#push((row) => row[column] >= value);
   }
+  gt(column, value) {
+    return this.#push((row) => row[column] != null && row[column] > value);
+  }
+  lt(column, value) {
+    return this.#push((row) => row[column] != null && row[column] < value);
+  }
   order() {
     return this;
   }
@@ -403,6 +409,46 @@ export function createFakeSupabase(seed = {}) {
         balance.balance += args.p_amount;
         balance.purchased_total += args.p_amount;
         return { data: balance.balance, error: null };
+      }
+      // Mirrors migration 0063's claim_whatsapp_queue_batch. This exists as
+      // an RPC precisely because the query-level claim it replaced did NOT
+      // work in production: PostgREST ignores `limit` on an UPDATE, so the
+      // old claim took the entire backlog every time. This mock's own
+      // UPDATE builder *does* honour limit, which is why the suite passed
+      // against it while the real API failed — so the claim is modelled
+      // here as its own operation rather than left to that builder.
+      if (name === "claim_whatsapp_queue_batch") {
+        const batchSize = args.p_batch_size ?? 20;
+        const staleMinutes = args.p_stale_lock_minutes ?? 15;
+        if (batchSize <= 0 || batchSize > 500) {
+          return { data: null, error: { code: "22023", message: "Batch size must be between 1 and 500." } };
+        }
+        const now = Date.now();
+        const staleBefore = now - staleMinutes * 60 * 1000;
+        const rows = (db.tables.whatsapp_messages ?? [])
+          .filter((m) => m.direction !== "inbound")
+          .filter((m) => {
+            if (m.status === "queued") {
+              return !m.next_attempt_at || Date.parse(m.next_attempt_at) <= now;
+            }
+            // Recover rows abandoned in 'processing' by a crashed run.
+            return m.status === "processing" && m.locked_at && Date.parse(m.locked_at) < staleBefore;
+          })
+          .sort((a, b) => {
+            const an = a.next_attempt_at ? Date.parse(a.next_attempt_at) : -Infinity;
+            const bn = b.next_attempt_at ? Date.parse(b.next_attempt_at) : -Infinity;
+            if (an !== bn) return an - bn;
+            return Date.parse(a.created_at ?? 0) - Date.parse(b.created_at ?? 0);
+          })
+          .slice(0, batchSize);
+
+        const lockedAt = new Date().toISOString();
+        for (const row of rows) {
+          row.status = "processing";
+          row.locked_at = lockedAt;
+        }
+        db.log.push({ op: "rpc.claim", count: rows.length });
+        return { data: rows.map((r) => ({ ...r })), error: null };
       }
       if (name === "subscription_paid_minor") {
         const total = (db.tables.payments ?? [])

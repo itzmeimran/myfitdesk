@@ -5,6 +5,7 @@ import { isMissingTableError, isMissingColumnError } from "@/core/db/missing-tab
 import { enqueueWhatsAppReminder, drainWhatsAppQueue } from "@/features/whatsapp/queue";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { addDaysIso, todayIsoInTimeZone } from "@/core/membership/status";
+import { findMembersWithLaterTerm } from "@/features/subscriptions/renewed-members";
 
 /**
  * Automated WhatsApp membership-expiry reminders (spec section 6) — a
@@ -53,6 +54,16 @@ type ReminderSubscription = {
   end_date: string;
 };
 
+/** These routes walk a queue and call an external API per message, so the
+ * default function timeout is the real bound on how much of a backlog one
+ * invocation can clear. 300s is the Vercel maximum on paid plans and is
+ * capped down automatically on plans that allow less, so it is safe to set
+ * unconditionally. The queue is resumable either way: anything not reached
+ * stays 'queued', and rows left mid-flight are recovered by
+ * claim_whatsapp_queue_batch's stale-lock sweep (migration 0063).
+ */
+export const maxDuration = 300;
+
 export async function GET(request: NextRequest) {
   if (!serverEnv.CRON_SECRET) {
     return NextResponse.json({ error: "Cron isn't configured on this deployment." }, { status: 503 });
@@ -79,6 +90,7 @@ export async function GET(request: NextRequest) {
   let queued = 0;
   let duplicate = 0;
   let skippedNoPhone = 0;
+  let skippedRenewed = 0;
   const orgErrors: { organizationId: string; error: string }[] = [];
 
   for (const row of (orgs ?? []) as unknown as EligibleOrgRow[]) {
@@ -89,6 +101,7 @@ export async function GET(request: NextRequest) {
       queued += result.queued;
       duplicate += result.duplicate;
       skippedNoPhone += result.skippedNoPhone;
+      skippedRenewed += result.skippedRenewed;
     } catch (err) {
       // One gym's failure must not stop every other gym's reminders.
       orgErrors.push({ organizationId: org.id, error: err instanceof Error ? err.message : "Unknown error" });
@@ -101,7 +114,7 @@ export async function GET(request: NextRequest) {
   });
 
   return NextResponse.json(
-    { queued, duplicate, skippedNoPhone, drain, organizations: (orgs ?? []).length, errors: orgErrors },
+    { queued, duplicate, skippedNoPhone, skippedRenewed, drain, organizations: (orgs ?? []).length, errors: orgErrors },
     { status: orgErrors.length > 0 ? 500 : 200 },
   );
 }
@@ -110,7 +123,7 @@ async function enqueueForOrganization(
   supabase: ReturnType<typeof createServiceClient>,
   org: { id: string; name: string; default_timezone: string },
   reminderDays: number,
-): Promise<{ queued: number; duplicate: number; skippedNoPhone: number }> {
+): Promise<{ queued: number; duplicate: number; skippedNoPhone: number; skippedRenewed: number }> {
   const todayStr = todayIsoInTimeZone(org.default_timezone);
   const dueDates = windowEndingAt(addDaysIso(todayStr, reminderDays), CATCH_UP_DAYS);
 
@@ -123,8 +136,20 @@ async function enqueueForOrganization(
     .in("end_date", dueDates);
   if (subsError) throw new Error(subsError.message);
 
-  const eligibleSubs = (subs ?? []) as ReminderSubscription[];
-  if (eligibleSubs.length === 0) return { queued: 0, duplicate: 0, skippedNoPhone: 0 };
+  const expiringSubs = (subs ?? []) as ReminderSubscription[];
+  if (expiringSubs.length === 0) return { queued: 0, duplicate: 0, skippedNoPhone: 0, skippedRenewed: 0 };
+
+  // Drop anyone who has already renewed. Terms chain rather than overlap
+  // (see resolveRenewalPlacement), so a booked renewal is a separate,
+  // later-starting row — selecting by end_date alone cannot see it, and
+  // the member would be chased to renew something they have already paid
+  // for. Anything starting after the expiring term counts, whether it is
+  // already running or booked to start later.
+  const renewedMemberIds = await findMembersWithLaterTerm(supabase, org.id, expiringSubs);
+
+  const eligibleSubs = expiringSubs.filter((s) => !renewedMemberIds.has(s.member_id));
+  const skippedRenewed = expiringSubs.length - eligibleSubs.length;
+  if (eligibleSubs.length === 0) return { queued: 0, duplicate: 0, skippedNoPhone: 0, skippedRenewed };
 
   const memberIds = [...new Set(eligibleSubs.map((s) => s.member_id))];
   const { data: members, error: membersError } = await supabase
@@ -161,7 +186,7 @@ async function enqueueForOrganization(
     else throw new Error(outcome.error);
   }
 
-  return { queued, duplicate, skippedNoPhone };
+  return { queued, duplicate, skippedNoPhone, skippedRenewed };
 }
 
 /** `[end - (days - 1) … end]` as ISO dates, oldest first — same shape as

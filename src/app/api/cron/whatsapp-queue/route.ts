@@ -26,6 +26,16 @@ import { drainWhatsAppQueue } from "@/features/whatsapp/queue";
 const DEFAULT_BATCH_SIZE = 20;
 const DEFAULT_MAX_BATCHES_PER_RUN = 25;
 
+/** These routes walk a queue and call an external API per message, so the
+ * default function timeout is the real bound on how much of a backlog one
+ * invocation can clear. 300s is the Vercel maximum on paid plans and is
+ * capped down automatically on plans that allow less, so it is safe to set
+ * unconditionally. The queue is resumable either way: anything not reached
+ * stays 'queued', and rows left mid-flight are recovered by
+ * claim_whatsapp_queue_batch's stale-lock sweep (migration 0063).
+ */
+export const maxDuration = 300;
+
 export async function GET(request: NextRequest) {
   if (!serverEnv.CRON_SECRET) {
     return NextResponse.json({ error: "Cron isn't configured on this deployment." }, { status: 503 });

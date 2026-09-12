@@ -8,6 +8,7 @@ import { loadWhatsAppSecret } from "@/features/whatsapp/server/secrets";
 import { describeMetaError } from "@/features/whatsapp/errors";
 import { consumeWhatsAppCredits, getWhatsAppCreditRate, type WhatsAppMessageCategory } from "@/features/whatsapp/credits";
 import { checkRateLimit } from "@/core/rate-limit";
+import { isMissingFunctionError } from "@/core/db/missing-table";
 
 /**
  * The retryable half of WhatsApp sending — used only by the automated
@@ -40,30 +41,37 @@ export type QueuedMessageRow = {
   payload: Record<string, unknown> | null;
 };
 
-const CLAIMABLE_COLUMNS =
-  "id, organization_id, member_id, phone_number_e164, template_name, category, attempts, max_attempts, payload";
-
 /**
- * Claims up to `batchSize` still-queued, currently-due rows for processing.
- * The UPDATE itself is the claim, exactly like
- * bulk_communication_recipients' 'pending' → 'sending' claim
- * (src/features/communications/actions.ts) — only rows still 'queued' are
- * matched, so two concurrent callers (a manual retry racing the cron, or
- * two overlapping cron invocations) can never both claim the same row: once
- * one transaction's UPDATE has moved a row to 'processing', the other's
- * WHERE clause no longer matches it.
+ * Claims up to `batchSize` currently-due rows for processing, via the
+ * claim_whatsapp_queue_batch RPC (migration 0063).
+ *
+ * This was previously an UPDATE ... .eq("status","queued") ... .limit(n)
+ * issued straight through PostgREST. It did not work: **PostgREST ignores
+ * `limit` on an UPDATE** — measured against this project's own API, a claim
+ * asking for 2 of 5 queued rows updated and returned all 5, with and
+ * without an accompanying `order`. Every "bounded batch" therefore claimed
+ * the whole backlog in one statement, which made batchSize and maxBatches
+ * decorative and meant a single timed-out invocation stranded every queued
+ * message in 'processing' with nothing to recover it.
+ *
+ * The RPC uses FOR UPDATE SKIP LOCKED, which cannot be expressed through
+ * PostgREST at all: it enforces the limit, lets two concurrent workers
+ * claim disjoint sets without blocking each other, and folds in recovery of
+ * rows abandoned in 'processing' by an earlier crashed run.
  */
 export async function claimWhatsAppQueueBatch(supabase: Client, batchSize: number): Promise<QueuedMessageRow[]> {
-  const nowIso = new Date().toISOString();
-  const { data, error } = await supabase
-    .from("whatsapp_messages")
-    .update({ status: "processing", locked_at: nowIso })
-    .eq("status", "queued")
-    .or(`next_attempt_at.is.null,next_attempt_at.lte.${nowIso}`)
-    .select(CLAIMABLE_COLUMNS)
-    .limit(batchSize);
+  const { data, error } = await supabase.rpc("claim_whatsapp_queue_batch", { p_batch_size: batchSize });
 
-  if (error) throw new Error(`Couldn't claim WhatsApp queue rows: ${error.message}`);
+  if (error) {
+    // A deployment that hasn't applied 0063 yet has no queue worker rather
+    // than a silently unbounded one — the old path is not a safe fallback.
+    if (isMissingFunctionError(error)) {
+      throw new Error(
+        "The WhatsApp queue worker needs migration 0063 (claim_whatsapp_queue_batch) applied before it can run.",
+      );
+    }
+    throw new Error(`Couldn't claim WhatsApp queue rows: ${error.message}`);
+  }
   return (data ?? []) as QueuedMessageRow[];
 }
 

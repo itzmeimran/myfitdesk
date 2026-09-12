@@ -5,12 +5,15 @@ import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { encryptSecret } from "@/core/crypto/secret-box";
+import { randomInt } from "node:crypto";
 import {
   MetaGraphError,
   exchangeCodeForToken,
   getLongLivedToken,
   getPhoneNumberDetails,
   getWabaDetails,
+  getWabaOwnerBusinessId,
+  registerPhoneNumber,
   subscribeAppToWaba,
   unsubscribeAppFromWaba,
 } from "@/features/whatsapp/server/graph-client";
@@ -25,6 +28,20 @@ export type WhatsAppActionResult = { error: string | null };
 function describeUnexpectedError(err: unknown, fallback: string): string {
   if (err instanceof MetaGraphError) return describeMetaError(err.code, err.message);
   return fallback;
+}
+
+/** Meta's "this number is already registered" outcome — a success for our
+ * purposes, since the goal is only that the number can send. */
+const ALREADY_REGISTERED_CODE = 133005;
+
+/** Six-digit two-step verification PIN for phone registration. Generated
+ * with crypto.randomInt (never Math.random — same rule audit finding M-8
+ * applied to staff temp passwords) and deliberately not stored: this app
+ * never needs to re-assert it, and keeping a credential it has no use for
+ * would be storage it would then have to protect. An owner who needs to
+ * change the PIN does it in WhatsApp Manager. */
+function generateTwoStepPin(): string {
+  return String(randomInt(0, 1_000_000)).padStart(6, "0");
 }
 
 const connectSchema = z.object({
@@ -74,6 +91,40 @@ export async function connectWhatsAppAccount(input: {
 
     await subscribeAppToWaba(parsed.data.wabaId, longLived.accessToken);
 
+    // Informational only — a Business Portfolio this token can't read must
+    // not abort an otherwise-good connection.
+    let businessId: string | null = null;
+    try {
+      businessId = await getWabaOwnerBusinessId(parsed.data.wabaId, longLived.accessToken);
+    } catch {
+      businessId = null;
+    }
+
+    // Embedded Signup associates the number with the WABA but does not
+    // enable it for Cloud API sending — without this step every send fails
+    // with Meta error 133010. Deliberately not fatal: a number that is
+    // already registered, or that has a two-step PIN the owner set
+    // elsewhere, is a perfectly usable connection, and refusing to save it
+    // would leave the gym with no way back. The outcome is recorded so
+    // Settings can say so plainly instead of the owner discovering it from
+    // a failed reminder.
+    let phoneRegisteredAt: string | null = null;
+    let registrationNote: string | null = null;
+    try {
+      await registerPhoneNumber(parsed.data.phoneNumberId, longLived.accessToken, generateTwoStepPin());
+      phoneRegisteredAt = new Date().toISOString();
+    } catch (err) {
+      const code = err instanceof MetaGraphError ? err.code : undefined;
+      if (code === ALREADY_REGISTERED_CODE) {
+        phoneRegisteredAt = new Date().toISOString();
+      } else {
+        registrationNote =
+          err instanceof MetaGraphError
+            ? `This number is connected but not yet registered for sending: ${describeMetaError(code, err.message)}`
+            : "This number is connected but not yet registered for sending.";
+      }
+    }
+
     const supabase = await createClient();
     const { error } = await supabase.from("whatsapp_integrations").upsert(
       {
@@ -82,9 +133,11 @@ export async function connectWhatsAppAccount(input: {
         waba_id: waba.id,
         phone_number_id: phoneNumber.id,
         business_name: waba.name,
+        business_id: businessId,
         phone_number_e164: phoneNumber.displayPhoneNumber,
+        phone_registered_at: phoneRegisteredAt,
         token_expires_at: longLived.expiresIn ? new Date(Date.now() + longLived.expiresIn * 1000).toISOString() : null,
-        last_error: null,
+        last_error: registrationNote,
         connected_by: ctx.userId,
         connected_at: new Date().toISOString(),
         disconnected_at: null,
