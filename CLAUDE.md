@@ -21,6 +21,56 @@ business rules it implements, the activity tracker (all complete), and the five 
 with live database access should verify first. Read it before touching renewal placement,
 `recordPaymentCore`, or the payment/refund forms.
 
+## Current status — 2026-09-12
+
+A snapshot for whoever picks this up next. The dated sections under "What's built" hold the
+detail; this is where things stand across all of them.
+
+**Completed and deployed** (on `main`; `list_migrations` on the live project shows everything
+through `0060` applied, and every object `0059`/`0060` create was confirmed present):
+- **Financial Reports navigator** — 18 real-data reports in 5 categories, hero tiles, sortable /
+  date-filterable / always-paginated tables, per-report CSV (`b4000a9`, `3e4f7a1`).
+- **Grouped sidebar + navigation loading states** — People / Operations / Financial Reports /
+  Administration, and instant pending feedback on every same-route navigation (`38c16a9`).
+- **Bulk Reminders** — owner-only SMS/WhatsApp to Due / Expiring / Expired members (`0059`,
+  `38c16a9`).
+- **Inventory `0060` schema and the first half of its UI** — fixed categories, R2 product images,
+  soft delete with stock write-off (`38c16a9`). `has_function_privilege` re-checked 2026-09-12:
+  `delete_inventory_product` is `anon` = false, `authenticated`/`service_role` = true.
+
+**Completed and verified 2026-09-12 — Inventory/Expenses dropdown pass:** the new `Select`
+component on the Expenses forms (category, payment method, frequency), plus inventory list
+thumbnails, category labels and a category filter. `tsc`/`eslint`/`next build` clean, and the
+browser pass is done — product create / edit / replace / remove / delete and an expense save were
+driven in headless Chrome against the live project, with every write read back from the database
+and R2. Detail and the remaining unverified edges are in that section's tracker ("Inventory
+categories, product images, product delete, and a real dropdown").
+
+**Pending — built, never exercised end to end:**
+1. **Navigation loading states + grouped sidebar** — committed before any browser pass. Click
+   through: a report tab shows the skeleton and a tab spinner immediately; a sidebar category
+   shows a row spinner and the top progress bar; the Members/Payments pager spins; a period
+   change dims the figures; groups open to the active page; cmd/ctrl-click still opens a new tab.
+2. **Bulk Reminders real send** — no organization has a connected WhatsApp integration or an MSG91
+   template configured, and the live DB has **0** bulk runs.
+3. **Inventory images and product delete against real data** — the live DB has **0** products with
+   an image and **0** soft-deleted products.
+4. **Report tables past one page**, and the date filter actually narrowing rows — seeded data never
+   has enough rows in one report.
+
+**Pending — needs the owner, not code:**
+- **R2 env vars on Vercel Production** (`R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
+  `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`). Product images are R2-only with no Supabase
+  fallback; they're in `.env.local` but unconfirmed on Vercel, where uploads are refused without
+  them.
+- **A messaging channel for Bulk Reminders** — a Meta app with approved templates (including the
+  new `membership_due` / `membership_expired`), or MSG91 DLT templates (`MSG91_RENEWAL_TEMPLATE_ID`,
+  `MSG91_EXPIRING_TEMPLATE_ID`, `MSG91_EXPIRED_TEMPLATE_ID`). It sends nothing until one exists.
+- Supabase Auth Redirect URLs allowlist and Resend domain verification (see "Known gotchas"), and
+  the two open P0 audit items that aren't code (see AUDIT-HANDOFF.md).
+
+**Not started:** see "Not built yet" near the end of this file.
+
 ## Stack
 
 Next.js 16 (App Router, Turbopack) + TypeScript + Tailwind v4, Supabase (Postgres/Auth), deployed to
@@ -3441,9 +3491,9 @@ below were confirmed with the user before writing any code.
   is **moving weighted-average cost** (`inventory_products.average_cost_minor`, recomputed on every
   purchase), snapshotted onto each sale as `unit_cost_minor`/`total_cost_minor` at the moment of sale
   so a later purchase's price can never rewrite a past sale's recorded profit — documented explicitly
-  since the spec asked for the costing method to be stated, not assumed. Categories are free-text
-  with `<datalist>` suggestions (`categories.ts`), not a lookup table — same choice this app already
-  made for city/state in the P4.6 pass.
+  since the spec asked for the costing method to be stated, not assumed. ~~Categories are free-text
+  with `<datalist>` suggestions~~ — **superseded by migration `0060`**: category is now one of five
+  fixed keys, see "Inventory categories, product images, product delete, and a real dropdown" below.
 - **Expenses** (`src/features/expenses/`, `/dashboard/expenses`) — **owner-only** (select/insert/
   update/delete), one level more sensitive than payments, matching how Financial Reports/
   Subscription/Activity are already owner-only (owner decision, confirmed against the existing
@@ -3539,11 +3589,11 @@ the single all-in-one `/dashboard/reports` page with a **categorized report expl
 sidebar's "Financial Reports" link is now an expandable group (5 categories — Revenue & Payments,
 Memberships, Sales & Inventory, Expenses & Profit, Branches & Accounts), and the page itself shows
 a tab row of the reports within whichever category is active (18 reports total, not 19 — a count
-error in this pass's own plan and an early test assertion, corrected here). Every other nav item
-(Members, Leads, Payments, Plans, Inventory, Expenses, Branches, Roles, Subscription, Activity,
-Settings) is untouched — only Financial Reports was restructured, per explicit instruction not to
-carry over the design's own "People"/"Administration" regrouping, which was mockup scaffolding, not
-part of the selected design file.
+error in this pass's own plan and an early test assertion, corrected here). At the time every other
+nav item stayed flat — **since superseded**: once the owner saw it rendered, they asked for the
+design's People/Administration grouping too, and the whole sidebar is now grouped. See
+"Navigation loading states + grouped sidebar" below; the nav notes in this section describe the
+first pass only.
 
 - **The imported design's own numbers are all placeholders** ("₹86,600.00", "Owed by 6 members…") —
   none of them were used. Every one of the 18 reports is wired to a real query; where the design's
@@ -3599,7 +3649,8 @@ part of the selected design file.
   category's first report); the page's own report tabs navigate to `?cat=<id>&report=<id>`.
 - **Nav rendering**: `NavItem` gained an optional `children?: {cat, label}[]` (nav-items.ts, still a
   plain non-"use client" data file — populated from the catalog). New shared
-  `src/app/dashboard/nav-group-item.tsx` (`NavGroupItem`) renders the expand/collapse row + nested
+  `src/app/dashboard/nav-group-item.tsx` (`NavGroupItem` — **since deleted, replaced by
+  `nav-list.tsx`**; see "Navigation loading states + grouped sidebar") renders the expand/collapse row + nested
   category links, used by both `DashboardSidebar` (md+ rail) and `DashboardChrome` (phone drawer) so
   the two surfaces can't disagree — no existing disclosure primitive to reuse, this is new. Expand
   state auto-opens the first time the item becomes active (the "adjust state during render" pattern
@@ -3773,6 +3824,176 @@ bulk layer on top of both without touching either sender's own code.
   send. Connect a real WhatsApp integration or MSG91 template, then send to a small real category,
   to close this out.
 
+### Navigation loading states + grouped sidebar (commit `38c16a9`)
+
+Two owner reports after the Financial Reports revision: switching report tabs still showed no
+loading state at all, and the sidebar wasn't grouped like the design's.
+
+- **Why nothing showed** — confirmed in Next's own bundled docs
+  (`node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/loading.md`), not
+  guessed. Report tabs, sidebar categories, table pagers and the period/branch filters only change
+  `?searchParams` on the same route, which never re-mounts the segment, so its `loading.tsx` never
+  fires; and a layout that reads uncached data (ours: `getSessionContext()` → cookies) "blocks
+  navigation… `loading.js` will not show a fallback". Every dashboard route already had a
+  `loading.tsx` — the gap was never a missing file. **Don't add a `loading.tsx` to fix a same-route
+  navigation; it won't fire.**
+- **`src/components/NavigationPending.tsx`** — one `useTransition` around `router.push`, lifted into
+  a provider mounted in `dashboard/layout.tsx` around sidebar, header and page, so a click in any of
+  them shares one pending state. Exposes `pending`, `pendingHref` (where the navigation is going)
+  and `navigate()`, plus `PendingLink`: a `<Link>` whose plain left-click goes through the
+  transition, while cmd/ctrl/shift/alt/middle-click and `target="_blank"` are left to the browser,
+  so open-in-new-tab keeps working. A thin accent progress bar tops the viewport during any such
+  navigation; under `prefers-reduced-motion` it is a static full-width bar, because the global
+  reduced-motion rule would otherwise freeze the sweep on its final keyframe, which is off-screen.
+  `useNavigationPending()` falls back to a local transition outside the provider rather than
+  silently not navigating.
+- **Financial Reports**: `ReportTabs` moves the underline to the clicked tab at once and shows a
+  spinner in a fixed-width slot (no layout shift). `ReportPendingContent` swaps the body for
+  `ReportBodySkeleton` when the pending target is a *different* report, and only dims it when the
+  same report is changing page/period/branch — keeping PeriodSelector's rule that a figure never
+  blinks to an empty box. `loading.tsx` renders the same `ReportBodySkeleton`, so first load and a
+  report switch share one shape. `ReportTable` is keyed by report id, so its sort/search/date filter
+  reset on a switch instead of silently filtering the next report's rows (they still persist across
+  pages of the same report).
+- **Routed through the shared state**: `PeriodSelector` (its "Updating" chip now scoped to
+  navigations within the page; a period/scope change also drops `?page=` so a table can't land past
+  the end of the new result set), `ReportTable`'s pager, and `MembersPager` — Members and Payments
+  had no feedback at all when paging. Controls that already had their own pending UI
+  (`MembersFilterBar`, `BranchSwitchSheet`) were left alone.
+- **Grouped sidebar** (owner decision, 2026-09-11): Overview and Notifications stay flat, so the
+  unread badge never hides inside a collapsed group; **People** — Members, Leads, Plans;
+  **Operations** — Payments, Bulk Reminders, Inventory, Expenses; **Financial Reports** — the 5
+  categories, each with its report count, plus a total-18 pill; **Administration** — Branches,
+  Roles, Subscription, Activity, Settings. People, Financial Reports and Administration are the
+  design's own groupings; Operations holds the screens its mockup never placed. Bulk Reminders was
+  added by a parallel session while this was being built and was placed in Operations as the
+  closest fit — move it if that's wrong.
+- **Model and rendering**: `nav-items.ts` is now a grouped model — a `NavItem` has either an `href`
+  or `children: NavChild[]` — and `navItemsForRole()` filters children by role too, dropping a group
+  left with none. `isNavHrefActive()` and `withBranchParam()` are the shared active-state and
+  `?branch=`-carrying helpers. **`src/app/dashboard/nav-list.tsx` replaces `nav-group-item.tsx`**
+  (deleted) as the one renderer for both the md+ sidebar and the phone drawer: a group opens the
+  first time it becomes active, a manual collapse sticks, and the active *child* — not the parent —
+  gets the accent bar. New icon alias `OperationsIcon` (`LuBriefcaseBusiness`). The 5-tab bottom bar
+  keeps its tabs; it only gained `PendingLink` and a spinner in the icon slot.
+- **Verified**: `tsc`/`eslint` clean. **Not verified in a browser** — this landed in `38c16a9`
+  alongside two other bodies of work before its browser run happened. "Current status" at the top
+  of this file lists what to click.
+
+### Inventory categories, product images, product delete, and a real dropdown (migration `0060`)
+
+The request: inventory products get a fixed category (Supplements / Apparels / Snacks / Equipments /
+Other) and an image (compressed, stored in R2, deleted when the product is deleted); and the
+Expenses dropdowns "aren't proper", so build a real dropdown and use it for all of these.
+
+Part of this landed in commit `38c16a9` ("fixed bugs") while it was still half-done — that commit
+also carries the parallel Bulk Communication work. The rest is in the working tree.
+
+**Status tracker — keep this current; tick items as they land**
+
+Done (code written, `tsc` clean, `eslint` clean on every touched file):
+- [x] **Migration `0060` — applied to the live project** via Supabase MCP. `category` mapped onto
+  the five keys, then `not null default 'other'` + a check constraint (the live table had **zero**
+  products, so nothing was re-filed); `image_path`; `deleted_at`; `delete_inventory_product()`.
+  `has_function_privilege` confirmed `anon` = false, `authenticated` = true (both revokes).
+- [x] **`src/components/Select.tsx`** — the app's own dropdown (see below).
+- [x] **Inventory category** — `features/inventory/categories.ts` (`PRODUCT_CATEGORIES`,
+  `productCategoryLabel()`), `z.enum` validation in `createProduct`/`updateProduct`,
+  `ProductCategoryKey` in `database.types.ts`, Select in `ProductFieldset`.
+- [x] **Product image** — `core/storage/product-image-storage.ts` + `product-image-limits.ts`,
+  `ProductImageField.tsx` (preview / replace / remove), wired into create and edit.
+- [x] **Product delete** — `deleteProduct` action + `DeleteProductButton.tsx` on the product page.
+- [x] **Soft-deleted products filtered** from `listProducts`, `getProduct`, the inventory stats and
+  the Financial Reports inventory snapshot; `updateProduct`/`setProductStatus` refuse them.
+- [x] **Inventory list** — 48px thumbnails, category labels, a category filter beside search.
+- [x] **Expenses** — category, payment method (`ExpenseFieldset`) and category + frequency
+  (`RecurringExpenseForm`) all on `Select`; option lists in `features/expenses/categories.ts`.
+- [x] **`r2-client.ts`** — shared R2 connection; `r2-avatar-provider.ts` now uses it.
+
+Verified (2026-09-12) — `tsc`, `eslint` and `next build` clean, then driven in headless Chrome over
+CDP against `next start` and the **live** project (see [[verify-in-a-real-browser]]), with every
+write read back from the database or R2 rather than trusted from the screen:
+- [x] **Dropdown**: opens inside a Sheet, portalled to `<body>`, aligned to the trigger, paints
+  above the sheet, stays inside the viewport at 1280×900 and 375×740 (no horizontal overflow);
+  ArrowDown + Enter picks; Escape closes the list but not the sheet; a required dropdown blocks
+  submit with "Choose a category." and `aria-invalid`, cleared on pick; the 19-option expense list
+  scrolls inside its own box.
+- [x] **Product create**: category saved as `apparels`; a 3.78 MB photo was shrunk in the browser
+  to 1.06 MB before sending; the list shows the "Apparels" label and a thumbnail loaded from R2;
+  the Snacks filter hides it, Apparels shows it.
+- [x] **Edit**: a renamed text file is refused with "That doesn't look like a valid image."; a
+  replace + category change saved (`equipments`, R2 object now an 858-byte WebP).
+- [x] **Remove image**: `image_path` → null and the page falls back to the placeholder.
+- [x] **Delete with 3 in stock**: the confirm step names the 3-unit write-off, "Keep it" backs out;
+  confirming leaves the product `deleted_at` set, inactive, stock 0, with the ledger reading
+  purchase +3 then adjustment −3 "Product deleted — remaining stock written off"; the R2 object is
+  gone; the list no longer shows it and its URL 404s.
+- [x] **Expenses**: saved as category `Telephone`, payment method `upi`, 12345 minor; choosing
+  "Inventory Purchase" shows the COGS hint; the recurring form defaults to Monthly with
+  Weekly/Monthly/Yearly. Zero console errors across every run.
+- Test product (with its ledger + purchase rows) and test expense deleted afterwards.
+
+Not verified:
+- The category dropdown's reset after a successful add. `AddProductForm` closes its sheet on
+  success, which unmounts the form, so the `reset` listener never gets a chance to run there.
+- A HEIC photo from an iPhone. Chrome can't decode HEIC in `createImageBitmap`, so it skips the
+  browser downscale and is sent as-is; the server then relies on Sharp's HEIC support, which
+  wasn't tested.
+- The actual deployed site. Everything above ran on a local `next start`.
+
+Waiting on the owner (not code):
+- [ ] **R2 env vars on Vercel.** Product images are R2-only by design — there is no Supabase
+  fallback. `.env.local` has all four `R2_*` vars; if Vercel Production doesn't, uploads are refused
+  with "Image storage isn't configured for this deployment" (the product still saves, without an
+  image) and existing images simply don't render. Add `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`,
+  `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME` there.
+
+**How it works — the decisions worth knowing**
+
+- **Category is stored as a key** (`supplements`, `apparels`, …), never the label. The label lives
+  once, in `PRODUCT_CATEGORIES`. Expense categories were deliberately **not** constrained the same
+  way: that column already holds free-text rows, so the dropdown offers the fixed list and
+  `expenseCategoryOptions(current)` adds an existing off-list value back in when editing, so an old
+  expense is never silently re-filed.
+- **Images: R2 only, private bucket, presigned GETs** (10 minutes, minted per render, never
+  stored) — the same model as member avatars on the R2 provider. Key is deterministic,
+  `{organization_id}/inventory/{product_id}.webp`, so a replace is an overwrite and there is never
+  an old file to chase. `products.image_path` holds the bare key, never a URL.
+- **Compression happens twice, on purpose.** The browser downscales anything over 1 MB to a
+  1600px JPEG before sending (`ProductImageField`), because Vercel refuses a function body over
+  4.5 MB before the Server Action runs and phone photos are 5–10 MB. The server then re-encodes with
+  Sharp to an 800px-max WebP at q80 (`fit: "inside"` — a bottle cropped square loses its label; the
+  card crops for display, the file doesn't). Sharp decoding is also the real content check: a
+  renamed non-image is rejected, not trusted. The image is read and compressed **before** any row
+  is written, so a bad file never leaves a half-created product.
+- **Ordering, so R2 and the database can't disagree:** create/replace uploads, then records the
+  key, and deletes the object again if recording fails; remove clears the column first, then
+  deletes the object; delete commits the database first, then deletes the object. A failed R2 delete
+  leaves an unreferenced file (logged), never a product pointing at a missing one.
+- **Delete is a soft delete, and that is not optional.** `inventory_purchases`, `inventory_sales`
+  and `inventory_transactions` reference the product `on delete restrict`, and they are the COGS and
+  stock-movement history Financial Reports reads. `delete_inventory_product()` (SECURITY DEFINER,
+  owner-only, re-checks branch access) writes any remaining stock off through a real `adjustment`
+  ledger row ("Product deleted — remaining stock written off"), zeroes stock, sets `deleted_at`, and
+  returns the image key for the action to remove. A second call returns null, so a double submit
+  deletes nothing twice. **The confirm step says the stock will be written off before it happens.**
+- **A deleted product can't take another purchase, sale or adjustment**, enforced by one
+  `before insert` trigger on `inventory_transactions` (`app.inventory_refuse_deleted_product`)
+  rather than by redefining all three `record_inventory_*` functions — each of them inserts exactly
+  one ledger row, and the raise rolls the whole call back.
+- **`Select`** replaces both the native `<select>` (its open list is OS-drawn and ignores the app's
+  styling) and `<input list>` + `<datalist>` — which is what made the expense dropdown look broken:
+  a datalist filters by what's already typed, so a prefilled field shows one option or none, and
+  some mobile browsers render nothing. It still works in a plain `<form action>`: the value submits
+  through a real input named `name`. That input is a visually-hidden **text** input, not
+  `type="hidden"`, because hidden inputs are exempt from constraint validation — so `required`
+  genuinely blocks submit and the error shows on the trigger. The list is portalled to `<body>` with
+  fixed positioning (a Sheet's `overflow-y-auto` would clip it), flips above the trigger near the
+  bottom of the screen, and supports arrows / Home / End / Enter / Space / Escape / typeahead with
+  `aria-activedescendant`. It listens for the form's `reset` event, since `form.reset()` knows
+  nothing about component state. **Use it for any new dropdown in the app** — the other native
+  `<select>`s (staff forms, settings, payments) were left alone because they weren't asked about.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
@@ -3785,14 +4006,12 @@ above. Still to build:
 1. Attendance — explicitly deferred to "MVP 2" per user instruction. Do not build unless asked.
 2. Multi-org staff invites (person already has a Supabase Auth account) and revoking an *accepted*
    staff member's access — see the "Known limitation" note on staff invites above.
-3. An actual notification/reminder system (scheduled jobs, sending messages) that the Settings
-   toggles could turn on. The WhatsApp and email *sending* primitives now both exist end-to-end
-   (`sendWhatsAppMessage()`, `sendEmail()`) — what's still missing is anything that calls them on a
-   schedule: no scheduled jobs exist, so `membership_renewal_reminder`/`membership_expired` emails
-   and `payment_failed` (this schema has no failure state to trigger it from — no payment gateway)
-   are built as templates but never actually sent, and `gym_owner_notification` has no wired call
-   site yet either. On purpose — don't hard-code triggers ahead of the infrastructure (scheduled
-   jobs) that would actually run them.
+3. ~~An actual notification/reminder system~~ — **largely built since this was written.**
+   `/api/cron/reminders` (daily, idempotent through `reminder_dispatches`, audit M-11) sends
+   `membership_renewal_reminder` and `membership_expired`, plus the weekly owner digest
+   (`gym_owner_notification`); `/api/cron/recurring-expenses` generates recurring expenses; and
+   Bulk Reminders (`0059`) sends on demand. **Still never sent:** `payment_failed` — there is a
+   template, but this schema has no failed-payment state to trigger it from.
 
 ## Known gotchas
 

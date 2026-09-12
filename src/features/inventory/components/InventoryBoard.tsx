@@ -5,7 +5,9 @@ import Link from "next/link";
 import type { ProductRow } from "../queries";
 import type { InventoryDashboardStats } from "../queries";
 import { AddProductSheet } from "./AddProductSheet";
-import { WarningIcon } from "@/core/ui/icons";
+import { InventoryIcon, WarningIcon } from "@/core/ui/icons";
+import { Select } from "@/components/Select";
+import { PRODUCT_CATEGORIES, productCategoryLabel } from "../categories";
 import { formatMinor } from "@/core/money/format";
 
 type FilterKey = "active" | "low_stock" | "expiring" | "inactive";
@@ -19,6 +21,7 @@ const FILTERS: { key: FilterKey; label: string }[] = [
 
 export function InventoryBoard({
   products,
+  imageUrls,
   stats,
   currency,
   isOwner,
@@ -27,6 +30,8 @@ export function InventoryBoard({
   branchSuffix,
 }: {
   products: ProductRow[];
+  /** product id -> presigned R2 URL, only for products that have an image. */
+  imageUrls: Record<string, string>;
   stats: InventoryDashboardStats;
   currency: string;
   isOwner: boolean;
@@ -36,6 +41,7 @@ export function InventoryBoard({
 }) {
   const [filter, setFilter] = useState<FilterKey>("active");
   const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("all");
   const panelId = useId();
 
   const counts = useMemo(() => {
@@ -60,14 +66,19 @@ export function InventoryBoard({
       );
     else if (filter === "inactive") list = list.filter((p) => p.status === "inactive");
 
+    if (category !== "all") list = list.filter((p) => p.category === category);
+
     const trimmed = query.trim().toLowerCase();
     if (trimmed) {
       list = list.filter(
-        (p) => p.name.toLowerCase().includes(trimmed) || (p.category ?? "").toLowerCase().includes(trimmed),
+        (p) =>
+          p.name.toLowerCase().includes(trimmed) ||
+          productCategoryLabel(p.category).toLowerCase().includes(trimmed) ||
+          (p.sku ?? "").toLowerCase().includes(trimmed),
       );
     }
     return list;
-  }, [products, filter, query, todayIso, expiryHorizonIso]);
+  }, [products, filter, category, query, todayIso, expiryHorizonIso]);
 
   const tiles = [
     { label: "Total products", value: String(stats.totalProducts) },
@@ -95,12 +106,21 @@ export function InventoryBoard({
         ))}
       </div>
 
-      <input
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search products…"
-        className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-      />
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_200px]">
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search products…"
+          aria-label="Search products"
+          className="min-h-[42px] border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
+        />
+        <Select
+          value={category}
+          onChange={setCategory}
+          options={[{ value: "all", label: "All categories" }, ...PRODUCT_CATEGORIES]}
+          aria-label="Filter by category"
+        />
+      </div>
 
       <div role="tablist" aria-label="Filter products" className="flex flex-wrap border-[1.5px] border-line">
         {FILTERS.map((f) => {
@@ -124,7 +144,7 @@ export function InventoryBoard({
         })}
       </div>
 
-      <div id={`inventory-panel-${panelId}`} key={filter + query} className="fade-in flex flex-col gap-2.5">
+      <div id={`inventory-panel-${panelId}`} key={filter + category + query} className="fade-in flex flex-col gap-2.5">
         {visible.length === 0 ? (
           <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
             <span className="font-display text-base">No products here</span>
@@ -143,11 +163,21 @@ export function InventoryBoard({
                 href={`/dashboard/inventory/${p.id}${branchSuffix}`}
                 className="flex items-center justify-between gap-3 border-[1.5px] border-line p-3 transition hover:border-ink"
               >
-                <div className="flex min-w-0 flex-col gap-0.5">
-                  <span className="truncate text-[13px] font-bold">{p.name}</span>
-                  <span className="text-[10.5px] text-mute">
-                    {p.category ?? "Uncategorised"} · {formatMinor(p.selling_price_minor, p.currency)}
-                  </span>
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center overflow-hidden border-[1.5px] border-line bg-sand">
+                    {imageUrls[p.id] ? (
+                      // eslint-disable-next-line @next/next/no-img-element -- presigned R2 URLs expire; next/image would cache them
+                      <img src={imageUrls[p.id]} alt="" loading="lazy" className="h-full w-full object-cover" />
+                    ) : (
+                      <InventoryIcon size={18} aria-hidden className="text-mute" />
+                    )}
+                  </div>
+                  <div className="flex min-w-0 flex-col gap-0.5">
+                    <span className="truncate text-[13px] font-bold">{p.name}</span>
+                    <span className="text-[10.5px] text-mute">
+                      {productCategoryLabel(p.category)} · {formatMinor(p.selling_price_minor, p.currency)}
+                    </span>
+                  </div>
                 </div>
                 <div className="flex flex-shrink-0 items-center gap-2">
                   {low ? (

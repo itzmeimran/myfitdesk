@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState, useEffect, useId, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { createRecurringExpense, type RecurringExpenseFormState } from "../actions";
-import { SUGGESTED_EXPENSE_CATEGORIES } from "../categories";
+import { RECURRING_FREQUENCIES, expenseCategoryOptions } from "../categories";
+import { Select } from "@/components/Select";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { RecurringIcon } from "@/core/ui/icons";
 
@@ -14,7 +15,6 @@ export function RecurringExpenseForm({ onSuccess }: { onSuccess?: () => void } =
   const formRef = useRef<HTMLFormElement>(null);
   const wasPending = useRef(false);
   const [gstEnabled, setGstEnabled] = useState(false);
-  const categoryListId = useId();
 
   useEffect(() => {
     if (wasPending.current && !pending && !state.error) {
@@ -26,19 +26,17 @@ export function RecurringExpenseForm({ onSuccess }: { onSuccess?: () => void } =
 
   return (
     <form ref={formRef} action={formAction} className="flex flex-col gap-3">
-      <input name="category" list={categoryListId} placeholder="Category *" required className={fieldClass} />
-      <datalist id={categoryListId}>
-        {SUGGESTED_EXPENSE_CATEGORIES.map((c) => (
-          <option key={c} value={c} />
-        ))}
-      </datalist>
+      <Select
+        name="category"
+        options={expenseCategoryOptions()}
+        placeholder="Category *"
+        aria-label="Category"
+        required
+        requiredMessage="Choose a category."
+      />
       <div className="grid grid-cols-2 gap-2.5">
         <input name="amountRupees" placeholder="Amount (₹) *" required className={fieldClass} />
-        <select name="frequency" defaultValue="monthly" className={fieldClass}>
-          <option value="weekly">Weekly</option>
-          <option value="monthly">Monthly</option>
-          <option value="yearly">Yearly</option>
-        </select>
+        <Select name="frequency" options={RECURRING_FREQUENCIES} defaultValue="monthly" aria-label="Frequency" />
       </div>
       <div className="grid grid-cols-2 gap-2.5">
         <label className="flex flex-col gap-1 text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute">

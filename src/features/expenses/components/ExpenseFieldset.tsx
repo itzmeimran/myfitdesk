@@ -1,7 +1,8 @@
 "use client";
 
-import { useId, useState } from "react";
-import { SUGGESTED_EXPENSE_CATEGORIES } from "../categories";
+import { useState } from "react";
+import { EXPENSE_PAYMENT_METHODS, expenseCategoryOptions } from "../categories";
+import { Select } from "@/components/Select";
 
 const fieldClass = "border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink";
 
@@ -22,24 +23,19 @@ export function ExpenseFieldset({
 }) {
   const [category, setCategory] = useState(defaults?.category ?? "");
   const [gstEnabled, setGstEnabled] = useState(defaults?.gstEnabled ?? false);
-  const categoryListId = useId();
 
   return (
     <>
-      <input
+      <Select
         name="category"
-        list={categoryListId}
-        placeholder="Category *"
+        options={expenseCategoryOptions(defaults?.category)}
         value={category}
-        onChange={(e) => setCategory(e.target.value)}
+        onChange={setCategory}
+        placeholder="Category *"
+        aria-label="Category"
         required
-        className={fieldClass}
+        requiredMessage="Choose a category."
       />
-      <datalist id={categoryListId}>
-        {SUGGESTED_EXPENSE_CATEGORIES.map((c) => (
-          <option key={c} value={c} />
-        ))}
-      </datalist>
       {category.trim().toLowerCase() === "inventory purchase" ? (
         <p className="text-[10.5px] text-mute">
           Real product purchases are already counted in Cost of Goods Sold from the Inventory module — only use
@@ -54,14 +50,13 @@ export function ExpenseFieldset({
 
       <div className="grid grid-cols-2 gap-2.5">
         <input name="vendor" placeholder="Vendor / payee (optional)" defaultValue={defaults?.vendor} className={fieldClass} />
-        <select name="paymentMethod" defaultValue={defaults?.paymentMethod ?? ""} className={fieldClass}>
-          <option value="">Payment method (optional)</option>
-          <option value="cash">Cash</option>
-          <option value="upi">UPI</option>
-          <option value="card">Card</option>
-          <option value="bank_transfer">Bank transfer</option>
-          <option value="cheque">Cheque</option>
-        </select>
+        <Select
+          name="paymentMethod"
+          options={[{ value: "", label: "Not specified" }, ...EXPENSE_PAYMENT_METHODS]}
+          defaultValue={defaults?.paymentMethod ?? ""}
+          placeholder="Payment method (optional)"
+          aria-label="Payment method"
+        />
       </div>
 
       <input name="description" placeholder="Description (optional)" defaultValue={defaults?.description} className={fieldClass} />
