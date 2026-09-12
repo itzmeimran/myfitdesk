@@ -272,7 +272,7 @@ export type EnqueueOutcome = "queued" | "duplicate";
 
 /**
  * Claims the dedupe key for one automated expiry reminder and queues it.
- * The unique index whatsapp_messages_reminder_dedupe_uq (migration 0061) —
+ * The unique index whatsapp_messages_reminder_dedupe_uq (migration 0062) —
  * `(organization_id, member_id, template_name, reminder_due_date) where
  * origin='cron_reminder'` — is the actual guarantee: a second attempt at
  * the same member/expiry-date/template hits 23505 and this returns

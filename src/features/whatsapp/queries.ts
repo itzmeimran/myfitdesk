@@ -50,7 +50,7 @@ export async function getWhatsAppIntegrationSummary(
     phoneNumberId: data.phone_number_id,
     connectedAt: data.connected_at,
     lastError: data.last_error,
-    // Both columns are migration 0061 — a deployment that hasn't applied it
+    // Both columns are migration 0062 — a deployment that hasn't applied it
     // yet still gets a row back (0006 predates it), just without these two
     // fields; default to "off, 3 days" rather than throwing.
     expiryReminderEnabled: data.expiry_reminder_enabled ?? false,

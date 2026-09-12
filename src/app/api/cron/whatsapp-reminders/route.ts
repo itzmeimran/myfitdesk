@@ -10,7 +10,7 @@ import { addDaysIso, todayIsoInTimeZone } from "@/core/membership/status";
  * Automated WhatsApp membership-expiry reminders (spec section 6) — a
  * per-org configurable "remind N days before expiry" toggle
  * (whatsapp_integrations.expiry_reminder_enabled/expiry_reminder_days,
- * migration 0061), on the exact same schedule/auth/error-handling shape as
+ * migration 0062), on the exact same schedule/auth/error-handling shape as
  * the existing email reminders cron (src/app/api/cron/reminders) and
  * bulk-reminders' own eligibility source (deriveMembershipStatus family).
  *

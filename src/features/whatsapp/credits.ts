@@ -13,7 +13,7 @@ export type WhatsAppCreditSummary = {
 
 const EMPTY_SUMMARY: WhatsAppCreditSummary = { balance: 0, purchasedTotal: 0, usedTotal: 0 };
 
-/** Migration 0061 may not be applied yet on this deployment — degrade to a
+/** Migration 0062 may not be applied yet on this deployment — degrade to a
  * zero balance rather than crashing Settings, same fallback shape as every
  * other "not yet migrated" check in this app. */
 export async function getWhatsAppCreditSummary(
@@ -70,7 +70,7 @@ export type ConsumeCreditsResult =
  * consume_whatsapp_credits, so two concurrent sends for the same org can
  * never both read a stale balance and both succeed).
  *
- * Degrades open when migration 0061 hasn't been applied yet (the function
+ * Degrades open when migration 0062 hasn't been applied yet (the function
  * doesn't exist): sending must not become impossible on a deployment that
  * hasn't run the migration, so this is treated the same as "credits not
  * enforced on this deployment" rather than a hard failure.

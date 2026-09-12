@@ -874,7 +874,7 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["whatsapp_messages"]["Insert"]>;
         Relationships: [];
       };
-      /** migration 0061 — one row per org, lazily created. Mutated only via
+      /** migration 0062 — one row per org, lazily created. Mutated only via
        * consume_whatsapp_credits/purchase_whatsapp_credits (SECURITY
        * DEFINER); no client write policy exists on this table. */
       whatsapp_credit_balances: {
@@ -894,7 +894,7 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["whatsapp_credit_balances"]["Insert"]>;
         Relationships: [];
       };
-      /** migration 0061 — the ledger; owner-only select, no client writes. */
+      /** migration 0062 — the ledger; owner-only select, no client writes. */
       whatsapp_credit_transactions: {
         Row: {
           id: string;
@@ -918,7 +918,7 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["whatsapp_credit_transactions"]["Insert"]>;
         Relationships: [];
       };
-      /** migration 0061 — global reference data (not org-scoped); readable
+      /** migration 0062 — global reference data (not org-scoped); readable
        * by any signed-in user, no client write policy. */
       whatsapp_credit_rates: {
         Row: {
@@ -1034,6 +1034,26 @@ export type Database = {
             referencedColumns: ["id"];
           },
         ];
+      };
+      /** migration 0061 — per-(user, organization, category) "last viewed"
+       * marks backing the Financial Reports sidebar's live badges. No
+       * embed anywhere reaches this from another table, so Relationships
+       * stays empty (unlike notification_reads above). */
+      report_category_views: {
+        Row: {
+          user_id: string;
+          organization_id: string;
+          category: string;
+          last_viewed_at: string;
+        };
+        Insert: {
+          user_id: string;
+          organization_id: string;
+          category: string;
+          last_viewed_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["report_category_views"]["Insert"]>;
+        Relationships: [];
       };
       /** migration 0046 — the encrypted gateway secrets, split off
        * payment_gateway_integrations so a staff `select=*` can no longer
@@ -1613,6 +1633,14 @@ export type Database = {
         Args: { p_org: string };
         Returns: number;
       };
+      /** migration 0061 — one row per Financial Reports category, each
+       * counting real activity since the caller's own last-viewed mark
+       * (report_category_views). See the migration's own comment for the
+       * category -> source-table mapping. */
+      report_category_badges: {
+        Args: { p_org: string };
+        Returns: { category: string; unread_count: number }[];
+      };
       /** migration 0052 — names/roles only, no email, phone or username.
        * staff_memberships_select is owner-or-self since M-15 (0052), so this is
        * how a non-owner resolves a colleague's display name. */
@@ -1677,7 +1705,7 @@ export type Database = {
         };
         Returns: string;
       };
-      /** migration 0061 — race-safe, replay-safe credit deduction. Raises
+      /** migration 0062 — race-safe, replay-safe credit deduction. Raises
        * (errcode 'P0001', message "Insufficient WhatsApp credits.") when the
        * balance can't cover the category's rate; a retry for a message id
        * that already has a 'consumption' ledger row is a no-op that returns
@@ -1690,7 +1718,7 @@ export type Database = {
         };
         Returns: number;
       };
-      /** migration 0061 — owner-only (or service_role). Adds credits and
+      /** migration 0062 — owner-only (or service_role). Adds credits and
        * records the purchase on the ledger; returns the new balance. */
       purchase_whatsapp_credits: {
         Args: {

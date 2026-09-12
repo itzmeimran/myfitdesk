@@ -134,7 +134,7 @@ class Query {
         row.invoice_number ??= null;
       }
       if (this.table === "whatsapp_messages" && row.origin === "cron_reminder" && row.reminder_due_date != null) {
-        // Mirrors whatsapp_messages_reminder_dedupe_uq (migration 0061):
+        // Mirrors whatsapp_messages_reminder_dedupe_uq (migration 0062):
         // (organization_id, member_id, template_name, reminder_due_date)
         // where origin='cron_reminder'. This is the entire "a duplicate
         // cron run must not double-send" guarantee.
@@ -356,7 +356,7 @@ export function createFakeSupabase(seed = {}) {
         db.log.push({ op: "insert", table: "member_subscriptions", row });
         return { data: row.id, error: null };
       }
-      // Mirrors migration 0061's consume_whatsapp_credits: race-safe (this
+      // Mirrors migration 0062's consume_whatsapp_credits: race-safe (this
       // mock is single-threaded, so "race-safe" here means "idempotent
       // regardless of call order/count") and replay-safe — a second
       // consumption attempt for the same message_id is a no-op, matching
