@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { getSessionContext, type SessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import {
   getOverviewStats,
   getRevenueSummary,
@@ -76,20 +77,25 @@ async function OverviewStats({
   // page's detailed panel reads, so the two numbers can never disagree.
   const showPlanUsage = showFinancials && ctx.preferences.showPlanUsageWidget;
 
-  const [stats, revenue, branchStrip, expiringSoon, lapsed, planUsage] = await Promise.all([
-    getOverviewStats(supabase, ctx.organization.id, branchId, tz),
-    showFinancials
-      ? getRevenueSummary(supabase, ctx.organization.id, branchId, tz)
-      : Promise.resolve(EMPTY_REVENUE),
-    getBranchStrip(
-      supabase,
-      ctx.organization.id,
-      ctx.branches.filter((b) => b.status === "active"),
-    ),
-    getExpiringSoon(supabase, ctx.organization.id, branchId, tz),
-    getLapsedSummary(supabase, ctx.organization.id, branchId, tz),
-    showPlanUsage ? getPlanUsage(supabase, ctx) : Promise.resolve(null),
-  ]);
+  const [stats, revenue, branchStrip, expiringSoon, lapsed, planUsage] = await withTransientRetry(
+    supabase,
+    (client) =>
+      Promise.all([
+        getOverviewStats(client, ctx.organization.id, branchId, tz),
+        showFinancials
+          ? getRevenueSummary(client, ctx.organization.id, branchId, tz)
+          : Promise.resolve(EMPTY_REVENUE),
+        getBranchStrip(
+          client,
+          ctx.organization.id,
+          ctx.branches.filter((b) => b.status === "active"),
+        ),
+        getExpiringSoon(client, ctx.organization.id, branchId, tz),
+        getLapsedSummary(client, ctx.organization.id, branchId, tz),
+        showPlanUsage ? getPlanUsage(client, ctx) : Promise.resolve(null),
+      ]),
+    "dashboard: OverviewStats",
+  );
 
   const tiles = [
     { label: "Active memberships", value: stats.activeMembers },

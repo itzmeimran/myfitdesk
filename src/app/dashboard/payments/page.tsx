@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { listPaymentsForBranch, type PaymentRow } from "@/features/payments/queries";
 import { confirmPayment, cancelPendingPayment, refundPayment } from "@/features/payments/actions";
 import { ReceiptSheet } from "@/features/payments/components/ReceiptSheet";
@@ -70,14 +71,20 @@ export default async function PaymentsPage({
   // actually enforces both halves.
   const showFinancials = canSeeFinancialReports(ctx.role);
   const tz = ctx.currentBranch.timezone;
-  const [{ payments, total }, revenue, staff, paymentGateway] = await Promise.all([
-    listPaymentsForBranch(supabase, ctx.organization.id, ctx.currentBranch.id, page, pageSize, duesOnly, method),
-    showFinancials
-      ? getRevenueSummary(supabase, ctx.organization.id, ctx.currentBranch.id, tz)
-      : Promise.resolve(EMPTY_REVENUE),
-    listStaffDirectory(supabase, ctx.organization.id),
-    getPaymentGatewayIntegrationSummary(supabase, ctx.organization.id),
-  ]);
+  const branchId = ctx.currentBranch.id;
+  const [{ payments, total }, revenue, staff, paymentGateway] = await withTransientRetry(
+    supabase,
+    (client) =>
+      Promise.all([
+        listPaymentsForBranch(client, ctx.organization.id, branchId, page, pageSize, duesOnly, method),
+        showFinancials
+          ? getRevenueSummary(client, ctx.organization.id, branchId, tz)
+          : Promise.resolve(EMPTY_REVENUE),
+        listStaffDirectory(client, ctx.organization.id),
+        getPaymentGatewayIntegrationSummary(client, ctx.organization.id),
+      ]),
+    "dashboard/payments",
+  );
   const gatewayConnected = paymentGateway?.status === "connected";
 
   const memberIds = [...new Set(payments.map((p) => p.member_id))];

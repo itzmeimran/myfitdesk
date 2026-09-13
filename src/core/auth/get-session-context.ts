@@ -1,9 +1,11 @@
 import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { createClient } from "@/core/db/server-client";
 import { isMissingTableError } from "@/core/db/missing-table";
-import { isJwtClockSkewError, JWT_SKEW_RETRY_DELAYS_MS, delay } from "@/core/db/clock-skew";
+import { JWT_SKEW_RETRY_DELAYS_MS, delay } from "@/core/db/clock-skew";
+import { isTransientDbError } from "@/core/db/retryable-error";
 import { resolveBillingAccess, type BillingAccess, type SubscriptionRow } from "@/features/billing/access";
 import { DEFAULT_USER_PREFERENCES, type UserPreferences } from "@/features/preferences/queries";
 import type { Database } from "@/core/db/database.types";
@@ -56,7 +58,7 @@ export type SessionContext = {
  * that's addressed separately by collapsing steps into fewer actions.
  */
 async function getSessionContextUncached(requestedBranchId?: string): Promise<SessionContext> {
-  const supabase = await createClient();
+  let supabase = await createClient();
 
   // `getUser()` costs a full network round trip to the auth server on
   // *every* request (measured: ~400ms from this machine). `getClaims()`
@@ -66,10 +68,35 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
   // under a millisecond. It falls back to a network call by itself if the
   // project ever moves to a symmetric (HS256) secret, so this stays correct
   // either way.
-  const { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
+  //
+  // That JWKS is fetched from the auth server's own `.well-known` endpoint
+  // and cached process-wide (auth-js's `GLOBAL_JWKS`) — so the *first* call
+  // on a cold serverless instance is a real network request, and a blip on
+  // it fails with `AuthRetryableFetchError`, auth-js's own name for "this
+  // never reached the server, the session itself was never actually
+  // checked." Treating that the same as "no session" was a real bug here:
+  // it redirected a genuinely signed-in user to /login on nothing more than
+  // a cold-start network hiccup, indistinguishable from being logged out.
+  // Retrying locally (short, bounded, same budget as the clock-skew retry
+  // below) fixes the false negative instead of just hiding it — an actually
+  // expired/invalid/missing session still redirects immediately, since
+  // `isAuthRetryableFetchError` never matches those.
+  let { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
+  for (const wait of JWT_SKEW_RETRY_DELAYS_MS) {
+    if (!isAuthRetryableFetchError(claimsError)) break;
+    console.warn("[auth] getClaims() failed transiently, retrying —", claimsError.message);
+    await delay(wait);
+    // Same reasoning as the query retry below: a fresh client, so the retry
+    // can't be handed back Next's memoized copy of the failed attempt.
+    supabase = await createClient({ bustRequestMemoization: true });
+    ({ data: claimsData, error: claimsError } = await supabase.auth.getClaims());
+  }
   const userId = claimsData?.claims?.sub;
 
   if (claimsError || !userId) {
+    if (claimsError) {
+      console.error("[auth] getClaims() failed, redirecting to /login —", claimsError.message);
+    }
     redirect("/login");
   }
 
@@ -133,11 +160,20 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
   // issued at future"; see core/db/clock-skew.ts). That took the whole
   // dashboard down intermittently, because both errors below `throw`.
   //
+  // `isTransientDbError` (not just the clock-skew check that used to gate
+  // this loop) also catches a cold-start connection blip that has nothing
+  // to do with clock skew — same "the session is fine, the request just
+  // didn't land" shape, same short bounded retry.
+  //
   // Waiting the skew out here also covers the queries each page runs
   // afterwards: by the time this resolves, the token is no longer early.
   let results = await loadSessionRows(supabase);
   for (const wait of JWT_SKEW_RETRY_DELAYS_MS) {
-    if (!results.some((result) => isJwtClockSkewError(result.error))) break;
+    if (!results.some((result) => isTransientDbError(result.error))) break;
+    console.warn(
+      "[auth] session query failed transiently, retrying —",
+      results.find((result) => isTransientDbError(result.error))?.error?.message,
+    );
     await delay(wait);
     // A retry has to actually reach the database. Re-issuing the identical
     // query through the same client would be served from Next's per-render

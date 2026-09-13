@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { listMembersWithStatus } from "@/features/members/queries";
 import { ImportMembersSheet } from "@/features/members/components/ImportMembersSheet";
 import { MembersFilterBar } from "@/features/members/components/MembersFilterBar";
@@ -39,19 +40,18 @@ export default async function MembersPage({
     );
   }
 
+  const branchId = ctx.currentBranch.id;
   const todayIso = todayIsoInTimeZone(ctx.currentBranch.timezone);
   const supabase = await createClient();
   // Plans and trainers used to be loaded here purely to feed the Add-member
   // wizard's props. That form now lives on its own route
   // (/dashboard/members/new) and loads them itself, so listing members costs
   // two fewer round trips than it did.
-  const { items: allMembers, truncated } = await listMembersWithStatus(
+  const { items: allMembers, truncated } = await withTransientRetry(
     supabase,
-    ctx.organization.id,
-    ctx.currentBranch.id,
-    todayIso,
-    sp.q,
-    ctx.organization.grace_period_days,
+    (client) =>
+      listMembersWithStatus(client, ctx.organization.id, branchId, todayIso, sp.q, ctx.organization.grace_period_days),
+    "dashboard/members: listMembersWithStatus",
   );
 
   const statusFilter = sp.status && STATUSES.includes(sp.status) ? sp.status : null;

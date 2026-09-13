@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { countUnreadNotifications } from "@/features/notifications/queries";
 import { BranchSwitchSheet } from "@/features/branches/components/BranchSwitchSheet";
 import { NotificationsBell } from "@/features/notifications/components/NotificationsBell";
@@ -54,11 +55,32 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // now load when the branch-switch sheet is actually opened
   // (getBranchSwitchStats), and the bell no longer re-fetches this number
   // client-side on top of it.
-  const unreadNotifications = await countUnreadNotifications(supabase, ctx.organization.id);
+  //
+  // Both calls below run inside the *layout*, which wraps every dashboard
+  // page — and a layout's own throw escapes past `dashboard/error.tsx`
+  // straight to the root `app/error.tsx` (Next's error.js does not wrap the
+  // layout.js in its own segment). Before `withTransientRetry`, a plain
+  // cold-start blip on either call took down whichever dashboard page
+  // happened to be loading at the time, with no way back short of a
+  // refresh — this is the root cause of the intermittent "Something went
+  // wrong" / "Go to sign in" screen reported on Members, WhatsApp Credits,
+  // and occasionally other pages: it was never those pages specifically,
+  // it was this shared layout underneath all of them.
+  const unreadNotifications = await withTransientRetry(
+    supabase,
+    (client) => countUnreadNotifications(client, ctx.organization.id),
+    "dashboard/layout: countUnreadNotifications",
+  );
   // Only an owner ever sees the Financial Reports nav group (nav-items.ts:
   // roles: ["owner"]) — skip the round trip entirely for staff/trainer.
   const reportBadges =
-    ctx.role === "owner" ? await getReportCategoryBadges(supabase, ctx.organization.id) : ZERO_REPORT_BADGES;
+    ctx.role === "owner"
+      ? await withTransientRetry(
+          supabase,
+          (client) => getReportCategoryBadges(client, ctx.organization.id),
+          "dashboard/layout: getReportCategoryBadges",
+        )
+      : ZERO_REPORT_BADGES;
 
   return (
     <ToastProvider>

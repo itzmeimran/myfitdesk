@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { publicEnv } from "@/core/config/public";
 import {
   getWhatsAppIntegrationSummary,
@@ -50,13 +51,27 @@ export default async function WhatsAppSettingsPage({
     : "all";
 
   const supabase = await createClient();
-  const [integration, credits, creditPackages, creditTransactions, messages] = await Promise.all([
-    getWhatsAppIntegrationSummary(supabase, ctx.organization.id),
-    getWhatsAppCreditSummary(supabase, ctx.organization.id),
-    listWhatsAppCreditPackages(supabase),
-    listWhatsAppCreditTransactions(supabase, ctx.organization.id),
-    listWhatsAppMessages(supabase, ctx.organization.id, filter),
-  ]);
+  // Five independent queries — a transient blip on any one of them used to
+  // throw the whole `Promise.all` and take down this page (this is the same
+  // "Buy WhatsApp Credits" crash reported: a cold-start connection hiccup on
+  // any of these five, not something specific to credits). Retried together
+  // rather than each wrapped separately, since the underlying cause (a cold
+  // connection, a moment of clock skew) is a property of the *request*, not
+  // of one query — if one failed transiently, the others were likely on the
+  // same rough timing anyway, and retrying the whole batch is one clear,
+  // bounded retry instead of five independent ones.
+  const [integration, credits, creditPackages, creditTransactions, messages] = await withTransientRetry(
+    supabase,
+    (client) =>
+      Promise.all([
+        getWhatsAppIntegrationSummary(client, ctx.organization.id),
+        getWhatsAppCreditSummary(client, ctx.organization.id),
+        listWhatsAppCreditPackages(client),
+        listWhatsAppCreditTransactions(client, ctx.organization.id),
+        listWhatsAppMessages(client, ctx.organization.id, filter),
+      ]),
+    "dashboard/settings/whatsapp",
+  );
 
   const connected = integration?.status === "connected";
   const appId = publicEnv.NEXT_PUBLIC_META_APP_ID ?? null;

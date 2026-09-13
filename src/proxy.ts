@@ -1,7 +1,9 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { publicEnv } from "@/core/config/public";
 import { PERF_REQUEST_ID_HEADER, PERF_ROUTE_HEADER } from "@/core/perf/headers";
+import { JWT_SKEW_RETRY_DELAYS_MS, delay } from "@/core/db/clock-skew";
 
 // Refreshes the Supabase session cookie and redirects unauthenticated
 // requests away from protected routes. This is a UX optimisation, not the
@@ -52,7 +54,22 @@ export async function proxy(request: NextRequest) {
   // swap (and the measurement behind it) in get-session-context.ts. This
   // runs on every matched route, so it was the single most-repeated ~400ms
   // in the app.
-  const { data: claims } = await supabase.auth.getClaims();
+  //
+  // The JWKS itself is fetched from the auth server once per process and
+  // cached (auth-js's `GLOBAL_JWKS`) — so on a cold instance's first
+  // request, `getClaims()` can fail with `AuthRetryableFetchError` purely
+  // because that one fetch hasn't landed yet, not because the session is
+  // bad. Without this retry, that blip redirected a signed-in user to
+  // /login here — the proxy's own UX shortcut (see this function's own
+  // doc comment: the real authorization boundary is RLS + the server-side
+  // check in get-session-context.ts) turning a network hiccup into what
+  // looks exactly like being logged out.
+  let { data: claims, error: claimsError } = await supabase.auth.getClaims();
+  for (const wait of JWT_SKEW_RETRY_DELAYS_MS) {
+    if (!isAuthRetryableFetchError(claimsError)) break;
+    await delay(wait);
+    ({ data: claims, error: claimsError } = await supabase.auth.getClaims());
+  }
   const user = claims?.claims?.sub ? { id: claims.claims.sub } : null;
 
   const isAuthRoute =
