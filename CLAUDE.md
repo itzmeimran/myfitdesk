@@ -4462,14 +4462,19 @@ subscription package, not a gym collecting from its own members).
   alongside each purchase row. `tsc`, `eslint` (0 errors) and `next build` all clean; the existing
   `npm test` suite (86/86 across all four existing suites, including the WhatsApp queue/credit
   suite) is unaffected.
-- **Not verified**: this session had no egress to Supabase or to Razorpay's API, so migration `0065`
-  has not been applied to the live project, no real Razorpay checkout has been opened, and no
-  signed-in browser pass happened against the new package cards/transactions list on
-  `/dashboard/settings/whatsapp` — it is type-checked, production-built, and verified against a
-  local Postgres replica, but unclicked. Apply `0065`, then buy a package with a real (or Razorpay
-  test-mode) card to confirm the full browser round trip — checkout opens, payment captures, the
-  balance updates immediately, and the purchase appears in Transactions with a `+` sign and its real
-  rupee amount.
+- **Migration `0065` has since been applied to the live project** (by the owner via the SQL Editor
+  — this environment has no DDL path to Supabase, same as every other migration noted this way in
+  this file). Not independently re-confirmed from this session (still no egress), so the two
+  privilege checks and the seeded-package check given alongside the migration are what the owner
+  ran to confirm it landed correctly, not something this session observed directly.
+- **Not verified**: no real Razorpay checkout has been opened and no signed-in browser pass has
+  happened against the new package cards/transactions list on `/dashboard/settings/whatsapp` — it
+  is type-checked, production-built, and verified against a local Postgres replica, but unclicked.
+  `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET` also need to be confirmed set on Vercel (same ones
+  platform billing already uses) before checkout can open at all. Buy a package with a real (or
+  Razorpay test-mode) card to confirm the full browser round trip — checkout opens, payment
+  captures, the balance updates immediately, and the purchase appears in Transactions with a `+`
+  sign and its real rupee amount.
 
 ## Not built yet
 
