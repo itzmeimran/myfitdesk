@@ -8,7 +8,7 @@ import { usePaymentSettlement } from "@/features/payment-gateway/use-payment-set
 import {
   createWhatsAppCreditOrder,
   verifyWhatsAppCreditPayment,
-} from "@/app/dashboard/settings/whatsapp/credit-actions";
+} from "@/app/dashboard/whatsapp/credit-actions";
 import { loadCheckoutScript, type CheckoutResponse } from "@/features/payment-gateway/checkout-script";
 import { formatMinor } from "@/core/money/format";
 import type { WhatsAppCreditPackage } from "@/features/whatsapp/credits";

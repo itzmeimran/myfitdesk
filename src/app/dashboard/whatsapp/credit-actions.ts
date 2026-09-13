@@ -247,7 +247,7 @@ export async function verifyWhatsAppCreditPayment(input: {
 
   if (result.outcome === "not_found") return { error: "Purchase not found." };
 
-  revalidatePath("/dashboard/settings/whatsapp");
+  revalidatePath("/dashboard/whatsapp");
   revalidatePath("/dashboard/settings");
 
   if (result.outcome === "settled") {

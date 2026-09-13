@@ -88,7 +88,8 @@ the test, or every navigation resolved from the client Router Cache too fast to 
    against a local Postgres replica + 25/25 mocked tests (see that section under "What's built").
    The owner has since pasted this migration's SQL directly into the live Supabase SQL Editor and
    confirmed the privilege checks, so the database side is live; nothing has been clicked through
-   in a signed-in browser yet. Click through `/dashboard/settings/whatsapp`.
+   in a signed-in browser yet. Click through `/dashboard/whatsapp` (Operations → WhatsApp; the
+   screen moved out of Settings on 2026-09-13, old path redirects).
 5. **Financial Reports sidebar badges (migration `0061`)** — real per-owner "unseen activity"
    counts replacing the old fixed report-type counts; not yet applied to the live project or
    clicked through (see that section under "What's built").
@@ -4607,6 +4608,52 @@ already gated on `lead.status !== "converted"`) — those were extended rather t
   on Member Details, the ID card upload, gender radios) is type-checked and production-built but
   unclicked. `scripts/seed-demo-data.mjs`'s `member_subscriptions` insert was given a `group_id`
   too, for consistency, but not re-run.
+
+### WhatsApp moved from Settings to Operations (`/dashboard/whatsapp`)
+
+Reported from the live site: no Connect button on the WhatsApp screen, and WhatsApp should sit in
+the Operations menu rather than under Settings.
+
+- **The missing Connect button is not a bug and not fixable in code.** Both surfaces gate it on
+  `NEXT_PUBLIC_META_APP_ID` **and** `NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID`; neither is set on the
+  Vercel deployment, so the page falls through to its "not configured" branch — exactly what the
+  screenshot shows. The Facebook JS SDK cannot `FB.init` without an app id, and `FB.login` has
+  nothing to request without a **v4** Embedded Signup configuration id (v2/v3 is retired by Meta on
+  2026-10-15). Creating the Meta app and that Configuration ID is an owner step in the Meta App
+  Dashboard; setting the two vars is a Vercel step. What *did* change is the copy: it used to tell
+  a gym owner to "see CLAUDE.md", an internal file they have no access to, and now states what is
+  true for them without naming an internal variable (the var names live in a code comment beside
+  it instead).
+- **The route moved**, rather than only the nav link. `/dashboard/settings/whatsapp` →
+  `/dashboard/whatsapp`, with a **non-permanent** redirect in `next.config.ts`'s `redirects()` —
+  308 is cached by browsers indefinitely, which is a trap if the route ever moves again, and a
+  config-level redirect carries `?status=` (the message-history filter) for free where a
+  redirecting page would have had to rebuild it. Verified against a real `next start`:
+  `/dashboard/settings/whatsapp?status=failed` → **307** → `/dashboard/whatsapp?status=failed`.
+  A nav-link-only change would have been wrong here: `isNavHrefActive` matches sub-routes, so
+  Administration → Settings and Operations → WhatsApp would have highlighted **simultaneously** on
+  that page, since `/dashboard/settings/whatsapp` starts with `/dashboard/settings/`.
+- **`credit-actions.ts` moved with it** (`src/app/dashboard/whatsapp/credit-actions.ts`) — still
+  outside `features/**`, which is the property that matters: it needs the service client, and the
+  ESLint boundary rule blocks that import from `features/**`.
+- **The Settings card is now a read-only summary**, not a second copy of the connect flow. It kept
+  status/number/business-name/connected-date and recent messages, lost the Connect button and the
+  Test/Disconnect actions, and links across. Two live copies of the same connect UI in two nav
+  locations is how the two drift apart; its `appId`/`configId` props are gone, and with them the
+  last `publicEnv` import in `dashboard/settings/page.tsx`.
+- **Nav**: a `WhatsApp` child (existing `WhatsAppIcon`, no new icon) under **Operations**, directly
+  after Bulk Reminders — same job, reaching members — `roles: ["owner"]`, matching the page's own
+  gate and the owner-only RLS on `whatsapp_integrations`/credits. The page header is now
+  `PageHeader` with an `Operations` eyebrow like every other Operations screen, replacing the
+  "← Settings" back link, with a real subtitle (connection state + live credit balance).
+- **Verified**: `tsc` clean, `eslint` 0 errors (5 pre-existing `no-img-element` warnings, none in
+  touched files), `next build` clean with `/dashboard/whatsapp` in the route list and
+  `/dashboard/settings/whatsapp` correctly gone from it, and the redirect exercised against a real
+  server as described above. Same throwaway placeholder-`.env.local` pattern as every other
+  build-only verification in this file, removed immediately after.
+- **Not verified**: no signed-in browser pass (this session has no Supabase egress and no
+  credentials) — the sidebar item rendering under Operations, the new page header, and the reworded
+  Settings card are type-checked and production-built but unclicked.
 
 ## Not built yet
 

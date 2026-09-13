@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
@@ -16,15 +15,19 @@ import { WhatsAppCreditsPanel } from "@/features/whatsapp/components/WhatsAppCre
 import { WhatsAppCreditCheckout } from "@/features/whatsapp/components/WhatsAppCreditCheckout";
 import { WhatsAppCreditTransactionsList } from "@/features/whatsapp/components/WhatsAppCreditTransactionsList";
 import { WhatsAppMessagesTable } from "@/features/whatsapp/components/WhatsAppMessagesTable";
-import { BackIcon } from "@/core/ui/icons";
+import { PageHeader } from "@/components/PageHeader";
 
 const VALID_FILTERS: WhatsAppMessageStatusFilter[] = ["all", "sent", "delivered", "read", "failed", "queued"];
 
 /**
- * "Settings → WhatsApp" — the full admin dashboard the spec asks for
+ * "Operations → WhatsApp" — the full admin dashboard the spec asks for
  * (connection, credits, expiry-reminder settings, filterable message
- * history), split out from the compact WhatsAppSettingsCard shown inline on
- * /dashboard/settings so that card can stay a short summary. Owner-only,
+ * history). It lives under Operations rather than Settings (owner decision,
+ * 2026-09-13) because it is a day-to-day outreach screen alongside Bulk
+ * Reminders, not a one-off configuration form; /dashboard/settings/whatsapp
+ * still redirects here so existing links and bookmarks keep working, and the
+ * compact WhatsAppSettingsCard on /dashboard/settings stays a short summary
+ * that links across. Owner-only,
  * same reasoning and the same fallback shape as /dashboard/audit-log:
  * connecting/disconnecting, credits and reminder settings are all
  * owner-gated at the RLS/action layer already — this is presentation, not
@@ -70,7 +73,7 @@ export default async function WhatsAppSettingsPage({
         listWhatsAppCreditTransactions(client, ctx.organization.id),
         listWhatsAppMessages(client, ctx.organization.id, filter),
       ]),
-    "dashboard/settings/whatsapp",
+    "dashboard/whatsapp",
   );
 
   const connected = integration?.status === "connected";
@@ -79,16 +82,14 @@ export default async function WhatsAppSettingsPage({
   const metaConfigured = Boolean(appId && configId);
 
   return (
-    <div className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-8">
-      <Link href="/dashboard/settings" className="flex items-center gap-1.5 text-[11.5px] font-bold text-mute hover:text-ink">
-        <BackIcon size={14} /> Settings
-      </Link>
-      <h1 className="font-display text-xl tracking-[-0.02em]">WhatsApp Business</h1>
-      <p className="text-[12px] leading-relaxed text-mute">
-        Connect your gym&apos;s own WhatsApp Business number through Meta&apos;s official Cloud API to
-        automatically message members — membership expiry reminders today, receipts and due
-        reminders as they&apos;re wired in.
-      </p>
+    <div className="flex flex-col gap-4 px-4 py-6 md:px-8 md:py-9">
+      <PageHeader
+        eyebrow="Operations"
+        title="WhatsApp Business"
+        subtitle={`${
+          connected ? "Connected" : "Not connected"
+        } · ${credits.balance.toLocaleString("en-IN")} credits left · sent from your gym's own WhatsApp Business number through Meta's official Cloud API`}
+      />
 
       <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
         <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Connection</span>
@@ -106,12 +107,20 @@ export default async function WhatsAppSettingsPage({
               </p>
             )}
 
+            {/* No Connect button without both NEXT_PUBLIC_META_APP_ID and
+                NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID on this deployment — the
+                Facebook JS SDK needs an app id to init and a v4 Embedded
+                Signup configuration id to know what to request. Those are a
+                Meta App Dashboard + Vercel env step, nothing a gym owner can
+                do from here, so the copy says what is true for them rather
+                than naming an internal variable. */}
             {metaConfigured && appId && configId ? (
               <WhatsAppConnectButton appId={appId} configId={configId} />
             ) : (
-              <p className="text-[11.5px] font-semibold text-mute">
-                WhatsApp isn&apos;t configured for this environment yet — see CLAUDE.md for the Meta
-                setup steps.
+              <p className="border-[1.5px] border-line bg-sand/40 px-3 py-2.5 text-[11.5px] leading-relaxed font-semibold text-mute">
+                Connecting a number isn&apos;t switched on for this deployment yet, so there&apos;s no
+                Connect button to show. Everything below — credits, reminder settings and message
+                history — still works, and your number can be connected here the moment it is.
               </p>
             )}
           </>

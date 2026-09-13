@@ -14,6 +14,21 @@ const nextConfig: NextConfig = {
   // instead of always refetching instantly, without adding a client data
   // library. `revalidatePath` after mutations still forces a fresh fetch
   // regardless of these windows, so mutated data never goes stale.
+  // WhatsApp moved out of Settings into Operations (2026-09-13). Kept as a
+  // real redirect rather than a redirecting page so the query string
+  // (?status= on the message-history filter) is carried over for free and
+  // old bookmarks/emailed links don't 404. Not `permanent` — a 308 is cached
+  // by the browser indefinitely, which is a trap if the route ever moves
+  // again.
+  async redirects() {
+    return [
+      {
+        source: "/dashboard/settings/whatsapp",
+        destination: "/dashboard/whatsapp",
+        permanent: false,
+      },
+    ];
+  },
   experimental: {
     staleTimes: {
       dynamic: 20,

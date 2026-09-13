@@ -56,8 +56,10 @@ read-only queries against the live Supabase project. No code was changed by the 
 
 ### ✅ Done
 
-- **Settings → WhatsApp** (`src/app/dashboard/settings/whatsapp/page.tsx`), linked from the
-  Settings card. Owner-only. Shows business name, number, WABA ID, Phone Number ID, status,
+- **Operations → WhatsApp** (`src/app/dashboard/whatsapp/page.tsx`), a sidebar item beside Bulk
+  Reminders, also linked from the Settings card. Moved out of Settings 2026-09-13 (owner
+  decision — it is day-to-day outreach, not a one-off config form); `/dashboard/settings/whatsapp`
+  still 307s here via `next.config.ts`'s `redirects()`, query string included. Owner-only. Shows business name, number, WABA ID, Phone Number ID, status,
   connected date, credits, reminder settings and a filterable message history.
 - **Connect button runs Meta's official Embedded Signup** (JS SDK popup, v4 `extras: { setup: {} }`
   shape) — `src/features/whatsapp/components/WhatsAppConnectButton.tsx`. Captures `waba_id` /
@@ -262,4 +264,8 @@ Tick items as they land and record how each was verified.
 - [ ] Real credit purchase replaces free top-up; refund policy decided
 - [ ] Payment receipt + payment-due WhatsApp triggers
 - [ ] `bulk_communication_recipients`' claim has the same ignored-`limit` bug (out of scope here)
-- [ ] A signed-in browser pass over `/dashboard/settings/whatsapp` (still never clicked through)
+- [ ] A signed-in browser pass over `/dashboard/whatsapp` (still never clicked through)
+- [ ] **No Connect button is rendered on any deployment yet** — `NEXT_PUBLIC_META_APP_ID` and
+      `NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID` are unset on Vercel, so both surfaces fall through to
+      the "connecting isn't switched on for this deployment" copy. Nothing in code fixes this; it
+      needs the Meta app + a v4 Embedded Signup Configuration ID (see "Meta setup still required").

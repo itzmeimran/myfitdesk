@@ -120,7 +120,7 @@ export type PurchaseCreditsResult = { ok: true; balance: number } | { ok: false;
  * has one real caller left: `scripts/test-whatsapp-queue.mjs`, seeding a
  * balance for its consumption tests via a service-role client. Real credit
  * purchases go through `createWhatsAppCreditOrder`/`verifyWhatsAppCreditPayment`
- * (`src/app/dashboard/settings/whatsapp/credit-actions.ts`) and
+ * (`src/app/dashboard/whatsapp/credit-actions.ts`) and
  * `settleWhatsAppCreditPurchase` below instead.
  */
 export async function addWhatsAppCredits(

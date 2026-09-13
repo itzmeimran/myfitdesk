@@ -331,13 +331,13 @@ export async function updateWhatsAppReminderSettings(
     .eq("organization_id", ctx.organization.id);
   if (error) return { error: `Couldn't save the reminder settings: ${error.message}` };
 
-  revalidatePath("/dashboard/settings/whatsapp");
+  revalidatePath("/dashboard/whatsapp");
   return { error: null };
 }
 
 // Real, paid credit purchases (₹1,000 → 5,000 credits, ₹5,000 → 25,000
 // credits, through MyFitDesk's own Razorpay account) live in
-// src/app/dashboard/settings/whatsapp/credit-actions.ts — outside
+// src/app/dashboard/whatsapp/credit-actions.ts — outside
 // features/**, since verifying and settling a payment needs the service
 // client, the same reason dashboard/billing/actions.ts lives there. The
 // manual, unpaid "Add credits" top-up that used to live here is gone: once

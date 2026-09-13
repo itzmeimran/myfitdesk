@@ -16,6 +16,7 @@ import {
   ExpensesIcon,
   LeadsIcon,
   SendIcon,
+  WhatsAppIcon,
   OperationsIcon,
   TrendUpIcon,
   type IconType,
@@ -124,6 +125,11 @@ export const NAV_ITEMS: NavItem[] = [
       // Reports/Expenses/Activity/Subscription's precedent). RLS on
       // bulk_communication_runs/recipients (migration 0059) is the real gate.
       { href: "/dashboard/communications", label: "Bulk Reminders", icon: SendIcon, roles: ["owner"] },
+      // Owner-only, matching the page's own gate and the owner-only RLS on
+      // whatsapp_integrations/credits. Sits beside Bulk Reminders because it
+      // is the same job — reaching members — not a one-off settings form;
+      // that is why it moved out of Settings (owner decision, 2026-09-13).
+      { href: "/dashboard/whatsapp", label: "WhatsApp", icon: WhatsAppIcon, roles: ["owner"] },
       // Owner+staff, matching inventory_products_select — staff record sales,
       // an owner manages the catalogue/purchases/adjustments.
       { href: "/dashboard/inventory", label: "Inventory", icon: InventoryIcon, roles: ["owner", "staff"] },

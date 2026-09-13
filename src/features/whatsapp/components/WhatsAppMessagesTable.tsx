@@ -44,7 +44,7 @@ export function WhatsAppMessagesTable({
         {TABS.map((tab) => (
           <Link
             key={tab.value}
-            href={tab.value === "all" ? "/dashboard/settings/whatsapp" : `/dashboard/settings/whatsapp?status=${tab.value}`}
+            href={tab.value === "all" ? "/dashboard/whatsapp" : `/dashboard/whatsapp?status=${tab.value}`}
             className={`press-scale border-[1.5px] px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.08em] ${
               activeFilter === tab.value ? "border-ink bg-ink text-paper" : "border-line text-mute hover:border-ink hover:text-ink"
             }`}

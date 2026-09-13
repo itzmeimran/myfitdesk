@@ -7,7 +7,6 @@ import {
 } from "@/features/settings/queries";
 import { getWhatsAppIntegrationSummary, listRecentWhatsAppMessages } from "@/features/whatsapp/queries";
 import { WhatsAppSettingsCard } from "@/features/whatsapp/components/WhatsAppSettingsCard";
-import { publicEnv } from "@/core/config/public";
 import { GymProfileForm } from "@/features/settings/components/GymProfileForm";
 import { GymLogoUpload } from "@/features/settings/components/GymLogoUpload";
 import { ReminderPreferencesForm } from "@/features/settings/components/ReminderPreferencesForm";
@@ -125,12 +124,7 @@ export default async function SettingsPage() {
         weeklyDigestEnabled={preferences.weeklyDigestEnabled}
         defaultChannel={preferences.defaultChannel}
       />
-      <WhatsAppSettingsCard
-        integration={whatsappIntegration}
-        recentMessages={whatsappMessages}
-        appId={publicEnv.NEXT_PUBLIC_META_APP_ID ?? null}
-        configId={publicEnv.NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID ?? null}
-      />
+      <WhatsAppSettingsCard integration={whatsappIntegration} recentMessages={whatsappMessages} />
       <GatewayEventsCard events={gatewayEvents} />
       <ReminderActivityCard
         remindersEnabled={preferences.renewalRemindersEnabled}
