@@ -8,6 +8,10 @@ const STATUS_LABEL: Record<WhatsAppMessageRow["status"], string> = {
   delivered: "Delivered",
   read: "Read",
   failed: "Failed",
+  // Never attempted and never charged — out of credits, so nothing reached
+  // Meta. Deliberately worded as its own thing rather than folded into
+  // "Failed", which would read as a delivery problem.
+  skipped: "Not sent",
 };
 
 /**

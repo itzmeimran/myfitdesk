@@ -29,6 +29,9 @@ export type PaymentHistoryEntry = {
   paymentLinkUrl: string | null;
   planName: string | null;
   nextExpiryOn: string | null;
+  /** This payment's automatic WhatsApp receipt status, resolved server-side
+   * (listAutoReceiptStatuses). Null when no automatic receipt row exists. */
+  autoReceiptStatus?: "queued" | "processing" | "sent" | "delivered" | "read" | "failed" | "skipped" | null;
 };
 
 const PAGE_SIZES = [3, 5, 10];
@@ -52,8 +55,12 @@ export function PaymentHistoryList({
   gymState,
   gymPostalCode,
   gymCountry,
+  autoWhatsAppReceipts = false,
 }: {
   entries: PaymentHistoryEntry[];
+  /** Whether this gym has automatic WhatsApp receipts genuinely available —
+   * resolved server-side by resolveAutoNotificationState on the page. */
+  autoWhatsAppReceipts?: boolean;
   memberName: string;
   memberPhone?: string | null;
   /** The member's own branch timezone — one member has one branch, so one
@@ -102,6 +109,8 @@ export function PaymentHistoryList({
             provider={entry.provider}
             providerMetadata={entry.providerMetadata}
             invoiceNumber={entry.invoiceNumber}
+            autoWhatsAppReceipts={autoWhatsAppReceipts}
+            autoReceiptStatus={entry.autoReceiptStatus ?? null}
             baseAmountMinor={entry.baseAmountMinor}
             gstPercent={entry.gstPercent}
             gstAmountMinor={entry.gstAmountMinor}

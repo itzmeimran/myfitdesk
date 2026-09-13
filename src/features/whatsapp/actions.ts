@@ -286,6 +286,9 @@ export async function testWhatsAppConnection(): Promise<WhatsAppActionResult> {
 }
 
 const reminderSettingsSchema = z.object({
+  /** The master switch (migration 0069) — governs every automated WhatsApp
+   * send, including automatic payment receipts, not just expiry reminders. */
+  autoNotifications: z.boolean(),
   enabled: z.boolean(),
   days: z.coerce.number().int().min(1).max(60),
 });
@@ -302,6 +305,7 @@ export async function updateWhatsAppReminderSettings(
   formData: FormData,
 ): Promise<UpdateWhatsAppReminderSettingsState> {
   const parsed = reminderSettingsSchema.safeParse({
+    autoNotifications: formData.get("autoNotifications") === "on",
     enabled: formData.get("enabled") === "on",
     days: formData.get("days"),
   });
@@ -327,11 +331,22 @@ export async function updateWhatsAppReminderSettings(
 
   const { error } = await supabase
     .from("whatsapp_integrations")
-    .update({ expiry_reminder_enabled: parsed.data.enabled, expiry_reminder_days: parsed.data.days })
+    .update({
+      auto_notifications_enabled: parsed.data.autoNotifications,
+      // Expiry reminders are a sub-switch of the master one. Turning the
+      // master off leaves this value untouched rather than clearing it, so
+      // switching automation back on restores exactly what the gym had
+      // configured instead of silently resetting it.
+      expiry_reminder_enabled: parsed.data.enabled,
+      expiry_reminder_days: parsed.data.days,
+    })
     .eq("organization_id", ctx.organization.id);
   if (error) return { error: `Couldn't save the reminder settings: ${error.message}` };
 
   revalidatePath("/dashboard/whatsapp");
+  // The Share receipt button's visibility is derived from these settings, so
+  // the screens that render it have to re-read them.
+  revalidatePath("/dashboard/payments");
   return { error: null };
 }
 

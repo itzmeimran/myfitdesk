@@ -14,7 +14,8 @@
     "test:payment-flow": "node --import ./scripts/test-server-hooks.mjs scripts/test-payment-renewal-flow.mjs",
     "test:billing-status": "node --import ./scripts/ts-alias-hook.mjs scripts/test-billing-status.mjs",
     "test:whatsapp": "node --import ./scripts/test-server-hooks.mjs --import ./scripts/whatsapp-test-hooks.mjs scripts/test-whatsapp-queue.mjs",
-    "test": "npm run test:renewal && npm run test:payment-flow && npm run test:billing-status && npm run test:whatsapp"
+    "test:whatsapp-auto": "node --import ./scripts/test-server-hooks.mjs --import ./scripts/whatsapp-test-hooks.mjs scripts/test-whatsapp-auto.mjs",
+    "test": "npm run test:renewal && npm run test:payment-flow && npm run test:billing-status && npm run test:whatsapp && npm run test:whatsapp-auto"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1127.0",

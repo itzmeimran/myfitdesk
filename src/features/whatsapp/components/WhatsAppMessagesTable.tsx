@@ -7,6 +7,7 @@ const TABS: { value: WhatsAppMessageStatusFilter; label: string }[] = [
   { value: "delivered", label: "Delivered" },
   { value: "read", label: "Read" },
   { value: "failed", label: "Failed" },
+  { value: "skipped", label: "Not sent" },
 ];
 
 const STATUS_LABEL: Record<WhatsAppMessageRow["status"], string> = {
@@ -16,12 +17,17 @@ const STATUS_LABEL: Record<WhatsAppMessageRow["status"], string> = {
   delivered: "Delivered",
   read: "Read",
   failed: "Failed",
+  // Never attempted and never charged — out of credits, so nothing reached
+  // Meta. Deliberately worded as its own thing rather than folded into
+  // "Failed", which would read as a delivery problem.
+  skipped: "Not sent",
 };
 
 const ORIGIN_LABEL: Record<WhatsAppMessageRow["origin"], string> = {
   single: "Single",
   bulk: "Bulk",
   cron_reminder: "Auto reminder",
+  auto_receipt: "Auto receipt",
   webhook_inbound: "Inbound",
 };
 

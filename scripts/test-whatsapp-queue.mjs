@@ -234,8 +234,10 @@ await test("F: enqueuing the same member/expiry-date reminder twice is a no-op t
   const input = {
     organizationId: ORG,
     memberId: MEMBER,
+    subscriptionId: "sub-1",
     phoneNumberE164: "+919876543210",
     reminderDueDate: "2026-09-20",
+    offsetDays: 3,
     variables: ["Priya", "Iron Yard", "20 Sep 2026"],
   };
   const first = await enqueueWhatsAppReminder(supabase, input);
@@ -250,9 +252,16 @@ await test("F: enqueuing the same member/expiry-date reminder twice is a no-op t
 
 await test("F2: a different expiry date for the same member is NOT treated as a duplicate", async () => {
   const supabase = seed();
-  const base = { organizationId: ORG, memberId: MEMBER, phoneNumberE164: "+919876543210", variables: [] };
+  const base = {
+    organizationId: ORG,
+    memberId: MEMBER,
+    subscriptionId: "sub-1",
+    phoneNumberE164: "+919876543210",
+    offsetDays: 3,
+    variables: [],
+  };
   await enqueueWhatsAppReminder(supabase, { ...base, reminderDueDate: "2026-09-20" });
-  const outcome = await enqueueWhatsAppReminder(supabase, { ...base, reminderDueDate: "2026-10-20" });
+  const outcome = await enqueueWhatsAppReminder(supabase, { ...base, subscriptionId: "sub-2", reminderDueDate: "2026-10-20" });
   assert.equal(outcome, "queued", "a later renewal's own expiry date is a genuinely new reminder");
 });
 
@@ -296,15 +305,22 @@ await test("G2: claiming respects the batch size, not the whole queue", async ()
 
 // ── H: insufficient credits ──────────────────────────────────────────────────
 
-await test("H: sending with zero credits fails with a clear message and spends nothing", async () => {
+await test("H: sending with zero credits is SKIPPED (not failed), spends nothing, and frees its dedupe key", async () => {
   const supabase = seed({ credits: { [ORG]: 0 } });
   const row = { id: "msg-6", ...queuedRow() };
+  seedQueuedMessage(supabase, row);
   const outcome = await dispatchQueuedWhatsAppMessage(supabase, row);
-  assert.equal(outcome.outcome, "failed");
+  // 'skipped', not 'failed': nothing was sent and nothing was charged, so
+  // calling it a delivery failure would be wrong — and, critically, a failed
+  // row keeps holding its dedupe key, which would make the reminder
+  // unrecoverable even after the gym buys credits (migration 0069).
+  assert.equal(outcome.outcome, "skipped");
   assert.match(outcome.error, /Not enough WhatsApp credits/);
   assert.equal(metaCallCount, 0, "must not call Meta when credits are insufficient");
   const balance = supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG);
   assert.equal(balance.balance, 0);
+  const stored = supabase.db.tables.whatsapp_messages.find((m) => m.id === "msg-6");
+  assert.equal(stored.status, "skipped");
 });
 
 // ── I: the credit "race condition" — same message id consumed twice ─────────

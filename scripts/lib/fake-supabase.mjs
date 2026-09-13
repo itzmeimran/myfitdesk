@@ -16,6 +16,14 @@
 
 const LIVE = ["active", "frozen"];
 
+/** The id this stand-in uses for a gym's auto-created "General" plan group.
+ * Deterministic rather than generated, so a fixture written before Groups
+ * existed and a freshly resolved group agree without the test having to
+ * thread an id through. */
+function defaultGroupId(organizationId) {
+  return `general-${organizationId ?? "unknown"}`;
+}
+
 function overlaps(a, b) {
   return a.start_date <= b.end_date && b.start_date <= a.end_date;
 }
@@ -93,7 +101,13 @@ class Query {
     this.limitCount = n;
     return this;
   }
-  select() {
+  select(_columns, options) {
+    // PostgREST's `{ count: "exact", head: true }` — used by the reminder
+    // budget to ask "how many messages are already queued for this gym?"
+    // without pulling the rows. Modelled here so that budget arithmetic is
+    // actually exercised rather than silently reading undefined.
+    if (options?.count) this.countMode = options.count;
+    if (options?.head) this.headOnly = true;
     return this;
   }
 
@@ -139,18 +153,43 @@ class Query {
         // null, not undefined. Match that here rather than in app code.
         row.invoice_number ??= null;
       }
-      if (this.table === "whatsapp_messages" && row.origin === "cron_reminder" && row.reminder_due_date != null) {
-        // Mirrors whatsapp_messages_reminder_dedupe_uq (migration 0062):
-        // (organization_id, member_id, template_name, reminder_due_date)
-        // where origin='cron_reminder'. This is the entire "a duplicate
-        // cron run must not double-send" guarantee.
+      if (this.table === "whatsapp_messages") {
+        // Column defaults the real table declares (migrations 0006/0062).
+        // Without these an inserted row reads `attempts: undefined`, and the
+        // queue worker's `attempts === 0` first-attempt check — the one that
+        // decides whether to charge a credit — silently never matches.
+        row.direction ??= "outbound";
+        row.message_type ??= "template";
+        row.status ??= "queued";
+        row.category ??= "utility";
+        row.origin ??= "single";
+        row.attempts ??= 0;
+        row.max_attempts ??= 5;
+        row.credits_used ??= 0;
+      }
+      if (
+        this.table === "whatsapp_messages" &&
+        row.origin === "cron_reminder" &&
+        row.reminder_due_date != null &&
+        row.subscription_id != null
+      ) {
+        // Mirrors whatsapp_messages_reminder_dedupe_uq (migration 0069):
+        // (organization_id, subscription_id, template_name,
+        //  reminder_due_date, reminder_offset_days)
+        // where origin='cron_reminder' and status <> 'skipped'.
+        // This is the entire "a duplicate cron run must not double-send"
+        // guarantee. The offset is part of it so the 3-day ladder is three
+        // distinct messages; the status exclusion is what lets a reminder
+        // skipped for want of credits be legitimately re-created later.
         const clash = table.find(
           (existing) =>
             existing.origin === "cron_reminder" &&
+            existing.status !== "skipped" &&
             existing.organization_id === row.organization_id &&
-            existing.member_id === row.member_id &&
+            existing.subscription_id === row.subscription_id &&
             existing.template_name === row.template_name &&
-            existing.reminder_due_date === row.reminder_due_date,
+            existing.reminder_due_date === row.reminder_due_date &&
+            existing.reminder_offset_days === row.reminder_offset_days,
         );
         if (clash) {
           return new Result(null, {
@@ -159,11 +198,39 @@ class Query {
           });
         }
       }
+      if (this.table === "whatsapp_messages" && row.origin === "auto_receipt" && row.payment_id != null) {
+        // Mirrors whatsapp_messages_auto_receipt_uq (migration 0069):
+        // one automatic receipt per payment, whatever combination of
+        // recordPayment / confirmPayment / the gateway webhook / a Razorpay
+        // double event / a post-deploy retry tries to create one.
+        const clash = table.find(
+          (existing) =>
+            existing.origin === "auto_receipt" &&
+            existing.status !== "skipped" &&
+            existing.organization_id === row.organization_id &&
+            existing.payment_id === row.payment_id,
+        );
+        if (clash) {
+          return new Result(null, {
+            code: "23505",
+            message: 'duplicate key value violates unique constraint "whatsapp_messages_auto_receipt_uq"',
+          });
+        }
+      }
       if (this.table === "member_subscriptions") {
         row.status ??= "active";
+        // Since migration 0067 a term belongs to a plan group, and
+        // `no_overlapping_terms` is scoped to (member_id, group_id) — that
+        // scoping is the entire "hold Main Gym and Zumba at once" unlock, so
+        // a member-wide check here would reject perfectly legal concurrent
+        // enrolments. Fixtures that predate Groups get the org's own default
+        // group, matching what resolve_plan_group_id below hands out, so both
+        // sides agree on which group a term is in.
+        row.group_id ??= defaultGroupId(row.organization_id);
         const clash = table.find(
           (existing) =>
             existing.member_id === row.member_id &&
+            (existing.group_id ?? defaultGroupId(existing.organization_id)) === row.group_id &&
             existing.deleted_at == null &&
             LIVE.includes(existing.status) &&
             LIVE.includes(row.status) &&
@@ -230,8 +297,12 @@ class Query {
   then(onFulfilled, onRejected) {
     const result = this.#run();
     const settled = result.error
-      ? { data: null, error: result.error }
-      : { data: result.rows, error: null };
+      ? { data: null, error: result.error, count: null }
+      : {
+          data: this.headOnly ? null : result.rows,
+          error: null,
+          count: this.countMode ? (result.rows?.length ?? 0) : null,
+        };
     return Promise.resolve(settled).then(onFulfilled, onRejected);
   }
 }
@@ -259,6 +330,15 @@ export function createFakeSupabase(seed = {}) {
       return `${table}-${db.counters[table]}`;
     },
   };
+
+  // Seeded rows bypass the insert path, so apply the one default that path
+  // would have given them. Membership terms written before Groups (0067)
+  // existed carry no group_id, and both the renewal placement and the
+  // exclusion constraint are group-scoped now — without this a seeded term
+  // is invisible to the very placement logic meant to chain onto it.
+  for (const sub of db.tables.member_subscriptions ?? []) {
+    sub.group_id ??= defaultGroupId(sub.organization_id);
+  }
 
   return {
     db,
@@ -337,11 +417,18 @@ export function createFakeSupabase(seed = {}) {
           currency: args.p_currency,
           price_override_reason: args.p_price_override_reason,
           trainer_id: args.p_trainer_id,
+          // 0067 added p_group_id to this function and group_id to the row.
+          // Dropping it here left every term written through the RPC
+          // group-less, so the next renewal's (group-scoped) placement could
+          // not see it and chained from today instead — straight into an
+          // overlap with the term it should have followed.
+          group_id: args.p_group_id ?? defaultGroupId(args.p_organization_id),
         };
 
         const clash = table.find(
           (existing) =>
             existing.member_id === newRow.member_id &&
+            (existing.group_id ?? defaultGroupId(existing.organization_id)) === newRow.group_id &&
             existing.deleted_at == null &&
             LIVE.includes(existing.status) &&
             overlaps(existing, newRow),
@@ -395,6 +482,21 @@ export function createFakeSupabase(seed = {}) {
           created_at: new Date().toISOString(),
         });
         return { data: balance.balance, error: null };
+      }
+      // Mirrors public.resolve_plan_group_id (migration 0067): return the
+      // plan's own group when it has one, otherwise get-or-create the gym's
+      // "General" default. Without this the whole sell/renew path fails with
+      // "Couldn't resolve this plan's group." — which is what left this
+      // suite red after 0067 landed, since a missing RPC here returns
+      // undefined rather than raising.
+      if (name === "resolve_plan_group_id") {
+        if (args.p_group_id) return { data: args.p_group_id, error: null };
+        const groups = (db.tables.plan_groups ??= []);
+        const id = defaultGroupId(args.p_organization_id);
+        if (!groups.some((g) => g.id === id)) {
+          groups.push({ id, organization_id: args.p_organization_id, gym_id: args.p_gym_id, name: "General" });
+        }
+        return { data: id, error: null };
       }
       if (name === "purchase_whatsapp_credits") {
         if (!args.p_amount || args.p_amount <= 0) {

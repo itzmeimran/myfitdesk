@@ -20,6 +20,8 @@ import { SellMembershipSheet } from "@/features/subscriptions/components/SellMem
 import { RecordPaymentSheet } from "@/features/payments/components/RecordPaymentSheet";
 import { getMemberPaymentContext } from "@/features/payments/payment-context";
 import { PaymentHistoryList, type PaymentHistoryEntry } from "@/features/payments/components/PaymentHistoryList";
+import { resolveAutoNotificationState } from "@/features/whatsapp/auto-notifications";
+import { listAutoReceiptStatuses } from "@/features/whatsapp/queries";
 import { RemindSheet } from "@/features/members/components/RemindSheet";
 import { EditMemberSheet } from "@/features/members/components/EditMemberSheet";
 import { DeleteMemberSheet } from "@/features/members/components/DeleteMemberSheet";
@@ -142,6 +144,13 @@ export default async function MemberDetailPage({
     : null;
 
   const branchTimeZone = ctx.currentBranch.timezone;
+  // Server-resolved, exactly as on the Payments screen: whether this gym has
+  // automatic WhatsApp receipts available at all, and what happened to each
+  // of these payments' own receipt.
+  const [autoWhatsApp, autoReceiptStatuses] = await Promise.all([
+    resolveAutoNotificationState(supabase, ctx.organization.id),
+    listAutoReceiptStatuses(supabase, ctx.organization.id, payments.map((p) => p.id)),
+  ]);
   const paymentEntries: PaymentHistoryEntry[] = payments.map((p) => {
     const coveringSub = p.subscription_id ? subscriptions.find((s) => s.id === p.subscription_id) : null;
     const paymentDay = paymentDateLabel(p.paid_at, branchTimeZone, true);
@@ -153,6 +162,7 @@ export default async function MemberDetailPage({
       : paymentDay;
     return {
       id: p.id,
+      autoReceiptStatus: autoReceiptStatuses.get(p.id) ?? null,
       title: coveringSub ? `${coveringSub.plan_name_snapshot} renewal` : `${methodLabel(p.method)} payment`,
       subtitle: `${dateSegment} · ${methodLabel(p.method)}`,
       amountMinor: p.amount_minor,
@@ -358,6 +368,7 @@ export default async function MemberDetailPage({
               memberPhone={member.phone_e164}
               timeZone={ctx.currentBranch.timezone}
               gatewayConnected={paymentGateway?.status === "connected"}
+              autoWhatsAppReceipts={autoWhatsApp.enabled}
               gymName={ctx.organization.name}
               gymLogoUrl={ctx.organization.logo_url}
               gymContactPhone={ctx.organization.contact_phone}

@@ -3,6 +3,8 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
 import { listPaymentsForBranch, type PaymentRow } from "@/features/payments/queries";
+import { resolveAutoNotificationState } from "@/features/whatsapp/auto-notifications";
+import { listAutoReceiptStatuses } from "@/features/whatsapp/queries";
 import { confirmPayment, cancelPendingPayment, refundPayment } from "@/features/payments/actions";
 import { ReceiptSheet } from "@/features/payments/components/ReceiptSheet";
 import { TransactionsList, type TransactionItem } from "@/features/payments/components/TransactionsList";
@@ -89,13 +91,19 @@ export default async function PaymentsPage({
 
   const memberIds = [...new Set(payments.map((p) => p.member_id))];
   const subscriptionIds = [...new Set(payments.map((p) => p.subscription_id).filter((id): id is string => !!id))];
-  const [{ data: memberRows }, { data: subscriptionRows }] = await Promise.all([
+  // Whether automatic WhatsApp receipts are genuinely available for this gym,
+  // and what happened to each of these payments' own receipt. Both resolved
+  // server-side: the Receipt sheet only *renders* from them and never decides
+  // on its own whether a receipt was handled.
+  const [{ data: memberRows }, { data: subscriptionRows }, autoWhatsApp, autoReceiptStatuses] = await Promise.all([
     memberIds.length > 0
       ? supabase.from("members").select("id, first_name, last_name, phone_e164").in("id", memberIds)
       : Promise.resolve({ data: [] as { id: string; first_name: string; last_name: string | null; phone_e164: string | null }[] }),
     subscriptionIds.length > 0
       ? supabase.from("member_subscriptions").select("id, plan_name_snapshot, end_date").in("id", subscriptionIds)
       : Promise.resolve({ data: [] as { id: string; plan_name_snapshot: string; end_date: string }[] }),
+    resolveAutoNotificationState(supabase, ctx.organization.id),
+    listAutoReceiptStatuses(supabase, ctx.organization.id, payments.map((p) => p.id)),
   ]);
   const memberNames = new Map(
     (memberRows ?? []).map((m) => [m.id, `${m.first_name} ${m.last_name ?? ""}`.trim()]),
@@ -172,6 +180,8 @@ export default async function PaymentsPage({
           provider={p.provider}
           providerMetadata={p.provider_metadata}
           invoiceNumber={p.invoice_number}
+          autoWhatsAppReceipts={autoWhatsApp.enabled}
+          autoReceiptStatus={autoReceiptStatuses.get(p.id) ?? null}
           baseAmountMinor={p.base_amount_minor}
           gstPercent={p.gst_percent}
           gstAmountMinor={p.gst_amount_minor}

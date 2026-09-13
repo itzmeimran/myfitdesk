@@ -5,7 +5,7 @@ import type { SessionContext } from "@/core/auth/get-session-context";
 import type { Database } from "@/core/db/database.types";
 import { toMinorUnits } from "@/core/money/format";
 import { attachInvoiceNumber } from "@/features/payments/invoice-number";
-import { sendPaymentReceiptEmail } from "@/features/payments/receipt-email";
+import { deliverPaymentReceipt } from "@/features/payments/receipt-delivery";
 import { resolvePaidAtInstant } from "@/features/payments/paid-at";
 import { createNotification } from "@/features/notifications/create-notification";
 import { formatMinor } from "@/core/money/format";
@@ -405,7 +405,7 @@ export async function recordPaymentCore(
     const organizationId = ctx.organization.id;
     const gymName = ctx.organization.name;
     const paymentId = data.id;
-    after(() => sendPaymentReceiptEmail(supabase, { organizationId, gymName, paymentId }));
+    after(() => deliverPaymentReceipt(supabase, { organizationId, gymName, paymentId }));
   }
 
   return { error: null, paymentId: data.id, membership };

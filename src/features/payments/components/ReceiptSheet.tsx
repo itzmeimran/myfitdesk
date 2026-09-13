@@ -52,6 +52,18 @@ function isUserCancelled(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
 }
 
+/** What the gym is told about an automatic WhatsApp receipt. "pending" is the
+ * no-row-yet case: the send is scheduled with `after()`, so the row can
+ * genuinely not exist for a moment after the payment lands. */
+const AUTO_RECEIPT_LABEL: Record<string, string> = {
+  pending: "Sending automatically on WhatsApp…",
+  queued: "Queued to send on WhatsApp",
+  processing: "Sending on WhatsApp…",
+  sent: "Sent on WhatsApp",
+  delivered: "Delivered on WhatsApp",
+  read: "Read on WhatsApp",
+};
+
 /** Wraps a transaction/payment row so tapping it opens a receipt sheet with
  * the real fields this app actually has. Branch, Collected by, Instrument,
  * Paid from, and Invoice are all genuinely stored data — the first two on
@@ -124,9 +136,20 @@ export function ReceiptSheet({
   baseAmountMinor,
   gstPercent,
   gstAmountMinor,
+  autoWhatsAppReceipts,
+  autoReceiptStatus,
 }: {
   children: React.ReactNode;
   className?: string;
+  /** Whether this gym currently has automatic WhatsApp receipts genuinely
+   * available — connected number + Auto Notifications on + credit to spend,
+   * resolved SERVER-side by resolveAutoNotificationState on the page that
+   * renders this sheet, never guessed at in the browser. Purely presentational:
+   * it decides whether the manual share actions are worth showing, and the
+   * backend decides independently (and again) whether to actually send. */
+  autoWhatsAppReceipts?: boolean;
+  /** This payment's own automatic-receipt row status, when one exists. */
+  autoReceiptStatus?: "queued" | "processing" | "sent" | "delivered" | "read" | "failed" | "skipped" | null;
   memberName: string;
   memberPhone?: string | null;
   amountMinor: number;
@@ -184,6 +207,14 @@ export function ReceiptSheet({
   const [linkPending, setLinkPending] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [linkUrl, setLinkUrl] = useState<string | null>(paymentLinkUrl ?? null);
+
+  // A receipt is the backend's job only when there is genuinely a succeeded
+  // payment, a member to send it to, and the gym is set up for it. Anything
+  // else — a pending or refunded payment, a member with no phone on file —
+  // keeps the manual actions, because nothing automatic will ever fire for it.
+  const autoReceiptFailed = autoReceiptStatus === "failed" || autoReceiptStatus === "skipped";
+  const handledAutomatically =
+    Boolean(autoWhatsAppReceipts) && status === "succeeded" && Boolean(memberPhone) && !autoReceiptFailed;
 
   const data: ReceiptData = useMemo(
     () =>
@@ -367,30 +398,52 @@ export function ReceiptSheet({
       >
         <ReceiptPreview data={data} />
 
-        <div className="flex flex-col gap-2">
-          <button
-            type="button"
-            disabled={sharePending}
-            onClick={handleShare}
-            className="press-scale flex items-center justify-center border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink disabled:pointer-events-none disabled:opacity-60"
-          >
-            <ButtonLabel icon={ShareIcon} pending={sharePending}>
-              {sharePending ? "Preparing receipt…" : "Share receipt"}
-            </ButtonLabel>
-          </button>
-          {memberPhone ? (
+        {handledAutomatically ? (
+          // The backend already owns this receipt, so offering a manual share
+          // beside it invites the member being sent the same receipt twice
+          // (spec edge case 28). What replaces the buttons is the delivery
+          // status, so the gym can still see what happened.
+          <div className="flex flex-col gap-1 border-[1.5px] border-line bg-sand/40 px-3 py-2.5">
+            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+              WhatsApp receipt
+            </span>
+            <span className="text-[12px] font-semibold">{AUTO_RECEIPT_LABEL[autoReceiptStatus ?? "pending"]}</span>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {autoReceiptFailed ? (
+              // Automatic sending is on but this one didn't land, so the
+              // manual path comes back rather than leaving a dead end.
+              <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[11.5px] font-medium text-accent">
+                The automatic WhatsApp receipt didn&apos;t go out
+                {autoReceiptStatus === "skipped" ? " — you may be out of WhatsApp credits." : "."} Share it
+                manually below.
+              </p>
+            ) : null}
             <button
               type="button"
-              disabled={sendPending}
-              onClick={handleSendToMember}
-              className="press-scale flex items-center justify-center py-1 text-center text-[11.5px] font-bold text-accent underline underline-offset-2 disabled:pointer-events-none disabled:opacity-60"
+              disabled={sharePending}
+              onClick={handleShare}
+              className="press-scale flex items-center justify-center border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink disabled:pointer-events-none disabled:opacity-60"
             >
-              <ButtonLabel icon={SendIcon} pending={sendPending}>
-                {sendPending ? "Preparing receipt…" : "Send receipt to member"}
+              <ButtonLabel icon={ShareIcon} pending={sharePending}>
+                {sharePending ? "Preparing receipt…" : "Share receipt"}
               </ButtonLabel>
             </button>
-          ) : null}
-        </div>
+            {memberPhone ? (
+              <button
+                type="button"
+                disabled={sendPending}
+                onClick={handleSendToMember}
+                className="press-scale flex items-center justify-center py-1 text-center text-[11.5px] font-bold text-accent underline underline-offset-2 disabled:pointer-events-none disabled:opacity-60"
+              >
+                <ButtonLabel icon={SendIcon} pending={sendPending}>
+                  {sendPending ? "Preparing receipt…" : "Send receipt to member"}
+                </ButtonLabel>
+              </button>
+            ) : null}
+          </div>
+        )}
 
         {status === "pending_confirmation" && gatewayConnected && paymentId && canConfirm ? (
           // Collect now, in the room: Standard Checkout's modal. Owner-only,

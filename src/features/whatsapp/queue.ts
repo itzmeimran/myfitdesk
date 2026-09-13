@@ -102,6 +102,7 @@ export type DispatchOutcome =
   | { outcome: "sent"; messageId: string }
   | { outcome: "retrying"; nextAttemptAt: string }
   | { outcome: "failed"; error: string }
+  | { outcome: "skipped"; error: string }
   | { outcome: "rate_limited" };
 
 /**
@@ -132,6 +133,22 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
       .update({ status: "failed", failed_at: nowIso, attempts: attemptNumber, error_code: errorCode, error_message: error })
       .eq("id", row.id);
     return { outcome: "failed", error };
+  };
+
+  /**
+   * "Never attempted, never charged" — distinct from `fail`, which means
+   * Meta rejected it. Insufficient credits is the case this exists for: the
+   * message genuinely did not happen, no credit moved, and the row must NOT
+   * keep holding its dedupe key, or buying credits an hour later could never
+   * rescue that reminder (the unique indexes in migration 0069 exclude
+   * status='skipped' precisely so it can be legitimately re-created).
+   */
+  const skip = async (error: string): Promise<DispatchOutcome> => {
+    await supabase
+      .from("whatsapp_messages")
+      .update({ status: "skipped", failed_at: nowIso, error_message: error, next_attempt_at: null })
+      .eq("id", row.id);
+    return { outcome: "skipped", error };
   };
 
   const retry = async (error: string, errorCode: string | null): Promise<DispatchOutcome> => {
@@ -174,7 +191,9 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
   // retry avoids an extra round trip for the common case.
   if (row.attempts === 0) {
     const credit = await consumeWhatsAppCredits(supabase, row.organization_id, row.id, row.category);
-    if (!credit.ok) return fail(credit.error);
+    // Running out of credits is not a delivery failure — nothing was sent and
+    // nothing was charged — so it must not burn the dedupe key. See `skip`.
+    if (!credit.ok) return credit.insufficientCredits ? skip(credit.error) : fail(credit.error);
   }
 
   const templateDef = WHATSAPP_TEMPLATES[templateKey];
@@ -220,6 +239,7 @@ export type DrainQueueSummary = {
   sent: number;
   retrying: number;
   failed: number;
+  skipped: number;
   rateLimited: number;
   batches: number;
 };
@@ -239,7 +259,13 @@ export async function drainWhatsAppQueue(
   supabase: Client,
   options: { batchSize: number; maxBatches: number },
 ): Promise<DrainQueueSummary> {
-  const summary: DrainQueueSummary = { sent: 0, retrying: 0, failed: 0, rateLimited: 0, batches: 0 };
+  const summary: DrainQueueSummary = { sent: 0, retrying: 0, failed: 0, skipped: 0, rateLimited: 0, batches: 0 };
+  // An org that has just run out of credits would otherwise have every one of
+  // its remaining rows claimed, round-tripped to the credit function and
+  // skipped, one at a time. The first refusal is enough to know the rest of
+  // this run is pointless for that tenant. Per-org, never global: one gym
+  // exhausting its balance must not stop another gym's messages (spec 13).
+  const creditExhausted = new Set<string>();
 
   for (let i = 0; i < options.maxBatches; i += 1) {
     const batch = await claimWhatsAppQueueBatch(supabase, options.batchSize);
@@ -248,10 +274,19 @@ export async function drainWhatsAppQueue(
 
     let rateLimitedInBatch = 0;
     for (const row of batch) {
+      if (creditExhausted.has(row.organization_id)) {
+        // Put it back exactly as it was — not skipped, not attempted, so the
+        // next run (after a credit purchase, say) picks it up untouched.
+        await supabase.from("whatsapp_messages").update({ status: "queued", locked_at: null }).eq("id", row.id);
+        continue;
+      }
       const outcome = await dispatchQueuedWhatsAppMessage(supabase, row);
       if (outcome.outcome === "sent") summary.sent += 1;
       else if (outcome.outcome === "retrying") summary.retrying += 1;
-      else if (outcome.outcome === "rate_limited") {
+      else if (outcome.outcome === "skipped") {
+        summary.skipped += 1;
+        creditExhausted.add(row.organization_id);
+      } else if (outcome.outcome === "rate_limited") {
         summary.rateLimited += 1;
         rateLimitedInBatch += 1;
       } else summary.failed += 1;
@@ -270,9 +305,19 @@ export async function drainWhatsAppQueue(
 export type EnqueueReminderInput = {
   organizationId: string;
   memberId: string;
+  /** The membership the reminder is about. Part of the dedupe identity since
+   * migration 0069: a member can hold concurrent terms in different plan
+   * groups (0067), and keyed on member alone two of them expiring on the same
+   * day would collide and only one would ever be sent. */
+  subscriptionId: string;
   phoneNumberE164: string;
   category?: WhatsAppMessageCategory;
+  /** The membership's expiry date — the thing the reminder is about, not the
+   * day it goes out. This is what makes a renewal reset the cycle for free:
+   * the renewed term has a different end date, so it gets its own ladder. */
   reminderDueDate: string;
+  /** Which rung of the ladder: 3 = "expires in 3 days", 2, then 1. */
+  offsetDays: number;
   variables: string[];
 };
 
@@ -280,13 +325,17 @@ export type EnqueueOutcome = "queued" | "duplicate";
 
 /**
  * Claims the dedupe key for one automated expiry reminder and queues it.
- * The unique index whatsapp_messages_reminder_dedupe_uq (migration 0062) —
- * `(organization_id, member_id, template_name, reminder_due_date) where
- * origin='cron_reminder'` — is the actual guarantee: a second attempt at
- * the same member/expiry-date/template hits 23505 and this returns
- * 'duplicate' rather than inserting a second row, whether that second
- * attempt comes from a duplicate cron run, an overlapping invocation, or a
- * catch-up window re-scanning a date already handled.
+ *
+ * The INSERT itself is the claim — there is no read-then-write window to
+ * race. The unique index whatsapp_messages_reminder_dedupe_uq (migration
+ * 0069) — `(organization_id, subscription_id, template_name,
+ * reminder_due_date, reminder_offset_days) where origin='cron_reminder' and
+ * status <> 'skipped'` — is the actual guarantee: a second attempt at the
+ * same membership/expiry-date/rung hits 23505 and this returns 'duplicate'
+ * rather than inserting a second row. That holds for a duplicate cron run,
+ * two invocations overlapping mid-deploy, a retry after a timeout, and a
+ * re-run of the same calendar day, because none of them can produce a
+ * different key.
  */
 export async function enqueueWhatsAppReminder(
   supabase: Client,
@@ -296,6 +345,7 @@ export async function enqueueWhatsAppReminder(
   const { error } = await supabase.from("whatsapp_messages").insert({
     organization_id: input.organizationId,
     member_id: input.memberId,
+    subscription_id: input.subscriptionId,
     phone_number_e164: input.phoneNumberE164,
     template_name: templateDef.name,
     message_type: "template",
@@ -303,6 +353,7 @@ export async function enqueueWhatsAppReminder(
     category: input.category ?? "utility",
     origin: "cron_reminder",
     reminder_due_date: input.reminderDueDate,
+    reminder_offset_days: input.offsetDays,
     payload: { variables: input.variables },
     max_attempts: 5,
   });
@@ -310,4 +361,66 @@ export async function enqueueWhatsAppReminder(
   if (!error) return "queued";
   if (error.code === "23505") return "duplicate";
   return { error: error.message };
+}
+
+export type EnqueueReceiptInput = {
+  organizationId: string;
+  memberId: string;
+  paymentId: string;
+  phoneNumberE164: string;
+  variables: string[];
+};
+
+/**
+ * Claims the dedupe key for one automatic payment receipt and queues it.
+ *
+ * Same mechanism as the reminder above, keyed on the payment instead:
+ * `(organization_id, payment_id) where origin='auto_receipt'`. That is the
+ * whole "a member is never sent the same receipt twice" guarantee, and it
+ * has to be a database constraint rather than a check in code because the
+ * callers genuinely can fire concurrently — Razorpay sends both
+ * `payment.captured` and `order.paid` for one transaction, and the webhook
+ * and the in-app verify action both settle through the same path.
+ */
+export type EnqueueReceiptOutcome =
+  | { outcome: "queued"; messageId: string }
+  | { outcome: "duplicate" }
+  | { outcome: "error"; error: string };
+
+export async function enqueueAutoReceipt(
+  supabase: Client,
+  input: EnqueueReceiptInput,
+): Promise<EnqueueReceiptOutcome> {
+  const templateDef = WHATSAPP_TEMPLATES.payment_success;
+  const { data, error } = await supabase
+    .from("whatsapp_messages")
+    .insert({
+      organization_id: input.organizationId,
+      member_id: input.memberId,
+      payment_id: input.paymentId,
+      phone_number_e164: input.phoneNumberE164,
+      template_name: templateDef.name,
+      message_type: "template",
+      // Inserted already claimed, not 'queued'. The caller dispatches this
+      // row inline on the same request; a queue cron running at that exact
+      // moment would otherwise be free to claim it too and send it twice.
+      // If the caller then dies mid-send, locked_at ages out and
+      // claim_whatsapp_queue_batch's stale-lock sweep recovers it — which is
+      // the behaviour we want, just not within the first 15 minutes.
+      status: "processing",
+      locked_at: new Date().toISOString(),
+      category: "utility",
+      origin: "auto_receipt",
+      payload: { variables: input.variables },
+      max_attempts: 5,
+    })
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    if (error.code === "23505") return { outcome: "duplicate" };
+    return { outcome: "error", error: error.message };
+  }
+  if (!data?.id) return { outcome: "error", error: "The receipt message row wasn't created." };
+  return { outcome: "queued", messageId: data.id };
 }

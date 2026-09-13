@@ -164,7 +164,11 @@ export default async function WhatsAppSettingsPage({
       <WhatsAppCreditTransactionsList transactions={creditTransactions} />
 
       {connected ? (
-        <WhatsAppReminderSettingsForm enabled={integration.expiryReminderEnabled} days={integration.expiryReminderDays} />
+        <WhatsAppReminderSettingsForm
+          autoNotifications={integration.autoNotificationsEnabled}
+          enabled={integration.expiryReminderEnabled}
+          days={integration.expiryReminderDays}
+        />
       ) : null}
 
       <WhatsAppMessagesTable messages={messages} activeFilter={filter} />

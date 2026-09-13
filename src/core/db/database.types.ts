@@ -853,6 +853,7 @@ export type Database = {
           disconnected_at: string | null;
           expiry_reminder_enabled: boolean;
           expiry_reminder_days: number;
+          auto_notifications_enabled: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -873,6 +874,7 @@ export type Database = {
           disconnected_at?: string | null;
           expiry_reminder_enabled?: boolean;
           expiry_reminder_days?: number;
+          auto_notifications_enabled?: boolean;
         };
         Update: Partial<Database["public"]["Tables"]["whatsapp_integrations"]["Insert"]>;
         Relationships: [];
@@ -886,7 +888,7 @@ export type Database = {
           template_name: string | null;
           message_type: "template" | "text";
           direction: "outbound" | "inbound";
-          status: "queued" | "processing" | "sent" | "delivered" | "read" | "failed";
+          status: "queued" | "processing" | "sent" | "delivered" | "read" | "failed" | "skipped";
           meta_message_id: string | null;
           error_code: string | null;
           error_message: string | null;
@@ -901,8 +903,11 @@ export type Database = {
           category: "utility" | "marketing" | "authentication";
           credits_used: number;
           payload: Record<string, unknown> | null;
-          origin: "single" | "bulk" | "cron_reminder" | "webhook_inbound";
+          origin: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "webhook_inbound";
           reminder_due_date: string | null;
+          reminder_offset_days: number | null;
+          subscription_id: string | null;
+          payment_id: string | null;
           failed_at: string | null;
         };
         Insert: {
@@ -913,7 +918,7 @@ export type Database = {
           template_name?: string | null;
           message_type?: "template" | "text";
           direction?: "outbound" | "inbound";
-          status?: "queued" | "processing" | "sent" | "delivered" | "read" | "failed";
+          status?: "queued" | "processing" | "sent" | "delivered" | "read" | "failed" | "skipped";
           meta_message_id?: string | null;
           error_code?: string | null;
           error_message?: string | null;
@@ -927,8 +932,11 @@ export type Database = {
           category?: "utility" | "marketing" | "authentication";
           credits_used?: number;
           payload?: Record<string, unknown> | null;
-          origin?: "single" | "bulk" | "cron_reminder" | "webhook_inbound";
+          origin?: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "webhook_inbound";
           reminder_due_date?: string | null;
+          reminder_offset_days?: number | null;
+          subscription_id?: string | null;
+          payment_id?: string | null;
           failed_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["whatsapp_messages"]["Insert"]>;

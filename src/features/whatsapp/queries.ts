@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { isMissingTableError } from "@/core/db/missing-table";
+import { isMissingTableError, isMissingColumnError } from "@/core/db/missing-table";
 
 export type WhatsAppIntegrationSummary = {
   status: "connected" | "disconnected" | "error";
@@ -11,6 +11,7 @@ export type WhatsAppIntegrationSummary = {
   phoneNumberId: string | null;
   connectedAt: string | null;
   lastError: string | null;
+  autoNotificationsEnabled: boolean;
   expiryReminderEnabled: boolean;
   expiryReminderDays: number;
 } | null;
@@ -29,7 +30,7 @@ export async function getWhatsAppIntegrationSummary(
   const { data, error } = await supabase
     .from("whatsapp_integrations")
     .select(
-      "status, business_name, phone_number_e164, waba_id, phone_number_id, connected_at, last_error, expiry_reminder_enabled, expiry_reminder_days",
+      "status, business_name, phone_number_e164, waba_id, phone_number_id, connected_at, last_error, auto_notifications_enabled, expiry_reminder_enabled, expiry_reminder_days",
     )
     .eq("organization_id", organizationId)
     .maybeSingle();
@@ -53,6 +54,7 @@ export async function getWhatsAppIntegrationSummary(
     // Both columns are migration 0062 — a deployment that hasn't applied it
     // yet still gets a row back (0006 predates it), just without these two
     // fields; default to "off, 3 days" rather than throwing.
+    autoNotificationsEnabled: data.auto_notifications_enabled ?? false,
     expiryReminderEnabled: data.expiry_reminder_enabled ?? false,
     expiryReminderDays: data.expiry_reminder_days ?? 3,
   };
@@ -63,14 +65,14 @@ export type WhatsAppMessageRow = {
   memberName: string | null;
   phoneNumberE164: string;
   templateName: string | null;
-  status: "queued" | "processing" | "sent" | "delivered" | "read" | "failed";
+  status: "queued" | "processing" | "sent" | "delivered" | "read" | "failed" | "skipped";
   createdAt: string;
-  origin: "single" | "bulk" | "cron_reminder" | "webhook_inbound";
+  origin: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "webhook_inbound";
   creditsUsed: number;
   errorMessage: string | null;
 };
 
-export type WhatsAppMessageStatusFilter = "all" | "sent" | "delivered" | "read" | "failed" | "queued";
+export type WhatsAppMessageStatusFilter = "all" | "sent" | "delivered" | "read" | "failed" | "queued" | "skipped";
 
 /** Admin dashboard's message list — filterable by status (spec section 11),
  * newest first. `getWhatsAppIntegrationSummary`'s "not yet migrated" fallback
@@ -129,4 +131,43 @@ export async function listRecentWhatsAppMessages(
   limit = 8,
 ): Promise<WhatsAppMessageRow[]> {
   return listWhatsAppMessages(supabase, organizationId, "all", limit);
+}
+
+export type AutoReceiptStatus = "queued" | "processing" | "sent" | "delivered" | "read" | "failed" | "skipped";
+
+/**
+ * The automatic-WhatsApp-receipt status for a batch of payments, keyed by
+ * payment id — one query for a whole page of transactions rather than one per
+ * row. Absence of an entry means no automatic receipt row exists yet, which
+ * is a real state: the send is scheduled with `after()`, so there is a short
+ * window after a payment lands where nothing has been written.
+ *
+ * Degrades to an empty map on a deployment that hasn't applied migration 0069
+ * — the Receipt sheet then just shows its manual share actions, which is the
+ * pre-0069 behaviour.
+ */
+export async function listAutoReceiptStatuses(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  paymentIds: string[],
+): Promise<Map<string, AutoReceiptStatus>> {
+  if (paymentIds.length === 0) return new Map();
+
+  const { data, error } = await supabase
+    .from("whatsapp_messages")
+    .select("payment_id, status")
+    .eq("organization_id", organizationId)
+    .eq("origin", "auto_receipt")
+    .in("payment_id", paymentIds);
+
+  if (error) {
+    if (isMissingTableError(error) || isMissingColumnError(error)) return new Map();
+    throw new Error(`Failed to load WhatsApp receipt statuses: ${error.message}`);
+  }
+
+  const out = new Map<string, AutoReceiptStatus>();
+  for (const row of data ?? []) {
+    if (row.payment_id) out.set(row.payment_id, row.status as AutoReceiptStatus);
+  }
+  return out;
 }

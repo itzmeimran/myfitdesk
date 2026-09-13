@@ -4655,6 +4655,113 @@ the Operations menu rather than under Settings.
   credentials) — the sidebar item rendering under Operations, the new page header, and the reworded
   Settings card are type-checked and production-built but unclicked.
 
+### WhatsApp auto notifications: the reminder ladder and automatic receipts (migration `0069`)
+
+Audited the existing integration before writing anything. Already real, and **reused rather than
+rebuilt**: `whatsapp_messages` as both queue and history (0062), `consume_whatsapp_credits` (atomic,
+keyed on message id, so a retry never double-charges), `claim_whatsapp_queue_batch` (FOR UPDATE SKIP
+LOCKED, service_role only, 0063), the retry/backoff classifier, `findMembersWithLaterTerm`,
+`deriveMembershipStatus`/`pickCurrentTerm`, `buildReceiptData`, and the `after()` receipt hook at the
+three paths that turn a payment succeeded. Four real gaps were found, and only those were built.
+
+- **Gap 1 — there was no master switch.** Only `expiry_reminder_enabled` existed, which governs
+  reminders and says nothing about whether a gym wants MyFitDesk sending receipts on its behalf.
+  `whatsapp_integrations.auto_notifications_enabled` is that switch, **backfilled to true for every
+  gym that already had expiry reminders on**, so nothing existing changes behaviour the moment it
+  lands. Expiry reminders now require both; automatic receipts require only the master.
+- **Gap 2 — the old dedupe key made a ladder structurally impossible.** It was
+  `(organization_id, member_id, template_name, reminder_due_date)`, which permits exactly ONE
+  reminder per expiry date. It is now `(organization_id, subscription_id, template_name,
+  reminder_due_date, reminder_offset_days)`. Two independent reasons: the offset is what makes day
+  -3, -2 and -1 three distinct messages rather than two silent duplicates; and `subscription_id`
+  fixes a live defect 0067 introduced — keyed on member, a member holding concurrent Main Gym and
+  Zumba terms expiring the same day got **one** message covering only one of them.
+  **Identity stays anchored on `reminder_due_date` = the expiry date, and that is what makes a
+  renewal reset the lifecycle for free**: the renewed term is a new row with a new end date, so it
+  earns its own fresh ladder, and the old date's rows neither fire again nor block it.
+  One-time cost of the swap, accepted deliberately: a member already reminded under the old scheme
+  becomes eligible for the remaining rungs, so may get up to two extra messages around deployment.
+- **Gap 3 — running out of credits permanently destroyed the reminder.** Insufficient credits wrote
+  `status='failed'`, which reads as a delivery failure when nothing was ever sent, and — because the
+  dedupe index covered it — blocked that reminder from ever being created again, so buying credits
+  an hour later could not rescue it. New terminal status **`skipped`** ("never attempted, never
+  charged"), excluded from both unique indexes, so the audit row survives while the key frees up.
+  The cron now also checks credits **before any member work** and caps each run at what the balance
+  can actually pay for, minus the org's existing queued/processing backlog — otherwise a gym with 5
+  credits and 100 expiring members writes 95 rows that can only ever be skipped.
+- **Gap 4 — no automatic receipt existed.** `sendAutoPaymentReceipt` (`auto-notifications.ts`) is
+  the new half; `deliverPaymentReceipt` (`receipt-delivery.ts`) is now the single "a payment became
+  succeeded" entry point the three call sites share, running email and WhatsApp through
+  `Promise.allSettled` so neither can suppress the other or reach the payment. Idempotency is the
+  unique index on `(organization_id, payment_id) where origin='auto_receipt'` — which has to be a
+  database constraint, because Razorpay sends both `payment.captured` and `order.paid` for one
+  transaction and the webhook and the verify action settle through the same path.
+
+**Decisions worth not re-litigating:**
+- **No catch-up window any more, and its removal is the fix, not a regression.** The old single
+  reminder re-scanned three days so a missed run was not lost; with a ladder that would deliver two
+  reminders in one day. A missed day is already covered by the next day's own rung.
+- **`payment_success` is reused rather than a new Meta template** — the spec's own "use the existing
+  approved templates where available", and a new one would need fresh Meta approval before anything
+  could send.
+- **The receipt *document* is not attached.** A WhatsApp template can carry a PDF only through a
+  document header pointing at a publicly fetchable URL; this app's receipt is a client-rendered PNG
+  and an email, R2 is private, and there is no public receipt URL. The member gets the approved
+  confirmation (name, amount, gym); the document keeps going by email and the Share sheet. Faking an
+  attachment would be worse than being honest about the capability.
+- **Eligibility degrades CLOSED**, unlike billing access. The failure being avoided is "message a
+  member the gym never asked to message, and bill a credit for it", so an unapplied migration or a
+  failed read resolves to "not enabled". The visible consequence is the manual Share button staying
+  put, which is the pre-0069 behaviour.
+- **Share receipt hides only when the backend genuinely owns that receipt** — succeeded payment,
+  member with a phone, gym eligible, and the auto row not failed/skipped. `resolveAutoNotificationState`
+  runs SERVER-side on both pages that render the sheet; the prop is presentation only, the send path
+  re-resolves it independently, and credits are enforced atomically in Postgres either way. If the
+  automatic send failed, the manual buttons come back rather than leaving a dead end.
+- **`findRenewedTermKeys` is group-scoped.** `findMembersWithLaterTerm` kept its member-wide
+  signature for the email cron, but since 0067 "this member has a later term" is no longer evidence
+  of renewal — a Zumba booking would have silently suppressed a Main Gym expiry reminder.
+
+**Verified against a real PostgreSQL 16** (started locally against a Supabase-shaped shim — the
+three roles, `auth.uid()`/`jwt()`, storage, the realtime publication, and Supabase's own default
+privileges so the both-revokes trap cannot hide): **all 69 migrations apply cleanly to an empty
+database**, and each new guarantee was reproduced rather than assumed — three rungs for one expiry
+date all insert while a fourth duplicate is refused `23505`; a rung marked `skipped` can be
+legitimately re-created; a second automatic receipt for one payment is refused `23505`; Gym B
+referencing Gym A's membership *or* payment is refused by the composite FKs; `reminder_offset_days`
+0 is refused (the expiry day is never a rung); the backfill turns the master switch on for exactly
+the gym that had reminders enabled; and `claim_whatsapp_queue_batch` still resolves as
+`SETOF whatsapp_messages` after the new columns.
+**That local run is what caught a real error**: `payments` had no `(id, organization_id)` unique key,
+so the composite FK this schema's tenancy convention requires could not be created. 0069 adds it —
+it cannot fail on existing data, since `id` is already the primary key.
+
+**Tests**: `npm run test:whatsapp-auto` — **39/39** new, covering the ladder (offsets, the fixed
+expiry date across a moving calendar, nothing on or after expiry, a missed day not replayed),
+renewal (mid-ladder stop, the renewed term's own fresh ladder, group-scoped non-renewals, two
+concurrent groups expiring the same day), idempotency (double run, five overlapping runs, re-creation
+after a skip), credits (zero, capped, backlog charged against budget), eligibility (disabled, not
+connected, rate-aware, no row), members who must not be messaged (no phone, deleted, cancelled,
+frozen), tenant isolation, partial failure, and eleven automatic-receipt cases. **Mutation-tested**:
+including the offset in the dedupe key, the renewal filter, the credit budget, the ladder's lower
+bound and the succeeded re-check were each broken in turn and each broke tests (36/39, 34/36, 33/36,
+34/36, 35/36). The whole suite is green — `npm test` is **125/125** across five suites.
+
+**Fixed in passing, pre-existing and unrelated**: `test:payment-flow` was **7/16** on `main` and had
+been since 0067 — `scripts/lib/fake-supabase.mjs` never learned about plan groups, so
+`resolve_plan_group_id` returned undefined, `sell_membership_write` dropped `p_group_id`, seeded
+terms had no group, and the exclusion constraint was still member-wide. All four fixed; that suite
+is 16/16 again.
+
+**Not verified**: this session has no egress to Supabase or to Meta, so **migration `0069` has not
+been applied to the live project**, no real WhatsApp message has been sent, and there was no
+signed-in browser pass — the two settings toggles, the reworded Receipt sheet and the delivery-status
+line are type-checked, production-built and locally-Postgres-verified but unclicked. Nothing
+automatic can fire on production at all until `NEXT_PUBLIC_META_APP_ID` /
+`NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID` are set and a gym actually connects a number (see the section
+above). Apply `0069`, connect a number, turn Auto Notifications on, then record a cash payment and
+watch for the receipt — that is what closes this out.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

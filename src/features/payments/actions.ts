@@ -8,7 +8,7 @@ import { billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
 import { isMissingColumnError } from "@/core/db/missing-table";
 import { attachInvoiceNumber } from "@/features/payments/invoice-number";
-import { sendPaymentReceiptEmail } from "@/features/payments/receipt-email";
+import { deliverPaymentReceipt } from "@/features/payments/receipt-delivery";
 import {
   recordPaymentCore,
   PAYMENT_METHODS,
@@ -268,7 +268,7 @@ export async function confirmPayment(formData: FormData): Promise<void> {
 
   const organizationId = ctx.organization.id;
   const gymName = ctx.organization.name;
-  after(() => sendPaymentReceiptEmail(supabase, { organizationId, gymName, paymentId }));
+  after(() => deliverPaymentReceipt(supabase, { organizationId, gymName, paymentId }));
 
   // Raised last, deliberately: the money is confirmed and stays confirmed,
   // and the receipt and notification for it must still go out. Only once

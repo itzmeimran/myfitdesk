@@ -23,9 +23,40 @@ import type { Database } from "@/core/db/database.types";
  * callers are cron routes holding a service-role client, and this file
  * lives in features/** where importing that client is blocked.
  */
-export type ExpiringTerm = { member_id: string; end_date: string };
+/**
+ * `group_id` is what makes this correct since migration 0067. A member can
+ * now hold concurrent terms in different plan groups (Main Gym + Zumba), so
+ * "this member has a term starting later" is no longer evidence that the
+ * expiring term was renewed — a Zumba term booked to start next month would
+ * silently suppress the Main Gym expiry reminder. A renewal is a later term
+ * **in the same group**. Optional so a caller that genuinely has no group
+ * context keeps the old member-wide behaviour rather than failing to compile.
+ */
+export type ExpiringTerm = { member_id: string; end_date: string; group_id?: string | null };
+
+/** The renewal identity a term is matched on: the member, and — when the
+ * caller knows it — the plan group the term belongs to. */
+function renewalKey(memberId: string, groupId: string | null | undefined): string {
+  return groupId ? `${memberId}:${groupId}` : memberId;
+}
 
 export async function findMembersWithLaterTerm(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  expiring: ExpiringTerm[],
+): Promise<Set<string>> {
+  const renewedKeys = await findRenewedTermKeys(supabase, organizationId, expiring);
+  // Back-compatible return: callers that pass no group_id get member ids, so
+  // `renewed.has(member_id)` keeps working unchanged.
+  return renewedKeys;
+}
+
+/**
+ * The group-aware form: returns the set of `renewalKey(...)` values that have
+ * been renewed. A caller that passes `group_id` must look terms up with the
+ * same key, not with a bare member id.
+ */
+export async function findRenewedTermKeys(
   supabase: SupabaseClient<Database>,
   organizationId: string,
   expiring: ExpiringTerm[],
@@ -38,9 +69,11 @@ export async function findMembersWithLaterTerm(
   // be a renewal for anyone in it.
   const earliestEnd = expiring.reduce((min, t) => (t.end_date < min ? t.end_date : min), expiring[0].end_date);
 
+  const groupAware = expiring.some((t) => t.group_id);
+
   const { data, error } = await supabase
     .from("member_subscriptions")
-    .select("member_id, start_date")
+    .select("member_id, start_date, group_id")
     .eq("organization_id", organizationId)
     .in("member_id", memberIds)
     .in("status", ["active", "frozen"])
@@ -48,21 +81,24 @@ export async function findMembersWithLaterTerm(
     .gt("start_date", earliestEnd);
   if (error) throw new Error(error.message);
 
-  // Keep the latest expiry per member: a member can appear more than once
-  // in `expiring` (two due dates inside the catch-up window), and only a
-  // term starting after their *last* expiring one is genuinely a renewal.
-  const expiryByMember = new Map<string, string>();
+  // Keep the latest expiry per key: a member can appear more than once in
+  // `expiring` (several rungs of the reminder ladder, or terms in two plan
+  // groups), and only a term starting after their *last* expiring one in
+  // that group is genuinely a renewal.
+  const expiryByKey = new Map<string, string>();
   for (const t of expiring) {
-    const current = expiryByMember.get(t.member_id);
-    if (!current || t.end_date > current) expiryByMember.set(t.member_id, t.end_date);
+    const key = renewalKey(t.member_id, groupAware ? t.group_id : null);
+    const current = expiryByKey.get(key);
+    if (!current || t.end_date > current) expiryByKey.set(key, t.end_date);
   }
 
   const renewed = new Set<string>();
   for (const row of data ?? []) {
-    const expiresOn = expiryByMember.get(row.member_id);
-    // Re-check per member — `earliestEnd` is only a batch-wide floor, so a
+    const key = renewalKey(row.member_id, groupAware ? row.group_id : null);
+    const expiresOn = expiryByKey.get(key);
+    // Re-check per key — `earliestEnd` is only a batch-wide floor, so a
     // member whose own term ends later needs their own comparison.
-    if (expiresOn && row.start_date > expiresOn) renewed.add(row.member_id);
+    if (expiresOn && row.start_date > expiresOn) renewed.add(key);
   }
   return renewed;
 }

@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { formatMinor } from "@/core/money/format";
 import { attachInvoiceNumber } from "@/features/payments/invoice-number";
-import { sendPaymentReceiptEmail } from "@/features/payments/receipt-email";
+import { deliverPaymentReceipt } from "@/features/payments/receipt-delivery";
 import { createNotification } from "@/features/notifications/create-notification";
 import { materialiseRenewalIntent } from "@/features/subscriptions/renewal-intent";
 
@@ -178,7 +178,7 @@ export async function settleGatewayPayment(
   // and the gateway shouldn't be kept waiting for a 200 by it either.
   const { organizationId, gymName } = input;
   const paymentId = updated.id;
-  after(() => sendPaymentReceiptEmail(supabase, { organizationId, gymName, paymentId }));
+  after(() => deliverPaymentReceipt(supabase, { organizationId, gymName, paymentId }));
 
   return { outcome: "settled", invoiceNumber };
 }
