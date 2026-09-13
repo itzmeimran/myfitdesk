@@ -100,15 +100,17 @@ export async function sellMembershipCore(
   }
   const branchId = member.branch_id;
 
-  // Only needed for a fully-custom membership (no plan) below — a plan
-  // already carries its own currency snapshot. Fetched unconditionally
-  // here so the "member not found" and "branch not found" errors both
-  // surface before any plan lookup, same ordering as before this branch
-  // fix (custom currency previously defaulted to
-  // organizations.default_currency, ignoring the branch's own currency).
+  // Needed for a fully-custom membership (no plan) below — a plan already
+  // carries its own currency snapshot — and, via gym_id, to resolve which
+  // group's "General" default this sale falls into when no group is
+  // implied by a plan. Fetched unconditionally here so the "member not
+  // found" and "branch not found" errors both surface before any plan
+  // lookup, same ordering as before this branch fix (custom currency
+  // previously defaulted to organizations.default_currency, ignoring the
+  // branch's own currency).
   const { data: branch, error: branchError } = await supabase
     .from("branches")
-    .select("currency")
+    .select("currency, gym_id")
     .eq("organization_id", ctx.organization.id)
     .eq("id", branchId)
     .maybeSingle();
@@ -121,6 +123,7 @@ export async function sellMembershipCore(
   let currency: string;
   let endDate: string;
   let priceOverrideReason: string | null = null;
+  let groupIdFromPlan: string | null = null;
 
   if (input.planId) {
     const { data: plan, error: planError } = await supabase
@@ -139,6 +142,7 @@ export async function sellMembershipCore(
     listPriceMinor = plan.list_price_minor;
     currency = plan.currency;
     endDate = addDaysToIsoDate(input.startDate, plan.duration_days - 1);
+    groupIdFromPlan = plan.group_id;
 
     if (agreedPriceMinor !== listPriceMinor) {
       // A reason is a nice-to-have for the record, not a requirement — an
@@ -153,20 +157,38 @@ export async function sellMembershipCore(
     endDate = addDaysToIsoDate(input.startDate, durationDays - 1);
   }
 
-  // A new sale can legitimately overlap MORE THAN ONE existing term. The
-  // exclusion constraint only stops two live terms overlapping each other,
-  // so a member with a current term plus a renewal booked to follow it holds
-  // two non-overlapping rows that a single new date range can span. This
-  // used `.maybeSingle()`, which errors on a second row — so any member who
-  // had renewed early (the app's own "Expiring this week -> Renew" flow
-  // produces exactly that state) could not have their plan changed at all,
-  // and got a raw PostgREST string back: "JSON object requested, multiple
-  // (or no) rows returned".
+  // Which group this sale belongs to — a plan's own group, or (for a fully
+  // custom membership) the gym's "General" default, created on demand if
+  // this is the very first sale that ever needed it (migration 0067). This
+  // is what scopes the overlap check below: a plan from a DIFFERENT group
+  // than whatever the member already holds is never treated as something
+  // to supersede — that's the entire "hold Main Gym and Zumba at once"
+  // unlock Groups exists for.
+  const { data: resolvedGroupId, error: groupError } = await supabase.rpc("resolve_plan_group_id", {
+    p_organization_id: ctx.organization.id,
+    p_gym_id: branch.gym_id,
+    p_group_id: groupIdFromPlan,
+  });
+  if (groupError || !resolvedGroupId) {
+    return { error: "Couldn't resolve this plan's group." };
+  }
+  const groupId = resolvedGroupId as string;
+
+  // A new sale can legitimately overlap MORE THAN ONE existing term IN THE
+  // SAME GROUP. The exclusion constraint only stops two live terms in the
+  // same group overlapping each other, so a member with a current term plus
+  // a renewal booked to follow it holds two non-overlapping rows that a
+  // single new date range can span. This used `.maybeSingle()`, which
+  // errors on a second row — so any member who had renewed early (the app's
+  // own "Expiring this week -> Renew" flow produces exactly that state)
+  // could not have their plan changed at all, and got a raw PostgREST
+  // string back: "JSON object requested, multiple (or no) rows returned".
   const { data: overlapping, error: existingError } = await supabase
     .from("member_subscriptions")
     .select("id, status, plan_name_snapshot, start_date, end_date, agreed_price_minor, currency")
     .eq("organization_id", ctx.organization.id)
     .eq("member_id", input.memberId)
+    .eq("group_id", groupId)
     .in("status", ["active", "frozen"])
     .is("deleted_at", null)
     .lte("start_date", endDate)
@@ -211,6 +233,7 @@ export async function sellMembershipCore(
     currency,
     priceOverrideReason,
     trainerId: input.trainerId,
+    groupId,
     supersededIds,
     supersededPriorStatus: superseded.map((s) => s.status),
   });
@@ -251,6 +274,7 @@ type AtomicWriteInput = {
   currency: string;
   priceOverrideReason: string | null;
   trainerId: string | null;
+  groupId: string;
   supersededIds: string[];
   /** Parallel to `supersededIds` — each term's status before this call, only
    * used by the pre-`0056` fallback path's manual restore-on-failure. */
@@ -291,6 +315,7 @@ async function writeMembershipAtomically(
     p_currency: input.currency,
     p_price_override_reason: input.priceOverrideReason,
     p_trainer_id: input.trainerId,
+    p_group_id: input.groupId,
     p_superseded_ids: input.supersededIds,
   });
 
@@ -351,6 +376,7 @@ async function writeMembershipFallback(
       list_price_minor: input.listPriceMinor,
       currency: input.currency,
       price_override_reason: input.priceOverrideReason,
+      group_id: input.groupId,
       ...(input.trainerId ? { trainer_id: input.trainerId } : {}),
     })
     .select("id")

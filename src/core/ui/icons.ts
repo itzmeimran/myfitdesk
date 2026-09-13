@@ -41,6 +41,7 @@ export {
   LuUsers as MembersIcon,
   LuWallet as PaymentsIcon,
   LuIdCard as PlansIcon,
+  LuLayers as GroupsIcon,
   LuBuilding2 as BranchesIcon,
   LuShieldCheck as RolesIcon,
   LuChartNoAxesCombined as ReportsIcon,

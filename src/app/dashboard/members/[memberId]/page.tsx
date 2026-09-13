@@ -4,8 +4,11 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { getMemberById } from "@/features/members/queries";
 import { getMemberAvatarUrl } from "@/core/storage/avatar-storage";
+import { getMemberIdCardUrl } from "@/core/storage/id-card-storage";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { listActivePlans, listSubscriptionsForMember } from "@/features/subscriptions/queries";
+import { listPlanGroups } from "@/features/plans/queries";
+import { listMemberProductPurchases } from "@/features/inventory/queries";
 import { listPaymentsForMember } from "@/features/payments/queries";
 import { listStaffDirectory } from "@/features/staff/queries";
 import { realName } from "@/core/text/display-name";
@@ -21,6 +24,9 @@ import { RemindSheet } from "@/features/members/components/RemindSheet";
 import { EditMemberSheet } from "@/features/members/components/EditMemberSheet";
 import { DeleteMemberSheet } from "@/features/members/components/DeleteMemberSheet";
 import { TransferMemberSheet } from "@/features/members/components/TransferMemberSheet";
+import { EnrolledClassesSection } from "@/features/members/components/EnrolledClassesSection";
+import { MemberPurchaseHistory } from "@/features/members/components/MemberPurchaseHistory";
+import { MemberValueSummary } from "@/features/members/components/MemberValueSummary";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { deriveMembershipStatus, pickCurrentTerm, todayIsoInTimeZone } from "@/core/membership/status";
@@ -66,19 +72,27 @@ export default async function MemberDetailPage({
   // avatar_url is only a fallback for a legacy row that still holds a full
   // Supabase Storage URL — see core/storage/avatar-storage.ts.
   const avatarDisplayUrl = await getMemberAvatarUrl(supabase, member.avatar_path ?? member.avatar_url);
+  const idCardDisplayUrl = await getMemberIdCardUrl(supabase, member.id_card_path ?? member.id_card_url);
 
-  const [plans, subscriptions, payments, staff, paymentGateway, paymentContext] = await Promise.all([
-    listActivePlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
-    listSubscriptionsForMember(supabase, ctx.organization.id, memberId),
-    listPaymentsForMember(supabase, ctx.organization.id, memberId),
-    listStaffDirectory(supabase, ctx.organization.id),
-    getPaymentGatewayIntegrationSummary(supabase, ctx.organization.id),
-    // Where this member's next term belongs, what each of their terms still
-    // owes, and which plans can be sold — resolved once, server-side, and
-    // handed to every payment/renewal control on this page so they can't
-    // disagree about any of it.
-    getMemberPaymentContext(supabase, ctx, memberId),
-  ]);
+  const [plans, subscriptions, groups, purchases, payments, staff, paymentGateway, paymentContext] =
+    await Promise.all([
+      listActivePlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
+      listSubscriptionsForMember(supabase, ctx.organization.id, memberId),
+      // Every group, not just active ones — a term sold under a group that
+      // has since been archived should still show that group's real name
+      // rather than falling back to "General".
+      listPlanGroups(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
+      listMemberProductPurchases(supabase, ctx.organization.id, memberId),
+      listPaymentsForMember(supabase, ctx.organization.id, memberId),
+      listStaffDirectory(supabase, ctx.organization.id),
+      getPaymentGatewayIntegrationSummary(supabase, ctx.organization.id),
+      // Where this member's next term belongs, what each of their terms still
+      // owes, and which plans can be sold — resolved once, server-side, and
+      // handed to every payment/renewal control on this page so they can't
+      // disagree about any of it.
+      getMemberPaymentContext(supabase, ctx, memberId),
+    ]);
+  const groupNamesById = new Map(groups.map((g) => [g.id, g.name]));
   const branchNamesById = new Map(ctx.branches.map((b) => [b.id, b.name]));
   const staffNamesById = new Map(
     staff.map((s) => [s.user_id, realName({ firstName: s.first_name, lastName: s.last_name })]),
@@ -93,7 +107,12 @@ export default async function MemberDetailPage({
   const lifetimeValueMinor = payments
     .filter((p) => p.status === "succeeded")
     .reduce((sum, p) => sum + p.amount_minor, 0);
-  const ltvCurrency = payments[0]?.currency ?? ctx.organization.default_currency;
+  // Product sales never write a `payments` row (record_inventory_sale only
+  // touches inventory_sales/inventory_transactions), so lifetimeValueMinor
+  // above is already membership revenue alone — no extra filtering needed
+  // to keep the two figures apart.
+  const productPurchasesMinor = purchases.reduce((sum, p) => sum + p.finalAmountMinor, 0);
+  const ltvCurrency = payments[0]?.currency ?? purchases[0]?.currency ?? ctx.organization.default_currency;
   const memberName = `${member.first_name} ${member.last_name ?? ""}`.trim();
   // The member's term *today* — not simply the first row that happens to
   // say "active", which on a member with a renewal already booked was the
@@ -184,7 +203,8 @@ export default async function MemberDetailPage({
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <h1 className="truncate font-display text-xl tracking-[-0.02em]">{memberName}</h1>
             <span className="text-[11.5px] text-mute">
-              {member.phone_e164 ?? "no phone"} · member since {joinedLabel}
+              {member.member_code} · {member.phone_e164 ?? "no phone"} · member since {joinedLabel}
+              {member.gender ? ` · ${member.gender === "male" ? "Male" : "Female"}` : ""}
             </span>
           </div>
           {canManageMember ? (
@@ -194,7 +214,9 @@ export default async function MemberDetailPage({
               lastName={member.last_name}
               phone={member.phone_e164}
               email={member.email}
+              gender={member.gender}
               avatarUrl={avatarDisplayUrl}
+              idCardUrl={idCardDisplayUrl}
             />
           ) : null}
         </div>
@@ -314,6 +336,13 @@ export default async function MemberDetailPage({
         )}
       </div>
 
+      <EnrolledClassesSection
+        subscriptions={subscriptions}
+        groupNames={groupNamesById}
+        todayIso={todayIso}
+        gracePeriodDays={ctx.organization.grace_period_days}
+      />
+
       <div className="flex flex-col gap-2.5">
         <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">Payment history</span>
 
@@ -340,10 +369,11 @@ export default async function MemberDetailPage({
               gymCountry={ctx.organization.country}
             />
             {showFinancials ? (
-              <div className="flex items-center justify-between border-t border-line pt-2.5">
-                <span className="text-[11.5px] text-mute">Lifetime value</span>
-                <span className="text-[12.5px] font-bold">{formatMinor(lifetimeValueMinor, ltvCurrency)}</span>
-              </div>
+              <MemberValueSummary
+                membershipRevenueMinor={lifetimeValueMinor}
+                productPurchasesMinor={productPurchasesMinor}
+                currency={ltvCurrency}
+              />
             ) : (
               <p className="border-t border-line pt-2.5 text-[11px] leading-relaxed text-mute">
                 Showing payments you recorded. Ask an owner for this member&apos;s full history.
@@ -352,6 +382,8 @@ export default async function MemberDetailPage({
           </>
         )}
       </div>
+
+      {showFinancials ? <MemberPurchaseHistory purchases={purchases} /> : null}
 
       {canManageMember ? (
         <div className="flex items-center justify-between border-t border-line pt-4">

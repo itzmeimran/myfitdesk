@@ -106,7 +106,7 @@ export function ProductDetailView({
                 {product.status}
               </span>
               <span className="text-[11.5px] text-mute">
-                {product.sku ? `SKU ${product.sku} · ` : ""}
+                {product.product_code} · {product.sku ? `SKU ${product.sku} · ` : ""}
                 added{" "}
                 {new Date(product.created_at).toLocaleDateString("en-IN", {
                   day: "numeric",

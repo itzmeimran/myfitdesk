@@ -24,6 +24,13 @@ import {
   deleteMemberAvatarObject,
   getMemberAvatarUrl,
 } from "@/core/storage/avatar-storage";
+import { processIdCardImage } from "@/core/storage/process-id-card-image";
+import {
+  memberIdCardKey,
+  uploadMemberIdCard as uploadMemberIdCardObject,
+  deleteMemberIdCardObject,
+  getMemberIdCardUrl,
+} from "@/core/storage/id-card-storage";
 
 /**
  * Temporarily off, by explicit request: enrollment currently sends a
@@ -49,6 +56,7 @@ export async function createMember(
     phone: formData.get("phone"),
     email: formData.get("email"),
     branchId: formData.get("branchId"),
+    gender: formData.get("gender") || null,
   });
 
   if (!parsed.success) {
@@ -90,6 +98,7 @@ export async function createMember(
       last_name: parsed.data.lastName || null,
       phone_e164: phoneE164,
       email: parsed.data.email || null,
+      gender: parsed.data.gender ?? null,
     })
     .select("id")
     .single();
@@ -149,6 +158,7 @@ const updateMemberSchema = z.object({
   lastName: z.string().trim().optional(),
   phone: z.string().trim().min(1, "Enter a mobile number."),
   email: z.string().trim().email("Enter a valid email.").optional().or(z.literal("")),
+  gender: z.enum(["male", "female"]).nullish(),
 });
 
 export type UpdateMemberState = { error: string | null; ok?: boolean };
@@ -163,6 +173,7 @@ export async function updateMember(
     lastName: formData.get("lastName"),
     phone: formData.get("phone"),
     email: formData.get("email"),
+    gender: formData.get("gender") || null,
   });
 
   if (!parsed.success) {
@@ -194,6 +205,7 @@ export async function updateMember(
       last_name: parsed.data.lastName || null,
       phone_e164: phoneE164,
       email: parsed.data.email || null,
+      gender: parsed.data.gender ?? null,
     })
     .eq("id", parsed.data.memberId)
     .eq("organization_id", ctx.organization.id);
@@ -555,6 +567,150 @@ export async function removeMemberAvatar(memberId: string): Promise<{ error: str
   }
 
   revalidatePath("/dashboard/members");
+  revalidatePath(`/dashboard/members/${parsed.data}`);
+
+  return { error: null };
+}
+
+export type ReplaceMemberIdCardState = { url: string | null; error: string | null };
+
+/**
+ * Upload/replace a member's optional ID card photo — the same shape as
+ * replaceMemberAvatar just above (validate -> process with Sharp -> upload
+ * under a deterministic key -> point the row at it -> best-effort delete the
+ * previous file), on its own small storage module (core/storage/
+ * id-card-storage.ts) so the two photos can never be confused for one
+ * another. The ID card is optional throughout: a member with none simply
+ * has both columns null, same as an avatar-less member today.
+ */
+export async function replaceMemberIdCard(
+  memberId: string,
+  formData: FormData,
+): Promise<ReplaceMemberIdCardState> {
+  const parsedId = z.string().uuid().safeParse(memberId);
+  if (!parsedId.success) {
+    return { url: null, error: "Couldn't save this ID card." };
+  }
+
+  const ctx = await getSessionContext();
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { url: null, error: billingError };
+  if (ctx.role === "trainer") {
+    return { url: null, error: "Only an owner or staff member can edit members." };
+  }
+
+  const file = formData.get("file");
+  if (!(file instanceof File)) {
+    return { url: null, error: "Choose an image to upload." };
+  }
+  if (!file.type.startsWith("image/")) {
+    return { url: null, error: "Choose an image file." };
+  }
+  if (file.size > MAX_AVATAR_UPLOAD_BYTES) {
+    return { url: null, error: `Image size must be less than ${AVATAR_MAX_SIZE_LABEL}.` };
+  }
+
+  const supabase = await createClient();
+
+  const { data: existing, error: lookupError } = await supabase
+    .from("members")
+    .select("id_card_path")
+    .eq("id", parsedId.data)
+    .eq("organization_id", ctx.organization.id)
+    .maybeSingle();
+
+  if (lookupError) {
+    return { url: null, error: `Couldn't find this member: ${lookupError.message}` };
+  }
+  if (!existing) {
+    return { url: null, error: "Couldn't find this member." };
+  }
+  const oldPath = existing.id_card_path;
+
+  let processed;
+  try {
+    const bytes = Buffer.from(await file.arrayBuffer());
+    processed = await processIdCardImage(bytes);
+  } catch (err) {
+    return { url: null, error: err instanceof Error ? err.message : "Couldn't process this image." };
+  }
+
+  const newKey = memberIdCardKey(ctx.organization.id, parsedId.data);
+  const { error: uploadError } = await uploadMemberIdCardObject(
+    supabase,
+    newKey,
+    processed.buffer,
+    processed.contentType,
+  );
+  if (uploadError) {
+    return { url: null, error: `Couldn't upload this ID card: ${uploadError}` };
+  }
+
+  const { error: updateError } = await supabase
+    .from("members")
+    .update({ id_card_url: newKey, id_card_path: newKey })
+    .eq("id", parsedId.data)
+    .eq("organization_id", ctx.organization.id);
+
+  if (updateError) {
+    // Uploaded but nothing points at it yet — remove the orphan, leave the
+    // member's existing ID card (if any) untouched.
+    await deleteMemberIdCardObject(supabase, newKey);
+    return { url: null, error: `Couldn't save this ID card: ${updateError.message}` };
+  }
+
+  if (oldPath && oldPath !== newKey) {
+    await deleteMemberIdCardObject(supabase, oldPath);
+  }
+
+  revalidatePath(`/dashboard/members/${parsedId.data}`);
+
+  const displayUrl = await getMemberIdCardUrl(supabase, newKey);
+  return { url: displayUrl, error: null };
+}
+
+/** Clears a member's ID card and deletes the underlying file, same
+ * DB-first-then-best-effort-storage-delete ordering as removeMemberAvatar. */
+export async function removeMemberIdCard(memberId: string): Promise<{ error: string | null }> {
+  const parsed = z.string().uuid().safeParse(memberId);
+  if (!parsed.success) {
+    return { error: "Couldn't remove this ID card." };
+  }
+
+  const ctx = await getSessionContext();
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+  if (ctx.role === "trainer") {
+    return { error: "Only an owner or staff member can edit members." };
+  }
+
+  const supabase = await createClient();
+  const { data: existing, error: lookupError } = await supabase
+    .from("members")
+    .select("id_card_path")
+    .eq("id", parsed.data)
+    .eq("organization_id", ctx.organization.id)
+    .maybeSingle();
+
+  if (lookupError) {
+    return { error: `Couldn't remove this ID card: ${lookupError.message}` };
+  }
+
+  const { error: updateError } = await supabase
+    .from("members")
+    .update({ id_card_url: null, id_card_path: null })
+    .eq("id", parsed.data)
+    .eq("organization_id", ctx.organization.id);
+
+  if (updateError) {
+    return { error: `Couldn't remove this ID card: ${updateError.message}` };
+  }
+
+  const oldPath = existing?.id_card_path ?? null;
+  if (oldPath) {
+    await deleteMemberIdCardObject(supabase, oldPath);
+  }
+
   revalidatePath(`/dashboard/members/${parsed.data}`);
 
   return { error: null };

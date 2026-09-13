@@ -3,12 +3,16 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { updatePlan, type UpdatePlanState } from "@/features/plans/actions";
 import { ButtonLabel } from "@/components/ButtonLabel";
+import { Select } from "@/components/Select";
 import { SaveIcon } from "@/core/ui/icons";
+import type { PlanGroupRow } from "@/features/plans/queries";
 
 const initialState: UpdatePlanState = { error: null };
 
 export function EditPlanForm({
   planId,
+  groups,
+  defaultGroupId,
   defaultName,
   defaultDurationDays,
   defaultPriceRupees,
@@ -17,6 +21,8 @@ export function EditPlanForm({
   onSuccess,
 }: {
   planId: string;
+  groups: PlanGroupRow[];
+  defaultGroupId: string;
   defaultName: string;
   defaultDurationDays: number;
   defaultPriceRupees: string;
@@ -27,6 +33,10 @@ export function EditPlanForm({
   const [state, formAction, pending] = useActionState(updatePlan, initialState);
   const wasPending = useRef(false);
   const [gstEnabled, setGstEnabled] = useState(defaultGstEnabled);
+  // The plan's own current group must always be selectable even if it has
+  // since been archived — otherwise editing anything else about the plan
+  // would force moving it out of an archived group as a side effect.
+  const selectableGroups = groups.filter((g) => g.status === "active" || g.id === defaultGroupId);
 
   useEffect(() => {
     if (wasPending.current && !pending && !state.error) {
@@ -44,6 +54,18 @@ export function EditPlanForm({
         defaultValue={defaultName}
         required
         className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
+      />
+      <Select
+        name="groupId"
+        options={selectableGroups.map((g) => ({
+          value: g.id,
+          label: g.status === "archived" ? `${g.name} (archived)` : g.name,
+        }))}
+        defaultValue={defaultGroupId}
+        placeholder="Choose a group"
+        required
+        requiredMessage="Choose a group."
+        className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px]"
       />
       <div className="grid grid-cols-2 gap-2.5">
         <input

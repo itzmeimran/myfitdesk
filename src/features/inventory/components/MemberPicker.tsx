@@ -38,7 +38,10 @@ export function MemberPicker() {
         <input type="hidden" name="memberId" value={selected.id} />
         <span className="text-[12.5px] font-bold">
           {selected.name}
-          {selected.phone ? <span className="ml-1 font-normal text-paper/70">· {selected.phone}</span> : null}
+          <span className="ml-1 font-normal text-paper/70">
+            · {selected.memberCode}
+            {selected.phone ? ` · ${selected.phone}` : ""}
+          </span>
         </span>
         <button
           type="button"
@@ -60,7 +63,7 @@ export function MemberPicker() {
       <input
         value={query}
         onChange={(e) => onQueryChange(e.target.value)}
-        placeholder="Search a member by name or phone (optional)"
+        placeholder="Search a member by name, ID or phone (optional)"
         className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
       />
       {query.trim() && results.length > 0 ? (
@@ -73,10 +76,13 @@ export function MemberPicker() {
                 setSelected(m);
                 setResults([]);
               }}
-              className="flex items-center justify-between px-3 py-2 text-left text-[12.5px] hover:bg-sand"
+              className="flex items-center justify-between gap-2 px-3 py-2 text-left text-[12.5px] hover:bg-sand"
             >
-              <span className="font-bold">{m.name}</span>
-              {m.phone ? <span className="text-mute">{m.phone}</span> : null}
+              <span className="min-w-0 truncate font-bold">{m.name}</span>
+              <span className="flex-shrink-0 text-mute">
+                {m.memberCode}
+                {m.phone ? ` · ${m.phone}` : ""}
+              </span>
             </button>
           ))}
         </div>

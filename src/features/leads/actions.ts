@@ -216,7 +216,7 @@ export async function convertLead(formData: FormData): Promise<void> {
   if (roleError) throw new Error(roleError);
 
   const supabase = await createClient();
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("leads")
     .update({
       status: "converted",
@@ -224,9 +224,20 @@ export async function convertLead(formData: FormData): Promise<void> {
       converted_member_id: memberId,
     })
     .eq("organization_id", ctx.organization.id)
-    .eq("id", leadId);
+    .eq("id", leadId)
+    // Defense-in-depth against a double-submit racing ahead of the page's
+    // own `lead.status !== "converted"` gate (LeadDetailView): only the
+    // first call to actually flip an as-yet-unconverted lead updates
+    // anything, so a second, near-simultaneous conversion attempt for the
+    // same lead is a silent no-op here rather than overwriting which member
+    // the lead is linked to.
+    .is("converted_member_id", null)
+    .select("id");
 
   if (error) throw new Error(`Couldn't link this lead to the new member: ${error.message}`);
+  if (!data || data.length === 0) {
+    throw new Error("This lead has already been converted to a member.");
+  }
 
   revalidatePath("/dashboard/leads");
   revalidatePath(`/dashboard/leads/${leadId}`);

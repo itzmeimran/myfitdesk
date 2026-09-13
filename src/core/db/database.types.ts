@@ -35,6 +35,9 @@ export type Database = {
            * its own gst_percent is null. */
           gst_enabled: boolean;
           gst_default_percent: number;
+          /** migration 0066 — human-readable business id, e.g. "GG-0926A".
+           * Server-generated (BEFORE INSERT trigger), never set by the app. */
+          gym_code: string;
           created_at: string;
           updated_at: string;
         };
@@ -59,6 +62,7 @@ export type Database = {
           logo_url?: string | null;
           gst_enabled?: boolean;
           gst_default_percent?: number;
+          gym_code?: string;
         };
         Update: Partial<Database["public"]["Tables"]["organizations"]["Insert"]>;
         Relationships: [];
@@ -182,6 +186,16 @@ export type Database = {
           joined_on: string;
           avatar_url: string | null;
           avatar_path: string | null;
+          /** migration 0066 — human-readable business id, e.g. "GG98701A".
+           * Server-generated (BEFORE INSERT trigger), never set by the app. */
+          member_code: string;
+          /** migration 0068 — optional, collected but never required. */
+          gender: "male" | "female" | null;
+          /** migration 0068 — optional second photo slot, same shape as
+           * avatar_url/avatar_path (a bare provider key going forward, a
+           * legacy full URL for anything written before this existed). */
+          id_card_url: string | null;
+          id_card_path: string | null;
           created_at: string;
           updated_at: string;
           deleted_at: string | null;
@@ -198,9 +212,35 @@ export type Database = {
           joined_on?: string;
           avatar_url?: string | null;
           avatar_path?: string | null;
+          member_code?: string;
+          gender?: "male" | "female" | null;
+          id_card_url?: string | null;
+          id_card_path?: string | null;
           deleted_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["members"]["Insert"]>;
+        Relationships: [];
+      };
+      plan_groups: {
+        Row: {
+          id: string;
+          organization_id: string;
+          gym_id: string;
+          name: string;
+          status: "active" | "archived";
+          is_default: boolean;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          gym_id: string;
+          name: string;
+          status?: "active" | "archived";
+          is_default?: boolean;
+        };
+        Update: Partial<Database["public"]["Tables"]["plan_groups"]["Insert"]>;
         Relationships: [];
       };
       membership_plans: {
@@ -218,6 +258,9 @@ export type Database = {
            * stored redundantly here). */
           gst_enabled: boolean;
           gst_percent: number | null;
+          /** migration 0067 — every plan belongs to a group; existing plans
+           * were backfilled onto their gym's auto-created "General" group. */
+          group_id: string;
           created_at: string;
           updated_at: string;
         };
@@ -232,6 +275,7 @@ export type Database = {
           status?: "active" | "archived";
           gst_enabled?: boolean;
           gst_percent?: number | null;
+          group_id: string;
         };
         Update: Partial<Database["public"]["Tables"]["membership_plans"]["Insert"]>;
         Relationships: [];
@@ -253,6 +297,12 @@ export type Database = {
           price_override_reason: string | null;
           trainer_id: string | null;
           frozen_at: string | null;
+          /** migration 0067 — the group this term was sold under, snapshotted
+           * at sale time (never re-derived from plan_id, which can move to a
+           * different group later without affecting an existing term). Scopes
+           * `no_overlapping_terms` so a member can hold one live term PER
+           * GROUP concurrently. */
+          group_id: string;
           created_at: string;
           updated_at: string;
           deleted_at: string | null;
@@ -273,6 +323,7 @@ export type Database = {
           price_override_reason?: string | null;
           trainer_id?: string | null;
           frozen_at?: string | null;
+          group_id: string;
         };
         Update: Partial<Database["public"]["Tables"]["member_subscriptions"]["Insert"]>;
         Relationships: [];
@@ -566,6 +617,10 @@ export type Database = {
           renewal_duration_days: number | null;
           renewal_start_date: string | null;
           renewal_price_minor: number | null;
+          /** migration 0067 — the group the parked renewal term will belong
+           * to once materialised (mirrors renewal_plan_id's snapshot
+           * reasoning). Null for a payment that isn't buying a membership. */
+          renewal_group_id: string | null;
           /** migration 0058 — populated only when the plan sold has
            * gst_enabled; amount_minor keeps meaning exactly what it always
            * has (base + gst) either way, so every existing reader is
@@ -605,6 +660,7 @@ export type Database = {
           renewal_duration_days?: number | null;
           renewal_start_date?: string | null;
           renewal_price_minor?: number | null;
+          renewal_group_id?: string | null;
           base_amount_minor?: number | null;
           gst_percent?: number | null;
           gst_amount_minor?: number | null;
@@ -1292,6 +1348,9 @@ export type Database = {
           organization_id: string;
           branch_id: string;
           name: string;
+          /** migration 0066 — human-readable business id, e.g. "PROD-000001".
+           * Server-generated (BEFORE INSERT trigger), never set by the app. */
+          product_code: string;
           /** One of the five keys in features/inventory/categories.ts
            * (migration 0060's check constraint). */
           category: ProductCategoryKey;
@@ -1321,6 +1380,7 @@ export type Database = {
           organization_id: string;
           branch_id: string;
           name: string;
+          product_code?: string;
           category?: ProductCategoryKey;
           sku?: string | null;
           description?: string | null;
@@ -1784,7 +1844,21 @@ export type Database = {
           p_currency: string;
           p_price_override_reason: string | null;
           p_trainer_id: string | null;
+          /** migration 0067 — the group this term is sold under; also
+           * defense-in-depth for which group's terms this call may cancel. */
+          p_group_id: string;
           p_superseded_ids: string[];
+        };
+        Returns: string;
+      };
+      /** migration 0067 — pass an explicit group id straight through, or
+       * get-or-create the gym's own "General" default group when none is
+       * given. */
+      resolve_plan_group_id: {
+        Args: {
+          p_organization_id: string;
+          p_gym_id: string;
+          p_group_id?: string | null;
         };
         Returns: string;
       };

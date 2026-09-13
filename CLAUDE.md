@@ -4476,6 +4476,138 @@ subscription package, not a gym collecting from its own members).
   captures, the balance updates immediately, and the purchase appears in Transactions with a `+`
   sign and its real rupee amount.
 
+### Human-readable business IDs, Groups → Plans, ID cards, and member value/purchase/enrollment views (migrations `0066`–`0068`)
+
+A large, multi-part pass (18 requirement sections in one request). Audited first — several asks
+turned out already built: inventory discount (`inventory_sales.discount_minor`/`base_amount_minor`/
+`final_amount_minor`), the optional "Purchased by" member link (`inventory_sales.member_id`,
+`MemberPicker.tsx`), and lead → member conversion (`ConvertLeadSheet.tsx` reusing `AddMemberForm`,
+already gated on `lead.status !== "converted"`) — those were extended rather than rebuilt.
+
+- **Business IDs** (`0066`) — the Supabase UUID stays the real primary key and every FK is
+  unchanged; each entity gets a second, purely display-oriented column, generated server-side in a
+  `BEFORE INSERT` trigger (never by the frontend) and backfilled for every existing row:
+  - **`organizations.gym_code`** — `"{2-letter initials}-{MMYY}{suffix}"`, e.g. `GG-0926A` for
+    Gold's Gym onboarded September 2026. Lives on `organizations`, not `gyms` — that's the entity
+    Settings/Billing already edit as "the gym," and `gyms` is a 1:1 pass-through with no UI of its
+    own. `app.gym_initials()` takes the first letter of each significant word (ignoring punctuation/
+    digits), falling back to `"GY"` + `X`-padding so it can never be empty. Unique app-wide.
+  - **`members.member_code`** — owner's own suggested scheme: 2-letter gym initials + first-3/
+    last-2 digits of the member's local phone number + an A/B/C… suffix, e.g. `GG98701A`. The 5
+    phone digits alone are **not** unique (many numbers share a first-3/last-2), so the suffix is
+    what actually guarantees it — same collision-retry shape as `gym_code`. Unique per organization.
+  - **`inventory_products.product_code`** — `"PROD-000001"`, a real gapless-style counter
+    (`product_code_sequences`, one row per org) mirroring `next_invoice_number()`'s row-locked
+    upsert-increment exactly. Unique per organization.
+  - **Concurrency**: `gym_code`/`member_code` use `pg_advisory_xact_lock` (scoped globally and per-
+    organization respectively) so two rows computing a candidate at the same instant can't both pick
+    the same suffix before either commits; `product_code`'s counter is safe by construction (the
+    same atomic-UPSERT pattern this app already trusts for invoice numbers). Verified live: two
+    orgs named "Golds gym"/"Gold's gym" got `GG-0926A`/`GS-0926A` (no collision needed); every
+    backfilled member_code came back unique per org; two different orgs' first products both got
+    `PROD-000001` — correct, since the counter is per-org.
+  - **Displayed** wherever a person previously had no readable handle: Members list rows + search
+    (name/phone/**member ID**, everywhere a member search box exists — `MembersFilterBar`,
+    `searchMembersForPayment`, the inventory `MemberPicker`), the member-detail header, the members
+    CSV export; Inventory list rows + search + the product-detail page; Settings' gym-profile card
+    (both the owner and non-owner views). The UUID itself was never shown in any of these places to
+    begin with — this pass adds the readable id alongside it, nothing was replacing an exposed UUID.
+- **Groups → Plans, and real concurrent multi-group enrollment** (`0067`) — the one genuinely
+  invasive change in this pass. `plan_groups` (org+gym scoped, owner-only write, same RLS shape as
+  `membership_plans`) sits above plans exactly like the request describes: Main Gym/Zumba/Cardio/…,
+  each with its own plans. Every gym already has an auto-created **"General"** default group
+  (`public.resolve_plan_group_id()`, get-or-create, `SECURITY DEFINER`) so an existing gym that
+  never touches Groups is completely unaffected.
+  - **`no_overlapping_terms` is now scoped to `(member_id, group_id)`, not just `member_id`.** This
+    is what actually lets a member hold live terms in Main Gym **and** Zumba **and** Cardio at once,
+    each on its own timeline — previously the exclusion constraint alone made that structurally
+    impossible, since ANY second live term for a member conflicted with the first regardless of
+    what it was for. `member_subscriptions.group_id` and `membership_plans.group_id` are both `not
+    null`, snapshotted at sale time (same reasoning as `plan_name_snapshot` — a term's group never
+    silently changes if the plan is later moved). `sell_membership_write` (the atomic RPC from
+    migration `0056`) gained a `p_group_id` parameter and re-filters its own cancel-update by group
+    as defense-in-depth, independent of the caller's own group-scoped query.
+  - **`sellMembershipCore`'s overlap-detection query is now group-scoped**, which is the actual
+    mechanism: buying a Zumba plan while Main Gym is live no longer finds Main Gym as something to
+    supersede at all — it just inserts a second, independent row. No new UI flow was needed for
+    this — the existing "Sell a membership"/"Change plan" sheet already handles it correctly once
+    the query underneath it stopped being member-wide.
+  - **Renewal chaining is group-scoped too** (`resolveMemberRenewalPlacement` gained a `groupId`
+    filter over both real terms and pending UPI reservations; `payments.renewal_group_id`,
+    nullable, mirrors `renewal_plan_id`'s snapshot reasoning for a parked intent). Without this, a
+    member with a live Zumba term running past a Main Gym term's end date would have had a Main Gym
+    renewal silently chain onto Zumba's later end date. `renewMembershipCore`/`recordPaymentCore`
+    both resolve the target group (`resolveTargetGroupId`, exported from `renew-membership-core.ts`)
+    before calling placement.
+  - **`materialiseRenewalIntent`'s insert needed a `group_id` too** — found while auditing every
+    direct `member_subscriptions` insert after making the column `not null`: this one (the
+    UPI-confirmation path) would otherwise have failed outright on every confirmed renewal.
+    Falls back to re-resolving the group if a payment was parked before `0067` existed.
+  - **Member Details gained "Enrolled classes"** (`EnrolledClassesSection.tsx`) — one card per
+    group the member currently holds a live/booked/lapsed term in (`pickCurrentTerm`, run once per
+    group over the already-loaded `subscriptions`), each showing the plan, amount, period and
+    status. Purely additive: the existing "Current plan" card (whichever single term
+    `pickCurrentTerm` picks across all groups) and its Renew/Change-plan/Freeze buttons are
+    unchanged — a second group's enrollment is added via that same "Change plan"/"Sell a
+    membership" sheet, which now simply doesn't treat a different group as something to supersede.
+  - **Plans page** (`PlansBoard.tsx`) now renders plans in sections under their group's own heading
+    (owner-only Edit/Archive per group via `EditGroupSheet.tsx`, `CreateGroupSheet.tsx` for new
+    ones), and both Create/Edit plan forms gained a required group `Select`.
+  - **Verified directly against the live database** (this session had real Supabase MCP access):
+    inserted two overlapping-date terms for the same real member in two different groups — both
+    succeeded; a third overlapping insert in the *same* group was correctly rejected with `23P01`
+    (`exclusion_violation`). `has_function_privilege` confirms the new `sell_membership_write`
+    signature is `anon`=false/`authenticated`=true. All three test rows deleted afterward.
+  - **Known, deliberate scope limit**: the "Add member" flow (`AddMemberForm`) still sells at most
+    one plan at creation — additional group enrollments are added afterward from the member's own
+    profile, via the same sell/change-plan sheet every other membership change already goes
+    through, not a new multi-select step in the creation form.
+- **Member ID card** (`0068`) — `members.gender` (`male`|`female`, optional, matching the leads
+  table's own field, which already collected it while members never did) and `members.id_card_url`/
+  `id_card_path` (a second, optional photo slot). Reuses the existing avatar pipeline's exact
+  shape — its own small module (`core/storage/id-card-storage.ts`, `process-id-card-image.ts`) on
+  the *same* `member-avatars` Supabase Storage bucket (its RLS policies only check the key's first
+  path segment is a caller's own org, so `{organization_id}/members/{member_id}/id-card.webp`
+  passes with no storage migration needed) and the *same* `AVATAR_STORAGE_PROVIDER` switch, but
+  `fit: "inside"` rather than avatar's `"cover"` crop — a document photo must stay intact, not be
+  cropped to a square. `replaceMemberIdCard`/`removeMemberIdCard` mirror `replaceMemberAvatar`/
+  `removeMemberAvatar`'s upload → point-the-row-at-it → best-effort-delete-the-old-one ordering
+  exactly. Edit member sheet now has "Profile picture" and "ID card" as two clearly labelled
+  sections, plus the gender radio buttons (reused in Add Member and pre-filled from a converted
+  lead's own `gender` when it's male/female — `other` isn't a member option, so that one case is
+  left for whoever converts the lead to set).
+- **Member Details also gained**: **Product purchases** (`MemberPurchaseHistory.tsx`, from the
+  existing `inventory_sales.member_id` link — new `listMemberProductPurchases()` query, capped at
+  200, newest first, rows not a wide table so it doesn't need its own horizontal scroll on a
+  phone) with a real total (and a "saved" figure when any row has a discount); and **Overall
+  value** (`MemberValueSummary.tsx`, replacing the old bare "Lifetime value" line) — Membership
+  revenue (the existing succeeded-payments sum; product sales never write a `payments` row at all,
+  so this was already product-purchase-free) shown alongside Product purchases and a Total,
+  computed from real recorded transactions, never the current plan's price alone. Both stay behind
+  the same owner-only `showFinancials` gate the old lifetime-value line already used.
+- **Lead conversion**: found already fully correct end-to-end, so only a small defense-in-depth
+  fix — `convertLead` now guards `.is("converted_member_id", null)` server-side (previously only
+  the UI's `lead.status !== "converted"` check stopped a double-submit from linking a lead to two
+  different members in a race).
+- **Inventory sale discount**: the ₹ input, member link and persisted discount were already fully
+  wired end-to-end; this pass adds the missing **read-only, live-computed Discount %** display
+  (`SaleForm.tsx`) and a matching final-amount preview, plus a server-side
+  `discount > sellingPrice` rejection (`recordSale`) as authoritative backup to the client-side
+  block — `record_inventory_sale` itself only clamps the base amount to 0 rather than refusing.
+- **Verified**: `tsc`, `eslint` (0 errs) and `next build` (all 42 routes) clean. The two existing
+  test suites touching this exact code (`test:renewal` 20/20, `test:payment-flow`) were exercised —
+  `test:renewal` passes clean with `--experimental-strip-types` (this machine's Node needs that flag
+  regardless of this pass, a pre-existing environment quirk this file already documents elsewhere);
+  `test:payment-flow` hits the pre-existing, already-documented `ERR_INTERNAL_ASSERTION` Node/loader
+  bug on this machine (`test-server-hooks.mjs` + `@supabase/supabase-js`'s CJS tree), unrelated to
+  this pass. All three migrations (`0066`, `0067`, `0068`) applied directly to the live project via
+  Supabase MCP (this session had real egress) and spot-checked against real rows, not just assumed.
+- **Not verified**: no signed-in browser click-through happened this session (no interactive browser
+  available) — the new UI (group sections on Plans, Enrolled Classes/Purchases/Overall-value cards
+  on Member Details, the ID card upload, gender radios) is type-checked and production-built but
+  unclicked. `scripts/seed-demo-data.mjs`'s `member_subscriptions` insert was given a `group_id`
+  too, for consistency, but not re-run.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

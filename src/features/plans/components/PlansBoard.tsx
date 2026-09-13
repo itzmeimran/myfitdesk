@@ -1,10 +1,12 @@
 "use client";
 
 import { useId, useMemo, useRef, useState } from "react";
-import type { PlanRow } from "../queries";
+import type { PlanRow, PlanGroupRow } from "../queries";
 import { archivePlan, unarchivePlan } from "../actions";
 import { CreatePlanSheet } from "./CreatePlanSheet";
 import { EditPlanSheet } from "./EditPlanSheet";
+import { CreateGroupSheet } from "./CreateGroupSheet";
+import { EditGroupSheet } from "./EditGroupSheet";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ArchiveIcon, UnarchiveIcon } from "@/core/ui/icons";
 import { statusPillClass } from "@/core/ui/status-style";
@@ -29,11 +31,13 @@ const FILTERS: { key: FilterKey; label: string }[] = [
  */
 export function PlansBoard({
   plans,
+  groups,
   usage,
   totalOnAPlan,
   isOwner,
 }: {
   plans: PlanRow[];
+  groups: PlanGroupRow[];
   usage: Record<string, number>;
   totalOnAPlan: number;
   isOwner: boolean;
@@ -57,6 +61,22 @@ export function PlansBoard({
     if (filter === "archived") return plans.filter((p) => p.status === "archived");
     return plans;
   }, [plans, filter]);
+
+  // Plans grouped under their own group, in the group list's own order
+  // (active-first, default group first, alphabetical) — a group with no
+  // plans in the current status filter is simply skipped, so switching to
+  // "Archived" doesn't show a wall of empty group headers.
+  const sections = useMemo(() => {
+    const byGroup = new Map<string, PlanRow[]>();
+    for (const p of visible) {
+      const list = byGroup.get(p.group_id);
+      if (list) list.push(p);
+      else byGroup.set(p.group_id, [p]);
+    }
+    return groups
+      .map((g) => ({ group: g, plans: byGroup.get(g.id) ?? [] }))
+      .filter((s) => s.plans.length > 0);
+  }, [visible, groups]);
 
   function focusTab(index: number) {
     const wrapped = (index + FILTERS.length) % FILTERS.length;
@@ -126,86 +146,119 @@ export function PlansBoard({
         aria-labelledby={`plans-tab-${filter}`}
         tabIndex={-1}
         key={filter}
-        className="fade-in flex flex-col"
+        className="fade-in flex flex-col gap-6"
       >
-        {visible.length === 0 ? (
+        {sections.length === 0 ? (
           <EmptyState filter={filter} isOwner={isOwner} />
         ) : (
-          <div className="flex flex-col gap-3 md:grid md:grid-cols-2">
-            {visible.map((p) => {
-              const members = usage[p.id] ?? 0;
-              const share = totalOnAPlan > 0 ? Math.round((members / totalOnAPlan) * 100) : 0;
-              const archived = p.status === "archived";
-              return (
-                <div
-                  key={p.id}
-                  className={`flex flex-col gap-2.5 border-[1.5px] border-line p-3.5 ${
-                    archived ? "opacity-70" : ""
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-2.5">
-                    <div className="flex min-w-0 flex-col gap-0.5">
-                      <span className="truncate text-[13px] font-bold">{p.name}</span>
+          sections.map(({ group, plans: groupPlans }) => (
+            <div key={group.id} className="flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-line pb-2">
+                <div className="flex items-baseline gap-2">
+                  <span className="font-display text-[15px] tracking-[-0.02em]">{group.name}</span>
+                  <span className="text-[10.5px] text-mute2">
+                    {groupPlans.length} plan{groupPlans.length === 1 ? "" : "s"}
+                  </span>
+                  {group.status === "archived" ? (
+                    <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-mute2">
+                      archived
+                    </span>
+                  ) : null}
+                </div>
+                {isOwner ? (
+                  <EditGroupSheet
+                    groupId={group.id}
+                    name={group.name}
+                    status={group.status}
+                    isDefault={group.is_default}
+                  />
+                ) : null}
+              </div>
+
+              <div className="flex flex-col gap-3 md:grid md:grid-cols-2">
+                {groupPlans.map((p) => {
+                  const members = usage[p.id] ?? 0;
+                  const share = totalOnAPlan > 0 ? Math.round((members / totalOnAPlan) * 100) : 0;
+                  const archived = p.status === "archived";
+                  return (
+                    <div
+                      key={p.id}
+                      className={`flex flex-col gap-2.5 border-[1.5px] border-line p-3.5 ${
+                        archived ? "opacity-70" : ""
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex min-w-0 flex-col gap-0.5">
+                          <span className="truncate text-[13px] font-bold">{p.name}</span>
+                          <span className="text-[10.5px] text-mute">
+                            {p.duration_days} days · {formatMinor(p.list_price_minor, p.currency)}
+                          </span>
+                        </div>
+                        <span
+                          className={`flex flex-shrink-0 items-center gap-1 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(p.status)}`}
+                        >
+                          {archived ? <ArchiveIcon size={10} aria-hidden /> : null}
+                          {p.status}
+                        </span>
+                      </div>
+                      {isOwner ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <EditPlanSheet
+                            planId={p.id}
+                            groups={groups}
+                            groupId={p.group_id}
+                            name={p.name}
+                            durationDays={p.duration_days}
+                            priceRupees={(p.list_price_minor / 100).toFixed(2)}
+                            gstEnabled={p.gst_enabled}
+                            gstPercent={p.gst_percent !== null ? String(p.gst_percent) : ""}
+                          />
+                          {archived ? (
+                            <form action={unarchivePlan}>
+                              <input type="hidden" name="planId" value={p.id} />
+                              <SubmitButton
+                                icon={UnarchiveIcon}
+                                pendingLabel="Unarchiving…"
+                                className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
+                              >
+                                Unarchive
+                              </SubmitButton>
+                            </form>
+                          ) : (
+                            <form action={archivePlan}>
+                              <input type="hidden" name="planId" value={p.id} />
+                              <SubmitButton
+                                icon={ArchiveIcon}
+                                pendingLabel="Archiving…"
+                                className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
+                              >
+                                Archive
+                              </SubmitButton>
+                            </form>
+                          )}
+                        </div>
+                      ) : null}
+                      <div className={`flex h-1.5 ${archived ? "bg-line" : "bg-sand"}`}>
+                        <span className={archived ? "bg-mute3" : "bg-ink"} style={{ width: `${share}%` }} />
+                      </div>
                       <span className="text-[10.5px] text-mute">
-                        {p.duration_days} days · {formatMinor(p.list_price_minor, p.currency)}
+                        {members} member{members === 1 ? "" : "s"} on this plan
                       </span>
                     </div>
-                    <span
-                      className={`flex flex-shrink-0 items-center gap-1 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(p.status)}`}
-                    >
-                      {archived ? <ArchiveIcon size={10} aria-hidden /> : null}
-                      {p.status}
-                    </span>
-                  </div>
-                  {isOwner ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <EditPlanSheet
-                        planId={p.id}
-                        name={p.name}
-                        durationDays={p.duration_days}
-                        priceRupees={(p.list_price_minor / 100).toFixed(2)}
-                        gstEnabled={p.gst_enabled}
-                        gstPercent={p.gst_percent !== null ? String(p.gst_percent) : ""}
-                      />
-                      {archived ? (
-                        <form action={unarchivePlan}>
-                          <input type="hidden" name="planId" value={p.id} />
-                          <SubmitButton
-                            icon={UnarchiveIcon}
-                            pendingLabel="Unarchiving…"
-                            className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
-                          >
-                            Unarchive
-                          </SubmitButton>
-                        </form>
-                      ) : (
-                        <form action={archivePlan}>
-                          <input type="hidden" name="planId" value={p.id} />
-                          <SubmitButton
-                            icon={ArchiveIcon}
-                            pendingLabel="Archiving…"
-                            className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
-                          >
-                            Archive
-                          </SubmitButton>
-                        </form>
-                      )}
-                    </div>
-                  ) : null}
-                  <div className={`flex h-1.5 ${archived ? "bg-line" : "bg-sand"}`}>
-                    <span className={archived ? "bg-mute3" : "bg-ink"} style={{ width: `${share}%` }} />
-                  </div>
-                  <span className="text-[10.5px] text-mute">
-                    {members} member{members === 1 ? "" : "s"} on this plan
-                  </span>
-                </div>
-              );
-            })}
-          </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))
         )}
       </div>
 
-      {isOwner ? <CreatePlanSheet /> : null}
+      {isOwner ? (
+        <div className="flex flex-wrap gap-2">
+          <CreatePlanSheet groups={groups} />
+          <CreateGroupSheet />
+        </div>
+      ) : null}
     </div>
   );
 }

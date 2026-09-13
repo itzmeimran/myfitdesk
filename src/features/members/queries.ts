@@ -30,6 +30,7 @@ export async function listMembers(
 
 export type MemberListItem = {
   id: string;
+  memberCode: string;
   name: string;
   initials: string;
   phone: string | null;
@@ -75,13 +76,13 @@ export async function listMembersWithStatus(
   const searchFilter = trimmed
     ? (() => {
         const quoted = quoteOrFilterValue(`%${trimmed}%`);
-        return `first_name.ilike.${quoted},last_name.ilike.${quoted},phone_e164.ilike.${quoted}`;
+        return `first_name.ilike.${quoted},last_name.ilike.${quoted},phone_e164.ilike.${quoted},member_code.ilike.${quoted}`;
       })()
     : null;
 
   let query = supabase
     .from("members")
-    .select("id, first_name, last_name, phone_e164, avatar_url, avatar_path")
+    .select("id, member_code, first_name, last_name, phone_e164, avatar_url, avatar_path")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .is("deleted_at", null)
@@ -98,7 +99,7 @@ export async function listMembersWithStatus(
     // fallback.
     let fallbackQuery = supabase
       .from("members")
-      .select("id, first_name, last_name, phone_e164")
+      .select("id, member_code, first_name, last_name, phone_e164")
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
       .is("deleted_at", null)
@@ -168,6 +169,7 @@ export async function listMembersWithStatus(
       const status = deriveMemberStatus(terms, todayIso, gracePeriodDays);
       return {
         id: m.id,
+        memberCode: m.member_code,
         name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
         initials: `${m.first_name[0] ?? ""}${m.last_name?.[0] ?? ""}`.toUpperCase(),
         phone: m.phone_e164,

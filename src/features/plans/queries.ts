@@ -3,6 +3,34 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 
 export type PlanRow = Database["public"]["Tables"]["membership_plans"]["Row"];
+export type PlanGroupRow = Database["public"]["Tables"]["plan_groups"]["Row"];
+
+/** Every group under this gym, active first then archived, alphabetical
+ * within each — the Plans screen's own section order. The always-present
+ * "General" default group (auto-created by resolve_plan_group_id, migration
+ * 0067) sorts first within its status bucket so ungrouped/legacy plans have
+ * a stable, predictable home at the top rather than wherever alphabetical
+ * order happens to put "General". */
+export async function listPlanGroups(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  gymId: string,
+): Promise<PlanGroupRow[]> {
+  const { data, error } = await supabase
+    .from("plan_groups")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .eq("gym_id", gymId)
+    .order("status", { ascending: true })
+    .order("is_default", { ascending: false })
+    .order("name", { ascending: true });
+
+  if (error) {
+    throw new Error(`Failed to load groups: ${error.message}`);
+  }
+
+  return data ?? [];
+}
 
 export async function listPlans(
   supabase: SupabaseClient<Database>,

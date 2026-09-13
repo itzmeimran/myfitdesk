@@ -60,7 +60,8 @@ export default async function SettingsPage() {
           </span>
           <span className="text-[13px] font-bold">{ctx.organization.name}</span>
           <span className="text-[11.5px] text-mute">
-            {ctx.organization.default_timezone} · {ctx.organization.default_currency}
+            Gym ID: {ctx.organization.gym_code} · {ctx.organization.default_timezone} ·{" "}
+            {ctx.organization.default_currency}
           </span>
         </div>
         <p className="text-[11.5px] text-mute">Only an owner can change these settings.</p>
@@ -97,7 +98,10 @@ export default async function SettingsPage() {
 
   return (
     <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
-      <h1 className="font-display text-2xl tracking-[-0.025em]">Settings</h1>
+      <div className="flex flex-col gap-1">
+        <h1 className="font-display text-2xl tracking-[-0.025em]">Settings</h1>
+        <span className="text-[11px] text-mute">Gym ID: {org.gym_code}</span>
+      </div>
 
       <GymLogoUpload gymName={org.name} logoUrl={org.logo_url} />
 

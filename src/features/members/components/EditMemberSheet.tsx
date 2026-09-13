@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { EditMemberForm } from "./EditMemberForm";
 import { MemberAvatarUpload } from "./MemberAvatarUpload";
+import { MemberIdCardUpload } from "./MemberIdCardUpload";
 import { EditIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
@@ -13,14 +14,18 @@ export function EditMemberSheet({
   lastName,
   phone,
   email,
+  gender,
   avatarUrl,
+  idCardUrl,
 }: {
   memberId: string;
   firstName: string;
   lastName: string | null;
   phone: string | null;
   email: string | null;
+  gender?: "male" | "female" | null;
   avatarUrl: string | null;
+  idCardUrl?: string | null;
 }) {
   const [open, setOpen] = useState(false);
   const fullName = `${firstName} ${lastName ?? ""}`.trim();
@@ -37,13 +42,25 @@ export function EditMemberSheet({
       </button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Member" title="Edit member">
-        <MemberAvatarUpload memberId={memberId} name={fullName || "?"} avatarUrl={avatarUrl} />
+        <div className="flex flex-col gap-3.5">
+          <div className="flex flex-col gap-1.5">
+            <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
+              Profile picture
+            </span>
+            <MemberAvatarUpload memberId={memberId} name={fullName || "?"} avatarUrl={avatarUrl} />
+          </div>
+          <div className="flex flex-col gap-1.5 border-t border-line pt-3.5">
+            <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">ID card</span>
+            <MemberIdCardUpload memberId={memberId} idCardUrl={idCardUrl ?? null} />
+          </div>
+        </div>
         <EditMemberForm
           memberId={memberId}
           firstName={firstName}
           lastName={lastName}
           phone={phone}
           email={email}
+          gender={gender}
           onSuccess={() => setOpen(false)}
         />
       </Sheet>

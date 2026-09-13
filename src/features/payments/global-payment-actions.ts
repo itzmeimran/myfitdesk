@@ -11,11 +11,12 @@ import { listActivePlans, type PlanRow } from "@/features/subscriptions/queries"
 import { listStaffDirectory } from "@/features/staff/queries";
 import { realName } from "@/core/text/display-name";
 
-export type MemberSearchResult = { id: string; name: string; phone: string | null };
+export type MemberSearchResult = { id: string; name: string; phone: string | null; memberCode: string };
 
-/** Backs the global "Add payment" flow's member-search step — same
- * name-or-phone ilike search MembersFilterBar already uses, capped small
- * since this is a picker, not a full list. */
+/** Backs the global "Add payment" flow's member-search step (and, reused as
+ *-is, the inventory sale form's optional "Purchased by" picker) — same
+ * name/phone/member-code ilike search MembersFilterBar already uses, capped
+ * small since this is a picker, not a full list. */
 export async function searchMembersForPayment(query: string): Promise<MemberSearchResult[]> {
   const ctx = await getSessionContext();
   if (!ctx.currentBranch) return [];
@@ -28,17 +29,20 @@ export async function searchMembersForPayment(query: string): Promise<MemberSear
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("members")
-    .select("id, first_name, last_name, phone_e164")
+    .select("id, member_code, first_name, last_name, phone_e164")
     .eq("organization_id", ctx.organization.id)
     .eq("branch_id", ctx.currentBranch.id)
     .is("deleted_at", null)
-    .or(`first_name.ilike.${quoted},last_name.ilike.${quoted},phone_e164.ilike.${quoted}`)
+    .or(
+      `first_name.ilike.${quoted},last_name.ilike.${quoted},phone_e164.ilike.${quoted},member_code.ilike.${quoted}`,
+    )
     .limit(8);
 
   if (error) throw new Error(`Couldn't search members: ${error.message}`);
 
   return (data ?? []).map((m) => ({
     id: m.id,
+    memberCode: m.member_code,
     name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
     phone: m.phone_e164,
   }));

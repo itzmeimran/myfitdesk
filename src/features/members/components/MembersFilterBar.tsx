@@ -66,7 +66,7 @@ export function MembersFilterBar({ addTrigger }: { addTrigger: ReactNode }) {
           <input
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
-            placeholder="Search name or phone"
+            placeholder="Search name, phone or member ID"
             aria-busy={pending}
             className="min-h-[44px] w-full min-w-0 border-none bg-transparent text-[13px] text-ink outline-none placeholder:text-mute"
           />

@@ -466,6 +466,14 @@ export async function recordSale(_prev: SaleFormState, formData: FormData): Prom
     if (parsedDiscount === null) return { error: "That doesn't look like a valid discount." };
     discountMinor = parsedDiscount;
   }
+  // Authoritative check — the client already blocks submit on this, but
+  // record_inventory_sale itself only clamps the base amount to 0 rather
+  // than refusing, so a request that bypasses the form entirely still needs
+  // rejecting here.
+  const grossMinor = parsed.data.quantity * unitPriceMinor;
+  if (discountMinor > grossMinor) {
+    return { error: "Discount can't be more than the selling price." };
+  }
 
   const ctx = await getSessionContext();
   const billingError = billingWriteError(ctx);

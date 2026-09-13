@@ -15,4 +15,7 @@ export const createMemberSchema = z.object({
   phone: phoneField("Enter a mobile number."),
   email: emailField().optional().or(z.literal("")),
   branchId: z.string().uuid().nullish(),
+  // Optional — collected when given, never required (no existing business
+  // rule needs it to gate anything).
+  gender: z.enum(["male", "female"]).nullish(),
 });

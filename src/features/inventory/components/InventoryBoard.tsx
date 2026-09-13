@@ -113,6 +113,7 @@ export function InventoryBoard({
       list = list.filter(
         (p) =>
           p.name.toLowerCase().includes(trimmed) ||
+          p.product_code.toLowerCase().includes(trimmed) ||
           productCategoryLabel(p.category).toLowerCase().includes(trimmed) ||
           (p.sku ?? "").toLowerCase().includes(trimmed),
       );
@@ -185,7 +186,7 @@ export function InventoryBoard({
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search products, categories or SKUs"
+              placeholder="Search products, product ID, categories or SKUs"
               aria-label="Search products"
               className="w-full min-w-0 border-none bg-transparent text-[13px] text-ink outline-none placeholder:text-mute2"
             />
@@ -294,7 +295,7 @@ export function InventoryBoard({
                         ) : null}
                       </span>
                       <span className="truncate text-[11px] text-mute">
-                        {productCategoryLabel(p.category)} ·{" "}
+                        {p.product_code} · {productCategoryLabel(p.category)} ·{" "}
                         {formatMinor(p.selling_price_minor * p.current_stock, p.currency)} on shelf
                       </span>
                     </span>

@@ -12,7 +12,11 @@ import { formatMinor } from "@/core/money/format";
 import { AMOUNT_OUT_OF_RANGE, isAcceptableAmountMinor } from "@/core/validation/limits";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { termEndDate } from "@/core/membership/renewal";
-import { renewMembershipCore, type RenewalMode } from "@/features/subscriptions/renew-membership-core";
+import {
+  renewMembershipCore,
+  resolveTargetGroupId,
+  type RenewalMode,
+} from "@/features/subscriptions/renew-membership-core";
 import { resolveRenewalIntentSnapshot } from "@/features/subscriptions/renewal-intent";
 import {
   resolveMemberRenewalPlacement,
@@ -219,6 +223,7 @@ export async function recordPaymentCore(
     renewal_duration_days: number;
     renewal_start_date: string;
     renewal_price_minor: number;
+    renewal_group_id: string | null;
   } | null = null;
 
   if (input.renewalIntent) {
@@ -286,12 +291,24 @@ export async function recordPaymentCore(
         };
       }
 
+      // Same group-scoping reasoning as renewMembershipCore's "chain" mode
+      // (renew-membership-core.ts) — a pending Zumba renewal must never
+      // chain onto a live Main Gym term's end date just because it happens
+      // to run later.
+      const groupId = await resolveTargetGroupId(
+        supabase,
+        ctx.organization.id,
+        input.memberId,
+        intent.planId,
+      );
+
       const { placement, blockedByFrozenTerm } = await resolveMemberRenewalPlacement(
         supabase,
         ctx.organization.id,
         input.memberId,
         todayIso,
         intent.requestedStartDate ?? todayIso,
+        groupId,
       );
       if (blockedByFrozenTerm) return { error: FROZEN_ANCHOR_MESSAGE };
       const startDate = placement.startDate;
@@ -302,6 +319,7 @@ export async function recordPaymentCore(
         renewal_duration_days: snapshot.durationDays,
         renewal_start_date: startDate,
         renewal_price_minor: snapshot.priceMinor,
+        renewal_group_id: groupId,
       };
       membership = {
         state: "pending",

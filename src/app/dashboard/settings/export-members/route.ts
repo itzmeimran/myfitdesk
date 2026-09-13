@@ -18,10 +18,14 @@ export async function GET(request: NextRequest) {
   const supabase = await createClient();
   const members = await listMembers(supabase, ctx.organization.id, ctx.currentBranch.id);
 
-  const header = ["Name", "Phone", "Email", "Status", "Joined"].map(csvCell).join(",");
+  const header = ["Member ID", "Name", "Gender", "Phone", "Email", "Status", "Joined"]
+    .map(csvCell)
+    .join(",");
   const rows = members.map((m) =>
     [
+      m.member_code,
       `${m.first_name} ${m.last_name ?? ""}`.trim(),
+      m.gender ?? "",
       m.phone_e164 ?? "",
       m.email ?? "",
       m.status,

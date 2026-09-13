@@ -5,9 +5,12 @@ import { Sheet } from "@/components/Sheet";
 import { EditIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { EditPlanForm } from "./EditPlanForm";
+import type { PlanGroupRow } from "@/features/plans/queries";
 
 export function EditPlanSheet({
   planId,
+  groups,
+  groupId,
   name,
   durationDays,
   priceRupees,
@@ -15,6 +18,8 @@ export function EditPlanSheet({
   gstPercent,
 }: {
   planId: string;
+  groups: PlanGroupRow[];
+  groupId: string;
   name: string;
   durationDays: number;
   priceRupees: string;
@@ -37,6 +42,8 @@ export function EditPlanSheet({
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow={name} title="Edit plan">
         <EditPlanForm
           planId={planId}
+          groups={groups}
+          defaultGroupId={groupId}
           defaultName={name}
           defaultDurationDays={durationDays}
           defaultPriceRupees={priceRupees}

@@ -3,15 +3,26 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { createPlan, type CreatePlanState } from "@/features/plans/actions";
 import { ButtonLabel } from "@/components/ButtonLabel";
+import { Select } from "@/components/Select";
 import { AddIcon } from "@/core/ui/icons";
+import type { PlanGroupRow } from "@/features/plans/queries";
 
 const initialState: CreatePlanState = { error: null };
 
-export function CreatePlanForm({ onSuccess }: { onSuccess?: () => void } = {}) {
+export function CreatePlanForm({
+  groups,
+  defaultGroupId,
+  onSuccess,
+}: {
+  groups: PlanGroupRow[];
+  defaultGroupId?: string;
+  onSuccess?: () => void;
+}) {
   const [state, formAction, pending] = useActionState(createPlan, initialState);
   const formRef = useRef<HTMLFormElement>(null);
   const wasPending = useRef(false);
   const [gstEnabled, setGstEnabled] = useState(false);
+  const activeGroups = groups.filter((g) => g.status === "active");
 
   useEffect(() => {
     if (wasPending.current && !pending && !state.error) {
@@ -32,6 +43,15 @@ export function CreatePlanForm({ onSuccess }: { onSuccess?: () => void } = {}) {
         placeholder="Plan name (e.g. Monthly, Quarterly) *"
         required
         className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
+      />
+      <Select
+        name="groupId"
+        options={activeGroups.map((g) => ({ value: g.id, label: g.name }))}
+        defaultValue={defaultGroupId ?? activeGroups.find((g) => g.is_default)?.id ?? ""}
+        placeholder="Choose a group"
+        required
+        requiredMessage="Choose a group."
+        className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px]"
       />
       <div className="grid grid-cols-2 gap-2.5">
         <input

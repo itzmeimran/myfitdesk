@@ -180,7 +180,11 @@ export function AddPaymentGlobalSheet({
               }
               // "Pay later": drop back here with the new member selected, so
               // the payment can be taken without searching for them again.
-              void pickMember({ id: memberId, name, phone: phone || null });
+              // memberCode isn't known here (createMember's own return
+              // doesn't carry it) and isn't shown anywhere past this point —
+              // pickMember only needs it to satisfy MemberSearchResult's
+              // shape, not to display it.
+              void pickMember({ id: memberId, memberCode: "", name, phone: phone || null });
             }}
             onCancel={(created) => {
               setWizardOpen(false);
@@ -189,7 +193,12 @@ export function AddPaymentGlobalSheet({
               // of the form was finished — carry them back rather than
               // making the user search for someone they just added.
               router.refresh();
-              void pickMember({ id: created.memberId, name: created.name, phone: created.phone || null });
+              void pickMember({
+                id: created.memberId,
+                memberCode: "",
+                name: created.name,
+                phone: created.phone || null,
+              });
             }}
           />
         </Sheet>
@@ -209,7 +218,7 @@ export function AddPaymentGlobalSheet({
                 autoFocus
                 value={query}
                 onChange={(e) => handleQueryChange(e.target.value)}
-                placeholder="Search name or phone"
+                placeholder="Search name, phone or member ID"
                 className="min-h-[44px] w-full min-w-0 border-none bg-transparent text-[13px] text-ink outline-none placeholder:text-mute"
               />
             </label>

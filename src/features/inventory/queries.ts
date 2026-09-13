@@ -35,6 +35,70 @@ export async function listProducts(
   return data ?? [];
 }
 
+export type MemberPurchaseRow = {
+  id: string;
+  productId: string;
+  productName: string;
+  productCode: string;
+  quantity: number;
+  unitPriceMinor: number;
+  baseAmountMinor: number;
+  discountMinor: number;
+  gstAmountMinor: number;
+  finalAmountMinor: number;
+  currency: string;
+  saleDate: string;
+};
+
+/** Every product sale linked to this member (inventory_sales.member_id,
+ * optional at the point of sale — see MemberPicker/"Purchased by") — the
+ * Member Details page's own Product Purchases section. Newest first,
+ * capped generously since this is a member's own history, not a branch-wide
+ * report. */
+export async function listMemberProductPurchases(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  memberId: string,
+): Promise<MemberPurchaseRow[]> {
+  const { data, error } = await supabase
+    .from("inventory_sales")
+    .select(
+      "id, product_id, quantity, unit_price_minor, base_amount_minor, discount_minor, gst_amount_minor, final_amount_minor, currency, sale_date, inventory_products(name, product_code)",
+    )
+    .eq("organization_id", organizationId)
+    .eq("member_id", memberId)
+    .order("sale_date", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(200);
+
+  if (error) {
+    if (isMissingTableError(error)) return [];
+    throw new Error(`Failed to load this member's purchases: ${error.message}`);
+  }
+
+  return (data ?? []).map((s) => {
+    // A soft-deleted product (inventory_products.deleted_at, migration
+    // 0060) still keeps its row here for history — inventory_transactions'
+    // own on-delete-restrict FK is what guarantees a purchase can never
+    // point at a product that no longer exists at all.
+    const product = s.inventory_products as { name: string; product_code: string } | null;
+    return {
+      id: s.id,
+      productId: s.product_id,
+      productName: product?.name ?? "Removed product",
+      productCode: product?.product_code ?? "—",
+      quantity: s.quantity,
+      unitPriceMinor: s.unit_price_minor,
+      baseAmountMinor: s.base_amount_minor,
+      discountMinor: s.discount_minor,
+      gstAmountMinor: s.gst_amount_minor,
+      finalAmountMinor: s.final_amount_minor,
+      currency: s.currency,
+      saleDate: s.sale_date,
+    };
+  });
+}
+
 export async function getProduct(
   supabase: SupabaseClient<Database>,
   organizationId: string,

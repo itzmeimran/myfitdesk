@@ -81,6 +81,11 @@ export function ConvertLeadSheet({ lead }: { lead: LeadRow }) {
             trainers={options.trainers}
             prefillName={lead.name}
             prefillPhone={localPhoneDigits}
+            // The lead's own gender carries over so it isn't asked twice —
+            // "other" isn't a member gender option (members.gender is a
+            // plain optional Male/Female), so that one case is left unset
+            // for the person converting to choose.
+            prefillGender={lead.gender === "male" || lead.gender === "female" ? lead.gender : null}
             onCompleted={handleCompleted}
             onCancel={(created) => {
               if (created) void handleCompleted(created);

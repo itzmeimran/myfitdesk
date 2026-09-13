@@ -24,13 +24,30 @@ export function SaleForm({ product, onSuccess }: { product: ProductRow; onSucces
   const wasPending = useRef(false);
   const [method, setMethod] = useState<(typeof METHODS)[number]["value"]>("cash");
 
+  // Live, read-only discount % — computed from quantity/selling-price/
+  // discount as they're typed, never entered directly (per the requirement:
+  // the owner enters ₹, the % is derived, not the other way round).
+  const [quantity, setQuantity] = useState("1");
+  const [unitPriceRupees, setUnitPriceRupees] = useState((product.selling_price_minor / 100).toFixed(2));
+  const [discountRupees, setDiscountRupees] = useState("");
+  const qty = Math.max(0, Number(quantity) || 0);
+  const unitPrice = Math.max(0, Number(unitPriceRupees) || 0);
+  const discount = Math.max(0, Number(discountRupees) || 0);
+  const grossTotal = qty * unitPrice;
+  const discountPercent = grossTotal > 0 ? Math.min(100, (discount / grossTotal) * 100) : 0;
+  const finalTotal = Math.max(0, grossTotal - discount);
+  const discountExceedsPrice = grossTotal > 0 && discount > grossTotal;
+
   useEffect(() => {
     if (wasPending.current && !pending && !state.error) {
       formRef.current?.reset();
+      setQuantity("1");
+      setUnitPriceRupees((product.selling_price_minor / 100).toFixed(2));
+      setDiscountRupees("");
       onSuccess?.();
     }
     wasPending.current = pending;
-  }, [pending, state.error, onSuccess]);
+  }, [pending, state.error, onSuccess, product.selling_price_minor]);
 
   const outOfStock = product.current_stock <= 0;
 
@@ -54,18 +71,28 @@ export function SaleForm({ product, onSuccess }: { product: ProductRow; onSucces
               max={product.current_stock}
               placeholder="Quantity *"
               required
+              value={quantity}
+              onChange={(e) => setQuantity(e.target.value)}
               className={fieldClass}
             />
             <input
               name="unitPriceRupees"
               placeholder="Selling price (₹) *"
-              defaultValue={(product.selling_price_minor / 100).toFixed(2)}
               required
+              value={unitPriceRupees}
+              onChange={(e) => setUnitPriceRupees(e.target.value)}
               className={fieldClass}
             />
           </div>
           <div className="grid grid-cols-2 gap-2.5">
-            <input name="discountRupees" placeholder="Discount (₹, optional)" className={fieldClass} />
+            <input
+              name="discountRupees"
+              placeholder="Discount (₹, optional)"
+              value={discountRupees}
+              onChange={(e) => setDiscountRupees(e.target.value)}
+              aria-invalid={discountExceedsPrice}
+              className={discountExceedsPrice ? `${fieldClass} border-accent` : fieldClass}
+            />
             <input
               name="gstPercent"
               type="number"
@@ -77,6 +104,24 @@ export function SaleForm({ product, onSuccess }: { product: ProductRow; onSucces
               className={fieldClass}
             />
           </div>
+
+          {discount > 0 || grossTotal > 0 ? (
+            <div className="flex flex-col gap-1 border-[1.5px] border-line bg-sand/40 px-3 py-2 text-[11.5px]">
+              <div className="flex items-center justify-between text-mute">
+                <span>Discount %</span>
+                <span className="font-bold text-ink">{discountPercent.toFixed(1)}%</span>
+              </div>
+              <div className="flex items-center justify-between text-mute">
+                <span>Final amount</span>
+                <span className="font-bold text-ink">₹{finalTotal.toFixed(2)}</span>
+              </div>
+            </div>
+          ) : null}
+          {discountExceedsPrice ? (
+            <p className="text-[11px] font-medium text-accent">
+              Discount can&apos;t be more than the selling price.
+            </p>
+          ) : null}
 
           <MemberPicker />
 
@@ -109,7 +154,7 @@ export function SaleForm({ product, onSuccess }: { product: ProductRow; onSucces
 
       <button
         type="submit"
-        disabled={pending || outOfStock}
+        disabled={pending || outOfStock || discountExceedsPrice}
         className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
       >
         <ButtonLabel icon={SaleIcon} pending={pending}>

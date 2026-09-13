@@ -135,6 +135,7 @@ export function AddMemberForm({
   branchSuffix = "",
   prefillName = "",
   prefillPhone = "",
+  prefillGender = null,
   onCompleted,
   onCancel,
 }: {
@@ -151,6 +152,8 @@ export function AddMemberForm({
   prefillName?: string;
   /** Bare local digits, no country prefix — PhoneInputIN owns the +91. */
   prefillPhone?: string;
+  /** Converting a lead that already recorded a gender shouldn't ask again. */
+  prefillGender?: "male" | "female" | null;
   /** Fired once the flow succeeds, with whatever it actually achieved.
    * `paymentRecorded` is false when "Pay later" was chosen. */
   onCompleted?: (result: AddMemberResult) => void;
@@ -167,6 +170,7 @@ export function AddMemberForm({
   const [fullName, setFullName] = useState(prefillName);
   const [phone, setPhone] = useState(prefillPhone);
   const [email, setEmail] = useState("");
+  const [gender, setGender] = useState<"male" | "female" | null>(prefillGender);
   const [branchId, setBranchId] = useState(defaultBranchId);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
@@ -260,6 +264,7 @@ export function AddMemberForm({
     setFullName("");
     setPhone("");
     setEmail("");
+    setGender(null);
     setBranchId(defaultBranchId);
     setAvatarFile(null);
     setAvatarPreviewUrl(null);
@@ -316,6 +321,7 @@ export function AddMemberForm({
         fd.set("phone", phone);
         fd.set("email", email);
         fd.set("branchId", branchId);
+        if (gender) fd.set("gender", gender);
         const result = await createMember({ error: null }, fd);
         if (result.error || !result.memberId) {
           setError(result.error ?? "Couldn't add this member.");
@@ -490,6 +496,25 @@ export function AddMemberForm({
           className={fieldClass(invalidField === "fullName")}
         />
       </label>
+      <div className="flex flex-col gap-1.5">
+        <FieldLabel optional="optional">Gender</FieldLabel>
+        <div role="radiogroup" aria-label="Gender" className="flex gap-1.5">
+          {(["male", "female"] as const).map((g) => (
+            <button
+              key={g}
+              type="button"
+              role="radio"
+              aria-checked={gender === g}
+              onClick={() => setGender(gender === g ? null : g)}
+              className={`min-h-[40px] flex-1 border-[1.5px] px-3 text-[11.5px] font-bold capitalize ${
+                gender === g ? "border-ink bg-ink text-paper" : "border-line"
+              }`}
+            >
+              {g}
+            </button>
+          ))}
+        </div>
+      </div>
     </Section>
   );
 

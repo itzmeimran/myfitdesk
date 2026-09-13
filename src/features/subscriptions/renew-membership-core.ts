@@ -100,12 +100,21 @@ export async function renewMembershipCore(
     startDate = input.requestedStartDate || todayIso;
     basis = "fresh";
   } else {
+    // Chaining has to happen within the SAME group as the plan being
+    // renewed — a member with a live Zumba term and a live Main Gym term
+    // must never have a Main Gym renewal chained onto Zumba's end date just
+    // because it happens to run later. Resolved once here, the same way
+    // sellMembershipCore resolves it for the sale itself, so the two can't
+    // disagree about which group this renewal belongs to.
+    const groupId = await resolveTargetGroupId(supabase, ctx.organization.id, input.memberId, input.planId);
+
     const { placement, blockedByFrozenTerm } = await resolveMemberRenewalPlacement(
       supabase,
       ctx.organization.id,
       input.memberId,
       todayIso,
       input.requestedStartDate ?? todayIso,
+      groupId,
     );
 
     // A frozen term's end_date moves forward by however long it stays
@@ -153,4 +162,55 @@ export async function renewMembershipCore(
     currency: result.currency,
     planNameSnapshot: result.planNameSnapshot,
   };
+}
+
+/**
+ * The group a renewal for this member/plan belongs to — a plan's own
+ * group_id, or (custom membership, no plan) the member's own branch's gym
+ * default group. Mirrors the same resolution sellMembershipCore does for
+ * the sale itself, kept here rather than shared outright since the two call
+ * sites need it at different points in an otherwise different sequence of
+ * lookups. Never throws: a lookup failure resolves to `null`, which makes
+ * resolveMemberRenewalPlacement fall back to its pre-Groups, member-wide
+ * behaviour rather than blocking a renewal over a group that couldn't be
+ * resolved for some unrelated reason.
+ */
+export async function resolveTargetGroupId(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  memberId: string,
+  planId: string | null,
+): Promise<string | null> {
+  if (planId) {
+    const { data: plan } = await supabase
+      .from("membership_plans")
+      .select("group_id")
+      .eq("organization_id", organizationId)
+      .eq("id", planId)
+      .maybeSingle();
+    if (plan?.group_id) return plan.group_id;
+  }
+
+  const { data: member } = await supabase
+    .from("members")
+    .select("branch_id")
+    .eq("organization_id", organizationId)
+    .eq("id", memberId)
+    .maybeSingle();
+  if (!member) return null;
+
+  const { data: branch } = await supabase
+    .from("branches")
+    .select("gym_id")
+    .eq("organization_id", organizationId)
+    .eq("id", member.branch_id)
+    .maybeSingle();
+  if (!branch) return null;
+
+  const { data: groupId } = await supabase.rpc("resolve_plan_group_id", {
+    p_organization_id: organizationId,
+    p_gym_id: branch.gym_id,
+    p_group_id: null,
+  });
+  return (groupId as string | null) ?? null;
 }

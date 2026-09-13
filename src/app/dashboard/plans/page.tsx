@@ -1,6 +1,6 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
-import { listPlans, countActiveSubscriptionsByPlan } from "@/features/plans/queries";
+import { listPlans, listPlanGroups, countActiveSubscriptionsByPlan } from "@/features/plans/queries";
 import { PlansBoard } from "@/features/plans/components/PlansBoard";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 
@@ -20,8 +20,18 @@ export default async function PlansPage({
   }
 
   const supabase = await createClient();
-  const [plans, usage] = await Promise.all([
+  // Every gym should always have at least its own "General" default group
+  // to pick from when creating the very first plan — resolve_plan_group_id
+  // (migration 0067) otherwise only creates it lazily, the first time a
+  // plan or membership actually needs one, which for a brand-new gym with
+  // zero plans yet would leave this page's group picker empty.
+  await supabase.rpc("resolve_plan_group_id", {
+    p_organization_id: ctx.organization.id,
+    p_gym_id: ctx.currentBranch.gym_id,
+  });
+  const [plans, groups, usage] = await Promise.all([
     listPlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
+    listPlanGroups(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
     countActiveSubscriptionsByPlan(supabase, ctx.organization.id),
   ]);
   const totalOnAPlan = [...usage.values()].reduce((sum, n) => sum + n, 0);
@@ -31,6 +41,7 @@ export default async function PlansPage({
     <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <PlansBoard
         plans={plans}
+        groups={groups}
         usage={Object.fromEntries(usage)}
         totalOnAPlan={totalOnAPlan}
         isOwner={isOwner}

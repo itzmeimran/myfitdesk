@@ -28,6 +28,11 @@ export type ReservedTerm = {
   start_date: string;
   end_date: string;
   planName: string;
+  /** Which group this reservation will belong to once materialised — see
+   * payments.renewal_group_id (migration 0067). Used to filter reservations
+   * to the same group as the placement being resolved, exactly like a real
+   * term's own group_id. */
+  group_id: string | null;
   /** The pending payment holding this reservation. */
   paymentId: string;
 };
@@ -39,7 +44,7 @@ export async function listPendingRenewalReservations(
 ): Promise<ReservedTerm[]> {
   const { data } = await supabase
     .from("payments")
-    .select("id, renewal_plan_name, renewal_duration_days, renewal_start_date")
+    .select("id, renewal_plan_name, renewal_duration_days, renewal_start_date, renewal_group_id")
     .eq("organization_id", organizationId)
     .eq("member_id", memberId)
     .eq("status", "pending_confirmation")
@@ -54,6 +59,7 @@ export async function listPendingRenewalReservations(
       start_date: startDate,
       end_date: termEndDate(startDate, durationDays),
       planName: (p.renewal_plan_name as string) ?? "Membership",
+      group_id: p.renewal_group_id,
       paymentId: p.id,
     };
   });
@@ -80,6 +86,14 @@ export type MemberRenewalPlacement = {
  * ones pending payments have already reserved. The single server-side
  * answer — the payment form, the renew action and the pending-payment
  * intent all resolve through here so none of them can disagree.
+ *
+ * `groupId`, when given, scopes both `terms` and `reservations` to that one
+ * group before resolving placement — a member with a live Zumba term must
+ * never have a Main Gym renewal silently chained onto Zumba's end date just
+ * because it happens to end later. Omitted (the pre-Groups call shape) it
+ * falls back to every one of the member's terms/reservations regardless of
+ * group, i.e. today's exact behaviour for a gym that never uses Groups
+ * (every plan/subscription there shares the one "General" group anyway).
  */
 export async function resolveMemberRenewalPlacement(
   supabase: SupabaseClient<Database>,
@@ -87,11 +101,17 @@ export async function resolveMemberRenewalPlacement(
   memberId: string,
   todayIso: string,
   requestedStartIso?: string | null,
+  groupId?: string | null,
 ): Promise<MemberRenewalPlacement> {
-  const [terms, reservations] = await Promise.all([
+  const [allTerms, allReservations] = await Promise.all([
     listSubscriptionsForMember(supabase, organizationId, memberId),
     listPendingRenewalReservations(supabase, organizationId, memberId),
   ]);
+
+  const terms = groupId ? allTerms.filter((t) => t.group_id === groupId) : allTerms;
+  const reservations = groupId
+    ? allReservations.filter((r) => r.group_id === groupId)
+    : allReservations;
 
   const placement = resolveRenewalPlacement(
     [...terms, ...reservations],

@@ -5,6 +5,7 @@ import type { Database } from "@/core/db/database.types";
 import { toMinorUnits } from "@/core/money/format";
 import { termEndDate } from "@/core/membership/renewal";
 import { recordMembershipCreated } from "@/features/subscriptions/membership-created-effects";
+import { resolveTargetGroupId } from "@/features/subscriptions/renew-membership-core";
 
 /**
  * What a payment is buying, resolved to the snapshot that will be written
@@ -125,7 +126,7 @@ export async function materialiseRenewalIntent(
   const { data: payment } = await supabase
     .from("payments")
     .select(
-      "id, member_id, branch_id, currency, status, subscription_id, renewal_plan_id, renewal_plan_name, renewal_duration_days, renewal_start_date, renewal_price_minor",
+      "id, member_id, branch_id, currency, status, subscription_id, renewal_plan_id, renewal_plan_name, renewal_duration_days, renewal_start_date, renewal_price_minor, renewal_group_id",
     )
     .eq("organization_id", input.organizationId)
     .eq("id", input.paymentId)
@@ -151,6 +152,28 @@ export async function materialiseRenewalIntent(
   const startDate = payment.renewal_start_date;
   const endDate = termEndDate(startDate, payment.renewal_duration_days);
   const agreedPriceMinor = payment.renewal_price_minor;
+
+  // Almost always already resolved at the moment the pending payment was
+  // recorded (see recordPaymentCore). The fallback here only matters for a
+  // payment that was parked before migration 0067 added renewal_group_id —
+  // resolved the same way a fresh sale would be, from the member's own
+  // branch's gym default, rather than leaving group_id with nothing to
+  // insert (member_subscriptions.group_id is not null).
+  let groupId = payment.renewal_group_id;
+  if (!groupId) {
+    groupId = await resolveTargetGroupId(
+      supabase,
+      input.organizationId,
+      payment.member_id,
+      payment.renewal_plan_id,
+    );
+    if (!groupId) {
+      return {
+        outcome: "failed",
+        message: "The payment was recorded but its membership's group couldn't be resolved.",
+      };
+    }
+  }
 
   // The plan's own list price, for the discount record — read without a
   // status filter, because an archived plan is still the correct source for
@@ -183,6 +206,7 @@ export async function materialiseRenewalIntent(
       agreed_price_minor: agreedPriceMinor,
       list_price_minor: listPriceMinor,
       currency: payment.currency,
+      group_id: groupId,
     })
     .select("id")
     .single();

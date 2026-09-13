@@ -121,7 +121,7 @@ export default async function MembersPage({
                     <Highlight text={m.name} query={sp.q ?? ""} />
                   </span>
                   <span className="text-[10.5px] text-mute">
-                    {m.planName ?? "No plan"} ·{" "}
+                    <Highlight text={m.memberCode} query={sp.q ?? ""} /> · {m.planName ?? "No plan"} ·{" "}
                     {m.phone ? <Highlight text={m.phone} query={sp.q ?? ""} /> : "no phone"}
                   </span>
                 </div>

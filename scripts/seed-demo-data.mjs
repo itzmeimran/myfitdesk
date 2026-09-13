@@ -262,6 +262,19 @@ async function main() {
       const listPriceMinor = sub.custom ? sub.agreedPriceMinor : sub.plan.list_price_minor;
       const agreedPriceMinor = sub.agreedPriceMinor ?? listPriceMinor;
 
+      // migration 0067 — every term belongs to a group; a catalogue plan
+      // already carries its own, a custom membership falls back to the
+      // gym's own "General" default (same resolution the app itself uses).
+      const groupId = sub.custom
+        ? (
+            await supabase.rpc("resolve_plan_group_id", {
+              p_organization_id: org.id,
+              p_gym_id: branch.gym_id,
+              p_group_id: null,
+            })
+          ).data
+        : sub.plan.group_id;
+
       const { data, error } = await supabase
         .from("member_subscriptions")
         .insert({
@@ -277,6 +290,7 @@ async function main() {
           list_price_minor: listPriceMinor,
           currency: "INR",
           price_override_reason: sub.priceOverrideReason ?? null,
+          group_id: groupId,
         })
         .select()
         .single();
