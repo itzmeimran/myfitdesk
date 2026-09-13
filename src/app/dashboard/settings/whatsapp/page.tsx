@@ -7,11 +7,13 @@ import {
   listWhatsAppMessages,
   type WhatsAppMessageStatusFilter,
 } from "@/features/whatsapp/queries";
-import { getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
+import { getWhatsAppCreditSummary, listWhatsAppCreditPackages, listWhatsAppCreditTransactions } from "@/features/whatsapp/credits";
 import { WhatsAppConnectButton } from "@/features/whatsapp/components/WhatsAppConnectButton";
 import { WhatsAppConnectedActions } from "@/features/whatsapp/components/WhatsAppConnectedActions";
 import { WhatsAppReminderSettingsForm } from "@/features/whatsapp/components/WhatsAppReminderSettingsForm";
 import { WhatsAppCreditsPanel } from "@/features/whatsapp/components/WhatsAppCreditsPanel";
+import { WhatsAppCreditCheckout } from "@/features/whatsapp/components/WhatsAppCreditCheckout";
+import { WhatsAppCreditTransactionsList } from "@/features/whatsapp/components/WhatsAppCreditTransactionsList";
 import { WhatsAppMessagesTable } from "@/features/whatsapp/components/WhatsAppMessagesTable";
 import { BackIcon } from "@/core/ui/icons";
 
@@ -48,9 +50,11 @@ export default async function WhatsAppSettingsPage({
     : "all";
 
   const supabase = await createClient();
-  const [integration, credits, messages] = await Promise.all([
+  const [integration, credits, creditPackages, creditTransactions, messages] = await Promise.all([
     getWhatsAppIntegrationSummary(supabase, ctx.organization.id),
     getWhatsAppCreditSummary(supabase, ctx.organization.id),
+    listWhatsAppCreditPackages(supabase),
+    listWhatsAppCreditTransactions(supabase, ctx.organization.id),
     listWhatsAppMessages(supabase, ctx.organization.id, filter),
   ]);
 
@@ -123,6 +127,17 @@ export default async function WhatsAppSettingsPage({
       </div>
 
       <WhatsAppCreditsPanel summary={credits} />
+
+      <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
+        <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Buy credits</span>
+        <p className="text-[11.5px] leading-relaxed text-mute">
+          Pick a package and pay securely with Razorpay — your credits are added the moment the
+          payment is confirmed.
+        </p>
+        <WhatsAppCreditCheckout packages={creditPackages} />
+      </div>
+
+      <WhatsAppCreditTransactionsList transactions={creditTransactions} />
 
       {connected ? (
         <WhatsAppReminderSettingsForm enabled={integration.expiryReminderEnabled} days={integration.expiryReminderDays} />

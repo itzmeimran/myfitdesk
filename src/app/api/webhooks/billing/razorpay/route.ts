@@ -3,9 +3,15 @@ import { createServiceClient } from "@/core/db/service-client";
 import { razorpayClient } from "@/features/payment-gateway/providers/razorpay";
 import { getPlatformGatewayCredentials } from "@/features/billing/server/platform-gateway";
 import { settlePlatformPayment } from "@/features/billing/settle-platform-payment";
+import { settleWhatsAppCreditPurchase } from "@/features/whatsapp/credits";
 
 /**
- * Razorpay webhook for MyFitDesk's OWN account — SaaS package payments.
+ * Razorpay webhook for MyFitDesk's OWN account — SaaS package payments AND
+ * WhatsApp credit purchases (migration 0065). Both are "gym owner pays
+ * MyFitDesk" money through the same account, so they share this one
+ * endpoint and one webhook secret rather than each getting their own — an
+ * event is dispatched to whichever of `platform_payments` /
+ * `whatsapp_credit_purchases` its order id actually belongs to.
  *
  * Deliberately a different route from
  * /api/webhooks/payments/[provider]/[organizationId], which handles a
@@ -20,7 +26,8 @@ import { settlePlatformPayment } from "@/features/billing/settle-platform-paymen
  * stops retrying, and never let a browser redirect stand in for this.
  *
  * This is the backstop that matters most for billing: if an owner's browser
- * dies after paying, this is what still gives them the package they bought.
+ * dies after paying, this is what still gives them the package (or the
+ * credits) they bought.
  */
 export async function POST(request: Request) {
   const credentials = getPlatformGatewayCredentials();
@@ -85,6 +92,26 @@ export async function POST(request: Request) {
         })
         .eq("id", platformPaymentId)
         .eq("status", "created");
+    } else {
+      const creditPurchaseId = await findWhatsAppCreditPurchaseId(supabase, event.orderId, payload);
+
+      if (creditPurchaseId && event.status === "succeeded") {
+        await settleWhatsAppCreditPurchase(supabase, {
+          purchaseId: creditPurchaseId,
+          providerPaymentId: event.providerPaymentId,
+          providerMetadata: event.metadata,
+        });
+      } else if (creditPurchaseId && event.status === "failed") {
+        await supabase
+          .from("whatsapp_credit_purchases")
+          .update({
+            status: "failed",
+            provider_payment_id: event.providerPaymentId,
+            provider_metadata: event.metadata,
+          })
+          .eq("id", creditPurchaseId)
+          .eq("status", "created");
+      }
     }
 
     await supabase
@@ -133,6 +160,43 @@ async function findPlatformPaymentId(
     .eq("id", candidate)
     .maybeSingle();
   // 22P02 = the candidate wasn't a uuid at all; nothing to log.
+  if (error && error.code !== "22P02") {
+    console.error("Billing webhook lookup by notes failed", error.message);
+  }
+  return data?.id ?? null;
+}
+
+/** Same shape as findPlatformPaymentId, for the other table this one
+ * account's webhook now covers — order id first, the notes fallback (this
+ * time under `fitdesk_whatsapp_credit_purchase_id`) only when that misses. */
+async function findWhatsAppCreditPurchaseId(
+  supabase: ReturnType<typeof createServiceClient>,
+  orderId: string | null,
+  payload: Record<string, unknown>,
+): Promise<string | null> {
+  if (orderId) {
+    const { data } = await supabase
+      .from("whatsapp_credit_purchases")
+      .select("id")
+      .eq("provider_order_id", orderId)
+      .maybeSingle();
+    if (data) return data.id;
+  }
+
+  const nested = payload.payload as
+    | { order?: { entity?: { notes?: Record<string, unknown>; receipt?: string } } }
+    | undefined;
+  const notes = nested?.order?.entity?.notes;
+  const fromNotes = notes?.fitdesk_whatsapp_credit_purchase_id;
+  const candidate =
+    typeof fromNotes === "string" ? fromNotes : (nested?.order?.entity?.receipt ?? null);
+  if (!candidate) return null;
+
+  const { data, error } = await supabase
+    .from("whatsapp_credit_purchases")
+    .select("id")
+    .eq("id", candidate)
+    .maybeSingle();
   if (error && error.code !== "22P02") {
     console.error("Billing webhook lookup by notes failed", error.message);
   }

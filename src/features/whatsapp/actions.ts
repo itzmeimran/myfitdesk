@@ -21,7 +21,6 @@ import { resolveSendCredentials } from "@/features/whatsapp/server/token";
 import { loadWhatsAppSecret, saveWhatsAppSecret } from "@/features/whatsapp/server/secrets";
 import { describeMetaError } from "@/features/whatsapp/errors";
 import { checkRateLimit } from "@/core/rate-limit";
-import { addWhatsAppCredits as purchaseCredits } from "@/features/whatsapp/credits";
 
 export type WhatsAppActionResult = { error: string | null };
 
@@ -336,35 +335,11 @@ export async function updateWhatsAppReminderSettings(
   return { error: null };
 }
 
-export type AddWhatsAppCreditsResult = { error: string | null; balance?: number };
-
-/**
- * A manual, owner-only credit top-up — not a real checkout. This app has no
- * pricing decision or payment flow behind WhatsApp credits yet, and its own
- * rule throughout is that a screen never offers a capability that doesn't
- * actually exist (see CLAUDE.md's "no dummy business data"/"no fabricated
- * capability" rule). The ledger, the atomic race-safe deduction, and the
- * replay-safe consumption are all real and production-ready regardless of
- * how a balance gets topped up — wiring this to a real payment (e.g. the
- * gym's own connected Razorpay account, mirroring platform billing) is
- * future work once pricing is decided, not a gap in this function.
- */
-export async function addWhatsAppCredits(amount: number): Promise<AddWhatsAppCreditsResult> {
-  const parsed = z.coerce.number().int().min(1).max(100_000).safeParse(amount);
-  if (!parsed.success) return { error: "Enter a whole number of credits between 1 and 100,000." };
-
-  const ctx = await getSessionContext();
-  if (ctx.role !== "owner") {
-    return { error: "Only an owner can add WhatsApp credits." };
-  }
-  if (!(await checkRateLimit(`whatsapp:credits:${ctx.organization.id}`, 10, 60 * 1000))) {
-    return { error: "Too many attempts. Wait a minute and try again." };
-  }
-
-  const supabase = await createClient();
-  const result = await purchaseCredits(supabase, ctx.organization.id, parsed.data);
-  if (!result.ok) return { error: result.error };
-
-  revalidatePath("/dashboard/settings/whatsapp");
-  return { error: null, balance: result.balance };
-}
+// Real, paid credit purchases (₹1,000 → 5,000 credits, ₹5,000 → 25,000
+// credits, through MyFitDesk's own Razorpay account) live in
+// src/app/dashboard/settings/whatsapp/credit-actions.ts — outside
+// features/**, since verifying and settling a payment needs the service
+// client, the same reason dashboard/billing/actions.ts lives there. The
+// manual, unpaid "Add credits" top-up that used to live here is gone: once
+// real packages existed, a free top-up button would have been exactly the
+// kind of unpaid backdoor migration 0065 closes at the database level too.

@@ -898,7 +898,9 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["whatsapp_credit_balances"]["Insert"]>;
         Relationships: [];
       };
-      /** migration 0062 — the ledger; owner-only select, no client writes. */
+      /** migration 0062 — the ledger; owner-only select, no client writes.
+       * `purchase_id` (migration 0065) links a 'purchase' row back to the
+       * real, Razorpay-verified payment that funded it. */
       whatsapp_credit_transactions: {
         Row: {
           id: string;
@@ -906,6 +908,7 @@ export type Database = {
           delta: number;
           reason: "purchase" | "consumption" | "adjustment";
           message_id: string | null;
+          purchase_id: string | null;
           balance_after: number;
           created_by: string | null;
           created_at: string;
@@ -916,10 +919,86 @@ export type Database = {
           delta: number;
           reason: "purchase" | "consumption" | "adjustment";
           message_id?: string | null;
+          purchase_id?: string | null;
           balance_after: number;
           created_by?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["whatsapp_credit_transactions"]["Insert"]>;
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_credit_transactions_purchase_id_fkey";
+            columns: ["purchase_id"];
+            isOneToOne: false;
+            referencedRelation: "whatsapp_credit_purchases";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      /** migration 0065 — the two-package price list (₹1,000 → 5,000
+       * credits, ₹5,000 → 25,000 credits). Not org-scoped, readable by any
+       * signed-in user, no client write policy. */
+      whatsapp_credit_packages: {
+        Row: {
+          id: string;
+          code: string;
+          name: string;
+          credits: number;
+          price_minor: number;
+          currency: string;
+          status: "active" | "archived";
+          sort_order: number;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          code: string;
+          name: string;
+          credits: number;
+          price_minor: number;
+          currency?: string;
+          status?: "active" | "archived";
+          sort_order?: number;
+        };
+        Update: Partial<Database["public"]["Tables"]["whatsapp_credit_packages"]["Insert"]>;
+        Relationships: [];
+      };
+      /** migration 0065 — the money log: one row per checkout attempt
+       * against MyFitDesk's own Razorpay account. Owner-only select, no
+       * client write policy — only the service-role checkout/verify action
+       * and the billing webhook write this, same shape as platform_payments. */
+      whatsapp_credit_purchases: {
+        Row: {
+          id: string;
+          organization_id: string;
+          package_id: string | null;
+          credits: number;
+          amount_minor: number;
+          currency: string;
+          status: "created" | "succeeded" | "failed";
+          provider: "razorpay";
+          provider_order_id: string | null;
+          provider_payment_id: string | null;
+          provider_metadata: Record<string, unknown> | null;
+          initiated_by: string | null;
+          paid_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          package_id?: string | null;
+          credits: number;
+          amount_minor: number;
+          currency?: string;
+          status?: "created" | "succeeded" | "failed";
+          provider?: "razorpay";
+          provider_order_id?: string | null;
+          provider_payment_id?: string | null;
+          provider_metadata?: Record<string, unknown> | null;
+          initiated_by?: string | null;
+          paid_at?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["whatsapp_credit_purchases"]["Insert"]>;
         Relationships: [];
       };
       /** migration 0062 — global reference data (not org-scoped); readable
@@ -1722,7 +1801,9 @@ export type Database = {
         };
         Returns: number;
       };
-      /** migration 0062 — owner-only (or service_role). Adds credits and
+      /** migration 0062 — service_role only as of migration 0065 (the
+       * `authenticated` grant that backed the manual "Add credits" top-up
+       * was revoked once real, paid packages shipped). Adds credits and
        * records the purchase on the ledger; returns the new balance. */
       purchase_whatsapp_credits: {
         Args: {
@@ -1730,6 +1811,25 @@ export type Database = {
           p_amount: number;
         };
         Returns: number;
+      };
+      /** migration 0065 — service_role only. Status-guarded settlement for
+       * a real, Razorpay-verified WhatsApp credit purchase: flips the
+       * purchase row to 'succeeded', credits the balance and writes the
+       * linked ledger row in one statement. Returns a single-row set;
+       * `outcome: 'not_updated'` means the purchase was not found or was
+       * already resolved — the caller re-reads to tell those apart. */
+      settle_whatsapp_credit_purchase: {
+        Args: {
+          p_purchase_id: string;
+          p_provider_payment_id: string | null;
+          p_provider_metadata: Record<string, unknown> | null;
+        };
+        Returns: {
+          outcome: string;
+          balance: number | null;
+          credits: number | null;
+          org_id: string | null;
+        }[];
       };
       prune_whatsapp_messages: {
         Args: { p_keep_days?: number };

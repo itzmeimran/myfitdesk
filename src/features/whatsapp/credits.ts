@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { isMissingFunctionError, isMissingTableError } from "@/core/db/missing-table";
+import { isMissingColumnError, isMissingFunctionError, isMissingTableError } from "@/core/db/missing-table";
 
 export type WhatsAppMessageCategory = "utility" | "marketing" | "authentication";
 
@@ -111,11 +111,18 @@ export async function consumeWhatsAppCredits(
 
 export type PurchaseCreditsResult = { ok: true; balance: number } | { ok: false; error: string };
 
-/** Owner-only (enforced inside purchase_whatsapp_credits itself, since it's
- * SECURITY DEFINER and bypasses RLS). See the WhatsApp settings page for
- * why this is a manual top-up rather than a real checkout: there is no
- * pricing/payment decision behind it yet, and this app's own rule is that a
- * screen never shows a capability that doesn't actually exist. */
+/**
+ * A direct, no-payment credit grant. As of migration 0065 the underlying RPC
+ * is service_role only — the `authenticated` grant that used to back a
+ * manual "Add credits" button in Settings was revoked the moment real, paid
+ * packages shipped (see that migration's own comment for why leaving it
+ * open would have let any owner mint free credits). This function now only
+ * has one real caller left: `scripts/test-whatsapp-queue.mjs`, seeding a
+ * balance for its consumption tests via a service-role client. Real credit
+ * purchases go through `createWhatsAppCreditOrder`/`verifyWhatsAppCreditPayment`
+ * (`src/app/dashboard/settings/whatsapp/credit-actions.ts`) and
+ * `settleWhatsAppCreditPurchase` below instead.
+ */
 export async function addWhatsAppCredits(
   supabase: SupabaseClient<Database>,
   organizationId: string,
@@ -132,4 +139,144 @@ export async function addWhatsAppCredits(
     return { ok: false, error: error.message };
   }
   return { ok: true, balance: typeof data === "number" ? data : amount };
+}
+
+export type WhatsAppCreditPackage = {
+  id: string;
+  name: string;
+  credits: number;
+  priceMinor: number;
+  currency: string;
+};
+
+/** The real, buyable credit packages (migration 0065) — ₹1,000 for 5,000
+ * credits, ₹5,000 for 25,000 credits, seeded by the migration itself so
+ * pricing lives in the database, not hardcoded in the UI. Degrades to an
+ * empty list on a deployment that hasn't applied 0065 yet, same fallback
+ * shape as every other "not yet migrated" check in this app — the checkout
+ * button simply has nothing to offer rather than crashing Settings. */
+export async function listWhatsAppCreditPackages(
+  supabase: SupabaseClient<Database>,
+): Promise<WhatsAppCreditPackage[]> {
+  const { data, error } = await supabase
+    .from("whatsapp_credit_packages")
+    .select("id, name, credits, price_minor, currency")
+    .eq("status", "active")
+    .order("sort_order", { ascending: true });
+
+  if (error) {
+    if (isMissingTableError(error)) return [];
+    throw new Error(`Failed to load WhatsApp credit packages: ${error.message}`);
+  }
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    name: row.name,
+    credits: row.credits,
+    priceMinor: row.price_minor,
+    currency: row.currency,
+  }));
+}
+
+export type WhatsAppCreditTransaction = {
+  id: string;
+  delta: number;
+  reason: "purchase" | "consumption" | "adjustment";
+  balanceAfter: number;
+  createdAt: string;
+  /** The rupee amount actually paid, only present for a 'purchase' row
+   * that is linked to a real, settled payment — never fabricated for a
+   * consumption/adjustment row, which has no money behind it. */
+  amountMinor: number | null;
+  currency: string | null;
+};
+
+/** The credit ledger, newest first — what the WhatsApp settings page shows
+ * as "Transactions": every balance change with a sign (a purchase or a
+ * positive adjustment is money/credits IN, a consumption is credits OUT),
+ * and the real amount paid alongside a purchase row. Owner-only underneath
+ * (whatsapp_credit_transactions_select_owner) — this is a financial ledger,
+ * same visibility rule as every other one in this app. */
+export async function listWhatsAppCreditTransactions(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  limit = 50,
+): Promise<WhatsAppCreditTransaction[]> {
+  const { data, error } = await supabase
+    .from("whatsapp_credit_transactions")
+    .select("id, delta, reason, balance_after, created_at, whatsapp_credit_purchases(amount_minor, currency)")
+    .eq("organization_id", organizationId)
+    .order("created_at", { ascending: false })
+    .limit(limit);
+
+  if (error) {
+    if (isMissingTableError(error) || isMissingColumnError(error)) return [];
+    throw new Error(`Failed to load WhatsApp credit transactions: ${error.message}`);
+  }
+
+  return (data ?? []).map((row) => {
+    const purchase = Array.isArray(row.whatsapp_credit_purchases)
+      ? row.whatsapp_credit_purchases[0]
+      : row.whatsapp_credit_purchases;
+    return {
+      id: row.id,
+      delta: row.delta,
+      reason: row.reason,
+      balanceAfter: row.balance_after,
+      createdAt: row.created_at,
+      amountMinor: purchase?.amount_minor ?? null,
+      currency: purchase?.currency ?? null,
+    };
+  });
+}
+
+export type SettleWhatsAppCreditPurchaseResult =
+  | { outcome: "settled"; balance: number; credits: number }
+  | { outcome: "already_settled" }
+  | { outcome: "not_found" };
+
+/**
+ * "A verified Razorpay payment for WhatsApp credits landed" — shared by the
+ * checkout-verify action and the billing webhook, for the same reason
+ * settlePlatformPayment/settleGatewayPayment are shared: both can fire for
+ * one purchase, and crediting twice is the expensive mistake. The actual
+ * idempotency and the write itself both live in the
+ * settle_whatsapp_credit_purchase Postgres function (migration 0065) — this
+ * is a thin wrapper that calls it and turns its one 'not_updated' outcome
+ * into the "not found" vs. "already settled" distinction the caller needs
+ * by re-reading the row, exactly like settlePlatformPayment does.
+ *
+ * Must be called with the SERVICE client: whatsapp_credit_purchases has no
+ * insert/update policy at all, and the underlying function is service_role
+ * only — precisely so a gym cannot settle its own purchase by calling
+ * PostgREST with its own token.
+ */
+export async function settleWhatsAppCreditPurchase(
+  supabase: SupabaseClient<Database>,
+  input: {
+    purchaseId: string;
+    providerPaymentId: string | null;
+    providerMetadata: Record<string, unknown> | null;
+  },
+): Promise<SettleWhatsAppCreditPurchaseResult> {
+  const { data, error } = await supabase.rpc("settle_whatsapp_credit_purchase", {
+    p_purchase_id: input.purchaseId,
+    p_provider_payment_id: input.providerPaymentId,
+    p_provider_metadata: input.providerMetadata,
+  });
+
+  if (error) {
+    throw new Error(`Failed to settle WhatsApp credit purchase: ${error.message}`);
+  }
+
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row || row.outcome !== "settled") {
+    const { data: existing } = await supabase
+      .from("whatsapp_credit_purchases")
+      .select("status")
+      .eq("id", input.purchaseId)
+      .maybeSingle();
+    return existing ? { outcome: "already_settled" } : { outcome: "not_found" };
+  }
+
+  return { outcome: "settled", balance: row.balance ?? 0, credits: row.credits ?? 0 };
 }

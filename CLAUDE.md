@@ -4387,6 +4387,90 @@ new data source** — every figure on these screens already existed; what change
   owner-only Expenses wall, the staff "payments you recorded" note) are reasoned from their role
   gates rather than clicked through.
 
+### Real, paid WhatsApp credit purchases (migration `0065`)
+
+The WhatsApp production-hardening pass (migration `0062`) shipped a real credit ledger but only a
+manual, unpaid "Add credits" top-up button — explicitly flagged there as a stand-in until pricing
+was decided. Pricing is now decided: two packages, ₹1,000 for 5,000 credits and ₹5,000 for 25,000
+credits, paid through **MyFitDesk's own Razorpay account** (the same one platform billing already
+uses — a gym owner buying credits is "gym pays MyFitDesk" money, structurally identical to buying a
+subscription package, not a gym collecting from its own members).
+
+- **Schema**: `whatsapp_credit_packages` (the two-row price list, seeded by the migration itself,
+  not left for a manual SQL Editor paste — same reasoning as `0031`'s platform packages) and
+  `whatsapp_credit_purchases` (the money log — one row per checkout attempt, owner-only RLS, **no
+  insert/update policy for any client role**, mirroring `platform_payments` almost exactly). A new
+  `purchase_id` column on the existing `whatsapp_credit_transactions` ledger links a settled
+  purchase back to the real payment that funded it.
+- **Settlement is one atomic Postgres function**, `settle_whatsapp_credit_purchase` — the
+  status-guarded UPDATE (idempotency), the balance credit, and the linked ledger insert all happen
+  inside one statement, the same "one function = the write AND the ledger row" shape as
+  `sell_membership_write` (`0056`). service_role only.
+- **Checkout**: `src/app/dashboard/settings/whatsapp/credit-actions.ts` (outside `features/**`, same
+  reason `dashboard/billing/actions.ts` is — needs the service client) — `createWhatsAppCreditOrder`/
+  `verifyWhatsAppCreditPayment`, structurally `dashboard/billing/actions.ts` copied for a different
+  product: same two-gate verification (HMAC signature, then a server-to-server re-read of the
+  captured amount from Razorpay), same "the webhook is the backstop if the browser dies" reasoning.
+  The existing platform billing webhook (`/api/webhooks/billing/razorpay`) now dispatches to
+  *either* `platform_payments` or `whatsapp_credit_purchases` depending which table an event's order
+  id belongs to, rather than standing up a second webhook for one more product on the same account.
+- **UI**: `WhatsAppCreditCheckout.tsx` (the two package cards + Razorpay checkout, reusing
+  `usePaymentSettlement`/`PaymentProcessingOverlay`/`loadCheckoutScript` exactly as
+  `BillingCheckoutButton` does) and `WhatsAppCreditTransactionsList.tsx` (the ledger, newest first,
+  on `/dashboard/settings/whatsapp`) — a `+`/`−` sign on every row (money/credits **in** for a
+  purchase or a positive adjustment, credits **out** for a message send), with the real rupee amount
+  shown alongside a purchase row and nothing invented for a consumption row, which has no money
+  behind it. `WhatsAppCreditsPanel` is now a plain read-only Balance/Purchased/Used summary — its
+  old manual top-up form is gone.
+- **Closed a real hole the removal would otherwise have left open**: `purchase_whatsapp_credits`
+  (the RPC behind the old manual top-up) was granted to `authenticated`. Leaving that grant in place
+  after removing its only legitimate caller would have let any owner mint themselves free credits
+  directly via `supabase.rpc(...)`, bypassing Razorpay entirely — migration `0065` revokes it,
+  leaving only `service_role` (the credit-seeding path `scripts/test-whatsapp-queue.mjs` still uses
+  for its consumption tests).
+- **A real bug caught by testing against a local replica connected as the actual login role, not
+  `SET ROLE service_role` from a superuser session**: the first draft of
+  `settle_whatsapp_credit_purchase` gated itself on `session_user <> 'service_role'` — copying
+  `0062`'s own original (and, per `0063`'s own header, already-known-broken) idiom. `session_user`
+  is never `'service_role'` through the real API (PostgREST connects as `authenticator` and `SET
+  ROLE`s, which moves `current_user` only), so this would have refused every real settlement in
+  production while appearing to work against a naive local test. Fixed by using `app.is_service_role()`
+  (`0063`) instead. **Caught only because verification here used
+  `psql -U authenticator` + `SET ROLE service_role` + a `request.jwt.claims` GUC to imitate a real
+  PostgREST request, rather than connecting directly as `service_role` from `postgres`** — the exact
+  blind spot `0063`'s own comment warns creates false confidence.
+- **A second bug from the same testing pass**: `on conflict (organization_id)` inside the function
+  was ambiguous against the function's own `returns table (..., organization_id uuid)` OUT
+  parameter — plpgsql rewrites bare identifiers against its own variables first, and a conflict
+  target's column list can't be table-qualified to disambiguate. Fixed by renaming the OUT column to
+  `org_id`. Neither of these two bugs was visible from reading the SQL; both only appeared once the
+  function was actually called against a live Postgres instance.
+- **Verified against a local PostgreSQL 16 replica** (a small hand-built shim reproducing
+  `organizations`/`staff_memberships`/`auth.users`/the `app.*` predicate functions/`app.is_service_role()`,
+  plus Supabase's own default-privileges shape so the both-revokes trap can't hide): migration `0065`
+  applies cleanly; `has_function_privilege` confirms `anon`/`authenticated` are `false` and
+  `service_role` is `true` for both `settle_whatsapp_credit_purchase` and (now) `purchase_whatsapp_credits`;
+  an owner cannot insert or update their own org's `whatsapp_credit_purchases` row directly; RLS
+  scoping is exactly owner-only and tenant-isolated (an owner reads their own org's rows, a colleague
+  staff member reads none, a different org's owner reads none); a real service-role call (simulated
+  as `authenticator` + `SET ROLE service_role` + a `request.jwt.claims` GUC, not a superuser
+  shortcut) settles a purchase, credits the balance, and writes a `purchase_id`-linked ledger row; a
+  retry for the same purchase id is a genuine no-op (the balance does not move a second time); a
+  second, different purchase for the same org credits **additively** (5,000 then +25,000 → 30,000);
+  an unknown purchase id returns `not_updated` cleanly; and the ledger-to-purchase join
+  `listWhatsAppCreditTransactions` depends on returns exactly the expected rupee amount and currency
+  alongside each purchase row. `tsc`, `eslint` (0 errors) and `next build` all clean; the existing
+  `npm test` suite (86/86 across all four existing suites, including the WhatsApp queue/credit
+  suite) is unaffected.
+- **Not verified**: this session had no egress to Supabase or to Razorpay's API, so migration `0065`
+  has not been applied to the live project, no real Razorpay checkout has been opened, and no
+  signed-in browser pass happened against the new package cards/transactions list on
+  `/dashboard/settings/whatsapp` — it is type-checked, production-built, and verified against a
+  local Postgres replica, but unclicked. Apply `0065`, then buy a package with a real (or Razorpay
+  test-mode) card to confirm the full browser round trip — checkout opens, payment captures, the
+  balance updates immediately, and the purchase appears in Transactions with a `+` sign and its real
+  rupee amount.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
