@@ -1,0 +1,88 @@
+/*
+ * Screen and print behaviour for the client-facing brochure.
+ *
+ * Loaded only by src/app/brochure/layout.tsx and every rule is scoped to a
+ * `.br-` class, so nothing here can reach the application. The app's own
+ * globals.css (design tokens, fonts, reduced-motion safety net) still applies
+ * underneath — this file adds document behaviour on top of it.
+ *
+ * ── Two things to know before editing a brochure layout ────────────────────
+ *
+ * 1. The brochure is ONE continuous document, not a set of fixed sheets. In
+ *    print, Chrome paginates it onto A4 and each band carries
+ *    `break-inside: avoid`, so breaks land between sections rather than
+ *    through a card. Do not add fixed page heights — a band shorter than the
+ *    sheet would leave a void, which is exactly what the paged version of
+ *    this brochure suffered from.
+ *
+ * 2. When Chrome prints, the viewport becomes the page box: A4 portrait at
+ *    96dpi is 210mm = 793.7px wide. So Tailwind's `sm:` (640px) and `md:`
+ *    (768px) variants ARE active on paper, and `lg:` (1024px) and above are
+ *    NOT. Build every brochure layout with `md:` as the largest breakpoint,
+ *    or the PDF will silently differ from what a desktop browser shows.
+ *
+ * Note there is deliberately NO `background` declared on `.br-section` here.
+ * This selector has the same specificity as Tailwind's `.bg-ink`/`.bg-paper`
+ * and is loaded after them, so a background set here silently wins over the
+ * tone a section asked for — which is how the ink hero first rendered cream,
+ * taking every `text-paper` element on it invisible with it.
+ */
+
+@page {
+  size: A4 portrait;
+  margin: 12mm 0;
+}
+
+.br-root {
+  background: var(--paper);
+}
+
+/* Full-bleed bands on screen; the reading column inside each one is capped by
+   the section component itself. */
+.br-section {
+  width: 100%;
+}
+
+@media print {
+  html,
+  body,
+  .br-root {
+    background: #fff !important;
+  }
+
+  /* Backgrounds and coloured type are the design here — the ink bands, the
+     accent headings, the highlight chips — so they must survive Chrome's
+     default "don't print backgrounds" behaviour. The user still has to tick
+     "Background graphics" in the print dialog; this makes it work once they
+     do. */
+  *,
+  *::before,
+  *::after {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .br-no-print {
+    display: none !important;
+  }
+
+  /* Keep a band whole where it fits on one sheet, so a break never lands
+     mid-card. A band taller than a sheet still splits — unavoidable, and
+     preferable to clipping it. */
+  .br-section {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .br-avoid-break {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  /* An ink band that lands at a sheet boundary would otherwise print its
+     colour right to the paper edge on one page and stop mid-air on the next;
+     a little inset keeps each band reading as a block. */
+  .br-doc {
+    padding-block: 2mm;
+  }
+}
