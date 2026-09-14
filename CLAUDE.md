@@ -151,10 +151,10 @@ storage abstraction" below): `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACC
 `R2_BUCKET_NAME` (all server-only), and `AVATAR_STORAGE_PROVIDER` (`"supabase"` default | `"r2"`).
 Unset, avatars keep working exactly as before, stored in Supabase Storage.
 
-Demo login (seeded, no other data): `owner@fitdesk.demo` / `Verify-FinReports-2026!` (reset during
-the Financial Reports pass below — the originally-documented `FitDesk-Demo-2026!` had already gone
-stale before this session, same class of drift P4.7's environment note already flagged; update this
-line again if it drifts further).
+Demo login (seeded, no other data): `owner@fitdesk.demo` / `TempVerify-2026-Retry!` (reset again
+during the dashboard-error-boundary auto-retry pass below — `Verify-FinReports-2026!` had already
+gone stale before this session, same class of drift P4.7's environment note already flagged; update
+this line again if it drifts further).
 
 ## Run it
 
@@ -5093,6 +5093,64 @@ and no real bulk send has run. The two functions are proven against real Postgre
 is the app's own round trip through PostgREST to them — including, specifically, that
 `supabase.rpc()` returns the claimed rows in the shape `claimBatch` expects, and the
 `isMissingFunctionError` fallback path.
+
+### Dashboard error boundary: auto-retry behind a skeleton (no schema change)
+
+Prompted by a real production signature checked against Vercel's runtime error groups and
+Supabase's own gateway logs: 18 requests over 24h failed with `504 Gateway Timeout` at almost
+exactly the same ~5s ceiling, spanning unrelated queries (branches, staff membership,
+notifications, expiring memberships, a payments RPC) and even `/auth/v1/.well-known/jwks.json` — a
+static, cacheable Auth endpoint with no database work. Postgres itself never restarted
+(`pg_postmaster_start_time()` continuous since 2026-09-01, 0 deadlocks/conflicts, no slow-query or
+lock lines in `postgres_logs`), so this is Supabase's compute layer stalling briefly across every
+subsystem at once — most likely free/shared-tier throttling — not a query bug or a code regression
+(the same signature spans 3 separate deployments).
+
+Every one of these already hit `dashboard/error.tsx` (audit finding H-1) rather than crashing the
+app outright — the header/nav survive and the user got a "Try again" card — but this pass makes the
+transient case self-heal instead of showing that card at all.
+
+- **`dashboard/error.tsx`** now auto-retries up to twice behind a `ReconnectingSkeleton` (reusing
+  `Skeleton.tsx`'s shared primitives) before falling back to the existing `ErrorState` card.
+  Deliberately **not** a synchronous retry inside the failing request (unlike
+  `core/db/retryable-error.ts`'s clock-skew/cold-start retry, whose ~150-450ms delays are safe
+  because *those* failures reject fast) — a Gateway Timeout already burns ~5s to fail, dashboard
+  routes have no `maxDuration` override, and stacking a second 5s attempt inside one request risks
+  the platform killing the function outright, which is worse than the screen this avoids. Each
+  retry here is a fresh `reset()` — a new request with its own time budget.
+- **Can't classify the error to skip retrying a real bug**: Next redacts a Server Component error's
+  message to a generic string in production (confirmed both from `node_modules/next/dist/docs` and
+  live — a production browser pass logged `Minified React error #441`, React's own official
+  encoding for exactly this redaction, not a separate defect). So this retries blind; a genuine bug
+  costs a few extra seconds of skeleton before the same card appears, which is judged an acceptable
+  trade for making the transient case (100% of what had shown up in production) invisible instead.
+- **A real bug found while verifying, not by reading the code**: the attempt counter was first
+  written as `useRef`/`useState` on the boundary component itself. Driven in a real signed-in
+  browser (a throwaway always-throwing page, over CDP — see [[verify-in-a-real-browser]]), this
+  measurably never advanced — logging a fresh random instance id on every attempt — because Next
+  mounts a **genuinely new instance** of `error.tsx` every time `reset()` fails again, discarding
+  any per-instance state. That made the naive version retry forever instead of ever reaching the
+  fallback. Fixed by moving the counter into module scope (`RETRY_ATTEMPTS`, keyed by pathname, with
+  a 20s incident window so one route's exhausted retries don't suppress a genuinely new failure on
+  that route minutes later) — the module survives the remount even though the component doesn't.
+- **`next dev`'s Strict Mode double-invocation was ruled out as the cause**, not assumed away: the
+  bug reproduced identically against `next build && next start` (this file's own documented
+  "test against build && start, not dev" rule), which doesn't double-invoke render/effects at all.
+- **Verified live**: the same throwaway page, signed in as the demo owner, driven against a
+  production build — skeleton shows immediately, two silent auto-retries happen (~900ms, ~2200ms),
+  then a stable `ErrorState` card appears by ~2s and stays stable (no flicker back to the skeleton)
+  through 6+ seconds of continued observation. `tsc`/`eslint` clean. The throwaway route and its
+  temporary debug logging were removed afterward.
+- **The demo owner's password had drifted again** (same class of issue P4.7's environment note and
+  the Financial Reports pass both already flagged) — reset via
+  `supabase.auth.admin.updateUserById`, the same legitimate mechanism this app's own code already
+  uses for staff/signup flows, not a raw SQL update. See "Credentials" above for the current value.
+- **Not verified**: a real Supabase Gateway Timeout in production (only a simulated always-throwing
+  page was exercised) — the skeleton-then-retry mechanics are proven, but whether a real 504 clears
+  within the two ~900ms/2200ms windows as consistently as the logged "next request succeeds within
+  milliseconds" pattern suggests is something only real production traffic will confirm. Also not
+  addressed: the underlying Supabase compute stalls themselves, which are infrastructure/plan-tier,
+  not something this change (or any code change) fixes.
 
 ## Not built yet
 
