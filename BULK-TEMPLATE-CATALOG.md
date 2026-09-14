@@ -13,9 +13,10 @@ nothing has to be re-read from screenshots later.
 **Source app identity**: not stated on screen, but the "B_sales_feature" template body says
 *"...Now Active On Your **DGYMBOOK** Account."* — so the reference app is (most likely) DGYMBOOK.
 
-**Status**: 8 screenshots received and cataloged below (batch 1: 5 screenshots, batch 2: 3 more).
-More incoming — this file will be updated as they arrive. Nothing has been built into MyFitDesk
-from this yet; this is capture only.
+**Status**: all 8 screenshots captured (batch 1: 5, batch 2: 3) — screenshot capture is done. The
+"Build plan" section below turned this into a real feature: **Phase 1 (template library) and Phase
+2 (audience selection) are both built**; Phase 3 (automated sending) is still blocked on external
+Meta template approval. See "Build plan" for the full status and what's still open.
 
 ---
 
@@ -442,19 +443,51 @@ something real.
   a real signed-in `/dashboard/communications` page. It's a pure client component with no network
   calls beyond `navigator.clipboard`, so the risk surface is small, but it is unclicked.
 
-### Phase 2 — Audience selection beyond membership status
-The harder, genuinely new piece: today's audience is always "members whose status is X." A template
-like Festival Wishes or Gym Closed needs "everyone," and Referral Discount/Discount On Item plausibly
-need a manual pick. Needs a new audience-selection step (All active members / by branch / manual
-multi-select reusing the existing member search), independent of `deriveBulkReminderCategory()`.
+### Phase 2 — Audience selection, built (2026-09-14)
+Today's Bulk Reminders audience is always "members whose status is X" — a template like Festival
+Wishes or Gym Closed needs "everyone" instead, and Referral Discount/Discount On Item plausibly need
+a manual pick. Built as an audience step inside the same composer sheet Phase 1 added, **not** as a
+new page or a rework of `deriveBulkReminderCategory()`/the category-driven flow, which is untouched:
 
-### Phase 2 — Audience selection beyond membership status (not started)
-Still the harder, genuinely new piece: today's Bulk Reminders audience is always "members whose
-status is X." A template like Festival Wishes or Gym Closed needs "everyone," and Referral
-Discount/Discount On Item plausibly need a manual pick. Needs a new audience-selection step (all
-active members / by branch / manual multi-select reusing the existing member search), independent
-of `deriveBulkReminderCategory()`. Phase 1 sidesteps this entirely — it's a "copy the message and
-send it yourself" tool, not an audience-targeted broadcast.
+- **`src/features/communications/queries.ts`** — `listBranchMembersForBroadcast()`: name + phone for
+  every member on the current branch, capped at 500 and flagged `truncated` past that. Deliberately
+  lighter than `listMembersWithStatus` (no per-member subscription lookup, no avatar resolution) —
+  a broadcast audience needs who to message, not their membership status or photo.
+- **`src/features/communications/actions.ts`** — `listAllBranchMembersForBroadcast()`, the Server
+  Action wrapper the client calls. Read-only, no extra role gate beyond `getSessionContext`/RLS —
+  same precedent as `searchMembersForPayment`, which has none either.
+- **`MessageTemplateLibrary.tsx`'s composer sheet** gained a **One message / Multiple members**
+  toggle. "Multiple members": search-and-add one at a time (reusing `searchMembersForPayment` from
+  `@/features/payments/global-payment-actions` directly — no duplicate search query written), or
+  **Add all members on this branch** in one click; each added person gets their own chip (removable)
+  and their own rendered preview (their real name substituted for `{{member_name}}`, every other
+  placeholder — `{{gym_name}}`, `{{offer_details}}`, etc. — shared across the whole audience, typed
+  once). Each recipient row gets a **Copy** button and, when they have a phone on file, an **Open
+  WhatsApp** button — a real `wa.me/<digits>?text=<message>` deep link, the exact pattern
+  `RemindSheet.tsx` already uses for its own WhatsApp row. There's also **Copy all**, for pasting
+  the whole batch somewhere else (a spreadsheet, a staff handoff) in one action.
+- **Why `wa.me` links need no Meta approval, unlike Phase 3's automated send**: Meta's
+  template-approval requirement is specifically for the **Cloud API** sending a business-initiated
+  message outside the 24h session window — it does not apply to a human tapping through their own
+  WhatsApp/WhatsApp Business app and pressing Send themselves. A `wa.me` link just opens that app
+  with the message pre-filled; the owner still does the sending, one tap per recipient. This is
+  exactly why `RemindSheet.tsx`'s own WhatsApp button has worked with zero Meta setup since long
+  before this feature existed — Phase 2 extends the same honest capability to a whole audience
+  instead of one member at a time, without pretending it's automated.
+- **Still no automated/API-driven send.** Phase 2 is "personalize for many people, then tap through
+  or paste it yourself" — not a bulk broadcast the app fires on its own. That's still Phase 3,
+  still blocked on Meta template approval per gym.
+- **Merged with a parallel session's `0072` fix before this landed** (see "Merged with upstream"
+  below) — `processBulkCommunicationBatch`'s claim query had the exact `PostgREST ignores limit on
+  an UPDATE` bug this file's own header names as a known trap; Phase 2's new code doesn't touch that
+  function at all, but the merge picked up the fix regardless since it shares the same file.
+- **Verified**: `tsc --noEmit`, `eslint` (full repo, 0 errors — same 5 pre-existing `no-img-element`
+  warnings, none in touched files) and `next build` (throwaway placeholder `.env.local`, removed
+  after) all clean, both before and after merging in `origin/main`'s `0071`/`0072`.
+  **Not verified**: no signed-in browser pass, same reason as Phase 1 (no Supabase credentials/
+  egress in this session) — the audience search, "add all," per-recipient rendering and the `wa.me`
+  links are all unclicked against a real signed-in `/dashboard/communications` page with real
+  members.
 
 ### Phase 3 — Real automated delivery (blocked on external approval, not code — not started)
 Every template needs its own **Meta-approved WhatsApp template** in the connected gym's own WABA
@@ -464,7 +497,9 @@ approval process in Meta's WhatsApp Manager; no code can do it. **SMS/MSG91 is n
 this plan at all** (see the owner decision above). Once a template is approved and added to
 `WHATSAPP_TEMPLATES`, wiring it into an automated send means: gate the library card on whether an
 approved mapping exists (same "not configured" degrade-gracefully pattern this app already uses for
-WhatsApp/email/SMS), and build Phase 2's audience picker to actually target the send.
+WhatsApp/email/SMS), and reuse Phase 2's already-built audience picker (`listBranchMembersForBroadcast`
++ the composer's recipient list) as the actual send target — Phase 2 already produces exactly the
+`{id, name, phone}[]` list an automated sender would iterate.
 
 ### Credit cost
 `referenceCreditCost` is stored on each static template purely as **context from the source app**
@@ -483,13 +518,12 @@ scope; the template itself is channel-agnostic copy).
 documented above (empty body, 1 credit, self-referential/internal description).
 
 ### Open decisions — resolved vs. still open
-1. ~~Which phase to build first~~ — **resolved**: Phase 1 (library + copy-to-clipboard, no real
-   sends, no audience targeting) built first, since it needed neither Meta approval nor an
-   audience-picker redesign.
+1. ~~Which phase to build first~~ — **resolved**: Phase 1 (library + copy-to-clipboard), then Phase
+   2 (audience selection + per-recipient personalization), both built without needing Meta approval.
 2. **PAR-Q Form Share still has no real feature behind it** — still open. MyFitDesk has no
    health-screening form builder, so `{{link}}` is just a free-text field the owner fills in with
-   their own external link (a Google Form, say) at compose time. No change needed for Phase 1 (it's
-   a copy tool either way); revisit if Phase 3 is ever built for this specific template.
+   their own external link (a Google Form, say) at compose time. No change needed for Phase 1/2
+   (both are copy/compose tools either way); revisit if Phase 3 is ever built for this template.
 3. ~~Should templates be owner-editable~~ — **resolved for now**: no. Built as static code
    (`template-library.ts`), matching `DEFAULT_BULK_MESSAGES`/`WHATSAPP_TEMPLATES`'s existing
    precedent. Revisit if an owner actually asks to customize wording.
@@ -497,5 +531,22 @@ documented above (empty body, 1 credit, self-referential/internal description).
 5. **Real credit pricing** — still open, and moot until Phase 3 exists (see "Credit cost" above).
 
 ### Status
-**Phase 1 is built and verified by `tsc`/`eslint`/`next build` (no signed-in browser pass — see
-above).** Phases 2 and 3 are still just the spec above, not started.
+**Phase 1 and Phase 2 are both built** — library browsing, per-template composer, and now audience
+selection (search-and-add, add-everyone-on-this-branch, per-recipient copy/WhatsApp, copy-all) —
+verified by `tsc`/`eslint`/`next build` (no signed-in browser pass — see each phase's own section
+above for why). **Phase 3 (automated, API-driven delivery) is still just the spec above, not
+started** — it needs Meta template approval per gym before there's anything for code to wire up.
+
+### Merged with upstream
+While Phase 2 was being built, a parallel session landed migrations `0071` (narrows
+`notifications_select` so a trainer can no longer read payment-notification rows via direct
+PostgREST, closing the gap the `0070` Overview-alerts pass had flagged but only patched at the app
+layer) and `0072` (fixes a real bug in this same feature's `processBulkCommunicationBatch`: its
+recipient-claim query used a PostgREST `UPDATE … .limit()`, which PostgREST silently ignores — the
+exact "PostgREST ignores limit on an UPDATE" trap this repo's own CLAUDE.md header already warns
+about for this table by name. A run bigger than one batch got permanently wedged: every recipient
+flipped to `'sending'` on the first poll, only `BATCH_SIZE` of them were ever actually sent, and the
+rest sat in a status nothing looked for again). This branch merged `origin/main` (commit `7345bf1`)
+before pushing onward — Phase 2's new code doesn't touch `processBulkCommunicationBatch` itself, but
+the merge was needed regardless since both changes land in `communications/actions.ts`. Verified
+clean (`tsc`/`eslint`/`next build`) both before and after the merge.
