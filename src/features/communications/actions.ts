@@ -12,13 +12,48 @@ import { smsTemplateIdFor } from "@/core/sms/config";
 import { sendTemplateSms } from "@/core/sms/msg91";
 import { sendWhatsAppMessage } from "@/features/whatsapp/messaging-service";
 import type { WhatsAppTemplateKey } from "@/features/whatsapp/templates";
-import { listBulkReminderCandidates, getBulkMessageTemplates, type BulkCandidate } from "./queries";
+import {
+  listBulkReminderCandidates,
+  getBulkMessageTemplates,
+  listBranchMembersForBroadcast,
+  type BulkCandidate,
+  type BroadcastMember,
+} from "./queries";
 import { BULK_CATEGORY_LABELS, type TemplateVars } from "./templates";
 
 type Channel = "sms" | "whatsapp";
 
 function requireOwner(role: string): string | null {
   return role === "owner" ? null : "Only the gym owner can send bulk reminders.";
+}
+
+export type BroadcastAudienceResult =
+  | { ok: true; members: BroadcastMember[]; truncated: boolean }
+  | { ok: false; error: string };
+
+/**
+ * Backs the message library composer's "Add all members on this branch"
+ * audience option (see features/communications/components/MessageTemplateLibrary.tsx).
+ * Read-only — no role gate beyond what getSessionContext/RLS already apply,
+ * matching searchMembersForPayment's own precedent (features/payments/
+ * global-payment-actions.ts), since this exposes nothing a member search
+ * already available on this branch doesn't.
+ */
+export async function listAllBranchMembersForBroadcast(): Promise<BroadcastAudienceResult> {
+  const ctx = await getSessionContext();
+  if (!ctx.currentBranch) return { ok: false, error: "No branch selected." };
+
+  const supabase = await createClient();
+  try {
+    const { members, truncated } = await listBranchMembersForBroadcast(
+      supabase,
+      ctx.organization.id,
+      ctx.currentBranch.id,
+    );
+    return { ok: true, members, truncated };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Couldn't load members." };
+  }
 }
 
 const startSchema = z.object({

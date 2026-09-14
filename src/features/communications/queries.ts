@@ -149,6 +149,49 @@ export async function getChannelAvailability(
   };
 }
 
+export type BroadcastMember = { id: string; name: string; phone: string | null };
+
+const MAX_BROADCAST_MEMBERS = 500;
+
+/**
+ * Every member on this branch, name + phone only — the "everyone" audience
+ * a general-purpose message library template needs (a Festival Wishes or
+ * Gym Closed notice isn't scoped to renewal status the way
+ * listBulkReminderCandidates is). Deliberately lighter than
+ * listMembersWithStatus: no per-member subscription lookup or avatar
+ * resolution, since a broadcast audience list only needs who to message,
+ * not their membership status.
+ *
+ * Capped at MAX_BROADCAST_MEMBERS (well under listMembersWithStatus's own
+ * 2000-row fetch cap) because this list is meant to be rendered as rows in
+ * a sheet with a per-row action, not paginated like the Members screen —
+ * `truncated` tells the caller when to say so.
+ */
+export async function listBranchMembersForBroadcast(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+): Promise<{ members: BroadcastMember[]; truncated: boolean }> {
+  const { data, error } = await supabase
+    .from("members")
+    .select("id, first_name, last_name, phone_e164")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .is("deleted_at", null)
+    .order("first_name", { ascending: true })
+    .limit(MAX_BROADCAST_MEMBERS);
+
+  if (error) throw new Error(`Failed to load members: ${error.message}`);
+
+  const members = (data ?? []).map((m) => ({
+    id: m.id,
+    name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
+    phone: m.phone_e164,
+  }));
+
+  return { members, truncated: members.length >= MAX_BROADCAST_MEMBERS };
+}
+
 export type BulkRunRow = {
   id: string;
   channel: "sms" | "whatsapp";
