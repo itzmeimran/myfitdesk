@@ -4872,14 +4872,33 @@ insert using A's `user_id` is refused **42501**; B's own row defaults to visible
 reads 0. The lead follow-up semantics were also checked against real rows: 7 leads in, exactly the 3
 right ones out — overdue and due-today counted, tomorrow/no-date/converted/lost excluded.
 
-**Not verified**: this session had **no egress to Supabase** (`curl` returns 000, the documented
-remote-session gotcha) so **migration `0070` has not been applied to the live project**, and there
-was **no signed-in browser pass** — the strip, the new Collected figures, the activity feed and both
-halves of the persisted eye toggle are type-checked, production-built, unit-tested and
-locally-Postgres-verified but **unclicked**. Apply `0070`, then: hide the amounts on Overview, reload,
-and confirm they are still hidden; check the Settings toggle agrees; and confirm the strip's counts
-match what Inventory, Leads and Payments each show. Nothing is waiting on the owner beyond applying
-the migration.
+**Paste-ready scripts**: `supabase/apply/0070_combined.sql` (the migration with a transaction
+wrapper) and `supabase/apply/0070_verify.sql` (strictly read-only, prints a PASS/FAIL table), same
+convention as `0069`. Both were exercised against a local replica carrying `0001`–`0069` before being
+handed over — including the property that actually makes a verify script worth running: it reports
+**FAIL** on all four column checks *before* the migration is applied, so a pass means something. After
+applying, 10/10 PASS; a second run of the apply script raises the expected NOTICE, skips, and the
+verify still reads 10/10 with 0 FAIL; and a preference row saved *before* `0070` keeps all four of its
+custom values and picks up `hide_financial_amounts = false`.
+
+**Deploy order is not load-bearing here** (unlike `0046`): the app reads the column through
+`select("*")` with a `?? false` fallback and its write path retries without it on
+`isMissingColumnError`, so the deployed code works either side of the migration — the only difference
+is whether the eye toggle survives a reload.
+
+**Migration `0070` has since been applied to the live project** (by the owner via the SQL Editor —
+this session had no DDL path or egress to Supabase, same as every other migration noted this way in
+this file). Not independently re-confirmed from here, so the PASS/FAIL table is what the owner ran to
+confirm it landed, not something this session observed.
+
+**Still not verified**: there was **no signed-in browser pass** — the strip, the new Collected
+figures, the activity feed and both halves of the persisted eye toggle are type-checked,
+production-built, unit-tested (35/35) and locally-Postgres-verified but **unclicked**. Worth doing on
+the live site: hide the amounts on Overview, reload, confirm they are still hidden; check Settings →
+Personal preferences agrees; and confirm the strip's counts match what Inventory, Leads and Payments
+each show. The phone-width chrome (bottom tabs / drawer) was not exercised either, and no non-owner
+session was driven through the new surfaces — the staff/trainer gates are reasoned from their role
+checks and the unit tests, not clicked.
 
 ## Not built yet
 
@@ -4902,6 +4921,17 @@ above. Still to build:
    reminder per gym's own configured lead time, with `/api/cron/whatsapp-queue` to drain a larger
    backlog on demand. **Still never sent:** `payment_failed` — there is a template, but this schema
    has no failed-payment state to trigger it from.
+4. **Narrowing `notifications_select` so a trainer cannot read payment notifications at all.**
+   `payment_received`/`payment_refunded` carry the formatted amount as their entire description and
+   that policy (`0016`/`0045`) is scoped to the organization and nothing finer, so a trainer calling
+   PostgREST directly still reads a running log of the gym's takings — exactly what P0.2's narrowing
+   of `payments_select` exists to prevent. The `0070` pass stopped the **app** from displaying them
+   (`features/notifications/visibility.ts`, applied on both `/dashboard/notifications` and Overview's
+   feed, with tests), but that is presentation, not enforcement. The real fix is a migration adding a
+   type-aware condition to `notifications_select` — mirroring how `0025` narrowed `payments_select`
+   — and it needs care: the notifications bell, the unread-count RPC and `ReportBadgesProvider`'s
+   realtime subscription all read this table, so narrowing it must not silently zero a badge for
+   staff who legitimately see non-payment activity.
 
 ## Known gotchas
 
