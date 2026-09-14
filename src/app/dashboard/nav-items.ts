@@ -19,6 +19,7 @@ import {
   WhatsAppIcon,
   OperationsIcon,
   TrendUpIcon,
+  WarningIcon,
   type IconType,
 } from "@/core/ui/icons";
 import { REPORT_CATEGORIES, type ReportCategoryId } from "@/features/financial-reports/catalog";
@@ -119,6 +120,12 @@ export const NAV_ITEMS: NavItem[] = [
     icon: OperationsIcon,
     children: [
       { href: "/dashboard/payments", label: "Payments", icon: PaymentsIcon },
+      // Owner+staff, matching members_select — a tighter, per-member view of
+      // exactly who is about to lapse or just did, with a one-tap manual
+      // WhatsApp link plus the automated-message toggle (owner-only within
+      // the page itself). Sits beside Bulk Reminders rather than replacing
+      // it: this is a daily follow-up list, Bulk Reminders is a mass send.
+      { href: "/dashboard/expiry-watch", label: "Expiry Watch", icon: WarningIcon, roles: ["owner", "staff"] },
       // Owner-only (req 9 of the bulk-communication spec: "prefer owner-only
       // access unless the existing permission model already supports granular
       // communication permissions" — it doesn't, so this follows Financial

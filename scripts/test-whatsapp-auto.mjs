@@ -20,11 +20,15 @@ process.env.WHATSAPP_SYSTEM_USER_TOKEN ??= "test-system-user-token";
 import assert from "node:assert/strict";
 import { createFakeSupabase } from "./lib/fake-supabase.mjs";
 
-const { enqueueExpiryRemindersForOrganization, reminderOffsets, resolveReminderBudget } = await import(
-  "@/features/whatsapp/expiry-reminders"
-);
+const {
+  enqueueExpiryRemindersForOrganization,
+  enqueueExpiredRemindersForOrganization,
+  reminderOffsets,
+  resolveReminderBudget,
+} = await import("@/features/whatsapp/expiry-reminders");
 const { resolveAutoNotificationState, sendAutoPaymentReceipt } = await import("@/features/whatsapp/auto-notifications");
 const { drainWhatsAppQueue } = await import("@/features/whatsapp/queue");
+const { RECENTLY_EXPIRED_DAYS } = await import("@/core/membership/status");
 
 // ── A programmable fake for graph.facebook.com ─────────────────────────────
 
@@ -742,6 +746,110 @@ await test("P11: a receipt row is created already claimed, so the queue worker c
   // matters is that it was never insertable as 'queued' while the caller was
   // still about to dispatch it inline.
   assert.equal(row.attempts, 1, "the inline attempt is recorded, so a later claim is attempt 2, not a duplicate first");
+});
+
+// ════════════════════════════════════════════════════════════════════════════
+// 9. The post-expiry message (0073) — one shot, RECENTLY_EXPIRED_DAYS after
+//    end_date, independent of the ladder above.
+// ════════════════════════════════════════════════════════════════════════════
+
+const expiredFor = (supabase) =>
+  (supabase.db.tables.whatsapp_messages ?? []).filter(
+    (m) => m.origin === "cron_reminder" && m.template_name === "membership_expired",
+  );
+
+await test("EXP1: a membership that lapsed the configured number of days ago gets exactly one message", async () => {
+  const supabase = build([{ id: "m1", daysOut: -RECENTLY_EXPIRED_DAYS }]);
+  const summary = await enqueueExpiredRemindersForOrganization(supabase, ORG_ROW);
+  assert.equal(summary.queued, 1);
+  const [msg] = expiredFor(supabase);
+  assert.equal(msg.reminder_offset_days, -RECENTLY_EXPIRED_DAYS, "negative — days AFTER expiry, not before");
+  assert.equal(msg.reminder_due_date, plusDays(TODAY, -RECENTLY_EXPIRED_DAYS), "anchored on the expiry date itself");
+  assert.equal(msg.subscription_id, "sub-m1");
+  assert.equal(msg.status, "queued");
+});
+
+await test("EXP2: not yet at the window — lapsed only 1 day ago — gets nothing", async () => {
+  const supabase = build([{ id: "m1", daysOut: -1 }]);
+  const summary = await enqueueExpiredRemindersForOrganization(supabase, ORG_ROW);
+  assert.equal(summary.queued, 0);
+  assert.equal(expiredFor(supabase).length, 0);
+});
+
+await test("EXP3: past the window — lapsed longer ago than the configured days — gets nothing (one shot, not a catch-up)", async () => {
+  const supabase = build([{ id: "m1", daysOut: -(RECENTLY_EXPIRED_DAYS + 3) }]);
+  const summary = await enqueueExpiredRemindersForOrganization(supabase, ORG_ROW);
+  assert.equal(summary.queued, 0);
+  assert.equal(expiredFor(supabase).length, 0);
+});
+
+await test("EXP4: re-running the same day never re-sends the same membership", async () => {
+  const supabase = build([{ id: "m1", daysOut: -RECENTLY_EXPIRED_DAYS }]);
+  await enqueueExpiredRemindersForOrganization(supabase, ORG_ROW);
+  const second = await enqueueExpiredRemindersForOrganization(supabase, ORG_ROW);
+  assert.equal(second.queued, 0);
+  assert.equal(second.duplicate, 1);
+  assert.equal(expiredFor(supabase).length, 1);
+});
+
+await test("EXP5: a renewed member is never told their membership expired", async () => {
+  const supabase = build([{ id: "m1", daysOut: -RECENTLY_EXPIRED_DAYS }]);
+  const old = supabase.db.tables.member_subscriptions.find((s) => s.id === "sub-m1");
+  supabase.db.tables.member_subscriptions.push({
+    id: "sub-m1-renewal",
+    organization_id: ORG,
+    member_id: "m1",
+    group_id: "grp-main",
+    status: "active",
+    deleted_at: null,
+    start_date: plusDays(old.end_date, 1),
+    end_date: plusDays(old.end_date, 31),
+    plan_name_snapshot: "Monthly",
+  });
+  const summary = await enqueueExpiredRemindersForOrganization(supabase, ORG_ROW);
+  assert.equal(summary.queued, 0);
+  assert.equal(summary.skippedRenewed, 1);
+  assert.equal(expiredFor(supabase).length, 0);
+});
+
+await test("EXP6: no credits — nothing is queued, nothing is charged", async () => {
+  const supabase = build([{ id: "m1", daysOut: -RECENTLY_EXPIRED_DAYS }], { credits: 0 });
+  const summary = await enqueueExpiredRemindersForOrganization(supabase, ORG_ROW);
+  assert.equal(summary.queued, 0);
+  assert.equal(expiredFor(supabase).length, 0);
+});
+
+await test("EXP7: no phone on file is skipped, not an error", async () => {
+  const supabase = build([{ id: "m1", daysOut: -RECENTLY_EXPIRED_DAYS, phone: null }]);
+  const summary = await enqueueExpiredRemindersForOrganization(supabase, ORG_ROW);
+  assert.equal(summary.queued, 0);
+  assert.equal(summary.skippedNoPhone, 1);
+});
+
+await test("EXP8: the before-expiry ladder and the post-expiry message never collide for the same membership", async () => {
+  // A member exactly at the ladder's day-3 rung, run alongside a different
+  // member exactly at the post-expiry window — two independent switches,
+  // one queue, no shared dedupe key between them.
+  const supabase = build([
+    { id: "ladder-member", daysOut: 3 },
+    { id: "expired-member", daysOut: -RECENTLY_EXPIRED_DAYS },
+  ]);
+  await enqueueExpiryRemindersForOrganization(supabase, ORG_ROW, 3);
+  await enqueueExpiredRemindersForOrganization(supabase, ORG_ROW);
+
+  const ladderMsgs = remindersFor(supabase).filter((m) => m.template_name === "membership_expiry");
+  const expiredMsgs = expiredFor(supabase);
+  assert.equal(ladderMsgs.length, 1);
+  assert.equal(expiredMsgs.length, 1);
+  assert.equal(ladderMsgs[0].reminder_offset_days, 3);
+  assert.equal(expiredMsgs[0].reminder_offset_days, -RECENTLY_EXPIRED_DAYS);
+});
+
+await test("EXP9: multi-tenant isolation holds for the post-expiry message too", async () => {
+  const supabase = build([{ id: "m1", daysOut: -RECENTLY_EXPIRED_DAYS, org: ORG_B }]);
+  const summary = await enqueueExpiredRemindersForOrganization(supabase, ORG_ROW);
+  assert.equal(summary.queued, 0, "org-2's expiring member is invisible to org-1's run");
+  assert.equal(expiredFor(supabase).length, 0);
 });
 
 // ── Report ──────────────────────────────────────────────────────────────────

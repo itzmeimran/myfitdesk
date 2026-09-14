@@ -861,6 +861,7 @@ export type Database = {
           expiry_reminder_enabled: boolean;
           expiry_reminder_days: number;
           auto_notifications_enabled: boolean;
+          expired_reminder_enabled: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -882,6 +883,7 @@ export type Database = {
           expiry_reminder_enabled?: boolean;
           expiry_reminder_days?: number;
           auto_notifications_enabled?: boolean;
+          expired_reminder_enabled?: boolean;
         };
         Update: Partial<Database["public"]["Tables"]["whatsapp_integrations"]["Insert"]>;
         Relationships: [];

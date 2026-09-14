@@ -1,0 +1,205 @@
+import Link from "next/link";
+import { getSessionContext } from "@/core/auth/get-session-context";
+import { createClient } from "@/core/db/server-client";
+import { resolveBranchParam } from "@/core/navigation/branch-param";
+import { formatIsoDateForDisplay } from "@/core/dates/add-days";
+import { RECENTLY_EXPIRED_DAYS, UPCOMING_EXPIRY_WATCH_DAYS } from "@/core/membership/status";
+import {
+  listExpiryWatchMembers,
+  getExpiryWatchAutomationSummary,
+  type ExpiryWatchMember,
+} from "@/features/expiry-watch/queries";
+import {
+  relativeDayLabel,
+  buildExpiryWatchWhatsAppLink,
+  buildExpiredMessage,
+  buildExpiringMessage,
+} from "@/features/expiry-watch/message";
+import { ExpiredReminderToggle } from "@/features/expiry-watch/components/ExpiredReminderToggle";
+import { WhatsAppIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
+
+export default async function ExpiryWatchPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ branch?: string }>;
+}) {
+  const ctx = await getSessionContext(resolveBranchParam(await searchParams));
+
+  if (!ctx.currentBranch) {
+    return <div className="px-4 py-10 text-center text-sm text-mute">No branch to show expiry alerts for yet.</div>;
+  }
+
+  const supabase = await createClient();
+  const [{ recentlyExpired, expiringSoon }, automation] = await Promise.all([
+    listExpiryWatchMembers(
+      supabase,
+      ctx.organization.id,
+      ctx.currentBranch.id,
+      ctx.currentBranch.timezone,
+      RECENTLY_EXPIRED_DAYS,
+      UPCOMING_EXPIRY_WATCH_DAYS,
+    ),
+    getExpiryWatchAutomationSummary(supabase, ctx.organization.id),
+  ]);
+
+  return (
+    <div className="flex flex-col gap-6 px-4 py-5 md:px-8 md:py-8">
+      <div className="flex flex-col gap-1">
+        <h1 className="font-display text-[22px] tracking-[-0.02em]">Expiry Watch</h1>
+        <p className="text-[12px] text-mute">
+          Members on {ctx.currentBranch.name} who lapsed in the last {RECENTLY_EXPIRED_DAYS} days without renewing,
+          or whose membership ends within the next {UPCOMING_EXPIRY_WATCH_DAYS}.
+        </p>
+      </div>
+
+      <AutomationCard ctx={ctx} automation={automation} />
+
+      <Section
+        title={`Recently expired (last ${RECENTLY_EXPIRED_DAYS} days)`}
+        emptyText="Nobody has lapsed recently."
+        members={recentlyExpired}
+        gymName={ctx.organization.name}
+        kind="expired"
+      />
+
+      <Section
+        title={`Expiring soon (next ${UPCOMING_EXPIRY_WATCH_DAYS} days)`}
+        emptyText="Nothing coming up."
+        members={expiringSoon}
+        gymName={ctx.organization.name}
+        kind="expiring"
+      />
+    </div>
+  );
+}
+
+function AutomationCard({
+  ctx,
+  automation,
+}: {
+  ctx: Awaited<ReturnType<typeof getSessionContext>>;
+  automation: Awaited<ReturnType<typeof getExpiryWatchAutomationSummary>>;
+}) {
+  return (
+    <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
+      <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Automatic WhatsApp</span>
+
+      {!automation.connected ? (
+        <p className="text-[12px] leading-relaxed text-mute">
+          Connect WhatsApp in{" "}
+          <Link href="/dashboard/whatsapp" className="font-bold text-ink underline underline-offset-2">
+            Operations → WhatsApp
+          </Link>{" "}
+          to send these messages automatically instead of by hand.
+        </p>
+      ) : ctx.role === "owner" ? (
+        <>
+          <ExpiredReminderToggle
+            initialEnabled={automation.expiredReminderEnabled}
+            disabled={!automation.autoNotificationsEnabled}
+          />
+          {!automation.autoNotificationsEnabled ? (
+            <p className="text-[11px] text-mute">
+              Turn on &ldquo;Send WhatsApp automatically&rdquo; in{" "}
+              <Link href="/dashboard/whatsapp" className="font-bold text-ink underline underline-offset-2">
+                WhatsApp settings
+              </Link>{" "}
+              first.
+            </p>
+          ) : (
+            <p className="text-[11px] leading-relaxed text-mute">
+              {automation.expiryReminderEnabled ? (
+                <>
+                  Members expiring soon already get an automatic reminder {automation.expiryReminderDays} day
+                  {automation.expiryReminderDays === 1 ? "" : "s"} before their date.
+                </>
+              ) : (
+                <>
+                  Turn on expiry reminders in{" "}
+                  <Link href="/dashboard/whatsapp" className="font-bold text-ink underline underline-offset-2">
+                    WhatsApp settings
+                  </Link>{" "}
+                  to message members expiring soon automatically too.
+                </>
+              )}{" "}
+              Balance: {automation.creditBalance} credit{automation.creditBalance === 1 ? "" : "s"}.
+            </p>
+          )}
+        </>
+      ) : (
+        <p className="text-[12px] text-mute">
+          Automatic expired-member messages are currently{" "}
+          <span className="font-bold text-ink">{automation.expiredReminderEnabled ? "on" : "off"}</span>. Only the
+          gym owner can change this.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Section({
+  title,
+  emptyText,
+  members,
+  gymName,
+  kind,
+}: {
+  title: string;
+  emptyText: string;
+  members: ExpiryWatchMember[];
+  gymName: string;
+  kind: "expired" | "expiring";
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">{title}</span>
+        <span className="text-[11px] font-bold text-mute">{members.length}</span>
+      </div>
+
+      {members.length === 0 ? (
+        <p className="border-[1.5px] border-line px-3 py-6 text-center text-[12px] text-mute">{emptyText}</p>
+      ) : (
+        <div className="flex flex-col divide-y-[1.5px] divide-line border-[1.5px] border-line">
+          {members.map((m) => (
+            <MemberRow key={m.memberId} member={m} gymName={gymName} kind={kind} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MemberRow({ member, gymName, kind }: { member: ExpiryWatchMember; gymName: string; kind: "expired" | "expiring" }) {
+  const endDateLabel = formatIsoDateForDisplay(member.endDate);
+  const message =
+    kind === "expired"
+      ? buildExpiredMessage(member.name || "there", gymName, endDateLabel)
+      : buildExpiringMessage(member.name || "there", gymName, endDateLabel, member.daysFromToday);
+
+  return (
+    <div className="flex items-center justify-between gap-3 px-3 py-3">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="truncate text-[13px] font-bold">{member.name || "Unnamed member"}</span>
+        <span className="text-[11px] text-mute">
+          {member.planName ?? "No plan"} · {endDateLabel} · {relativeDayLabel(member.daysFromToday)}
+        </span>
+      </div>
+
+      {member.phone ? (
+        <a
+          href={buildExpiryWatchWhatsAppLink(member.phone, message)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex flex-shrink-0 items-center gap-1.5 border-[1.5px] border-ink px-3 py-2 text-[11px] font-bold text-ink hover:bg-ink hover:text-paper"
+        >
+          <WhatsAppIcon size={ICON_SIZE.button} aria-hidden />
+          WhatsApp
+        </a>
+      ) : (
+        <span className="flex-shrink-0 text-[10.5px] text-mute">No phone</span>
+      )}
+    </div>
+  );
+}
