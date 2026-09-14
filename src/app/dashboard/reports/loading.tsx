@@ -23,7 +23,7 @@ export default function ReportsLoading() {
         <SkelBlock className="h-9 w-28" />
       </div>
       <SkelBlock className="h-10 w-full max-w-md" />
-      <div className="flex gap-5 border-b border-line pb-3">
+      <div className="flex gap-7 pb-2.5">
         <SkelBlock className="h-3 w-24" />
         <SkelBlock className="h-3 w-28" />
         <SkelBlock className="h-3 w-24" />
