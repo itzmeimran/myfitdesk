@@ -316,15 +316,23 @@ export type EnqueueReminderInput = {
    * day it goes out. This is what makes a renewal reset the cycle for free:
    * the renewed term has a different end date, so it gets its own ladder. */
   reminderDueDate: string;
-  /** Which rung of the ladder: 3 = "expires in 3 days", 2, then 1. */
+  /** Which rung of the reminder this is. Positive = days BEFORE expiry (the
+   * ladder: 3 = "expires in 3 days", 2, then 1). Negative = days AFTER
+   * expiry (0073's single "membership expired" message). Never 0. */
   offsetDays: number;
+  /** Defaults to the before-expiry ladder's own template. 0073's
+   * post-expiry message passes "membership_expired" instead — same queue,
+   * same dedupe key shape, just a different template and a negative
+   * offsetDays. */
+  templateKey?: "membership_expiry" | "membership_expired";
   variables: string[];
 };
 
 export type EnqueueOutcome = "queued" | "duplicate";
 
 /**
- * Claims the dedupe key for one automated expiry reminder and queues it.
+ * Claims the dedupe key for one automated membership reminder (before- or
+ * after-expiry) and queues it.
  *
  * The INSERT itself is the claim — there is no read-then-write window to
  * race. The unique index whatsapp_messages_reminder_dedupe_uq (migration
@@ -335,13 +343,15 @@ export type EnqueueOutcome = "queued" | "duplicate";
  * rather than inserting a second row. That holds for a duplicate cron run,
  * two invocations overlapping mid-deploy, a retry after a timeout, and a
  * re-run of the same calendar day, because none of them can produce a
- * different key.
+ * different key. `template_name` is part of that key too, so the ladder's
+ * "expires in N days" rows and 0073's "expired" row for the same membership
+ * and expiry date can never collide with each other.
  */
 export async function enqueueWhatsAppReminder(
   supabase: Client,
   input: EnqueueReminderInput,
 ): Promise<EnqueueOutcome | { error: string }> {
-  const templateDef = WHATSAPP_TEMPLATES.membership_expiry;
+  const templateDef = WHATSAPP_TEMPLATES[input.templateKey ?? "membership_expiry"];
   const { error } = await supabase.from("whatsapp_messages").insert({
     organization_id: input.organizationId,
     member_id: input.memberId,

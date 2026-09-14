@@ -5,7 +5,7 @@ import { enqueueWhatsAppReminder } from "@/features/whatsapp/queue";
 import { getWhatsAppCreditRate, getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
 import { findRenewedTermKeys } from "@/features/subscriptions/renewed-members";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
-import { addDaysIso, todayIsoInTimeZone } from "@/core/membership/status";
+import { addDaysIso, todayIsoInTimeZone, RECENTLY_EXPIRED_DAYS } from "@/core/membership/status";
 
 /**
  * Discovery for the automated membership-expiry reminder ladder: decide who
@@ -193,6 +193,111 @@ export async function enqueueExpiryRemindersForOrganization(
       // Already handled by an earlier run today, or by one running
       // concurrently — the unique index decided that, not a read here, so it
       // holds under any amount of overlap. Costs no credit and no budget.
+      summary.duplicate += 1;
+    } else {
+      throw new Error(outcome.error);
+    }
+  }
+
+  return summary;
+}
+
+/**
+ * Discovery for the independent post-expiry message (migration 0073,
+ * `whatsapp_integrations.expired_reminder_enabled`): one automatic
+ * "membership expired" WhatsApp message per membership, exactly
+ * `RECENTLY_EXPIRED_DAYS` after it lapsed — not a ladder, a single message,
+ * matching what the Expiry Watch page (src/app/dashboard/expiry-watch)
+ * itself shows as "recently expired".
+ *
+ * Deliberately its own function rather than a parameter on
+ * `enqueueExpiryRemindersForOrganization`: that one's ladder walks a
+ * *range* of due dates derived from `reminderDays`; this looks for exactly
+ * one due date (today minus the fixed window) and a different template, and
+ * keeping them separate is what lets each half of the master switch's two
+ * sub-toggles (`expiry_reminder_enabled` vs `expired_reminder_enabled`) be
+ * turned on independently without one's logic leaking into the other's.
+ */
+export async function enqueueExpiredRemindersForOrganization(
+  supabase: Client,
+  org: ReminderOrganization,
+  /** Same test seam as the ladder's own `todayOverride` — production never
+   * passes it. */
+  todayOverride?: string,
+): Promise<ReminderRunSummary> {
+  const todayStr = todayOverride ?? todayIsoInTimeZone(org.default_timezone);
+  const expiredOnDate = addDaysIso(todayStr, -RECENTLY_EXPIRED_DAYS);
+
+  // Same reasoning as the ladder: check the budget before touching a single
+  // member row, so a gym with no credits left costs nothing per run.
+  const budget = await resolveReminderBudget(supabase, org.id);
+  if (budget <= 0) return { ...EMPTY_REMINDER_SUMMARY };
+
+  const { data: subs, error: subsError } = await supabase
+    .from("member_subscriptions")
+    .select("id, member_id, group_id, end_date")
+    .eq("organization_id", org.id)
+    .eq("status", "active")
+    .is("deleted_at", null)
+    .eq("end_date", expiredOnDate);
+  if (subsError) throw new Error(subsError.message);
+
+  const expiredSubs = (subs ?? []) as ReminderSubscription[];
+  if (expiredSubs.length === 0) return { ...EMPTY_REMINDER_SUMMARY };
+
+  // Same "already renewed" guard as the ladder, and for the same reason: a
+  // member who renewed holds a later, chained term in the same group, so a
+  // member never gets told their membership "expired" once they have
+  // already paid for the next one.
+  const renewedKeys = await findRenewedTermKeys(supabase, org.id, expiredSubs);
+  const keyFor = (s: ReminderSubscription) => (s.group_id ? `${s.member_id}:${s.group_id}` : s.member_id);
+
+  const eligibleSubs = expiredSubs.filter((s) => !renewedKeys.has(keyFor(s)));
+  const skippedRenewed = expiredSubs.length - eligibleSubs.length;
+  if (eligibleSubs.length === 0) return { ...EMPTY_REMINDER_SUMMARY, skippedRenewed };
+
+  const memberIds = [...new Set(eligibleSubs.map((s) => s.member_id))];
+  const { data: members, error: membersError } = await supabase
+    .from("members")
+    .select("id, first_name, last_name, phone_e164")
+    .in("id", memberIds)
+    // A deleted/archived member is never messaged, same as the ladder.
+    .is("deleted_at", null);
+  if (membersError) throw new Error(membersError.message);
+
+  const membersById = new Map((members ?? []).map((m) => [m.id, m]));
+
+  const summary: ReminderRunSummary = { ...EMPTY_REMINDER_SUMMARY, skippedRenewed };
+  let remaining = budget;
+
+  for (const sub of eligibleSubs) {
+    const member = membersById.get(sub.member_id);
+    if (!member?.phone_e164) {
+      summary.skippedNoPhone += 1;
+      continue;
+    }
+
+    if (remaining <= 0) {
+      summary.skippedNoCredits += 1;
+      continue;
+    }
+
+    const memberName = [member.first_name, member.last_name].filter(Boolean).join(" ") || "there";
+    const outcome = await enqueueWhatsAppReminder(supabase, {
+      organizationId: org.id,
+      memberId: sub.member_id,
+      subscriptionId: sub.id,
+      phoneNumberE164: member.phone_e164,
+      reminderDueDate: sub.end_date,
+      offsetDays: -RECENTLY_EXPIRED_DAYS,
+      templateKey: "membership_expired",
+      variables: [memberName, org.name, formatIsoDateForDisplay(sub.end_date)],
+    });
+
+    if (outcome === "queued") {
+      summary.queued += 1;
+      remaining -= 1;
+    } else if (outcome === "duplicate") {
       summary.duplicate += 1;
     } else {
       throw new Error(outcome.error);

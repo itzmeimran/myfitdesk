@@ -3,6 +3,20 @@ export type MembershipStatus = "Active" | "Expiring" | "Expired" | "Frozen" | "N
 /** How many days out a still-live membership counts as "expiring soon". */
 export const EXPIRING_SOON_DAYS = 7;
 
+/** How many days after `end_date` a lapsed membership still counts as
+ * "recently expired" on the Expiry Watch page (src/app/dashboard/expiry-watch)
+ * and its automated post-expiry WhatsApp message
+ * (whatsapp_integrations.expired_reminder_enabled). Deliberately independent
+ * of `EXPIRING_SOON_DAYS`/the org's own grace period — this is a fixed,
+ * short "did this person actually fall through the cracks" window, not a
+ * billing/grace concept. */
+export const RECENTLY_EXPIRED_DAYS = 2;
+
+/** How many days out a still-live membership counts as "expiring" on the
+ * Expiry Watch page — a tighter, more urgent window than `EXPIRING_SOON_DAYS`
+ * (which drives the Overview tile and its 7-day list). */
+export const UPCOMING_EXPIRY_WATCH_DAYS = 3;
+
 /** Statuses whose `end_date` still describes a real term the member holds.
  * `cancelled` terms are superseded (see sellMembership) and never counted;
  * `expired` is honoured wherever it appears, even though nothing in this

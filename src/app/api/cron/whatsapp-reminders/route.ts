@@ -5,6 +5,7 @@ import { isMissingTableError, isMissingColumnError } from "@/core/db/missing-tab
 import { drainWhatsAppQueue } from "@/features/whatsapp/queue";
 import {
   enqueueExpiryRemindersForOrganization,
+  enqueueExpiredRemindersForOrganization,
   EMPTY_REMINDER_SUMMARY,
   type ReminderRunSummary,
 } from "@/features/whatsapp/expiry-reminders";
@@ -45,6 +46,13 @@ import {
  * whole window simply misses it; the membership still shows as expiring in
  * the app.
  *
+ * Migration 0073 added a second, independent switch on the same row —
+ * `expired_reminder_enabled` — for the opposite direction: one automatic
+ * "membership expired" message per membership, RECENTLY_EXPIRED_DAYS after
+ * it lapses (see enqueueExpiredRemindersForOrganization). A gym can run
+ * either switch, both, or neither; each is discovered and enqueued
+ * independently below, into the same queue this route already drains.
+ *
  * Lives outside src/features/** for the same reason /api/cron/reminders does:
  * no signed-in user, so it needs the service client.
  */
@@ -54,7 +62,9 @@ const DEFAULT_MAX_BATCHES_PER_RUN = 25;
 
 type EligibleOrgRow = {
   organization_id: string;
+  expiry_reminder_enabled: boolean;
   expiry_reminder_days: number;
+  expired_reminder_enabled: boolean;
   organizations: { id: string; name: string; default_timezone: string } | null;
 };
 
@@ -80,15 +90,17 @@ export async function GET(request: NextRequest) {
 
   // The whole eligibility filter, in one indexed query rather than "load
   // every gym, then check in application code": connected + the master Auto
-  // Notifications switch + the expiry-reminder switch. A gym failing any of
-  // these costs exactly nothing — no member query, no credit read, no Meta
-  // call (spec section 3 and 12).
+  // Notifications switch + at least one of the two reminder switches. A gym
+  // failing all of these costs exactly nothing — no member query, no credit
+  // read, no Meta call (spec section 3 and 12).
   const { data: orgs, error: orgsError } = await supabase
     .from("whatsapp_integrations")
-    .select("organization_id, expiry_reminder_days, organizations(id, name, default_timezone)")
+    .select(
+      "organization_id, expiry_reminder_enabled, expiry_reminder_days, expired_reminder_enabled, organizations(id, name, default_timezone)",
+    )
     .eq("status", "connected")
     .eq("auto_notifications_enabled", true)
-    .eq("expiry_reminder_enabled", true);
+    .or("expiry_reminder_enabled.eq.true,expired_reminder_enabled.eq.true");
 
   if (orgsError) {
     if (isMissingColumnError(orgsError) || isMissingTableError(orgsError)) {
@@ -98,18 +110,27 @@ export async function GET(request: NextRequest) {
   }
 
   const totals: ReminderRunSummary = { ...EMPTY_REMINDER_SUMMARY };
+  const expiredTotals: ReminderRunSummary = { ...EMPTY_REMINDER_SUMMARY };
   const orgErrors: { organizationId: string; error: string }[] = [];
+
+  const addInto = (target: ReminderRunSummary, result: ReminderRunSummary) => {
+    target.queued += result.queued;
+    target.duplicate += result.duplicate;
+    target.skippedNoPhone += result.skippedNoPhone;
+    target.skippedRenewed += result.skippedRenewed;
+    target.skippedNoCredits += result.skippedNoCredits;
+  };
 
   for (const row of (orgs ?? []) as unknown as EligibleOrgRow[]) {
     const org = row.organizations;
     if (!org) continue;
     try {
-      const result = await enqueueExpiryRemindersForOrganization(supabase, org, row.expiry_reminder_days);
-      totals.queued += result.queued;
-      totals.duplicate += result.duplicate;
-      totals.skippedNoPhone += result.skippedNoPhone;
-      totals.skippedRenewed += result.skippedRenewed;
-      totals.skippedNoCredits += result.skippedNoCredits;
+      if (row.expiry_reminder_enabled) {
+        addInto(totals, await enqueueExpiryRemindersForOrganization(supabase, org, row.expiry_reminder_days));
+      }
+      if (row.expired_reminder_enabled) {
+        addInto(expiredTotals, await enqueueExpiredRemindersForOrganization(supabase, org));
+      }
     } catch (err) {
       // One gym's failure must not stop every other gym's reminders.
       orgErrors.push({ organizationId: org.id, error: err instanceof Error ? err.message : "Unknown error" });
@@ -122,7 +143,7 @@ export async function GET(request: NextRequest) {
   });
 
   return NextResponse.json(
-    { ...totals, drain, organizations: (orgs ?? []).length, errors: orgErrors },
+    { expiring: totals, expired: expiredTotals, drain, organizations: (orgs ?? []).length, errors: orgErrors },
     { status: orgErrors.length > 0 ? 500 : 200 },
   );
 }
