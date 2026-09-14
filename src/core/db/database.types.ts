@@ -767,6 +767,10 @@ export type Database = {
           error_message: string | null;
           provider_message_id: string | null;
           attempted_at: string | null;
+          /** migration 0072 — set when the row is claimed into 'sending', read
+           * by claim_bulk_communication_recipients to recover a claim
+           * abandoned by a crashed batch. Null while pending. */
+          claimed_at: string | null;
           created_at: string;
         };
         Insert: {
@@ -781,6 +785,7 @@ export type Database = {
           error_message?: string | null;
           provider_message_id?: string | null;
           attempted_at?: string | null;
+          claimed_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["bulk_communication_recipients"]["Insert"]>;
         Relationships: [];
@@ -1925,6 +1930,30 @@ export type Database = {
        * so the previous query-level claim took the whole backlog at once.
        * Also re-claims rows left in 'processing' longer than
        * p_stale_lock_minutes by a crashed run. */
+      /** migration 0072 — claims at most p_limit still-pending recipients of one
+       * bulk run, flipping them to 'sending'. SECURITY INVOKER: the owner's own
+       * RLS on bulk_communication_recipients is the authorization, so a run
+       * belonging to another organization simply returns no rows. Also recovers
+       * rows a crashed batch left claimed for longer than p_stale_minutes.
+       * Exists because PostgREST ignores `limit` on an UPDATE. */
+      claim_bulk_communication_recipients: {
+        Args: {
+          p_run_id: string;
+          p_limit?: number;
+          p_stale_minutes?: number;
+        };
+        Returns: Database["public"]["Tables"]["bulk_communication_recipients"]["Row"][];
+      };
+      /** migration 0072 — the pair to the claim above: puts unattempted claimed
+       * recipients back to 'pending' so the next poll picks them up at once
+       * instead of waiting out the stale window. Returns how many were
+       * released; never touches a row whose send was already recorded. */
+      release_bulk_communication_claims: {
+        Args: {
+          p_recipient_ids: string[];
+        };
+        Returns: number;
+      };
       claim_whatsapp_queue_batch: {
         Args: {
           p_batch_size?: number;

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
+import { isMissingFunctionError } from "@/core/db/missing-table";
 import { checkRateLimit } from "@/core/rate-limit";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import type { BulkReminderCategory } from "@/core/membership/status";
@@ -189,14 +190,8 @@ export async function processBulkCommunicationBatch(runId: string): Promise<Bulk
     return summarize(supabase, run);
   }
 
-  const { data: claimed, error: claimError } = await supabase
-    .from("bulk_communication_recipients")
-    .update({ status: "sending" })
-    .eq("run_id", run.id)
-    .eq("status", "pending")
-    .select("id, member_id, subscription_id, member_name, phone_e164")
-    .limit(BATCH_SIZE[run.channel]);
-  if (claimError) return { error: claimError.message };
+  const { claimed, error: claimError } = await claimBatch(supabase, run.id, BATCH_SIZE[run.channel]);
+  if (claimError) return { error: claimError };
 
   if (claimed && claimed.length > 0) {
     const [{ data: org }, { data: branch }] = await Promise.all([
@@ -218,12 +213,23 @@ export async function processBulkCommunicationBatch(runId: string): Promise<Bulk
 
     const budget = RATE_LIMIT[run.channel];
 
-    for (const recipient of claimed) {
+    for (const [index, recipient] of claimed.entries()) {
       const allowed = await checkRateLimit(`bulk-comm:send:${run.channel}:${run.organization_id}`, budget.limit, budget.windowMs);
       if (!allowed) {
-        // Back off rather than burn this attempt as a failure — leave it
-        // claimable again so the next poll (a few seconds later) resumes it.
-        await supabase.from("bulk_communication_recipients").update({ status: "pending" }).eq("id", recipient.id);
+        // Back off rather than burn the attempt as a failure — release this
+        // recipient AND every one after it in the batch, so the next poll (a
+        // few seconds later) resumes them.
+        //
+        // Releasing the whole remainder is the fix for a real stall: before
+        // migration 0072 only `recipient` went back to 'pending' and the rest
+        // of the claim stayed 'sending' with nothing left to send it, which
+        // `summarize` counts as outstanding forever — so the run could never
+        // reach `done`. The stale-claim window in the claim function would now
+        // recover them eventually; this makes it seconds instead of minutes.
+        await releaseClaims(
+          supabase,
+          claimed.slice(index).map((r) => r.id),
+        );
         break;
       }
 
@@ -252,6 +258,96 @@ export async function processBulkCommunicationBatch(runId: string): Promise<Bulk
 
   revalidatePath("/dashboard/communications");
   return summarize(supabase, run);
+}
+
+type ClaimedRecipient = {
+  id: string;
+  member_id: string;
+  subscription_id: string | null;
+  member_name: string;
+  phone_e164: string;
+};
+
+/**
+ * Claims at most `limit` still-pending recipients of this run.
+ *
+ * **This cannot be a PostgREST UPDATE with a `limit`** — PostgREST ignores
+ * `limit` on an UPDATE (measured on this project; see migration 0063's header
+ * and 0072's). The old code did exactly that, so the first poll of a run
+ * bigger than one batch flipped EVERY recipient to 'sending' while handing
+ * back only `limit` of them: the rest were never sent, never retried, and
+ * `summarize` counts them as outstanding, so the run never reached `done` and
+ * the client polled a wedged run forever. Migration 0072's function does the
+ * limit in SQL with FOR UPDATE SKIP LOCKED, which PostgREST cannot express.
+ */
+async function claimBatch(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  runId: string,
+  limit: number,
+): Promise<{ claimed: ClaimedRecipient[]; error?: string }> {
+  const { data, error } = await supabase.rpc("claim_bulk_communication_recipients", {
+    p_run_id: runId,
+    p_limit: limit,
+  });
+
+  if (!error) return { claimed: (data ?? []) as ClaimedRecipient[] };
+  if (!isMissingFunctionError(error)) return { claimed: [], error: error.message };
+
+  // 0072 not applied on this deployment yet. Claim in two steps instead: a
+  // SELECT *does* honour `limit`, and the follow-up UPDATE stays guarded on
+  // `status = 'pending'`, so a second concurrent poll that picked the same ids
+  // updates zero rows and sends nothing rather than double-sending. Racier
+  // than SKIP LOCKED (it can come back empty-handed under contention) but
+  // never wrong, and still bounded — which the old single-statement claim
+  // was not.
+  const { data: candidates, error: pickError } = await supabase
+    .from("bulk_communication_recipients")
+    .select("id")
+    .eq("run_id", runId)
+    .eq("status", "pending")
+    .order("created_at")
+    .limit(limit);
+  if (pickError) return { claimed: [], error: pickError.message };
+
+  const ids = (candidates ?? []).map((r) => r.id);
+  if (ids.length === 0) return { claimed: [] };
+
+  const { data: claimed, error: markError } = await supabase
+    .from("bulk_communication_recipients")
+    .update({ status: "sending" })
+    .in("id", ids)
+    .eq("status", "pending")
+    .select("id, member_id, subscription_id, member_name, phone_e164");
+  if (markError) return { claimed: [], error: markError.message };
+
+  return { claimed: (claimed ?? []) as ClaimedRecipient[] };
+}
+
+/** Puts unattempted claimed recipients back to 'pending'. Best-effort: the
+ * claim's own stale-claim recovery is the backstop if this fails, so a failure
+ * here delays those recipients rather than losing them. */
+async function releaseClaims(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  ids: string[],
+): Promise<void> {
+  if (ids.length === 0) return;
+
+  const { error } = await supabase.rpc("release_bulk_communication_claims", { p_recipient_ids: ids });
+  if (!error) return;
+  if (!isMissingFunctionError(error)) {
+    console.error("releaseClaims failed:", error.message);
+    return;
+  }
+
+  // Pre-0072 fallback. `attempted_at is null` is what keeps this from
+  // un-sending a recipient whose send landed between the claim and here.
+  const { error: updateError } = await supabase
+    .from("bulk_communication_recipients")
+    .update({ status: "pending" })
+    .in("id", ids)
+    .eq("status", "sending")
+    .is("attempted_at", null);
+  if (updateError) console.error("releaseClaims fallback failed:", updateError.message);
 }
 
 async function sendOne(

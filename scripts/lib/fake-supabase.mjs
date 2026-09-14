@@ -254,14 +254,26 @@ class Query {
         delete this.db.failNextUpdate[this.table];
         return new Result(null, failure);
       }
-      // Real PostgREST applies LIMIT to an UPDATE too — this is what makes
-      // an atomic "claim a bounded batch" UPDATE (e.g. the WhatsApp queue
-      // worker) actually bounded rather than touching every matching row.
-      let rows = this.#matching();
-      if (this.limitCount != null) rows = rows.slice(0, this.limitCount);
-      for (const row of rows) Object.assign(row, this.payload);
-      this.db.log.push({ op: "update", table: this.table, count: rows.length, values: this.payload });
-      return new Result(rows);
+      // **Real PostgREST IGNORES `limit` on an UPDATE.** Measured on this
+      // project: a claim asking for 2 of 5 rows updated all 5, with and
+      // without an `order` (see migration 0063's header, and 0072's).
+      //
+      // This used to slice by `limitCount` here, with a comment asserting the
+      // opposite — so the harness modelled a PostgREST that doesn't exist and
+      // would have certified a bounded-claim UPDATE as correct. That is
+      // precisely the bug 0072 fixed in the bulk-reminder sender, and the
+      // reason no test caught it for as long as it shipped. A bounded claim
+      // needs a Postgres function with FOR UPDATE SKIP LOCKED; if you find
+      // yourself wanting this slice back, you are about to write that bug.
+      //
+      // `limit` is still honoured on the returned representation, which is the
+      // other half of why the real bug was invisible: the caller's array looks
+      // correctly bounded while far more rows were actually written.
+      const affected = this.#matching();
+      for (const row of affected) Object.assign(row, this.payload);
+      this.db.log.push({ op: "update", table: this.table, count: affected.length, values: this.payload });
+      const returned = this.limitCount != null ? affected.slice(0, this.limitCount) : affected;
+      return new Result(returned);
     }
 
     if (this.mode === "delete") {
