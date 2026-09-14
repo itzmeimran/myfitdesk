@@ -376,8 +376,87 @@ above, list is evidently scrollable/repeating across sections, not a duplicate e
 - Full category list/headers — six sections confirmed (General ×2 views, Alerts, unlabeled
   Gym-Closed/Timing section, Promotions, Other); unconfirmed whether this is the complete set.
 
-## Next steps
+**Screenshot capture is done — the user has confirmed no more are coming.** Everything below is
+the build plan for turning this catalog into a real MyFitDesk feature.
 
-Waiting on the next batch of screenshots from the user. Append new templates/categories to the
-sections above rather than starting a new file, and update "Templates not yet captured" as each
-gap closes.
+---
+
+## Build plan — a Bulk Message Template Library
+
+### Where this sits relative to what exists today
+MyFitDesk's Bulk Reminders (`src/features/communications/`, `/dashboard/communications`, migration
+`0059`) is **status-driven**: 3 fixed categories (Due / Expiring Soon / Expired), one message per
+category, audience = members computed from membership status. This catalog's 13 usable templates
+are **content-driven**: pick a template from a library, audience isn't tied to membership status at
+all (a Festival Wishes or Gym Closed message goes to everyone; a Referral Discount might go to a
+manually chosen list). This is a new, broader feature built *alongside* Bulk Reminders, reusing its
+plumbing (credit consumption, the `whatsapp_messages` queue, `bulk_communication_runs`/`_recipients`
+as the audit trail) rather than replacing it.
+
+### Phase 1 — Template library data model (pure code, no external dependency)
+- New migration (next number: **`0071`**): `message_templates` table — `id`, `category`, `name`,
+  `description`, `body` (with `{{placeholder}}` syntax matching `renderBulkMessage()`), `channel`
+  (`sms` | `whatsapp` | `both`), `credit_cost`, `is_active`. Org-scoped like everything else, with a
+  seed of the 13 usable templates below as system defaults an owner can view (edit, if we allow it —
+  open question).
+- Extend `renderBulkMessage()`'s placeholder set: today it only knows `member_name`/`gym_name`/
+  `branch_name`/`expiry_date`/`plan_name`. These templates need `link`, `offer_details`, `occasion`,
+  `item_name`, `tagline`, `event_name`/`event`, `date`/`close_date`/`open_date`, `reason`,
+  `start_time`/`end_time`, `timings`, `class`, `time`, `challenge`, `festival_name`, `notice`. Most
+  of these have no real data source in this schema yet (e.g. `<Offer Details>`, `<Notice>`) — they'd
+  be free-text fields the owner fills in at send time, not auto-populated like `expiry_date` is.
+- New picker UI (e.g. `/dashboard/communications/templates`): browse by category, preview with
+  placeholders filled from sample data, select → hands off into the existing send flow.
+
+### Phase 2 — Audience selection beyond membership status
+The harder, genuinely new piece: today's audience is always "members whose status is X." A template
+like Festival Wishes or Gym Closed needs "everyone," and Referral Discount/Discount On Item plausibly
+need a manual pick. Needs a new audience-selection step (All active members / by branch / manual
+multi-select reusing the existing member search), independent of `deriveBulkReminderCategory()`.
+
+### Phase 3 — Real delivery (blocked on external approvals, not code)
+- **WhatsApp**: every template needs its own **Meta-approved WhatsApp template** in the connected
+  gym's own WABA before it can send outside the 24h session window — same rule already documented
+  for `membership_expiry` etc. (`src/features/whatsapp/templates.ts`). This is a per-gym, per-
+  template approval process in Meta's WhatsApp Manager; no code can do it. Until approved, a
+  library template shows "hasn't been approved yet," same as today's unapproved-template error path.
+- **SMS (MSG91)**: same shape — each template needs a DLT-approved MSG91 template id. Currently only
+  3 template-id env vars exist (renewal/expiring/expired); this would need one per library template
+  or a generic free-text-not-allowed workaround.
+- Realistically: ship Phase 1+2 first (library browsing, audience picking, in-app preview), and gate
+  actual sending per-template on whether that template has an approved provider mapping — same
+  "not configured" degrade-gracefully pattern used everywhere else in this app (WhatsApp/email/SMS
+  all already do this).
+
+### Credit cost
+Store `credit_cost` directly on `message_templates` (matches what the reference screen shows: 1/2/5
+vary per template) rather than trying to force it through the existing category-level
+`whatsapp_credit_rates` (utility/marketing/authentication) — that's a coarser grouping for
+Meta's own three categories, not a per-template price list.
+
+### Templates to seed (13 of 15 captured; excludes the 2 dev artifacts)
+General/Alerts/unlabeled: New Facility/Equipment Alert, Fitness Challenge Announcement, Community
+Event, New Class Announcement, Festival Wishes, Gym Closed, Gym Closed With Reopening Date, Gym
+Timing Change, Gym Timing Change Due To Event, Important Notice, PAR-Q Form Share SMS.
+Promotions: Gym Experience Feedback Survey, Referral Discount, Discount On Item, Discount For
+Special Occasion.
+**Excluded**: `B_sales_feature`, `Server Maintenance Notice` — both fit the dev-artifact fingerprint
+documented above (empty body, 1 credit, self-referential/internal description).
+
+### Open decisions for the owner (before writing any code)
+1. **Which phase to build first** — Phase 1+2 (library + audience picker, no real sends) is fully
+   buildable now; Phase 3 needs Meta/MSG91 template approval started in parallel, which takes days.
+2. **PAR-Q Form Share SMS has no real feature behind it** — MyFitDesk has no health-screening form
+   builder today, so `<Link>` would need to point at an external form (Google Form?) with nothing
+   in-app generating or storing it. Build it as "paste your own link" only, or skip it for now?
+3. **Should templates be owner-editable**, like the existing `bulk_message_templates` category
+   overrides, or fixed system content?
+4. **Emoji in body copy** (`Gym Experience Feedback Survey`) — match MyFitDesk's plainer tone, or
+   allow it per-template?
+5. **Real credit pricing** — copy the reference app's 1/2/5 numbers, or set MyFitDesk's own?
+
+### Not started
+Nothing from this plan has been built yet — this section is a spec, not a status tracker for
+in-progress work. Update it (or split it into its own migration/feature section once work begins,
+mirroring how `MEMBERSHIP-PAYMENT-RENEWAL.md` and `WHATSAPP-INTEGRATION.md` are separate working
+docs) rather than treating this catalog file as the permanent home for build progress.
