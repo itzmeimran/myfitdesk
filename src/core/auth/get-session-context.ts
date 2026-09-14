@@ -217,6 +217,10 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
         bellShowPendingPayments: preferencesResult.data.bell_show_pending_payments,
         weeklyDigestOptIn: preferencesResult.data.weekly_digest_opt_in,
         showPlanUsageWidget: preferencesResult.data.show_plan_usage_widget,
+        // Migration 0070 — absent from the row on a deployment that hasn't
+        // applied it, which `select("*")` returns as undefined rather than
+        // erroring. Defaults to visible, matching the card's old behaviour.
+        hideFinancialAmounts: preferencesResult.data.hide_financial_amounts ?? false,
       }
     : DEFAULT_USER_PREFERENCES;
 

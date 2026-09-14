@@ -3,19 +3,70 @@
 import { useState } from "react";
 import Link from "next/link";
 import { formatMinor } from "@/core/money/format";
+import { setHideFinancialAmounts } from "@/features/preferences/actions";
 import { ShowIcon, HideIcon } from "@/core/ui/icons";
 
 const MASK = "••••••";
 
-/** The Overview "Collected this month" card, with an eye toggle (top-right,
- * same row as the label) to hide the amounts from anyone glancing at the
- * screen. State is local/unpersisted — it resets to visible on reload. */
+/** One figure in the breakdown row under the headline. */
+function Figure({
+  label,
+  value,
+  hidden,
+  tone,
+}: {
+  label: string;
+  value: string;
+  hidden: boolean;
+  tone?: string;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute3">{label}</span>
+      <span className={`truncate text-[13px] font-bold ${tone ?? ""}`}>{hidden ? MASK : value}</span>
+    </div>
+  );
+}
+
+/**
+ * The Overview "Collected this month" card.
+ *
+ * **The eye toggle is persisted** (migration 0070). It used to be local
+ * `useState`, which meant hiding takings at a front desk lasted exactly as
+ * long as the page did — every navigation and every reload put the numbers
+ * back on screen, which makes a privacy control worse than not having one.
+ * It now writes `user_preferences.hide_financial_amounts` for this user
+ * alone, so it survives a reload and follows them to another device, and the
+ * same switch appears in Settings → Personal preferences.
+ *
+ * The write is fire-and-forget on purpose: the mask has already flipped
+ * locally, and if the save fails the only consequence is that the choice
+ * does not outlive the page — exactly the behaviour this replaces, never a
+ * worse one. It is masking, not access control; the card is owner-only via
+ * `canSeeFinancialReports`, and `payments_select` (migration 0025) is what
+ * actually keeps these numbers from staff.
+ *
+ * **What the figures mean**, because two of them are new and easy to
+ * misread: `collectedMinor` is already net of refunds (see
+ * `getRevenueSummary` — gross minus refunds, with refunds attributed to when
+ * they happened). `Net` here is that figure minus recorded expenses: cash in
+ * minus cash out, for this branch, this month. It is deliberately **not**
+ * the Financial Reports profit line, which also counts product sales and
+ * their cost of goods and excludes inventory purchases from operating
+ * expenses — so the card says "Net" and links to Reports rather than
+ * claiming to be profit.
+ */
 export function CollectedCard({
   collectedMinor,
   currency,
   collectedShare,
   pendingMinor,
   pendingCount,
+  refundedMinor,
+  spentMinor,
+  expenseCount,
+  reportsHref,
+  initialHidden,
   duesHref,
 }: {
   collectedMinor: number;
@@ -23,17 +74,41 @@ export function CollectedCard({
   collectedShare: number;
   pendingMinor: number;
   pendingCount: number;
+  /** Already subtracted from `collectedMinor`; shown so a month that moved
+   * because of a refund says so instead of quietly shrinking. */
+  refundedMinor: number;
+  /** This month's recorded expenses, GST included. */
+  spentMinor: number;
+  /** How many expense rows that is. Zero means this gym does not record
+   * expenses, so the spend and net figures are omitted entirely rather than
+   * shown as a ₹0.00 that reads like a claim. */
+  expenseCount: number;
+  reportsHref: string;
+  /** This viewer's saved preference (migration 0070), not a fresh default. */
+  initialHidden: boolean;
   /** P3.3: "Chase dues" opens the Payments screen already filtered to
    * `pending_confirmation` rows (`?dues=1`), not the full transaction
    * history — see the Payments page's `duesOnly` handling. */
   duesHref: string;
 }) {
-  const [hidden, setHidden] = useState(false);
+  const [hidden, setHidden] = useState(initialHidden);
+
+  const toggle = () => {
+    const next = !hidden;
+    setHidden(next);
+    void setHideFinancialAmounts(next).catch(() => {
+      // Non-fatal by design — see the doc comment above.
+    });
+  };
 
   const pendingText =
     pendingMinor > 0
       ? `${hidden ? MASK : formatMinor(pendingMinor, currency)} pending · ${pendingCount} payment${pendingCount === 1 ? "" : "s"}`
       : "Nothing pending confirmation";
+
+  const hasExpenses = expenseCount > 0;
+  const netMinor = collectedMinor - spentMinor;
+  const showBreakdown = refundedMinor > 0 || hasExpenses;
 
   return (
     <div className="flex flex-col gap-2.5 bg-ink p-4 text-paper">
@@ -43,7 +118,7 @@ export function CollectedCard({
         </span>
         <button
           type="button"
-          onClick={() => setHidden((h) => !h)}
+          onClick={toggle}
           aria-label={hidden ? "Show amounts" : "Hide amounts"}
           aria-pressed={hidden}
           className="-mr-1 -mt-1 flex h-7 w-7 flex-shrink-0 items-center justify-center text-mute3 hover:text-hi"
@@ -63,8 +138,38 @@ export function CollectedCard({
           Chase dues →
         </Link>
       </div>
+
+      {showBreakdown ? (
+        <div className="mt-1 flex flex-col gap-2 border-t border-inkline pt-2.5">
+          <div className="grid grid-cols-3 gap-2.5">
+            {refundedMinor > 0 ? (
+              <Figure
+                label="Refunded"
+                value={formatMinor(refundedMinor, currency)}
+                hidden={hidden}
+                tone="text-mute3"
+              />
+            ) : null}
+            {hasExpenses ? (
+              <Figure label="Spent" value={formatMinor(spentMinor, currency)} hidden={hidden} />
+            ) : null}
+            {hasExpenses ? (
+              <Figure
+                label="Net"
+                value={formatMinor(netMinor, currency)}
+                hidden={hidden}
+                tone={netMinor < 0 ? "text-hi" : ""}
+              />
+            ) : null}
+          </div>
+          {hasExpenses ? (
+            <Link href={reportsHref} className="text-[10px] leading-snug text-mute3 hover:text-hi">
+              Net is collections minus expenses. Product sales and cost of goods are in Financial
+              Reports →
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
-
-

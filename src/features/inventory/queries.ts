@@ -341,6 +341,30 @@ export async function getProductSalesBreakdown(
     .sort((a, b) => b.revenueMinor - a.revenueMinor);
 }
 
+/** How far ahead a product counts as "expiring soon", everywhere it is
+ * asked. */
+export const STOCK_EXPIRY_HORIZON_DAYS = 30;
+
+/** The two "this product needs attention" rules, as pure predicates so the
+ * Inventory dashboard and Overview's alert strip cannot drift into
+ * disagreeing about which products they mean. Both assume an *active*
+ * product — an archived or soft-deleted one is filtered out before it gets
+ * here, since neither is on sale to run short of. */
+export function isLowStock(p: { current_stock: number; low_stock_threshold: number }): boolean {
+  return p.current_stock <= p.low_stock_threshold;
+}
+
+export function isExpiringSoon(
+  p: { expiry_date: string | null },
+  todayIso: string,
+  horizonIso: string,
+): boolean {
+  // Already-expired stock is deliberately excluded: it is a write-off, not a
+  // "sell it before it goes" prompt, and the Inventory screen reports it
+  // separately.
+  return p.expiry_date !== null && p.expiry_date >= todayIso && p.expiry_date <= horizonIso;
+}
+
 export type InventoryDashboardStats = {
   totalProducts: number;
   totalQuantity: number;
@@ -365,7 +389,7 @@ export async function getInventoryDashboardStats(
 ): Promise<InventoryDashboardStats> {
   const todayIso = todayIsoInTimeZone(timeZone);
   const monthStartIso = todayIso.slice(0, 8) + "01";
-  const expiryHorizonIso = addDaysToIsoDate(todayIso, 30);
+  const expiryHorizonIso = addDaysToIsoDate(todayIso, STOCK_EXPIRY_HORIZON_DAYS);
   const monthStartInstant = startOfZonedDayUtcIso(monthStartIso, timeZone);
 
   const [productsResult, todaySalesResult, monthSalesResult] = await Promise.all([
@@ -399,11 +423,9 @@ export async function getInventoryDashboardStats(
     (sum, p) => sum + p.current_stock * p.average_cost_minor,
     0,
   );
-  const lowStockCount = activeProducts.filter(
-    (p) => p.current_stock <= p.low_stock_threshold,
-  ).length;
-  const expiringCount = activeProducts.filter(
-    (p) => p.expiry_date !== null && p.expiry_date <= expiryHorizonIso && p.expiry_date >= todayIso,
+  const lowStockCount = activeProducts.filter(isLowStock).length;
+  const expiringCount = activeProducts.filter((p) =>
+    isExpiringSoon(p, todayIso, expiryHorizonIso),
   ).length;
 
   const todaysSalesMinor = (todaySalesResult.data ?? []).reduce(
@@ -428,5 +450,44 @@ export async function getInventoryDashboardStats(
     todaysSalesMinor,
     monthRevenueMinor,
     monthProfitMinor: monthRevenueMinor - monthCogsMinor,
+  };
+}
+
+export type InventoryAlertCounts = { lowStock: number; expiringSoon: number };
+
+/**
+ * Just the two counts Overview's alert strip needs.
+ *
+ * Deliberately not `getInventoryDashboardStats` — that issues three queries
+ * (products, today's sales, this month's sales) to compute revenue and
+ * profit figures the strip never shows, and Overview already fetches six
+ * things before this one. Same rows, same predicates, one query.
+ */
+export async function getInventoryAlertCounts(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+  timeZone: string,
+): Promise<InventoryAlertCounts> {
+  const todayIso = todayIsoInTimeZone(timeZone);
+  const horizonIso = addDaysToIsoDate(todayIso, STOCK_EXPIRY_HORIZON_DAYS);
+
+  const { data, error } = await supabase
+    .from("inventory_products")
+    .select("current_stock, low_stock_threshold, expiry_date")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .eq("status", "active")
+    .is("deleted_at", null);
+
+  // An alert strip is never a reason to take Overview down: a gym that has
+  // not applied migration 0058 (or has no inventory at all) simply has
+  // nothing to be alerted about.
+  if (error) return { lowStock: 0, expiringSoon: 0 };
+
+  const products = data ?? [];
+  return {
+    lowStock: products.filter(isLowStock).length,
+    expiringSoon: products.filter((p) => isExpiringSoon(p, todayIso, horizonIso)).length,
   };
 }

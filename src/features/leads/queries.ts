@@ -23,6 +23,47 @@ export async function listLeads(
   return data ?? [];
 }
 
+/**
+ * How many leads are due a follow-up on or before today — the count behind
+ * Overview's alert strip.
+ *
+ * `follow_up_date` has been captured, edited and displayed since migration
+ * 0058, and that migration also created `leads_followup_idx` —
+ * `(organization_id, branch_id, follow_up_date) where follow_up_date is not
+ * null and status not in ('converted','lost')` — for precisely this query.
+ * Nothing had ever issued it, so the index did no work and a follow-up a
+ * staff member set was only ever found by scrolling the Leads list.
+ *
+ * The filters below match that index's own predicate exactly, so it is used
+ * rather than merely available: a converted lead is already a member and a
+ * lost one has been given up on, so neither is owed a call.
+ *
+ * Overdue counts as due. A follow-up someone missed on Friday is more
+ * urgent on Monday, not less, and silently dropping it is how it stays
+ * missed — which is exactly what an `eq(today)` filter would have done.
+ */
+export async function countLeadFollowUpsDue(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+  todayIso: string,
+): Promise<number> {
+  const { count, error } = await supabase
+    .from("leads")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .not("follow_up_date", "is", null)
+    .lte("follow_up_date", todayIso)
+    .not("status", "in", "(converted,lost)");
+
+  // Migration 0058 may not be applied, or this role may not read leads at
+  // all — either way there is nothing to alert about, and an alert strip is
+  // never a reason to take Overview down.
+  if (error) return 0;
+  return count ?? 0;
+}
+
 export async function getLead(
   supabase: SupabaseClient<Database>,
   organizationId: string,

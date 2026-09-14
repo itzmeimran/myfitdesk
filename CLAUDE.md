@@ -4762,6 +4762,125 @@ automatic can fire on production at all until `NEXT_PUBLIC_META_APP_ID` /
 above). Apply `0069`, connect a number, turn Auto Notifications on, then record a cash payment and
 watch for the receipt — that is what closes this out.
 
+### Overview: an alerts strip, real cash figures, an activity feed, and a persisted money mask (migration `0070`)
+
+Overview had not moved since the design-alignment pass while Inventory, Expenses, Leads, GST,
+WhatsApp credits and auto-notifications all shipped underneath it — so every condition those modules
+detect was reachable only by navigating to the screen that owns it. Four things were added, all on
+data that already existed. **No new source of truth anywhere**: each count comes from the same query
+the owning feature already uses, so the strip can never disagree with the screen it links to.
+
+- **"Needs attention" strip** (`features/dashboard/alerts.ts`, `components/OverviewAlerts.tsx`):
+  payments awaiting confirmation, WhatsApp credits exhausted/low, products low on stock, products
+  expiring within 30 days, lead follow-ups due. Rows, not cards — Overview is already a long scroll
+  on a phone — and it **renders nothing at all when there is nothing wrong**; there is deliberately
+  no empty state. Ordered by what it costs to ignore.
+  - **The lead follow-up count uses an index that had been doing nothing since `0058`.**
+    `follow_up_date` was captured, edited and displayed, and `leads_followup_idx` was created for
+    exactly this query, but nothing in `src/` had ever filtered on that column — a follow-up someone
+    set was only found by scrolling the Leads list. `countLeadFollowUpsDue`'s filters match the
+    index's own partial predicate, and an `EXPLAIN` against a local replica confirms an **Index Only
+    Scan using `leads_followup_idx`**, not merely that the index exists. **Overdue counts as due** —
+    a follow-up missed on Friday is more urgent on Monday, which an `eq(today)` filter would have
+    silently dropped.
+  - **The WhatsApp alert is gated on the integration being connected, not just on the balance.** A
+    gym that never connected WhatsApp has a zero balance permanently; alerting on the balance alone
+    pins an unfixable warning to its landing screen forever.
+  - **`getInventoryAlertCounts` is one query, not `getInventoryDashboardStats`'s three** — that one
+    computes revenue and profit the strip never shows. Both now share the pure predicates
+    `isLowStock` / `isExpiringSoon` (exported from `inventory/queries.ts`) so they cannot drift.
+    Already-expired stock is deliberately **excluded** from "expiring soon": it is a write-off, not a
+    sell-it-now prompt, and counting it makes the alert un-clearable since no amount of selling moves
+    a date that has passed.
+  - **Placed above the empty state on purpose.** Leads, stock and pending payments can all exist
+    before the first member does, so gating the strip on `totalMembers > 0` would have hidden exactly
+    the alerts a brand-new gym has.
+- **The Collected card now shows the money it was already fetching and discarding.**
+  `getRevenueSummary` has computed `grossMinor` and `refundedMinor` since audit finding H-3, and
+  `page.tsx` passed neither — both were fetched and thrown away on every render. Refunded is now
+  shown (so a month that moved because of a refund says so instead of quietly shrinking), alongside
+  this month's **Spent** and **Net** from the new `getExpenseMonthSummary`, shown only when the gym
+  actually records expenses (`transactions > 0`, the same `hasCostData` idea `insights.ts` uses) —
+  never as a ₹0.00 that reads like a claim.
+  **`Net` here is collections minus expenses and is deliberately NOT the Financial Reports profit
+  line**, which also counts product sales and their COGS and excludes inventory purchases from
+  operating expenses. The card says "Net", explains itself in one line, and links to Reports rather
+  than claiming to be profit — the point was to stop Overview contradicting that page, not to
+  reproduce it. `total_amount_minor` (GST included) is the expense figure, because GST paid is money
+  that left the till.
+- **Recent activity** (`components/RecentActivity.tsx`): the last five `notifications` rows.
+  That table has been fully built and live-refreshed since the P2 pass with the header bell as its
+  only entrance. **Read state is shown but never written** — opening Overview is not the same as
+  having read something, and clearing a colleague-facing badge as a side effect of landing on the
+  home screen is precisely the bug `0024` was written to fix. The header owns the unread count; this
+  says "View all" rather than computing a second copy from a five-row slice.
+- **The Collected card's eye toggle is persisted** (`user_preferences.hide_financial_amounts`,
+  migration `0070`), which is what the owner actually asked for. It was `useState`, and the
+  component's own comment admitted it: hiding takings at a front desk lasted exactly as long as the
+  page did, so it looked like a setting and behaved like a keystroke. It is a per-person choice (two
+  owners can want opposite defaults; a staff member's choice must not change an owner's view), so it
+  belongs in `user_preferences` and not on `organizations`. A matching **"Hide money figures on
+  Overview"** toggle is in Settings → Personal preferences, and both write the same column.
+  `setHideFinancialAmounts` is a separate single-field action rather than a reuse of the form:
+  the eye lives on Overview where the other preferences are not on screen, so routing it through
+  `updateUserPreferences` would have the client resend four values it never showed the user. The
+  write is fire-and-forget — the mask has already flipped, and a failed save degrades to exactly the
+  old behaviour, never a worse one. **It is masking, not access control**: the card is owner-only via
+  `canSeeFinancialReports`, and `payments_select` (`0025`) is what actually keeps the numbers from
+  staff. `updateUserPreferences` retries without the new column on `isMissingColumnError`, so an
+  unmigrated deployment can still save the other four rather than being unable to save anything.
+
+**A real pre-existing leak was found and fixed while doing this, unprompted by the request.**
+`payment_received` / `payment_refunded` notifications carry the formatted amount as their *entire*
+description, and `notifications_select` (`0016`/`0045`) is scoped to the organization and nothing
+finer — so **`/dashboard/notifications` was showing a trainer a running log of the gym's takings, one
+amount at a time**, which is the thing P0.2's narrowing of `payments_select` exists to prevent. That
+page already gated its "Needs attention" payment section on `canSeePayments`; the activity feed below
+it was the half that was missed. `features/notifications/visibility.ts` filters payment-type rows for
+any role that cannot handle payments, and is applied on **both** that page and Overview's new feed
+(which over-fetches 15 and slices to 5, so a trainer still gets five rows rather than a short list).
+**This is presentation, not enforcement** — there is no RLS policy behind it, so a trainer calling
+PostgREST directly can still read those rows. Narrowing `notifications_select` itself is the real fix
+and wants its own migration; this stops the app from being the thing that shows them.
+
+**A defence-in-depth gap in this pass's own code, caught by its tests rather than by review:**
+`buildOverviewAlerts` gated the pending-payments row on role but not the WhatsApp ones. Nothing
+leaked — the loader never populates them for staff — but the function is pure and takes its data as
+an argument, so a future caller passing differently-sourced data could have put an owner-only figure
+in front of staff. Both are gated now.
+
+**Verified**: `tsc`, `eslint` (0 errors, 5 pre-existing `no-img-element` warnings, none in touched
+files) and `next build` all clean, and `npm test` is **160/160** across six suites. The new
+`npm run test:overview-alerts` (**35/35**) covers the alert composition (ordering, both plural forms
+per row, the label/count contract, id uniqueness, branch-scope threading), the role gates (staff and
+trainer get no pending-payments row even when a count is passed in), the WhatsApp connected/empty/low
+boundaries, the two stock predicates at every boundary including already-expired and null-expiry, and
+the activity-feed visibility filter. **Mutation-tested** — six mutations, each caught: dropping the
+already-expired exclusion (28/29 at the time), the connected gate (25/29), the owner gate on pending
+payments (27/29), inclusive→exclusive low stock (27/29), letting trainers see payment notifications
+(32/35) and forgetting `payment_refunded` in the blocked set (32/35).
+
+**Migration `0070` verified against a real PostgreSQL 16** (started locally against a Supabase-shaped
+shim — the three roles, `auth.uid()`/`jwt()`, storage, the realtime publication, and Supabase's own
+default privileges so the both-revokes trap cannot hide): **all 70 migrations apply cleanly to an
+empty database**, the column is `not null default false`, the `add column if not exists` is
+idempotent, and RLS was exercised by impersonating two real users through `authenticator` + `set
+role` + a `request.jwt.claims` GUC (not as a superuser — that is the shortcut the 0065 pass was
+caught by). Owner A saves `hide=true` and reads it back in a fresh session; owner B **cannot see**
+A's row (0 rows), **cannot change** it (0 rows updated, A's choice intact afterwards), and a forged
+insert using A's `user_id` is refused **42501**; B's own row defaults to visible independently; `anon`
+reads 0. The lead follow-up semantics were also checked against real rows: 7 leads in, exactly the 3
+right ones out — overdue and due-today counted, tomorrow/no-date/converted/lost excluded.
+
+**Not verified**: this session had **no egress to Supabase** (`curl` returns 000, the documented
+remote-session gotcha) so **migration `0070` has not been applied to the live project**, and there
+was **no signed-in browser pass** — the strip, the new Collected figures, the activity feed and both
+halves of the persisted eye toggle are type-checked, production-built, unit-tested and
+locally-Postgres-verified but **unclicked**. Apply `0070`, then: hide the amounts on Overview, reload,
+and confirm they are still hidden; check the Settings toggle agrees; and confirm the strip's counts
+match what Inventory, Leads and Payments each show. Nothing is waiting on the owner beyond applying
+the migration.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

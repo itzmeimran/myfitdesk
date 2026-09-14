@@ -23,7 +23,7 @@ import { PreferencesForm } from "@/features/preferences/components/PreferencesFo
 import { signOut } from "@/features/auth/actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { SignOutIcon } from "@/core/ui/icons";
-import { canHandlePayments } from "@/core/auth/permissions";
+import { canHandlePayments, canSeeFinancialReports } from "@/core/auth/permissions";
 
 // The Razorpay payment-gateway connection is still temporarily hidden from
 // Settings (a gym needs its own Razorpay keys, which most don't have yet) —
@@ -70,8 +70,10 @@ export default async function SettingsPage() {
           bellShowPendingPayments={ctx.preferences.bellShowPendingPayments}
           weeklyDigestOptIn={ctx.preferences.weeklyDigestOptIn}
           showPlanUsageWidget={ctx.preferences.showPlanUsageWidget}
+          hideFinancialAmounts={ctx.preferences.hideFinancialAmounts}
           canSeePendingPayments={canHandlePayments(ctx.role)}
           canSeePlanUsage={false}
+          canSeeFinancials={canSeeFinancialReports(ctx.role)}
         />
 
         <ChangePasswordForm />
@@ -140,8 +142,10 @@ export default async function SettingsPage() {
         bellShowPendingPayments={ctx.preferences.bellShowPendingPayments}
         weeklyDigestOptIn={ctx.preferences.weeklyDigestOptIn}
         showPlanUsageWidget={ctx.preferences.showPlanUsageWidget}
+        hideFinancialAmounts={ctx.preferences.hideFinancialAmounts}
         canSeePendingPayments={canHandlePayments(ctx.role)}
         canSeePlanUsage
+        canSeeFinancials={canSeeFinancialReports(ctx.role)}
       />
 
       <ChangePasswordForm />

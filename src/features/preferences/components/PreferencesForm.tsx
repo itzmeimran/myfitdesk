@@ -28,13 +28,16 @@ export function PreferencesForm({
   bellShowPendingPayments,
   weeklyDigestOptIn,
   showPlanUsageWidget,
+  hideFinancialAmounts,
   canSeePendingPayments,
   canSeePlanUsage,
+  canSeeFinancials,
 }: {
   bellShowExpiring: boolean;
   bellShowPendingPayments: boolean;
   weeklyDigestOptIn: boolean;
   showPlanUsageWidget: boolean;
+  hideFinancialAmounts: boolean;
   /** Trainers have no payment access at all (payments_select RLS) — showing
    * this toggle to one would control a section they can never see anyway. */
   canSeePendingPayments: boolean;
@@ -42,12 +45,16 @@ export function PreferencesForm({
    * canSeeFinancialReports's neighbor, and /dashboard/billing's own
    * owner-only gate — so only an owner gets a reason to hide its widget. */
   canSeePlanUsage: boolean;
+  /** The Collected card is owner-only (canSeeFinancialReports), so only an
+   * owner has amounts on Overview there is any point masking. */
+  canSeeFinancials: boolean;
 }) {
   const [state, formAction, pending] = useActionState(updateUserPreferences, initialState);
   const [expiring, setExpiring] = useState(bellShowExpiring);
   const [pendingPayments, setPendingPayments] = useState(bellShowPendingPayments);
   const [digest, setDigest] = useState(weeklyDigestOptIn);
   const [planUsage, setPlanUsage] = useState(showPlanUsageWidget);
+  const [hideAmounts, setHideAmounts] = useState(hideFinancialAmounts);
 
   return (
     <form action={formAction} className="flex flex-col gap-3 border-[1.5px] border-line p-4">
@@ -59,6 +66,9 @@ export function PreferencesForm({
       ) : null}
       {!canSeePlanUsage && showPlanUsageWidget ? (
         <input type="hidden" name="showPlanUsageWidget" value="on" />
+      ) : null}
+      {!canSeeFinancials && hideFinancialAmounts ? (
+        <input type="hidden" name="hideFinancialAmounts" value="on" />
       ) : null}
 
       <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
@@ -109,6 +119,18 @@ export function PreferencesForm({
             onChange={setPlanUsage}
             label="Show plan usage on Overview"
             hint="A compact members/staff/validity summary. Full detail always stays on Subscription."
+          />
+        </div>
+      ) : null}
+
+      {canSeeFinancials ? (
+        <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
+          <Toggle
+            name="hideFinancialAmounts"
+            checked={hideAmounts}
+            onChange={setHideAmounts}
+            label="Hide money figures on Overview"
+            hint="Masks the Collected card's amounts. The eye button on that card changes this too, and the choice now sticks across reloads."
           />
         </div>
       ) : null}

@@ -15,6 +15,13 @@ import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { NextIcon, WhatsAppIcon, CallIcon, RenewIcon, MembersIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { CollectedCard } from "@/features/dashboard/components/CollectedCard";
+import { OverviewAlerts } from "@/features/dashboard/components/OverviewAlerts";
+import { RecentActivity } from "@/features/dashboard/components/RecentActivity";
+import { buildOverviewAlerts, getOverviewAlertData } from "@/features/dashboard/alerts";
+import { getExpenseMonthSummary, EMPTY_EXPENSE_MONTH } from "@/features/expenses/queries";
+import { listNotifications } from "@/features/notifications/queries";
+import { visibleNotifications } from "@/features/notifications/visibility";
+import { todayIsoInTimeZone } from "@/core/membership/status";
 import { SkelBlock, SkelTileGrid, SkelRows } from "@/features/dashboard/components/Skeleton";
 import { displayName } from "@/core/text/display-name";
 import { canSeeFinancialReports } from "@/core/auth/permissions";
@@ -22,6 +29,11 @@ import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { AddPaymentGlobalSheet } from "@/features/payments/components/AddPaymentGlobalSheet";
 import { PlanUsageCompact } from "@/features/billing/components/PlanUsageCompact";
 import { getPlanUsage } from "@/features/billing/plan-usage";
+
+/** How many activity rows Overview shows, and how many it fetches to fill
+ * them once role-invisible ones are filtered out. */
+const ACTIVITY_ROWS = 5;
+const ACTIVITY_FETCH_LIMIT = 15;
 
 function waLink(phone: string, memberName: string): string {
   const digits = phone.replace(/[^0-9]/g, "");
@@ -77,25 +89,62 @@ async function OverviewStats({
   // page's detailed panel reads, so the two numbers can never disagree.
   const showPlanUsage = showFinancials && ctx.preferences.showPlanUsageWidget;
 
-  const [stats, revenue, branchStrip, expiringSoon, lapsed, planUsage] = await withTransientRetry(
-    supabase,
-    (client) =>
-      Promise.all([
-        getOverviewStats(client, ctx.organization.id, branchId, tz),
-        showFinancials
-          ? getRevenueSummary(client, ctx.organization.id, branchId, tz)
-          : Promise.resolve(EMPTY_REVENUE),
-        getBranchStrip(
-          client,
-          ctx.organization.id,
-          ctx.branches.filter((b) => b.status === "active"),
-        ),
-        getExpiringSoon(client, ctx.organization.id, branchId, tz),
-        getLapsedSummary(client, ctx.organization.id, branchId, tz),
-        showPlanUsage ? getPlanUsage(client, ctx) : Promise.resolve(null),
-      ]),
-    "dashboard: OverviewStats",
-  );
+  // The month start for expenses is a plain date, not an instant —
+  // `expenses.expense_date` is a `date` column — but it is still resolved in
+  // the branch's own timezone so "this month" means the same thing as it
+  // does for the collections figure it sits beside.
+  const monthStartIso = todayIsoInTimeZone(tz).slice(0, 8) + "01";
+
+  // Everything here is one parallel batch on purpose. The P1 pass took a
+  // warm Overview render from ~944ms to ~438ms by removing *sequential*
+  // round trips; adding this many awaits in series would hand all of that
+  // back. Each new query also swallows its own errors (see each one's own
+  // comment), so nothing added here can take the landing screen down.
+  const [stats, revenue, branchStrip, expiringSoon, lapsed, planUsage, alertData, expenses, activity] =
+    await withTransientRetry(
+      supabase,
+      (client) =>
+        Promise.all([
+          getOverviewStats(client, ctx.organization.id, branchId, tz),
+          showFinancials
+            ? getRevenueSummary(client, ctx.organization.id, branchId, tz)
+            : Promise.resolve(EMPTY_REVENUE),
+          getBranchStrip(
+            client,
+            ctx.organization.id,
+            ctx.branches.filter((b) => b.status === "active"),
+          ),
+          getExpiringSoon(client, ctx.organization.id, branchId, tz),
+          getLapsedSummary(client, ctx.organization.id, branchId, tz),
+          showPlanUsage ? getPlanUsage(client, ctx) : Promise.resolve(null),
+          getOverviewAlertData(client, ctx.organization.id, branchId, tz, ctx.role),
+          // Expenses are owner-only (migration 0058), and the only thing on
+          // this screen that reads them is the Collected card — itself
+          // owner-only — so a staff or trainer session never issues this.
+          showFinancials
+            ? getExpenseMonthSummary(client, ctx.organization.id, branchId, monthStartIso)
+            : Promise.resolve(EMPTY_EXPENSE_MONTH),
+          // Over-fetched, then filtered by role and sliced below: a trainer
+          // must not be shown payment notifications (see visibility.ts), and
+          // filtering an exact five would leave them with a short list rather
+          // than the five most recent things they may actually see.
+          listNotifications(client, ctx.organization.id, ctx.userId, branchId, ACTIVITY_FETCH_LIMIT),
+        ]),
+      "dashboard: OverviewStats",
+    );
+
+  // Pure composition over counts already in hand — the pending-payments row
+  // reuses the Collected card's own `revenue.pendingCount` rather than
+  // re-querying it, which is why this happens here and not inside
+  // getOverviewAlertData (that would have had to wait on revenue,
+  // serialising two of the calls above).
+  const alerts = buildOverviewAlerts(alertData, {
+    role: ctx.role,
+    branchSuffix,
+    pendingPaymentsCount: revenue.pendingCount,
+  });
+
+  const recentActivity = visibleNotifications(activity, ctx.role).slice(0, ACTIVITY_ROWS);
 
   const tiles = [
     { label: "Active memberships", value: stats.activeMembers },
@@ -121,6 +170,13 @@ async function OverviewStats({
         ))}
       </div>
 
+      {/* Above the empty state on purpose: leads, stock and pending payments
+          can all exist before the first member does (a gym typically works
+          leads before it has anyone to show in these tiles), so gating this
+          on `totalMembers > 0` would hide exactly the alerts a brand-new gym
+          has. It renders nothing when there is nothing wrong. */}
+      <OverviewAlerts alerts={alerts} />
+
       {stats.totalMembers === 0 ? (
         <div className="flex flex-col items-center gap-3 border-[1.5px] border-line px-6 py-14 text-center">
           <span className="font-display text-lg">No members yet</span>
@@ -143,6 +199,11 @@ async function OverviewStats({
             collectedShare={collectedShare}
             pendingMinor={revenue.pendingMinor}
             pendingCount={revenue.pendingCount}
+            refundedMinor={revenue.refundedMinor}
+            spentMinor={expenses.totalMinor}
+            expenseCount={expenses.transactions}
+            reportsHref={`/dashboard/reports${branchSuffix}`}
+            initialHidden={ctx.preferences.hideFinancialAmounts}
             duesHref={`/dashboard/payments${branchSuffix}&dues=1`}
           />
           ) : null}
@@ -277,6 +338,11 @@ async function OverviewStats({
               </Link>
             </div>
           ) : null}
+
+          {/* Last: informational, not actionable — everything above it is
+              something to do. Read state is shown, never written, so landing
+              on Overview cannot clear a colleague's badge (migration 0024). */}
+          <RecentActivity items={recentActivity} href={`/dashboard/notifications${branchSuffix}`} />
         </>
       )}
     </>

@@ -8,6 +8,10 @@ export type UserPreferences = {
   bellShowPendingPayments: boolean;
   weeklyDigestOptIn: boolean;
   showPlanUsageWidget: boolean;
+  /** Masks the money figures on Overview's Collected card for this viewer
+   * (migration 0070). Presentation only — it hides numbers this person is
+   * already allowed to see, and never grants access to ones they aren't. */
+  hideFinancialAmounts: boolean;
 };
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
@@ -15,6 +19,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   bellShowPendingPayments: true,
   weeklyDigestOptIn: true,
   showPlanUsageWidget: true,
+  hideFinancialAmounts: false,
 };
 
 /**
@@ -52,5 +57,10 @@ export async function getUserPreferences(
     bellShowPendingPayments: data.bell_show_pending_payments,
     weeklyDigestOptIn: data.weekly_digest_opt_in,
     showPlanUsageWidget: data.show_plan_usage_widget,
+    // Migration 0070 may not be applied yet. `select("*")` simply omits the
+    // column rather than failing, so the row is otherwise usable — fall back
+    // to the default (visible) instead of losing every other preference on
+    // this row to a fallback that would throw all five away.
+    hideFinancialAmounts: data.hide_financial_amounts ?? false,
   };
 }

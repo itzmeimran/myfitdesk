@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { listNotifications } from "@/features/notifications/queries";
+import { visibleNotifications } from "@/features/notifications/visibility";
 import { getExpiringSoon, getRevenueSummary, EMPTY_REVENUE } from "@/features/dashboard/queries";
 import { canHandlePayments } from "@/core/auth/permissions";
 import { listPendingConfirmationPayments } from "@/features/payments/queries";
@@ -46,7 +47,14 @@ export default async function NotificationsPage({
       : Promise.resolve(EMPTY_REVENUE),
   ]);
 
-  const unread = activity.filter((n) => !n.readAt);
+  // Payment notifications carry the amount as their whole description, and
+  // `notifications_select` is org-scoped only — so without this a trainer
+  // reads a running log of the gym's takings here, which is exactly what
+  // P0.2's narrowing of `payments_select` exists to prevent. This page
+  // already gates its "Needs attention" payment section on `canSeePayments`;
+  // the activity feed below was the half that was missed.
+  const visibleActivity = visibleNotifications(activity, ctx.role);
+  const unread = visibleActivity.filter((n) => !n.readAt);
   const branchSuffix = branchId ? `?branch=${branchId}` : "";
   const needsAttentionCount = expiring.length + (canSeePayments ? revenue.pendingCount : 0);
 
@@ -120,14 +128,14 @@ export default async function NotificationsPage({
 
       <div className="flex flex-col gap-2.5">
         <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">Activity</span>
-        {activity.length === 0 ? (
+        {visibleActivity.length === 0 ? (
           <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
             <span className="font-display text-base">Nothing yet</span>
             <p className="text-[12px] text-mute">Member, plan and payment activity will show up here.</p>
           </div>
         ) : (
           <div className="flex flex-col">
-            {activity.map((n) => (
+            {visibleActivity.map((n) => (
               <div
                 key={n.id}
                 className={`flex items-start gap-3 border-b border-line py-3 last:border-b-0 ${

@@ -822,6 +822,7 @@ export type Database = {
           bell_show_pending_payments: boolean;
           weekly_digest_opt_in: boolean;
           show_plan_usage_widget: boolean;
+          hide_financial_amounts: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -831,6 +832,7 @@ export type Database = {
           bell_show_pending_payments?: boolean;
           weekly_digest_opt_in?: boolean;
           show_plan_usage_widget?: boolean;
+          hide_financial_amounts?: boolean;
         };
         Update: Partial<Database["public"]["Tables"]["user_preferences"]["Insert"]>;
         Relationships: [];
