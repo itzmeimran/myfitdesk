@@ -14,6 +14,12 @@ import { ReportBodySkeleton } from "@/features/financial-reports/components/Repo
 export default function ReportsLoading() {
   return (
     <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8" aria-busy="true">
+      <div className="flex gap-7 pb-2.5">
+        <SkelBlock className="h-3 w-24" />
+        <SkelBlock className="h-3 w-28" />
+        <SkelBlock className="h-3 w-24" />
+        <SkelBlock className="h-3 w-20" />
+      </div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-2">
           <SkelBlock className="h-2.5 w-32" />
@@ -23,12 +29,6 @@ export default function ReportsLoading() {
         <SkelBlock className="h-9 w-28" />
       </div>
       <SkelBlock className="h-10 w-full max-w-md" />
-      <div className="flex gap-7 pb-2.5">
-        <SkelBlock className="h-3 w-24" />
-        <SkelBlock className="h-3 w-28" />
-        <SkelBlock className="h-3 w-24" />
-        <SkelBlock className="h-3 w-20" />
-      </div>
       <ReportBodySkeleton />
     </div>
   );

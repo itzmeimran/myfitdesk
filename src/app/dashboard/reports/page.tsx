@@ -165,6 +165,22 @@ export default async function ReportsPage({
           has actually mounted, clearing its sidebar badge — see the
           tracker's own comment for why not during this server render. */}
       <ReportCategoryViewTracker category={category.id} />
+
+      {/* Sits directly below the dashboard's own navbar/header, above the
+          report title and filters — matching the reference layout, where
+          the row that switches between screens is the first thing under
+          the header rather than buried under the title and period picker. */}
+      {category.reports.length > 1 ? (
+        <ReportTabs
+          tabs={category.reports.map((r) => ({
+            id: r.id,
+            name: r.name,
+            href: reportHref(r.id),
+            active: r.id === activeReport.id,
+          }))}
+        />
+      ) : null}
+
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">
@@ -208,17 +224,6 @@ export default async function ReportsPage({
         scope={applied.scope}
         currentBranchId={applied.branchId}
       />
-
-      {category.reports.length > 1 ? (
-        <ReportTabs
-          tabs={category.reports.map((r) => ({
-            id: r.id,
-            name: r.name,
-            href: reportHref(r.id),
-            active: r.id === activeReport.id,
-          }))}
-        />
-      ) : null}
 
       <ReportPendingContent reportId={activeReport.id}>
       {isRevenueReport ? (
