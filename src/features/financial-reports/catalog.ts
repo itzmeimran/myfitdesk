@@ -122,3 +122,27 @@ export function resolveReport(
 ): { id: ReportId; name: string } {
   return category.reports.find((r) => r.id === reportId) ?? category.reports[0];
 }
+
+/**
+ * What a category's sidebar badge actually counts, in plain words — the
+ * exact table-per-category mapping migration `0061`'s own comment documents
+ * (`report_category_badges`), restated here so the badge can be explained on
+ * screen instead of just cleared. Kept next to `REPORT_CATEGORIES` so the two
+ * can't drift the way `catalog.ts` and the migration's own comment already
+ * warn each other not to.
+ */
+export function categoryActivityLabel(category: ReportCategoryId, count: number): string {
+  const s = count === 1 ? "" : "s";
+  switch (category) {
+    case "revenue":
+      return `payment${s}`;
+    case "memberships":
+      return `membership change${s} — new sales, renewals or plan changes`;
+    case "sales":
+      return `product sale${s}`;
+    case "expenses":
+      return `expense${s}`;
+    case "accounts":
+      return `payment${s} or expense${s}`;
+  }
+}

@@ -16,6 +16,7 @@ import { ReportTable } from "@/features/financial-reports/components/ReportTable
 import { ReportTabs } from "@/features/financial-reports/components/ReportTabs";
 import { ReportPendingContent } from "@/features/financial-reports/components/ReportPendingContent";
 import { ReportCategoryViewTracker } from "@/features/financial-reports/components/ReportCategoryViewTracker";
+import { ReportCategoryActivityBanner } from "@/features/financial-reports/components/ReportCategoryActivityBanner";
 import { CsvIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
@@ -190,6 +191,13 @@ export default async function ReportsPage({
           </a>
         )}
       </div>
+
+      {/* Explains what the sidebar badge this owner just clicked was
+          counting — see the component's own comment for why the count has
+          to be snapshotted here rather than read fresh. Keyed by category so
+          switching categories (?cat=) doesn't carry over the previous
+          category's already-shown count. */}
+      <ReportCategoryActivityBanner key={category.id} category={category.id} />
 
       <PeriodSelector
         periodKind={applied.periodKind}
