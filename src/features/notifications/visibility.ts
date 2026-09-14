@@ -1,44 +1,73 @@
 import type { Role } from "@/core/auth/permissions";
-import { canHandlePayments } from "@/core/auth/permissions";
+import { canHandlePayments, canSeeFinancialReports } from "@/core/auth/permissions";
 import type { NotificationType } from "@/features/notifications/create-notification";
 
 /**
- * Which activity rows a given role may be shown.
+ * Which activity rows a given viewer may be shown.
  *
- * `notifications_select` (migrations 0016/0045) is scoped to the
- * organization and nothing finer — every member of a gym can read every
- * notification row. That is fine for most of them ("Member added", "Branch
- * added"), but **the payment ones carry the amount as their entire
- * description** (`formatMinor(...)` — see recordPaymentCore,
- * settleGatewayPayment and the confirm/refund actions), and a trainer is
- * deliberately given no payment data anywhere else in this app: P0.2
- * narrowed `payments_select` so a trainer session reads zero payment rows,
- * and `canHandlePayments` gates every payment surface in the UI.
+ * **`payment_received` / `payment_refunded` carry the formatted amount as
+ * their entire description** (`formatMinor(...)` at all four sites that write
+ * one), so an unfiltered feed is a running log of the gym's income — exactly
+ * what `payments_select` (0025) withholds from everyone but an owner.
  *
- * So an unfiltered activity feed hands a trainer a running log of the gym's
- * takings, one amount at a time, which is the thing that rule exists to
- * prevent. This filter closes that on the read path.
+ * This mirrors `notifications_select` as narrowed by **migration 0071**, and
+ * the two must stay in step:
  *
- * **This is presentation, not enforcement, and the distinction matters
- * here.** Unlike `payments_select`, there is no RLS policy behind this — a
- * trainer calling PostgREST directly with their own token can still read
- * these rows. Narrowing the policy itself is the real fix and is a schema
- * change with its own migration; this stops the app from being the thing
- * that shows them. Do not treat the filter as a security boundary.
+ *   owner   — everything.
+ *   staff   — every non-payment row, plus payment rows they recorded
+ *             themselves. `created_by` is the notification-side twin of
+ *             `payments.recorded_by`, and 0045's insert policy pins it to
+ *             `auth.uid()`, so it means what it says.
+ *   trainer — every non-payment row. No payment rows at all.
+ *
+ * Since 0071 the database enforces this, which is what makes the live toast
+ * in UnreadNotificationsProvider safe too (Realtime evaluates RLS per
+ * subscriber, so an amount a viewer may not see is never delivered). This
+ * module is now the second lock rather than the only one — keep it anyway:
+ * it keeps a deployment whose migration has not been applied yet from
+ * rendering those rows, and it is what the unit tests pin.
+ *
+ * **`plan_changed` is deliberately NOT restricted** even though it also
+ * carries money ("Monthly — ₹2,800.00"). A trainer already has branch-scoped
+ * read on `member_subscriptions`, which carries `price_minor` outright (0005
+ * kept that on purpose), so hiding a membership price here would cost real
+ * UX for no security gain. Payments are different in kind: 0025 denies a
+ * trainer every payment row, so the feed was the only place those amounts
+ * were still reachable.
+ *
+ * If a new notification type carries an amount a non-owner cannot otherwise
+ * read, add it to the set below **and** to the type list in migration 0071's
+ * policy. Neither one alone is the fix.
  */
 const PAYMENT_NOTIFICATION_TYPES: ReadonlySet<string> = new Set<NotificationType>([
   "payment_received",
   "payment_refunded",
 ]);
 
-export function canSeeNotificationType(type: string, role: Role): boolean {
-  if (PAYMENT_NOTIFICATION_TYPES.has(type)) return canHandlePayments(role);
-  return true;
+/** Who is looking. `userId` is only consulted for a staff member's own-till
+ * check; an owner and a trainer are decided by role alone. */
+export type NotificationViewer = { role: Role; userId: string };
+
+/** The columns visibility depends on — narrow on purpose so this stays a pure
+ * module that a Client Component and a test can both import. */
+export type VisibilityFields = { type: string; created_by?: string | null };
+
+export function canSeeNotification(row: VisibilityFields, viewer: NotificationViewer): boolean {
+  if (!PAYMENT_NOTIFICATION_TYPES.has(row.type)) return true;
+  // Owner sees gym-wide money everywhere else in this app; the feed is no
+  // different.
+  if (canSeeFinancialReports(viewer.role)) return true;
+  // Trainer has no payment access at all — not even one amount at a time.
+  if (!canHandlePayments(viewer.role)) return false;
+  // Staff: their own till only. A gateway settlement has `created_by` null
+  // (no signed-in user), so it belongs to nobody and stays owner-only.
+  return (row.created_by ?? null) === viewer.userId;
 }
 
-/** Filters an activity list to what this role may be shown. Generic over the
- * row so it works on `NotificationRow` without this pure module having to
- * import a `server-only` one. */
-export function visibleNotifications<T extends { type: string }>(items: T[], role: Role): T[] {
-  return items.filter((n) => canSeeNotificationType(n.type, role));
+/** Filters an activity list to what this viewer may be shown. */
+export function visibleNotifications<T extends VisibilityFields>(
+  items: T[],
+  viewer: NotificationViewer,
+): T[] {
+  return items.filter((row) => canSeeNotification(row, viewer));
 }

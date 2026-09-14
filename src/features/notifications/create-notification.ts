@@ -3,6 +3,17 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { isMissingTableError } from "@/core/db/missing-table";
 
+/**
+ * **Adding a type that carries a money amount? Two other places need it.**
+ * `payment_received`/`payment_refunded` put the formatted amount in
+ * `description`, so they are withheld from viewers who may not read the
+ * payment itself — by `notifications_select` (migration 0071) and by
+ * `PAYMENT_NOTIFICATION_TYPES` in features/notifications/visibility.ts. A new
+ * money-bearing type added here and nowhere else silently reopens that leak
+ * on three surfaces: the notifications page, Overview's feed, and the live
+ * toast. (A price a non-owner can already read elsewhere — a membership
+ * price, say — does not need this; see visibility.ts for that distinction.)
+ */
 export type NotificationType =
   | "member_added"
   | "plan_changed"

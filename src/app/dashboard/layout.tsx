@@ -87,6 +87,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
     <UnreadNotificationsProvider
       organizationId={ctx.organization.id}
       userId={ctx.userId}
+      role={ctx.role}
       initialCount={unreadNotifications}
     >
     <ReportBadgesProvider organizationId={ctx.organization.id} userId={ctx.userId} initialBadges={reportBadges}>

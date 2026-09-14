@@ -25,7 +25,7 @@
 import assert from "node:assert/strict";
 import { buildOverviewAlerts, EMPTY_ALERT_DATA, LOW_WHATSAPP_CREDIT_THRESHOLD } from "@/features/dashboard/alerts";
 import { isLowStock, isExpiringSoon, STOCK_EXPIRY_HORIZON_DAYS } from "@/features/inventory/queries";
-import { visibleNotifications, canSeeNotificationType } from "@/features/notifications/visibility";
+import { visibleNotifications, canSeeNotification } from "@/features/notifications/visibility";
 
 let passed = 0;
 const failures = [];
@@ -288,56 +288,135 @@ test("a product with no expiry date is never reported as expiring", () => {
 });
 
 // ── Activity-feed visibility ─────────────────────────────────────────────
+//
+// Mirrors `notifications_select` as narrowed by migration 0071. The two are
+// the same rule in two places (RLS enforces it, this filter covers a
+// deployment where 0071 isn't applied yet and keeps the live toast honest),
+// so these cases are written to read as that rule's truth table.
+
+const OWNER_ID = "u-owner";
+const STAFF_A_ID = "u-staff-a";
+const STAFF_B_ID = "u-staff-b";
+const TRAINER_ID = "u-trainer";
+
+const owner = { role: "owner", userId: OWNER_ID };
+const staffA = { role: "staff", userId: STAFF_A_ID };
+const staffB = { role: "staff", userId: STAFF_B_ID };
+const trainer = { role: "trainer", userId: TRAINER_ID };
 
 const ACTIVITY = [
-  { id: "n1", type: "member_added" },
-  { id: "n2", type: "payment_received" },
-  { id: "n3", type: "plan_changed" },
-  { id: "n4", type: "payment_refunded" },
-  { id: "n5", type: "branch_added" },
-  { id: "n6", type: "member_transferred" },
-  { id: "n7", type: "csv_import_completed" },
+  { id: "n1", type: "member_added", created_by: OWNER_ID },
+  { id: "n2", type: "payment_received", created_by: OWNER_ID },
+  { id: "n3", type: "plan_changed", created_by: STAFF_A_ID },
+  { id: "n4", type: "payment_refunded", created_by: STAFF_A_ID },
+  { id: "n5", type: "branch_added", created_by: OWNER_ID },
+  { id: "n6", type: "member_transferred", created_by: STAFF_A_ID },
+  { id: "n7", type: "csv_import_completed", created_by: STAFF_A_ID },
+  { id: "n8", type: "payment_received", created_by: STAFF_A_ID },
+  // A gateway settlement: no signed-in user wrote it.
+  { id: "n9", type: "payment_received", created_by: null },
 ];
+
+const NON_MONEY = ["n1", "n3", "n5", "n6", "n7"];
 
 test("an owner sees every kind of activity", () => {
   assert.deepEqual(
-    visibleNotifications(ACTIVITY, "owner").map((n) => n.id),
+    visibleNotifications(ACTIVITY, owner).map((n) => n.id),
     ACTIVITY.map((n) => n.id),
   );
 });
 
-test("staff see payment activity — recording payments is their job", () => {
-  const got = visibleNotifications(ACTIVITY, "staff").map((n) => n.id);
-  assert.ok(got.includes("n2"), "staff see payment_received");
-  assert.ok(got.includes("n4"), "staff see payment_refunded");
+test("staff see the payment activity they recorded — that is their own till", () => {
+  const got = visibleNotifications(ACTIVITY, staffA).map((n) => n.id);
+  assert.ok(got.includes("n4"), "staff see a refund they recorded");
+  assert.ok(got.includes("n8"), "staff see a payment they recorded");
 });
 
-test("a trainer is shown NO payment activity", () => {
+test("staff do NOT see a colleague's payment activity", () => {
+  // 0025 gives staff only the payments they recorded, precisely so they keep
+  // their own till and not gym-wide takings. A shared feed of every
+  // `payment_received` would hand that aggregate straight back, one line at
+  // a time.
+  const got = visibleNotifications(ACTIVITY, staffA).map((n) => n.id);
+  assert.ok(!got.includes("n2"), "n2 was recorded by the owner");
+  assert.deepEqual(got, ["n1", "n3", "n4", "n5", "n6", "n7", "n8"]);
+});
+
+test("another staff member sees none of the first one's money lines", () => {
+  assert.deepEqual(visibleNotifications(ACTIVITY, staffB).map((n) => n.id), NON_MONEY);
+});
+
+test("a gateway settlement (created_by null) is owner-only", () => {
+  // Nobody's till, so it belongs to the owner alone — and `?? null` must not
+  // accidentally match a viewer whose id is somehow absent either.
+  assert.equal(canSeeNotification({ type: "payment_received", created_by: null }, owner), true);
+  assert.equal(canSeeNotification({ type: "payment_received", created_by: null }, staffA), false);
+  assert.equal(canSeeNotification({ type: "payment_received" }, staffA), false);
+  assert.equal(canSeeNotification({ type: "payment_received", created_by: null }, trainer), false);
+});
+
+test("a trainer is shown NO payment activity, whoever recorded it", () => {
   // The description of a payment notification is the amount and nothing
-  // else, and notifications_select is org-scoped, so an unfiltered feed is a
-  // running log of the gym's takings — exactly what P0.2 removed from a
-  // trainer's reach everywhere else.
-  const got = visibleNotifications(ACTIVITY, "trainer").map((n) => n.id);
-  assert.deepEqual(got, ["n1", "n3", "n5", "n6", "n7"]);
-  assert.ok(!got.includes("n2"));
-  assert.ok(!got.includes("n4"));
+  // else, so an unfiltered feed is a running log of the gym's takings —
+  // exactly what P0.2 removed from a trainer's reach everywhere else.
+  const got = visibleNotifications(ACTIVITY, trainer).map((n) => n.id);
+  assert.deepEqual(got, NON_MONEY);
+  for (const id of ["n2", "n4", "n8", "n9"]) assert.ok(!got.includes(id), `${id} hidden`);
 });
 
 test("a trainer still sees the non-money activity", () => {
-  assert.equal(visibleNotifications(ACTIVITY, "trainer").length, 5);
+  assert.equal(visibleNotifications(ACTIVITY, trainer).length, 5);
+});
+
+test("plan_changed carries an amount and stays visible anyway", () => {
+  // Deliberate: a trainer already has branch-scoped read on
+  // member_subscriptions, which carries price_minor outright (0005), so
+  // hiding a membership price here would cost UX for no security gain.
+  assert.equal(canSeeNotification({ type: "plan_changed", created_by: OWNER_ID }, trainer), true);
 });
 
 test("the type gate is explicit per type, not a default-allow guess", () => {
-  assert.equal(canSeeNotificationType("payment_received", "trainer"), false);
-  assert.equal(canSeeNotificationType("payment_refunded", "trainer"), false);
-  assert.equal(canSeeNotificationType("member_added", "trainer"), true);
+  assert.equal(canSeeNotification({ type: "payment_received", created_by: OWNER_ID }, trainer), false);
+  assert.equal(canSeeNotification({ type: "payment_refunded", created_by: OWNER_ID }, trainer), false);
+  assert.equal(canSeeNotification({ type: "member_added", created_by: OWNER_ID }, trainer), true);
   // An unrecognised type (added later, non-money) stays visible rather than
   // silently vanishing from every feed.
-  assert.equal(canSeeNotificationType("some_future_type", "trainer"), true);
+  assert.equal(canSeeNotification({ type: "some_future_type", created_by: OWNER_ID }, trainer), true);
+});
+
+test("the whole rule, as one truth table", () => {
+  // Written out so a future change to either half — this filter or the
+  // policy in 0071 — has to disagree with something explicit.
+  const cases = [
+    // [viewer, created_by, payment row visible?]
+    [owner, OWNER_ID, true],
+    [owner, STAFF_A_ID, true],
+    [owner, null, true],
+    [staffA, STAFF_A_ID, true],
+    [staffA, STAFF_B_ID, false],
+    [staffA, OWNER_ID, false],
+    [staffA, null, false],
+    [trainer, TRAINER_ID, false],
+    [trainer, OWNER_ID, false],
+    [trainer, null, false],
+  ];
+  for (const [viewer, createdBy, expected] of cases) {
+    assert.equal(
+      canSeeNotification({ type: "payment_received", created_by: createdBy }, viewer),
+      expected,
+      `${viewer.role} / created_by ${createdBy ?? "null"}`,
+    );
+    // Every viewer sees every non-money row regardless of who wrote it.
+    assert.equal(
+      canSeeNotification({ type: "member_added", created_by: createdBy }, viewer),
+      true,
+      `${viewer.role} should still see member_added`,
+    );
+  }
 });
 
 test("filtering preserves order, so 'most recent five' stays most recent", () => {
-  const got = visibleNotifications(ACTIVITY, "trainer").map((n) => n.id);
+  const got = visibleNotifications(ACTIVITY, trainer).map((n) => n.id);
   assert.deepEqual(got, [...got].sort((a, b) => a.localeCompare(b)));
 });
 

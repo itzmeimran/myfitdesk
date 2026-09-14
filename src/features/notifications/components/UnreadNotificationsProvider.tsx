@@ -3,6 +3,8 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { createClient } from "@/core/db/browser-client";
 import { useToast } from "@/components/Toast";
+import type { Role } from "@/core/auth/permissions";
+import { canSeeNotification } from "@/features/notifications/visibility";
 
 const UnreadNotificationsContext = createContext<number | null>(null);
 
@@ -40,11 +42,15 @@ const UnreadNotificationsContext = createContext<number | null>(null);
 export function UnreadNotificationsProvider({
   organizationId,
   userId,
+  role,
   initialCount,
   children,
 }: {
   organizationId: string;
   userId: string;
+  /** Decides whether an incoming payment notification counts for this viewer
+   * at all — see the visibility check in the INSERT handler below. */
+  role: Role;
   initialCount: number;
   children: React.ReactNode;
 }) {
@@ -100,13 +106,39 @@ export function UnreadNotificationsProvider({
           "postgres_changes",
           { event: "INSERT", schema: "public", table: "notifications", filter: `organization_id=eq.${organizationId}` },
           (payload) => {
+            // `new` is typed `unknown` by the client — read defensively
+            // rather than assert.
+            const row = payload.new as {
+              title?: unknown;
+              description?: unknown;
+              type?: unknown;
+              created_by?: unknown;
+            };
+
+            // A payment notification's description IS the amount, so this
+            // toast was the one surface that leaked the gym's takings to a
+            // trainer without them navigating anywhere — no page filter could
+            // have caught it. Migration 0071 withholds those rows in
+            // `notifications_select`, and Realtime evaluates RLS per
+            // subscriber, so the event no longer arrives at all; this check
+            // covers a deployment where 0071 isn't applied yet and keeps the
+            // badge from counting a row the list won't show. An unreadable
+            // payload falls through as visible, which is right: post-0071,
+            // a row that was delivered is a row this viewer may see.
+            const visible = canSeeNotification(
+              {
+                type: typeof row.type === "string" ? row.type : "",
+                created_by: typeof row.created_by === "string" ? row.created_by : null,
+              },
+              { role, userId },
+            );
+            if (!visible) return;
+
             setCount((c) => c + 1);
             // Centralized surface (requirement #7): every notification this
             // provider already tracks for the badge also gets a toast, so a
             // colleague doesn't have to be staring at the bell to notice a
-            // payment or membership event as it happens. `new` is typed
-            // `unknown` by the client — read defensively rather than assert.
-            const row = payload.new as { title?: unknown; description?: unknown };
+            // payment or membership event as it happens.
             if (typeof row.title === "string") {
               toastSuccess(
                 typeof row.description === "string" && row.description
@@ -128,7 +160,7 @@ export function UnreadNotificationsProvider({
       cancelled = true;
       if (channel) void supabase.removeChannel(channel);
     };
-  }, [organizationId, userId, toastSuccess]);
+  }, [organizationId, userId, role, toastSuccess]);
 
   return (
     <UnreadNotificationsContext.Provider value={count}>{children}</UnreadNotificationsContext.Provider>
