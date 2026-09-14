@@ -33,7 +33,9 @@ Graph-facing path is built and unit-tested, never run against Meta. Read it befo
 **Two traps from that pass worth not rediscovering.** First: **PostgREST ignores `limit` on an
 UPDATE** — measured on this project, a claim asking for 2 of 5 rows updated all 5, with and without
 an `order`. Any "claim N rows" needs a Postgres function with `FOR UPDATE SKIP LOCKED`, not a
-query-level limit; `bulk_communication_recipients` still has this bug. Second: **`session_user` is
+query-level limit. ~~`bulk_communication_recipients` still has this bug~~ — **fixed in migration
+`0072`** (see its own section below), which was the last instance. The test harness was asserting
+the *opposite* of this trap, which is why nothing caught it: see that section. Second: **`session_user` is
 never `service_role` through the API.** PostgREST connects as `authenticator` and `SET ROLE`s to
 the JWT's role, which moves `current_user` only — gate a service-role bypass on the JWT claim
 (`app.is_service_role()`), never `session_user`. A local replica connecting *as* `service_role`
@@ -5004,6 +5006,93 @@ rather than a local `psql` session.
 payment rows; this closes the last surface where those same amounts were still reachable by a role
 denied the underlying row. There is no remaining known path in this app by which a trainer can read
 the gym's takings.
+
+### The bulk-reminder claim, and a test harness that endorsed the bug (migration `0072`)
+
+The last instance of the trap `0063` fixed for `whatsapp_messages`, and the one this file's own
+header still listed as outstanding. **PostgREST ignores `limit` on an UPDATE** — and
+`processBulkCommunicationBatch` claimed its chunk exactly that way.
+
+**Why this was not a pacing nuisance but a permanent stall.** `BATCH_SIZE` is 4 (WhatsApp) / 8
+(SMS), so for any run bigger than one batch:
+
+1. every pending recipient flipped to `'sending'` on the first poll;
+2. `limit` still caps the *returned representation*, so the loop iterated over 4 and
+   `claimed.length` looked correctly bounded — **which is exactly why reading the code never showed
+   it**;
+3. every recipient past that first batch sat in `'sending'`, a status no later claim looks for
+   (it claims `'pending'`), so it was never sent and never retried;
+4. `summarize()` counts `'sending'` as outstanding, so `done` never became true — the client polled
+   a run that could no longer progress, forever, and the run never reached `'completed'`.
+
+A 30-member reminder run sent **4** messages and span. Nothing surfaced an error, because no step
+failed. **Never hit in production**: no gym has a connected channel and the live database had zero
+bulk runs, so this was a bug waiting on the first real send.
+
+- **`claim_bulk_communication_recipients`** does the limit in SQL with `FOR UPDATE SKIP LOCKED`,
+  which PostgREST cannot express at all, and which additionally lets two overlapping polls claim
+  disjoint sets without either blocking. **`release_bulk_communication_claims`** is its pair.
+- **Both are SECURITY INVOKER, deliberately unlike `0063`'s DEFINER equivalent.** That one is
+  DEFINER because the queue worker is the service role with no RLS path to the rows; this claim's
+  only caller is a Server Action running as the **owner**, who already holds
+  `bulk_communication_recipients_select_owner` and `_update_owner` (`0059`). So RLS keeps doing the
+  authorization exactly as it did for the direct UPDATE being replaced, and the function needs no
+  privilege of its own. **A DEFINER function here would mean re-implementing an ownership check that
+  already exists — a thing to get wrong rather than a thing to gain.**
+- **Stale-claim recovery is the other half of the fix, not scope creep.** A claim that cannot be
+  released re-creates the same stall by a different cause: if the action dies mid-batch (a deploy, a
+  function timeout, a closed tab during the poll loop) its rows sit in `'sending'` with nothing left
+  to finish or release them. A row held past `p_stale_minutes` with **no recorded attempt** is
+  re-claimed. The window is 15 minutes deliberately, matching `0063`'s reasoning: a send that reached
+  Meta/MSG91 but died before recording its result **will** be retried, and the cost is a real member
+  getting the same reminder twice — so it must be comfortably longer than any real in-flight request
+  rather than tight.
+- **The rate-limit back-off now releases the whole remainder of the batch**, not just the one
+  recipient it stopped on — which was the same stall in miniature, since everything after that
+  recipient stayed `'sending'`.
+- **The app degrades**: both calls go through `supabase.rpc()` and fall back on
+  `isMissingFunctionError` to a **two-step** claim — `SELECT … limit` (a SELECT *does* honour it)
+  then `UPDATE … .in(ids).eq(status,'pending')`. Racier than SKIP LOCKED (it can come back
+  empty-handed under contention) but never wrong: a second concurrent poll that picked the same ids
+  updates zero rows and sends nothing. Still bounded, which the old single statement was not.
+
+**The more important finding, and the reason this survived as long as it did: the test harness
+asserted the opposite of reality.** `scripts/lib/fake-supabase.mjs` sliced an UPDATE by its `limit`,
+under a comment reading *"Real PostgREST applies LIMIT to an UPDATE too"* — the direct negation of
+what this project measured and recorded in `0063` and in this file's own header. So the harness
+modelled a PostgREST that does not exist and would have **certified this exact bug as correct**. It
+now writes every matching row and caps only the returned representation, which also reproduces the
+second half of the illusion (a correctly-bounded-looking array over far more rows actually written).
+**All 165 existing tests still pass**, so nothing depended on the false behaviour. If you find
+yourself wanting that slice back, you are about to write this bug again.
+
+**Verified against a real PostgreSQL 16** (the local Supabase-shaped shim): **all 72 migrations apply
+cleanly to an empty database**, and **31/31** behavioural checks measured from sessions imitating real
+PostgREST requests — `authenticator` + `set role authenticated` + a `request.jwt.claims` GUC, never a
+superuser shortcut. **The first check is the bug itself reproducing**: the old statement shape, asked
+for 4, touched all 30. Then — two claims return exactly 4 each and are disjoint; a live claim is not
+re-taken; polling drains all 30 to `sent` with **0** left outstanding (the stall is gone); a
+20-minute-old claim is recovered while a fresh one is not; a row whose send was recorded is never
+re-claimed *or* un-released; release puts 4 back and clears `claimed_at`; a staff session and an
+unknown run id both claim **0** rows under RLS; `anon` is refused execute; and the limit/stale guard
+rails raise `22023`. `tsc` and `eslint` clean, `npm test` **165/165**.
+
+**Paste-ready scripts**: `supabase/apply/0072_combined.sql` and `supabase/apply/0072_verify.sql`.
+**Testing the verify pre-migration caught a real flaw in it**, which is the whole reason to do that:
+`has_function_privilege()` with a *text* signature **raises** when the function doesn't exist, which
+aborted the entire PASS/FAIL table — printing one error line followed by informational tables that
+all looked healthy. It read like a pass when nothing was applied. The privilege checks now resolve
+the oid through `to_regprocedure()` (null, not an exception, for a missing function) and one
+vacuously-true check was rewritten as a count. Exercised both ways afterwards: **9 FAILs before, 12
+PASS / 0 FAIL after**, idempotent on a second apply. Section 3 reports on real data — any recipient
+stranded in `'sending'` by the old claim, and whether its run will self-recover on the next poll or
+needs a manual re-send; expect zero rows on a project that has never used Bulk Reminders.
+
+**Not verified**: no egress from this session, so **`0072` has not been applied to the live project**
+and no real bulk send has run. The two functions are proven against real Postgres; what is unproven
+is the app's own round trip through PostgREST to them — including, specifically, that
+`supabase.rpc()` returns the claimed rows in the shape `claimBatch` expects, and the
+`isMissingFunctionError` fallback path.
 
 ## Not built yet
 
