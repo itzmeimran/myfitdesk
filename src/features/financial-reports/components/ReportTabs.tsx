@@ -34,11 +34,13 @@ export function ReportTabs({
   const pendingIsHere = pendingReportId !== null && tabs.some((t) => t.id === pendingReportId);
 
   return (
-    // Full-bleed dark bar — breaks out of the page's own horizontal padding
-    // (-mx) and restores it as inner padding, so the bar reaches the same
-    // edges the header above it does, matching the reference nav strip.
+    // Full-bleed dark bar sitting flush under the dashboard header: the
+    // negative margins cancel the page container's own padding (px-4 py-5 /
+    // md:px-8 md:py-8) so the strip reaches the same edges the header does,
+    // with no paper gap above it. The active report is a raised block with a
+    // gold rule along its full bottom edge, matching the reference nav.
     <nav
-      className="-mx-4 flex gap-7 overflow-x-auto bg-ink px-4 py-4 md:-mx-8 md:px-8"
+      className="-mx-4 -mt-5 flex overflow-x-auto bg-ink px-4 md:-mx-8 md:-mt-8 md:px-8"
       aria-label="Reports in this category"
     >
       {tabs.map((tab) => {
@@ -50,10 +52,10 @@ export function ReportTabs({
             href={tab.href}
             scroll={false}
             aria-current={tab.active ? "page" : undefined}
-            className={`flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap border-b-[3px] pb-2 text-[15px] ${
+            className={`flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap border-b-[4px] px-4 py-4 text-[15px] font-bold ${
               underlined
-                ? "border-hi font-bold text-paper"
-                : "border-transparent font-bold text-mute3 hover:text-paper"
+                ? "border-hi bg-inkline/50 text-paper"
+                : "border-transparent text-mute3 hover:text-paper"
             }`}
           >
             {tab.name}
