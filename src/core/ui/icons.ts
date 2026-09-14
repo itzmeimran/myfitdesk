@@ -52,6 +52,7 @@ export {
   LuEllipsis as MoreIcon,
   LuChevronDown as ChevronIcon,
   LuBriefcaseBusiness as OperationsIcon,
+  LuLayoutTemplate as TemplateIcon,
   LuPackage as InventoryIcon,
   LuCircleDollarSign as ExpensesIcon,
   LuUserSearch as LeadsIcon,

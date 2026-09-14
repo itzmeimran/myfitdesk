@@ -8,6 +8,7 @@ import { BULK_CATEGORIES, BULK_CATEGORY_LABELS, BULK_CATEGORY_HINTS } from "@/fe
 import type { BulkCategoryCounts, ChannelAvailability, BulkMessageTemplates, BulkRunRow } from "@/features/communications/queries";
 import { SendBulkMessageSheet } from "./SendBulkMessageSheet";
 import { TemplatesEditor } from "./TemplatesEditor";
+import { MessageTemplateLibrary } from "./MessageTemplateLibrary";
 
 export function BulkCommunicationsBoard({
   counts,
@@ -40,6 +41,8 @@ export function BulkCommunicationsBoard({
       </div>
 
       <TemplatesEditor templates={templates} />
+
+      <MessageTemplateLibrary gymName={gymName} />
 
       <RecentRunsList runs={recentRuns} />
 

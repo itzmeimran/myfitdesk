@@ -393,20 +393,54 @@ manually chosen list). This is a new, broader feature built *alongside* Bulk Rem
 plumbing (credit consumption, the `whatsapp_messages` queue, `bulk_communication_runs`/`_recipients`
 as the audit trail) rather than replacing it.
 
-### Phase 1 — Template library data model (pure code, no external dependency)
-- New migration (next number: **`0071`**): `message_templates` table — `id`, `category`, `name`,
-  `description`, `body` (with `{{placeholder}}` syntax matching `renderBulkMessage()`), `channel`
-  (`sms` | `whatsapp` | `both`), `credit_cost`, `is_active`. Org-scoped like everything else, with a
-  seed of the 13 usable templates below as system defaults an owner can view (edit, if we allow it —
-  open question).
-- Extend `renderBulkMessage()`'s placeholder set: today it only knows `member_name`/`gym_name`/
-  `branch_name`/`expiry_date`/`plan_name`. These templates need `link`, `offer_details`, `occasion`,
-  `item_name`, `tagline`, `event_name`/`event`, `date`/`close_date`/`open_date`, `reason`,
-  `start_time`/`end_time`, `timings`, `class`, `time`, `challenge`, `festival_name`, `notice`. Most
-  of these have no real data source in this schema yet (e.g. `<Offer Details>`, `<Notice>`) — they'd
-  be free-text fields the owner fills in at send time, not auto-populated like `expiry_date` is.
-- New picker UI (e.g. `/dashboard/communications/templates`): browse by category, preview with
-  placeholders filled from sample data, select → hands off into the existing send flow.
+### MSG91/SMS — out of scope for this feature (owner decision, 2026-09-14)
+The owner decided MSG91 is no longer to be treated as part of the app's active channel set. Existing
+MSG91 code is **left untouched, not deleted** — `src/core/sms/{config,msg91}.ts`,
+`sendRenewalReminderSms`, and the existing category-based Bulk Reminders SMS channel
+(`src/features/communications/`, migration `0059`) all still work exactly as before; this only means
+no *new* work should be built against it. (There was already a precedent for this in the codebase:
+`RemindSheet.tsx`'s own SMS row is already commented out with a note that it's "temporarily
+disabled... not deleted" pending a configured DLT template — same shape, now extended to this whole
+new feature.) The template library below is WhatsApp/copy-paste only; it has no SMS path at all.
+
+### Phase 1 — Template library, built (2026-09-14)
+Built as **static code, not a database table** — this resolves open question #3 below as "not
+owner-editable, for now": `DEFAULT_BULK_MESSAGES`/`WHATSAPP_TEMPLATES` are this codebase's own
+existing precedent for template content living in code rather than per-org rows, and going that
+route meant Phase 1 needed **no migration, no RLS, and no new schema decision** before shipping
+something real.
+
+- **`src/features/communications/template-library.ts`** — the 15 usable templates (all but
+  `B_sales_feature`/`Server Maintenance Notice`) as a typed, static array: slug, category
+  (`general`/`alerts`/`promotions`/`forms`), name, description, `body` with `{{placeholder}}` tokens
+  (matching `renderBulkMessage()`'s existing `{{...}}` convention), the placeholder list, and the
+  source app's reference credit cost (kept for context only — not consumed anywhere). `<Member
+  Name>`/the hardcoded "OG Gym" became `{{member_name}}`/`{{gym_name}}`; emoji were dropped from the
+  one template that had them (resolves open question #4: plain text, matching every other template's
+  tone). `renderLibraryTemplate()` fills `{{...}}` tokens and — deliberately — leaves an unfilled
+  token visibly in place rather than blanking it, so an incomplete message is obvious before it's
+  copied anywhere.
+- **`src/features/communications/components/MessageTemplateLibrary.tsx`** — a new section on
+  `/dashboard/communications` (wired into `BulkCommunicationsBoard.tsx`, between the existing
+  Templates editor and Recent sends): category pills, a card grid, and a composer sheet per template
+  (member name / gym name / that template's own placeholders, all live-updating a preview) ending in
+  a **Copy message** button (`navigator.clipboard`, same pattern as the existing `CopyRow.tsx`).
+  Reuses `Sheet`/`SheetRow` and the app's existing field-input styling — no new primitives needed
+  beyond one icon alias (`LuLayoutTemplate as TemplateIcon`, added to `core/ui/icons.ts`).
+- **Deliberately NOT wired into `startBulkCommunication`/`processBulkCommunicationBatch`
+  (`../actions.ts`) or any credit-consuming send path.** This is "browse, compose, copy" only — see
+  Phase 3 for why automated sending isn't buildable yet, and why offering it before it's real would
+  violate this app's own no-fabricated-capability rule.
+- **Verified**: `tsc --noEmit`, `eslint` (this repo's full lint, not just the touched files — 0
+  errors, the same 5 pre-existing `no-img-element` warnings this file already documents elsewhere,
+  none in the new files) and `next build` (throwaway placeholder `.env.local`, removed immediately
+  after, same pattern as every other build-only verification in this file) all clean, plus a direct
+  script run confirming all 15 templates load, every slug is unique, placeholder substitution fills
+  correctly, and an unfilled placeholder stays visible rather than vanishing.
+  **Not verified**: no signed-in browser pass — this cloud session has no Supabase credentials/
+  egress (see CLAUDE.md's "Known gotchas"), so the new section has not been clicked through against
+  a real signed-in `/dashboard/communications` page. It's a pure client component with no network
+  calls beyond `navigator.clipboard`, so the risk surface is small, but it is unclicked.
 
 ### Phase 2 — Audience selection beyond membership status
 The harder, genuinely new piece: today's audience is always "members whose status is X." A template
@@ -414,49 +448,54 @@ like Festival Wishes or Gym Closed needs "everyone," and Referral Discount/Disco
 need a manual pick. Needs a new audience-selection step (All active members / by branch / manual
 multi-select reusing the existing member search), independent of `deriveBulkReminderCategory()`.
 
-### Phase 3 — Real delivery (blocked on external approvals, not code)
-- **WhatsApp**: every template needs its own **Meta-approved WhatsApp template** in the connected
-  gym's own WABA before it can send outside the 24h session window — same rule already documented
-  for `membership_expiry` etc. (`src/features/whatsapp/templates.ts`). This is a per-gym, per-
-  template approval process in Meta's WhatsApp Manager; no code can do it. Until approved, a
-  library template shows "hasn't been approved yet," same as today's unapproved-template error path.
-- **SMS (MSG91)**: same shape — each template needs a DLT-approved MSG91 template id. Currently only
-  3 template-id env vars exist (renewal/expiring/expired); this would need one per library template
-  or a generic free-text-not-allowed workaround.
-- Realistically: ship Phase 1+2 first (library browsing, audience picking, in-app preview), and gate
-  actual sending per-template on whether that template has an approved provider mapping — same
-  "not configured" degrade-gracefully pattern used everywhere else in this app (WhatsApp/email/SMS
-  all already do this).
+### Phase 2 — Audience selection beyond membership status (not started)
+Still the harder, genuinely new piece: today's Bulk Reminders audience is always "members whose
+status is X." A template like Festival Wishes or Gym Closed needs "everyone," and Referral
+Discount/Discount On Item plausibly need a manual pick. Needs a new audience-selection step (all
+active members / by branch / manual multi-select reusing the existing member search), independent
+of `deriveBulkReminderCategory()`. Phase 1 sidesteps this entirely — it's a "copy the message and
+send it yourself" tool, not an audience-targeted broadcast.
+
+### Phase 3 — Real automated delivery (blocked on external approval, not code — not started)
+Every template needs its own **Meta-approved WhatsApp template** in the connected gym's own WABA
+before this app can send it outside the 24h session window — same rule already documented for
+`membership_expiry` etc. (`src/features/whatsapp/templates.ts`). This is a per-gym, per-template
+approval process in Meta's WhatsApp Manager; no code can do it. **SMS/MSG91 is no longer part of
+this plan at all** (see the owner decision above). Once a template is approved and added to
+`WHATSAPP_TEMPLATES`, wiring it into an automated send means: gate the library card on whether an
+approved mapping exists (same "not configured" degrade-gracefully pattern this app already uses for
+WhatsApp/email/SMS), and build Phase 2's audience picker to actually target the send.
 
 ### Credit cost
-Store `credit_cost` directly on `message_templates` (matches what the reference screen shows: 1/2/5
-vary per template) rather than trying to force it through the existing category-level
-`whatsapp_credit_rates` (utility/marketing/authentication) — that's a coarser grouping for
-Meta's own three categories, not a per-template price list.
+`referenceCreditCost` is stored on each static template purely as **context from the source app**
+(1/2/5, varying per template) — nothing in this app consumes it, since Phase 1 has no send path to
+gate. If/when Phase 3 is built, this becomes a real decision: keep per-template pricing, or fold it
+into the existing `whatsapp_credit_rates` (utility/marketing/authentication) categories instead.
 
-### Templates to seed (13 of 15 captured; excludes the 2 dev artifacts)
-General/Alerts/unlabeled: New Facility/Equipment Alert, Fitness Challenge Announcement, Community
-Event, New Class Announcement, Festival Wishes, Gym Closed, Gym Closed With Reopening Date, Gym
-Timing Change, Gym Timing Change Due To Event, Important Notice, PAR-Q Form Share SMS.
-Promotions: Gym Experience Feedback Survey, Referral Discount, Discount On Item, Discount For
-Special Occasion.
+### Templates seeded (15 of 17 captured; excludes the 2 dev artifacts)
+General: New Facility/Equipment Alert, Fitness Challenge Announcement, Community Event, New Class
+Announcement, Festival Wishes. Alerts: Gym Closed, Gym Closed With Reopening Date, Gym Timing
+Change, Gym Timing Change Due To Event, Important Notice. Promotions: Gym Experience Feedback
+Survey, Referral Discount, Discount On Item, Discount For Special Occasion. Forms: PAR-Q Form Share
+(renamed from "PAR-Q Form Share SMS" — the "SMS" in the name no longer fits now that MSG91 is out of
+scope; the template itself is channel-agnostic copy).
 **Excluded**: `B_sales_feature`, `Server Maintenance Notice` — both fit the dev-artifact fingerprint
 documented above (empty body, 1 credit, self-referential/internal description).
 
-### Open decisions for the owner (before writing any code)
-1. **Which phase to build first** — Phase 1+2 (library + audience picker, no real sends) is fully
-   buildable now; Phase 3 needs Meta/MSG91 template approval started in parallel, which takes days.
-2. **PAR-Q Form Share SMS has no real feature behind it** — MyFitDesk has no health-screening form
-   builder today, so `<Link>` would need to point at an external form (Google Form?) with nothing
-   in-app generating or storing it. Build it as "paste your own link" only, or skip it for now?
-3. **Should templates be owner-editable**, like the existing `bulk_message_templates` category
-   overrides, or fixed system content?
-4. **Emoji in body copy** (`Gym Experience Feedback Survey`) — match MyFitDesk's plainer tone, or
-   allow it per-template?
-5. **Real credit pricing** — copy the reference app's 1/2/5 numbers, or set MyFitDesk's own?
+### Open decisions — resolved vs. still open
+1. ~~Which phase to build first~~ — **resolved**: Phase 1 (library + copy-to-clipboard, no real
+   sends, no audience targeting) built first, since it needed neither Meta approval nor an
+   audience-picker redesign.
+2. **PAR-Q Form Share still has no real feature behind it** — still open. MyFitDesk has no
+   health-screening form builder, so `{{link}}` is just a free-text field the owner fills in with
+   their own external link (a Google Form, say) at compose time. No change needed for Phase 1 (it's
+   a copy tool either way); revisit if Phase 3 is ever built for this specific template.
+3. ~~Should templates be owner-editable~~ — **resolved for now**: no. Built as static code
+   (`template-library.ts`), matching `DEFAULT_BULK_MESSAGES`/`WHATSAPP_TEMPLATES`'s existing
+   precedent. Revisit if an owner actually asks to customize wording.
+4. ~~Emoji in body copy~~ — **resolved**: dropped, to match every other template's plain-text tone.
+5. **Real credit pricing** — still open, and moot until Phase 3 exists (see "Credit cost" above).
 
-### Not started
-Nothing from this plan has been built yet — this section is a spec, not a status tracker for
-in-progress work. Update it (or split it into its own migration/feature section once work begins,
-mirroring how `MEMBERSHIP-PAYMENT-RENEWAL.md` and `WHATSAPP-INTEGRATION.md` are separate working
-docs) rather than treating this catalog file as the permanent home for build progress.
+### Status
+**Phase 1 is built and verified by `tsc`/`eslint`/`next build` (no signed-in browser pass — see
+above).** Phases 2 and 3 are still just the spec above, not started.
