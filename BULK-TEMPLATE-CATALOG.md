@@ -13,8 +13,9 @@ nothing has to be re-read from screenshots later.
 **Source app identity**: not stated on screen, but the "B_sales_feature" template body says
 *"...Now Active On Your **DGYMBOOK** Account."* — so the reference app is (most likely) DGYMBOOK.
 
-**Status**: 5 screenshots received and cataloged below (batch 1). More incoming — this file will be
-updated as they arrive. Nothing has been built into MyFitDesk from this yet; this is capture only.
+**Status**: 8 screenshots received and cataloged below (batch 1: 5 screenshots, batch 2: 3 more).
+More incoming — this file will be updated as they arrive. Nothing has been built into MyFitDesk
+from this yet; this is capture only.
 
 ---
 
@@ -222,13 +223,112 @@ above, list is evidently scrollable/repeating across sections, not a duplicate e
   ```
 - **Placeholders**: `<Member Name>`, `<Notice>`
 
-#### PAR-Q Form Share SMS (partially visible — cut off at bottom of screenshot 5, body not yet shown)
+#### PAR-Q Form Share SMS
 - **Credits**: 5 / person
 - **Description shown**: "WhatsApp/SMS template for sharing a member's PAR-Q form link"
-- **Body**: not yet visible — need a further screenshot/scroll to capture it.
+- **Body** (full text, batch 2 screenshot 1):
+  ```
+  Hello <Member Name>,
+
+  Please fill and sign your PAR-Q form for OG Gym using this link: <Link>
+
+  Thank you!
+  ```
+- **Placeholders**: `<Member Name>`, `<Link>`
 - **Note**: PAR-Q (Physical Activity Readiness Questionnaire) is a health-screening form concept
   MyFitDesk doesn't currently have any equivalent of at all (no forms/questionnaire feature exists
   in this app today).
+
+---
+
+### "Promotions" category (explicit header, batch 2 screenshot 1)
+
+#### Gym Experience Feedback Survey
+- **Credits**: 5 / person
+- **Description shown** (truncated on screen with "..."): "Sends a personalized survey invitation
+  to gym members, asking them to complete a 1-minute feedback form. Includes the member's name, a
+  brief message prompt, and two link/CTA placeholders dir…"
+- **Body** (the one template seen so far with emoji baked into the copy):
+  ```
+  🏆 Dear <Member Name>,
+  We're improving your gym experience 💪
+  Please take 1-minute survey and share your feedback 🙌
+  👉 <Tagline>
+  🔗 Fill here: <Link>
+  Thank you
+  ```
+- **Placeholders**: `<Member Name>`, `<Tagline>`, `<Link>`
+- **Note**: the description promises "two link/CTA placeholders" but the body only has one
+  `<Link>` (plus `<Tagline>`, which isn't a link/CTA) — either the description is slightly wrong,
+  or there's a second link placeholder the on-screen truncation is hiding.
+
+#### Referral Discount
+- **Credits**: 5 / person
+- **Description shown**: "A friendly and motivating message template used to encourage existing
+  gym members to refer or invite their friends, benefiting both parties."
+- **Body** (full text, batch 2 screenshot 2):
+  ```
+  Hi <Member Name>,
+
+  Invite your friends to OG Gym and both of you can enjoy <Offer Details>.
+
+  Bring your workout partner today!
+  ```
+- **Placeholders**: `<Member Name>`, `<Offer Details>`
+
+#### Discount On Item
+- **Credits**: 5 / person
+- **Description shown**: "A sharp, urgency-driven message template used to promote a limited-time
+  discount on a specific product or service offered at the gym."
+- **Body**:
+  ```
+  Hi <Member Name>,
+
+  Special discount on <Item Name> at OG Gym.
+
+  Offer: <Offer Details>
+
+  Limited time only. Contact us now!
+  ```
+- **Placeholders**: `<Member Name>`, `<Item Name>`, `<Offer Details>`
+- **Note**: this is where the "Discount On Item" template would map onto MyFitDesk's Inventory
+  module (`src/features/inventory/`) if this ever gets built — it's the one promotional template
+  that references a sellable product/service rather than a gym-wide offer.
+
+#### Discount For Special Occasion
+- **Credits**: 5 / person
+- **Description shown**: "A vibrant, engaging message template used to promote special offers or
+  deals tied to a specific occasion or celebration at the gym."
+- **Body** (full text, batch 2 screenshot 3):
+  ```
+  Hi <Member Name>,
+
+  Celebrate <Occasion> with a special offer at OG Gym.
+
+  <Offer Details>
+
+  Limited time only! Contact us to know more.
+  ```
+- **Placeholders**: `<Member Name>`, `<Occasion>`, `<Offer Details>`
+- **Note**: near-duplicate shape of "Discount On Item" and "Referral Discount" — three separate
+  promotional templates all built around the same `<Offer Details>` placeholder, differing mainly
+  in what triggers the discount (an item, a referral, an occasion).
+
+---
+
+### "Other" category (explicit header, batch 2 screenshot 3)
+
+#### Server Maintenance Notice — ⚠️ second dev/test-artifact-looking template
+- **Credits**: 1 / person (same low cost as `B_sales_feature`, another sign this isn't real
+  member-facing content)
+- **Description shown**: "Server Maintenance Notice" — identical to the title, i.e. no real
+  description was ever written for it, same pattern as `B_sales_feature`.
+- **Body**: empty/blank gray box — no preview text rendered, same as `B_sales_feature`.
+- **Note**: this is the second template with an empty body + 1-credit cost + a description that's
+  just its own title restated. Between this and `B_sales_feature`, "Other"/"Alerts" category
+  entries with an empty preview + 1 credit look like a recognizable pattern for internal/system
+  templates that leaked into the member-facing picker — worth treating any future entry matching
+  that shape (empty body, 1 credit, description = title) the same way: don't replicate it.
 
 ---
 
@@ -245,19 +345,36 @@ above, list is evidently scrollable/repeating across sections, not a duplicate e
   - **"OG Gym" is the specific demo gym's own name baked into the preview text** — in a real send
     this is presumably substituted with the connected gym's real name, the same way MyFitDesk's
     own `gymInfo`/`{gymName}` substitution already works in its email templates.
-- **Categories seen so far**: (unlabeled/General), General, Alerts, and at least one more
-  unlabeled section covering Gym Closed/Timing templates — full category list not yet confirmed.
-- **Two likely bugs/artifacts in the source app**, noted so we don't copy them by accident:
-  1. `B_sales_feature` — an internal-sounding announcement about "the Sales Feature," 1 credit,
-     empty body preview. Almost certainly not meant to be member-facing.
-  2. `Important Notice` — its description field contains what looks like a raw
-     prompt-and-response string rather than authored marketing copy.
+- **Categories seen so far**: (unlabeled/General), General, Alerts, (unlabeled section covering
+  Gym Closed/Timing templates), Promotions, Other. Six sections total; full list still not
+  confirmed as complete — there could be more past "Other".
+- **Three likely bugs/artifacts in the source app**, noted so we don't copy them by accident. All
+  three share a fingerprint — **empty body preview + 1 credit/person + a thin/self-referential
+  description** — which is now a reliable enough pattern to flag any future entry matching it the
+  same way without needing a new note each time:
+  1. `B_sales_feature` (Alerts) — an internal-sounding announcement about "the Sales Feature," 1
+     credit, empty body preview, description is a product-announcement string to the gym *owner*
+     about DGYMBOOK itself, not member copy.
+  2. `Server Maintenance Notice` (Other) — same 1-credit/empty-body shape, description is just the
+     template's own title restated.
+  3. `Important Notice` (unlabeled section) — 5 credits with real body content, but its
+     description field contains what looks like a raw prompt-and-response string rather than
+     authored marketing copy. Doesn't match the empty-body pattern, but same "content-authoring
+     bug leaked into the picker" family.
+- **Promotions is the first category that's explicitly commercial** (referrals, item discounts,
+  occasion discounts, a feedback survey) rather than operational/informational — worth keeping
+  distinct from Alerts/General if this is ever built into MyFitDesk, since a gym owner may want
+  promotional sends gated differently (e.g. marketing-category credit cost, per `0062`'s
+  `whatsapp_credit_rates`) from operational notices like Gym Closed.
+- **One template uses emoji directly in the body copy** (`Gym Experience Feedback Survey`:
+  🏆💪🙌👉🔗) — every other template so far is plain text. Worth deciding deliberately, not
+  accidentally, whether MyFitDesk's own templates should ever include emoji.
 
 ## Templates not yet captured
 
-- PAR-Q Form Share SMS — description seen, body not yet seen.
-- Anything past PAR-Q Form Share SMS in the list (screen cut off there).
-- Full category list/headers (only "General" and "Alerts" confirmed as section labels so far).
+- Anything past "Other" / `Server Maintenance Notice` in the list (screen cut off there).
+- Full category list/headers — six sections confirmed (General ×2 views, Alerts, unlabeled
+  Gym-Closed/Timing section, Promotions, Other); unconfirmed whether this is the complete set.
 
 ## Next steps
 
