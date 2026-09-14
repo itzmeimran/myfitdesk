@@ -34,30 +34,28 @@ export function ReportTabs({
   const pendingIsHere = pendingReportId !== null && tabs.some((t) => t.id === pendingReportId);
 
   return (
-    <div className="border-b border-line">
-      <nav className="flex gap-5 overflow-x-auto" aria-label="Reports in this category">
-        {tabs.map((tab) => {
-          const underlined = pendingIsHere ? tab.id === pendingReportId : tab.active;
-          const loading = pendingIsHere && tab.id === pendingReportId && !tab.active;
-          return (
-            <PendingLink
-              key={tab.id}
-              href={tab.href}
-              scroll={false}
-              aria-current={tab.active ? "page" : undefined}
-              className={`flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 pb-3 text-[13px] ${
-                underlined ? "border-ink font-bold text-ink" : "border-transparent text-mute hover:text-ink"
-              }`}
-            >
-              {tab.name}
-              {/* Fixed-width slot so the tab doesn't grow when the spinner appears. */}
-              <span className="inline-flex w-3 justify-center" aria-hidden>
-                {loading ? <SpinnerIcon size={12} className="animate-spin" /> : null}
-              </span>
-            </PendingLink>
-          );
-        })}
-      </nav>
-    </div>
+    <nav className="flex gap-7 overflow-x-auto" aria-label="Reports in this category">
+      {tabs.map((tab) => {
+        const underlined = pendingIsHere ? tab.id === pendingReportId : tab.active;
+        const loading = pendingIsHere && tab.id === pendingReportId && !tab.active;
+        return (
+          <PendingLink
+            key={tab.id}
+            href={tab.href}
+            scroll={false}
+            aria-current={tab.active ? "page" : undefined}
+            className={`flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap border-b-[3px] pb-2.5 text-[14px] ${
+              underlined ? "border-hi font-bold text-ink" : "border-transparent font-medium text-mute hover:text-ink"
+            }`}
+          >
+            {tab.name}
+            {/* Fixed-width slot so the tab doesn't grow when the spinner appears. */}
+            <span className="inline-flex w-3 justify-center" aria-hidden>
+              {loading ? <SpinnerIcon size={12} className="animate-spin" /> : null}
+            </span>
+          </PendingLink>
+        );
+      })}
+    </nav>
   );
 }
