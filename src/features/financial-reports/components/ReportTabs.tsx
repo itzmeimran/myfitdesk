@@ -34,7 +34,13 @@ export function ReportTabs({
   const pendingIsHere = pendingReportId !== null && tabs.some((t) => t.id === pendingReportId);
 
   return (
-    <nav className="flex gap-7 overflow-x-auto" aria-label="Reports in this category">
+    // Full-bleed dark bar — breaks out of the page's own horizontal padding
+    // (-mx) and restores it as inner padding, so the bar reaches the same
+    // edges the header above it does, matching the reference nav strip.
+    <nav
+      className="-mx-4 flex gap-7 overflow-x-auto bg-ink px-4 py-4 md:-mx-8 md:px-8"
+      aria-label="Reports in this category"
+    >
       {tabs.map((tab) => {
         const underlined = pendingIsHere ? tab.id === pendingReportId : tab.active;
         const loading = pendingIsHere && tab.id === pendingReportId && !tab.active;
@@ -44,14 +50,16 @@ export function ReportTabs({
             href={tab.href}
             scroll={false}
             aria-current={tab.active ? "page" : undefined}
-            className={`flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap border-b-[3px] pb-2.5 text-[14px] ${
-              underlined ? "border-hi font-bold text-ink" : "border-transparent font-medium text-mute hover:text-ink"
+            className={`flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap border-b-[3px] pb-2 text-[15px] ${
+              underlined
+                ? "border-hi font-bold text-paper"
+                : "border-transparent font-bold text-mute3 hover:text-paper"
             }`}
           >
             {tab.name}
             {/* Fixed-width slot so the tab doesn't grow when the spinner appears. */}
             <span className="inline-flex w-3 justify-center" aria-hidden>
-              {loading ? <SpinnerIcon size={12} className="animate-spin" /> : null}
+              {loading ? <SpinnerIcon size={12} className="animate-spin text-paper" /> : null}
             </span>
           </PendingLink>
         );
