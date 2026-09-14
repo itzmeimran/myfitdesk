@@ -4839,9 +4839,9 @@ page already gated its "Needs attention" payment section on `canSeePayments`; th
 it was the half that was missed. `features/notifications/visibility.ts` filters payment-type rows for
 any role that cannot handle payments, and is applied on **both** that page and Overview's new feed
 (which over-fetches 15 and slices to 5, so a trainer still gets five rows rather than a short list).
-**This is presentation, not enforcement** — there is no RLS policy behind it, so a trainer calling
-PostgREST directly can still read those rows. Narrowing `notifications_select` itself is the real fix
-and wants its own migration; this stops the app from being the thing that shows them.
+**That filter was presentation, not enforcement** — a trainer calling PostgREST directly could still
+read those rows. **Migration `0071` closes that** (see the section immediately below), so the filter
+is now the second lock rather than the only one.
 
 **A defence-in-depth gap in this pass's own code, caught by its tests rather than by review:**
 `buildOverviewAlerts` gated the pending-payments row on role but not the WhatsApp ones. Nothing
@@ -4900,6 +4900,97 @@ each show. The phone-width chrome (bottom tabs / drawer) was not exercised eithe
 session was driven through the new surfaces — the staff/trainer gates are reasoned from their role
 checks and the unit tests, not clicked.
 
+### `notifications_select` narrowed — the activity feed stops leaking the takings (migration `0071`)
+
+The open item the `0070` pass left behind, now closed at the database rather than in React. It was
+the last place in this app where a role that is denied every payment row could still read payment
+amounts.
+
+- **The leak.** `payment_received` / `payment_refunded` put the formatted amount in `description`
+  and nothing else (`formatMinor(...)` at all four sites that write one), and
+  `notifications_select` (`0016`, restated in `0045`) was scoped to the organization and nothing
+  finer. So every member of a gym could read a running log of its income one amount at a time —
+  precisely what P0.2's narrowing of `payments_select` (`0025`) exists to prevent.
+- **It was three surfaces, not one.** `/dashboard/notifications`, Overview's activity feed, and —
+  the one that needed no navigation at all and was missed by the `0070` pass — the live toast
+  `UnreadNotificationsProvider` pops for every org member the instant a payment lands, which prints
+  `title — description`, i.e. "Payment received — ₹2,800.00". **Because Realtime evaluates RLS per
+  subscriber, narrowing the policy is what silences that third one**; no page-level filter could
+  have, which is the strongest argument that this needed to be a migration.
+- **The rule is `0025`'s rule, not a new one.** Owner: everything. Staff: every non-payment row,
+  plus payment rows **they recorded** — `created_by` is the notification-side twin of
+  `payments.recorded_by`, and `0045`'s insert policy pins it to `auth.uid()`, so it cannot be
+  widened from the client. Trainer: no payment rows at all. **This narrows staff too, one step past
+  the item as recorded** ("a trainer cannot read payment notifications"), because it is the same
+  defect in the same policy: `0025` gives staff only their own till precisely so they don't get
+  gym-wide takings, and a shared feed of every `payment_received` handed that aggregate straight
+  back.
+- **Accepted consequence, stated rather than discovered later:** when an owner confirms a UPI
+  payment a staff member recorded, that row is attributed to the owner, so the staff member loses
+  the activity line — not the record, which is still on `/dashboard/payments` (`recorded_by` is
+  theirs). Gateway settlements have `created_by` null and are therefore owner-only, which is
+  correct: a gateway capture is nobody's till.
+- **`plan_changed` carries money and is deliberately NOT restricted.** It reads "Monthly —
+  ₹2,800.00", but a trainer already has branch-scoped read on `member_subscriptions`, which carries
+  `price_minor` outright (`0005` kept that on purpose) — so hiding a membership price in the feed
+  while leaving it readable one table over would cost real UX for no security gain. Payments are
+  different in kind: `0025` denies a trainer every payment row, so the feed was the only place
+  those amounts were still reachable. **A new money-bearing notification type must be added to both
+  the policy's list and `PAYMENT_NOTIFICATION_TYPES`** — there is now a pointer comment on the
+  `NotificationType` union itself, since that is the file someone will actually be editing.
+- **Branch scope came with it.** `notifications_insert` (`0045`) already required
+  `branch_id is null or branch_id = any (app.current_user_branch_ids())` — you could not *write* a
+  notification onto a branch you cannot see but could *read* every branch's, while the feed carries
+  member names. The read predicate is now the insert predicate verbatim. Owners are unaffected
+  (their `staff_memberships.branch_id` is null, which expands to every branch — `0001`).
+- **Nothing else needed editing, and one thing got fixed for free.**
+  `unread_notification_count` (`0024`) is SECURITY INVOKER, so it inherits the narrowing — which
+  *resolves* an inconsistency the `0070` app-side filter had created, where a trainer's badge
+  counted rows their list refused to show. `markAllNotificationsRead` and
+  `notification_reads_insert_own`'s `exists (... from notifications ...)` narrow in step for the
+  same reason. The service role still bypasses RLS, so the payments webhook records its
+  notification with `created_by` null as before.
+- **`visibility.ts` is now `created_by`-aware** so the filter and the policy are one rule in two
+  places, not two rules that can disagree; `UnreadNotificationsProvider` applies it to the incoming
+  realtime row before incrementing or toasting. Deployment order is not load-bearing either way.
+
+**Verified against a real PostgreSQL 16** (the local Supabase-shaped shim — three roles,
+`auth.uid()`/`jwt()`, storage, the realtime publication, Supabase's own default privileges):
+**all 71 migrations apply cleanly to an empty database**, and every guarantee was *measured* from
+sessions that imitate real PostgREST requests — `authenticator` + `set role authenticated` + a
+`request.jwt.claims` GUC, never a superuser shortcut (the blind spot that hid a real bug in the
+`0065` pass). **30/30**: across two orgs, two branches and six real users, the owner reads all 9
+rows, staff A 5, staff A2 4, a trainer 3, a second-branch staff member 2, another org's owner 0;
+the trainer reads **0** of the 5 payment rows and cannot reach the string `₹2,800.00`; each staff
+member reads only the money lines they recorded; the gateway row (`created_by` null) is owner-only;
+`plan_changed`, `member_added` and the org-wide row all stay visible to the trainer; neither branch
+can read the other's; every role's `unread_notification_count` equals its own list length; a trainer
+is refused a read mark on a hidden money row while staff can still mark their own; `anon` reads 0;
+and notifications remain un-updatable and un-deletable by any client role.
+**Mutation-tested on both halves.** Restoring the `0045` policy turns 30/30 into 14/30 — including
+"no amount string reachable by the trainer: expected 0, got 1", which is the bug itself reproducing.
+Letting any owner-or-staff read every money line: 22/30. Dropping the branch clause: 20/30. On the
+app side, three mutations of `visibility.ts` (staff sees every payment row, gateway rows match a
+null viewer, trainer gate removed) turn 40/40 into 36, 36 and 39. `npm test` is **165/165** across
+six suites; `tsc` and `eslint` (0 errors) and `next build` clean.
+
+**Paste-ready scripts**: `supabase/apply/0071_combined.sql` and `supabase/apply/0071_verify.sql`.
+The verify is read-only and has a fourth section worth knowing about: the SQL Editor runs as a
+superuser, which **bypasses RLS**, so a plain count there would prove nothing — it picks a real
+non-owner from `staff_memberships` (preferring a trainer), sets their claims, `set local role
+authenticated`, measures, and rolls back. Its verdict is role-agnostic ("no money row visible that
+this person did not record"), so it reads correctly whichever kind of non-owner exists, and it
+reports INCONCLUSIVE rather than a false PASS when there is no non-owner or no payment notification
+to test with. Exercised against the replica both ways: **12 PASS / 0 FAIL** after, and against the
+old policy it reports 4 catalog FAILs plus the behavioural one naming the 5 money rows the trainer
+could read. It also prints a before/after count per non-owner from real rows — on the replica that
+independently reproduced the harness's numbers (9→5, 9→4, 9→2, 9→3).
+
+**Not verified**: this session has no egress to Supabase, so **`0071` has not been applied to the
+live project** and there was no signed-in browser pass. Apply it, then run the verify — and expect
+one visible, correct change on the live site: a staff member's notification list and unread badge
+both get shorter, because payment lines a colleague recorded are no longer theirs.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
@@ -4921,17 +5012,12 @@ above. Still to build:
    reminder per gym's own configured lead time, with `/api/cron/whatsapp-queue` to drain a larger
    backlog on demand. **Still never sent:** `payment_failed` — there is a template, but this schema
    has no failed-payment state to trigger it from.
-4. **Narrowing `notifications_select` so a trainer cannot read payment notifications at all.**
-   `payment_received`/`payment_refunded` carry the formatted amount as their entire description and
-   that policy (`0016`/`0045`) is scoped to the organization and nothing finer, so a trainer calling
-   PostgREST directly still reads a running log of the gym's takings — exactly what P0.2's narrowing
-   of `payments_select` exists to prevent. The `0070` pass stopped the **app** from displaying them
-   (`features/notifications/visibility.ts`, applied on both `/dashboard/notifications` and Overview's
-   feed, with tests), but that is presentation, not enforcement. The real fix is a migration adding a
-   type-aware condition to `notifications_select` — mirroring how `0025` narrowed `payments_select`
-   — and it needs care: the notifications bell, the unread-count RPC and `ReportBadgesProvider`'s
-   realtime subscription all read this table, so narrowing it must not silently zero a badge for
-   staff who legitimately see non-payment activity.
+4. ~~Narrowing `notifications_select` so a trainer cannot read payment notifications at all~~ —
+   **built, migration `0071`** (see its own section above). The care that item asked for turned out
+   to be free: `unread_notification_count` is SECURITY INVOKER so the badge follows the policy
+   automatically, and non-payment activity is untouched for staff and trainers alike.
+   **`0071` still needs applying to the live project** — paste
+   `supabase/apply/0071_combined.sql`, then `0071_verify.sql`.
 
 ## Known gotchas
 

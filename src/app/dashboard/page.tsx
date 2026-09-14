@@ -144,7 +144,10 @@ async function OverviewStats({
     pendingPaymentsCount: revenue.pendingCount,
   });
 
-  const recentActivity = visibleNotifications(activity, ctx.role).slice(0, ACTIVITY_ROWS);
+  const recentActivity = visibleNotifications(activity, {
+    role: ctx.role,
+    userId: ctx.userId,
+  }).slice(0, ACTIVITY_ROWS);
 
   const tiles = [
     { label: "Active memberships", value: stats.activeMembers },

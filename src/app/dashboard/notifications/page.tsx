@@ -47,13 +47,14 @@ export default async function NotificationsPage({
       : Promise.resolve(EMPTY_REVENUE),
   ]);
 
-  // Payment notifications carry the amount as their whole description, and
-  // `notifications_select` is org-scoped only — so without this a trainer
-  // reads a running log of the gym's takings here, which is exactly what
-  // P0.2's narrowing of `payments_select` exists to prevent. This page
-  // already gates its "Needs attention" payment section on `canSeePayments`;
-  // the activity feed below was the half that was missed.
-  const visibleActivity = visibleNotifications(activity, ctx.role);
+  // Payment notifications carry the amount as their whole description, so an
+  // unfiltered feed here is a running log of the gym's takings — which is
+  // what P0.2's narrowing of `payments_select` exists to prevent. Migration
+  // 0071 now enforces the same rule in `notifications_select`, so this is
+  // defence in depth (and the only lock on a deployment where 0071 hasn't
+  // been applied yet). See visibility.ts for the rule and why `plan_changed`
+  // is deliberately not part of it.
+  const visibleActivity = visibleNotifications(activity, { role: ctx.role, userId: ctx.userId });
   const unread = visibleActivity.filter((n) => !n.readAt);
   const branchSuffix = branchId ? `?branch=${branchId}` : "";
   const needsAttentionCount = expiring.length + (canSeePayments ? revenue.pendingCount : 0);
