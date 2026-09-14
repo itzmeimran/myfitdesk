@@ -4986,10 +4986,24 @@ old policy it reports 4 catalog FAILs plus the behavioural one naming the 5 mone
 could read. It also prints a before/after count per non-owner from real rows — on the replica that
 independently reproduced the harness's numbers (9→5, 9→4, 9→2, 9→3).
 
-**Not verified**: this session has no egress to Supabase, so **`0071` has not been applied to the
-live project** and there was no signed-in browser pass. Apply it, then run the verify — and expect
-one visible, correct change on the live site: a staff member's notification list and unread badge
-both get shorter, because payment lines a colleague recorded are no longer theirs.
+**Migration `0071` has since been applied to the live project** (by the owner via the SQL Editor —
+this session had no DDL path or egress to Supabase, same as every other migration noted this way in
+this file). Not independently re-confirmed from here, so the verify script's PASS/FAIL table and its
+section-4 behavioural line are what the owner ran to confirm it landed, not something this session
+observed.
+
+**Still not verified**: there was **no signed-in browser pass**. The one visible, correct change to
+expect on the live site is that a staff member's notification list and unread badge both get
+shorter, because payment lines a colleague recorded are no longer theirs — worth a look as
+confirmation rather than as a bug. Also unexercised from here: the realtime toast staying silent for
+a non-owner when a payment lands (RLS is what stops it, proven on the replica, but not watched
+happening in a real browser), and the `notification_reads` narrowing under a real PostgREST call
+rather than a local `psql` session.
+
+**P0.2's boundary is now complete.** `payments_select` (`0025`) stopped staff and trainers reading
+payment rows; this closes the last surface where those same amounts were still reachable by a role
+denied the underlying row. There is no remaining known path in this app by which a trainer can read
+the gym's takings.
 
 ## Not built yet
 
@@ -5013,11 +5027,11 @@ above. Still to build:
    backlog on demand. **Still never sent:** `payment_failed` — there is a template, but this schema
    has no failed-payment state to trigger it from.
 4. ~~Narrowing `notifications_select` so a trainer cannot read payment notifications at all~~ —
-   **built, migration `0071`** (see its own section above). The care that item asked for turned out
-   to be free: `unread_notification_count` is SECURITY INVOKER so the badge follows the policy
-   automatically, and non-payment activity is untouched for staff and trainers alike.
-   **`0071` still needs applying to the live project** — paste
-   `supabase/apply/0071_combined.sql`, then `0071_verify.sql`.
+   **built and applied, migration `0071`** (see its own section above). The care that item asked for
+   turned out to be free: `unread_notification_count` is SECURITY INVOKER so the badge follows the
+   policy automatically, and non-payment activity is untouched for staff and trainers alike. It also
+   went one step further than this item described, narrowing **staff** to the money lines they
+   recorded themselves — the same rule `0025` already applies to `payments`.
 
 ## Known gotchas
 
