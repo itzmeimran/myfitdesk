@@ -151,10 +151,10 @@ storage abstraction" below): `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACC
 `R2_BUCKET_NAME` (all server-only), and `AVATAR_STORAGE_PROVIDER` (`"supabase"` default | `"r2"`).
 Unset, avatars keep working exactly as before, stored in Supabase Storage.
 
-Demo login (seeded, no other data): `owner@fitdesk.demo` / `TempVerify-2026-Retry!` (reset again
-during the dashboard-error-boundary auto-retry pass below — `Verify-FinReports-2026!` had already
-gone stale before this session, same class of drift P4.7's environment note already flagged; update
-this line again if it drifts further).
+Demo login (seeded, no other data): `owner@fitdesk.demo` / `Debug-WA-2026!` (reset again during the
+WhatsApp-connect-button browser-repro pass below — `TempVerify-2026-Retry!` had already gone stale
+before this session, same class of drift P4.7's environment note already flagged; update this line
+again if it drifts further).
 
 ## Run it
 
@@ -5151,6 +5151,52 @@ transient case self-heal instead of showing that card at all.
   milliseconds" pattern suggests is something only real production traffic will confirm. Also not
   addressed: the underlying Supabase compute stalls themselves, which are infrastructure/plan-tier,
   not something this change (or any code change) fixes.
+
+### Fixed: "Connect WhatsApp" button did nothing when clicked
+
+Reported symptom: clicking "Connect WhatsApp" (Settings and `/dashboard/whatsapp`) had no visible
+effect. Reproduced directly in a real signed-in browser against the live production deployment
+(`https://myfitdesk.vercel.app`, demo owner) — not inferred from code:
+
+- `WhatsAppConnectButton.tsx` loaded Meta's Facebook JS SDK via `next/script`
+  (`strategy="afterInteractive"`), gating the button's `disabled` state on an `onLoad` callback
+  setting `sdkReady`. On the live site, `document` always carried a `<link rel="preload"
+  as="script">` for `connect.facebook.net/en_US/sdk.js`, but the actual `<script>` element that
+  `next/script`'s effect is supposed to append was **never inserted** — `window.FB` stayed
+  `undefined` indefinitely, so `sdkReady` never became `true` and the button sat permanently
+  `disabled` with **zero error shown**. A disabled button that looks identical to a loading one is
+  indistinguishable from "nothing happens" on click. Confirmed the domain itself is reachable and
+  the script loads fine when inserted manually (`document.createElement("script")` +
+  `appendChild`) — this is not a network/CSP/ad-blocker problem, it's `next/script` itself failing
+  to fire for this component in this app.
+- **The exact same class of bug, for a different script, was already found and fixed once in this
+  codebase** — `features/payment-gateway/checkout-script.ts`'s own doc comment: "next/script dedupes
+  by src but only fires onLoad for the first instance, leaving later ones with no signal." That fix
+  (a manual, memoised-`Promise` script loader) was never ported to the WhatsApp connect button,
+  which is the same component rendered from **two different routes** (the compact card on
+  `/dashboard/settings` and the full page at `/dashboard/whatsapp`) — exactly the multi-mount shape
+  that trips `next/script`'s dedup-by-`src` cache.
+- **Fix**: `src/features/whatsapp/facebook-sdk-script.ts` (new) — `loadFacebookSdk(appId)`, a
+  memoised-promise loader mirroring `checkout-script.ts`'s `loadCheckoutScript()` exactly.
+  `WhatsAppConnectButton.tsx` now calls it directly in a `useEffect` instead of rendering
+  `<Script>`, and — new, since the old code never handled this at all — surfaces a real error if the
+  script fails to load (`onerror`) or is still pending after 8 seconds (an ad-blocker/privacy-
+  extension hint, since `connect.facebook.net` is a commonly-blocked tracking-adjacent domain), and
+  the button now shows "Loading…" instead of a silent, unexplained `disabled` state.
+- **Verified live in a real browser, not just `tsc`/`eslint`**: reproduced the original bug on
+  production first (`window.FB` stayed `undefined`, no `<script>` ever inserted, confirmed with a
+  clean tab with no prior page visits). Then built and ran the fix locally (`next build && next
+  start` — required temporary placeholder `NEXT_PUBLIC_META_APP_ID`/`_CONFIG_ID` values, removed
+  again after) and drove it through headless Chrome over CDP: the button correctly shows
+  "Loading…" while `sdkReady` is false, becomes enabled once `loadFacebookSdk` resolves
+  (`window.FB` becomes a real object, confirmed via a genuine React fiber attached to the DOM node —
+  not just server-rendered HTML sitting there unhydrated), and clicking it calls `window.FB.login`
+  with the popup config (confirmed by monkey-patching `FB.login` and observing the patched version
+  called). `tsc`/`eslint` clean on both changed files.
+- **Not verified**: the actual Embedded Signup popup flow end-to-end against Meta's real API (this
+  environment used a placeholder app id for the local repro, which is enough to prove the SDK loads
+  and `FB.login` fires, but not enough to complete a real signup) — that still needs a real Meta App
+  ID/Configuration ID, already covered by this file's existing WhatsApp verification notes.
 
 ## Not built yet
 

@@ -1,26 +1,16 @@
 "use client";
 
-import Script from "next/script";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { connectWhatsAppAccount } from "@/features/whatsapp/actions";
+import { loadFacebookSdk } from "@/features/whatsapp/facebook-sdk-script";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { ConnectIcon } from "@/core/ui/icons";
 
-declare global {
-  interface Window {
-    FB?: {
-      init: (params: { appId: string; version: string; xfbml: boolean }) => void;
-      login: (
-        callback: (response: { authResponse?: { code?: string } }) => void,
-        options: Record<string, unknown>,
-      ) => void;
-    };
-    fbAsyncInit?: () => void;
-  }
-}
-
 type EmbeddedSignupSession = { wabaId: string; phoneNumberId: string };
+
+/** How long to wait for the Facebook SDK before telling the owner something's wrong. */
+const SDK_LOAD_TIMEOUT_MS = 8000;
 
 /**
  * Meta WhatsApp Embedded Signup: the JS-SDK popup flow (not a plain OAuth
@@ -38,6 +28,35 @@ export function WhatsAppConnectButton({ appId, configId }: { appId: string; conf
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sessionRef = useRef<EmbeddedSignupSession | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    const timeoutId = window.setTimeout(() => {
+      if (live) {
+        setError(
+          "Facebook's connect script is taking a long time to load — if this doesn't finish, an ad blocker or privacy extension may be blocking connect.facebook.net. Allow that domain and reload.",
+        );
+      }
+    }, SDK_LOAD_TIMEOUT_MS);
+
+    loadFacebookSdk(appId).then(
+      () => {
+        if (!live) return;
+        window.clearTimeout(timeoutId);
+        setSdkReady(true);
+      },
+      () => {
+        if (!live) return;
+        window.clearTimeout(timeoutId);
+        setError("Couldn't load Facebook's connect script. Check your network connection or disable an ad blocker for this site, then reload.");
+      },
+    );
+
+    return () => {
+      live = false;
+      window.clearTimeout(timeoutId);
+    };
+  }, [appId]);
 
   const handleMessage = useCallback((event: MessageEvent) => {
     if (event.origin !== "https://www.facebook.com" && event.origin !== "https://web.facebook.com") return;
@@ -111,25 +130,14 @@ export function WhatsAppConnectButton({ appId, configId }: { appId: string; conf
 
   return (
     <>
-      <Script
-        src="https://connect.facebook.net/en_US/sdk.js"
-        strategy="afterInteractive"
-        onLoad={() => {
-          window.fbAsyncInit = () => {
-            window.FB?.init({ appId, version: "v21.0", xfbml: false });
-            setSdkReady(true);
-          };
-          window.fbAsyncInit();
-        }}
-      />
       <button
         type="button"
         onClick={handleConnect}
         disabled={!sdkReady || pending}
         className="flex min-h-[46px] w-full items-center justify-center border-none bg-hi text-[13px] font-bold text-ink hover:bg-ink hover:text-paper disabled:pointer-events-none disabled:opacity-60"
       >
-        <ButtonLabel icon={ConnectIcon} pending={pending}>
-          {pending ? "Connecting…" : "Connect WhatsApp"}
+        <ButtonLabel icon={ConnectIcon} pending={pending || !sdkReady}>
+          {pending ? "Connecting…" : sdkReady ? "Connect WhatsApp" : "Loading…"}
         </ButtonLabel>
       </button>
       {error ? <p className="text-[11.5px] font-semibold text-accent">{error}</p> : null}
