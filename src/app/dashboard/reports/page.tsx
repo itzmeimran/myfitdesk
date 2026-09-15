@@ -2,15 +2,24 @@ import { formatMinor } from "@/core/money/format";
 import { formatShare } from "@/features/reports/format";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { createClient } from "@/core/db/server-client";
-import { loadFinancialReport, ReportAccessError } from "@/features/reports/service";
-import { BreakdownChart, StatusColumns } from "@/features/reports/components/BreakdownChart";
+import {
+  loadFinancialReport,
+  ReportAccessError,
+} from "@/features/reports/service";
+import {
+  BreakdownChart,
+  StatusColumns,
+} from "@/features/reports/components/BreakdownChart";
 import { DownloadReport } from "@/features/reports/components/DownloadReport";
 import { InsightsPanel } from "@/features/reports/components/InsightsPanel";
 import { PeriodSelector } from "@/features/reports/components/PeriodSelector";
 import { RevenueTrendChart } from "@/features/reports/components/RevenueTrendChart";
 import { SummaryCard } from "@/features/reports/components/SummaryCard";
 import type { BreakdownSlice } from "@/features/reports/types";
-import { findCategory, resolveReport } from "@/features/financial-reports/catalog";
+import {
+  findCategory,
+  resolveReport,
+} from "@/features/financial-reports/catalog";
 import { getReportView } from "@/features/financial-reports/service";
 import { ReportTable } from "@/features/financial-reports/components/ReportTable";
 import { ReportTabs } from "@/features/financial-reports/components/ReportTabs";
@@ -62,8 +71,14 @@ export default async function ReportsPage({
   const category = findCategory(sp.cat);
   const activeReport = resolveReport(category, sp.report);
   const isRevenueReport = activeReport.id === "revenue-report";
-  const page = Math.max(1, Number(Array.isArray(sp.page) ? sp.page[0] : sp.page) || 1);
-  const pageSize = Math.max(1, Number(Array.isArray(sp.pageSize) ? sp.pageSize[0] : sp.pageSize) || 25);
+  const page = Math.max(
+    1,
+    Number(Array.isArray(sp.page) ? sp.page[0] : sp.page) || 1,
+  );
+  const pageSize = Math.max(
+    1,
+    Number(Array.isArray(sp.pageSize) ? sp.pageSize[0] : sp.pageSize) || 25,
+  );
 
   let loaded;
   try {
@@ -78,8 +93,12 @@ export default async function ReportsPage({
     if (error instanceof ReportAccessError) {
       return (
         <div className="flex flex-col gap-3 px-4 py-10 text-center md:px-8">
-          <h1 className="font-display text-2xl tracking-[-0.025em]">Financial Reports</h1>
-          <p className="mx-auto max-w-sm text-[12.5px] leading-relaxed text-mute">{error.message}</p>
+          <h1 className="font-display text-2xl tracking-[-0.025em]">
+            Financial Reports
+          </h1>
+          <p className="mx-auto max-w-sm text-[12.5px] leading-relaxed text-mute">
+            {error.message}
+          </p>
         </div>
       );
     }
@@ -114,7 +133,8 @@ export default async function ReportsPage({
   // Genuine signal this gym uses Expenses/Inventory — see insights.ts's own
   // hasCostData for why profit language is gated on this rather than shown
   // whenever revenue is non-zero.
-  const hasCostData = report.expenses.transactions > 0 || report.product !== null;
+  const hasCostData =
+    report.expenses.transactions > 0 || report.product !== null;
 
   const membership = report.membership;
   const newVsRenewal: BreakdownSlice[] = membership
@@ -160,412 +180,482 @@ export default async function ReportsPage({
       });
 
   return (
-    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
-      {/* Marks this category "seen" for the signed-in owner once the page
-          has actually mounted, clearing its sidebar badge — see the
-          tracker's own comment for why not during this server render. */}
-      <ReportCategoryViewTracker category={category.id} />
-
-      {/* Sits directly below the dashboard's own navbar/header, above the
+    <div className="flex flex-col items-center">
+      <div className="w-[100vw] mt-8">
+        {/* Sits directly below the dashboard's own navbar/header, above the
           report title and filters — matching the reference layout, where
           the row that switches between screens is the first thing under
           the header rather than buried under the title and period picker. */}
-      {category.reports.length > 1 ? (
-        <ReportTabs
-          tabs={category.reports.map((r) => ({
-            id: r.id,
-            name: r.name,
-            href: reportHref(r.id),
-            active: r.id === activeReport.id,
-          }))}
-        />
-      ) : null}
-
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">
-            Financial Reports · {category.name}
-          </span>
-          <h1 className="font-display text-2xl tracking-[-0.025em]">{activeReport.name}</h1>
-          <p className="text-[11.5px] text-mute">
-            {report.period.label} · {report.scope.label}
-          </p>
-        </div>
-        {isRevenueReport ? (
-          <DownloadReport
-            report={report}
-            csvHref={`/dashboard/reports/export?${exportParams.toString()}`}
-            logoUrl={ctx.organization.logo_url}
+        {category.reports.length > 1 ? (
+          <ReportTabs
+            tabs={category.reports.map((r) => ({
+              id: r.id,
+              name: r.name,
+              href: reportHref(r.id),
+              active: r.id === activeReport.id,
+            }))}
           />
-        ) : (
-          <a
-            href={`/dashboard/reports/export?${exportParams.toString()}`}
-            className="flex min-h-[38px] flex-shrink-0 items-center justify-center gap-2 border-[1.5px] border-line px-3 text-[11px] font-bold text-mute transition-colors hover:border-ink hover:text-ink"
-          >
-            <CsvIcon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />
-            Export CSV
-          </a>
-        )}
+        ) : null}
       </div>
+      <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
+        {/* Marks this category "seen" for the signed-in owner once the page
+          has actually mounted, clearing its sidebar badge — see the
+          tracker's own comment for why not during this server render. */}
+        <ReportCategoryViewTracker category={category.id} />
 
-      {/* Explains what the sidebar badge this owner just clicked was
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">
+              Financial Reports · {category.name}
+            </span>
+            <h1 className="font-display text-2xl tracking-[-0.025em]">
+              {activeReport.name}
+            </h1>
+            <p className="text-[11.5px] text-mute">
+              {report.period.label} · {report.scope.label}
+            </p>
+          </div>
+          {isRevenueReport ? (
+            <DownloadReport
+              report={report}
+              csvHref={`/dashboard/reports/export?${exportParams.toString()}`}
+              logoUrl={ctx.organization.logo_url}
+            />
+          ) : (
+            <a
+              href={`/dashboard/reports/export?${exportParams.toString()}`}
+              className="flex min-h-[38px] flex-shrink-0 items-center justify-center gap-2 border-[1.5px] border-line px-3 text-[11px] font-bold text-mute transition-colors hover:border-ink hover:text-ink"
+            >
+              <CsvIcon
+                size={ICON_SIZE.button}
+                className="flex-shrink-0"
+                aria-hidden
+              />
+              Export CSV
+            </a>
+          )}
+        </div>
+
+        {/* Explains what the sidebar badge this owner just clicked was
           counting — see the component's own comment for why the count has
           to be snapshotted here rather than read fresh. Keyed by category so
           switching categories (?cat=) doesn't carry over the previous
           category's already-shown count. */}
-      <ReportCategoryActivityBanner key={category.id} category={category.id} />
+        <ReportCategoryActivityBanner
+          key={category.id}
+          category={category.id}
+        />
 
-      <PeriodSelector
-        periodKind={applied.periodKind}
-        startDate={applied.startDate}
-        endDate={applied.endDate}
-        todayIso={todayIsoInTimeZone(report.timeZone)}
-        branches={visibleBranches}
-        scope={applied.scope}
-        currentBranchId={applied.branchId}
-      />
+        <PeriodSelector
+          periodKind={applied.periodKind}
+          startDate={applied.startDate}
+          endDate={applied.endDate}
+          todayIso={todayIsoInTimeZone(report.timeZone)}
+          branches={visibleBranches}
+          scope={applied.scope}
+          currentBranchId={applied.branchId}
+        />
 
-      <ReportPendingContent reportId={activeReport.id}>
-      {isRevenueReport ? (
-        <>
-          {/* Stated once, prominently, and repeated in every export. Only a
+        <ReportPendingContent reportId={activeReport.id}>
+          {isRevenueReport ? (
+            <>
+              {/* Stated once, prominently, and repeated in every export. Only a
               gym actually recording expenses/product sales has a real
               profit figure — see hasCostData above. */}
-          <p className="border-l-2 border-ink bg-sand/40 px-3 py-2.5 text-[11.5px] leading-relaxed text-mute">
-            {hasCostData ? (
-              <>
-                <span className="font-bold text-ink">Revenue, cost of goods and expenses recorded by MyFitDesk.</span>{" "}
-                Profit figures below come from this gym&apos;s own recorded Inventory and Expenses entries — not an
-                estimate.
-              </>
-            ) : (
-              <>
-                <span className="font-bold text-ink">Revenue recorded by MyFitDesk.</span> These are payments
-                collected from members. No expenses or product sales are recorded for this gym yet, so nothing
-                here is profit, margin or cash flow.
-              </>
-            )}
-          </p>
+              <p className="border-l-2 border-ink bg-sand/40 px-3 py-2.5 text-[11.5px] leading-relaxed text-mute">
+                {hasCostData ? (
+                  <>
+                    <span className="font-bold text-ink">
+                      Revenue, cost of goods and expenses recorded by MyFitDesk.
+                    </span>{" "}
+                    Profit figures below come from this gym&apos;s own recorded
+                    Inventory and Expenses entries — not an estimate.
+                  </>
+                ) : (
+                  <>
+                    <span className="font-bold text-ink">
+                      Revenue recorded by MyFitDesk.
+                    </span>{" "}
+                    These are payments collected from members. No expenses or
+                    product sales are recorded for this gym yet, so nothing here
+                    is profit, margin or cash flow.
+                  </>
+                )}
+              </p>
 
-          {!report.hasData ? (
-            <EmptyPeriod report={report} />
-          ) : (
-            <>
-              <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                {/* Net, not gross. `totalMinor` is what the period collected
+              {!report.hasData ? (
+                <EmptyPeriod report={report} />
+              ) : (
+                <>
+                  <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    {/* Net, not gross. `totalMinor` is what the period collected
                     (including payments refunded later, so a closed month never
                     changes); refunds are subtracted here, in the period they
                     actually happened. Showing gross as "revenue" would overstate
                     it — the refund note makes the difference explicit rather than
                     leaving the owner to wonder why the figure moved. */}
-                <SummaryCard
-                  label={report.revenue.refundedMinor > 0 ? "Net revenue" : "Total revenue"}
-                  value={money(report.revenue.netMinor)}
-                  hint={
-                    report.revenue.refundedMinor > 0
-                      ? `${money(report.revenue.totalMinor)} collected less ${money(report.revenue.refundedMinor)} refunded`
-                      : undefined
-                  }
-                  comparison={report.revenue.comparison}
-                  comparisonLabel={report.period.previous.label}
-                  hero
-                />
-                <SummaryCard
-                  label="Successful payments"
-                  value={String(report.revenue.transactions)}
-                  comparison={report.revenue.transactionsComparison}
-                  comparisonLabel={report.period.previous.label}
-                />
-                <SummaryCard
-                  label="Average per payment"
-                  value={money(report.revenue.averageMinor)}
-                  comparison={report.revenue.averageComparison}
-                  comparisonLabel={report.period.previous.label}
-                />
-                <SummaryCard
-                  label="Awaiting confirmation"
-                  value={money(report.outstanding.pendingMinor)}
-                  hint={
-                    report.outstanding.pendingCount === 0
-                      ? "Nothing waiting to be confirmed."
-                      : `${report.outstanding.pendingCount} payment${
-                          report.outstanding.pendingCount === 1 ? "" : "s"
-                        } — not counted in revenue.`
-                  }
-                />
+                    <SummaryCard
+                      label={
+                        report.revenue.refundedMinor > 0
+                          ? "Net revenue"
+                          : "Total revenue"
+                      }
+                      value={money(report.revenue.netMinor)}
+                      hint={
+                        report.revenue.refundedMinor > 0
+                          ? `${money(report.revenue.totalMinor)} collected less ${money(report.revenue.refundedMinor)} refunded`
+                          : undefined
+                      }
+                      comparison={report.revenue.comparison}
+                      comparisonLabel={report.period.previous.label}
+                      hero
+                    />
+                    <SummaryCard
+                      label="Successful payments"
+                      value={String(report.revenue.transactions)}
+                      comparison={report.revenue.transactionsComparison}
+                      comparisonLabel={report.period.previous.label}
+                    />
+                    <SummaryCard
+                      label="Average per payment"
+                      value={money(report.revenue.averageMinor)}
+                      comparison={report.revenue.averageComparison}
+                      comparisonLabel={report.period.previous.label}
+                    />
+                    <SummaryCard
+                      label="Awaiting confirmation"
+                      value={money(report.outstanding.pendingMinor)}
+                      hint={
+                        report.outstanding.pendingCount === 0
+                          ? "Nothing waiting to be confirmed."
+                          : `${report.outstanding.pendingCount} payment${
+                              report.outstanding.pendingCount === 1 ? "" : "s"
+                            } — not counted in revenue.`
+                      }
+                    />
+                  </section>
+
+                  {membership ? (
+                    <section className="flex flex-col gap-2.5">
+                      <div className="flex items-center gap-3">
+                        <h2 className="whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
+                          Membership revenue
+                        </h2>
+                        <span className="h-px flex-1 bg-line" aria-hidden />
+                        {report.revenue.netMinor > 0 ? (
+                          <span className="whitespace-nowrap bg-hi px-2.5 py-1 text-[10.5px] font-bold text-ink">
+                            {formatShare(
+                              membership.revenueMinor / report.revenue.netMinor,
+                            )}{" "}
+                            of recorded revenue
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                        <SummaryCard
+                          label="From memberships"
+                          value={money(membership.revenueMinor)}
+                          comparison={membership.comparison}
+                          comparisonLabel={report.period.previous.label}
+                        />
+                        <SummaryCard
+                          label="Membership payments"
+                          value={String(membership.transactions)}
+                          hint={`Average ${money(membership.averageMinor)} per payment.`}
+                        />
+                        <SummaryCard
+                          label="New memberships"
+                          value={String(membership.startedNew)}
+                          hint={`Started in this period · ${money(membership.newRevenueMinor)} collected.`}
+                        />
+                        <SummaryCard
+                          label="Renewals"
+                          value={String(membership.startedRenewal)}
+                          hint={`Started in this period · ${money(membership.renewalRevenueMinor)} collected.`}
+                        />
+                      </div>
+                    </section>
+                  ) : null}
+
+                  {hasCostData ? (
+                    <section className="flex flex-col gap-2.5">
+                      <h2 className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
+                        Cost & profitability
+                      </h2>
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                        <SummaryCard
+                          label="Cost of goods sold"
+                          value={money(report.product?.cogsMinor ?? 0)}
+                          hint={
+                            report.product
+                              ? `${report.product.unitsSold} unit${report.product.unitsSold === 1 ? "" : "s"} sold`
+                              : undefined
+                          }
+                        />
+                        <SummaryCard
+                          label="Operating expenses"
+                          value={money(
+                            report.profitability.operatingExpensesMinor,
+                          )}
+                          comparison={
+                            report.expenses.transactions > 0
+                              ? report.expenses.comparison
+                              : undefined
+                          }
+                          comparisonLabel={report.period.previous.label}
+                        />
+                        <SummaryCard
+                          label="Gross profit"
+                          value={money(report.profitability.grossProfitMinor)}
+                        />
+                        <SummaryCard
+                          label="Net profit"
+                          value={money(report.profitability.netProfitMinor)}
+                          emphasis
+                        />
+                      </div>
+                      {report.gst.collectedMinor > 0 ||
+                      report.gst.paidOnPurchasesMinor > 0 ? (
+                        <p className="text-[11px] leading-relaxed text-mute">
+                          GST collected {money(report.gst.collectedMinor)} · GST
+                          paid on purchases{" "}
+                          {money(report.gst.paidOnPurchasesMinor)} · net{" "}
+                          {money(report.gst.netMinor)} — kept separate from
+                          revenue and expenses above.
+                        </p>
+                      ) : null}
+                    </section>
+                  ) : null}
+
+                  {report.product ? (
+                    <section className="flex flex-col gap-2.5">
+                      <h2 className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
+                        Product sales
+                      </h2>
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                        <SummaryCard
+                          label="Product revenue"
+                          value={money(report.product.revenueMinor)}
+                          comparison={report.product.comparison}
+                          comparisonLabel={report.period.previous.label}
+                        />
+                        <SummaryCard
+                          label="Sales"
+                          value={String(report.product.transactions)}
+                        />
+                        <SummaryCard
+                          label="Units sold"
+                          value={String(report.product.unitsSold)}
+                        />
+                        <SummaryCard
+                          label="Average sale"
+                          value={money(report.product.averageMinor)}
+                        />
+                      </div>
+                    </section>
+                  ) : null}
+
+                  {report.inventory ? (
+                    <section className="flex flex-col gap-2.5">
+                      <h2 className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
+                        Inventory on hand{" "}
+                        <span className="normal-case text-mute2">
+                          — current, not scoped to this period
+                        </span>
+                      </h2>
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                        <SummaryCard
+                          label="Products"
+                          value={String(report.inventory.totalProducts)}
+                        />
+                        <SummaryCard
+                          label="Total quantity"
+                          value={String(report.inventory.totalQuantity)}
+                        />
+                        <SummaryCard
+                          label="Inventory value"
+                          value={money(report.inventory.valueMinor)}
+                        />
+                        <SummaryCard
+                          label="Low stock"
+                          value={String(report.inventory.lowStockCount)}
+                          hint={
+                            report.inventory.expiringCount > 0
+                              ? `${report.inventory.expiringCount} expiring within 30 days`
+                              : undefined
+                          }
+                        />
+                      </div>
+                    </section>
+                  ) : null}
+
+                  <InsightsPanel insights={report.insights} />
+
+                  <RevenueTrendChart
+                    points={report.trend}
+                    currency={report.currency}
+                    periodLabel={report.period.label}
+                    previousLabel={report.period.previous.label}
+                    granularity={report.period.granularity}
+                  />
+
+                  <div className="grid items-start gap-4 lg:grid-cols-2">
+                    <BreakdownChart
+                      eyebrow="Revenue breakdown"
+                      title="Where the revenue came from"
+                      description="Memberships against everything else recorded on this branch."
+                      slices={report.sources}
+                      currency={report.currency}
+                      totalLabel="Total revenue"
+                      emptyMessage="No revenue to break down in this period."
+                      footnote="This gym doesn't record add-ons or product sales, so anything not tied to a membership is grouped as “Other payments”."
+                    />
+
+                    {membership && membership.transactions > 0 ? (
+                      <BreakdownChart
+                        eyebrow="Acquisition vs retention"
+                        title="New members vs renewals"
+                        description="Membership revenue split by whether the member was paying for their first term or a later one."
+                        slices={newVsRenewal}
+                        currency={report.currency}
+                        totalLabel="Membership revenue"
+                        emptyMessage="No membership payments in this period."
+                      />
+                    ) : null}
+
+                    <StatusColumns
+                      statuses={report.statuses}
+                      currency={report.currency}
+                      emptyMessage="No payments were recorded in this period."
+                    />
+
+                    <BreakdownChart
+                      eyebrow="Payment methods"
+                      title="How members paid"
+                      description="Successful payments only."
+                      slices={report.methods}
+                      currency={report.currency}
+                      totalLabel="Collected"
+                      emptyMessage="No successful payments in this period."
+                    />
+
+                    {report.plans.length > 0 ? (
+                      <BreakdownChart
+                        eyebrow="Top revenue sources"
+                        title="Revenue by plan"
+                        description="Which plans members actually paid for in this period."
+                        slices={report.plans.slice(0, 6)}
+                        currency={report.currency}
+                        totalLabel="Membership revenue"
+                        emptyMessage="No membership payments in this period."
+                        footnote={
+                          report.plans.length > 6
+                            ? `Showing the top 6 of ${report.plans.length} plans — the full list is in the CSV export.`
+                            : undefined
+                        }
+                      />
+                    ) : null}
+
+                    {report.branches.length > 1 ? (
+                      <BreakdownChart
+                        eyebrow="Branches"
+                        title="Revenue by branch"
+                        description="Consolidated across every branch you can see."
+                        slices={report.branches}
+                        currency={report.currency}
+                        totalLabel="Total revenue"
+                        emptyMessage="No branch revenue in this period."
+                      />
+                    ) : null}
+
+                    {report.expenses.byCategory.length > 0 ? (
+                      <BreakdownChart
+                        eyebrow="Expenses"
+                        title="Expenses by category"
+                        description="Recorded operating expenses for this period, by category."
+                        slices={report.expenses.byCategory}
+                        currency={report.currency}
+                        totalLabel="Total expenses"
+                        emptyMessage="No expenses recorded in this period."
+                        footnote={
+                          report.expenses.inventoryPurchaseCategoryMinor > 0
+                            ? `${money(report.expenses.inventoryPurchaseCategoryMinor)} categorised "Inventory Purchase" is excluded from operating expenses above, to avoid double-counting cost of goods.`
+                            : undefined
+                        }
+                      />
+                    ) : null}
+                  </div>
+
+                  <p className="text-[10.5px] leading-relaxed text-mute2">
+                    Revenue counts payments recorded as succeeded. Dates and
+                    daily boundaries are evaluated in {report.timeZone}
+                    {report.scope.isAllBranches && visibleBranches.length > 1
+                      ? " — your gym's default timezone, since a consolidated report spans branches that may keep different ones."
+                      : "."}
+                  </p>
+                </>
+              )}
+            </>
+          ) : view ? (
+            <>
+              {view.banner ? (
+                <div className="flex gap-3.5 bg-ink px-4 py-3.5 text-paper">
+                  <span
+                    className="mt-1.5 h-2 w-2 flex-shrink-0 bg-hi"
+                    aria-hidden
+                  />
+                  <div className="min-w-0">
+                    <p className="text-[13px] font-bold text-paper">
+                      {view.banner.title}
+                    </p>
+                    <p className="mt-1 text-[12px] leading-relaxed text-paper/75">
+                      {view.banner.body}
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+
+              <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {view.kpis.map((kpi, i) => (
+                  <SummaryCard key={kpi.label} {...kpi} hero={i === 0} />
+                ))}
               </section>
 
-              {membership ? (
+              {view.section ? (
                 <section className="flex flex-col gap-2.5">
                   <div className="flex items-center gap-3">
                     <h2 className="whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-                      Membership revenue
+                      {view.section.label}
                     </h2>
                     <span className="h-px flex-1 bg-line" aria-hidden />
-                    {report.revenue.netMinor > 0 ? (
+                    {view.section.badge ? (
                       <span className="whitespace-nowrap bg-hi px-2.5 py-1 text-[10.5px] font-bold text-ink">
-                        {formatShare(membership.revenueMinor / report.revenue.netMinor)} of recorded revenue
+                        {view.section.badge}
                       </span>
                     ) : null}
                   </div>
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                    <SummaryCard
-                      label="From memberships"
-                      value={money(membership.revenueMinor)}
-                      comparison={membership.comparison}
-                      comparisonLabel={report.period.previous.label}
-                    />
-                    <SummaryCard
-                      label="Membership payments"
-                      value={String(membership.transactions)}
-                      hint={`Average ${money(membership.averageMinor)} per payment.`}
-                    />
-                    <SummaryCard
-                      label="New memberships"
-                      value={String(membership.startedNew)}
-                      hint={`Started in this period · ${money(membership.newRevenueMinor)} collected.`}
-                    />
-                    <SummaryCard
-                      label="Renewals"
-                      value={String(membership.startedRenewal)}
-                      hint={`Started in this period · ${money(membership.renewalRevenueMinor)} collected.`}
-                    />
+                    {view.section.kpis.map((kpi) => (
+                      <SummaryCard key={kpi.label} {...kpi} />
+                    ))}
                   </div>
                 </section>
               ) : null}
 
-              {hasCostData ? (
-                <section className="flex flex-col gap-2.5">
-                  <h2 className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-                    Cost & profitability
-                  </h2>
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                    <SummaryCard
-                      label="Cost of goods sold"
-                      value={money(report.product?.cogsMinor ?? 0)}
-                      hint={report.product ? `${report.product.unitsSold} unit${report.product.unitsSold === 1 ? "" : "s"} sold` : undefined}
-                    />
-                    <SummaryCard
-                      label="Operating expenses"
-                      value={money(report.profitability.operatingExpensesMinor)}
-                      comparison={report.expenses.transactions > 0 ? report.expenses.comparison : undefined}
-                      comparisonLabel={report.period.previous.label}
-                    />
-                    <SummaryCard
-                      label="Gross profit"
-                      value={money(report.profitability.grossProfitMinor)}
-                    />
-                    <SummaryCard
-                      label="Net profit"
-                      value={money(report.profitability.netProfitMinor)}
-                      emphasis
-                    />
-                  </div>
-                  {report.gst.collectedMinor > 0 || report.gst.paidOnPurchasesMinor > 0 ? (
-                    <p className="text-[11px] leading-relaxed text-mute">
-                      GST collected {money(report.gst.collectedMinor)} · GST paid on purchases{" "}
-                      {money(report.gst.paidOnPurchasesMinor)} · net {money(report.gst.netMinor)} — kept separate
-                      from revenue and expenses above.
-                    </p>
-                  ) : null}
-                </section>
-              ) : null}
-
-              {report.product ? (
-                <section className="flex flex-col gap-2.5">
-                  <h2 className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-                    Product sales
-                  </h2>
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                    <SummaryCard
-                      label="Product revenue"
-                      value={money(report.product.revenueMinor)}
-                      comparison={report.product.comparison}
-                      comparisonLabel={report.period.previous.label}
-                    />
-                    <SummaryCard label="Sales" value={String(report.product.transactions)} />
-                    <SummaryCard label="Units sold" value={String(report.product.unitsSold)} />
-                    <SummaryCard label="Average sale" value={money(report.product.averageMinor)} />
-                  </div>
-                </section>
-              ) : null}
-
-              {report.inventory ? (
-                <section className="flex flex-col gap-2.5">
-                  <h2 className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-                    Inventory on hand <span className="normal-case text-mute2">— current, not scoped to this period</span>
-                  </h2>
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                    <SummaryCard label="Products" value={String(report.inventory.totalProducts)} />
-                    <SummaryCard label="Total quantity" value={String(report.inventory.totalQuantity)} />
-                    <SummaryCard label="Inventory value" value={money(report.inventory.valueMinor)} />
-                    <SummaryCard
-                      label="Low stock"
-                      value={String(report.inventory.lowStockCount)}
-                      hint={report.inventory.expiringCount > 0 ? `${report.inventory.expiringCount} expiring within 30 days` : undefined}
-                    />
-                  </div>
-                </section>
-              ) : null}
-
-              <InsightsPanel insights={report.insights} />
-
-              <RevenueTrendChart
-                points={report.trend}
-                currency={report.currency}
-                periodLabel={report.period.label}
-                previousLabel={report.period.previous.label}
-                granularity={report.period.granularity}
-              />
-
-              <div className="grid items-start gap-4 lg:grid-cols-2">
-                <BreakdownChart
-                  eyebrow="Revenue breakdown"
-                  title="Where the revenue came from"
-                  description="Memberships against everything else recorded on this branch."
-                  slices={report.sources}
-                  currency={report.currency}
-                  totalLabel="Total revenue"
-                  emptyMessage="No revenue to break down in this period."
-                  footnote="This gym doesn't record add-ons or product sales, so anything not tied to a membership is grouped as “Other payments”."
-                />
-
-                {membership && membership.transactions > 0 ? (
-                  <BreakdownChart
-                    eyebrow="Acquisition vs retention"
-                    title="New members vs renewals"
-                    description="Membership revenue split by whether the member was paying for their first term or a later one."
-                    slices={newVsRenewal}
-                    currency={report.currency}
-                    totalLabel="Membership revenue"
-                    emptyMessage="No membership payments in this period."
-                  />
-                ) : null}
-
-                <StatusColumns
-                  statuses={report.statuses}
-                  currency={report.currency}
-                  emptyMessage="No payments were recorded in this period."
-                />
-
-                <BreakdownChart
-                  eyebrow="Payment methods"
-                  title="How members paid"
-                  description="Successful payments only."
-                  slices={report.methods}
-                  currency={report.currency}
-                  totalLabel="Collected"
-                  emptyMessage="No successful payments in this period."
-                />
-
-                {report.plans.length > 0 ? (
-                  <BreakdownChart
-                    eyebrow="Top revenue sources"
-                    title="Revenue by plan"
-                    description="Which plans members actually paid for in this period."
-                    slices={report.plans.slice(0, 6)}
-                    currency={report.currency}
-                    totalLabel="Membership revenue"
-                    emptyMessage="No membership payments in this period."
-                    footnote={
-                      report.plans.length > 6
-                        ? `Showing the top 6 of ${report.plans.length} plans — the full list is in the CSV export.`
-                        : undefined
-                    }
-                  />
-                ) : null}
-
-                {report.branches.length > 1 ? (
-                  <BreakdownChart
-                    eyebrow="Branches"
-                    title="Revenue by branch"
-                    description="Consolidated across every branch you can see."
-                    slices={report.branches}
-                    currency={report.currency}
-                    totalLabel="Total revenue"
-                    emptyMessage="No branch revenue in this period."
-                  />
-                ) : null}
-
-                {report.expenses.byCategory.length > 0 ? (
-                  <BreakdownChart
-                    eyebrow="Expenses"
-                    title="Expenses by category"
-                    description="Recorded operating expenses for this period, by category."
-                    slices={report.expenses.byCategory}
-                    currency={report.currency}
-                    totalLabel="Total expenses"
-                    emptyMessage="No expenses recorded in this period."
-                    footnote={
-                      report.expenses.inventoryPurchaseCategoryMinor > 0
-                        ? `${money(report.expenses.inventoryPurchaseCategoryMinor)} categorised "Inventory Purchase" is excluded from operating expenses above, to avoid double-counting cost of goods.`
-                        : undefined
-                    }
-                  />
-                ) : null}
-              </div>
-
-              <p className="text-[10.5px] leading-relaxed text-mute2">
-                Revenue counts payments recorded as succeeded. Dates and daily boundaries are evaluated
-                in {report.timeZone}
-                {report.scope.isAllBranches && visibleBranches.length > 1
-                  ? " — your gym's default timezone, since a consolidated report spans branches that may keep different ones."
-                  : "."}
-              </p>
-            </>
-          )}
-        </>
-      ) : view ? (
-        <>
-          {view.banner ? (
-            <div className="flex gap-3.5 bg-ink px-4 py-3.5 text-paper">
-              <span className="mt-1.5 h-2 w-2 flex-shrink-0 bg-hi" aria-hidden />
-              <div className="min-w-0">
-                <p className="text-[13px] font-bold text-paper">{view.banner.title}</p>
-                <p className="mt-1 text-[12px] leading-relaxed text-paper/75">{view.banner.body}</p>
-              </div>
-            </div>
-          ) : null}
-
-          <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-            {view.kpis.map((kpi, i) => (
-              <SummaryCard key={kpi.label} {...kpi} hero={i === 0} />
-            ))}
-          </section>
-
-          {view.section ? (
-            <section className="flex flex-col gap-2.5">
-              <div className="flex items-center gap-3">
-                <h2 className="whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-                  {view.section.label}
-                </h2>
-                <span className="h-px flex-1 bg-line" aria-hidden />
-                {view.section.badge ? (
-                  <span className="whitespace-nowrap bg-hi px-2.5 py-1 text-[10.5px] font-bold text-ink">
-                    {view.section.badge}
-                  </span>
-                ) : null}
-              </div>
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                {view.section.kpis.map((kpi) => (
-                  <SummaryCard key={kpi.label} {...kpi} />
-                ))}
-              </div>
-            </section>
-          ) : null}
-
-          {/* Keyed by report so its local sort/search/date filter reset on a
+              {/* Keyed by report so its local sort/search/date filter reset on a
               report switch instead of silently filtering the next report's
               rows — they still persist across pages of the same report. */}
-          <ReportTable key={view.id} data={view.table} />
+              <ReportTable key={view.id} data={view.table} />
 
-          <p className="text-[10.5px] leading-relaxed text-mute2">
-            Figures reflect payments, expenses and inventory activity recorded in MyFitDesk for the
-            selected period and branch. Dates and daily boundaries are evaluated in {report.timeZone}.
-          </p>
-        </>
-      ) : null}
-      </ReportPendingContent>
+              <p className="text-[10.5px] leading-relaxed text-mute2">
+                Figures reflect payments, expenses and inventory activity
+                recorded in MyFitDesk for the selected period and branch. Dates
+                and daily boundaries are evaluated in {report.timeZone}.
+              </p>
+            </>
+          ) : null}
+        </ReportPendingContent>
+      </div>
     </div>
   );
 }
@@ -579,7 +669,11 @@ export default async function ReportsPage({
 function EmptyPeriod({
   report,
 }: {
-  report: { hasAnyHistory: boolean; period: { label: string }; scope: { label: string } };
+  report: {
+    hasAnyHistory: boolean;
+    period: { label: string };
+    scope: { label: string };
+  };
 }) {
   return (
     <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
