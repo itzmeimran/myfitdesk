@@ -92,6 +92,8 @@ export function periodNoun(label: string): string {
     fortnightly: "fortnight",
     monthly: "month",
     quarterly: "quarter",
+    "half-yearly": "half-year",
+    half_yearly: "half-year",
     annual: "year",
     annually: "year",
     yearly: "year",
