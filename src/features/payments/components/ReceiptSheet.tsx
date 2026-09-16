@@ -82,13 +82,20 @@ const AUTO_RECEIPT_LABEL: Record<string, string> = {
  * underneath it — it contributes only the actions below. "Share receipt"/
  * "Send receipt to member" generate a real branded receipt image client-side
  * (receipt-image.ts, plain Canvas 2D — no new dependency, no server round
- * trip) instead of a plain-text-only message. Both actions prefer the Web
- * Share API when this browser can actually hand it a file — letting the
- * visitor pick WhatsApp (or anything else) from their own OS share sheet —
- * and fall back to downloading the PNG (plus, for "Send to member", opening
- * a wa.me deep link with a short prefilled message) everywhere else. Never
- * claims WhatsApp received an attachment unless the share sheet actually
- * accepted the file.
+ * trip) instead of a plain-text-only message.
+ *
+ * "Share receipt" prefers the Web Share API when this browser can actually
+ * hand it a file — letting the visitor pick WhatsApp (or anything else)
+ * from their own OS share sheet — falling back to downloading the PNG
+ * otherwise. "Send receipt to member" is deliberately NOT the same
+ * behaviour: the whole point of that button is to open *this specific
+ * member's* WhatsApp chat, and the OS share sheet has no way to pre-select
+ * a contact within WhatsApp — sharing there always lands on WhatsApp's own
+ * "choose a contact" screen, which reads as "it just opened the WhatsApp
+ * app" and defeats the button's purpose. So it always downloads the PNG
+ * (for the owner to attach by hand) and opens a `wa.me/<digits>` deep link
+ * with a short prefilled message — that member's number is baked into the
+ * URL itself, which is the only mechanism that can target a specific chat.
  *
  * canConfirm + confirmAction/rejectAction let an owner resolve a pending UPI
  * payment manually. gatewayConnected additionally offers a real "Send
@@ -330,20 +337,13 @@ export function ReceiptSheet({
     }
     setSendPending(true);
     try {
+      // Deliberately not navigator.share() here (unlike "Share receipt"
+      // above) — the OS share sheet has no way to pre-target a WhatsApp
+      // contact, so sharing through it always lands on WhatsApp's own
+      // "choose a contact" screen instead of this member's chat, which is
+      // exactly what this button exists to avoid. A wa.me/<digits> link is
+      // the only mechanism that can open a specific chat directly.
       const file = await prepareReceiptFile();
-      const shareText = buildReceiptMessage(data, { attached: true });
-
-      if (canShareFile(file)) {
-        try {
-          await navigator.share({ files: [file], title: "Payment receipt", text: shareText });
-          toast.success("Receipt shared with the member.");
-          return;
-        } catch (err) {
-          if (isUserCancelled(err)) return;
-          // Fall through to the download + WhatsApp deep-link fallback below.
-        }
-      }
-
       downloadFile(file);
       const waText = buildReceiptMessage(data, { attached: false });
       const digits = memberPhone.replace(/[^0-9]/g, "");
