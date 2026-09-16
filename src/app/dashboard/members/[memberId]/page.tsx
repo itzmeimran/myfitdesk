@@ -22,7 +22,6 @@ import { getMemberPaymentContext } from "@/features/payments/payment-context";
 import { PaymentHistoryList, type PaymentHistoryEntry } from "@/features/payments/components/PaymentHistoryList";
 import { resolveAutoNotificationState } from "@/features/whatsapp/auto-notifications";
 import { listAutoReceiptStatuses } from "@/features/whatsapp/queries";
-import { RemindSheet } from "@/features/members/components/RemindSheet";
 import { EditMemberSheet } from "@/features/members/components/EditMemberSheet";
 import { DeleteMemberSheet } from "@/features/members/components/DeleteMemberSheet";
 import { TransferMemberSheet } from "@/features/members/components/TransferMemberSheet";
@@ -30,13 +29,14 @@ import { EnrolledClassesSection } from "@/features/members/components/EnrolledCl
 import { MemberPurchaseHistory } from "@/features/members/components/MemberPurchaseHistory";
 import { MemberValueSummary } from "@/features/members/components/MemberValueSummary";
 import { formatMinor } from "@/core/money/format";
+import { formatE164ForDisplay } from "@/core/phone/normalize";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { deriveMembershipStatus, pickCurrentTerm, todayIsoInTimeZone } from "@/core/membership/status";
 import { Avatar } from "@/components/Avatar";
+import { SectionHeading } from "@/components/SectionHeading";
 import { freezeSubscription, unfreezeSubscription } from "@/features/subscriptions/actions";
 import { SubmitButton } from "@/components/SubmitButton";
-import { RestoreIcon, ArchiveIcon, BackIcon, PlansIcon, RenewIcon, CardIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
+import { RestoreIcon, ArchiveIcon, BackIcon, PlansIcon, RenewIcon, CardIcon, CallIcon, WhatsAppIcon } from "@/core/ui/icons";
 import { statusPillClass } from "@/core/ui/status-style";
 
 // `date`-only Postgres columns (no time component) — pin timeZone: "UTC" so
@@ -142,6 +142,15 @@ export default async function MemberDetailPage({
   const periodLabel = currentSub
     ? `${formatIsoDate(currentSub.start_date, false)} – ${formatIsoDate(currentSub.end_date, true)}`
     : null;
+  // What was actually collected against the current term — not the plan's
+  // agreed price, which can differ from a partial payment or an added
+  // joining fee. Folded from the same `payments` rows the history list
+  // already loaded, not a second query.
+  const amountPaidForCurrentTermMinor = currentSub
+    ? payments
+        .filter((p) => p.subscription_id === currentSub.id && p.status === "succeeded")
+        .reduce((sum, p) => sum + p.amount_minor, 0)
+    : 0;
 
   const branchTimeZone = ctx.currentBranch.timezone;
   // Server-resolved, exactly as on the Payments screen: whether this gym has
@@ -200,62 +209,69 @@ export default async function MemberDetailPage({
           { table: "members", filter: `id=eq.${member.id}` },
         ]}
       />
-      <div className="flex flex-col gap-3">
-        <Link
-          href={`/dashboard/members?branch=${ctx.currentBranch.id}`}
-          className="flex items-center gap-2 text-[11px] font-bold text-accent transition-colors hover:text-ink"
-        >
-          <BackIcon size={ICON_SIZE.button} aria-hidden />
-          All members
-        </Link>
-        <div className="flex items-center gap-3">
-          <Avatar url={avatarDisplayUrl} name={memberName} size={60} dark />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <h1 className="truncate font-display text-xl tracking-[-0.02em]">{memberName}</h1>
-            <span className="text-[11.5px] text-mute">
-              {member.member_code} · {member.phone_e164 ?? "no phone"} · member since {joinedLabel}
-              {member.gender ? ` · ${member.gender === "male" ? "Male" : "Female"}` : ""}
-            </span>
+      <Link
+        href={`/dashboard/members?branch=${ctx.currentBranch.id}`}
+        className="group flex w-fit items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute transition-colors hover:text-ink"
+      >
+        <BackIcon size={12} aria-hidden className="transition-transform group-hover:-translate-x-0.5" />
+        All members
+      </Link>
+
+      <div className="flex flex-col gap-4 bg-ink p-4 text-paper md:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-3">
+            <Avatar url={avatarDisplayUrl} name={memberName} size={56} />
+            <div className="flex min-w-0 flex-col gap-1">
+              {currentSub ? (
+                <span
+                  className={`w-fit px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(membershipStatus)}`}
+                >
+                  {membershipStatus}
+                </span>
+              ) : null}
+              <h1 className="truncate font-display text-[22px] leading-tight tracking-[-0.02em] text-paper md:text-[26px]">
+                {memberName}
+              </h1>
+              <span className="truncate text-[11.5px] text-paper/65">
+                {member.member_code} · member since {joinedLabel}
+                {member.gender ? ` · ${member.gender === "male" ? "Male" : "Female"}` : ""}
+              </span>
+            </div>
           </div>
-          {canManageMember ? (
-            <EditMemberSheet
-              memberId={member.id}
-              firstName={member.first_name}
-              lastName={member.last_name}
-              phone={member.phone_e164}
-              email={member.email}
-              gender={member.gender}
-              avatarUrl={avatarDisplayUrl}
-              idCardUrl={idCardDisplayUrl}
-            />
+
+          {member.phone_e164 ? (
+            <div className="flex flex-shrink-0 gap-2">
+              <a
+                href={`tel:${member.phone_e164}`}
+                className="press-scale flex min-h-[40px] items-center justify-center gap-1.5 border-[1.5px] border-paper/30 px-3 text-[11.5px] font-bold text-paper transition-colors hover:border-paper"
+              >
+                <CallIcon size={13} aria-hidden /> {formatE164ForDisplay(member.phone_e164)}
+              </a>
+              <a
+                href={`https://wa.me/${member.phone_e164.replace("+", "")}`}
+                target="_blank"
+                rel="noreferrer"
+                className="press-scale flex min-h-[40px] items-center justify-center gap-1.5 bg-hi px-3 text-[11.5px] font-bold text-ink transition-colors hover:bg-paper"
+              >
+                <WhatsAppIcon size={13} aria-hidden /> Message
+              </a>
+            </div>
           ) : null}
         </div>
       </div>
 
-      <div className="flex flex-col gap-3.5 border-[1.5px] border-ink p-4">
-        <div className="flex items-start justify-between gap-3">
-          <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-mute">Current plan</span>
-          {currentSub ? (
-            <span
-              className={`flex-shrink-0 px-2 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] ${statusPillClass(membershipStatus)}`}
-            >
-              {membershipStatus}
-            </span>
-          ) : null}
-        </div>
+      <div className="flex flex-col gap-3.5">
+        {currentSub ? (
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <Detail label="Plan" value={currentSub.plan_name_snapshot} />
+            <Detail label="Amount paid" value={formatMinor(amountPaidForCurrentTermMinor, currentSub.currency)} />
+            <Detail label="Membership period" value={periodLabel ?? "—"} />
+            <Detail label="Member ID" value={member.member_code} />
+          </div>
+        ) : null}
 
         {currentSub ? (
           <>
-            <span className="font-display text-2xl tracking-[-0.02em]">{currentSub.plan_name_snapshot}</span>
-            <span className="text-[12px] text-mute">
-              {formatMinor(currentSub.agreed_price_minor, currentSub.currency)} · {ctx.currentBranch.name}
-            </span>
-
-            <div className="flex items-center justify-between border-t border-line pt-3">
-              <span className="text-[11px] text-mute">Current period</span>
-              <span className="text-[12.5px] font-bold">{periodLabel}</span>
-            </div>
-
             {/* Renew is the same-plan path — the one thing "Change plan"
                 deliberately cannot do, since it excludes the member's
                 current plan from its picker. Until this existed a member on
@@ -287,36 +303,35 @@ export default async function MemberDetailPage({
                   icon={CardIcon}
                 />
               ) : null}
-              <RemindSheet name={memberName} memberId={member.id} phone={member.phone_e164} />
+              <SellMembershipSheet
+                memberId={member.id}
+                plans={plans}
+                label="Change plan"
+                variant="secondary"
+                icon={PlansIcon}
+                eyebrow="Membership"
+                title="Change plan"
+                currentPlanId={currentSub.plan_id}
+                currentPlanName={currentSub.plan_name_snapshot}
+                currentPlanDetail={`${formatMinor(currentSub.agreed_price_minor, currentSub.currency)} · ${periodLabel}`}
+                // Defaults to the day after the member's last owned day rather
+                // than today, so changing plan schedules after the current term
+                // instead of colliding with it and offering to cancel it.
+                defaultStartDate={paymentContext?.renewal.startDate ?? null}
+                chainedFromEndDate={
+                  paymentContext?.renewal.basis === "extend" ? paymentContext.renewal.anchorEndDate : null
+                }
+                submitLabel="Change plan"
+                pendingLabel="Changing plan…"
+              />
             </div>
-            <SellMembershipSheet
-              memberId={member.id}
-              plans={plans}
-              label="Change plan"
-              variant="secondary"
-              icon={PlansIcon}
-              eyebrow="Membership"
-              title="Change plan"
-              currentPlanId={currentSub.plan_id}
-              currentPlanName={currentSub.plan_name_snapshot}
-              currentPlanDetail={`${formatMinor(currentSub.agreed_price_minor, currentSub.currency)} · ${periodLabel}`}
-              // Defaults to the day after the member's last owned day rather
-              // than today, so changing plan schedules after the current term
-              // instead of colliding with it and offering to cancel it.
-              defaultStartDate={paymentContext?.renewal.startDate ?? null}
-              chainedFromEndDate={
-                paymentContext?.renewal.basis === "extend" ? paymentContext.renewal.anchorEndDate : null
-              }
-              submitLabel="Change plan"
-              pendingLabel="Changing plan…"
-            />
             {canManageMember ? (
               <form action={currentSub.status === "frozen" ? unfreezeSubscription : freezeSubscription}>
                 <input type="hidden" name="subscriptionId" value={currentSub.id} />
                 <SubmitButton
                   icon={currentSub.status === "frozen" ? RestoreIcon : ArchiveIcon}
                   pendingLabel={currentSub.status === "frozen" ? "Unfreezing…" : "Freezing…"}
-                  className="w-full border-[1.5px] border-line px-3 py-2 text-[11px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
+                  className="press-scale w-full border-[1.5px] border-line px-3 py-2 text-[11px] font-bold uppercase tracking-[0.08em] text-mute transition-colors hover:border-accent hover:text-accent"
                 >
                   {currentSub.status === "frozen" ? "Unfreeze membership" : "Freeze membership"}
                 </SubmitButton>
@@ -336,12 +351,9 @@ export default async function MemberDetailPage({
                 paymentContext?.renewal.basis === "extend" ? paymentContext.renewal.anchorEndDate : null
               }
             />
-            <div className="flex gap-2">
-              {paymentContext ? (
-                <RecordPaymentSheet context={paymentContext} label="Add payment" variant="secondary" icon={CardIcon} />
-              ) : null}
-              <RemindSheet name={memberName} memberId={member.id} phone={member.phone_e164} />
-            </div>
+            {paymentContext ? (
+              <RecordPaymentSheet context={paymentContext} label="Add payment" variant="secondary" icon={CardIcon} />
+            ) : null}
           </>
         )}
       </div>
@@ -354,7 +366,7 @@ export default async function MemberDetailPage({
       />
 
       <div className="flex flex-col gap-2.5">
-        <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">Payment history</span>
+        <SectionHeading label="Payment history" />
 
         {paymentEntries.length === 0 ? (
           <p className="border-[1.5px] border-line px-4 py-6 text-center text-[12px] text-mute">
@@ -397,9 +409,19 @@ export default async function MemberDetailPage({
       {showFinancials ? <MemberPurchaseHistory purchases={purchases} /> : null}
 
       {canManageMember ? (
-        <div className="flex items-center justify-between border-t border-line pt-4">
-          <span className="text-[11px] text-mute">Managing this member</span>
-          <div className="flex items-center gap-4">
+        <div className="flex flex-col gap-2.5 border-t border-line pt-4">
+          <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">Managing this member</span>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <EditMemberSheet
+              memberId={member.id}
+              firstName={member.first_name}
+              lastName={member.last_name}
+              phone={member.phone_e164}
+              email={member.email}
+              gender={member.gender}
+              avatarUrl={avatarDisplayUrl}
+              idCardUrl={idCardDisplayUrl}
+            />
             {ctx.role === "owner" ? (
               <TransferMemberSheet
                 memberId={member.id}
@@ -414,6 +436,15 @@ export default async function MemberDetailPage({
           </div>
         </div>
       ) : null}
+    </div>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-col gap-0.5 border-[1.5px] border-line p-2.5">
+      <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">{label}</span>
+      <span className="truncate text-[12.5px] font-bold">{value}</span>
     </div>
   );
 }

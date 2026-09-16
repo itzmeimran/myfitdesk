@@ -39,8 +39,15 @@ export function ReportTabs({
     // md:px-8 md:py-8) so the strip reaches the same edges the header does,
     // with no paper gap above it. The active report is a raised block with a
     // gold rule along its full bottom edge, matching the reference nav.
+    //
+    // Left-aligned, not centered: a category can hold 5 reports with long
+    // names (e.g. "Refunds & Adjustments"), which overflow a phone-width
+    // screen. `justify-center` on an overflowing flex row clips its start —
+    // scrollLeft can't go negative — so the first tab or two became
+    // permanently unreachable on mobile. Left-aligned + overflow-x-auto is
+    // the standard scrollable-tab-strip shape and has no such dead zone.
     <nav
-      className="flex justify-center items-center overflow-x-auto bg-ink px-4 md:-mx-12 sm:px-14 md:-mt-8 md:px-8"
+      className="flex items-center overflow-x-auto bg-ink px-4 md:-mx-12 md:-mt-8 md:px-8"
       aria-label="Reports in this category"
     >
       {tabs.map((tab) => {

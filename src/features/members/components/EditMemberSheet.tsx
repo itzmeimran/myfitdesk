@@ -35,10 +35,10 @@ export function EditMemberSheet({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex flex-shrink-0 items-center justify-center gap-2 border-[1.5px] border-ink px-3 py-2 text-[11px] font-bold text-ink hover:bg-ink hover:text-paper"
+        className="press-scale flex min-h-[46px] flex-1 items-center justify-center gap-2 border-[1.5px] border-line text-[12px] font-bold uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-sand"
       >
         <EditIcon size={ICON_SIZE.button} aria-hidden />
-        Edit
+        Edit details
       </button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Member" title="Edit member">

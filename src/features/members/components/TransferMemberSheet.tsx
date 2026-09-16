@@ -56,7 +56,7 @@ export function TransferMemberSheet({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex flex-shrink-0 items-center gap-2 text-[11px] font-bold text-ink"
+        className="press-scale flex min-h-[46px] flex-1 items-center justify-center gap-2 border-[1.5px] border-line text-[12px] font-bold uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-sand"
       >
         <BranchesIcon size={ICON_SIZE.button} aria-hidden />
         Move branch
