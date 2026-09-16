@@ -4,6 +4,7 @@ import Link from "next/link";
 import { LeadStatusControl } from "./LeadStatusControl";
 import { EditLeadSheet } from "./EditLeadSheet";
 import { ConvertLeadSheet } from "./ConvertLeadSheet";
+import { statusPillClass } from "@/core/ui/status-style";
 import { BackIcon, CallIcon, WhatsAppIcon } from "@/core/ui/icons";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { formatE164ForDisplay } from "@/core/phone/normalize";
@@ -35,68 +36,97 @@ export function LeadDetailView({
   interestedPlanName: string | null;
   branchSuffix: string;
 }) {
+  const details: { label: string; value: string }[] = [];
+  if (lead.age !== null) details.push({ label: "Age", value: String(lead.age) });
+  if (lead.gender) details.push({ label: "Gender", value: lead.gender });
+  if (interestedPlanName) details.push({ label: "Interested plan", value: interestedPlanName });
+  if (lead.interested_service) details.push({ label: "Interested service", value: lead.interested_service });
+  if (assignedStaffName) details.push({ label: "Assigned to", value: assignedStaffName });
+  if (lead.expected_joining_date)
+    details.push({ label: "Expected joining", value: formatIsoDateForDisplay(lead.expected_joining_date) });
+  if (lead.follow_up_date) details.push({ label: "Follow-up", value: formatIsoDateForDisplay(lead.follow_up_date) });
+  if (lead.last_contacted_at)
+    details.push({ label: "Last contacted", value: formatIsoDateForDisplay(lead.last_contacted_at.slice(0, 10)) });
+
+  const subtitleParts = [
+    SOURCE_LABEL[lead.source] ?? lead.source,
+    `added ${formatIsoDateForDisplay(lead.created_at.slice(0, 10))}`,
+  ];
+  if (lead.status === "converted" && lead.converted_at) {
+    subtitleParts.push(`converted ${formatIsoDateForDisplay(lead.converted_at.slice(0, 10))}`);
+  }
+
   return (
     <div className="flex flex-col gap-5">
-      <Link href={`/dashboard/leads${branchSuffix}`} className="flex items-center gap-1.5 text-[11px] font-bold text-mute">
-        <BackIcon size={13} aria-hidden /> All leads
+      <Link
+        href={`/dashboard/leads${branchSuffix}`}
+        className="group flex w-fit items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute transition-colors hover:text-ink"
+      >
+        <BackIcon size={12} aria-hidden className="transition-transform group-hover:-translate-x-0.5" />
+        All leads
       </Link>
 
-      <div className="flex flex-col gap-2 border-[1.5px] border-line p-4">
-        <span className="font-display text-[19px] tracking-[-0.02em]">{lead.name}</span>
-        <span className="text-[11.5px] text-mute">
-          {SOURCE_LABEL[lead.source] ?? lead.source} · Added {formatIsoDateForDisplay(lead.created_at.slice(0, 10))}
-        </span>
-        {lead.phone_e164 ? (
-          <div className="flex gap-2">
-            <a
-              href={`tel:${lead.phone_e164}`}
-              className="flex min-h-[38px] flex-1 items-center justify-center gap-1.5 border-[1.5px] border-line text-[11.5px] font-bold"
-            >
-              <CallIcon size={13} aria-hidden /> {formatE164ForDisplay(lead.phone_e164)}
-            </a>
-            <a
-              href={`https://wa.me/${lead.phone_e164.replace("+", "")}`}
-              target="_blank"
-              rel="noreferrer"
-              className="flex min-h-[38px] items-center justify-center gap-1.5 border-[1.5px] border-line px-3 text-[11.5px] font-bold"
-            >
-              <WhatsAppIcon size={13} aria-hidden />
-            </a>
+      <div className="flex flex-col gap-4 bg-ink p-4 text-paper md:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            {lead.status === "converted" ? (
+              <span
+                className={`w-fit px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(
+                  "converted",
+                )}`}
+              >
+                Converted
+              </span>
+            ) : null}
+            <span className="font-display text-[24px] leading-tight tracking-[-0.02em] text-paper md:text-[28px]">
+              {lead.name}
+            </span>
+            <span className="text-[11.5px] text-paper/65">{subtitleParts.join(" · ")}</span>
           </div>
-        ) : null}
-        {lead.email ? <span className="text-[11.5px] text-mute">{lead.email}</span> : null}
+
+          {lead.phone_e164 ? (
+            <div className="flex flex-shrink-0 gap-2">
+              <a
+                href={`tel:${lead.phone_e164}`}
+                className="press-scale flex min-h-[40px] items-center justify-center gap-1.5 border-[1.5px] border-paper/30 px-3 text-[11.5px] font-bold text-paper transition-colors hover:border-paper"
+              >
+                <CallIcon size={13} aria-hidden /> {formatE164ForDisplay(lead.phone_e164)}
+              </a>
+              <a
+                href={`https://wa.me/${lead.phone_e164.replace("+", "")}`}
+                target="_blank"
+                rel="noreferrer"
+                className="press-scale flex min-h-[40px] items-center justify-center gap-1.5 bg-hi px-3 text-[11.5px] font-bold text-ink transition-colors hover:bg-paper"
+              >
+                <WhatsAppIcon size={13} aria-hidden /> Message
+              </a>
+            </div>
+          ) : null}
+        </div>
+
+        {lead.email ? <span className="text-[11.5px] text-paper/65">{lead.email}</span> : null}
       </div>
 
-      <LeadStatusControl leadId={lead.id} status={lead.status} />
+      {lead.status !== "converted" ? (
+        <div className="flex flex-col gap-3">
+          <LeadStatusControl leadId={lead.id} status={lead.status} />
+          <ConvertLeadSheet lead={lead} />
+        </div>
+      ) : null}
 
-      {lead.status !== "converted" ? <ConvertLeadSheet lead={lead} /> : null}
-
-      <div className="grid grid-cols-2 gap-2.5">
-        {lead.age !== null ? <Detail label="Age" value={String(lead.age)} /> : null}
-        {lead.gender ? <Detail label="Gender" value={lead.gender} /> : null}
-        {interestedPlanName ? <Detail label="Interested plan" value={interestedPlanName} /> : null}
-        {lead.interested_service ? <Detail label="Interested service" value={lead.interested_service} /> : null}
-        {assignedStaffName ? <Detail label="Assigned to" value={assignedStaffName} /> : null}
-        {lead.expected_joining_date ? (
-          <Detail label="Expected joining" value={formatIsoDateForDisplay(lead.expected_joining_date)} />
-        ) : null}
-        {lead.follow_up_date ? <Detail label="Follow-up" value={formatIsoDateForDisplay(lead.follow_up_date)} /> : null}
-        {lead.last_contacted_at ? (
-          <Detail label="Last contacted" value={formatIsoDateForDisplay(lead.last_contacted_at.slice(0, 10))} />
-        ) : null}
-      </div>
+      {details.length > 0 ? (
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
+          {details.map((d) => (
+            <Detail key={d.label} label={d.label} value={d.value} />
+          ))}
+        </div>
+      ) : null}
 
       {lead.notes ? (
         <div className="flex flex-col gap-1 border-[1.5px] border-line p-3">
           <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">Notes</span>
           <p className="text-[12.5px] leading-relaxed">{lead.notes}</p>
         </div>
-      ) : null}
-
-      {lead.status === "converted" && lead.converted_at ? (
-        <p className="border-[1.5px] border-line bg-sand/40 px-3 py-2.5 text-[11.5px] text-mute">
-          Converted on {formatIsoDateForDisplay(lead.converted_at.slice(0, 10))}.
-        </p>
       ) : null}
 
       <EditLeadSheet lead={lead} plans={plans} staff={staff} />
@@ -108,7 +138,7 @@ function Detail({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex flex-col gap-0.5 border-[1.5px] border-line p-2.5">
       <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">{label}</span>
-      <span className="text-[12.5px] font-bold capitalize">{value}</span>
+      <span className="truncate text-[12.5px] font-bold capitalize">{value}</span>
     </div>
   );
 }

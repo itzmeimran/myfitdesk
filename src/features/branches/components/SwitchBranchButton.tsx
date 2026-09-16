@@ -2,11 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
-import { BranchesIcon, SpinnerIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
+import { NextIcon, SpinnerIcon } from "@/core/ui/icons";
 
 /**
- * The Branches screen's own "Switch to this branch" row action. A plain
+ * The Branches screen's own "Switch to this branch" header control. A plain
  * `<Link href="...?branch=...">` here shows nothing while the new branch's
  * data loads — a searchParams-only navigation to the same route doesn't
  * trigger the segment's loading.tsx, the same reason BranchSwitchSheet
@@ -22,17 +21,17 @@ export function SwitchBranchButton({ href }: { href: string }) {
       type="button"
       disabled={isPending}
       onClick={() => startTransition(() => router.push(href))}
-      className="flex min-h-[40px] items-center justify-center gap-2 border-[1.5px] border-ink text-[11.5px] font-bold text-ink transition hover:bg-ink hover:text-paper disabled:pointer-events-none disabled:opacity-60"
+      className="press-scale group flex flex-shrink-0 items-center gap-1 text-[10px] font-bold uppercase tracking-[0.1em] text-paper/75 transition-colors hover:text-hi disabled:pointer-events-none disabled:opacity-60"
     >
       {isPending ? (
         <>
-          <SpinnerIcon size={ICON_SIZE.button} className="animate-spin" aria-hidden />
+          <SpinnerIcon size={12} className="animate-spin" aria-hidden />
           Switching…
         </>
       ) : (
         <>
-          <BranchesIcon size={ICON_SIZE.button} aria-hidden />
-          Switch to this branch
+          Switch
+          <NextIcon size={12} aria-hidden className="transition-transform group-hover:translate-x-0.5" />
         </>
       )}
     </button>

@@ -9,21 +9,21 @@ import { AddLeadForm } from "./AddLeadForm";
 export function AddLeadSheet({
   plans,
   staff,
+  label = "Add a lead",
+  className = "press-scale flex min-h-[44px] items-center justify-center gap-2 border-[1.5px] border-ink bg-transparent text-[12.5px] font-bold text-ink transition-colors hover:bg-ink hover:text-paper",
 }: {
   plans: { id: string; name: string }[];
   staff: { id: string; name: string }[];
+  label?: string;
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="flex min-h-[46px] items-center justify-center gap-2 border-[1.5px] border-ink bg-transparent text-[12.5px] font-bold text-ink hover:bg-ink hover:text-paper"
-      >
+      <button type="button" onClick={() => setOpen(true)} className={className}>
         <AddIcon size={ICON_SIZE.button} aria-hidden />
-        Add a lead
+        {label}
       </button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="New lead" title="Add a lead">

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { WhatsAppMessageRow, WhatsAppMessageStatusFilter } from "@/features/whatsapp/queries";
+import { WhatsAppIcon } from "@/core/ui/icons";
 
 const TABS: { value: WhatsAppMessageStatusFilter; label: string }[] = [
   { value: "all", label: "All" },
@@ -43,15 +44,13 @@ export function WhatsAppMessagesTable({
   activeFilter: WhatsAppMessageStatusFilter;
 }) {
   return (
-    <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
-      <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Recent WhatsApp messages</span>
-
+    <div className="flex flex-col gap-3">
       <div className="flex flex-wrap gap-1.5">
         {TABS.map((tab) => (
           <Link
             key={tab.value}
             href={tab.value === "all" ? "/dashboard/whatsapp" : `/dashboard/whatsapp?status=${tab.value}`}
-            className={`press-scale border-[1.5px] px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.08em] ${
+            className={`press-scale border-[1.5px] px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.08em] transition-colors ${
               activeFilter === tab.value ? "border-ink bg-ink text-paper" : "border-line text-mute hover:border-ink hover:text-ink"
             }`}
           >
@@ -61,11 +60,14 @@ export function WhatsAppMessagesTable({
       </div>
 
       {messages.length === 0 ? (
-        <p className="py-4 text-center text-[12px] font-semibold text-mute">No messages here yet.</p>
+        <div className="fade-in flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-12 text-center">
+          <WhatsAppIcon size={26} className="text-mute3" aria-hidden />
+          <span className="text-[12px] font-semibold text-mute">No messages here yet.</span>
+        </div>
       ) : (
-        <div className="flex flex-col divide-y-[1.5px] divide-line">
+        <div className="fade-in flex flex-col divide-y-[1.5px] divide-line border-[1.5px] border-line">
           {messages.map((m) => (
-            <div key={m.id} className="flex flex-col gap-1 py-2.5">
+            <div key={m.id} className="flex flex-col gap-1 px-3.5 py-2.5 transition-colors hover:bg-sand/30">
               <div className="flex items-center justify-between gap-2 text-[12.5px]">
                 <span className="min-w-0 flex-1 truncate font-semibold">{m.memberName ?? m.phoneNumberE164}</span>
                 <span className="flex-shrink-0 text-[10px] font-bold uppercase tracking-[0.08em] text-mute">

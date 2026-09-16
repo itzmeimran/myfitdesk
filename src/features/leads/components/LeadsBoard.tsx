@@ -3,9 +3,13 @@
 import { useId, useMemo, useState } from "react";
 import Link from "next/link";
 import type { LeadRow, LeadStatus, LeadSummary } from "../queries";
-import { AddLeadSheet } from "./AddLeadSheet";
+import { KpiBand } from "@/components/KpiBand";
+import { SectionHeading } from "@/components/SectionHeading";
+import { Select } from "@/components/Select";
 import { statusPillClass } from "@/core/ui/status-style";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
+import { SearchIcon, NextIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 
 const STATUS_FILTERS: { key: LeadStatus | "all"; label: string }[] = [
   { key: "all", label: "All" },
@@ -28,17 +32,20 @@ const SOURCE_LABEL: Record<string, string> = {
   other: "Other",
 };
 
+const SOURCE_OPTIONS = [
+  { value: "all", label: "All sources" },
+  ...Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label })),
+];
+
 export function LeadsBoard({
   leads,
   summary,
-  plans,
   staff,
   isOwnerOrStaff,
   branchSuffix,
 }: {
   leads: LeadRow[];
   summary: LeadSummary;
-  plans: { id: string; name: string }[];
   staff: { id: string; name: string }[];
   isOwnerOrStaff: boolean;
   branchSuffix: string;
@@ -72,62 +79,56 @@ export function LeadsBoard({
     );
   }
 
-  const tiles = [
-    { label: "Total leads", value: String(summary.total) },
-    { label: "New", value: String(summary.byStatus.new) },
-    { label: "Follow-ups", value: String(summary.byStatus.follow_up) },
-    { label: "Trials", value: String(summary.byStatus.trial) },
-    { label: "Converted", value: String(summary.byStatus.converted) },
-    { label: "Lost", value: String(summary.byStatus.lost) },
-    { label: "Conversion rate", value: `${summary.conversionRate}%` },
-  ];
-
   return (
     <div className="flex flex-col gap-5">
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        {tiles.map((t) => (
-          <div key={t.label} className="flex min-h-[92px] flex-col gap-1.5 border-[1.5px] border-line p-3">
-            <span className="text-[9px] font-bold uppercase tracking-[0.12em] leading-snug text-mute">{t.label}</span>
-            <span className="font-display text-[21px] leading-none tracking-[-0.02em]">{t.value}</span>
-          </div>
-        ))}
-      </div>
+      <KpiBand
+        heroFill="ink"
+        hero={{ label: "Total leads", value: String(summary.total) }}
+        items={[
+          { label: "Converted", value: String(summary.byStatus.converted) },
+          { label: "Lost", value: String(summary.byStatus.lost) },
+          { label: "Conversion", value: `${summary.conversionRate}%`, tone: "accent" },
+        ]}
+      />
 
       {summary.bySource.length > 0 ? (
-        <div className="flex flex-col gap-2">
-          <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Source performance</span>
-          {summary.bySource.map((s) => (
-            <div key={s.source} className="flex items-center justify-between text-[11.5px]">
-              <span className="font-bold">{SOURCE_LABEL[s.source] ?? s.source}</span>
-              <span className="text-mute">
-                {s.total} leads → {s.converted} converted
-              </span>
-            </div>
-          ))}
+        <div className="flex flex-col gap-2.5">
+          <SectionHeading label="Source performance" />
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            {summary.bySource.map((s, i) => (
+              <div key={s.source} className="flex items-center justify-between gap-2 border-[1.5px] border-line p-3">
+                <span className={`text-[12.5px] font-bold ${i % 2 === 1 ? "text-accent" : ""}`}>
+                  {SOURCE_LABEL[s.source] ?? s.source}
+                </span>
+                <span className="text-[11px] text-mute">
+                  {s.total} lead{s.total === 1 ? "" : "s"} → {s.converted} converted
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
       ) : null}
 
-      <input
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search leads by name or phone…"
-        className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-      />
+      <div className="flex flex-col gap-2.5 sm:flex-row">
+        <label className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2.5 border-[1.5px] border-line px-3 transition-colors focus-within:border-ink">
+          <SearchIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute" aria-hidden />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search leads by name or phone"
+            className="min-h-[42px] w-full min-w-0 border-none bg-transparent text-[13px] text-ink outline-none placeholder:text-mute"
+          />
+        </label>
+        <Select
+          options={SOURCE_OPTIONS}
+          value={sourceFilter}
+          onChange={setSourceFilter}
+          className="sm:w-[170px] sm:flex-shrink-0"
+          aria-label="Filter by source"
+        />
+      </div>
 
-      <select
-        value={sourceFilter}
-        onChange={(e) => setSourceFilter(e.target.value)}
-        className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[12.5px] outline-none focus:border-ink"
-      >
-        <option value="all">All sources</option>
-        {Object.entries(SOURCE_LABEL).map(([value, label]) => (
-          <option key={value} value={value}>
-            {label}
-          </option>
-        ))}
-      </select>
-
-      <div role="tablist" aria-label="Filter leads by status" className="flex flex-wrap border-[1.5px] border-line">
+      <div role="tablist" aria-label="Filter leads by status" className="flex overflow-x-auto border-[1.5px] border-line">
         {STATUS_FILTERS.map((f) => {
           const selected = statusFilter === f.key;
           const count = f.key === "all" ? summary.total : summary.byStatus[f.key];
@@ -139,7 +140,7 @@ export function LeadsBoard({
               aria-selected={selected}
               aria-controls={`leads-panel-${panelId}`}
               onClick={() => setStatusFilter(f.key)}
-              className={`flex min-h-[42px] flex-1 items-center justify-center gap-1.5 border-l-[1.5px] border-line px-1.5 text-[10.5px] font-bold first:border-l-0 ${
+              className={`flex min-h-[42px] flex-1 flex-shrink-0 items-center justify-center gap-1.5 border-l-[1.5px] border-line px-2 text-[10.5px] font-bold transition-colors first:border-l-0 ${
                 selected ? "bg-ink text-paper" : "text-mute hover:bg-sand hover:text-ink"
               }`}
             >
@@ -161,7 +162,7 @@ export function LeadsBoard({
             <Link
               key={l.id}
               href={`/dashboard/leads/${l.id}${branchSuffix}`}
-              className="flex items-center justify-between gap-3 border-[1.5px] border-line p-3 transition hover:border-ink"
+              className="group flex items-center justify-between gap-3 border-[1.5px] border-line p-3 transition-colors hover:border-ink hover:bg-sand/30"
             >
               <div className="flex min-w-0 flex-col gap-0.5">
                 <span className="truncate text-[13px] font-bold">{l.name}</span>
@@ -171,15 +172,20 @@ export function LeadsBoard({
                   {l.follow_up_date ? ` · Follow-up ${formatIsoDateForDisplay(l.follow_up_date)}` : ""}
                 </span>
               </div>
-              <span className={`flex-shrink-0 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(l.status)}`}>
-                {l.status.replace("_", " ")}
-              </span>
+              <div className="flex flex-shrink-0 items-center gap-2">
+                <span className={`px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(l.status)}`}>
+                  {l.status.replace("_", " ")}
+                </span>
+                <NextIcon
+                  size={13}
+                  aria-hidden
+                  className="flex-shrink-0 text-mute3 transition-transform group-hover:translate-x-0.5 group-hover:text-mute"
+                />
+              </div>
             </Link>
           ))
         )}
       </div>
-
-      <AddLeadSheet plans={plans} staff={staff} />
     </div>
   );
 }

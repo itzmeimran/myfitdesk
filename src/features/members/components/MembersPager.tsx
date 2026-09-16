@@ -70,7 +70,7 @@ export function MembersPager({
           disabled={page <= 1 || busy}
           onClick={() => navigate(prevHref)}
           aria-label="Previous page"
-          className="flex h-8 w-8 items-center justify-center text-ink disabled:text-mute3"
+          className="press-scale flex h-8 w-8 items-center justify-center border-[1.5px] border-line text-ink transition-colors hover:border-ink disabled:pointer-events-none disabled:opacity-40"
         >
           <PrevPageIcon size={ICON_SIZE.button} aria-hidden />
         </button>
@@ -79,7 +79,7 @@ export function MembersPager({
           disabled={page >= pages || busy}
           onClick={() => navigate(nextHref)}
           aria-label="Next page"
-          className="flex h-8 w-8 items-center justify-center text-ink disabled:text-mute3"
+          className="press-scale flex h-8 w-8 items-center justify-center border-[1.5px] border-line text-ink transition-colors hover:border-ink disabled:pointer-events-none disabled:opacity-40"
         >
           <NextPageIcon size={ICON_SIZE.button} aria-hidden />
         </button>

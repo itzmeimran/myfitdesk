@@ -14,7 +14,7 @@ export function EditBranchSheet({ branchId, name }: { branchId: string; name: st
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex min-h-[40px] items-center justify-center gap-2 border-[1.5px] border-line text-[11.5px] font-bold text-mute transition hover:border-ink hover:text-ink"
+        className="press-scale flex min-h-[44px] items-center justify-center gap-2 border-none text-[11.5px] font-bold text-mute transition-colors hover:bg-sand hover:text-ink"
       >
         <EditIcon size={ICON_SIZE.button} aria-hidden />
         Rename

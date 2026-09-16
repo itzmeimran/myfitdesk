@@ -55,7 +55,7 @@ export function ConvertLeadSheet({ lead }: { lead: LeadRow }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex min-h-[46px] flex-1 items-center justify-center gap-2 bg-hi text-[12px] font-bold text-ink hover:bg-ink hover:text-hi"
+        className="press-scale flex min-h-[46px] flex-1 items-center justify-center gap-2 bg-hi text-[12px] font-bold text-ink transition-colors hover:bg-ink hover:text-hi"
       >
         <ConfirmIcon size={ICON_SIZE.button} aria-hidden />
         Convert to member

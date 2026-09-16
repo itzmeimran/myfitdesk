@@ -23,10 +23,10 @@ export function EditLeadSheet({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex min-h-[38px] items-center gap-1.5 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-ink hover:text-ink"
+        className="press-scale flex min-h-[46px] w-full items-center justify-center gap-2 border-[1.5px] border-line text-[12px] font-bold uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-sand"
       >
         <EditIcon size={ICON_SIZE.button} aria-hidden />
-        Edit
+        Edit lead
       </button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Edit lead" title={lead.name}>

@@ -174,24 +174,41 @@ export function WhatsAppCreditCheckout({ packages }: { packages: WhatsAppCreditP
       />
 
       <div className="grid gap-3 sm:grid-cols-2">
-        {packages.map((pkg) => (
-          <div key={pkg.id} className="flex flex-col gap-3 border-[1.5px] border-line p-4">
-            <span className="font-display text-[22px] leading-none tabular-nums">
-              {formatMinor(pkg.priceMinor, pkg.currency)}
-            </span>
-            <span className="text-[12.5px] font-bold text-mute">
-              {pkg.credits.toLocaleString("en-IN")} credits
-            </span>
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => void handleBuy(pkg)}
-              className="press-scale mt-1 w-full bg-accent py-2.5 text-[12.5px] font-bold text-on-accent transition hover:bg-ink disabled:pointer-events-none disabled:opacity-60"
+        {packages.map((pkg, i) => {
+          // The highest-priced package is the best per-credit deal in this
+          // catalogue's shape (more credits, lower cost-per-credit) — flagged
+          // rather than hand-picked so a third tier slots in correctly.
+          const isBestValue = packages.length > 1 && i === packages.length - 1;
+          return (
+            <div
+              key={pkg.id}
+              className={`relative flex flex-col gap-3 border-[1.5px] p-4 transition-colors ${
+                isBestValue ? "border-ink" : "border-line hover:border-mute3"
+              }`}
             >
-              {pending && buyingId === pkg.id ? "Opening checkout…" : "Buy"}
-            </button>
-          </div>
-        ))}
+              {isBestValue ? (
+                <span className="absolute -top-[1.5px] right-0 bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.08em] text-ink">
+                  Best value
+                </span>
+              ) : null}
+              <span className="text-[9px] font-bold uppercase tracking-[0.13em] text-mute2">{pkg.name}</span>
+              <span className="font-display text-[24px] leading-none tabular-nums">
+                {formatMinor(pkg.priceMinor, pkg.currency)}
+              </span>
+              <span className="text-[12.5px] font-bold text-mute">
+                {pkg.credits.toLocaleString("en-IN")} credits
+              </span>
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => void handleBuy(pkg)}
+                className="press-scale mt-1 flex min-h-[42px] w-full items-center justify-center gap-2 bg-accent text-[12.5px] font-bold text-on-accent transition-colors hover:bg-ink disabled:pointer-events-none disabled:opacity-60"
+              >
+                {pending && buyingId === pkg.id ? "Opening checkout…" : "Buy"}
+              </button>
+            </div>
+          );
+        })}
       </div>
 
       {note ? <p className="px-1 text-[11.5px] font-medium text-mute">{note}</p> : null}

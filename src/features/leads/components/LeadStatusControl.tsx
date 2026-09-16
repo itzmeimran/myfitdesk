@@ -32,7 +32,7 @@ export function LeadStatusControl({ leadId, status }: { leadId: string; status: 
           <input type="hidden" name="status" value={s.value} />
           <SubmitButton
             pendingLabel="…"
-            className={`min-h-[36px] px-2.5 text-[10.5px] font-bold uppercase tracking-[0.06em] ${
+            className={`press-scale min-h-[36px] px-2.5 text-[10.5px] font-bold uppercase tracking-[0.06em] transition-colors ${
               status === s.value ? "border-[1.5px] border-ink bg-ink text-paper" : "border-[1.5px] border-line text-mute hover:border-ink hover:text-ink"
             }`}
           >

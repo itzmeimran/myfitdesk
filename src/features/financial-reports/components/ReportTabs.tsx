@@ -40,7 +40,7 @@ export function ReportTabs({
     // with no paper gap above it. The active report is a raised block with a
     // gold rule along its full bottom edge, matching the reference nav.
     <nav
-      className="flex justify-center items-center overflow-x-auto bg-ink px-4 md:-mx-12 md:-mt-8 md:px-8"
+      className="flex justify-center items-center overflow-x-auto bg-ink px-4 md:-mx-12 sm:px-14 md:-mt-8 md:px-8"
       aria-label="Reports in this category"
     >
       {tabs.map((tab) => {

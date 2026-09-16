@@ -16,6 +16,7 @@ import { WhatsAppCreditCheckout } from "@/features/whatsapp/components/WhatsAppC
 import { WhatsAppCreditTransactionsList } from "@/features/whatsapp/components/WhatsAppCreditTransactionsList";
 import { WhatsAppMessagesTable } from "@/features/whatsapp/components/WhatsAppMessagesTable";
 import { PageHeader } from "@/components/PageHeader";
+import { SectionHeading } from "@/components/SectionHeading";
 
 const VALID_FILTERS: WhatsAppMessageStatusFilter[] = ["all", "sent", "delivered", "read", "failed", "queued"];
 
@@ -82,7 +83,7 @@ export default async function WhatsAppSettingsPage({
   const metaConfigured = Boolean(appId && configId);
 
   return (
-    <div className="flex flex-col gap-4 px-4 py-6 md:px-8 md:py-9">
+    <div className="flex flex-col gap-6 px-4 py-6 md:px-8 md:py-9">
       <PageHeader
         eyebrow="Operations"
         title="WhatsApp Business"
@@ -91,48 +92,58 @@ export default async function WhatsAppSettingsPage({
         } · ${credits.balance.toLocaleString("en-IN")} credits left · sent from your gym's own WhatsApp Business number through Meta's official Cloud API`}
       />
 
-      <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
-        <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Connection</span>
+      {/* Connection banner — the dark full-bleed card matching the imported
+          reference; both connected and not-connected states share this one
+          shell so the screen never has two visually different "identity"
+          bands as connection state changes. */}
+      <div className="flex flex-col gap-4 bg-ink p-4 text-paper md:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex min-w-0 flex-col gap-2">
+            <span className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.14em]">
+              <span
+                aria-hidden
+                className={`h-1.5 w-1.5 flex-shrink-0 ${
+                  connected ? "bg-[#3fc79a]" : integration?.status === "error" ? "bg-accent" : "bg-mute3"
+                }`}
+              />
+              <span className={connected ? "text-[#3fc79a]" : integration?.status === "error" ? "text-accent" : "text-mute3"}>
+                {connected ? "Connected" : integration?.status === "error" ? "Connection error" : "Not connected"}
+              </span>
+            </span>
 
-        {!connected ? (
-          <>
-            {integration?.status === "error" && integration.lastError ? (
-              <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
-                {integration.lastError}
+            {connected ? (
+              <p className="max-w-md text-[12.5px] leading-relaxed text-paper/80">
+                {integration.businessName ?? "Your WhatsApp Business account"}
+                {integration.phoneNumberE164 ? ` · ${integration.phoneNumberE164}` : ""}
               </p>
+            ) : integration?.status === "error" && integration.lastError ? (
+              <p className="max-w-md text-[12.5px] leading-relaxed text-paper/80">{integration.lastError}</p>
             ) : (
-              <p className="text-[12.5px] leading-relaxed text-mute">
-                Not connected yet — your own WhatsApp Business number is the sender, never a
-                MyFitDesk-shared one.
+              <p className="max-w-md text-[12.5px] leading-relaxed text-paper/70">
+                Messages send from your own WhatsApp Business number through Meta&apos;s official
+                Cloud API — never a shared one.
               </p>
             )}
+          </div>
 
-            {/* No Connect button without both NEXT_PUBLIC_META_APP_ID and
-                NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID on this deployment — the
-                Facebook JS SDK needs an app id to init and a v4 Embedded
-                Signup configuration id to know what to request. Those are a
-                Meta App Dashboard + Vercel env step, nothing a gym owner can
-                do from here, so the copy says what is true for them rather
-                than naming an internal variable. */}
-            {metaConfigured && appId && configId ? (
+          {!connected ? (
+            metaConfigured && appId && configId ? (
               <WhatsAppConnectButton appId={appId} configId={configId} />
             ) : (
-              <p className="border-[1.5px] border-line bg-sand/40 px-3 py-2.5 text-[11.5px] leading-relaxed font-semibold text-mute">
-                Connecting a number isn&apos;t switched on for this deployment yet, so there&apos;s no
-                Connect button to show. Everything below — credits, reminder settings and message
-                history — still works, and your number can be connected here the moment it is.
+              <p className="max-w-xs text-[11px] leading-relaxed font-semibold text-paper/60">
+                Connecting a number isn&apos;t switched on for this deployment yet. Everything
+                below still works, and your number can be connected here the moment it is.
               </p>
-            )}
-          </>
-        ) : (
+            )
+          ) : null}
+        </div>
+
+        {connected ? (
           <>
-            <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 text-[12.5px]">
-              <Field label="Business name" value={integration.businessName ?? "—"} />
-              <Field label="Phone number" value={integration.phoneNumberE164 ?? "—"} />
-              <Field label="WABA ID" value={integration.wabaId ?? "—"} mono />
-              <Field label="Phone number ID" value={integration.phoneNumberId ?? "—"} mono />
-              <Field label="Status" value="Connected" />
-              <Field
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3 border-t-[1.5px] border-paper/15 pt-4 text-[12.5px] sm:grid-cols-3">
+              <FieldOnInk label="WABA ID" value={integration.wabaId ?? "—"} mono />
+              <FieldOnInk label="Phone number ID" value={integration.phoneNumberId ?? "—"} mono />
+              <FieldOnInk
                 label="Connected"
                 value={
                   integration.connectedAt
@@ -147,21 +158,20 @@ export default async function WhatsAppSettingsPage({
             </div>
             <WhatsAppConnectedActions />
           </>
-        )}
+        ) : null}
       </div>
 
       <WhatsAppCreditsPanel summary={credits} />
 
-      <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
-        <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Buy credits</span>
-        <p className="text-[11.5px] leading-relaxed text-mute">
-          Pick a package and pay securely with Razorpay — your credits are added the moment the
-          payment is confirmed.
-        </p>
+      <div className="flex flex-col gap-3.5">
+        <SectionHeading label="Buy credits" note="Paid securely with Razorpay" />
         <WhatsAppCreditCheckout packages={creditPackages} />
       </div>
 
-      <WhatsAppCreditTransactionsList transactions={creditTransactions} />
+      <div className="flex flex-col gap-3.5">
+        <SectionHeading label="Transactions" />
+        <WhatsAppCreditTransactionsList transactions={creditTransactions} />
+      </div>
 
       {connected ? (
         <WhatsAppReminderSettingsForm
@@ -171,16 +181,19 @@ export default async function WhatsAppSettingsPage({
         />
       ) : null}
 
-      <WhatsAppMessagesTable messages={messages} activeFilter={filter} />
+      <div className="flex flex-col gap-3.5">
+        <SectionHeading label="Recent messages" />
+        <WhatsAppMessagesTable messages={messages} activeFilter={filter} />
+      </div>
     </div>
   );
 }
 
-function Field({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+function FieldOnInk({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="flex flex-col gap-0.5">
-      <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">{label}</span>
-      <span className={`text-[12.5px] font-bold ${mono ? "font-mono text-[11px]" : ""}`}>{value}</span>
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-paper/50">{label}</span>
+      <span className={`truncate font-bold text-paper ${mono ? "font-mono text-[11px]" : "text-[12.5px]"}`}>{value}</span>
     </div>
   );
 }

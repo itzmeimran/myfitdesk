@@ -1,3 +1,4 @@
+import { KpiStrip } from "@/components/KpiBand";
 import type { WhatsAppCreditSummary } from "@/features/whatsapp/credits";
 
 /**
@@ -9,29 +10,19 @@ import type { WhatsAppCreditSummary } from "@/features/whatsapp/credits";
  */
 export function WhatsAppCreditsPanel({ summary }: { summary: WhatsAppCreditSummary }) {
   return (
-    <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
-      <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">WhatsApp credits</span>
-
-      <div className="grid grid-cols-3 gap-x-3 gap-y-2.5 text-[12.5px]">
-        <Field label="Balance" value={String(summary.balance)} />
-        <Field label="Purchased" value={String(summary.purchasedTotal)} />
-        <Field label="Used" value={String(summary.usedTotal)} />
-      </div>
-
+    <div className="flex flex-col gap-2.5">
+      <KpiStrip
+        items={[
+          { label: "Balance", value: summary.balance.toLocaleString("en-IN") },
+          { label: "Purchased", value: summary.purchasedTotal.toLocaleString("en-IN") },
+          { label: "Used", value: summary.usedTotal.toLocaleString("en-IN") },
+        ]}
+      />
       <p className="text-[11px] leading-relaxed text-mute">
         Every WhatsApp message costs credits — a utility message (renewal/expiry/payment notices)
         costs 1, a marketing message costs more. Sending stops with a clear error once the balance
         runs out.
       </p>
-    </div>
-  );
-}
-
-function Field({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">{label}</span>
-      <span className="text-[15px] font-bold">{value}</span>
     </div>
   );
 }

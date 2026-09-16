@@ -3,9 +3,12 @@ import { createClient } from "@/core/db/server-client";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { listLeads, summarizeLeads } from "@/features/leads/queries";
 import { LeadsBoard } from "@/features/leads/components/LeadsBoard";
+import { AddLeadSheet } from "@/features/leads/components/AddLeadSheet";
 import { listActivePlans } from "@/features/subscriptions/queries";
 import { listStaffDirectory } from "@/features/staff/queries";
 import { realName } from "@/core/text/display-name";
+import { PageHeader } from "@/components/PageHeader";
+import { BTN_PRIMARY } from "@/core/ui/button-styles";
 
 export default async function LeadsPage({
   searchParams,
@@ -30,15 +33,19 @@ export default async function LeadsPage({
     .filter((s) => (s.role === "owner" || s.role === "staff") && (s.branch_id === null || s.branch_id === ctx.currentBranch!.id))
     .map((s) => ({ id: s.id, name: realName({ firstName: s.first_name, lastName: s.last_name }) ?? "Unnamed" }));
 
+  const plansForForm = plans.map((p) => ({ id: p.id, name: p.name }));
   const branchSuffix = `?branch=${ctx.currentBranch.id}`;
 
   return (
     <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
-      <h1 className="font-display text-[22px] tracking-[-0.02em]">Leads</h1>
+      <PageHeader
+        eyebrow="People"
+        title="Leads"
+        actions={isOwnerOrStaff ? <AddLeadSheet plans={plansForForm} staff={staff} label="Add a lead" className={BTN_PRIMARY} /> : null}
+      />
       <LeadsBoard
         leads={leads}
         summary={summarizeLeads(leads)}
-        plans={plans.map((p) => ({ id: p.id, name: p.name }))}
         staff={staff}
         isOwnerOrStaff={isOwnerOrStaff}
         branchSuffix={branchSuffix}

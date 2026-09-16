@@ -15,45 +15,41 @@ const REASON_LABEL: Record<WhatsAppCreditTransaction["reason"], string> = {
  * adjustment) vs. credits OUT (a message consuming the balance).
  */
 export function WhatsAppCreditTransactionsList({ transactions }: { transactions: WhatsAppCreditTransaction[] }) {
-  return (
-    <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
-      <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Transactions</span>
+  if (transactions.length === 0) {
+    return <p className="border-[1.5px] border-line px-3 py-4 text-center text-[12px] text-mute">No WhatsApp credit activity yet.</p>;
+  }
 
-      {transactions.length === 0 ? (
-        <p className="text-[12px] text-mute">No WhatsApp credit activity yet.</p>
-      ) : (
-        <ul className="flex flex-col divide-y divide-line">
-          {transactions.map((tx) => {
-            const isCredit = tx.delta > 0;
-            return (
-              <li key={tx.id} className="flex items-center justify-between gap-3 py-2.5">
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-[12.5px] font-bold">{REASON_LABEL[tx.reason]}</span>
-                  <span className="text-[11px] text-mute">
-                    {new Date(tx.createdAt).toLocaleString("en-IN", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })}
-                    {tx.amountMinor !== null ? ` · ${formatMinor(tx.amountMinor, tx.currency ?? "INR")}` : ""}
-                  </span>
-                </div>
-                <div className="flex flex-col items-end gap-0.5">
-                  <span
-                    className={`text-[13px] font-bold tabular-nums ${isCredit ? "text-[#0a8a6f]" : "text-accent"}`}
-                  >
-                    {isCredit ? "+" : "−"}
-                    {Math.abs(tx.delta).toLocaleString("en-IN")}
-                  </span>
-                  <span className="text-[10px] text-mute">Balance {tx.balanceAfter.toLocaleString("en-IN")}</span>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </div>
+  return (
+    <ul className="flex flex-col divide-y divide-line border-[1.5px] border-line">
+      {transactions.map((tx) => {
+        const isCredit = tx.delta > 0;
+        return (
+          <li key={tx.id} className="flex items-center justify-between gap-3 px-3.5 py-3 transition-colors hover:bg-sand/30">
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[12.5px] font-bold">{REASON_LABEL[tx.reason]}</span>
+              <span className="text-[11px] text-mute">
+                {new Date(tx.createdAt).toLocaleString("en-IN", {
+                  day: "numeric",
+                  month: "short",
+                  year: "numeric",
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}
+                {tx.amountMinor !== null ? ` · ${formatMinor(tx.amountMinor, tx.currency ?? "INR")}` : ""}
+              </span>
+            </div>
+            <div className="flex flex-shrink-0 flex-col items-end gap-0.5">
+              <span
+                className={`text-[13px] font-bold tabular-nums ${isCredit ? "text-[#0a8a6f]" : "text-accent"}`}
+              >
+                {isCredit ? "+" : "−"}
+                {Math.abs(tx.delta).toLocaleString("en-IN")}
+              </span>
+              <span className="text-[10px] text-mute">Balance {tx.balanceAfter.toLocaleString("en-IN")}</span>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
