@@ -77,7 +77,7 @@ rather than blanking them, with an "UPDATING" chip next to the period row; the F
 sidebar group auto-expands when a report URL is opened directly; and a ctrl-click on a nav link
 opens a real new tab while leaving the current page's URL unchanged. See that section's tracker
 below for method and the one caveat (Next's own automatic link-prefetching had to be blocked during
-the test, or every navigation resolved from the client Router Cache too fast to observe).
+the test, or every navigation resolved from the client Router Cache too fast to observe)..
 
 **Pending — built, never exercised end to end:**
 1. **Bulk Reminders real send** — no organization has a connected WhatsApp integration or an MSG91
