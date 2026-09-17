@@ -1,6 +1,18 @@
 -- Functions (public + app schema), extracted via pg_get_functiondef().
 -- Depends on tables in 0003 already existing (SQL-language functions
 -- are validated against the catalog at creation time).
+--
+-- FIXED 2026-09-17: the original live-introspection dump swept up 233
+-- extension-owned function definitions/overloads (citext_eq, cash_dist,
+-- gbt_bit_compress, regexp_match(citext,citext), etc.) belonging to the
+-- citext and btree_gist extensions already installed by 0001. These are
+-- LANGUAGE c/internal/extension-provided-sql and cannot be recreated by an
+-- unprivileged role ("ERROR: 42501: permission denied for language c") —
+-- and shouldn't be, since CREATE EXTENSION in 0001 already provides them.
+-- Stripped down to the 105 real app-owned functions, identified by
+-- excluding every function whose oid has a pg_depend row with deptype='e'
+-- against the citext/btree_gist extensions (queried live against the
+-- source project, not guessed from naming patterns).
 
 CREATE OR REPLACE FUNCTION app.assign_gym_code()
  RETURNS trigger
@@ -114,13 +126,13 @@ CREATE OR REPLACE FUNCTION app.create_default_subscription()
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'app'
-AS $function$
-begin
-  insert into organization_subscriptions (organization_id, status, current_period_start, current_period_end)
-  values (new.id, 'trialing', now(), now() + interval '14 days')
-  on conflict (organization_id) do nothing;
-  return new;
-end;
+AS $function$
+begin
+  insert into organization_subscriptions (organization_id, status, current_period_start, current_period_end)
+  values (new.id, 'trialing', now(), now() + interval '14 days')
+  on conflict (organization_id) do nothing;
+  return new;
+end;
 $function$
 ;
 
@@ -129,12 +141,12 @@ CREATE OR REPLACE FUNCTION app.current_user_branch_ids()
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
-AS $function$
-  select coalesce(array_agg(distinct b.id), '{}'::uuid[])
-  from public.branches b
-  join public.staff_memberships m on m.organization_id = b.organization_id
-  where m.user_id = (select auth.uid())
-    and (m.branch_id is null or m.branch_id = b.id)   -- null branch_id = org-wide (owner)
+AS $function$
+  select coalesce(array_agg(distinct b.id), '{}'::uuid[])
+  from public.branches b
+  join public.staff_memberships m on m.organization_id = b.organization_id
+  where m.user_id = (select auth.uid())
+    and (m.branch_id is null or m.branch_id = b.id)   -- null branch_id = org-wide (owner)
 $function$
 ;
 
@@ -143,10 +155,10 @@ CREATE OR REPLACE FUNCTION app.current_user_org_ids()
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
-AS $function$
-  select coalesce(array_agg(distinct organization_id), '{}'::uuid[])
-  from public.staff_memberships
-  where user_id = (select auth.uid())
+AS $function$
+  select coalesce(array_agg(distinct organization_id), '{}'::uuid[])
+  from public.staff_memberships
+  where user_id = (select auth.uid())
 $function$
 ;
 
@@ -222,13 +234,13 @@ CREATE OR REPLACE FUNCTION app.is_owner(p_org uuid)
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
-AS $function$
-  select exists (
-    select 1 from public.staff_memberships
-    where user_id = (select auth.uid())
-      and organization_id = p_org
-      and role = 'owner'
-  )
+AS $function$
+  select exists (
+    select 1 from public.staff_memberships
+    where user_id = (select auth.uid())
+      and organization_id = p_org
+      and role = 'owner'
+  )
 $function$
 ;
 
@@ -237,13 +249,13 @@ CREATE OR REPLACE FUNCTION app.is_owner_or_staff(p_org uuid)
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
-AS $function$
-  select exists (
-    select 1 from public.staff_memberships
-    where user_id = (select auth.uid())
-      and organization_id = p_org
-      and role in ('owner', 'staff')
-  )
+AS $function$
+  select exists (
+    select 1 from public.staff_memberships
+    where user_id = (select auth.uid())
+      and organization_id = p_org
+      and role in ('owner', 'staff')
+  )
 $function$
 ;
 
@@ -300,24 +312,24 @@ CREATE OR REPLACE FUNCTION app.payments_money_is_immutable()
  RETURNS trigger
  LANGUAGE plpgsql
  SET search_path TO 'public', 'pg_temp'
-AS $function$
-begin
-  if current_user = 'postgres' then return new; end if;
-
-  if new.amount_minor is distinct from old.amount_minor
-     or new.currency    is distinct from old.currency
-     or new.method      is distinct from old.method
-     or new.paid_at     is distinct from old.paid_at
-     or new.member_id   is distinct from old.member_id
-     or new.branch_id   is distinct from old.branch_id
-     or new.organization_id is distinct from old.organization_id
-     or new.created_at  is distinct from old.created_at then
-    raise exception
-      'A recorded payment''s amount, currency, method, date, member, branch or organization cannot be changed. Refund or reject it and record a new payment instead.'
-      using errcode = 'check_violation';
-  end if;
-  return new;
-end;
+AS $function$
+begin
+  if current_user = 'postgres' then return new; end if;
+
+  if new.amount_minor is distinct from old.amount_minor
+     or new.currency    is distinct from old.currency
+     or new.method      is distinct from old.method
+     or new.paid_at     is distinct from old.paid_at
+     or new.member_id   is distinct from old.member_id
+     or new.branch_id   is distinct from old.branch_id
+     or new.organization_id is distinct from old.organization_id
+     or new.created_at  is distinct from old.created_at then
+    raise exception
+      'A recorded payment''s amount, currency, method, date, member, branch or organization cannot be changed. Refund or reject it and record a new payment instead.'
+      using errcode = 'check_violation';
+  end if;
+  return new;
+end;
 $function$
 ;
 
@@ -325,10 +337,10 @@ CREATE OR REPLACE FUNCTION app.set_updated_at()
  RETURNS trigger
  LANGUAGE plpgsql
  SET search_path TO 'public', 'pg_temp'
-AS $function$
-begin
-  new.updated_at := now();
-  return new;
+AS $function$
+begin
+  new.updated_at := now();
+  return new;
 end $function$
 ;
 
@@ -984,36 +996,36 @@ CREATE OR REPLACE FUNCTION public.admin_gym_configuration(p_organization_id uuid
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'app', 'pg_temp'
-AS $function$
-declare
-  v_result jsonb;
-begin
-  if not app.is_platform_admin() then
-    raise exception 'Not authorized' using errcode = 'insufficient_privilege';
-  end if;
-
-  select jsonb_build_object(
-    'payment', (
-      select jsonb_build_object('status', status, 'last_error', last_error)
-      from payment_gateway_integrations where organization_id = p_organization_id
-    ),
-    'whatsapp', (
-      select jsonb_build_object('status', status, 'last_error', last_error)
-      from whatsapp_integrations where organization_id = p_organization_id
-    ),
-    'notifications', (
-      select jsonb_build_object(
-        'default_channel', default_channel,
-        'weekly_digest_enabled', weekly_digest_enabled,
-        'renewal_reminders_enabled', renewal_reminders_enabled,
-        'payment_reminders_enabled', payment_reminders_enabled
-      )
-      from notification_preferences where organization_id = p_organization_id
-    )
-  ) into v_result;
-
-  return v_result;
-end;
+AS $function$
+declare
+  v_result jsonb;
+begin
+  if not app.is_platform_admin() then
+    raise exception 'Not authorized' using errcode = 'insufficient_privilege';
+  end if;
+
+  select jsonb_build_object(
+    'payment', (
+      select jsonb_build_object('status', status, 'last_error', last_error)
+      from payment_gateway_integrations where organization_id = p_organization_id
+    ),
+    'whatsapp', (
+      select jsonb_build_object('status', status, 'last_error', last_error)
+      from whatsapp_integrations where organization_id = p_organization_id
+    ),
+    'notifications', (
+      select jsonb_build_object(
+        'default_channel', default_channel,
+        'weekly_digest_enabled', weekly_digest_enabled,
+        'renewal_reminders_enabled', renewal_reminders_enabled,
+        'payment_reminders_enabled', payment_reminders_enabled
+      )
+      from notification_preferences where organization_id = p_organization_id
+    )
+  ) into v_result;
+
+  return v_result;
+end;
 $function$
 ;
 
@@ -1022,94 +1034,94 @@ CREATE OR REPLACE FUNCTION public.admin_gym_detail(p_organization_id uuid)
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'app', 'pg_temp'
-AS $function$
-declare
-  v_result jsonb;
-begin
-  if not app.is_platform_admin() then
-    raise exception 'Not authorized' using errcode = 'insufficient_privilege';
-  end if;
-
-  select jsonb_build_object(
-    'organization', jsonb_build_object(
-      'id', o.id,
-      'name', o.name,
-      'slug', o.slug,
-      'city', o.city,
-      'state', o.state,
-      'country', o.country,
-      'address_line', o.address_line,
-      'postal_code', o.postal_code,
-      'contact_email', o.contact_email,
-      'contact_phone', o.contact_phone,
-      'default_timezone', o.default_timezone,
-      'default_currency', o.default_currency,
-      'logo_url', o.logo_url,
-      'grace_period_days', o.grace_period_days,
-      'week_start', o.week_start,
-      'opens_at', o.opens_at,
-      'closes_at', o.closes_at,
-      'created_at', o.created_at,
-      'updated_at', o.updated_at,
-      'deletion_requested_at', o.deletion_requested_at,
-      'suspended_at', o.suspended_at,
-      'suspension_reason', o.suspension_reason
-    ),
-    'owner', (
-      select jsonb_build_object(
-        'staff_id', sm.id,
-        'name', coalesce(nullif(trim(sm.first_name || ' ' || coalesce(sm.last_name, '')), ''), sm.email::text),
-        'email', sm.email::text,
-        'phone', sm.phone_e164
-      )
-      from staff_memberships sm
-      where sm.organization_id = o.id and sm.role = 'owner'
-      order by sm.created_at asc
-      limit 1
-    ),
-    'subscription', (
-      select jsonb_build_object(
-        'package_id', pk.id,
-        'package_name', pk.name,
-        'package_code', pk.code,
-        'billing_period', pk.billing_period,
-        'price_minor', pk.price_minor,
-        'currency', pk.currency,
-        'status', os.status,
-        'state', app.derive_subscription_state(os.status, os.current_period_end, os.grace_days),
-        'current_period_start', os.current_period_start,
-        'current_period_end', os.current_period_end,
-        'grace_days', os.grace_days,
-        'auto_renew', os.auto_renew,
-        'cancelled_at', os.cancelled_at,
-        'created_at', os.created_at
-      )
-      from organization_subscriptions os
-      left join platform_packages pk on pk.id = os.package_id
-      where os.organization_id = o.id
-    ),
-    'usage', jsonb_build_object(
-      'member_count', (select count(*) from members m where m.organization_id = o.id and m.deleted_at is null),
-      'branch_count', (select count(*) from branches b where b.organization_id = o.id and b.status = 'active'),
-      'staff_count', (select count(*) from staff_memberships sm2 where sm2.organization_id = o.id),
-      'member_cap', pk.max_members,
-      'branch_cap', pk.max_branches,
-      'staff_cap', pk.max_staff
-    ),
-    'lifetime_paid_minor', (select coalesce(sum(pp.amount_minor), 0) from platform_payments pp where pp.organization_id = o.id and pp.status = 'succeeded'),
-    'features', coalesce(pk.features, '{}')
-  ) into v_result
-  from organizations o
-  left join organization_subscriptions os on os.organization_id = o.id
-  left join platform_packages pk on pk.id = os.package_id
-  where o.id = p_organization_id;
-
-  if v_result is null then
-    raise exception 'Gym not found' using errcode = 'no_data_found';
-  end if;
-
-  return v_result;
-end;
+AS $function$
+declare
+  v_result jsonb;
+begin
+  if not app.is_platform_admin() then
+    raise exception 'Not authorized' using errcode = 'insufficient_privilege';
+  end if;
+
+  select jsonb_build_object(
+    'organization', jsonb_build_object(
+      'id', o.id,
+      'name', o.name,
+      'slug', o.slug,
+      'city', o.city,
+      'state', o.state,
+      'country', o.country,
+      'address_line', o.address_line,
+      'postal_code', o.postal_code,
+      'contact_email', o.contact_email,
+      'contact_phone', o.contact_phone,
+      'default_timezone', o.default_timezone,
+      'default_currency', o.default_currency,
+      'logo_url', o.logo_url,
+      'grace_period_days', o.grace_period_days,
+      'week_start', o.week_start,
+      'opens_at', o.opens_at,
+      'closes_at', o.closes_at,
+      'created_at', o.created_at,
+      'updated_at', o.updated_at,
+      'deletion_requested_at', o.deletion_requested_at,
+      'suspended_at', o.suspended_at,
+      'suspension_reason', o.suspension_reason
+    ),
+    'owner', (
+      select jsonb_build_object(
+        'staff_id', sm.id,
+        'name', coalesce(nullif(trim(sm.first_name || ' ' || coalesce(sm.last_name, '')), ''), sm.email::text),
+        'email', sm.email::text,
+        'phone', sm.phone_e164
+      )
+      from staff_memberships sm
+      where sm.organization_id = o.id and sm.role = 'owner'
+      order by sm.created_at asc
+      limit 1
+    ),
+    'subscription', (
+      select jsonb_build_object(
+        'package_id', pk.id,
+        'package_name', pk.name,
+        'package_code', pk.code,
+        'billing_period', pk.billing_period,
+        'price_minor', pk.price_minor,
+        'currency', pk.currency,
+        'status', os.status,
+        'state', app.derive_subscription_state(os.status, os.current_period_end, os.grace_days),
+        'current_period_start', os.current_period_start,
+        'current_period_end', os.current_period_end,
+        'grace_days', os.grace_days,
+        'auto_renew', os.auto_renew,
+        'cancelled_at', os.cancelled_at,
+        'created_at', os.created_at
+      )
+      from organization_subscriptions os
+      left join platform_packages pk on pk.id = os.package_id
+      where os.organization_id = o.id
+    ),
+    'usage', jsonb_build_object(
+      'member_count', (select count(*) from members m where m.organization_id = o.id and m.deleted_at is null),
+      'branch_count', (select count(*) from branches b where b.organization_id = o.id and b.status = 'active'),
+      'staff_count', (select count(*) from staff_memberships sm2 where sm2.organization_id = o.id),
+      'member_cap', pk.max_members,
+      'branch_cap', pk.max_branches,
+      'staff_cap', pk.max_staff
+    ),
+    'lifetime_paid_minor', (select coalesce(sum(pp.amount_minor), 0) from platform_payments pp where pp.organization_id = o.id and pp.status = 'succeeded'),
+    'features', coalesce(pk.features, '{}')
+  ) into v_result
+  from organizations o
+  left join organization_subscriptions os on os.organization_id = o.id
+  left join platform_packages pk on pk.id = os.package_id
+  where o.id = p_organization_id;
+
+  if v_result is null then
+    raise exception 'Gym not found' using errcode = 'no_data_found';
+  end if;
+
+  return v_result;
+end;
 $function$
 ;
 
@@ -1431,30 +1443,30 @@ CREATE OR REPLACE FUNCTION public.admin_gyms_summary()
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'app', 'pg_temp'
-AS $function$
-declare
-  v_result jsonb;
-begin
-  if not app.is_platform_admin() then
-    raise exception 'Not authorized' using errcode = 'insufficient_privilege';
-  end if;
-
-  select jsonb_build_object(
-    'total', count(*),
-    'active', count(*) filter (where o.suspended_at is null and app.derive_subscription_state(os.status, os.current_period_end, os.grace_days) = 'active'),
-    'trialing', count(*) filter (where o.suspended_at is null and app.derive_subscription_state(os.status, os.current_period_end, os.grace_days) = 'trialing'),
-    'grace', count(*) filter (where o.suspended_at is null and app.derive_subscription_state(os.status, os.current_period_end, os.grace_days) = 'grace'),
-    'read_only', count(*) filter (where o.suspended_at is null and app.derive_subscription_state(os.status, os.current_period_end, os.grace_days) = 'read_only'),
-    'cancelled', count(*) filter (where o.suspended_at is null and app.derive_subscription_state(os.status, os.current_period_end, os.grace_days) = 'cancelled'),
-    'suspended', count(*) filter (where o.suspended_at is not null),
-    'total_branches', (select count(*) from branches where status = 'active'),
-    'total_members', (select count(*) from members where deleted_at is null)
-  ) into v_result
-  from organizations o
-  left join organization_subscriptions os on os.organization_id = o.id;
-
-  return v_result;
-end;
+AS $function$
+declare
+  v_result jsonb;
+begin
+  if not app.is_platform_admin() then
+    raise exception 'Not authorized' using errcode = 'insufficient_privilege';
+  end if;
+
+  select jsonb_build_object(
+    'total', count(*),
+    'active', count(*) filter (where o.suspended_at is null and app.derive_subscription_state(os.status, os.current_period_end, os.grace_days) = 'active'),
+    'trialing', count(*) filter (where o.suspended_at is null and app.derive_subscription_state(os.status, os.current_period_end, os.grace_days) = 'trialing'),
+    'grace', count(*) filter (where o.suspended_at is null and app.derive_subscription_state(os.status, os.current_period_end, os.grace_days) = 'grace'),
+    'read_only', count(*) filter (where o.suspended_at is null and app.derive_subscription_state(os.status, os.current_period_end, os.grace_days) = 'read_only'),
+    'cancelled', count(*) filter (where o.suspended_at is null and app.derive_subscription_state(os.status, os.current_period_end, os.grace_days) = 'cancelled'),
+    'suspended', count(*) filter (where o.suspended_at is not null),
+    'total_branches', (select count(*) from branches where status = 'active'),
+    'total_members', (select count(*) from members where deleted_at is null)
+  ) into v_result
+  from organizations o
+  left join organization_subscriptions os on os.organization_id = o.id;
+
+  return v_result;
+end;
 $function$
 ;
 
@@ -1584,22 +1596,22 @@ CREATE OR REPLACE FUNCTION public.admin_reactivate_organization(p_organization_i
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'app', 'pg_temp'
-AS $function$
-begin
-  if not app.is_platform_admin() then
-    raise exception 'Not authorized' using errcode = 'insufficient_privilege';
-  end if;
-
-  update organizations
-  set suspended_at = null, suspended_by = null, suspension_reason = null
-  where id = p_organization_id and suspended_at is not null;
-  if not found then
-    raise exception 'Gym is not suspended' using errcode = 'no_data_found';
-  end if;
-
-  insert into admin_audit_log (admin_id, action, target_organization_id, detail)
-  values (auth.uid(), 'organization.reactivate', p_organization_id, '{}'::jsonb);
-end;
+AS $function$
+begin
+  if not app.is_platform_admin() then
+    raise exception 'Not authorized' using errcode = 'insufficient_privilege';
+  end if;
+
+  update organizations
+  set suspended_at = null, suspended_by = null, suspension_reason = null
+  where id = p_organization_id and suspended_at is not null;
+  if not found then
+    raise exception 'Gym is not suspended' using errcode = 'no_data_found';
+  end if;
+
+  insert into admin_audit_log (admin_id, action, target_organization_id, detail)
+  values (auth.uid(), 'organization.reactivate', p_organization_id, '{}'::jsonb);
+end;
 $function$
 ;
 
@@ -1971,22 +1983,22 @@ CREATE OR REPLACE FUNCTION public.admin_suspend_organization(p_organization_id u
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'app', 'pg_temp'
-AS $function$
-begin
-  if not app.is_platform_admin() then
-    raise exception 'Not authorized' using errcode = 'insufficient_privilege';
-  end if;
-
-  update organizations
-  set suspended_at = now(), suspended_by = auth.uid(), suspension_reason = nullif(trim(p_reason), '')
-  where id = p_organization_id and suspended_at is null;
-  if not found then
-    raise exception 'Gym not found or already suspended' using errcode = 'no_data_found';
-  end if;
-
-  insert into admin_audit_log (admin_id, action, target_organization_id, detail)
-  values (auth.uid(), 'organization.suspend', p_organization_id, jsonb_build_object('reason', p_reason));
-end;
+AS $function$
+begin
+  if not app.is_platform_admin() then
+    raise exception 'Not authorized' using errcode = 'insufficient_privilege';
+  end if;
+
+  update organizations
+  set suspended_at = now(), suspended_by = auth.uid(), suspension_reason = nullif(trim(p_reason), '')
+  where id = p_organization_id and suspended_at is null;
+  if not found then
+    raise exception 'Gym not found or already suspended' using errcode = 'no_data_found';
+  end if;
+
+  insert into admin_audit_log (admin_id, action, target_organization_id, detail)
+  values (auth.uid(), 'organization.suspend', p_organization_id, jsonb_build_object('reason', p_reason));
+end;
 $function$
 ;
 
@@ -1995,47 +2007,47 @@ CREATE OR REPLACE FUNCTION public.admin_update_organization_profile(p_organizati
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'app', 'pg_temp'
-AS $function$
-declare
-  v_before jsonb;
-begin
-  if not app.is_platform_admin() then
-    raise exception 'Not authorized' using errcode = 'insufficient_privilege';
-  end if;
-  if p_grace_period_days < 0 then
-    raise exception 'grace_period_days must be >= 0';
-  end if;
-  if p_name is null or trim(p_name) = '' then
-    raise exception 'name is required';
-  end if;
-
-  select jsonb_build_object('name', name, 'city', city) into v_before
-  from organizations where id = p_organization_id;
-  if v_before is null then
-    raise exception 'Gym not found' using errcode = 'no_data_found';
-  end if;
-
-  update organizations set
-    name = p_name,
-    city = nullif(trim(p_city), ''),
-    address_line = nullif(trim(p_address_line), ''),
-    postal_code = nullif(trim(p_postal_code), ''),
-    state = nullif(trim(p_state), ''),
-    country = nullif(trim(p_country), ''),
-    contact_email = nullif(trim(p_contact_email), ''),
-    contact_phone = nullif(trim(p_contact_phone), ''),
-    default_timezone = coalesce(nullif(trim(p_default_timezone), ''), default_timezone),
-    default_currency = coalesce(nullif(trim(p_default_currency), ''), default_currency),
-    grace_period_days = p_grace_period_days,
-    updated_at = now()
-  where id = p_organization_id;
-
-  insert into admin_audit_log (admin_id, action, target_organization_id, detail)
-  values (
-    auth.uid(), 'organization.update_profile', p_organization_id,
-    jsonb_build_object('before', v_before, 'after', jsonb_build_object('name', p_name, 'city', p_city))
-  );
-end;
+AS $function$
+declare
+  v_before jsonb;
+begin
+  if not app.is_platform_admin() then
+    raise exception 'Not authorized' using errcode = 'insufficient_privilege';
+  end if;
+  if p_grace_period_days < 0 then
+    raise exception 'grace_period_days must be >= 0';
+  end if;
+  if p_name is null or trim(p_name) = '' then
+    raise exception 'name is required';
+  end if;
+
+  select jsonb_build_object('name', name, 'city', city) into v_before
+  from organizations where id = p_organization_id;
+  if v_before is null then
+    raise exception 'Gym not found' using errcode = 'no_data_found';
+  end if;
+
+  update organizations set
+    name = p_name,
+    city = nullif(trim(p_city), ''),
+    address_line = nullif(trim(p_address_line), ''),
+    postal_code = nullif(trim(p_postal_code), ''),
+    state = nullif(trim(p_state), ''),
+    country = nullif(trim(p_country), ''),
+    contact_email = nullif(trim(p_contact_email), ''),
+    contact_phone = nullif(trim(p_contact_phone), ''),
+    default_timezone = coalesce(nullif(trim(p_default_timezone), ''), default_timezone),
+    default_currency = coalesce(nullif(trim(p_default_currency), ''), default_currency),
+    grace_period_days = p_grace_period_days,
+    updated_at = now()
+  where id = p_organization_id;
+
+  insert into admin_audit_log (admin_id, action, target_organization_id, detail)
+  values (
+    auth.uid(), 'organization.update_profile', p_organization_id,
+    jsonb_build_object('before', v_before, 'after', jsonb_build_object('name', p_name, 'city', p_city))
+  );
+end;
 $function$
 ;
 
@@ -2278,173 +2290,29 @@ AS $function$
                                                                                                                                                                                                                                                                                                                                                                                        $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.cash_dist(money, money)
- RETURNS money
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$cash_dist$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext(character)
- RETURNS citext
- LANGUAGE internal
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$rtrim1$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext(boolean)
- RETURNS citext
- LANGUAGE internal
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$booltext$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext(inet)
- RETURNS citext
- LANGUAGE internal
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$network_show$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext_cmp(citext, citext)
- RETURNS integer
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/citext', $function$citext_cmp$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext_eq(citext, citext)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/citext', $function$citext_eq$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext_ge(citext, citext)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/citext', $function$citext_ge$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext_gt(citext, citext)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/citext', $function$citext_gt$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext_hash(citext)
- RETURNS integer
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/citext', $function$citext_hash$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext_hash_extended(citext, bigint)
- RETURNS bigint
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/citext', $function$citext_hash_extended$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext_larger(citext, citext)
- RETURNS citext
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/citext', $function$citext_larger$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext_le(citext, citext)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/citext', $function$citext_le$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext_lt(citext, citext)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/citext', $function$citext_lt$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext_ne(citext, citext)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/citext', $function$citext_ne$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext_pattern_cmp(citext, citext)
- RETURNS integer
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/citext', $function$citext_pattern_cmp$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext_pattern_ge(citext, citext)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/citext', $function$citext_pattern_ge$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext_pattern_gt(citext, citext)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/citext', $function$citext_pattern_gt$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext_pattern_le(citext, citext)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/citext', $function$citext_pattern_le$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext_pattern_lt(citext, citext)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/citext', $function$citext_pattern_lt$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citext_smaller(citext, citext)
- RETURNS citext
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/citext', $function$citext_smaller$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citextin(cstring)
- RETURNS citext
- LANGUAGE internal
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$textin$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citextout(citext)
- RETURNS cstring
- LANGUAGE internal
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$textout$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citextrecv(internal)
- RETURNS citext
- LANGUAGE internal
- STABLE PARALLEL SAFE STRICT
-AS $function$textrecv$function$
-;
 
-CREATE OR REPLACE FUNCTION public.citextsend(citext)
- RETURNS bytea
- LANGUAGE internal
- STABLE PARALLEL SAFE STRICT
-AS $function$textsend$function$
-;
 
 CREATE OR REPLACE FUNCTION public.claim_whatsapp_queue_batch(p_batch_size integer DEFAULT 20, p_stale_lock_minutes integer DEFAULT 15)
  RETURNS SETOF whatsapp_messages
@@ -2630,12 +2498,6 @@ end;
 $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.date_dist(date, date)
- RETURNS integer
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$date_dist$function$
-;
 
 CREATE OR REPLACE FUNCTION public.delete_inventory_product(p_organization_id uuid, p_product_id uuid)
  RETURNS text
@@ -2691,1279 +2553,187 @@ end;
 $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.float4_dist(real, real)
- RETURNS real
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$float4_dist$function$
-;
-
-CREATE OR REPLACE FUNCTION public.float8_dist(double precision, double precision)
- RETURNS double precision
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$float8_dist$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bit_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_bit_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bit_consistent(internal, bit, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_bit_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bit_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_bit_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bit_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_bit_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bit_same(gbtreekey_var, gbtreekey_var, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_bit_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bit_union(internal, internal)
- RETURNS gbtreekey_var
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_bit_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bool_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE STRICT
-AS '$libdir/btree_gist', $function$gbt_bool_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bool_consistent(internal, boolean, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE STRICT
-AS '$libdir/btree_gist', $function$gbt_bool_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bool_fetch(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE STRICT
-AS '$libdir/btree_gist', $function$gbt_bool_fetch$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bool_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE STRICT
-AS '$libdir/btree_gist', $function$gbt_bool_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bool_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE STRICT
-AS '$libdir/btree_gist', $function$gbt_bool_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bool_same(gbtreekey2, gbtreekey2, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE STRICT
-AS '$libdir/btree_gist', $function$gbt_bool_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bool_union(internal, internal)
- RETURNS gbtreekey2
- LANGUAGE c
- IMMUTABLE STRICT
-AS '$libdir/btree_gist', $function$gbt_bool_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bpchar_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_bpchar_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bpchar_consistent(internal, character, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_bpchar_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bytea_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_bytea_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bytea_consistent(internal, bytea, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_bytea_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bytea_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_bytea_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bytea_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_bytea_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bytea_same(gbtreekey_var, gbtreekey_var, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_bytea_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_bytea_union(internal, internal)
- RETURNS gbtreekey_var
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_bytea_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_cash_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_cash_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_cash_consistent(internal, money, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_cash_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_cash_distance(internal, money, smallint, oid, internal)
- RETURNS double precision
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_cash_distance$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_cash_fetch(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_cash_fetch$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_cash_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_cash_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_cash_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_cash_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_cash_same(gbtreekey16, gbtreekey16, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_cash_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_cash_union(internal, internal)
- RETURNS gbtreekey16
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_cash_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_date_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_date_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_date_consistent(internal, date, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_date_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_date_distance(internal, date, smallint, oid, internal)
- RETURNS double precision
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_date_distance$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_date_fetch(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_date_fetch$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_date_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_date_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_date_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_date_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_date_same(gbtreekey8, gbtreekey8, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_date_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_date_union(internal, internal)
- RETURNS gbtreekey8
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_date_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_decompress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_decompress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_enum_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_enum_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_enum_consistent(internal, anyenum, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_enum_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_enum_fetch(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_enum_fetch$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_enum_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_enum_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_enum_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_enum_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_enum_same(gbtreekey8, gbtreekey8, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_enum_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_enum_union(internal, internal)
- RETURNS gbtreekey8
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_enum_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_float4_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_float4_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_float4_consistent(internal, real, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_float4_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_float4_distance(internal, real, smallint, oid, internal)
- RETURNS double precision
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_float4_distance$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_float4_fetch(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_float4_fetch$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_float4_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_float4_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_float4_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_float4_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_float4_same(gbtreekey8, gbtreekey8, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_float4_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_float4_union(internal, internal)
- RETURNS gbtreekey8
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_float4_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_float8_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_float8_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_float8_consistent(internal, double precision, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_float8_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_float8_distance(internal, double precision, smallint, oid, internal)
- RETURNS double precision
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_float8_distance$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_float8_fetch(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_float8_fetch$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_float8_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_float8_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_float8_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_float8_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_float8_same(gbtreekey16, gbtreekey16, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_float8_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_float8_union(internal, internal)
- RETURNS gbtreekey16
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_float8_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_inet_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_inet_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_inet_consistent(internal, inet, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_inet_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_inet_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_inet_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_inet_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_inet_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_inet_same(gbtreekey16, gbtreekey16, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_inet_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_inet_union(internal, internal)
- RETURNS gbtreekey16
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_inet_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int2_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int2_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int2_consistent(internal, smallint, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int2_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int2_distance(internal, smallint, smallint, oid, internal)
- RETURNS double precision
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int2_distance$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int2_fetch(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int2_fetch$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int2_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int2_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int2_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int2_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int2_same(gbtreekey4, gbtreekey4, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int2_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int2_union(internal, internal)
- RETURNS gbtreekey4
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int2_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int4_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int4_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int4_consistent(internal, integer, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int4_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int4_distance(internal, integer, smallint, oid, internal)
- RETURNS double precision
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int4_distance$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int4_fetch(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int4_fetch$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int4_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int4_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int4_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int4_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int4_same(gbtreekey8, gbtreekey8, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int4_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int4_union(internal, internal)
- RETURNS gbtreekey8
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int4_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int8_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int8_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int8_consistent(internal, bigint, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int8_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int8_distance(internal, bigint, smallint, oid, internal)
- RETURNS double precision
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int8_distance$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int8_fetch(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int8_fetch$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int8_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int8_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int8_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int8_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int8_same(gbtreekey16, gbtreekey16, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int8_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_int8_union(internal, internal)
- RETURNS gbtreekey16
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_int8_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_intv_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_intv_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_intv_consistent(internal, interval, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_intv_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_intv_decompress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_intv_decompress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_intv_distance(internal, interval, smallint, oid, internal)
- RETURNS double precision
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_intv_distance$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_intv_fetch(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_intv_fetch$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_intv_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_intv_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_intv_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_intv_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_intv_same(gbtreekey32, gbtreekey32, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_intv_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_intv_union(internal, internal)
- RETURNS gbtreekey32
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_intv_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_macad8_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_macad8_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_macad8_consistent(internal, macaddr8, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_macad8_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_macad8_fetch(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_macad8_fetch$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_macad8_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_macad8_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_macad8_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_macad8_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_macad8_same(gbtreekey16, gbtreekey16, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_macad8_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_macad8_union(internal, internal)
- RETURNS gbtreekey16
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_macad8_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_macad_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_macad_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_macad_consistent(internal, macaddr, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_macad_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_macad_fetch(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_macad_fetch$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_macad_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_macad_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_macad_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_macad_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_macad_same(gbtreekey16, gbtreekey16, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_macad_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_macad_union(internal, internal)
- RETURNS gbtreekey16
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_macad_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_numeric_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_numeric_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_numeric_consistent(internal, numeric, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_numeric_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_numeric_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_numeric_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_numeric_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_numeric_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_numeric_same(gbtreekey_var, gbtreekey_var, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_numeric_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_numeric_union(internal, internal)
- RETURNS gbtreekey_var
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_numeric_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_oid_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_oid_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_oid_consistent(internal, oid, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_oid_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_oid_distance(internal, oid, smallint, oid, internal)
- RETURNS double precision
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_oid_distance$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_oid_fetch(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_oid_fetch$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_oid_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_oid_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_oid_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_oid_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_oid_same(gbtreekey8, gbtreekey8, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_oid_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_oid_union(internal, internal)
- RETURNS gbtreekey8
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_oid_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_text_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_text_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_text_consistent(internal, text, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_text_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_text_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_text_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_text_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_text_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_text_same(gbtreekey_var, gbtreekey_var, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_text_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_text_union(internal, internal)
- RETURNS gbtreekey_var
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_text_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_time_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_time_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_time_consistent(internal, time without time zone, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_time_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_time_distance(internal, time without time zone, smallint, oid, internal)
- RETURNS double precision
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_time_distance$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_time_fetch(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_time_fetch$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_time_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_time_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_time_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_time_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_time_same(gbtreekey16, gbtreekey16, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_time_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_time_union(internal, internal)
- RETURNS gbtreekey16
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_time_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_timetz_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_timetz_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_timetz_consistent(internal, time with time zone, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_timetz_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_ts_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_ts_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_ts_consistent(internal, timestamp without time zone, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_ts_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_ts_distance(internal, timestamp without time zone, smallint, oid, internal)
- RETURNS double precision
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_ts_distance$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_ts_fetch(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_ts_fetch$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_ts_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_ts_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_ts_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_ts_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_ts_same(gbtreekey16, gbtreekey16, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_ts_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_ts_union(internal, internal)
- RETURNS gbtreekey16
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_ts_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_tstz_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_tstz_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_tstz_consistent(internal, timestamp with time zone, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_tstz_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_tstz_distance(internal, timestamp with time zone, smallint, oid, internal)
- RETURNS double precision
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_tstz_distance$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_uuid_compress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_uuid_compress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_uuid_consistent(internal, uuid, smallint, oid, internal)
- RETURNS boolean
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_uuid_consistent$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_uuid_fetch(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_uuid_fetch$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_uuid_penalty(internal, internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_uuid_penalty$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_uuid_picksplit(internal, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_uuid_picksplit$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_uuid_same(gbtreekey32, gbtreekey32, internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_uuid_same$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_uuid_union(internal, internal)
- RETURNS gbtreekey32
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_uuid_union$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_var_decompress(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_var_decompress$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbt_var_fetch(internal)
- RETURNS internal
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbt_var_fetch$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbtreekey16_in(cstring)
- RETURNS gbtreekey16
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbtreekey_in$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbtreekey16_out(gbtreekey16)
- RETURNS cstring
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbtreekey_out$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbtreekey2_in(cstring)
- RETURNS gbtreekey2
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbtreekey_in$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbtreekey2_out(gbtreekey2)
- RETURNS cstring
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbtreekey_out$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbtreekey32_in(cstring)
- RETURNS gbtreekey32
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbtreekey_in$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbtreekey32_out(gbtreekey32)
- RETURNS cstring
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbtreekey_out$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbtreekey4_in(cstring)
- RETURNS gbtreekey4
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbtreekey_in$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbtreekey4_out(gbtreekey4)
- RETURNS cstring
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbtreekey_out$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbtreekey8_in(cstring)
- RETURNS gbtreekey8
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbtreekey_in$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbtreekey8_out(gbtreekey8)
- RETURNS cstring
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbtreekey_out$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbtreekey_var_in(cstring)
- RETURNS gbtreekey_var
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbtreekey_in$function$
-;
-
-CREATE OR REPLACE FUNCTION public.gbtreekey_var_out(gbtreekey_var)
- RETURNS cstring
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$gbtreekey_out$function$
-;
-
-CREATE OR REPLACE FUNCTION public.int2_dist(smallint, smallint)
- RETURNS smallint
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$int2_dist$function$
-;
-
-CREATE OR REPLACE FUNCTION public.int4_dist(integer, integer)
- RETURNS integer
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$int4_dist$function$
-;
-
-CREATE OR REPLACE FUNCTION public.int8_dist(bigint, bigint)
- RETURNS bigint
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$int8_dist$function$
-;
-
-CREATE OR REPLACE FUNCTION public.interval_dist(interval, interval)
- RETURNS interval
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$interval_dist$function$
-;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 CREATE OR REPLACE FUNCTION public.is_platform_admin()
  RETURNS boolean
@@ -3980,33 +2750,33 @@ CREATE OR REPLACE FUNCTION public.next_invoice_number(p_organization_id uuid, p_
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
-AS $function$
-declare
-  v_value bigint;
-  v_padding smallint;
-  v_prefix text;
-  v_year text;
-begin
-  -- The gym's own calendar year. Falls back to UTC only if the
-  -- organization has somehow gone missing, which cannot happen for a real
-  -- payment (branch_id is a composite FK back to it).
-  select to_char(timezone(coalesce(o.default_timezone, 'UTC'), now()), 'YYYY')
-    into v_year
-  from public.organizations o
-  where o.id = p_organization_id;
-  v_year := coalesce(v_year, to_char(timezone('UTC', now()), 'YYYY'));
-
-  insert into document_sequences (organization_id, branch_id, doc_type, period_key, prefix, next_value)
-  values (p_organization_id, p_branch_id, 'invoice', v_year, p_prefix, 1)
-  on conflict (organization_id, branch_id, doc_type, period_key)
-  -- L-1: `prefix` is deliberately NOT in the update list. Whatever named
-  -- this year's book keeps naming it; a rename is picked up by next
-  -- year's row, which is the only point at which changing it is safe.
-  do update set next_value = document_sequences.next_value + 1
-  returning next_value, padding, prefix into v_value, v_padding, v_prefix;
-
-  return v_prefix || '-' || v_year || '-' || lpad(v_value::text, v_padding, '0');
-end;
+AS $function$
+declare
+  v_value bigint;
+  v_padding smallint;
+  v_prefix text;
+  v_year text;
+begin
+  -- The gym's own calendar year. Falls back to UTC only if the
+  -- organization has somehow gone missing, which cannot happen for a real
+  -- payment (branch_id is a composite FK back to it).
+  select to_char(timezone(coalesce(o.default_timezone, 'UTC'), now()), 'YYYY')
+    into v_year
+  from public.organizations o
+  where o.id = p_organization_id;
+  v_year := coalesce(v_year, to_char(timezone('UTC', now()), 'YYYY'));
+
+  insert into document_sequences (organization_id, branch_id, doc_type, period_key, prefix, next_value)
+  values (p_organization_id, p_branch_id, 'invoice', v_year, p_prefix, 1)
+  on conflict (organization_id, branch_id, doc_type, period_key)
+  -- L-1: `prefix` is deliberately NOT in the update list. Whatever named
+  -- this year's book keeps naming it; a rename is picked up by next
+  -- year's row, which is the only point at which changing it is safe.
+  do update set next_value = document_sequences.next_value + 1
+  returning next_value, padding, prefix into v_value, v_padding, v_prefix;
+
+  return v_prefix || '-' || v_year || '-' || lpad(v_value::text, v_padding, '0');
+end;
 $function$
 ;
 
@@ -4031,33 +2801,27 @@ end;
 $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.oid_dist(oid, oid)
- RETURNS oid
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$oid_dist$function$
-;
 
 CREATE OR REPLACE FUNCTION public.org_staff_directory(p_org uuid)
  RETURNS TABLE(id uuid, user_id uuid, first_name text, last_name text, role text, branch_id uuid)
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
-AS $function$
-begin
-  -- Definer rights, so the membership check has to be explicit or this
-  -- becomes a cross-tenant staff directory.
-  if p_org is null or not (p_org = any (app.current_user_org_ids())) then
-    raise exception 'org_staff_directory: not a member of that organization'
-      using errcode = '42501';
-  end if;
-
-  return query
-  select s.id, s.user_id, s.first_name, s.last_name, s.role, s.branch_id
-  from public.staff_memberships s
-  where s.organization_id = p_org
-  order by s.created_at;
-end;
+AS $function$
+begin
+  -- Definer rights, so the membership check has to be explicit or this
+  -- becomes a cross-tenant staff directory.
+  if p_org is null or not (p_org = any (app.current_user_org_ids())) then
+    raise exception 'org_staff_directory: not a member of that organization'
+      using errcode = '42501';
+  end if;
+
+  return query
+  select s.id, s.user_id, s.first_name, s.last_name, s.role, s.branch_id
+  from public.staff_memberships s
+  where s.organization_id = p_org
+  order by s.created_at;
+end;
 $function$
 ;
 
@@ -4194,19 +2958,19 @@ CREATE OR REPLACE FUNCTION public.prune_payment_provider_events(p_keep_days inte
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
-AS $function$
-declare
-  v_deleted integer;
-begin
-  -- Only events that were actually resolved. An unprocessed event with a
-  -- processing_error is the one M-12 exists to surface — deleting those
-  -- would quietly erase the thing an owner still has to act on.
-  delete from public.payment_provider_events
-  where received_at < now() - make_interval(days => greatest(p_keep_days, 7))
-    and processed_at is not null;
-  get diagnostics v_deleted = row_count;
-  return v_deleted;
-end;
+AS $function$
+declare
+  v_deleted integer;
+begin
+  -- Only events that were actually resolved. An unprocessed event with a
+  -- processing_error is the one M-12 exists to surface — deleting those
+  -- would quietly erase the thing an owner still has to act on.
+  delete from public.payment_provider_events
+  where received_at < now() - make_interval(days => greatest(p_keep_days, 7))
+    and processed_at is not null;
+  get diagnostics v_deleted = row_count;
+  return v_deleted;
+end;
 $function$
 ;
 
@@ -4215,15 +2979,15 @@ CREATE OR REPLACE FUNCTION public.prune_query_perf_events(p_keep_days integer DE
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public', 'pg_temp'
-AS $function$
-declare
-  v_deleted integer;
-begin
-  delete from public.query_perf_events
-  where started_at < now() - make_interval(days => greatest(p_keep_days, 1));
-  get diagnostics v_deleted = row_count;
-  return v_deleted;
-end;
+AS $function$
+declare
+  v_deleted integer;
+begin
+  delete from public.query_perf_events
+  where started_at < now() - make_interval(days => greatest(p_keep_days, 1));
+  get diagnostics v_deleted = row_count;
+  return v_deleted;
+end;
 $function$
 ;
 
@@ -4559,104 +3323,16 @@ end;
 $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.regexp_match(citext, citext)
- RETURNS text[]
- LANGUAGE sql
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$
-    SELECT pg_catalog.regexp_match( $1::pg_catalog.text, $2::pg_catalog.text, 'i' );
-$function$
-;
 
-CREATE OR REPLACE FUNCTION public.regexp_match(citext, citext, text)
- RETURNS text[]
- LANGUAGE sql
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$
-    SELECT pg_catalog.regexp_match( $1::pg_catalog.text, $2::pg_catalog.text, CASE WHEN pg_catalog.strpos($3, 'c') = 0 THEN  $3 || 'i' ELSE $3 END );
-$function$
-;
 
-CREATE OR REPLACE FUNCTION public.regexp_matches(citext, citext)
- RETURNS SETOF text[]
- LANGUAGE sql
- IMMUTABLE PARALLEL SAFE STRICT ROWS 1
-AS $function$
-    SELECT pg_catalog.regexp_matches( $1::pg_catalog.text, $2::pg_catalog.text, 'i' );
-$function$
-;
 
-CREATE OR REPLACE FUNCTION public.regexp_matches(citext, citext, text)
- RETURNS SETOF text[]
- LANGUAGE sql
- IMMUTABLE PARALLEL SAFE STRICT ROWS 10
-AS $function$
-    SELECT pg_catalog.regexp_matches( $1::pg_catalog.text, $2::pg_catalog.text, CASE WHEN pg_catalog.strpos($3, 'c') = 0 THEN  $3 || 'i' ELSE $3 END );
-$function$
-;
 
-CREATE OR REPLACE FUNCTION public.regexp_replace(citext, citext, text)
- RETURNS text
- LANGUAGE sql
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$
-    SELECT pg_catalog.regexp_replace( $1::pg_catalog.text, $2::pg_catalog.text, $3, 'i');
-$function$
-;
 
-CREATE OR REPLACE FUNCTION public.regexp_replace(citext, citext, text, text)
- RETURNS text
- LANGUAGE sql
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$
-    SELECT pg_catalog.regexp_replace( $1::pg_catalog.text, $2::pg_catalog.text, $3, CASE WHEN pg_catalog.strpos($4, 'c') = 0 THEN  $4 || 'i' ELSE $4 END);
-$function$
-;
 
-CREATE OR REPLACE FUNCTION public.regexp_split_to_array(citext, citext)
- RETURNS text[]
- LANGUAGE sql
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$
-    SELECT pg_catalog.regexp_split_to_array( $1::pg_catalog.text, $2::pg_catalog.text, 'i' );
-$function$
-;
 
-CREATE OR REPLACE FUNCTION public.regexp_split_to_array(citext, citext, text)
- RETURNS text[]
- LANGUAGE sql
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$
-    SELECT pg_catalog.regexp_split_to_array( $1::pg_catalog.text, $2::pg_catalog.text, CASE WHEN pg_catalog.strpos($3, 'c') = 0 THEN  $3 || 'i' ELSE $3 END );
-$function$
-;
 
-CREATE OR REPLACE FUNCTION public.regexp_split_to_table(citext, citext)
- RETURNS SETOF text
- LANGUAGE sql
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$
-    SELECT pg_catalog.regexp_split_to_table( $1::pg_catalog.text, $2::pg_catalog.text, 'i' );
-$function$
-;
 
-CREATE OR REPLACE FUNCTION public.regexp_split_to_table(citext, citext, text)
- RETURNS SETOF text
- LANGUAGE sql
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$
-    SELECT pg_catalog.regexp_split_to_table( $1::pg_catalog.text, $2::pg_catalog.text, CASE WHEN pg_catalog.strpos($3, 'c') = 0 THEN  $3 || 'i' ELSE $3 END );
-$function$
-;
 
-CREATE OR REPLACE FUNCTION public.replace(citext, citext, citext)
- RETURNS text
- LANGUAGE sql
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$
-    SELECT pg_catalog.regexp_replace( $1::pg_catalog.text, pg_catalog.regexp_replace($2::pg_catalog.text, '([^a-zA-Z_0-9])', E'\\\\\\1', 'g'), $3::pg_catalog.text, 'gi' );
-$function$
-;
 
 CREATE OR REPLACE FUNCTION public.report_category_badges(p_org uuid)
  RETURNS TABLE(category text, unread_count integer)
@@ -4888,23 +3564,7 @@ AS $function$
                                                                                                                                                                                                         $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.split_part(citext, citext, integer)
- RETURNS text
- LANGUAGE sql
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$
-    SELECT (pg_catalog.regexp_split_to_array( $1::pg_catalog.text, pg_catalog.regexp_replace($2::pg_catalog.text, '([^a-zA-Z_0-9])', E'\\\\\\1', 'g'), 'i'))[$3];
-$function$
-;
 
-CREATE OR REPLACE FUNCTION public.strpos(citext, citext)
- RETURNS integer
- LANGUAGE sql
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$
-    SELECT pg_catalog.strpos( pg_catalog.lower( $1::pg_catalog.text ), pg_catalog.lower( $2::pg_catalog.text ) );
-$function$
-;
 
 CREATE OR REPLACE FUNCTION public.subscription_paid_minor(p_subscription_id uuid)
  RETURNS bigint
@@ -4921,106 +3581,32 @@ AS $function$
 $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.texticlike(citext, citext)
- RETURNS boolean
- LANGUAGE internal
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$texticlike$function$
-;
 
-CREATE OR REPLACE FUNCTION public.texticlike(citext, text)
- RETURNS boolean
- LANGUAGE internal
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$texticlike$function$
-;
 
-CREATE OR REPLACE FUNCTION public.texticnlike(citext, citext)
- RETURNS boolean
- LANGUAGE internal
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$texticnlike$function$
-;
 
-CREATE OR REPLACE FUNCTION public.texticnlike(citext, text)
- RETURNS boolean
- LANGUAGE internal
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$texticnlike$function$
-;
 
-CREATE OR REPLACE FUNCTION public.texticregexeq(citext, citext)
- RETURNS boolean
- LANGUAGE internal
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$texticregexeq$function$
-;
 
-CREATE OR REPLACE FUNCTION public.texticregexeq(citext, text)
- RETURNS boolean
- LANGUAGE internal
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$texticregexeq$function$
-;
 
-CREATE OR REPLACE FUNCTION public.texticregexne(citext, citext)
- RETURNS boolean
- LANGUAGE internal
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$texticregexne$function$
-;
 
-CREATE OR REPLACE FUNCTION public.texticregexne(citext, text)
- RETURNS boolean
- LANGUAGE internal
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$texticregexne$function$
-;
 
-CREATE OR REPLACE FUNCTION public.time_dist(time without time zone, time without time zone)
- RETURNS interval
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$time_dist$function$
-;
 
-CREATE OR REPLACE FUNCTION public.translate(citext, citext, text)
- RETURNS text
- LANGUAGE sql
- IMMUTABLE PARALLEL SAFE STRICT
-AS $function$
-    SELECT pg_catalog.translate( pg_catalog.translate( $1::pg_catalog.text, pg_catalog.lower($2::pg_catalog.text), $3), pg_catalog.upper($2::pg_catalog.text), $3);
-$function$
-;
 
-CREATE OR REPLACE FUNCTION public.ts_dist(timestamp without time zone, timestamp without time zone)
- RETURNS interval
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$ts_dist$function$
-;
 
-CREATE OR REPLACE FUNCTION public.tstz_dist(timestamp with time zone, timestamp with time zone)
- RETURNS interval
- LANGUAGE c
- IMMUTABLE PARALLEL SAFE STRICT
-AS '$libdir/btree_gist', $function$tstz_dist$function$
-;
 
 CREATE OR REPLACE FUNCTION public.unread_notification_count(p_org uuid)
  RETURNS integer
  LANGUAGE sql
  STABLE
  SET search_path TO 'public', 'pg_temp'
-AS $function$
-  select count(*)::integer
-  from public.notifications n
-  where n.organization_id = p_org
-    and not exists (
-      select 1 from public.notification_reads r
-      where r.notification_id = n.id
-        and r.user_id = (select auth.uid())
-    )
+AS $function$
+  select count(*)::integer
+  from public.notifications n
+  where n.organization_id = p_org
+    and not exists (
+      select 1 from public.notification_reads r
+      where r.notification_id = n.id
+        and r.user_id = (select auth.uid())
+    )
 $function$
 ;
 
