@@ -29,6 +29,7 @@ export type PaymentHistoryEntry = {
   paymentLinkUrl: string | null;
   planName: string | null;
   nextExpiryOn: string | null;
+  balanceDueMinor: number | null;
   /** This payment's automatic WhatsApp receipt status, resolved server-side
    * (listAutoReceiptStatuses). Null when no automatic receipt row exists. */
   autoReceiptStatus?: "queued" | "processing" | "sent" | "delivered" | "read" | "failed" | "skipped" | null;
@@ -128,6 +129,7 @@ export function PaymentHistoryList({
             gymCountry={gymCountry}
             planName={entry.planName}
             nextExpiryOn={entry.nextExpiryOn}
+            balanceDueMinor={entry.balanceDueMinor}
           >
             <span
               className={`h-8 w-[3px] flex-shrink-0 ${

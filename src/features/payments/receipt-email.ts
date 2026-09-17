@@ -36,14 +36,21 @@ export async function sendPaymentReceiptEmail(
   if (!member?.email) return;
 
   let membershipName: string | null = null;
+  let balanceDueMinor: number | null = null;
   if (payment.subscription_id) {
     const { data: subscription } = await supabase
       .from("member_subscriptions")
-      .select("plan_name_snapshot")
+      .select("plan_name_snapshot, agreed_price_minor")
       .eq("organization_id", params.organizationId)
       .eq("id", payment.subscription_id)
       .maybeSingle();
     membershipName = subscription?.plan_name_snapshot ?? null;
+    if (subscription) {
+      const { data: paidSoFar } = await supabase.rpc("subscription_paid_minor", {
+        p_subscription_id: payment.subscription_id,
+      });
+      balanceDueMinor = Math.max(0, subscription.agreed_price_minor - (paidSoFar ?? 0));
+    }
   }
 
   // Queried here (not threaded through `params`) so every caller — the
@@ -116,6 +123,7 @@ export async function sendPaymentReceiptEmail(
     invoiceNumber: payment.invoice_number,
     baseAmountMinor: payment.base_amount_minor,
     gstPercent: payment.gst_percent,
+    balanceDueMinor,
     gstAmountMinor: payment.gst_amount_minor,
     planName: membershipName,
   });

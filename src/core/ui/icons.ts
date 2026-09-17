@@ -106,6 +106,7 @@ export {
 
   // Money / membership
   LuCreditCard as CardIcon,
+  LuPaperclip as PaperclipIcon,
   LuReceipt as ReceiptIcon,
   LuBanknote as CashIcon,
   LuCalendarPlus as RenewIcon,

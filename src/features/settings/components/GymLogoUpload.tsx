@@ -3,11 +3,10 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
-import { replaceGymLogo, removeGymLogo } from "@/features/settings/actions";
+import { replaceGymLogo } from "@/features/settings/actions";
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
 import { ButtonLabel } from "@/components/ButtonLabel";
-import { UploadImageIcon, DeleteIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
+import { UploadImageIcon } from "@/core/ui/icons";
 
 /**
  * Owner-only gym logo uploader for Settings. The bytes are sent to
@@ -35,6 +34,13 @@ export function GymLogoUpload({
   const inputRef = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(logoUrl);
+  // Gym identity fields are collected once (onboarding) and locked
+  // afterward — organizations_lock_identity_fields (the DB trigger) is what
+  // actually enforces this; `initiallySet` (never re-derived from
+  // `previewUrl`, which would flip the moment an upload succeeds) is what
+  // keeps a gym that onboarded before this feature existed able to set its
+  // logo for the very first time right here.
+  const initiallySet = Boolean(logoUrl);
 
   const initials = gymName.slice(0, 2).toUpperCase();
 
@@ -75,24 +81,6 @@ export function GymLogoUpload({
     }
   }
 
-  async function handleRemove() {
-    if (pending) return;
-    setPending(true);
-    const previous = previewUrl;
-    setPreviewUrl(null);
-    try {
-      const result = await removeGymLogo();
-      if (result.error) throw new Error(result.error);
-      toast.success("Logo removed.");
-      router.refresh();
-    } catch (err) {
-      setPreviewUrl(previous);
-      toast.error(err instanceof Error ? err.message : "Couldn't remove the logo. Please try again.");
-    } finally {
-      setPending(false);
-    }
-  }
-
   return (
     <div className="flex items-center gap-3.5 border-[1.5px] border-line p-4">
       <span className="flex h-14 w-14 flex-shrink-0 items-center justify-center overflow-hidden border-[1.5px] border-ink bg-ink text-[16px] font-bold text-hi">
@@ -107,35 +95,31 @@ export function GymLogoUpload({
         <p className="text-[11px] text-mute2">
           Shown on receipts in place of the initials badge. PNG or JPG works best.
         </p>
-        <div className="mt-1 flex items-center gap-3">
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => inputRef.current?.click()}
-            className="flex items-center text-[11.5px] font-bold text-accent disabled:pointer-events-none disabled:opacity-60"
-          >
-            <ButtonLabel icon={UploadImageIcon} pending={pending}>
-              {pending ? "Uploading…" : previewUrl ? "Change logo" : "Upload logo"}
-            </ButtonLabel>
-          </button>
-          {previewUrl && !pending ? (
-            <button
-              type="button"
-              onClick={handleRemove}
-              className="flex items-center gap-2 text-[11.5px] font-bold text-mute hover:text-accent"
-            >
-              <DeleteIcon size={ICON_SIZE.button} aria-hidden />
-              Remove
-            </button>
-          ) : null}
-        </div>
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={handleFileChange}
-        />
+        {initiallySet ? (
+          <span className="mt-1 text-[10px] text-mute">Set during onboarding — contact MyFitDesk Admin to change.</span>
+        ) : (
+          <>
+            <div className="mt-1 flex items-center gap-3">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => inputRef.current?.click()}
+                className="flex items-center text-[11.5px] font-bold text-accent disabled:pointer-events-none disabled:opacity-60"
+              >
+                <ButtonLabel icon={UploadImageIcon} pending={pending}>
+                  {pending ? "Uploading…" : "Upload logo"}
+                </ButtonLabel>
+              </button>
+            </div>
+            <input
+              ref={inputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={handleFileChange}
+            />
+          </>
+        )}
       </div>
     </div>
   );

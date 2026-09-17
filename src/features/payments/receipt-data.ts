@@ -144,6 +144,12 @@ export function buildReceiptData(input: {
   baseAmountMinor?: number | null;
   gstPercent?: number | null;
   gstAmountMinor?: number | null;
+  /** What's still owed on the membership this payment was recorded against,
+   * *after* this payment — a caller with DB access computes it (see
+   * receipt-email.ts) via the same `subscription_paid_minor` RPC the record
+   * -payment form itself uses. Null/undefined/0 omits the row entirely, so
+   * a fully-paid or untied payment's receipt looks exactly as it always has. */
+  balanceDueMinor?: number | null;
 }): ReceiptData {
   const gymName = input.gymName || "MyFitDesk";
   const timeZone = input.timeZone || "Asia/Kolkata";
@@ -211,6 +217,9 @@ export function buildReceiptData(input: {
     detailRows.push({ label: input.method === "upi" ? "UPI ref" : "Reference", value: input.reference });
   }
   if (covers) detailRows.push({ label: "Covers", value: covers });
+  if (input.balanceDueMinor) {
+    detailRows.push({ label: "Balance due", value: formatMinor(input.balanceDueMinor, input.currency) });
+  }
   if (branchName) detailRows.push({ label: "Branch", value: branchName });
   if (collectedByName) detailRows.push({ label: "Collected by", value: collectedByName });
   // Only shown when it's genuinely different information — a payment

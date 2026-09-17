@@ -143,8 +143,8 @@ export default async function StaffPage({
               realName({ firstName: s.first_name, lastName: s.last_name }) ??
               (s.email ? displayName({ firstName: null, lastName: null, email: s.email }) : "Unnamed");
             return (
-              <div key={s.id} className="flex items-center justify-between gap-3 border-b border-line py-3">
-                <div className="flex min-w-0 flex-col gap-0.5">
+              <div key={s.id} className="flex flex-wrap items-center justify-between gap-2.5 border-b border-line py-3">
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className="truncate text-[13px] font-bold">{name}</span>
                   <span className="truncate text-[10.5px] text-mute">
                     {branchName(s.branch_id)}
@@ -155,7 +155,7 @@ export default async function StaffPage({
                   {s.role}
                 </span>
                 {isOwner && s.user_id !== ctx.userId ? (
-                  <div className="flex flex-shrink-0 items-center gap-2">
+                  <div className="flex flex-shrink-0 flex-wrap items-center justify-end gap-2">
                     <EditStaffMemberSheet
                       membershipId={s.id}
                       name={name}
@@ -197,9 +197,9 @@ export default async function StaffPage({
               {invitations.map((inv) => (
                 <div
                   key={inv.id}
-                  className="flex items-center justify-between gap-3 border-b border-line py-3"
+                  className="flex flex-wrap items-center justify-between gap-2.5 border-b border-line py-3"
                 >
-                  <div className="flex min-w-0 flex-col gap-0.5">
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="truncate text-[13px] font-bold">{inv.email}</span>
                     <span className="text-[10.5px] text-mute">
                       {inv.role} · {branchName(inv.branch_id)}

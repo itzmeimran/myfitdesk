@@ -1,24 +1,29 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useRef, useState } from "react";
 import { completeGymSignup, type FinishSignupState } from "@/features/onboarding/actions";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { RequiredMark } from "@/components/RequiredMark";
-import { ConfirmIcon, SpinnerIcon } from "@/core/ui/icons";
+import { ConfirmIcon, UploadImageIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
+import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
+import { GEO, statesFor, citiesFor, pincodeForCity, stateCityForPincode, isValidIndianPincode } from "@/features/settings/geo";
 
 const initialState: FinishSignupState = { error: null };
 
+const inputClass = "w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none";
+
 /**
- * Everything here was already collected on /signup and stashed in the new
- * user's metadata purely to survive the wait for the confirmation email to
- * be clicked (possibly on a different device) — there is nothing left for
- * the person to decide on this screen, so it submits itself instead of
- * making them retype/re-confirm data they just entered. Falls back to a
- * normal editable form only when required data is missing (an older
- * account whose metadata predates this, or a signup that never captured a
- * name) or when the automatic attempt itself comes back with an error.
+ * Gym identity — name, logo, address, contact phone — is collected here,
+ * mandatorily, and nowhere else: `organizations_lock_identity_fields` (a
+ * database trigger) locks every one of these the moment it's first set, so
+ * this is genuinely the owner's only chance to get them right before
+ * MyFitDesk Admin has to be asked. That is also why this form no longer
+ * auto-submits itself the instant firstName/gymName are available from
+ * /signup's metadata (the previous behavior) — none of the newly-mandatory
+ * fields could ever come from that metadata, so skipping this screen would
+ * mean skipping fields the rest of the app now depends on.
  */
 export function FinishSignupForm({
   defaultGymName,
@@ -32,46 +37,57 @@ export function FinishSignupForm({
   defaultPhone: string;
 }) {
   const [state, formAction, pending] = useActionState(completeGymSignup, initialState);
-  const formRef = useRef<HTMLFormElement>(null);
-  const autoSubmitted = useRef(false);
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  const [logoName, setLogoName] = useState<string | null>(null);
+  const [logoError, setLogoError] = useState<string | null>(null);
 
-  const hasRequiredData = defaultFirstName.trim().length > 0 && defaultGymName.trim().length > 0;
-  // A failed auto-submit reveals the editable form so the person can fix
-  // whatever's wrong and retry by hand — derived straight from the action's
-  // own result rather than tracked in separate state that could drift from it.
-  const showForm = !hasRequiredData || Boolean(state.error);
+  const [selectedCountry, setSelectedCountry] = useState("India");
+  const [selectedState, setSelectedState] = useState("");
+  const [selectedCity, setSelectedCity] = useState("");
+  const [pincode, setPincode] = useState("");
 
-  useEffect(() => {
-    if (hasRequiredData && !autoSubmitted.current) {
-      autoSubmitted.current = true;
-      formRef.current?.requestSubmit();
+  function handleLogoChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    if (!file) {
+      setLogoName(null);
+      return;
     }
-  }, [hasRequiredData]);
+    if (!file.type.startsWith("image/")) {
+      setLogoError("Choose an image file.");
+      e.target.value = "";
+      setLogoName(null);
+      return;
+    }
+    if (file.size > MAX_AVATAR_UPLOAD_BYTES) {
+      setLogoError(`Image size must be less than ${AVATAR_MAX_SIZE_LABEL}.`);
+      e.target.value = "";
+      setLogoName(null);
+      return;
+    }
+    setLogoError(null);
+    setLogoName(file.name);
+  }
 
-  if (!showForm) {
-    return (
-      <div className="flex flex-col items-center gap-3 px-6 py-10">
-        <SpinnerIcon size={ICON_SIZE.button * 1.5} className="animate-spin text-mute" aria-hidden />
-        <p className="text-[12.5px] font-medium text-mute">Setting up your gym…</p>
-        <form ref={formRef} action={formAction} className="hidden" aria-hidden>
-          <input type="hidden" name="firstName" value={defaultFirstName} />
-          <input type="hidden" name="lastName" value={defaultLastName} />
-          <input type="hidden" name="gymName" value={defaultGymName} />
-          <input type="hidden" name="phone" value={defaultPhone} />
-        </form>
-      </div>
-    );
+  function handleCityChange(nextCity: string) {
+    setSelectedCity(nextCity);
+    const autoPin = pincodeForCity(selectedCountry, selectedState, nextCity);
+    if (autoPin) setPincode(autoPin);
+  }
+
+  function handlePincodeChange(nextPincode: string) {
+    const digitsOnly = nextPincode.replace(/\D/g, "").slice(0, 6);
+    setPincode(digitsOnly);
+    if (selectedCountry === "India" && digitsOnly.length === 6) {
+      const match = stateCityForPincode(selectedCountry, digitsOnly);
+      if (match) {
+        setSelectedState(match.state);
+        setSelectedCity(match.city);
+      }
+    }
   }
 
   return (
-    <form action={formAction} className="flex flex-col gap-4 p-6">
-      {state.error ? (
-        <p className="text-[12.5px] leading-relaxed text-mute">
-          We couldn&apos;t finish setting up your gym automatically — check these details and try
-          again.
-        </p>
-      ) : null}
-
+    <form action={formAction} encType="multipart/form-data" className="flex flex-col gap-4 p-6">
       <div className="grid grid-cols-2 gap-2.5">
         <label className="flex flex-col gap-1.5">
           <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
@@ -83,18 +99,16 @@ export function FinishSignupForm({
             defaultValue={defaultFirstName}
             autoComplete="given-name"
             required
-            className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
+            className={inputClass}
           />
         </label>
         <label className="flex flex-col gap-1.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-            Last name
-          </span>
+          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Last name</span>
           <input
             name="lastName"
             defaultValue={defaultLastName}
             autoComplete="family-name"
-            className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
+            className={inputClass}
           />
         </label>
       </div>
@@ -104,23 +118,162 @@ export function FinishSignupForm({
           Gym name
           <RequiredMark />
         </span>
+        <input name="gymName" defaultValue={defaultGymName} required className={inputClass} />
+      </label>
+
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+          Gym logo
+          <RequiredMark />
+        </span>
+        <button
+          type="button"
+          onClick={() => logoInputRef.current?.click()}
+          className="flex min-h-[52px] w-full items-center gap-3 border-[1.5px] border-dashed border-ink px-3.5 py-3 text-left"
+        >
+          <UploadImageIcon size={ICON_SIZE.button} aria-hidden className="flex-shrink-0" />
+          <span className="min-w-0 flex-1 truncate text-[13px]">{logoName ?? "Upload a logo image"}</span>
+        </button>
         <input
-          name="gymName"
-          defaultValue={defaultGymName}
+          ref={logoInputRef}
+          type="file"
+          name="logo"
+          accept="image/*"
           required
-          className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
+          className="hidden"
+          onChange={handleLogoChange}
+        />
+        {logoError ? <span className="text-[10px] font-semibold text-accent">{logoError}</span> : null}
+      </label>
+
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+          Gym contact phone
+          <RequiredMark />
+        </span>
+        <PhoneInputIN
+          name="contactPhone"
+          prefixClassName="flex flex-shrink-0 items-center border-[1.5px] border-r-0 border-ink bg-sand px-3 text-sm font-bold text-mute"
+          inputClassName={`min-w-0 flex-1 ${inputClass}`}
         />
       </label>
 
       <label className="flex flex-col gap-1.5">
         <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-          Phone <span className="normal-case tracking-normal text-mute3">(optional)</span>
+          Street address
+          <RequiredMark />
+        </span>
+        <textarea
+          name="address"
+          rows={2}
+          placeholder="2nd Floor, 100 Ft Road, Indiranagar"
+          required
+          className={`${inputClass} resize-none leading-relaxed`}
+        />
+      </label>
+
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+          Country
+          <RequiredMark />
+        </span>
+        <select
+          name="country"
+          value={selectedCountry}
+          onChange={(e) => {
+            setSelectedCountry(e.target.value);
+            setSelectedState("");
+            setSelectedCity("");
+          }}
+          required
+          className={inputClass}
+        >
+          <option value="">Select country</option>
+          {Object.keys(GEO).map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <div className="grid grid-cols-2 gap-2.5">
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+            State
+            <RequiredMark />
+          </span>
+          <select
+            name="state"
+            value={selectedState}
+            onChange={(e) => {
+              setSelectedState(e.target.value);
+              setSelectedCity("");
+            }}
+            disabled={!selectedCountry}
+            required
+            className={`${inputClass} disabled:opacity-50`}
+          >
+            <option value="">Select state</option>
+            {statesFor(selectedCountry).map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+            City
+            <RequiredMark />
+          </span>
+          <input
+            name="city"
+            list="onboarding-city-options"
+            value={selectedCity}
+            onChange={(e) => handleCityChange(e.target.value)}
+            disabled={!selectedState}
+            required
+            placeholder={selectedState ? "e.g. Kadapa" : "Select a state first"}
+            className={`${inputClass} disabled:opacity-50`}
+          />
+          <datalist id="onboarding-city-options">
+            {citiesFor(selectedCountry, selectedState).map((c) => (
+              <option key={c} value={c} />
+            ))}
+          </datalist>
+        </label>
+      </div>
+
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+          Postal / PIN code
+          <RequiredMark />
+        </span>
+        <input
+          name="postalCode"
+          value={pincode}
+          onChange={(e) => handlePincodeChange(e.target.value)}
+          inputMode="numeric"
+          maxLength={6}
+          placeholder="560038"
+          required
+          className={`${inputClass} tracking-[0.08em]`}
+        />
+        {pincode.length === 6 && !isValidIndianPincode(pincode) && selectedCountry === "India" ? (
+          <span className="text-[10px] font-semibold text-accent">That doesn&apos;t look like a valid PIN code.</span>
+        ) : null}
+      </label>
+
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+          Your phone <span className="normal-case tracking-normal text-mute3">(optional)</span>
         </span>
         <PhoneInputIN
           name="phone"
           defaultValue={defaultPhone}
           prefixClassName="flex flex-shrink-0 items-center border-[1.5px] border-r-0 border-ink bg-sand px-3 text-sm font-bold text-mute"
-          inputClassName="min-w-0 flex-1 border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
+          inputClassName={`min-w-0 flex-1 ${inputClass}`}
         />
       </label>
 

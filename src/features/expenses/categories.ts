@@ -32,6 +32,14 @@ export function expenseCategoryOptions(current?: string | null): { value: string
   return options;
 }
 
+/** Category is free-text (see above), so this matches loosely rather than
+ * against one exact string — "Salary", "Salaries", "salaries " (trailing
+ * space from an older row) should all trigger the staff/trainer picker. */
+export function isSalaryCategory(category: string): boolean {
+  const c = category.trim().toLowerCase();
+  return c === "salary" || c === "salaries";
+}
+
 export const EXPENSE_PAYMENT_METHODS = [
   { value: "cash", label: "Cash" },
   { value: "upi", label: "UPI" },

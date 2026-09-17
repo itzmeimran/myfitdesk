@@ -9,7 +9,7 @@ import type { PaymentTarget } from "@/features/payments/payment-target";
 import type { MemberPaymentContext } from "@/features/payments/payment-context";
 import { termEndDate } from "@/core/membership/renewal";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
-import { formatMinor } from "@/core/money/format";
+import { formatMinor, toMinorUnits } from "@/core/money/format";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { CardIcon } from "@/core/ui/icons";
 
@@ -178,6 +178,21 @@ export function RecordPaymentForm({
   const gstBreakdownApplies =
     target === "renew" && !isCustom && gstPercent !== null && amountOverride === null && membershipTotalMinor > 0;
 
+  // Paying toward an existing term can't exceed what it's still owed — the
+  // server re-checks this authoritatively (record-payment-core.ts), this is
+  // just fast feedback before a round trip. Scoped to the *selected* term's
+  // own outstanding balance, not just the current one, since target="current"
+  // lets a lapsed term with its own balance be picked too.
+  const selectedTermOutstanding =
+    target === "current" ? payableTerms.find((t) => t.id === subscriptionId)?.outstandingMinor ?? null : null;
+  const amountMinorTyped = toMinorUnits(amount);
+  const exceedsOutstanding =
+    selectedTermOutstanding !== null && amountMinorTyped !== null && amountMinorTyped > selectedTermOutstanding;
+
+  function handleFormSubmit(e: React.FormEvent<HTMLFormElement>) {
+    if (exceedsOutstanding) e.preventDefault();
+  }
+
   useEffect(() => {
     // Neither a duplicate warning nor a supersede warning is a success —
     // nothing was written, so the sheet must stay open and the form must not
@@ -237,7 +252,7 @@ export function RecordPaymentForm({
   ];
 
   return (
-    <form ref={formRef} action={formAction} className="flex flex-col gap-3.5">
+    <form ref={formRef} action={formAction} onSubmit={handleFormSubmit} className="flex flex-col gap-3.5">
       <input type="hidden" name="memberId" value={context.memberId} />
       <input type="hidden" name="target" value={target} />
 
@@ -474,8 +489,14 @@ export function RecordPaymentForm({
             onChange={(e) => setAmountOverride(e.target.value)}
             placeholder="Amount (₹) *"
             required
-            className={fieldClass()}
+            aria-invalid={exceedsOutstanding}
+            className={fieldClass(exceedsOutstanding ? "border-accent" : "")}
           />
+          {exceedsOutstanding ? (
+            <span className="text-[11px] font-medium text-accent">
+              Only {formatMinor(selectedTermOutstanding!, context.currency)} is owed on this membership.
+            </span>
+          ) : null}
         </label>
         <label className="flex flex-col gap-1.5">
           <Label>Method</Label>

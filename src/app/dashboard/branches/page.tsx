@@ -67,25 +67,30 @@ export default async function BranchesPage({
               </div>
 
               <div className="grid grid-cols-3 border-t-[1.5px] border-line">
-                <div className="flex flex-col gap-0.5 p-3.5">
+                <div className="flex min-w-0 flex-col gap-0.5 p-2.5 sm:p-3.5">
                   <span className="text-[9px] font-bold uppercase tracking-[0.11em] text-mute">
                     Active
                   </span>
-                  <span className="font-display text-[18px] leading-none tracking-[-0.02em]">{b.active}</span>
+                  <span className="truncate font-display text-[15px] leading-none tracking-[-0.02em] sm:text-[18px]">
+                    {b.active}
+                  </span>
                 </div>
-                <div className="flex flex-col gap-0.5 border-l-[1.5px] border-line p-3.5">
+                <div className="flex min-w-0 flex-col gap-0.5 border-l-[1.5px] border-line p-2.5 sm:p-3.5">
                   <span className="text-[9px] font-bold uppercase tracking-[0.11em] text-mute">
                     Expiring
                   </span>
-                  <span className="font-display text-[18px] leading-none tracking-[-0.02em] text-accent">
+                  <span className="truncate font-display text-[15px] leading-none tracking-[-0.02em] text-accent sm:text-[18px]">
                     {b.expiring}
                   </span>
                 </div>
-                <div className="flex flex-col gap-0.5 border-l-[1.5px] border-line p-3.5">
+                <div className="flex min-w-0 flex-col gap-0.5 border-l-[1.5px] border-line p-2.5 sm:p-3.5">
                   <span className="text-[9px] font-bold uppercase tracking-[0.11em] text-mute">
                     Revenue
                   </span>
-                  <span className="font-display text-[18px] leading-none tracking-[-0.02em] text-accent">
+                  <span
+                    title={formatMinor(b.revenueMinor, b.currency)}
+                    className="truncate font-display text-[15px] leading-none tracking-[-0.02em] text-accent sm:text-[18px]"
+                  >
                     {formatMinor(b.revenueMinor, b.currency)}
                   </span>
                 </div>

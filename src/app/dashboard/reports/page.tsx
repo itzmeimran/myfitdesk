@@ -181,7 +181,7 @@ export default async function ReportsPage({
 
   return (
     <div className="flex flex-col items-center">
-      <div className="w-[100vw] mt-8">
+      <div className="mt-8 w-full">
         {/* Sits directly below the dashboard's own navbar/header, above the
           report title and filters — matching the reference layout, where
           the row that switches between screens is the first thing under

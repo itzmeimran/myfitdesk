@@ -32,6 +32,12 @@ export async function listPaymentsForBranch(
    * filtering here keeps the total count and the pager honest, which a
    * client-side slice of one page could not. `null` means every method. */
   method: PaymentRow["method"] | null = null,
+  /** `paid_at` bounds, both already resolved to UTC instants (see
+   * `resolvePaymentDateRange` in the Payments page) — `to` is EXCLUSIVE, so
+   * callers pass the start of the day *after* the last day they want
+   * included. `null` means no date filter. Applied at the database level for
+   * the same reason as `duesOnly`/`method`: total/pager honesty. */
+  dateRange: { fromInstant: string; toInstant: string } | null = null,
 ): Promise<PaginatedPayments> {
   const from = (page - 1) * pageSize;
   const to = from + pageSize - 1;
@@ -44,6 +50,7 @@ export async function listPaymentsForBranch(
 
   if (duesOnly) query = query.eq("status", "pending_confirmation");
   if (method) query = query.eq("method", method);
+  if (dateRange) query = query.gte("paid_at", dateRange.fromInstant).lt("paid_at", dateRange.toInstant);
 
   // created_at as a tiebreaker: backdated payments (Payment Date, see
   // paid-at.ts) can now land on the same calendar day, or even collide

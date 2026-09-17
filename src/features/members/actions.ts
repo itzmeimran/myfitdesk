@@ -601,13 +601,14 @@ export async function replaceMemberIdCard(
 
   const file = formData.get("file");
   if (!(file instanceof File)) {
-    return { url: null, error: "Choose an image to upload." };
+    return { url: null, error: "Choose a file to upload." };
   }
-  if (!file.type.startsWith("image/")) {
-    return { url: null, error: "Choose an image file." };
+  const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+  if (!isPdf && !file.type.startsWith("image/")) {
+    return { url: null, error: "Choose a JPG, PNG or PDF file." };
   }
   if (file.size > MAX_AVATAR_UPLOAD_BYTES) {
-    return { url: null, error: `Image size must be less than ${AVATAR_MAX_SIZE_LABEL}.` };
+    return { url: null, error: `File size must be less than ${AVATAR_MAX_SIZE_LABEL}.` };
   }
 
   const supabase = await createClient();
@@ -627,21 +628,31 @@ export async function replaceMemberIdCard(
   }
   const oldPath = existing.id_card_path;
 
-  let processed;
-  try {
-    const bytes = Buffer.from(await file.arrayBuffer());
-    processed = await processIdCardImage(bytes);
-  } catch (err) {
-    return { url: null, error: err instanceof Error ? err.message : "Couldn't process this image." };
+  let buffer: Buffer;
+  let contentType: string;
+  if (isPdf) {
+    // A PDF is a document, not a photo — stored exactly as uploaded, no
+    // Sharp involved (Sharp cannot process PDFs). A minimal signature check
+    // stands in for "real content validation" the way Sharp's own decode
+    // does for images: a renamed non-PDF is rejected rather than trusted.
+    buffer = Buffer.from(await file.arrayBuffer());
+    if (buffer.subarray(0, 5).toString("latin1") !== "%PDF-") {
+      return { url: null, error: "That doesn't look like a valid PDF." };
+    }
+    contentType = "application/pdf";
+  } else {
+    try {
+      const bytes = Buffer.from(await file.arrayBuffer());
+      const processed = await processIdCardImage(bytes);
+      buffer = processed.buffer;
+      contentType = processed.contentType;
+    } catch (err) {
+      return { url: null, error: err instanceof Error ? err.message : "Couldn't process this image." };
+    }
   }
 
-  const newKey = memberIdCardKey(ctx.organization.id, parsedId.data);
-  const { error: uploadError } = await uploadMemberIdCardObject(
-    supabase,
-    newKey,
-    processed.buffer,
-    processed.contentType,
-  );
+  const newKey = memberIdCardKey(ctx.organization.id, parsedId.data, isPdf ? "pdf" : "webp");
+  const { error: uploadError } = await uploadMemberIdCardObject(supabase, newKey, buffer, contentType);
   if (uploadError) {
     return { url: null, error: `Couldn't upload this ID card: ${uploadError}` };
   }

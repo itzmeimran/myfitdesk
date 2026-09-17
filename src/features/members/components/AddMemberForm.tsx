@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createMember, replaceMemberAvatar } from "@/features/members/actions";
+import { createMember, replaceMemberAvatar, replaceMemberIdCard } from "@/features/members/actions";
 import {
   sellMembershipWithPayment,
   type SellMembershipWithPaymentState,
@@ -16,7 +16,7 @@ import { RequiredMark } from "@/components/RequiredMark";
 import { Toggle } from "@/components/Toggle";
 import { Avatar } from "@/components/Avatar";
 import { CameraCaptureSheet } from "@/components/CameraCaptureSheet";
-import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
+import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL, ID_CARD_ACCEPT } from "@/core/storage/avatar-limits";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import {
   AddMemberIcon,
@@ -177,6 +177,10 @@ export function AddMemberForm({
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [avatarCameraOpen, setAvatarCameraOpen] = useState(false);
 
+  const [idCardFile, setIdCardFile] = useState<File | null>(null);
+  const [idCardName, setIdCardName] = useState<string | null>(null);
+  const idCardInputRef = useRef<HTMLInputElement>(null);
+
   const [memberId, setMemberId] = useState<string | null>(null);
   const [doneName, setDoneName] = useState("");
 
@@ -233,6 +237,29 @@ export function AddMemberForm({
     handleAvatarFile(file);
   }
 
+  function handleIdCardFile(file: File | null) {
+    if (file) {
+      const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+      if (!isPdf && !file.type.startsWith("image/")) {
+        setError("Choose a JPG, PNG or PDF file.");
+        return;
+      }
+      if (file.size > MAX_AVATAR_UPLOAD_BYTES) {
+        setError(`File size must be less than ${AVATAR_MAX_SIZE_LABEL}.`);
+        return;
+      }
+    }
+    setError(null);
+    setIdCardFile(file);
+    setIdCardName(file ? file.name : null);
+  }
+
+  function handleIdCardFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0] ?? null;
+    e.target.value = "";
+    handleIdCardFile(file);
+  }
+
   function fail(field: FieldKey, message: string) {
     setError(message);
     setInvalidField(field);
@@ -269,6 +296,8 @@ export function AddMemberForm({
     setAvatarFile(null);
     setAvatarPreviewUrl(null);
     setAvatarCameraOpen(false);
+    setIdCardFile(null);
+    setIdCardName(null);
     setMemberId(null);
     setDoneName("");
     setPlanId("");
@@ -341,6 +370,14 @@ export function AddMemberForm({
           avatarFormData.set("file", avatarFile);
           const avatarResult = await replaceMemberAvatar(createdId, avatarFormData);
           if (avatarResult.error) setError(avatarResult.error);
+        }
+        // Same deferred-upload reasoning as the avatar above — the ID card
+        // is optional and its own server action needs a real member id.
+        if (idCardFile) {
+          const idCardFormData = new FormData();
+          idCardFormData.set("file", idCardFile);
+          const idCardResult = await replaceMemberIdCard(createdId, idCardFormData);
+          if (idCardResult.error) setError(idCardResult.error);
         }
       }
 
@@ -514,6 +551,51 @@ export function AddMemberForm({
             </button>
           ))}
         </div>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <FieldLabel optional="optional">ID card</FieldLabel>
+        <button
+          type="button"
+          onClick={() => idCardInputRef.current?.click()}
+          className="flex min-h-[64px] w-full items-center gap-3 border-[1.5px] border-dashed border-line px-3.5 py-3 text-left transition-colors hover:border-ink"
+        >
+          <CardIcon size={20} className="flex-shrink-0 text-mute3" aria-hidden />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate text-[12px] font-bold text-ink">
+              {idCardName ?? "Upload ID Card (Optional)"}
+            </span>
+            <span className="text-[10.5px] text-mute">JPG, PNG or PDF · up to {AVATAR_MAX_SIZE_LABEL}</span>
+          </span>
+          {idCardName ? (
+            <span
+              role="button"
+              tabIndex={0}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleIdCardFile(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  handleIdCardFile(null);
+                }
+              }}
+              className="flex-shrink-0 text-[11px] font-bold text-accent"
+            >
+              Remove
+            </span>
+          ) : (
+            <UploadImageIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute3" aria-hidden />
+          )}
+        </button>
+        <input
+          ref={idCardInputRef}
+          type="file"
+          accept={ID_CARD_ACCEPT}
+          className="hidden"
+          onChange={handleIdCardFileChange}
+        />
       </div>
     </Section>
   );

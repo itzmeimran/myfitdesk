@@ -331,6 +331,33 @@ export async function recordPaymentCore(
     }
   }
 
+  // Paying toward an *existing* term (no renewalIntent, a real
+  // subscriptionId) can't collect more than that term is still owed — the
+  // excess has nowhere to go, since this isn't buying anything new. Renewals
+  // and untied payments are deliberately not capped here: a renewal's amount
+  // *defines* what the new term cost, and an untied payment has no total to
+  // exceed. Re-checked server-side even though the form already suggests and
+  // soft-caps this, since the client can always be bypassed.
+  if (!input.renewalIntent && input.subscriptionId) {
+    const { data: term } = await supabase
+      .from("member_subscriptions")
+      .select("agreed_price_minor")
+      .eq("organization_id", ctx.organization.id)
+      .eq("id", input.subscriptionId)
+      .maybeSingle();
+    if (term) {
+      const { data: paidSoFar } = await supabase.rpc("subscription_paid_minor", {
+        p_subscription_id: input.subscriptionId,
+      });
+      const outstanding = Math.max(0, term.agreed_price_minor - (paidSoFar ?? 0));
+      if (amountMinor > outstanding) {
+        return {
+          error: `Only ${formatMinor(outstanding, currency)} is still owed on this membership — enter that amount or less.`,
+        };
+      }
+    }
+  }
+
   const { data, error } = await supabase
     .from("payments")
     .insert({

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import type { Database } from "@/core/db/database.types";
 import { GEO } from "@/features/settings/geo";
 import { toE164 } from "@/core/phone/normalize";
 import { MAX, RANGE, emailField, gstPercentField, labelField, lineField } from "@/core/validation/limits";
@@ -11,8 +12,17 @@ import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/a
 import { processLogoImage } from "@/core/storage/process-logo-image";
 import { gymLogoKey, uploadGymLogoObject, deleteGymLogoObject } from "@/core/storage/gym-logo-storage";
 
+// Gym identity fields (name, address/city/state/country/postal code) are
+// collected once — mandatorily, at onboarding — and locked afterward
+// (organizations_lock_identity_fields, the database trigger that actually
+// enforces this). GymProfileForm renders an already-set one as read-only
+// text with no <input>, so the browser never submits it at all; these stay
+// `.nullish()` here to match, and are validated/included in the update only
+// when genuinely present (see the handler below) — an existing gym that
+// onboarded before this feature existed, and so still has these columns
+// null, can still fill them in once from this same form.
 const updateGymProfileSchema = z.object({
-  name: labelField("Name this gym."),
+  name: labelField("Name this gym.").nullish(),
   timezone: z.string().trim().min(1, "Enter a timezone.").max(64, "That isn't a timezone."),
   currency: z
     .string()
@@ -27,11 +37,12 @@ const updateGymProfileSchema = z.object({
     .string()
     .trim()
     .min(10, "Add a building or street for clarity.")
-    .max(MAX.line, `Keep this under ${MAX.line} characters.`),
-  country: labelField("Select a country."),
-  state: labelField("Select a state."),
-  city: labelField("Select a city."),
-  postalCode: z.string().trim().regex(/^[0-9]{6}$/, "Enter 6 digits."),
+    .max(MAX.line, `Keep this under ${MAX.line} characters.`)
+    .nullish(),
+  country: labelField("Select a country.").nullish(),
+  state: labelField("Select a state.").nullish(),
+  city: labelField("Select a city.").nullish(),
+  postalCode: z.string().trim().regex(/^[0-9]{6}$/, "Enter 6 digits.").nullish(),
 });
 
 export type UpdateGymProfileState = {
@@ -68,20 +79,26 @@ export async function updateGymProfile(
   }
 
   const { country, state, city } = parsed.data;
-  const states = GEO[country];
-  if (!states) return { fieldErrors: { country: "Select a country from the list." }, formError: null };
-  // States/UTs are a genuinely fixed, enumerable set (36 for India), so
-  // this stays a strict membership check. Cities are not — see P4.6: the
-  // form's city field is free text with GEO's list only as suggestions, so
-  // the server only requires *some* non-empty value for a valid state, not
-  // exact membership in the curated list. A curated-list requirement here
-  // would have made this the actual, permanent enforcement point for "your
-  // city doesn't exist" even after the client-side dropdown was relaxed.
-  if (!(state in states)) {
-    return { fieldErrors: { state: "Select a state from the list." }, formError: null };
+  // Only validated when actually present — a locked field (already set,
+  // rendered read-only, never submitted) comes back null here and is simply
+  // left out of the update below, same reasoning as every other
+  // conditionally-rendered field in this app that switched to `.nullish()`.
+  if (country) {
+    const states = GEO[country];
+    if (!states) return { fieldErrors: { country: "Select a country from the list." }, formError: null };
+    // States/UTs are a genuinely fixed, enumerable set (36 for India), so
+    // this stays a strict membership check. Cities are not — see P4.6: the
+    // form's city field is free text with GEO's list only as suggestions, so
+    // the server only requires *some* non-empty value for a valid state, not
+    // exact membership in the curated list. A curated-list requirement here
+    // would have made this the actual, permanent enforcement point for "your
+    // city doesn't exist" even after the client-side dropdown was relaxed.
+    if (state && !(state in states)) {
+      return { fieldErrors: { state: "Select a state from the list." }, formError: null };
+    }
   }
-  // `city` itself is already guaranteed non-empty by the schema's
-  // `.min(1)` above — no further check needed now that it's free text.
+  // `city` itself is already guaranteed non-empty (when present) by the
+  // schema's `.min(1)` above — no further check needed now that it's free text.
 
   // P3.6: the contact-phone field went through PhoneInputIN (a bare 10-digit
   // box, same as every member/staff phone field) once this was consolidated
@@ -102,23 +119,28 @@ export async function updateGymProfile(
   }
 
   const supabase = await createClient();
-  const { error } = await supabase
-    .from("organizations")
-    .update({
-      name: parsed.data.name,
-      default_timezone: parsed.data.timezone,
-      default_currency: parsed.data.currency,
-      contact_phone: contactPhoneE164,
-      contact_email: parsed.data.contactEmail,
-      opens_at: parsed.data.opensAt || null,
-      closes_at: parsed.data.closesAt || null,
-      address_line: parsed.data.address,
-      country,
-      state,
-      city,
-      postal_code: parsed.data.postalCode,
-    })
-    .eq("id", ctx.organization.id);
+  // Gym identity fields (name/address/city/state/country/postal code) are
+  // locked once set (organizations_lock_identity_fields, the DB trigger)
+  // and GymProfileForm never renders a submittable input for an
+  // already-set one — so a present value here always means "this is being
+  // set for the first time" and is safe to include. Every other field is
+  // ordinary and always included.
+  const update: Database["public"]["Tables"]["organizations"]["Update"] = {
+    default_timezone: parsed.data.timezone,
+    default_currency: parsed.data.currency,
+    contact_phone: contactPhoneE164,
+    contact_email: parsed.data.contactEmail,
+    opens_at: parsed.data.opensAt || null,
+    closes_at: parsed.data.closesAt || null,
+  };
+  if (parsed.data.name) update.name = parsed.data.name;
+  if (parsed.data.address) update.address_line = parsed.data.address;
+  if (country) update.country = country;
+  if (state) update.state = state;
+  if (city) update.city = city;
+  if (parsed.data.postalCode) update.postal_code = parsed.data.postalCode;
+
+  const { error } = await supabase.from("organizations").update(update).eq("id", ctx.organization.id);
 
   if (error) {
     return { fieldErrors: {}, formError: `Couldn't save these details: ${error.message}` };

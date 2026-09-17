@@ -6,10 +6,21 @@ import { ExpenseFieldset } from "./ExpenseFieldset";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { SaveIcon } from "@/core/ui/icons";
 import type { ExpenseRow } from "../queries";
+import type { SearchableSelectOption } from "@/components/SearchableSelect";
 
 const initialState: ExpenseFormState = { error: null };
 
-export function EditExpenseForm({ expense, onSuccess }: { expense: ExpenseRow; onSuccess?: () => void }) {
+export function EditExpenseForm({
+  expense,
+  onSuccess,
+  staffOptions,
+  receiptUrl,
+}: {
+  expense: ExpenseRow;
+  onSuccess?: () => void;
+  staffOptions: SearchableSelectOption[];
+  receiptUrl: string | null;
+}) {
   const [state, formAction, pending] = useActionState(updateExpense, initialState);
   const wasPending = useRef(false);
 
@@ -34,7 +45,11 @@ export function EditExpenseForm({ expense, onSuccess }: { expense: ExpenseRow; o
           paymentMethod: expense.payment_method ?? "",
           description: expense.description ?? "",
           notes: expense.notes ?? "",
+          payeeStaffMembershipId: expense.payee_staff_membership_id ?? "",
+          receiptName: receiptUrl ? (expense.receipt_path?.toLowerCase().endsWith(".pdf") ? "Receipt on file (PDF)" : "Receipt on file") : null,
+          receiptUrl,
         }}
+        staffOptions={staffOptions}
       />
 
       {state.error ? (

@@ -16,6 +16,7 @@ import {
   buildExpiringMessage,
 } from "@/features/expiry-watch/message";
 import { ExpiredReminderToggle } from "@/features/expiry-watch/components/ExpiredReminderToggle";
+import { SendReminderButton } from "@/features/expiry-watch/components/SendReminderButton";
 import { WhatsAppIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
@@ -188,15 +189,23 @@ function MemberRow({ member, gymName, kind }: { member: ExpiryWatchMember; gymNa
       </div>
 
       {member.phone ? (
-        <a
-          href={buildExpiryWatchWhatsAppLink(member.phone, message)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex flex-shrink-0 items-center gap-1.5 border-[1.5px] border-ink px-3 py-2 text-[11px] font-bold text-ink hover:bg-ink hover:text-paper"
-        >
-          <WhatsAppIcon size={ICON_SIZE.button} aria-hidden />
-          WhatsApp
-        </a>
+        <span className="flex flex-shrink-0 items-center gap-1.5">
+          <SendReminderButton
+            memberId={member.memberId}
+            subscriptionId={member.subscriptionId}
+            kind={kind}
+            initialSent={member.whatsAppSent}
+          />
+          <a
+            href={buildExpiryWatchWhatsAppLink(member.phone, message)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Open in WhatsApp"
+            className="flex h-9 w-9 flex-shrink-0 items-center justify-center border-[1.5px] border-line text-mute transition-colors hover:border-ink hover:text-ink"
+          >
+            <WhatsAppIcon size={ICON_SIZE.button} aria-hidden />
+          </a>
+        </span>
       ) : (
         <span className="flex-shrink-0 text-[10.5px] text-mute">No phone</span>
       )}

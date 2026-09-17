@@ -3,11 +3,14 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { listExpenses, listRecurringExpenses } from "@/features/expenses/queries";
+import { getExpenseReceiptUrls } from "@/core/storage/expense-receipt-storage";
 import { ExpensesBoard } from "@/features/expenses/components/ExpensesBoard";
 import { AddExpenseSheet } from "@/features/expenses/components/AddExpenseSheet";
 import { PageHeader } from "@/components/PageHeader";
 import { BTN_PRIMARY } from "@/core/ui/button-styles";
 import { todayIsoInTimeZone } from "@/core/membership/status";
+import { listStaffDirectory } from "@/features/staff/queries";
+import { realName } from "@/core/text/display-name";
 
 export default async function ExpensesPage({
   searchParams,
@@ -39,7 +42,7 @@ export default async function ExpensesPage({
   const range: "month" | "all" = params.range === "all" ? "all" : "month";
 
   const supabase = await createClient();
-  const [expenses, recurringExpenses] = await Promise.all([
+  const [expenses, recurringExpenses, staffDirectory] = await Promise.all([
     listExpenses(
       supabase,
       ctx.organization.id,
@@ -47,7 +50,22 @@ export default async function ExpensesPage({
       range === "month" ? { fromIso: monthStartIso, toIso: todayIso } : null,
     ),
     listRecurringExpenses(supabase, ctx.organization.id, ctx.currentBranch.id),
+    listStaffDirectory(supabase, ctx.organization.id),
   ]);
+  const receiptUrls = await getExpenseReceiptUrls(supabase, expenses);
+
+  // Loaded once, here, on the initial render — never re-fetched per
+  // keystroke in the "Paid to" search box (req 3/4 of the salary-picker
+  // spec). Owner and staff/trainer, not deactivated — a "currently
+  // enrolled/active" roster.
+  const staffOptions = staffDirectory
+    .filter((s) => s.role === "staff" || s.role === "trainer")
+    .map((s) => ({
+      value: s.id,
+      label: realName({ firstName: s.first_name, lastName: s.last_name }) ?? "Unnamed",
+      hint: s.role === "trainer" ? "Trainer" : "Staff",
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 
   const monthLabel = new Date(`${monthStartIso}T00:00:00Z`).toLocaleDateString("en-IN", {
     month: "long",
@@ -72,7 +90,7 @@ export default async function ExpensesPage({
         subtitle={summary}
         actions={
           <>
-            <AddExpenseSheet label="Record expense" className={BTN_PRIMARY} />
+            <AddExpenseSheet label="Record expense" className={BTN_PRIMARY} staffOptions={staffOptions} />
             {/* The period switch lives in the URL, so it is a pair of real
                 links — linkable and back-button-able like every other filter
                 in this app. */}
@@ -105,6 +123,8 @@ export default async function ExpensesPage({
         range={range}
         monthLabel={monthLabel}
         todayIso={todayIso}
+        staffOptions={staffOptions}
+        receiptUrls={receiptUrls}
       />
     </div>
   );

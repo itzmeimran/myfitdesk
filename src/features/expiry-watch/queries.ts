@@ -13,11 +13,19 @@ import { getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
  */
 export type ExpiryWatchMember = {
   memberId: string;
+  subscriptionId: string;
   name: string;
   phone: string | null;
   planName: string | null;
   endDate: string;
   daysFromToday: number;
+  /** Whether a WhatsApp message about *this* term (subscription_id) has
+   * already been accepted by the messaging system — a genuine `sent`/
+   * `delivered`/`read` row, never `failed`/`skipped`/`processing`. Keyed on
+   * subscription_id rather than member_id so this naturally resets the
+   * moment the member renews (a new term is a new subscription_id) without
+   * needing to clear anything by hand. */
+  whatsAppSent: boolean;
 };
 
 export type ExpiryWatchLists = {
@@ -78,23 +86,50 @@ export async function listExpiryWatchMembers(
     else termsByMember.set(s.member_id, [s]);
   }
 
+  const currentTermsByMember = new Map<string, NonNullable<typeof subs>[number]>();
   for (const m of members) {
     const terms = termsByMember.get(m.id) ?? [];
     const current = pickCurrentTerm(terms, todayIso);
-    if (!current) continue;
     // A frozen term is paused, never expiring or expired, whatever its
     // end_date reads. A cancelled term never reaches here — pickCurrentTerm
     // only ever returns active/frozen/expired rows.
-    if (current.status !== "active" && current.status !== "expired") continue;
+    if (current && (current.status === "active" || current.status === "expired")) {
+      currentTermsByMember.set(m.id, current);
+    }
+  }
+
+  // A genuine send — accepted, delivered or read, never a failed/skipped/
+  // still-processing attempt — for any of these members' *current* terms.
+  // Deliberately not filtered by `origin`: a manual send from this page and
+  // an automatic cron reminder both count as "this member has been told".
+  const currentSubscriptionIds = [...currentTermsByMember.values()].map((t) => t.id);
+  const sentSubscriptionIds = new Set<string>();
+  if (currentSubscriptionIds.length > 0) {
+    const { data: sentRows } = await supabase
+      .from("whatsapp_messages")
+      .select("subscription_id")
+      .eq("organization_id", organizationId)
+      .in("subscription_id", currentSubscriptionIds)
+      .in("status", ["sent", "delivered", "read"]);
+    for (const r of sentRows ?? []) {
+      if (r.subscription_id) sentSubscriptionIds.add(r.subscription_id);
+    }
+  }
+
+  for (const m of members) {
+    const current = currentTermsByMember.get(m.id);
+    if (!current) continue;
 
     const daysFromToday = daysBetweenIso(todayIso, current.end_date);
     const row: ExpiryWatchMember = {
       memberId: m.id,
+      subscriptionId: current.id,
       name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
       phone: m.phone_e164,
       planName: current.plan_name_snapshot,
       endDate: current.end_date,
       daysFromToday,
+      whatsAppSent: sentSubscriptionIds.has(current.id),
     };
 
     if (daysFromToday < 0) {

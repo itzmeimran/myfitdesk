@@ -27,6 +27,15 @@ export type SendWhatsAppMessageInput = {
   /** Who initiated this send — purely descriptive, for the admin dashboard
    * and reporting; never affects behavior. */
   origin?: "single" | "bulk";
+  /** The membership term this message is about, when there is one — e.g. a
+   * manual Expiry Watch send. Recorded on the row so "was this member
+   * already messaged about *this* expiry?" can be answered by querying
+   * whatsapp_messages per subscription, the same way the automated
+   * cron-reminder ladder (migration 0069) already keys its own dedupe on
+   * subscription_id + reminder_due_date — this just reuses those columns
+   * for a manual send instead of leaving them null. */
+  subscriptionId?: string | null;
+  reminderDueDate?: string | null;
 };
 
 export type SendWhatsAppMessageResult = { ok: true; messageId: string } | { ok: false; error: string };
@@ -126,6 +135,8 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
       origin: input.origin ?? "single",
       payload: { variables },
       attempts: 1,
+      subscription_id: input.subscriptionId ?? null,
+      reminder_due_date: input.reminderDueDate ?? null,
     })
     .select("id")
     .single();

@@ -6,12 +6,30 @@ import { createClient } from "@/core/db/server-client";
 import { slugify } from "@/core/text/slugify";
 import { toE164 } from "@/core/phone/normalize";
 import { MAX, labelField, lineField, nameField, passwordField } from "@/core/validation/limits";
+import { GEO } from "@/features/settings/geo";
+import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
+import { processLogoImage } from "@/core/storage/process-logo-image";
+import { gymLogoKey, uploadGymLogoObject, deleteGymLogoObject } from "@/core/storage/gym-logo-storage";
 
 const finishSignupSchema = z.object({
   firstName: nameField("Enter your first name."),
   lastName: lineField(MAX.name).nullish(),
   gymName: labelField("Name your gym."),
   phone: lineField(MAX.phone).nullish(),
+  // Gym identity, collected mandatorily here rather than left for Settings —
+  // req 16. Locked immediately afterward (organizations_lock_identity_fields,
+  // the DB trigger), which is exactly why there is no second chance to get
+  // these right later and they must be required now.
+  contactPhone: lineField(MAX.phone).min(1, "Enter the gym's contact phone number."),
+  address: z
+    .string()
+    .trim()
+    .min(10, "Add a building or street for clarity.")
+    .max(MAX.line, `Keep this under ${MAX.line} characters.`),
+  country: labelField("Select a country."),
+  state: labelField("Select a state."),
+  city: labelField("Select a city."),
+  postalCode: z.string().trim().regex(/^[0-9]{6}$/, "Enter 6 digits."),
 });
 
 export type FinishSignupState = { error: string | null };
@@ -20,6 +38,11 @@ export type FinishSignupState = { error: string | null };
 // branch and this user's owner membership) happens inside the
 // complete_gym_signup SQL function, a narrowly-scoped SECURITY DEFINER RPC
 // (see supabase/migrations/0004_gym_signup.sql), not the service client.
+// The RPC itself is deliberately NOT extended with the new identity fields
+// below — the org row it creates has them null, and this function fills
+// them in with one ordinary RLS-scoped UPDATE right afterward (the caller
+// is already that org's owner by then), which is far lower-risk than
+// changing a signature at the center of the signup flow.
 export async function completeGymSignup(
   _prev: FinishSignupState,
   formData: FormData,
@@ -29,6 +52,12 @@ export async function completeGymSignup(
     lastName: formData.get("lastName"),
     gymName: formData.get("gymName"),
     phone: formData.get("phone"),
+    contactPhone: formData.get("contactPhone"),
+    address: formData.get("address"),
+    country: formData.get("country"),
+    state: formData.get("state"),
+    city: formData.get("city"),
+    postalCode: formData.get("postalCode"),
   });
 
   if (!parsed.success) {
@@ -44,12 +73,44 @@ export async function completeGymSignup(
     }
   }
 
+  const gymContactPhone = toE164(parsed.data.contactPhone.trim());
+  if (!gymContactPhone) {
+    return { error: "Enter a valid contact phone number for the gym." };
+  }
+
+  const { country, state, city, postalCode, address } = parsed.data;
+  const states = GEO[country];
+  if (!states) return { error: "Select a country from the list." };
+  if (!(state in states)) return { error: "Select a state from the list." };
+
+  // The logo is mandatory (req 16) — validated and processed BEFORE the
+  // org is created, so a bad file never leaves a half-onboarded account
+  // (an org with no logo that's now locked out of ever setting one).
+  const logoFile = formData.get("logo");
+  if (!(logoFile instanceof File) || logoFile.size === 0) {
+    return { error: "Upload a gym logo to continue." };
+  }
+  if (!logoFile.type.startsWith("image/")) {
+    return { error: "Choose an image file for the logo." };
+  }
+  if (logoFile.size > MAX_AVATAR_UPLOAD_BYTES) {
+    return { error: `Logo file size must be less than ${AVATAR_MAX_SIZE_LABEL}.` };
+  }
+  let processedLogo;
+  try {
+    const bytes = Buffer.from(await logoFile.arrayBuffer());
+    processedLogo = await processLogoImage(bytes);
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "That doesn't look like a valid logo image." };
+  }
+
   const supabase = await createClient();
 
   // slugify() appends a random suffix each call, so retrying on a collision
   // just needs a fresh call — no extra bookkeeping.
+  let orgId: string | null = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const { error } = await supabase.rpc("complete_gym_signup", {
+    const { data, error } = await supabase.rpc("complete_gym_signup", {
       p_org_name: parsed.data.gymName,
       p_org_slug: slugify(parsed.data.gymName),
       p_gym_name: parsed.data.gymName,
@@ -60,22 +121,60 @@ export async function completeGymSignup(
     });
 
     if (!error) {
-      // Onboarding -> Select Subscription -> Payment/Trial -> Dashboard.
-      // The 14-day trial already started the instant complete_gym_signup
-      // created the organization row (migration 0028's
-      // create_default_subscription trigger) — this next screen doesn't
-      // start it, it just lets the new owner buy a package now or continue
-      // on the trial they already have. Only the owner who just signed up
-      // reaches this redirect; staff/trainers never call this action.
-      redirect("/onboarding/subscription");
+      orgId = data;
+      break;
     }
-
     if (error.code !== "23505") {
       return { error: error.message };
     }
   }
 
-  return { error: "Couldn't create your gym — try again." };
+  if (!orgId) {
+    return { error: "Couldn't create your gym — try again." };
+  }
+
+  // The org now exists and this session is already its owner (the RPC just
+  // inserted that membership), so an ordinary RLS-scoped update — not the
+  // service client — is what sets the rest of its identity. Uploaded only
+  // now that a real org id exists, same deferred-upload reasoning as a
+  // member's avatar/ID card.
+  const logoObjectKey = gymLogoKey(orgId);
+  const { error: uploadError } = await uploadGymLogoObject(
+    supabase,
+    logoObjectKey,
+    processedLogo.buffer,
+    processedLogo.contentType,
+  );
+  // A failed logo upload doesn't strand the new owner outside their own
+  // account — the org and membership already exist; they can retry the
+  // logo once from Settings (still open at this point, since the profile
+  // update below hasn't set it yet).
+  const { error: profileError } = await supabase
+    .from("organizations")
+    .update({
+      contact_phone: gymContactPhone,
+      address_line: address,
+      country,
+      state,
+      city,
+      postal_code: postalCode,
+      ...(uploadError ? {} : { logo_url: logoObjectKey }),
+    })
+    .eq("id", orgId);
+
+  if (profileError) {
+    if (!uploadError) await deleteGymLogoObject(supabase, logoObjectKey);
+    return { error: `Your gym was created, but its details couldn't be saved: ${profileError.message}. Finish this from Settings.` };
+  }
+
+  // Onboarding -> Select Subscription -> Payment/Trial -> Dashboard.
+  // The 14-day trial already started the instant complete_gym_signup
+  // created the organization row (migration 0028's
+  // create_default_subscription trigger) — this next screen doesn't
+  // start it, it just lets the new owner buy a package now or continue
+  // on the trial they already have. Only the owner who just signed up
+  // reaches this redirect; staff/trainers never call this action.
+  redirect("/onboarding/subscription");
 }
 
 const setInitialPasswordSchema = z

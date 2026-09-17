@@ -13,6 +13,7 @@ import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { formatMinor } from "@/core/money/format";
 import { methodLabel } from "@/features/payments/method-label";
 import { paymentDateLabel, differsByDay } from "@/features/payments/format-payment-date";
+import { resolvePaymentDateFilter } from "@/features/payments/payment-date-filter";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { NextPageIcon, ExportIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
@@ -41,7 +42,16 @@ const METHOD_FILTERS: { value: PaymentRow["method"] | null; label: string }[] = 
 export default async function PaymentsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ branch?: string; page?: string; pageSize?: string; dues?: string; method?: string }>;
+  searchParams: Promise<{
+    branch?: string;
+    page?: string;
+    pageSize?: string;
+    dues?: string;
+    method?: string;
+    range?: string;
+    from?: string;
+    to?: string;
+  }>;
 }) {
   const sp = await searchParams;
   const ctx = await getSessionContext(resolveBranchParam(sp));
@@ -65,6 +75,11 @@ export default async function PaymentsPage({
   const duesOnly = sp.dues === "1";
   const method =
     METHOD_FILTERS.find((m) => m.value !== null && m.value === sp.method)?.value ?? null;
+  const dateFilter = resolvePaymentDateFilter(
+    { range: sp.range, from: sp.from, to: sp.to },
+    ctx.currentBranch.timezone,
+    ctx.organization.week_start,
+  );
 
   const supabase = await createClient();
   // P0.2: the Collected/Pending summary tiles are financial reporting —
@@ -78,7 +93,16 @@ export default async function PaymentsPage({
     supabase,
     (client) =>
       Promise.all([
-        listPaymentsForBranch(client, ctx.organization.id, branchId, page, pageSize, duesOnly, method),
+        listPaymentsForBranch(
+          client,
+          ctx.organization.id,
+          branchId,
+          page,
+          pageSize,
+          duesOnly,
+          method,
+          dateFilter ? { fromInstant: dateFilter.fromInstant, toInstant: dateFilter.toInstant } : null,
+        ),
         showFinancials
           ? getRevenueSummary(client, ctx.organization.id, branchId, tz)
           : Promise.resolve(EMPTY_REVENUE),
@@ -100,8 +124,13 @@ export default async function PaymentsPage({
       ? supabase.from("members").select("id, first_name, last_name, phone_e164").in("id", memberIds)
       : Promise.resolve({ data: [] as { id: string; first_name: string; last_name: string | null; phone_e164: string | null }[] }),
     subscriptionIds.length > 0
-      ? supabase.from("member_subscriptions").select("id, plan_name_snapshot, end_date").in("id", subscriptionIds)
-      : Promise.resolve({ data: [] as { id: string; plan_name_snapshot: string; end_date: string }[] }),
+      ? supabase
+          .from("member_subscriptions")
+          .select("id, plan_name_snapshot, end_date, agreed_price_minor")
+          .in("id", subscriptionIds)
+      : Promise.resolve({
+          data: [] as { id: string; plan_name_snapshot: string; end_date: string; agreed_price_minor: number }[],
+        }),
     resolveAutoNotificationState(supabase, ctx.organization.id),
     listAutoReceiptStatuses(supabase, ctx.organization.id, payments.map((p) => p.id)),
   ]);
@@ -116,8 +145,48 @@ export default async function PaymentsPage({
   const planNamesBySubscriptionId = new Map((subscriptionRows ?? []).map((s) => [s.id, s.plan_name_snapshot]));
   const planEndDateBySubscriptionId = new Map((subscriptionRows ?? []).map((s) => [s.id, s.end_date]));
 
+  // What's left to collect on each of these payments' own membership, so a
+  // partial payment's receipt can show a real "Balance due" row rather than
+  // just the amount this one transaction collected.
+  const balanceDueBySubscriptionId = new Map(
+    (
+      await Promise.all(
+        (subscriptionRows ?? []).map(async (s) => {
+          const { data } = await supabase.rpc("subscription_paid_minor", { p_subscription_id: s.id });
+          return [s.id, data ?? 0] as const;
+        }),
+      )
+    ).map(([id, paid]) => {
+      const agreed = (subscriptionRows ?? []).find((s) => s.id === id)?.agreed_price_minor ?? 0;
+      return [id, Math.max(0, agreed - paid)] as const;
+    }),
+  );
+
   const isOwner = ctx.role === "owner";
-  const base = `/dashboard/payments?branch=${ctx.currentBranch.id}${duesOnly ? "&dues=1" : ""}`;
+
+  // Every filter link on this page goes through here, so changing one
+  // filter never silently drops another (or the page number, which resets
+  // to 1 on purpose — a filter change can move the current page past the
+  // end of the new, smaller result set).
+  function paymentsHref(overrides: {
+    method?: string;
+    range?: string;
+    from?: string;
+    to?: string;
+  }): string {
+    const params = new URLSearchParams();
+    params.set("branch", ctx.currentBranch!.id);
+    if (duesOnly) params.set("dues", "1");
+    if (method) params.set("method", method);
+    if (sp.range) params.set("range", sp.range);
+    if (sp.range === "custom" && sp.from) params.set("from", sp.from);
+    if (sp.range === "custom" && sp.to) params.set("to", sp.to);
+    for (const [key, value] of Object.entries(overrides)) {
+      if (value === undefined) params.delete(key);
+      else params.set(key, value);
+    }
+    return `/dashboard/payments?${params.toString()}`;
+  }
 
   // Rendered here (its links are server-side navigations) but handed to
   // TransactionsList so it shares one row with that component's search box,
@@ -129,7 +198,7 @@ export default async function PaymentsPage({
         return (
           <Link
             key={f.label}
-            href={f.value ? `${base}&method=${f.value}` : base}
+            href={paymentsHref({ method: f.value ?? undefined })}
             className={`flex min-h-[42px] flex-1 flex-shrink-0 items-center justify-center px-4 text-[12.5px] transition-colors lg:flex-none lg:px-5 ${
               selected ? "bg-ink font-bold text-paper" : "text-mute hover:text-ink"
             }`}
@@ -138,6 +207,78 @@ export default async function PaymentsPage({
           </Link>
         );
       })}
+    </div>
+  );
+
+  const DATE_QUICK_FILTERS: { preset: "today" | "week" | "month"; label: string }[] = [
+    { preset: "today", label: "Today" },
+    { preset: "week", label: "This week" },
+    { preset: "month", label: "This month" },
+  ];
+  const activePreset = sp.range === "today" || sp.range === "week" || sp.range === "month" ? sp.range : null;
+
+  const dateFilterRow = (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {DATE_QUICK_FILTERS.map((f) => (
+          <Link
+            key={f.preset}
+            href={paymentsHref({ range: f.preset, from: undefined, to: undefined })}
+            className={`flex min-h-[36px] items-center justify-center border-[1.5px] px-3 text-[11.5px] font-bold transition-colors ${
+              activePreset === f.preset ? "border-ink bg-ink text-paper" : "border-line text-mute hover:border-ink hover:text-ink"
+            }`}
+          >
+            {f.label}
+          </Link>
+        ))}
+        {dateFilter ? (
+          <Link
+            href={paymentsHref({ range: undefined, from: undefined, to: undefined })}
+            className="flex min-h-[36px] items-center justify-center px-2.5 text-[11.5px] font-bold text-accent"
+          >
+            Clear dates
+          </Link>
+        ) : null}
+      </div>
+      <form
+        action="/dashboard/payments"
+        method="GET"
+        className="flex flex-wrap items-center gap-2"
+      >
+        <input type="hidden" name="branch" value={ctx.currentBranch.id} />
+        {duesOnly ? <input type="hidden" name="dues" value="1" /> : null}
+        {method ? <input type="hidden" name="method" value={method} /> : null}
+        <input type="hidden" name="range" value="custom" />
+        <label className="flex items-center gap-1.5 text-[11px] text-mute">
+          From
+          <input
+            type="date"
+            name="from"
+            defaultValue={sp.range === "custom" ? sp.from : undefined}
+            max={sp.range === "custom" ? sp.to : undefined}
+            className="min-h-[36px] border-[1.5px] border-line bg-paper px-2 text-[12px] outline-none focus:border-ink"
+          />
+        </label>
+        <label className="flex items-center gap-1.5 text-[11px] text-mute">
+          To
+          <input
+            type="date"
+            name="to"
+            defaultValue={sp.range === "custom" ? sp.to : undefined}
+            min={sp.range === "custom" ? sp.from : undefined}
+            className="min-h-[36px] border-[1.5px] border-line bg-paper px-2 text-[12px] outline-none focus:border-ink"
+          />
+        </label>
+        <button
+          type="submit"
+          className="flex min-h-[36px] items-center justify-center border-[1.5px] border-ink bg-ink px-3.5 text-[11.5px] font-bold text-paper transition-colors hover:bg-paper hover:text-ink"
+        >
+          Apply
+        </button>
+      </form>
+      {dateFilter?.wasReversed ? (
+        <p className="text-[11px] text-mute">From/to were reversed — showing {dateFilter.fromIso} to {dateFilter.toIso}.</p>
+      ) : null}
     </div>
   );
 
@@ -204,6 +345,7 @@ export default async function PaymentsPage({
           gymCountry={ctx.organization.country}
           planName={planName ?? null}
           nextExpiryOn={p.subscription_id ? planEndDateBySubscriptionId.get(p.subscription_id) ?? null : null}
+          balanceDueMinor={p.subscription_id ? balanceDueBySubscriptionId.get(p.subscription_id) ?? null : null}
         >
           <span className="flex min-w-0 flex-1 items-center gap-3.5">
             <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center bg-sand text-[10.5px] font-bold text-mute">
@@ -233,8 +375,9 @@ export default async function PaymentsPage({
     };
   });
 
-  const periodSummary =
-    payments.length > 0
+  const periodSummary = dateFilter
+    ? `${total} payment${total === 1 ? "" : "s"} · ${dateFilter.label}`
+    : payments.length > 0
       ? `${total} payment${total === 1 ? "" : "s"} · ${paymentDateLabel(
           payments[payments.length - 1].paid_at,
           tz,
@@ -276,6 +419,8 @@ export default async function PaymentsPage({
           ← All transactions
         </Link>
       ) : null}
+
+      {dateFilterRow}
 
       {showFinancials ? (
         <KpiBand
@@ -325,14 +470,22 @@ export default async function PaymentsPage({
           {methodFilterRow}
           <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
           <span className="font-display text-base">
-            {duesOnly ? "Nothing outstanding" : method ? "No payments by this method" : "No payments yet"}
+            {duesOnly
+              ? "Nothing outstanding"
+              : dateFilter
+                ? "No payments in this range"
+                : method
+                  ? "No payments by this method"
+                  : "No payments yet"}
           </span>
           <p className="text-[12px] text-mute">
             {duesOnly
               ? "Every UPI payment on this branch has been confirmed or rejected."
-              : method
-                ? "Try another method, or clear the filter."
-                : "Record one from a member's page."}
+              : dateFilter
+                ? `Nothing recorded between ${dateFilter.fromIso} and ${dateFilter.toIso}. Try another range, or clear it.`
+                : method
+                  ? "Try another method, or clear the filter."
+                  : "Record one from a member's page."}
             </p>
           </div>
         </>

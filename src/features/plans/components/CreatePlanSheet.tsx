@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { AddIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
+import { BTN_PRIMARY } from "@/core/ui/button-styles";
 import { CreatePlanForm } from "./CreatePlanForm";
 import type { PlanGroupRow } from "@/features/plans/queries";
 
@@ -23,7 +24,7 @@ export function CreatePlanSheet({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex min-h-[46px] items-center justify-center gap-2 border-[1.5px] border-ink bg-transparent text-[12.5px] font-bold text-ink hover:bg-ink hover:text-paper"
+        className={BTN_PRIMARY}
       >
         <AddIcon size={ICON_SIZE.button} aria-hidden />
         {label}

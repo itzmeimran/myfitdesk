@@ -152,8 +152,18 @@ async function OverviewStats({
   const tiles = [
     { label: "Active memberships", value: stats.activeMembers },
     { label: "Total members", value: stats.totalMembers },
-    { label: "Expiring in 7 days", value: stats.expiringIn7Days, tone: "text-accent" },
-    { label: "Expired", value: stats.expiredCount, tone: "text-accent" },
+    {
+      label: "Expiring in 7 days",
+      value: stats.expiringIn7Days,
+      tone: "text-accent",
+      href: `/dashboard/expiry-watch${branchSuffix}`,
+    },
+    {
+      label: "Expired",
+      value: stats.expiredCount,
+      tone: "text-accent",
+      href: `/dashboard/expiry-watch${branchSuffix}`,
+    },
   ];
   const collectedTotal = revenue.collectedMinor + revenue.pendingMinor;
   const collectedShare = collectedTotal > 0 ? Math.round((revenue.collectedMinor / collectedTotal) * 100) : 0;
@@ -161,16 +171,28 @@ async function OverviewStats({
   return (
     <>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        {tiles.map((t) => (
-          <div key={t.label} className="flex min-h-[100px] flex-col gap-1.5 border-[1.5px] border-line p-3.5">
-            <span className="text-[9px] font-bold uppercase tracking-[0.13em] leading-snug text-mute">
-              {t.label}
-            </span>
-            <span className={`font-display text-[27px] leading-none tracking-[-0.02em] ${t.tone ?? ""}`}>
-              {t.value}
-            </span>
-          </div>
-        ))}
+        {tiles.map((t) => {
+          const tileBody = (
+            <>
+              <span className="text-[9px] font-bold uppercase tracking-[0.13em] leading-snug text-mute">
+                {t.label}
+              </span>
+              <span className={`font-display text-[27px] leading-none tracking-[-0.02em] ${t.tone ?? ""}`}>
+                {t.value}
+              </span>
+            </>
+          );
+          const tileClass = "flex min-h-[100px] flex-col gap-1.5 border-[1.5px] border-line p-3.5";
+          return t.href ? (
+            <Link key={t.label} href={t.href} className={`${tileClass} transition-colors hover:border-ink`}>
+              {tileBody}
+            </Link>
+          ) : (
+            <div key={t.label} className={tileClass}>
+              {tileBody}
+            </div>
+          );
+        })}
       </div>
 
       {/* Above the empty state on purpose: leads, stock and pending payments

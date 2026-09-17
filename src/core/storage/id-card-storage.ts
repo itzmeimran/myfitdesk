@@ -26,12 +26,17 @@ function activeProvider(): AvatarStorageProvider {
   return serverEnv.AVATAR_STORAGE_PROVIDER === "r2" ? r2AvatarProvider : supabaseAvatarProvider;
 }
 
-/** `{organization_id}/members/{member_id}/id-card.webp` — deliberately
+/** `{organization_id}/members/{member_id}/id-card.{ext}` — deliberately
  * nested under its own `/id-card` path rather than a sibling of the avatar
  * key (`{organization_id}/members/{member_id}.webp`), so the two can never
- * collide or be confused for one another. */
-export function memberIdCardKey(organizationId: string, memberId: string): string {
-  return `${organizationId}/members/${memberId}/id-card.webp`;
+ * collide or be confused for one another. `ext` is `webp` for an image (run
+ * through Sharp) or `pdf` for a PDF document (stored as-is, never processed
+ * by Sharp) — a replace that changes kind (e.g. PDF -> photo) still lands on
+ * a *different* key, which is why `replaceMemberIdCard` explicitly deletes
+ * the old key when it differs from the new one, rather than relying on the
+ * upload alone to be an atomic overwrite. */
+export function memberIdCardKey(organizationId: string, memberId: string, ext: "webp" | "pdf" = "webp"): string {
+  return `${organizationId}/members/${memberId}/id-card.${ext}`;
 }
 
 export async function uploadMemberIdCard(

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { EditIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
+import { BTN_SECONDARY_SM } from "@/core/ui/button-styles";
 import { EditPlanForm } from "./EditPlanForm";
 import type { PlanGroupRow } from "@/features/plans/queries";
 
@@ -33,7 +34,7 @@ export function EditPlanSheet({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex items-center justify-center gap-2 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-ink hover:text-ink active:scale-[0.97]"
+        className={BTN_SECONDARY_SM}
       >
         <EditIcon size={ICON_SIZE.button} aria-hidden />
         Edit

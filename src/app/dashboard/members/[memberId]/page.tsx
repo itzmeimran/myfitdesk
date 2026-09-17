@@ -151,6 +151,11 @@ export default async function MemberDetailPage({
         .filter((p) => p.subscription_id === currentSub.id && p.status === "succeeded")
         .reduce((sum, p) => sum + p.amount_minor, 0)
     : 0;
+  // What's left to collect on the current term — folded from the same rows
+  // as amountPaidForCurrentTermMinor above, not a second query.
+  const balanceDueForCurrentTermMinor = currentSub
+    ? Math.max(0, currentSub.agreed_price_minor - amountPaidForCurrentTermMinor)
+    : 0;
 
   const branchTimeZone = ctx.currentBranch.timezone;
   // Server-resolved, exactly as on the Payments screen: whether this gym has
@@ -195,6 +200,19 @@ export default async function MemberDetailPage({
       paymentLinkUrl: p.payment_link_url,
       planName: coveringSub?.plan_name_snapshot ?? null,
       nextExpiryOn: coveringSub?.end_date ?? null,
+      // Folded from the same already-loaded `payments`/`subscriptions`
+      // arrays — no extra query, same reasoning as
+      // amountPaidForCurrentTermMinor above, just per-subscription instead
+      // of only the current one.
+      balanceDueMinor: coveringSub
+        ? Math.max(
+            0,
+            coveringSub.agreed_price_minor -
+              payments
+                .filter((pp) => pp.subscription_id === coveringSub.id && pp.status === "succeeded")
+                .reduce((sum, pp) => sum + pp.amount_minor, 0),
+          )
+        : null,
     };
   });
 
@@ -223,11 +241,18 @@ export default async function MemberDetailPage({
             <Avatar url={avatarDisplayUrl} name={memberName} size={56} />
             <div className="flex min-w-0 flex-col gap-1">
               {currentSub ? (
-                <span
-                  className={`w-fit px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(membershipStatus)}`}
-                >
-                  {membershipStatus}
-                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`w-fit px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(membershipStatus)}`}
+                  >
+                    {membershipStatus}
+                  </span>
+                  {balanceDueForCurrentTermMinor > 0 ? (
+                    <span className="w-fit bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
+                      {formatMinor(balanceDueForCurrentTermMinor, currentSub.currency)} due
+                    </span>
+                  ) : null}
+                </div>
               ) : null}
               <h1 className="truncate font-display text-[22px] leading-tight tracking-[-0.02em] text-paper md:text-[26px]">
                 {memberName}
@@ -264,7 +289,14 @@ export default async function MemberDetailPage({
         {currentSub ? (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <Detail label="Plan" value={currentSub.plan_name_snapshot} />
-            <Detail label="Amount paid" value={formatMinor(amountPaidForCurrentTermMinor, currentSub.currency)} />
+            <Detail
+              label={balanceDueForCurrentTermMinor > 0 ? "Amount paid (partial)" : "Amount paid"}
+              value={
+                balanceDueForCurrentTermMinor > 0
+                  ? `${formatMinor(amountPaidForCurrentTermMinor, currentSub.currency)} of ${formatMinor(currentSub.agreed_price_minor, currentSub.currency)}`
+                  : formatMinor(amountPaidForCurrentTermMinor, currentSub.currency)
+              }
+            />
             <Detail label="Membership period" value={periodLabel ?? "—"} />
             <Detail label="Member ID" value={member.member_code} />
           </div>

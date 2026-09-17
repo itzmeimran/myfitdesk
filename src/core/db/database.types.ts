@@ -1595,6 +1595,10 @@ export type Database = {
           notes: string | null;
           is_recurring_generated: boolean;
           recurring_expense_id: string | null;
+          receipt_url: string | null;
+          receipt_path: string | null;
+          payee_staff_membership_id: string | null;
+          payee_name: string | null;
           created_by: string | null;
           created_at: string;
           updated_at: string;
@@ -1617,6 +1621,10 @@ export type Database = {
           notes?: string | null;
           is_recurring_generated?: boolean;
           recurring_expense_id?: string | null;
+          receipt_url?: string | null;
+          receipt_path?: string | null;
+          payee_staff_membership_id?: string | null;
+          payee_name?: string | null;
           created_by?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["expenses"]["Insert"]>;

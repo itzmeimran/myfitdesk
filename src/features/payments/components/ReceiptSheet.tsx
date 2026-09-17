@@ -143,6 +143,7 @@ export function ReceiptSheet({
   baseAmountMinor,
   gstPercent,
   gstAmountMinor,
+  balanceDueMinor,
   autoWhatsAppReceipts,
   autoReceiptStatus,
 }: {
@@ -206,6 +207,11 @@ export function ReceiptSheet({
   baseAmountMinor?: number | null;
   gstPercent?: number | null;
   gstAmountMinor?: number | null;
+  /** What's still owed on the membership this payment paid toward, after
+   * this payment — resolved server-side by the page rendering this sheet
+   * (payment-context.ts's outstandingMinor, or the same subtraction from
+   * subscription_paid_minor). Omitted/0/null shows no "Balance due" row. */
+  balanceDueMinor?: number | null;
 }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -256,6 +262,7 @@ export function ReceiptSheet({
         baseAmountMinor,
         gstPercent,
         gstAmountMinor,
+        balanceDueMinor,
       }),
     [
       gymName,
@@ -288,6 +295,7 @@ export function ReceiptSheet({
       baseAmountMinor,
       gstPercent,
       gstAmountMinor,
+      balanceDueMinor,
     ],
   );
 

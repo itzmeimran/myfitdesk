@@ -57,6 +57,19 @@ export function GymProfileForm({
   const [pincode, setPincode] = useState(postalCode ?? "");
   const errors = formState.fieldErrors;
 
+  // Gym identity fields are collected once (at onboarding) and locked
+  // afterward — organizations_lock_identity_fields (a database trigger) is
+  // what actually enforces this; these render read-only so the form never
+  // even submits an input for one that's already set, matching the
+  // server's own "present means first-time set" assumption
+  // (updateGymProfile). A gym that onboarded before this feature existed
+  // still has these columns null and can fill them in once, right here.
+  const addressLocked = Boolean(address);
+  const geoLocked = Boolean(country && state && city && postalCode);
+  const lockedNote = (
+    <span className="text-[10px] text-mute">Set during onboarding — contact MyFitDesk Admin to change.</span>
+  );
+
   function handleCityChange(nextCity: string) {
     setSelectedCity(nextCity);
     const autoPin = pincodeForCity(selectedCountry, selectedState, nextCity);
@@ -81,19 +94,11 @@ export function GymProfileForm({
         Gym profile
       </span>
 
-      <label className="flex flex-col gap-1.5">
-        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-          Gym name
-          <RequiredMark />
-        </span>
-        <input
-          name="name"
-          defaultValue={name}
-          required
-          className={inputClass(!!errors.name)}
-        />
-        {errors.name ? <span className="text-[10px] font-semibold text-accent">{errors.name}</span> : null}
-      </label>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Gym name</span>
+        <p className={`${inputClass(false)} text-mute2`}>{name}</p>
+        {lockedNote}
+      </div>
 
       <div className="grid grid-cols-2 gap-2.5">
         <label className="flex flex-col gap-1.5">
@@ -161,128 +166,151 @@ export function GymProfileForm({
         ) : null}
       </label>
 
-      <label className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-1.5">
         <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
           Street address
-          <RequiredMark />
+          {addressLocked ? null : <RequiredMark />}
         </span>
-        <textarea
-          name="address"
-          rows={2}
-          defaultValue={address ?? ""}
-          placeholder="2nd Floor, 100 Ft Road, Indiranagar"
-          required
-          className={`${inputClass(!!errors.address)} resize-none leading-relaxed`}
-        />
-        {errors.address ? <span className="text-[10px] font-semibold text-accent">{errors.address}</span> : null}
-      </label>
-
-      <label className="flex flex-col gap-1.5">
-        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-          Country
-          <RequiredMark />
-        </span>
-        <select
-          name="country"
-          value={selectedCountry}
-          onChange={(e) => {
-            setSelectedCountry(e.target.value);
-            setSelectedState("");
-            setSelectedCity("");
-          }}
-          required
-          className={inputClass(!!errors.country)}
-        >
-          <option value="">Select country</option>
-          {Object.keys(GEO).map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-        {errors.country ? <span className="text-[10px] font-semibold text-accent">{errors.country}</span> : null}
-      </label>
-
-      <div className="grid grid-cols-2 gap-2.5">
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-            State
-            <RequiredMark />
-          </span>
-          <select
-            name="state"
-            value={selectedState}
-            onChange={(e) => {
-              setSelectedState(e.target.value);
-              setSelectedCity("");
-            }}
-            disabled={!selectedCountry}
-            required
-            className={`${inputClass(!!errors.state)} disabled:opacity-50`}
-          >
-            <option value="">Select state</option>
-            {statesFor(selectedCountry).map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-          {errors.state ? <span className="text-[10px] font-semibold text-accent">{errors.state}</span> : null}
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-            City
-            <RequiredMark />
-          </span>
-          {/* P4.6: free text with suggestions, not a closed <select> — a
-              state has a genuinely fixed, enumerable set of divisions, but
-              a city list can never be exhaustive. The old strict dropdown
-              meant a real gym in any town not on that short curated list
-              (i.e. almost anywhere outside a handful of major cities)
-              could not save a valid address at all. `citiesFor()` still
-              feeds the datalist for convenience/autofill, but any typed
-              value is accepted — see the matching relaxation server-side
-              in updateGymProfile. */}
-          <input
-            name="city"
-            list="city-options"
-            value={selectedCity}
-            onChange={(e) => handleCityChange(e.target.value)}
-            disabled={!selectedState}
-            required
-            placeholder={selectedState ? "e.g. Kadapa" : "Select a state first"}
-            className={`${inputClass(!!errors.city)} disabled:opacity-50`}
-          />
-          <datalist id="city-options">
-            {citiesFor(selectedCountry, selectedState).map((c) => (
-              <option key={c} value={c} />
-            ))}
-          </datalist>
-          {errors.city ? <span className="text-[10px] font-semibold text-accent">{errors.city}</span> : null}
-        </label>
+        {addressLocked ? (
+          <>
+            <p className={`${inputClass(false)} whitespace-pre-line text-mute2`}>{address}</p>
+            {lockedNote}
+          </>
+        ) : (
+          <>
+            <textarea
+              name="address"
+              rows={2}
+              defaultValue={address ?? ""}
+              placeholder="2nd Floor, 100 Ft Road, Indiranagar"
+              required
+              className={`${inputClass(!!errors.address)} resize-none leading-relaxed`}
+            />
+            {errors.address ? <span className="text-[10px] font-semibold text-accent">{errors.address}</span> : null}
+          </>
+        )}
       </div>
 
-      <label className="flex flex-col gap-1.5">
-        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-          Postal code
-          <RequiredMark />
-        </span>
-        <input
-          name="postalCode"
-          value={pincode}
-          onChange={(e) => handlePincodeChange(e.target.value)}
-          inputMode="numeric"
-          maxLength={6}
-          placeholder="560038"
-          required
-          className={`${inputClass(!!errors.postalCode || (pincode.length === 6 && !isValidIndianPincode(pincode)))} tracking-[0.08em]`}
-        />
-        {errors.postalCode ? (
-          <span className="text-[10px] font-semibold text-accent">{errors.postalCode}</span>
-        ) : pincode.length === 6 && !isValidIndianPincode(pincode) && selectedCountry === "India" ? (
-          <span className="text-[10px] font-semibold text-accent">That doesn&apos;t look like a valid PIN code.</span>
-        ) : null}
-      </label>
+      {geoLocked ? (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+            Country / state / city / postal code
+          </span>
+          <p className={`${inputClass(false)} text-mute2`}>
+            {city}, {state}, {country} · {postalCode}
+          </p>
+          {lockedNote}
+        </div>
+      ) : (
+        <>
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+              Country
+              <RequiredMark />
+            </span>
+            <select
+              name="country"
+              value={selectedCountry}
+              onChange={(e) => {
+                setSelectedCountry(e.target.value);
+                setSelectedState("");
+                setSelectedCity("");
+              }}
+              required
+              className={inputClass(!!errors.country)}
+            >
+              <option value="">Select country</option>
+              {Object.keys(GEO).map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+            {errors.country ? <span className="text-[10px] font-semibold text-accent">{errors.country}</span> : null}
+          </label>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+                State
+                <RequiredMark />
+              </span>
+              <select
+                name="state"
+                value={selectedState}
+                onChange={(e) => {
+                  setSelectedState(e.target.value);
+                  setSelectedCity("");
+                }}
+                disabled={!selectedCountry}
+                required
+                className={`${inputClass(!!errors.state)} disabled:opacity-50`}
+              >
+                <option value="">Select state</option>
+                {statesFor(selectedCountry).map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+              {errors.state ? <span className="text-[10px] font-semibold text-accent">{errors.state}</span> : null}
+            </label>
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+                City
+                <RequiredMark />
+              </span>
+              {/* P4.6: free text with suggestions, not a closed <select> — a
+                  state has a genuinely fixed, enumerable set of divisions, but
+                  a city list can never be exhaustive. The old strict dropdown
+                  meant a real gym in any town not on that short curated list
+                  (i.e. almost anywhere outside a handful of major cities)
+                  could not save a valid address at all. `citiesFor()` still
+                  feeds the datalist for convenience/autofill, but any typed
+                  value is accepted — see the matching relaxation server-side
+                  in updateGymProfile. */}
+              <input
+                name="city"
+                list="city-options"
+                value={selectedCity}
+                onChange={(e) => handleCityChange(e.target.value)}
+                disabled={!selectedState}
+                required
+                placeholder={selectedState ? "e.g. Kadapa" : "Select a state first"}
+                className={`${inputClass(!!errors.city)} disabled:opacity-50`}
+              />
+              <datalist id="city-options">
+                {citiesFor(selectedCountry, selectedState).map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+              {errors.city ? <span className="text-[10px] font-semibold text-accent">{errors.city}</span> : null}
+            </label>
+          </div>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+              Postal code
+              <RequiredMark />
+            </span>
+            <input
+              name="postalCode"
+              value={pincode}
+              onChange={(e) => handlePincodeChange(e.target.value)}
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="560038"
+              required
+              className={`${inputClass(!!errors.postalCode || (pincode.length === 6 && !isValidIndianPincode(pincode)))} tracking-[0.08em]`}
+            />
+            {errors.postalCode ? (
+              <span className="text-[10px] font-semibold text-accent">{errors.postalCode}</span>
+            ) : pincode.length === 6 && !isValidIndianPincode(pincode) && selectedCountry === "India" ? (
+              <span className="text-[10px] font-semibold text-accent">That doesn&apos;t look like a valid PIN code.</span>
+            ) : null}
+          </label>
+        </>
+      )}
 
       {formState.formError ? (
         <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
