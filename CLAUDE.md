@@ -5198,6 +5198,54 @@ effect. Reproduced directly in a real signed-in browser against the live product
   and `FB.login` fires, but not enough to complete a real signup) — that still needs a real Meta App
   ID/Configuration ID, already covered by this file's existing WhatsApp verification notes.
 
+### Migration reconciliation (2026-09-17) — 0072/0073 applied via Supabase MCP; several "not applied" notes above were stale
+
+This session had real Supabase MCP access (`execute_sql`/`apply_migration`/`get_advisors`), so rather
+than trust `list_migrations` (which only reflects the CLI/MCP-tracked history and misses the many
+migrations in this file that were applied by pasting raw SQL into the dashboard's SQL Editor without
+a matching `supabase_migrations.schema_migrations` row) or this file's own prior "not applied" notes,
+every migration from `0058` onward was checked directly against live schema — the actual columns/
+functions/constraints each one creates, not bookkeeping.
+
+**Found already live, contradicting what this file said above** (the owner had applied these via the
+SQL Editor at some point after the sessions that wrote those notes, without updating this file):
+`0065` (`whatsapp_credit_purchases`, `settle_whatsapp_credit_purchase`), `0069` (WhatsApp auto
+notifications — `auto_notifications_enabled`, the `subscription_id`/`reminder_offset_days` reminder
+identity, the `payments (id, organization_id)` composite key), `0070` (`hide_financial_amounts`) and
+`0071` (the `notifications_select` policy narrowed to `created_by`) were all already applied — this
+file's own "not applied"/"not independently re-confirmed" lines under those sections are stale as of
+this date. **Their code paths can now actually fire in production**, including WhatsApp auto
+reminders/receipts once a gym connects a number — this wasn't true when those sections were written.
+
+**Genuinely missing, and applied by this session**:
+- **`0072_bulk_communication_claim`** — `claim_bulk_communication_recipients`/
+  `release_bulk_communication_claims` didn't exist; `bulk_communication_recipients.claimed_at` didn't
+  exist. This is the fix for the permanent-stall bug described in that migration's own section above
+  (a bulk reminder run past one batch would send its first `BATCH_SIZE` and then silently wedge
+  forever). Applied via `mcp__supabase__apply_migration`.
+- **`0073_expiry_watch_reminder`** — `whatsapp_integrations.expired_reminder_enabled` didn't exist,
+  and the `reminder_offset_days` check constraint still only allowed positive values (before-expiry).
+  This file had no section at all documenting `0073` before this entry — it was written by a prior
+  session but never described here. It adds the automatic "membership expired" WhatsApp message
+  (independent of the before-expiry ladder), reusing 0069's queue/dedupe/credit machinery with a
+  negative offset. Applied via `mcp__supabase__apply_migration`.
+
+**Verified after applying**: both new functions exist, `bulk_communication_recipients.claimed_at` and
+`whatsapp_integrations.expired_reminder_enabled` both exist, the offset check now accepts values down
+to -60, and — the specific trap this project's header calls out — `has_function_privilege` confirms
+`claim_bulk_communication_recipients`/`release_bulk_communication_claims` are `anon`=false/
+`authenticated`=true (both revokes landed correctly). `get_advisors(security)` shows nothing new: every
+finding is pre-existing (the admin-app's own SECURITY DEFINER RPCs, the long-accepted `citext`/
+`btree_gist`-in-`public` warnings from the L-4 decision, and system tables with RLS-enabled-no-policy
+by design). **All migration files 0001 through 0073 are now confirmed applied to the live project** —
+this is the first time that's been true for the full 0058–0073 range from inside a single session
+with the receipts to prove it, rather than pieced together from each session's own separate note.
+
+**Not done here**: no app code changed, and no browser click-through — this was purely reconciling
+database state with the repo's migration files. The WhatsApp send paths that `0069`/`0073` unlock
+still need a connected number (Meta App ID + v4 Configuration ID) before anything actually sends; see
+the WhatsApp sections above for what that needs.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
