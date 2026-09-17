@@ -217,65 +217,70 @@ export default async function PaymentsPage({
   ];
   const activePreset = sp.range === "today" || sp.range === "week" || sp.range === "month" ? sp.range : null;
 
+  // One row: quick presets on the left, the custom range on the right —
+  // wraps to stack (presets, then the custom form) on a narrow/mobile
+  // viewport rather than squeezing both onto one unreadable line.
   const dateFilterRow = (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-1.5">
-        {DATE_QUICK_FILTERS.map((f) => (
-          <Link
-            key={f.preset}
-            href={paymentsHref({ range: f.preset, from: undefined, to: undefined })}
-            className={`flex min-h-[36px] items-center justify-center border-[1.5px] px-3 text-[11.5px] font-bold transition-colors ${
-              activePreset === f.preset ? "border-ink bg-ink text-paper" : "border-line text-mute hover:border-ink hover:text-ink"
-            }`}
-          >
-            {f.label}
-          </Link>
-        ))}
-        {dateFilter ? (
-          <Link
-            href={paymentsHref({ range: undefined, from: undefined, to: undefined })}
-            className="flex min-h-[36px] items-center justify-center px-2.5 text-[11.5px] font-bold text-accent"
-          >
-            Clear dates
-          </Link>
-        ) : null}
-      </div>
-      <form
-        action="/dashboard/payments"
-        method="GET"
-        className="flex flex-wrap items-center gap-2"
-      >
-        <input type="hidden" name="branch" value={ctx.currentBranch.id} />
-        {duesOnly ? <input type="hidden" name="dues" value="1" /> : null}
-        {method ? <input type="hidden" name="method" value={method} /> : null}
-        <input type="hidden" name="range" value="custom" />
-        <label className="flex items-center gap-1.5 text-[11px] text-mute">
-          From
-          <input
-            type="date"
-            name="from"
-            defaultValue={sp.range === "custom" ? sp.from : undefined}
-            max={sp.range === "custom" ? sp.to : undefined}
-            className="min-h-[36px] border-[1.5px] border-line bg-paper px-2 text-[12px] outline-none focus:border-ink"
-          />
-        </label>
-        <label className="flex items-center gap-1.5 text-[11px] text-mute">
-          To
-          <input
-            type="date"
-            name="to"
-            defaultValue={sp.range === "custom" ? sp.to : undefined}
-            min={sp.range === "custom" ? sp.from : undefined}
-            className="min-h-[36px] border-[1.5px] border-line bg-paper px-2 text-[12px] outline-none focus:border-ink"
-          />
-        </label>
-        <button
-          type="submit"
-          className="flex min-h-[36px] items-center justify-center border-[1.5px] border-ink bg-ink px-3.5 text-[11.5px] font-bold text-paper transition-colors hover:bg-paper hover:text-ink"
+      <div className="flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {DATE_QUICK_FILTERS.map((f) => (
+            <Link
+              key={f.preset}
+              href={paymentsHref({ range: f.preset, from: undefined, to: undefined })}
+              className={`flex min-h-[36px] items-center justify-center border-[1.5px] px-3 text-[11.5px] font-bold transition-colors ${
+                activePreset === f.preset ? "border-ink bg-ink text-paper" : "border-line text-mute hover:border-ink hover:text-ink"
+              }`}
+            >
+              {f.label}
+            </Link>
+          ))}
+          {dateFilter ? (
+            <Link
+              href={paymentsHref({ range: undefined, from: undefined, to: undefined })}
+              className="flex min-h-[36px] items-center justify-center px-2.5 text-[11.5px] font-bold text-accent"
+            >
+              Clear dates
+            </Link>
+          ) : null}
+        </div>
+        <form
+          action="/dashboard/payments"
+          method="GET"
+          className="flex flex-wrap items-center gap-2"
         >
-          Apply
-        </button>
-      </form>
+          <input type="hidden" name="branch" value={ctx.currentBranch.id} />
+          {duesOnly ? <input type="hidden" name="dues" value="1" /> : null}
+          {method ? <input type="hidden" name="method" value={method} /> : null}
+          <input type="hidden" name="range" value="custom" />
+          <label className="flex items-center gap-1.5 text-[11px] text-mute">
+            From
+            <input
+              type="date"
+              name="from"
+              defaultValue={sp.range === "custom" ? sp.from : undefined}
+              max={sp.range === "custom" ? sp.to : undefined}
+              className="min-h-[36px] border-[1.5px] border-line bg-paper px-2 text-[12px] outline-none focus:border-ink"
+            />
+          </label>
+          <label className="flex items-center gap-1.5 text-[11px] text-mute">
+            To
+            <input
+              type="date"
+              name="to"
+              defaultValue={sp.range === "custom" ? sp.to : undefined}
+              min={sp.range === "custom" ? sp.from : undefined}
+              className="min-h-[36px] border-[1.5px] border-line bg-paper px-2 text-[12px] outline-none focus:border-ink"
+            />
+          </label>
+          <button
+            type="submit"
+            className="flex min-h-[36px] items-center justify-center border-[1.5px] border-ink bg-ink px-3.5 text-[11.5px] font-bold text-paper transition-colors hover:bg-paper hover:text-ink"
+          >
+            Apply
+          </button>
+        </form>
+      </div>
       {dateFilter?.wasReversed ? (
         <p className="text-[11px] text-mute">From/to were reversed — showing {dateFilter.fromIso} to {dateFilter.toIso}.</p>
       ) : null}
@@ -420,8 +425,6 @@ export default async function PaymentsPage({
         </Link>
       ) : null}
 
-      {dateFilterRow}
-
       {showFinancials ? (
         <KpiBand
           heroFill="accent"
@@ -464,6 +467,8 @@ export default async function PaymentsPage({
           Payments you recorded. Branch totals are visible to the gym owner.
         </p>
       )}
+
+      {dateFilterRow}
 
       {payments.length === 0 ? (
         <>

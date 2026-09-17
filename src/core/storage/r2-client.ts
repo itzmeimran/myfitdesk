@@ -42,3 +42,22 @@ export function r2Client(): { client: S3Client; bucket: string } {
   }
   return { client: cachedClient.client, bucket };
 }
+
+/**
+ * Resolves the app-wide `AVATAR_STORAGE_PROVIDER` switch into an actual
+ * provider choice for one dual-provider storage module (member avatars, ID
+ * cards, gym logos, expense receipts). "auto" (the default) prefers R2
+ * whenever it's actually usable — Supabase Storage is the fallback for a
+ * deployment that hasn't finished setting up R2, never the other way round.
+ * An explicit "r2" or "supabase" in env always wins, for a deployment that
+ * wants to pin one side (e.g. to keep reading data that only ever lived in
+ * Supabase). `r2Ready` lets a caller require more than the four core R2
+ * vars — gym logos also need `R2_PUBLIC_URL_BASE`, which member avatars and
+ * ID cards don't (see gym-logo-storage.ts).
+ */
+export function resolveStorageProvider(r2Ready: boolean = isR2Configured()): "r2" | "supabase" {
+  const explicit = serverEnv.AVATAR_STORAGE_PROVIDER;
+  if (explicit === "r2") return "r2";
+  if (explicit === "supabase") return "supabase";
+  return r2Ready ? "r2" : "supabase";
+}

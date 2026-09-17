@@ -89,11 +89,15 @@ const serverEnvSchema = z.object({
   // provider refuses with a clear error rather than emitting a URL that
   // will 403.
   R2_PUBLIC_URL_BASE: z.string().url().optional(),
-  // "supabase" (default) or "r2" — which provider every *new* avatar/gym-logo
-  // write goes to. Not per-record; see avatar-storage.ts's own doc comment
-  // for why flipping this requires the R2 migration to be fully verified
-  // first.
-  AVATAR_STORAGE_PROVIDER: z.enum(["supabase", "r2"]).default("supabase"),
+  // "auto" (default) prefers R2 for every *new* avatar/ID-card/gym-logo/
+  // expense-receipt write whenever R2 is actually configured, falling back
+  // to Supabase Storage only when it isn't — see
+  // src/core/storage/r2-client.ts's resolveStorageProvider(). "supabase" or
+  // "r2" pins one side explicitly regardless of what's configured — useful
+  // for a deployment that wants to keep reading data that only ever lived
+  // in one provider. Not per-record; see avatar-storage.ts's own doc
+  // comment.
+  AVATAR_STORAGE_PROVIDER: z.enum(["auto", "supabase", "r2"]).default("auto"),
 });
 
 const parsed = serverEnvSchema.safeParse({

@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { serverEnv } from "@/core/config/server";
+import { resolveStorageProvider } from "./r2-client";
 import { supabaseAvatarProvider } from "./providers/supabase-avatar-provider";
 import { r2AvatarProvider } from "./providers/r2-avatar-provider";
 import type { AvatarStorageProvider } from "./providers/avatar-provider";
@@ -13,21 +13,21 @@ import type { AvatarStorageProvider } from "./providers/avatar-provider";
  * `providers/*` knows whether a photo lives in Supabase Storage or
  * Cloudflare R2.
  *
- * One process-wide switch, `AVATAR_STORAGE_PROVIDER`, decides which
- * provider every *new* write goes to. It is NOT a per-record setting —
- * flipping it to "r2" means every existing member's avatar must already
- * have been copied into R2 under the identical key first (see
- * scripts/migrate-avatars-to-r2.mjs), or that member's photo will 404 the
- * moment this switch changes, since getMemberAvatarUrl() always resolves a
- * bare key through the *currently active* provider. This is a deliberate
- * simplification over a per-record "which provider wrote this" column:
- * the object key format is identical across both providers
- * (`{organization_id}/members/{member_id}.webp`), so once migration is
- * 100% verified there is nothing left for a per-record flag to distinguish.
- * Do not flip this in production before the migration report says so.
+ * `resolveStorageProvider()` (see r2-client.ts) decides which provider
+ * every *new* write goes to — R2 by default whenever it's configured,
+ * Supabase Storage only as a fallback. It is NOT a per-record setting —
+ * every existing member's avatar must already have been copied into R2
+ * under the identical key first (see scripts/migrate-avatars-to-r2.mjs), or
+ * that member's photo will 404 once R2 becomes active, since
+ * getMemberAvatarUrl() always resolves a bare key through the *currently
+ * active* provider. This is a deliberate simplification over a per-record
+ * "which provider wrote this" column: the object key format is identical
+ * across both providers (`{organization_id}/members/{member_id}.webp`), so
+ * once migration is verified there is nothing left for a per-record flag
+ * to distinguish.
  */
 function activeProvider(): AvatarStorageProvider {
-  return serverEnv.AVATAR_STORAGE_PROVIDER === "r2" ? r2AvatarProvider : supabaseAvatarProvider;
+  return resolveStorageProvider() === "r2" ? r2AvatarProvider : supabaseAvatarProvider;
 }
 
 /**

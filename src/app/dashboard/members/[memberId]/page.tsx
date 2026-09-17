@@ -5,6 +5,7 @@ import { createClient } from "@/core/db/server-client";
 import { getMemberById } from "@/features/members/queries";
 import { getMemberAvatarUrl } from "@/core/storage/avatar-storage";
 import { getMemberIdCardUrl } from "@/core/storage/id-card-storage";
+import { isPdfPath } from "@/core/storage/avatar-limits";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { listActivePlans, listSubscriptionsForMember } from "@/features/subscriptions/queries";
 import { listPlanGroups } from "@/features/plans/queries";
@@ -240,20 +241,6 @@ export default async function MemberDetailPage({
           <div className="flex min-w-0 items-center gap-3">
             <Avatar url={avatarDisplayUrl} name={memberName} size={56} />
             <div className="flex min-w-0 flex-col gap-1">
-              {currentSub ? (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={`w-fit px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(membershipStatus)}`}
-                  >
-                    {membershipStatus}
-                  </span>
-                  {balanceDueForCurrentTermMinor > 0 ? (
-                    <span className="w-fit bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
-                      {formatMinor(balanceDueForCurrentTermMinor, currentSub.currency)} due
-                    </span>
-                  ) : null}
-                </div>
-              ) : null}
               <h1 className="truncate font-display text-[22px] leading-tight tracking-[-0.02em] text-paper md:text-[26px]">
                 {memberName}
               </h1>
@@ -264,24 +251,40 @@ export default async function MemberDetailPage({
             </div>
           </div>
 
-          {member.phone_e164 ? (
-            <div className="flex flex-shrink-0 gap-2">
-              <a
-                href={`tel:${member.phone_e164}`}
-                className="press-scale flex min-h-[40px] items-center justify-center gap-1.5 border-[1.5px] border-paper/30 px-3 text-[11.5px] font-bold text-paper transition-colors hover:border-paper"
-              >
-                <CallIcon size={13} aria-hidden /> {formatE164ForDisplay(member.phone_e164)}
-              </a>
-              <a
-                href={`https://wa.me/${member.phone_e164.replace("+", "")}`}
-                target="_blank"
-                rel="noreferrer"
-                className="press-scale flex min-h-[40px] items-center justify-center gap-1.5 bg-hi px-3 text-[11.5px] font-bold text-ink transition-colors hover:bg-paper"
-              >
-                <WhatsAppIcon size={13} aria-hidden /> Message
-              </a>
-            </div>
-          ) : null}
+          <div className="flex flex-shrink-0 flex-col items-end gap-2">
+            {currentSub ? (
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                <span
+                  className={`w-fit px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(membershipStatus)}`}
+                >
+                  {membershipStatus}
+                </span>
+                {balanceDueForCurrentTermMinor > 0 ? (
+                  <span className="w-fit bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
+                    {formatMinor(balanceDueForCurrentTermMinor, currentSub.currency)} due
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+            {member.phone_e164 ? (
+              <div className="flex flex-shrink-0 gap-2">
+                <a
+                  href={`tel:${member.phone_e164}`}
+                  className="press-scale flex min-h-[40px] items-center justify-center gap-1.5 border-[1.5px] border-paper/30 px-3 text-[11.5px] font-bold text-paper transition-colors hover:border-paper"
+                >
+                  <CallIcon size={13} aria-hidden /> {formatE164ForDisplay(member.phone_e164)}
+                </a>
+                <a
+                  href={`https://wa.me/${member.phone_e164.replace("+", "")}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="press-scale flex min-h-[40px] items-center justify-center gap-1.5 bg-hi px-3 text-[11.5px] font-bold text-ink transition-colors hover:bg-paper"
+                >
+                  <WhatsAppIcon size={13} aria-hidden /> Message
+                </a>
+              </div>
+            ) : null}
+          </div>
         </div>
       </div>
 
@@ -389,6 +392,30 @@ export default async function MemberDetailPage({
           </>
         )}
       </div>
+
+      {idCardDisplayUrl ? (
+        <a
+          href={idCardDisplayUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="press-scale flex w-fit items-center gap-3 border-[1.5px] border-line p-2.5 transition-colors hover:border-accent"
+        >
+          <span className="flex h-12 w-[72px] flex-shrink-0 items-center justify-center overflow-hidden border border-line bg-sand">
+            {isPdfPath(idCardDisplayUrl) ? (
+              <CardIcon size={18} className="text-mute" aria-hidden />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element -- a short-lived signed R2 URL, not something next/image should cache
+              <img src={idCardDisplayUrl} alt="Member ID card" className="h-full w-full object-cover" />
+            )}
+          </span>
+          <span className="flex flex-col gap-0.5">
+            <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">ID card</span>
+            <span className="text-[11.5px] font-bold text-accent">
+              View full {isPdfPath(idCardDisplayUrl) ? "PDF" : "size"}
+            </span>
+          </span>
+        </a>
+      ) : null}
 
       <EnrolledClassesSection
         subscriptions={subscriptions}

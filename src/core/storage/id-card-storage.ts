@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { serverEnv } from "@/core/config/server";
+import { resolveStorageProvider } from "./r2-client";
 import { supabaseAvatarProvider } from "./providers/supabase-avatar-provider";
 import { r2AvatarProvider } from "./providers/r2-avatar-provider";
 import type { AvatarStorageProvider } from "./providers/avatar-provider";
@@ -23,7 +23,7 @@ import type { AvatarStorageProvider } from "./providers/avatar-provider";
  * passes the exact same policy with no storage-side migration needed.
  */
 function activeProvider(): AvatarStorageProvider {
-  return serverEnv.AVATAR_STORAGE_PROVIDER === "r2" ? r2AvatarProvider : supabaseAvatarProvider;
+  return resolveStorageProvider() === "r2" ? r2AvatarProvider : supabaseAvatarProvider;
 }
 
 /** `{organization_id}/members/{member_id}/id-card.{ext}` — deliberately

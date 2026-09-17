@@ -107,14 +107,23 @@ export function MemberIdCardUpload({
             href={previewUrl}
             target="_blank"
             rel="noopener noreferrer"
+            title="Open the full PDF"
             className="flex h-full w-full flex-col items-center justify-center gap-0.5 text-mute"
           >
             <CardIcon size={18} aria-hidden />
             <span className="text-[8px] font-bold uppercase tracking-[0.08em]">PDF</span>
           </a>
         ) : previewUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element -- a short-lived signed/blob URL, not something next/image should cache
-          <img src={previewUrl} alt="Member ID card" className="h-full w-full object-cover" />
+          <a
+            href={previewUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="View the full-size ID card"
+            className="flex h-full w-full"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element -- a short-lived signed/blob URL, not something next/image should cache */}
+            <img src={previewUrl} alt="Member ID card" className="h-full w-full object-cover" />
+          </a>
         ) : (
           <CardIcon size={20} className="text-mute3" aria-hidden />
         )}

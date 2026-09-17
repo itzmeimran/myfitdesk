@@ -27,7 +27,15 @@ export function PageHeader({
         </h1>
         {subtitle ? <p className="mt-2 text-[12.5px] leading-relaxed text-mute">{subtitle}</p> : null}
       </div>
-      {actions ? <div className="flex flex-wrap items-center gap-2.5">{actions}</div> : null}
+      {actions ? (
+        // ml-auto (not just the parent's justify-between) so the actions
+        // stay pinned to the right edge even when they wrap onto their own
+        // line below the title on a narrow/mobile viewport — a lone
+        // flex-wrap line with justify-between otherwise settles at the
+        // start, which is what left-aligned "Add payment"/"Export" on
+        // mobile.
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2.5">{actions}</div>
+      ) : null}
     </div>
   );
 }
