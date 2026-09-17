@@ -129,12 +129,27 @@ export function PeriodSelector({
         </div>
 
         {branches.length > 1 ? (
-          <div className="flex border-[1.5px] border-line" role="group" aria-label="Branch scope">
+          // `flex-wrap` lets "All branches" drop to its own row rather than
+          // being forced off the edge of the screen. That alone isn't
+          // enough, though: a branch name with no spaces at all (a single
+          // long compound business name) has no word-wrap opportunity, and
+          // a flex container's *max-content* size — what the browser uses
+          // to decide whether/how to size this group — is defined as the
+          // width text would take with NO wrapping at all, regardless of
+          // `break-words`/`overflow-wrap`, which only ever affects the
+          // *minimum* content size. Left uncapped, that single word's real
+          // (huge) unbroken width leaks into this group's sizing and pushes
+          // "All branches" past the viewport. `max-w-[55vw]` bounds it to a
+          // real, finite number so the browser never has to reason about
+          // "how wide would this be unwrapped" in the first place — real
+          // branch names (which do have spaces) are never affected, since
+          // they're nowhere near this width on any screen this cap applies to.
+          <div className="flex flex-wrap border-[1.5px] border-line" role="group" aria-label="Branch scope">
             <button
               type="button"
               onClick={() => push({ scope: "branch" })}
               aria-pressed={scope === "branch"}
-              className={`min-h-[38px] px-3 text-[11px] font-bold transition-colors ${
+              className={`min-h-[38px] min-w-0 max-w-[55vw] break-words px-3 text-[11px] font-bold transition-colors ${
                 scope === "branch" ? "bg-ink text-paper" : "text-mute hover:bg-sand/60 hover:text-ink"
               }`}
             >
@@ -144,7 +159,7 @@ export function PeriodSelector({
               type="button"
               onClick={() => push({ scope: "all" })}
               aria-pressed={scope === "all"}
-              className={`min-h-[38px] px-3 text-[11px] font-bold transition-colors ${
+              className={`min-h-[38px] flex-shrink-0 px-3 text-[11px] font-bold transition-colors ${
                 scope === "all" ? "bg-ink text-paper" : "text-mute hover:bg-sand/60 hover:text-ink"
               }`}
             >

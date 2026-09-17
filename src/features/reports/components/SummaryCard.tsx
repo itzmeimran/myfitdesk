@@ -35,7 +35,7 @@ export function SummaryCard({
 }) {
   return (
     <div
-      className={`flex min-h-[104px] flex-col justify-between gap-2 border-[1.5px] p-3 ${
+      className={`flex min-h-[104px] min-w-0 flex-col justify-between gap-2 border-[1.5px] p-3 ${
         hero
           ? "border-accent bg-accent text-paper"
           : emphasis
@@ -44,13 +44,19 @@ export function SummaryCard({
       }`}
     >
       <span
-        className={`text-[9px] font-bold uppercase leading-tight tracking-[0.12em] ${
+        className={`break-words text-[9px] font-bold uppercase leading-tight tracking-[0.12em] ${
           hero ? "text-on-accent" : "text-mute"
         }`}
       >
         {label}
       </span>
-      <span className={`font-display text-[19px] leading-none tracking-[-0.025em] ${hero ? "text-paper" : ""}`}>
+      {/* `value` is often business data (a branch, plan or category name),
+          not a fixed label — `break-words` keeps a name with no spaces at
+          all from forcing this card, and the grid row it sits in, wider
+          than the viewport. */}
+      <span
+        className={`break-words font-display text-[19px] leading-none tracking-[-0.025em] ${hero ? "text-paper" : ""}`}
+      >
         {value}
       </span>
       {/* A hint used to render only when there was NO comparison, so a card
@@ -59,12 +65,16 @@ export function SummaryCard({
           leaving "NET REVENUE" on screen with nothing accounting for it.
           Both now show, hint beneath the delta. */}
       {comparison || hint ? (
-        <span className="flex flex-col gap-0.5">
+        <span className="flex min-w-0 flex-col gap-0.5">
           {comparison ? (
             <DeltaLine comparison={comparison} comparisonLabel={comparisonLabel ?? "previous period"} hero={hero} />
           ) : null}
+          {/* Hints often embed a business name too (e.g. "{category} · {date}") —
+              same break-words reasoning as `value` above. */}
           {hint ? (
-            <span className={`text-[10px] leading-snug ${hero ? "text-on-accent" : "text-mute"}`}>{hint}</span>
+            <span className={`break-words text-[10px] leading-snug ${hero ? "text-on-accent" : "text-mute"}`}>
+              {hint}
+            </span>
           ) : null}
         </span>
       ) : (
