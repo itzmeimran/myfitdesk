@@ -70,6 +70,14 @@ body {
   background-size: 200% 100%;
   animation: shimmer 1.4s linear infinite;
 }
+/* Same shimmer, tuned for a dark (bg-ink) surface — the member-detail
+   header card and anywhere else a skeleton sits on `--ink` rather than
+   `--paper`/`--sand`. */
+.skeleton-shimmer-dark {
+  background: linear-gradient(90deg, var(--inkline) 25%, var(--ink2) 50%, var(--inkline) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
 
 /* Shared tasteful micro-interactions — kept in one place and gated behind
    prefers-reduced-motion here (rather than per-component) so every consumer

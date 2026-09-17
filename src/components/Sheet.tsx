@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import { CancelIcon, NextIcon, type IconType } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
@@ -22,6 +23,17 @@ export function Sheet({
   children: React.ReactNode;
   maxHeightClassName?: string;
 }) {
+  // Locks the page underneath so it can't be scrolled behind the sheet — the
+  // sheet's own panel stays scrollable via its `overflow-y-auto` below.
+  useEffect(() => {
+    if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open]);
+
   if (!open) return null;
 
   return (

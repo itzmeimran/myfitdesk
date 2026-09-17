@@ -75,6 +75,36 @@ export function ReportTable({ data }: { data: ReportTableData }) {
   const dateFilterActive = Boolean(dateFrom || dateTo);
   const hasRows = data.columns.length > 0 && data.rows.length > 0;
 
+  // The table wrapper below is `overflow-x-auto` at 560px min-width — on a
+  // phone that's *always* wider than the viewport, so every report table is
+  // horizontally scrollable there. The app hides scrollbars everywhere
+  // (globals.css), so with no other cue the cut-off last column reads as a
+  // layout bug rather than "swipe for more" — confirmed by screenshot: the
+  // amount column was sliced mid-digit with nothing suggesting more was
+  // there. These two edge fades (plus a chevron) make the scrollability
+  // visible, and clear themselves once you've actually scrolled that way.
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [scrollState, setScrollState] = useState({ left: false, right: false });
+
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const update = () => {
+      setScrollState({
+        left: el.scrollLeft > 4,
+        right: el.scrollWidth - el.clientWidth - el.scrollLeft > 4,
+      });
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => {
+      el.removeEventListener("scroll", update);
+      observer.disconnect();
+    };
+  }, [filteredRows]);
+
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -160,59 +190,86 @@ export function ReportTable({ data }: { data: ReportTableData }) {
         ) : null}
       </div>
 
-      <div className="overflow-x-auto border-[1.5px] border-line bg-paper">
-        {!hasRows ? (
-          <p className="px-4 py-8 text-center text-[12px] text-mute">{data.emptyMessage}</p>
-        ) : filteredRows.length === 0 ? (
-          <p className="px-4 py-8 text-center text-[12px] text-mute">No rows match your search or filter.</p>
-        ) : (
-          <table className="w-full min-w-[560px] border-collapse">
-            <thead>
-              <tr className="bg-sand/60">
-                {data.columns.map((c) => {
-                  const active = sort?.key === c.key;
-                  return (
-                    <th
-                      key={c.key}
-                      scope="col"
-                      aria-sort={active ? (sort!.dir === "asc" ? "ascending" : "descending") : "none"}
-                      className={`whitespace-nowrap border-b-[1.5px] border-line px-3 py-2.5 text-[9.5px] font-bold uppercase tracking-[0.1em] text-mute ${
-                        c.align === "right" ? "text-right" : "text-left"
-                      }`}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => toggleSort(c.key)}
-                        className={`inline-flex items-center gap-1 outline-offset-2 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink ${
-                          c.align === "right" ? "flex-row-reverse" : ""
-                        } ${active ? "text-ink" : ""}`}
-                      >
-                        {c.label}
-                        <SortGlyph active={active} dir={active ? sort!.dir : undefined} />
-                      </button>
-                    </th>
-                  );
-                })}
-              </tr>
-            </thead>
-            <tbody>
-              {filteredRows.map((row, i) => (
-                <tr key={i} className="border-b border-line/70 last:border-0 hover:bg-sand/30">
-                  {data.columns.map((c) => (
-                    <td
-                      key={c.key}
-                      className={`whitespace-nowrap px-3 py-2.5 text-[12.5px] ${
-                        c.align === "right" ? "text-right tabular-nums" : "text-left"
-                      }`}
-                    >
-                      {row[c.key] ?? ""}
-                    </td>
+      <div className="border-[1.5px] border-line bg-paper">
+        {/* This inner wrapper is the positioning context for the edge fades
+            below — sized to just the scrollable table, not the footer/pager
+            beneath it, so a fade never overlaps that row. */}
+        <div className="relative">
+          <div ref={scrollRef} className="overflow-x-auto">
+            {!hasRows ? (
+              <p className="px-4 py-8 text-center text-[12px] text-mute">{data.emptyMessage}</p>
+            ) : filteredRows.length === 0 ? (
+              <p className="px-4 py-8 text-center text-[12px] text-mute">No rows match your search or filter.</p>
+            ) : (
+              <table className="w-full min-w-[560px] border-collapse">
+                <thead>
+                  <tr className="bg-sand/60">
+                    {data.columns.map((c) => {
+                      const active = sort?.key === c.key;
+                      return (
+                        <th
+                          key={c.key}
+                          scope="col"
+                          aria-sort={active ? (sort!.dir === "asc" ? "ascending" : "descending") : "none"}
+                          className={`whitespace-nowrap border-b-[1.5px] border-line px-3 py-2.5 text-[9.5px] font-bold uppercase tracking-[0.1em] text-mute ${
+                            c.align === "right" ? "text-right" : "text-left"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => toggleSort(c.key)}
+                            className={`inline-flex items-center gap-1 outline-offset-2 hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink ${
+                              c.align === "right" ? "flex-row-reverse" : ""
+                            } ${active ? "text-ink" : ""}`}
+                          >
+                            {c.label}
+                            <SortGlyph active={active} dir={active ? sort!.dir : undefined} />
+                          </button>
+                        </th>
+                      );
+                    })}
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredRows.map((row, i) => (
+                    <tr key={i} className="border-b border-line/70 last:border-0 hover:bg-sand/30">
+                      {data.columns.map((c) => (
+                        <td
+                          key={c.key}
+                          className={`whitespace-nowrap px-3 py-2.5 text-[12.5px] ${
+                            c.align === "right" ? "text-right tabular-nums" : "text-left"
+                          }`}
+                        >
+                          {row[c.key] ?? ""}
+                        </td>
+                      ))}
+                    </tr>
                   ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          {/* Edge fades + chevron hint, shown only in the direction there's
+              more to see and cleared once you've scrolled that way — see the
+              note above `scrollRef` for why this exists at all. */}
+          {hasRows && filteredRows.length > 0 && scrollState.right ? (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 right-0 flex w-9 items-center justify-end bg-gradient-to-l from-paper to-transparent pr-1"
+            >
+              <NextPageIcon size={14} className="text-mute2" />
+            </div>
+          ) : null}
+          {hasRows && filteredRows.length > 0 && scrollState.left ? (
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-y-0 left-0 flex w-9 items-center justify-start bg-gradient-to-r from-paper to-transparent pl-1"
+            >
+              <PrevPageIcon size={14} className="text-mute2" />
+            </div>
+          ) : null}
+        </div>
 
         {data.footer || data.pagination ? (
           <div className="flex flex-wrap items-center justify-between gap-2.5 border-t-[1.5px] border-line bg-sand/30 px-3 py-2">

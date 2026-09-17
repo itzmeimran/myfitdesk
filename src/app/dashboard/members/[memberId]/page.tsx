@@ -27,6 +27,7 @@ import { EditMemberSheet } from "@/features/members/components/EditMemberSheet";
 import { DeleteMemberSheet } from "@/features/members/components/DeleteMemberSheet";
 import { TransferMemberSheet } from "@/features/members/components/TransferMemberSheet";
 import { EnrolledClassesSection } from "@/features/members/components/EnrolledClassesSection";
+import { IdCardViewer } from "@/components/IdCardViewer";
 import { MemberPurchaseHistory } from "@/features/members/components/MemberPurchaseHistory";
 import { MemberValueSummary } from "@/features/members/components/MemberValueSummary";
 import { formatMinor } from "@/core/money/format";
@@ -236,56 +237,58 @@ export default async function MemberDetailPage({
         All members
       </Link>
 
-      <div className="flex flex-col gap-4 bg-ink p-4 text-paper md:p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <Avatar url={avatarDisplayUrl} name={memberName} size={56} />
-            <div className="flex min-w-0 flex-col gap-1">
-              <h1 className="truncate font-display text-[22px] leading-tight tracking-[-0.02em] text-paper md:text-[26px]">
-                {memberName}
-              </h1>
-              <span className="truncate text-[11.5px] text-paper/65">
-                {member.member_code} · member since {joinedLabel}
-                {member.gender ? ` · ${member.gender === "male" ? "Male" : "Female"}` : ""}
+      <div className="relative flex flex-col gap-4 bg-ink p-4 text-paper md:p-5">
+        {/* Absolutely positioned, independent of the name/actions flex flow
+            below — that flow wraps on narrow screens, and with the status
+            badge inside it, a single-item wrapped line was left-aligned by
+            `justify-between` instead of pinned to the right. Anchoring it to
+            the card's own corner keeps it top-right at every width. */}
+        {currentSub ? (
+          <div className="absolute right-3 top-3 flex flex-wrap items-center justify-end gap-1.5 md:right-4 md:top-4">
+            <span
+              className={`w-fit px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(membershipStatus)}`}
+            >
+              {membershipStatus}
+            </span>
+            {balanceDueForCurrentTermMinor > 0 ? (
+              <span className="w-fit bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
+                {formatMinor(balanceDueForCurrentTermMinor, currentSub.currency)} due
               </span>
-            </div>
+            ) : null}
           </div>
+        ) : null}
 
-          <div className="flex flex-shrink-0 flex-col items-end gap-2">
-            {currentSub ? (
-              <div className="flex flex-wrap items-center justify-end gap-1.5">
-                <span
-                  className={`w-fit px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(membershipStatus)}`}
-                >
-                  {membershipStatus}
-                </span>
-                {balanceDueForCurrentTermMinor > 0 ? (
-                  <span className="w-fit bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
-                    {formatMinor(balanceDueForCurrentTermMinor, currentSub.currency)} due
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-            {member.phone_e164 ? (
-              <div className="flex flex-shrink-0 gap-2">
-                <a
-                  href={`tel:${member.phone_e164}`}
-                  className="press-scale flex min-h-[40px] items-center justify-center gap-1.5 border-[1.5px] border-paper/30 px-3 text-[11.5px] font-bold text-paper transition-colors hover:border-paper"
-                >
-                  <CallIcon size={13} aria-hidden /> {formatE164ForDisplay(member.phone_e164)}
-                </a>
-                <a
-                  href={`https://wa.me/${member.phone_e164.replace("+", "")}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="press-scale flex min-h-[40px] items-center justify-center gap-1.5 bg-hi px-3 text-[11.5px] font-bold text-ink transition-colors hover:bg-paper"
-                >
-                  <WhatsAppIcon size={13} aria-hidden /> Message
-                </a>
-              </div>
-            ) : null}
+        <div className="flex min-w-0 items-center gap-3 pr-20 md:pr-28">
+          <Avatar url={avatarDisplayUrl} name={memberName} size={56} />
+          <div className="flex min-w-0 flex-col gap-1">
+            <h1 className="truncate font-display text-[22px] leading-tight tracking-[-0.02em] text-paper md:text-[26px]">
+              {memberName}
+            </h1>
+            <span className="truncate text-[11.5px] text-paper/65">
+              {member.member_code} · member since {joinedLabel}
+              {member.gender ? ` · ${member.gender === "male" ? "Male" : "Female"}` : ""}
+            </span>
           </div>
         </div>
+
+        {member.phone_e164 ? (
+          <div className="flex flex-wrap justify-end gap-2">
+            <a
+              href={`tel:${member.phone_e164}`}
+              className="press-scale flex min-h-[40px] items-center justify-center gap-1.5 border-[1.5px] border-paper/30 px-3 text-[11.5px] font-bold text-paper transition-colors hover:border-paper"
+            >
+              <CallIcon size={13} aria-hidden /> {formatE164ForDisplay(member.phone_e164)}
+            </a>
+            <a
+              href={`https://wa.me/${member.phone_e164.replace("+", "")}`}
+              target="_blank"
+              rel="noreferrer"
+              className="press-scale flex min-h-[40px] items-center justify-center gap-1.5 bg-hi px-3 text-[11.5px] font-bold text-ink transition-colors hover:bg-paper"
+            >
+              <WhatsAppIcon size={13} aria-hidden /> Message
+            </a>
+          </div>
+        ) : null}
       </div>
 
       <div className="flex flex-col gap-3.5">
@@ -394,11 +397,11 @@ export default async function MemberDetailPage({
       </div>
 
       {idCardDisplayUrl ? (
-        <a
-          href={idCardDisplayUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="press-scale flex w-fit items-center gap-3 border-[1.5px] border-line p-2.5 transition-colors hover:border-accent"
+        <IdCardViewer
+          url={idCardDisplayUrl}
+          isPdf={isPdfPath(idCardDisplayUrl)}
+          label="View the full-size ID card"
+          className="press-scale flex w-fit items-center gap-3 border-[1.5px] border-line p-2.5 text-left transition-colors hover:border-accent"
         >
           <span className="flex h-12 w-[72px] flex-shrink-0 items-center justify-center overflow-hidden border border-line bg-sand">
             {isPdfPath(idCardDisplayUrl) ? (
@@ -414,7 +417,7 @@ export default async function MemberDetailPage({
               View full {isPdfPath(idCardDisplayUrl) ? "PDF" : "size"}
             </span>
           </span>
-        </a>
+        </IdCardViewer>
       ) : null}
 
       <EnrolledClassesSection

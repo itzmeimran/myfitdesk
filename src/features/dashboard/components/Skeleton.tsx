@@ -5,6 +5,12 @@ export function SkelBlock({ className = "" }: { className?: string }) {
   return <span className={`skeleton-shimmer block ${className}`} />;
 }
 
+/** Same shape, tuned for a dark (`bg-ink`) card — e.g. the member-detail
+ * header. */
+export function SkelBlockDark({ className = "" }: { className?: string }) {
+  return <span className={`skeleton-shimmer-dark block ${className}`} />;
+}
+
 export function SkelTileGrid() {
   return (
     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">

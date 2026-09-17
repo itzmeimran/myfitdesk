@@ -6,6 +6,7 @@ import { useToast } from "@/components/Toast";
 import { replaceMemberIdCard, removeMemberIdCard } from "@/features/members/actions";
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL, ID_CARD_ACCEPT, isPdfPath } from "@/core/storage/avatar-limits";
 import { ButtonLabel } from "@/components/ButtonLabel";
+import { IdCardViewer } from "@/components/IdCardViewer";
 import { UploadImageIcon, DeleteIcon, CardIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
@@ -103,27 +104,20 @@ export function MemberIdCardUpload({
     <div className="flex items-center gap-3">
       <span className="flex h-14 w-20 flex-shrink-0 items-center justify-center overflow-hidden border-[1.5px] border-line bg-sand">
         {previewUrl && isPdf ? (
-          <a
-            href={previewUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Open the full PDF"
+          <IdCardViewer
+            url={previewUrl}
+            isPdf
+            label="Open the full PDF"
             className="flex h-full w-full flex-col items-center justify-center gap-0.5 text-mute"
           >
             <CardIcon size={18} aria-hidden />
             <span className="text-[8px] font-bold uppercase tracking-[0.08em]">PDF</span>
-          </a>
+          </IdCardViewer>
         ) : previewUrl ? (
-          <a
-            href={previewUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="View the full-size ID card"
-            className="flex h-full w-full"
-          >
+          <IdCardViewer url={previewUrl} isPdf={false} label="View the full-size ID card" className="flex h-full w-full">
             {/* eslint-disable-next-line @next/next/no-img-element -- a short-lived signed/blob URL, not something next/image should cache */}
             <img src={previewUrl} alt="Member ID card" className="h-full w-full object-cover" />
-          </a>
+          </IdCardViewer>
         ) : (
           <CardIcon size={20} className="text-mute3" aria-hidden />
         )}

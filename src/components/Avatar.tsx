@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CancelIcon } from "@/core/ui/icons";
 
 /** Circular avatar used everywhere a member is shown — falls back to
@@ -26,6 +26,17 @@ export function Avatar({
   dark?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+
+  // Locks background scroll while the full-screen preview is open — same
+  // reasoning as `Sheet`'s own lock.
+  useEffect(() => {
+    if (!open) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open]);
 
   const initials =
     name
