@@ -1,5 +1,44 @@
 # Supabase New Project Migration
 
+## STATUS: Applied to target, 2026-09-17
+
+All 12 files have been applied to `clbphruocsqsmklmrloq` via the Supabase MCP (which turned out to
+be bound to the **target** project in this session, not the source as originally assumed below —
+see the now-stale "Needs the owner" item 1). Admin-app schema was kept, per explicit instruction.
+
+**One real bug found and fixed along the way**: `0006_functions.sql` and `0009_function_grants.sql`
+had swept up 233 citext/btree_gist extension-internal function definitions (e.g. `citext_eq`,
+`gbt_bit_compress`, `regexp_match(citext,citext)`) during the original live-introspection dump.
+Recreating or re-granting a `LANGUAGE c`/`internal`/extension-provided-sql function fails with
+`permission denied for language c` for an unprivileged role — these already exist, correctly
+privileged, from `CREATE EXTENSION` in `0001`. Identified the exact set via `pg_depend`
+(`deptype='e'` against those two extensions, not a naming-pattern guess) and stripped it from both
+files. `0006` went from a claimed 338 functions down to the true **105** (20 `app` + 85 `public`);
+`0009` dropped the matching 222 REVOKE/GRANT lines. Both source files were fixed in place and
+committed (`3d92750`), so a future re-run of this migration set won't hit the same wall.
+
+**Verified against the live target** (not just "apply succeeded"):
+- 54 tables, all with `rls_enabled: true`, 0 rows in every one (schema only, as intended).
+- 105 functions on target (20 `app` + 85 `public`), matching the cleaned source files exactly.
+- `has_function_privilege` spot-checks: `anon` denied on `sell_membership_write` and
+  `app.is_platform_admin`, `authenticated` allowed on `sell_membership_write` — the "both revokes"
+  pattern survived the migration.
+- `get_advisors(security)` matches the source project's own documented, deliberate posture exactly:
+  5 tables with RLS-enabled-no-policy (`payment_provider_events`, `platform_document_sequences`,
+  `product_code_sequences`, `query_perf_events`, `rate_limits`), `citext`/`btree_gist` still in
+  `public` (deliberate, see `0001`'s own comment), 1 `anon`-executable SECURITY DEFINER function
+  (`rls_auto_enable`), 68 `authenticated`-executable SECURITY DEFINER functions (the `admin_*` API
+  surface + this app's own RPCs) — no new findings beyond what the source project already has.
+
+**Still open** (all pre-existing "needs the owner" items below, unaffected by the apply):
+- Auth dashboard config (SMTP, redirect URLs, email templates) — dashboard-only, no migration
+  touches this.
+- Real prices for `platform_packages`/`whatsapp_credit_packages` — tables exist, deliberately no
+  rows (commercial decision, not this session's to make).
+- Everything under "Verification" below marked `[ ]` that depended on target access is now
+  resolved by the checks above; the local-Postgres dry-run was never needed once target access
+  worked directly.
+
 ## Project
 
 - Source: `pgedlnxuuelmtpmbkdwm` (https://pgedlnxuuelmtpmbkdwm.supabase.co) — the live FitDesk project
