@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { resetPassword, type ResetPasswordState } from "@/features/auth/actions";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { RequiredMark } from "@/components/RequiredMark";
+import { PasswordField } from "@/components/PasswordField";
 import { PasswordIcon } from "@/core/ui/icons";
 
 const initialState: ResetPasswordState = { error: null };
@@ -18,14 +19,13 @@ export function ResetPasswordForm() {
           New password
           <RequiredMark />
         </span>
-        <input
+        <PasswordField
           name="password"
-          type="password"
+          label="New password"
           autoComplete="new-password"
           placeholder="••••••••"
           minLength={8}
           required
-          className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
         />
       </label>
 
@@ -34,14 +34,13 @@ export function ResetPasswordForm() {
           Confirm password
           <RequiredMark />
         </span>
-        <input
+        <PasswordField
           name="confirmPassword"
-          type="password"
+          label="Confirm password"
           autoComplete="new-password"
           placeholder="••••••••"
           minLength={8}
           required
-          className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
         />
       </label>
 

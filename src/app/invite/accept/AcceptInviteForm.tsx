@@ -1,44 +1,30 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState } from "react";
 import { acceptInvitation, type AcceptInviteState } from "./actions";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { RequiredMark } from "@/components/RequiredMark";
-import { ConfirmIcon, ShowIcon, HideIcon } from "@/core/ui/icons";
+import { PasswordField } from "@/components/PasswordField";
+import { ConfirmIcon } from "@/core/ui/icons";
 
 const initialState: AcceptInviteState = { error: null };
 
-/** A password input with a Lucide eye/eye-off toggle to reveal what was
- * typed — the same icons (ShowIcon/HideIcon, LuEye/LuEyeOff) this app
- * already aliases for Overview's money-masking toggle, reused here for
- * their more usual job. */
-function PasswordField({ name, label, autoComplete }: { name: string; label: string; autoComplete: string }) {
-  const [visible, setVisible] = useState(false);
+function LabelledPasswordField({
+  name,
+  label,
+  autoComplete,
+}: {
+  name: string;
+  label: string;
+  autoComplete: string;
+}) {
   return (
     <label className="flex flex-col gap-1.5">
       <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
         {label}
         <RequiredMark />
       </span>
-      <div className="relative flex items-center">
-        <input
-          name={name}
-          type={visible ? "text" : "password"}
-          autoComplete={autoComplete}
-          placeholder="••••••••"
-          minLength={8}
-          required
-          className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 pr-11 text-sm text-ink outline-none"
-        />
-        <button
-          type="button"
-          onClick={() => setVisible((v) => !v)}
-          aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
-          className="absolute right-2.5 flex h-7 w-7 items-center justify-center text-mute"
-        >
-          {visible ? <HideIcon size={16} aria-hidden /> : <ShowIcon size={16} aria-hidden />}
-        </button>
-      </div>
+      <PasswordField name={name} label={label} autoComplete={autoComplete} placeholder="••••••••" minLength={8} required />
     </label>
   );
 }
@@ -101,8 +87,8 @@ export function AcceptInviteForm({
             </label>
           </div>
 
-          <PasswordField name="password" label="New password" autoComplete="new-password" />
-          <PasswordField name="confirmPassword" label="Confirm password" autoComplete="new-password" />
+          <LabelledPasswordField name="password" label="New password" autoComplete="new-password" />
+          <LabelledPasswordField name="confirmPassword" label="Confirm password" autoComplete="new-password" />
 
           {state.error ? (
             <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">

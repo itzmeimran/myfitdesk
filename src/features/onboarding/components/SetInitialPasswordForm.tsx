@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import { setInitialPassword, type SetInitialPasswordState } from "@/features/onboarding/actions";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { RequiredMark } from "@/components/RequiredMark";
+import { PasswordField } from "@/components/PasswordField";
 import { PasswordIcon } from "@/core/ui/icons";
 
 const initialState: SetInitialPasswordState = { error: null };
@@ -18,13 +19,12 @@ export function SetInitialPasswordForm() {
           New password
           <RequiredMark />
         </span>
-        <input
+        <PasswordField
           name="password"
-          type="password"
+          label="New password"
           autoComplete="new-password"
           placeholder="••••••••"
           required
-          className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
         />
       </label>
 
@@ -33,13 +33,12 @@ export function SetInitialPasswordForm() {
           Confirm password
           <RequiredMark />
         </span>
-        <input
+        <PasswordField
           name="confirmPassword"
-          type="password"
+          label="Confirm password"
           autoComplete="new-password"
           placeholder="••••••••"
           required
-          className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
         />
       </label>
 

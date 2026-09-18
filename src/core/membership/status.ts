@@ -3,14 +3,28 @@ export type MembershipStatus = "Active" | "Expiring" | "Expired" | "Frozen" | "N
 /** How many days out a still-live membership counts as "expiring soon". */
 export const EXPIRING_SOON_DAYS = 7;
 
-/** How many days after `end_date` a lapsed membership still counts as
- * "recently expired" on the Expiry Watch page (src/app/dashboard/expiry-watch)
- * and its automated post-expiry WhatsApp message
+/** How many days after `end_date` a lapsed membership triggers the single
+ * automated post-expiry WhatsApp message
  * (whatsapp_integrations.expired_reminder_enabled). Deliberately independent
  * of `EXPIRING_SOON_DAYS`/the org's own grace period — this is a fixed,
  * short "did this person actually fall through the cracks" window, not a
- * billing/grace concept. */
+ * billing/grace concept, and deliberately short so the message still reads
+ * as timely.
+ *
+ * This used to also be the *display* window for "recently expired" lists
+ * (the Expiry Watch page, the Overview tiles) — split out into
+ * `RECENTLY_EXPIRED_DISPLAY_DAYS` below because those two purposes want
+ * different numbers: a message two days late is fine, a list of expired
+ * members that forgets everyone who lapsed more than two days ago is not. */
 export const RECENTLY_EXPIRED_DAYS = 2;
+
+/** How many days back the app looks when *showing* a list or count of
+ * expired/lapsed members — the Overview "Expired" tile, the "Lapsed
+ * memberships" card, and the Expiry Watch page's "Recently expired" section.
+ * Kept separate from `RECENTLY_EXPIRED_DAYS` (the automated WhatsApp
+ * message's own, much shorter, timing) on purpose — see that constant's own
+ * comment. */
+export const RECENTLY_EXPIRED_DISPLAY_DAYS = 30;
 
 /** How many days out a still-live membership counts as "expiring" on the
  * Expiry Watch page — a tighter, more urgent window than `EXPIRING_SOON_DAYS`

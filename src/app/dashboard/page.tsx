@@ -159,8 +159,12 @@ async function OverviewStats({
       href: `/dashboard/expiry-watch${branchSuffix}`,
     },
     {
-      label: "Expired",
-      value: stats.expiredCount,
+      // Scoped to the last 30 days (RECENTLY_EXPIRED_DISPLAY_DAYS), not
+      // stats.expiredCount's all-time total — an ever-growing all-time
+      // figure isn't actionable, and this matches what clicking through to
+      // Expiry Watch's own "Recently expired" section now shows.
+      label: "Expired (30d)",
+      value: lapsed.last30Days,
       tone: "text-accent",
       href: `/dashboard/expiry-watch${branchSuffix}`,
     },
@@ -343,15 +347,15 @@ async function OverviewStats({
             </div>
           ) : null}
 
-          {lapsed.total > 0 ? (
+          {lapsed.last30Days > 0 ? (
             <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
               <h2 className="text-[10px] font-bold uppercase tracking-[0.14em]">Lapsed memberships</h2>
               <div className="flex items-end gap-3">
                 <span className="font-display text-[33px] leading-[0.9] tracking-[-0.02em]">
-                  {lapsed.total}
+                  {lapsed.last30Days}
                 </span>
                 <span className="pb-0.5 text-[11.5px] leading-tight text-mute">
-                  expired without renewing. {lapsed.last30Days} lapsed in the last 30 days.
+                  expired without renewing in the last 30 days. {lapsed.total} in total, all time.
                 </span>
               </div>
               <Link

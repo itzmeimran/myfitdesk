@@ -5,6 +5,7 @@ import { changePassword, type ChangePasswordState } from "@/features/settings/ac
 import { useToast } from "@/components/Toast";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { RequiredMark } from "@/components/RequiredMark";
+import { PasswordField } from "@/components/PasswordField";
 import { PasswordIcon } from "@/core/ui/icons";
 
 const initialState: ChangePasswordState = { error: null };
@@ -33,9 +34,9 @@ export function ChangePasswordForm() {
           New password
           <RequiredMark />
         </span>
-        <input
-          type="password"
+        <PasswordField
           name="newPassword"
+          label="New password"
           required
           minLength={8}
           autoComplete="new-password"
@@ -47,9 +48,9 @@ export function ChangePasswordForm() {
           Re-enter new password
           <RequiredMark />
         </span>
-        <input
-          type="password"
+        <PasswordField
           name="confirmPassword"
+          label="Re-enter new password"
           required
           minLength={8}
           autoComplete="new-password"

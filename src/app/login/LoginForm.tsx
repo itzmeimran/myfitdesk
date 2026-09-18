@@ -6,6 +6,7 @@ import { signIn, type SignInState } from "@/features/auth/actions";
 import { BrandLockup } from "@/core/brand/BrandLockup";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { RequiredMark } from "@/components/RequiredMark";
+import { PasswordField } from "@/components/PasswordField";
 import { SignInIcon } from "@/core/ui/icons";
 
 const initialState: SignInState = { error: null };
@@ -68,13 +69,12 @@ export function LoginForm({ authErrorMessage }: { authErrorMessage: string | nul
                 Forgot password?
               </Link>
             </span>
-            <input
+            <PasswordField
               name="password"
-              type="password"
+              label="Password"
               autoComplete="current-password"
               placeholder="••••••••"
               required
-              className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
             />
           </label>
 

@@ -6,6 +6,7 @@ import type { PaymentGatewayIntegrationSummary } from "@/features/payment-gatewa
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { ConnectIcon, DisconnectIcon } from "@/core/ui/icons";
 import { RequiredMark } from "@/components/RequiredMark";
+import { PasswordField } from "@/components/PasswordField";
 
 const PROVIDER_LABEL: Record<"razorpay" | "phonepe", string> = {
   razorpay: "Razorpay",
@@ -125,8 +126,8 @@ export function PaymentGatewaySettingsCard({
                   Key Secret
                   <RequiredMark />
                 </span>
-                <input
-                  type="password"
+                <PasswordField
+                  label="Key Secret"
                   value={keySecret}
                   onChange={(e) => setKeySecret(e.target.value)}
                   className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
@@ -140,8 +141,8 @@ export function PaymentGatewaySettingsCard({
                     — set this same value when you add the webhook URL below in Razorpay
                   </span>
                 </span>
-                <input
-                  type="password"
+                <PasswordField
+                  label="Webhook secret"
                   value={webhookSecret}
                   onChange={(e) => setWebhookSecret(e.target.value)}
                   className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"

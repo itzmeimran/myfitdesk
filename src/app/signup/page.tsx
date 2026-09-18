@@ -13,6 +13,7 @@ import { ButtonLabel } from "@/components/ButtonLabel";
 import { RefreshIcon, AddIcon } from "@/core/ui/icons";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { RequiredMark } from "@/components/RequiredMark";
+import { PasswordField } from "@/components/PasswordField";
 
 const initialState: SignUpState = { error: null, needsEmailConfirmation: false, email: null };
 const initialResendState: ResendConfirmationState = { error: null, resent: false };
@@ -149,16 +150,15 @@ export default function SignUpPage() {
               Password
               <RequiredMark />
             </span>
-            <input
+            <PasswordField
               name="password"
-              type="password"
+              label="Password"
               autoComplete="new-password"
               placeholder="••••••••"
               minLength={8}
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
             />
           </label>
 
@@ -167,9 +167,9 @@ export default function SignUpPage() {
               Confirm password
               <RequiredMark />
             </span>
-            <input
+            <PasswordField
               name="confirmPassword"
-              type="password"
+              label="Confirm password"
               autoComplete="new-password"
               placeholder="••••••••"
               minLength={8}

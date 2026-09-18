@@ -7,6 +7,7 @@ import { CreatePlanSheet } from "./CreatePlanSheet";
 import { EditPlanSheet } from "./EditPlanSheet";
 import { CreateGroupSheet } from "./CreateGroupSheet";
 import { EditGroupSheet } from "./EditGroupSheet";
+import { GroupChips, type GroupFilter } from "./GroupChips";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ArchiveIcon, UnarchiveIcon } from "@/core/ui/icons";
 import { statusPillClass } from "@/core/ui/status-style";
@@ -44,6 +45,7 @@ export function PlansBoard({
   isOwner: boolean;
 }) {
   const [filter, setFilter] = useState<FilterKey>("active");
+  const [groupFilter, setGroupFilter] = useState<GroupFilter>("all");
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const panelId = useId();
 
@@ -75,9 +77,10 @@ export function PlansBoard({
       else byGroup.set(p.group_id, [p]);
     }
     return groups
+      .filter((g) => groupFilter === "all" || g.id === groupFilter)
       .map((g) => ({ group: g, plans: byGroup.get(g.id) ?? [] }))
       .filter((s) => s.plans.length > 0);
-  }, [visible, groups]);
+  }, [visible, groups, groupFilter]);
 
   function focusTab(index: number) {
     const wrapped = (index + FILTERS.length) % FILTERS.length;
@@ -141,6 +144,10 @@ export function PlansBoard({
         })}
       </div>
 
+      {groups.length > 1 ? (
+        <GroupChips groups={groups} selected={groupFilter} onSelect={setGroupFilter} isOwner={isOwner} />
+      ) : null}
+
       <div
         id={`plans-panel-${panelId}`}
         role="tabpanel"
@@ -150,7 +157,11 @@ export function PlansBoard({
         className="fade-in flex flex-col gap-6"
       >
         {sections.length === 0 ? (
-          <EmptyState filter={filter} isOwner={isOwner} />
+          <EmptyState
+            filter={filter}
+            isOwner={isOwner}
+            groupName={groupFilter !== "all" ? (groups.find((g) => g.id === groupFilter)?.name ?? null) : null}
+          />
         ) : (
           sections.map(({ group, plans: groupPlans }) => (
             <div key={group.id} className="flex flex-col gap-3">
@@ -256,25 +267,34 @@ export function PlansBoard({
 
       {isOwner ? (
         <div className="flex flex-wrap gap-2">
-          <CreatePlanSheet groups={groups} />
-          <CreateGroupSheet />
+          <CreatePlanSheet groups={groups} defaultGroupId={groupFilter !== "all" ? groupFilter : undefined} />
+          <CreateGroupSheet onCreated={setGroupFilter} />
         </div>
       ) : null}
     </div>
   );
 }
 
-function EmptyState({ filter, isOwner }: { filter: FilterKey; isOwner: boolean }) {
+function EmptyState({
+  filter,
+  isOwner,
+  groupName,
+}: {
+  filter: FilterKey;
+  isOwner: boolean;
+  groupName: string | null;
+}) {
+  const scope = groupName ? ` in ${groupName}` : "";
   const copy =
     filter === "archived"
-      ? { title: "No archived plans", body: "Archived plans will appear here." }
+      ? { title: "No archived plans", body: `Archived plans${scope} will appear here.` }
       : filter === "active"
         ? {
-            title: "No active plans",
+            title: `No active plans${scope}`,
             body: isOwner ? "Create a new plan to get started." : "Ask an owner to add a plan.",
           }
         : {
-            title: "No plans yet",
+            title: `No plans${scope} yet`,
             body: isOwner ? "Create the first plan below." : "Ask an owner to add a plan.",
           };
 

@@ -8,6 +8,7 @@ import { DeleteIcon, CancelIcon, NextIcon, BackIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { requestAccountDeletion, type DeleteAccountState } from "@/features/settings/account-actions";
 import { RequiredMark } from "@/components/RequiredMark";
+import { PasswordField } from "@/components/PasswordField";
 
 const initialState: DeleteAccountState = { error: null };
 
@@ -85,9 +86,9 @@ export function DeleteAccountSheet({ isOwner }: { isOwner: boolean }) {
                 Current password
                 <RequiredMark />
               </span>
-              <input
-                type="password"
+              <PasswordField
                 name="currentPassword"
+                label="Current password"
                 required
                 autoComplete="current-password"
                 className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"

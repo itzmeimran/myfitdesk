@@ -3,7 +3,7 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
-import { RECENTLY_EXPIRED_DAYS, UPCOMING_EXPIRY_WATCH_DAYS } from "@/core/membership/status";
+import { RECENTLY_EXPIRED_DISPLAY_DAYS, UPCOMING_EXPIRY_WATCH_DAYS } from "@/core/membership/status";
 import {
   listExpiryWatchMembers,
   getExpiryWatchAutomationSummary,
@@ -38,7 +38,7 @@ export default async function ExpiryWatchPage({
       ctx.organization.id,
       ctx.currentBranch.id,
       ctx.currentBranch.timezone,
-      RECENTLY_EXPIRED_DAYS,
+      RECENTLY_EXPIRED_DISPLAY_DAYS,
       UPCOMING_EXPIRY_WATCH_DAYS,
     ),
     getExpiryWatchAutomationSummary(supabase, ctx.organization.id),
@@ -49,15 +49,15 @@ export default async function ExpiryWatchPage({
       <div className="flex flex-col gap-1">
         <h1 className="font-display text-[22px] tracking-[-0.02em]">Expiry Watch</h1>
         <p className="text-[12px] text-mute">
-          Members on {ctx.currentBranch.name} who lapsed in the last {RECENTLY_EXPIRED_DAYS} days without renewing,
-          or whose membership ends within the next {UPCOMING_EXPIRY_WATCH_DAYS}.
+          Members on {ctx.currentBranch.name} who lapsed in the last {RECENTLY_EXPIRED_DISPLAY_DAYS} days without
+          renewing, or whose membership ends within the next {UPCOMING_EXPIRY_WATCH_DAYS}.
         </p>
       </div>
 
       <AutomationCard ctx={ctx} automation={automation} />
 
       <Section
-        title={`Recently expired (last ${RECENTLY_EXPIRED_DAYS} days)`}
+        title={`Recently expired (last ${RECENTLY_EXPIRED_DISPLAY_DAYS} days)`}
         emptyText="Nobody has lapsed recently."
         members={recentlyExpired}
         gymName={ctx.organization.name}
