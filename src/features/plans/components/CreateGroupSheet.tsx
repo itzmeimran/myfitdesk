@@ -47,7 +47,7 @@ export function CreateGroupSheet({ onCreated }: { onCreated?: (groupId: string) 
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex min-h-[42px] items-center justify-center gap-2 border-[1.5px] border-ink bg-transparent text-[12px] font-bold text-ink hover:bg-ink hover:text-paper"
+        className="press-scale flex min-h-[42px] items-center justify-center gap-2 border-[1.5px] border-ink bg-transparent px-4 text-[12px] font-bold text-ink transition-colors hover:bg-ink hover:text-paper"
       >
         <GroupsIcon size={ICON_SIZE.button} aria-hidden />
         New group
