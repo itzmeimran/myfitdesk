@@ -46,6 +46,11 @@ export function ReportTabs({
     // report body scrolls underneath it, instead of scrolling away with the
     // page. `z-10` keeps it above the report content painting below it.
     //
+    // `w-full` lives on the nav itself, not a wrapping div — this component
+    // is rendered as a direct sibling of the report body (see the caller's
+    // own comment on why), and its parent's flex `align-items: center`
+    // would otherwise shrink an unsized flex child to its content width.
+    //
     // Left-aligned, not centered: a category can hold 5 reports with long
     // names (e.g. "Refunds & Adjustments"), which overflow a phone-width
     // screen. `justify-center` on an overflowing flex row clips its start —
@@ -53,7 +58,7 @@ export function ReportTabs({
     // permanently unreachable on mobile. Left-aligned + overflow-x-auto is
     // the standard scrollable-tab-strip shape and has no such dead zone.
     <nav
-      className="sticky top-0 z-10 flex items-center overflow-x-auto bg-ink px-4 md:-mx-12 md:-mt-8 md:px-8"
+      className="sticky top-0 z-10 flex w-full items-center overflow-x-auto bg-ink px-4 md:-mx-12 md:-mt-8 md:px-8"
       aria-label="Reports in this category"
     >
       {tabs.map((tab) => {

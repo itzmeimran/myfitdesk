@@ -188,18 +188,28 @@ export default async function ReportsPage({
         `ReportTabs` is itself `sticky top-0`, so it stays fixed to the top
         of the scrollable dashboard content while everything below slides
         underneath it, rather than scrolling away with the page. No top
-        margin here on purpose — the tab bar sits flush under the header. */}
+        margin here on purpose — the tab bar sits flush under the header.
+
+        Deliberately rendered as a DIRECT child of this flex column, a
+        sibling of the content div below rather than wrapped in its own
+        one-child container. A sticky element's containing block is its
+        immediate parent's content box — wrapping it alone in a div gives
+        that div a height equal to the tab bar's own height, leaving the
+        sticky element zero room to stay stuck (it un-sticks after the
+        first pixel of scroll and just scrolls away with the page, which is
+        exactly the bug this comment is here to stop someone reintroducing).
+        The parent needs to be at least as tall as the whole scrollable
+        page for stickiness to hold — which this flex column already is,
+        since the content div below is its other child. */}
       {category.reports.length > 1 ? (
-        <div className="w-full">
-          <ReportTabs
-            tabs={category.reports.map((r) => ({
-              id: r.id,
-              name: r.name,
-              href: reportHref(r.id),
-              active: r.id === activeReport.id,
-            }))}
-          />
-        </div>
+        <ReportTabs
+          tabs={category.reports.map((r) => ({
+            id: r.id,
+            name: r.name,
+            href: reportHref(r.id),
+            active: r.id === activeReport.id,
+          }))}
+        />
       ) : null}
       <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
         {/* Marks this category "seen" for the signed-in owner once the page
