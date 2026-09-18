@@ -181,12 +181,16 @@ export default async function ReportsPage({
 
   return (
     <div className="flex flex-col items-center">
-      <div className="mt-8 w-full">
-        {/* Sits directly below the dashboard's own navbar/header, above the
-          report title and filters — matching the reference layout, where
-          the row that switches between screens is the first thing under
-          the header rather than buried under the title and period picker. */}
-        {category.reports.length > 1 ? (
+      {/* Sits directly below the dashboard's own navbar/header, above the
+        report title and filters — matching the reference layout, where the
+        row that switches between screens is the first thing under the
+        header rather than buried under the title and period picker.
+        `ReportTabs` is itself `sticky top-0`, so it stays fixed to the top
+        of the scrollable dashboard content while everything below slides
+        underneath it, rather than scrolling away with the page. No top
+        margin here on purpose — the tab bar sits flush under the header. */}
+      {category.reports.length > 1 ? (
+        <div className="w-full">
           <ReportTabs
             tabs={category.reports.map((r) => ({
               id: r.id,
@@ -195,8 +199,8 @@ export default async function ReportsPage({
               active: r.id === activeReport.id,
             }))}
           />
-        ) : null}
-      </div>
+        </div>
+      ) : null}
       <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
         {/* Marks this category "seen" for the signed-in owner once the page
           has actually mounted, clearing its sidebar badge — see the

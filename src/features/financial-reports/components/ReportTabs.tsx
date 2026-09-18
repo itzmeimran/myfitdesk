@@ -40,6 +40,12 @@ export function ReportTabs({
     // with no paper gap above it. The active report is a raised block with a
     // gold rule along its full bottom edge, matching the reference nav.
     //
+    // `sticky top-0` pins the bar to the top of the dashboard's own scroll
+    // container (`main` in dashboard/layout.tsx — the header itself sits
+    // outside `main` and never scrolls) so the tab row stays put while the
+    // report body scrolls underneath it, instead of scrolling away with the
+    // page. `z-10` keeps it above the report content painting below it.
+    //
     // Left-aligned, not centered: a category can hold 5 reports with long
     // names (e.g. "Refunds & Adjustments"), which overflow a phone-width
     // screen. `justify-center` on an overflowing flex row clips its start —
@@ -47,7 +53,7 @@ export function ReportTabs({
     // permanently unreachable on mobile. Left-aligned + overflow-x-auto is
     // the standard scrollable-tab-strip shape and has no such dead zone.
     <nav
-      className="flex items-center overflow-x-auto bg-ink px-4 md:-mx-12 md:-mt-8 md:px-8"
+      className="sticky top-0 z-10 flex items-center overflow-x-auto bg-ink px-4 md:-mx-12 md:-mt-8 md:px-8"
       aria-label="Reports in this category"
     >
       {tabs.map((tab) => {
@@ -59,7 +65,7 @@ export function ReportTabs({
             href={tab.href}
             scroll={false}
             aria-current={tab.active ? "page" : undefined}
-            className={`flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap border-b-[4px] px-4 py-4 text-[15px] font-bold ${
+            className={`flex flex-shrink-0 items-center gap-1 whitespace-nowrap border-b-[3px] px-3 py-2.5 text-[11.5px] font-bold md:gap-1.5 md:border-b-[4px] md:px-4 md:py-4 md:text-[15px] ${
               underlined
                 ? "border-hi bg-inkline/50 text-paper"
                 : "border-transparent text-mute3 hover:text-paper"
