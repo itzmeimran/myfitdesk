@@ -69,84 +69,14 @@ export async function createPlanGroup(
   return { error: null, groupId: data.id };
 }
 
-/**
- * Hard-deletes a group — the one operation this feature didn't have before
- * (only archive/unarchive did). Only ever possible when nothing references
- * it: `membership_plans.group_id` and `member_subscriptions.group_id` both
- * carry `on delete restrict` (migration 0067), so a group with any plan or
- * membership history against it must be archived instead, never deleted —
- * same "catalogue entries are archived, never destroyed" rule this app
- * already applies to plans themselves. Counted here first so the owner gets
- * a clear, specific reason instead of a raw Postgres foreign-key error.
- */
-export async function deletePlanGroup(groupId: string): Promise<GroupFormState> {
-  const parsedId = z.string().uuid().safeParse(groupId);
-  if (!parsedId.success) {
-    return { error: "Couldn't delete this group." };
-  }
-
-  const ctx = await getSessionContext();
-  const billingError = billingWriteError(ctx);
-  if (billingError) return { error: billingError };
-  if (ctx.role !== "owner") {
-    return { error: "Only an owner can manage groups." };
-  }
-
-  const supabase = await createClient();
-
-  const { data: group } = await supabase
-    .from("plan_groups")
-    .select("is_default")
-    .eq("organization_id", ctx.organization.id)
-    .eq("id", parsedId.data)
-    .maybeSingle();
-  if (!group) {
-    return { error: "That group has already been removed." };
-  }
-  if (group.is_default) {
-    return { error: "The default group can't be deleted." };
-  }
-
-  const [{ count: planCount }, { count: subscriptionCount }] = await Promise.all([
-    supabase
-      .from("membership_plans")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", ctx.organization.id)
-      .eq("group_id", parsedId.data),
-    supabase
-      .from("member_subscriptions")
-      .select("id", { count: "exact", head: true })
-      .eq("organization_id", ctx.organization.id)
-      .eq("group_id", parsedId.data),
-  ]);
-
-  if ((planCount ?? 0) > 0 || (subscriptionCount ?? 0) > 0) {
-    const parts: string[] = [];
-    if (planCount) parts.push(`${planCount} plan${planCount === 1 ? "" : "s"}`);
-    if (subscriptionCount) {
-      parts.push(`${subscriptionCount} membership record${subscriptionCount === 1 ? "" : "s"}`);
-    }
-    return {
-      error: `This group still has ${parts.join(" and ")} — archive it instead, or move them to another group first.`,
-    };
-  }
-
-  const { error } = await supabase
-    .from("plan_groups")
-    .delete()
-    .eq("organization_id", ctx.organization.id)
-    .eq("id", parsedId.data);
-
-  if (error) {
-    if (error.code === "23503") {
-      return { error: "This group is still referenced elsewhere — archive it instead." };
-    }
-    return { error: `Couldn't delete this group: ${error.message}` };
-  }
-
-  revalidatePath("/dashboard/plans");
-  return { error: null };
-}
+// A group is never hard-deleted — `membership_plans.group_id` and
+// `member_subscriptions.group_id` both carry `on delete restrict`
+// (migration 0067), so deleting a group with any plan or membership history
+// against it would need that history moved or destroyed first, which risks
+// real data. Archiving (below) is the one supported way to retire a group:
+// it stops new plans/sales from being filed under it (matching how an
+// archived plan already stops being offered) while leaving every plan and
+// membership record exactly as it was.
 
 export async function updatePlanGroup(
   _prev: GroupFormState,
