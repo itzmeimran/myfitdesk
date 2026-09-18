@@ -78,6 +78,17 @@ export default async function AcceptInvitePage() {
     );
   }
 
+  // Mark this invitation "email verified" for the platform-admin-driven
+  // owner-onboarding flow (supabase/migrations/1012_gym_owner_onboarding.sql
+  // in the admin_myfitdesk repo — this table is shared across both apps'
+  // Supabase project). Landing on this page at all already proves the
+  // emailed link's token redeemed successfully via /auth/confirm, so this is
+  // a no-op for a staff/trainer invite (never read by anything) and a real
+  // status transition for an owner invite created by the platform admin.
+  // Best-effort: an unmigrated deployment or an already-verified row is a
+  // silent no-op, never a reason to fail this page.
+  await supabase.rpc("mark_invitation_viewed", { p_invitation_id: invitation.id });
+
   return (
     <AcceptInviteForm
       organizationName={invitation.organization_name_snapshot}

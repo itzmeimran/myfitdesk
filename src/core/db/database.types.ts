@@ -156,6 +156,21 @@ export type Database = {
           created_at: string;
           accepted_at: string | null;
           revoked_at: string | null;
+          /** migration 1012 (admin_myfitdesk repo, shared Supabase project)
+           * — set the first time an invitee lands on /invite/accept with a
+           * valid session, i.e. the moment the emailed link's token
+           * redeemed. Distinct from `status`/`accepted_at`: this fires
+           * before the invitee sets a password. */
+          email_verified_at: string | null;
+          /** migration 1012 — the inviter's own reference snapshot of the
+           * name/phone they typed at invite time; never authoritative
+           * (the invitee's own values on `staff_memberships` are set fresh
+           * at accept time). */
+          invited_first_name: string | null;
+          invited_last_name: string | null;
+          invited_phone: string | null;
+          resend_count: number;
+          last_resent_at: string | null;
         };
         Insert: {
           id?: string;
@@ -169,6 +184,12 @@ export type Database = {
           expires_at?: string;
           accepted_at?: string | null;
           revoked_at?: string | null;
+          email_verified_at?: string | null;
+          invited_first_name?: string | null;
+          invited_last_name?: string | null;
+          invited_phone?: string | null;
+          resend_count?: number;
+          last_resent_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["staff_invitations"]["Insert"]>;
         Relationships: [];
@@ -1773,6 +1794,10 @@ export type Database = {
     // empty — omitting them silently collapses every row type to `never`.
     Views: Record<string, never>;
     Functions: {
+      mark_invitation_viewed: {
+        Args: { p_invitation_id: string };
+        Returns: undefined;
+      };
       clear_must_change_password: {
         Args: Record<PropertyKey, never>;
         Returns: undefined;

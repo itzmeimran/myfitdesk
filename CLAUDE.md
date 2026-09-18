@@ -5246,6 +5246,39 @@ database state with the repo's migration files. The WhatsApp send paths that `00
 still need a connected number (Meta App ID + v4 Configuration ID) before anything actually sends; see
 the WhatsApp sections above for what that needs.
 
+### Gym Owner Onboarding — small cross-repo change for the admin_myfitdesk repo's new feature (2026-09-18)
+
+The **admin_myfitdesk** repo (separate app, same Supabase project — see that repo's own CLAUDE.md
+D-B) built a platform-admin "Invite gym owner" flow this session. Per that repo's own audit, the
+whole invite-accept side of it reuses this app's existing `staff_invitations`/`/invite/accept`
+machinery unchanged — `role='owner'` was already a supported value there (an existing owner
+inviting a co-owner). The new migration behind it, `1012_gym_owner_onboarding.sql`, lives in the
+**admin_myfitdesk repo's** `supabase/migrations/` folder (not this one) since it's the feature that
+owns it, but it runs against this same live Supabase project and adds columns to this repo's own
+`staff_invitations` table plus one new RPC, `mark_invitation_viewed()` — see that repo's CLAUDE.md
+for the full migration content and reasoning.
+
+This repo's own explicitly-scoped part of that change (same D-2-style cross-repo exception the
+Dynamic Plans milestone above used, justified here because a gym-owner-facing password-setup
+screen structurally cannot live in the admin-only repo per its own D-B):
+- `src/app/invite/accept/page.tsx` — calls the new `mark_invitation_viewed()` RPC (best-effort, one
+  line) the moment a pending invitation is found, so the platform-admin app's onboarding-status
+  view has a real, persisted "email verified" state rather than inferring it.
+- `src/app/invite/accept/actions.ts` / `AcceptInviteForm.tsx` — added a **Confirm password** field
+  (there was previously only "New password") and a Lucide eye/eye-off show/hide toggle on both
+  password fields (`ShowIcon`/`HideIcon`, `core/ui/icons.ts` — already aliased there for Overview's
+  unrelated money-masking toggle, reused here for their more usual job).
+- `database.types.ts` gained `staff_invitations`' six new nullable columns
+  (`email_verified_at`/`invited_first_name`/`invited_last_name`/`invited_phone`/`resend_count`/
+  `last_resent_at`) and the `mark_invitation_viewed` Functions entry.
+
+**Verified**: `tsc --noEmit`, `eslint .`, `next build` all clean, and the existing `npm test` suite
+(174/174 across all six test files) is unaffected by these changes. **Not verified**: this session
+had no Supabase MCP tool or `.env.local`, so `1012` has never been applied and none of this has run
+against real data — a real owner invitation created from admin_myfitdesk, clicked, verified, and
+completing with a real `staff_memberships` row (`role='owner'`) is the first thing a session with
+live access to both repos should confirm.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

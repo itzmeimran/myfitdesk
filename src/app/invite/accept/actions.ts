@@ -5,11 +5,17 @@ import { z } from "zod";
 import { createClient } from "@/core/db/server-client";
 import { MAX, lineField, nameField, passwordField } from "@/core/validation/limits";
 
-const acceptInviteSchema = z.object({
-  firstName: nameField("Enter your first name."),
-  lastName: lineField(MAX.name).nullish(),
-  password: passwordField("Use at least 8 characters."),
-});
+const acceptInviteSchema = z
+  .object({
+    firstName: nameField("Enter your first name."),
+    lastName: lineField(MAX.name).nullish(),
+    password: passwordField("Use at least 8 characters."),
+    confirmPassword: z.string().max(MAX.password),
+  })
+  .refine((val) => val.password === val.confirmPassword, {
+    message: "Passwords don't match.",
+    path: ["confirmPassword"],
+  });
 
 export type AcceptInviteState = { error: string | null };
 
@@ -24,6 +30,7 @@ export async function acceptInvitation(
     firstName: formData.get("firstName"),
     lastName: formData.get("lastName"),
     password: formData.get("password"),
+    confirmPassword: formData.get("confirmPassword"),
   });
 
   if (!parsed.success) {
