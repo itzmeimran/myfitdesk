@@ -499,7 +499,7 @@ export async function replaceMemberAvatar(
   revalidatePath("/dashboard/members");
   revalidatePath(`/dashboard/members/${parsedId.data}`);
 
-  const displayUrl = await getMemberAvatarUrl(supabase, newKey);
+  const displayUrl = await getMemberAvatarUrl(supabase, ctx.organization.id, newKey);
   return { url: displayUrl, error: null };
 }
 
@@ -609,6 +609,7 @@ export async function resolveMemberAvatarUrls(memberIds: string[]): Promise<Reco
   const rows = members ?? [];
   const urls = await getMemberAvatarUrls(
     supabase,
+    ctx.organization.id,
     rows.map((member) => member.avatar_path ?? member.avatar_url),
   );
   return Object.fromEntries(rows.map((member, index) => [member.id, urls[index] ?? null]));
@@ -718,7 +719,7 @@ export async function replaceMemberIdCard(
 
   revalidatePath(`/dashboard/members/${parsedId.data}`);
 
-  const displayUrl = await getMemberIdCardUrl(supabase, newKey);
+  const displayUrl = await getMemberIdCardUrl(supabase, ctx.organization.id, newKey);
   return { url: displayUrl, error: null };
 }
 

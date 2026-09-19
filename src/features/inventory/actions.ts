@@ -13,6 +13,7 @@ import {
   isProductImageStorageConfigured,
   productImageKey,
   uploadProductImage,
+  getProductImageUrls,
 } from "@/core/storage/product-image-storage";
 import {
   HEIC_UNSUPPORTED,
@@ -103,6 +104,27 @@ const productFieldsSchema = z.object({
 });
 
 export type ProductFormState = { error: string | null };
+
+/** Resolves display URLs from server-owned product rows. The mobile client
+ * supplies ids only; object keys stay private and every row remains scoped by
+ * the authenticated organization and current branch. */
+export async function resolveProductImageUrls(productIds: string[]): Promise<Record<string, string>> {
+  const ids = [...new Set(productIds)].slice(0, 200);
+  if (ids.length === 0 || ids.some((id) => !z.string().uuid().safeParse(id).success)) return {};
+
+  const ctx = await getSessionContext();
+  if (!ctx.currentBranch || (ctx.role !== "owner" && ctx.role !== "staff")) return {};
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("inventory_products")
+    .select("id, image_path")
+    .eq("organization_id", ctx.organization.id)
+    .eq("branch_id", ctx.currentBranch.id)
+    .is("deleted_at", null)
+    .in("id", ids);
+  if (error) throw new Error(`Couldn't load product images: ${error.message}`);
+  return getProductImageUrls(data ?? []);
+}
 
 /** Creates a product. An "opening stock" quantity (optional — most products
  * start at zero and get their first stock via a real purchase) is recorded

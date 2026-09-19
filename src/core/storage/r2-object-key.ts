@@ -125,6 +125,11 @@ export function buildPublicR2Url(key: string): string {
 
 export class R2TenantMismatchError extends Error {}
 
+/** All private R2 GET URLs use one short lifetime. Keeping this beside the
+ * private-key authorization guard prevents avatars, ID cards and receipts
+ * from silently drifting to different expiry policies. */
+export const PRIVATE_SIGNED_URL_TTL_SECONDS = 600;
+
 /**
  * Defense-in-depth: confirms an object key's leading tenant segment
  * matches the organization id the caller has already been authorized for.
@@ -145,6 +150,22 @@ export function assertObjectKeyBelongsToOrganization(key: string, organizationId
   if (tenantSegment !== organizationId) {
     throw new R2TenantMismatchError(
       `Object key "${key}" does not belong to organization "${organizationId}".`,
+    );
+  }
+}
+
+/**
+ * Last-line guard for every private signing path. The application must have
+ * already authorized `organizationId`; this function then proves that the
+ * database-derived key belongs to that organization and is actually a
+ * private-domain key before an R2 bearer URL can be minted.
+ */
+export function assertPrivateObjectKeyAccess(key: string, organizationId: string): void {
+  assertObjectKeyBelongsToOrganization(key, organizationId);
+  const classification = classifyR2ObjectKey(key);
+  if (classification !== "private") {
+    throw new InvalidR2ObjectKeyError(
+      `Refusing to sign a "${classification}" object key as private: "${key}".`,
     );
   }
 }

@@ -31,6 +31,13 @@ process.env.SUPABASE_SECRET_KEY ??= "sb_secret_test";
 // "missing configuration" and "URL construction" cases can each be tested
 // without touching env vars at all. See those tests below.
 process.env.R2_PUBLIC_URL_BASE ??= "https://cdn.myfitdesk.app";
+process.env.R2_ACCOUNT_ID ??= "00000000000000000000000000000000";
+process.env.R2_ACCESS_KEY_ID ??= "legacy-test-access-key";
+process.env.R2_SECRET_ACCESS_KEY ??= "legacy-test-secret-key";
+process.env.R2_BUCKET_NAME ??= "legacy-test-bucket";
+process.env.R2_PRIVATE_ACCESS_KEY_ID ??= "private-test-access-key";
+process.env.R2_PRIVATE_SECRET_ACCESS_KEY ??= "private-test-secret-key";
+process.env.R2_PRIVATE_BUCKET_NAME ??= "private-test-bucket";
 
 import assert from "node:assert/strict";
 
@@ -45,11 +52,16 @@ const {
   requirePublicUrlBase,
   composePublicR2Url,
   assertObjectKeyBelongsToOrganization,
+  assertPrivateObjectKeyAccess,
+  PRIVATE_SIGNED_URL_TTL_SECONDS,
   InvalidR2ObjectKeyError,
   R2TenantMismatchError,
 } = await import("@/core/storage/r2-object-key");
-const { routedWrite, routedRemove, routedRead } = await import("@/core/storage/r2-router");
+const { routedWrite, routedRemove, routedRead, signR2TargetGetUrl } = await import("@/core/storage/r2-router");
 const { resolveStorageProvider } = await import("@/core/storage/r2-client");
+const { getMemberAvatarUrl } = await import("@/core/storage/avatar-storage");
+const { getMemberIdCardUrl } = await import("@/core/storage/id-card-storage");
+const { getExpenseReceiptUrl } = await import("@/core/storage/expense-receipt-storage");
 
 let passed = 0;
 const failures = [];
@@ -138,7 +150,15 @@ test("a target is only configured when all four fields are present", () => {
 const VALID_PUBLIC_KEY = `${ORG_A}/gym-logo.webp`;
 const VALID_PRODUCT_KEY = `${ORG_A}/inventory/prod-1.webp`;
 const VALID_AVATAR_KEY = `${ORG_A}/members/member-1.webp`;
+const VALID_ID_CARD_KEY = `${ORG_A}/members/member-1/id-card.webp`;
 const VALID_RECEIPT_KEY = `${ORG_A}/expenses/expense-1.webp`;
+const ALL_ASSET_KEYS = [
+  VALID_PUBLIC_KEY,
+  VALID_PRODUCT_KEY,
+  VALID_AVATAR_KEY,
+  VALID_ID_CARD_KEY,
+  VALID_RECEIPT_KEY,
+];
 
 test("a well-formed key from every real key builder passes validation", () => {
   for (const key of [VALID_PUBLIC_KEY, VALID_PRODUCT_KEY, VALID_AVATAR_KEY, VALID_RECEIPT_KEY]) {
@@ -210,7 +230,7 @@ test("classifies gym logos and product images as public", () => {
 
 test("classifies avatars, ID cards and receipts as private", () => {
   assert.equal(classifyR2ObjectKey(VALID_AVATAR_KEY), "private");
-  assert.equal(classifyR2ObjectKey(`${ORG_A}/members/member-1/id-card.webp`), "private");
+  assert.equal(classifyR2ObjectKey(VALID_ID_CARD_KEY), "private");
   assert.equal(classifyR2ObjectKey(`${ORG_A}/members/member-1/id-card.pdf`), "private");
   assert.equal(classifyR2ObjectKey(VALID_RECEIPT_KEY), "private");
 });
@@ -302,6 +322,37 @@ test("assertObjectKeyBelongsToOrganization denies cross-tenant access", () => {
   );
 });
 
+test("private signing guard accepts only a private key from the authorized organization", () => {
+  assert.doesNotThrow(() => assertPrivateObjectKeyAccess(VALID_AVATAR_KEY, ORG_A));
+  assert.throws(() => assertPrivateObjectKeyAccess(VALID_AVATAR_KEY, ORG_B), R2TenantMismatchError);
+  assert.throws(() => assertPrivateObjectKeyAccess(VALID_PUBLIC_KEY, ORG_A), InvalidR2ObjectKeyError);
+});
+
+await testAsync("private URLs are signed with the shared 10-minute validity", async () => {
+  assert.equal(PRIVATE_SIGNED_URL_TTL_SECONDS, 600);
+  const signed = await signR2TargetGetUrl("private", VALID_AVATAR_KEY, PRIVATE_SIGNED_URL_TTL_SECONDS);
+  const url = new URL(signed);
+  assert.equal(url.searchParams.get("X-Amz-Expires"), "600");
+  assert.match(url.hostname, /\.r2\.cloudflarestorage\.com$/);
+  assert.ok(!url.hostname.includes("cdn.myfitdesk.app"));
+});
+
+await testAsync("private URL resolvers refuse to sign another organization's object", async () => {
+  const supabaseNotNeeded = {};
+  const originalConsoleError = console.error;
+  console.error = () => {};
+  try {
+    assert.equal(await getMemberAvatarUrl(supabaseNotNeeded, ORG_B, VALID_AVATAR_KEY), null);
+    assert.equal(
+      await getMemberIdCardUrl(supabaseNotNeeded, ORG_B, `${ORG_A}/members/member-1/id-card.webp`),
+      null,
+    );
+    assert.equal(await getExpenseReceiptUrl(supabaseNotNeeded, ORG_B, VALID_RECEIPT_KEY), null);
+  } finally {
+    console.error = originalConsoleError;
+  }
+});
+
 // ── resolveStorageProvider: Supabase compatibility is untouched ────────────
 
 test("resolveStorageProvider still falls back to Supabase whenever R2 isn't ready, regardless of AVATAR_STORAGE_PROVIDER default", () => {
@@ -343,13 +394,14 @@ await testAsync("legacy mode writes ONLY the legacy bucket", async () => {
 
 await testAsync("target mode writes ONLY the new bucket", async () => {
   const { calls, legacyWrite, targetWrite } = writeCounters();
-  const result = await routedWrite("target", VALID_AVATAR_KEY, Buffer.from("x"), "image/webp", {
-    legacyWrite,
-    targetWrite,
-  });
+  const results = await Promise.all(
+    ALL_ASSET_KEYS.map((key) =>
+      routedWrite("target", key, Buffer.from("x"), "image/webp", { legacyWrite, targetWrite }),
+    ),
+  );
   assert.equal(calls.legacy, 0, "legacy bucket must never be touched in target mode");
-  assert.equal(calls.target, 1);
-  assert.equal(result.error, null);
+  assert.equal(calls.target, ALL_ASSET_KEYS.length);
+  assert.ok(results.every((result) => result.error === null));
 });
 
 await testAsync("mirror mode writes BOTH buckets, legacy is authoritative for the returned error", async () => {
@@ -508,12 +560,12 @@ await testAsync("mirror mode STILL reads from the legacy bucket (writes are mirr
 
 await testAsync("target mode reads ONLY from the new bucket", async () => {
   const { calls, deps } = readCounters(true);
-  const result = await routedRead("target", VALID_AVATAR_KEY, deps);
+  const results = await Promise.all(ALL_ASSET_KEYS.map((key) => routedRead("target", key, deps)));
   assert.equal(calls.legacyRead, 0);
-  assert.equal(calls.targetRead, 1);
+  assert.equal(calls.targetRead, ALL_ASSET_KEYS.length);
   assert.equal(calls.targetExists, 0, "target mode is unconditional, it never needs an existence check");
-  assert.equal(result.source, "target");
-  assert.equal(result.fellBack, false);
+  assert.ok(results.every((result) => result.source === "target"));
+  assert.ok(results.every((result) => result.fellBack === false));
 });
 
 await testAsync("prefer-target reads the new bucket first when the object is there", async () => {

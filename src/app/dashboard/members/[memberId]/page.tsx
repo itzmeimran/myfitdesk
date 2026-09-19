@@ -75,8 +75,16 @@ export default async function MemberDetailPage({
   // avatar_path (a bare, provider-independent object key) is preferred;
   // avatar_url is only a fallback for a legacy row that still holds a full
   // Supabase Storage URL — see core/storage/avatar-storage.ts.
-  const avatarDisplayUrl = await getMemberAvatarUrl(supabase, member.avatar_path ?? member.avatar_url);
-  const idCardDisplayUrl = await getMemberIdCardUrl(supabase, member.id_card_path ?? member.id_card_url);
+  const avatarDisplayUrl = await getMemberAvatarUrl(
+    supabase,
+    ctx.organization.id,
+    member.avatar_path ?? member.avatar_url,
+  );
+  const idCardDisplayUrl = await getMemberIdCardUrl(
+    supabase,
+    ctx.organization.id,
+    member.id_card_path ?? member.id_card_url,
+  );
 
   const [plans, subscriptions, groups, purchases, payments, staff, paymentGateway, paymentContext] =
     await Promise.all([

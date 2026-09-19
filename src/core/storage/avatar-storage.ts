@@ -14,12 +14,10 @@ import {
   existsInR2Target,
   signR2TargetGetUrl,
 } from "./r2-router";
-
-/** How long a target-bucket signed GET URL stays valid, once rollout mode
- * moves past "legacy" — matches r2-avatar-provider.ts's own legacy TTL.
- * Regenerated fresh on every server render; nothing in this app persists a
- * signed URL. */
-const PRIVATE_SIGNED_URL_TTL_SECONDS = 300;
+import {
+  assertPrivateObjectKeyAccess,
+  PRIVATE_SIGNED_URL_TTL_SECONDS,
+} from "./r2-object-key";
 
 /**
  * Storage-provider-independent avatar service — the only module
@@ -170,12 +168,14 @@ export async function deleteMemberAvatarObject(
  */
 export async function getMemberAvatarUrl(
   supabase: SupabaseClient<Database>,
+  organizationId: string,
   pathOrLegacyUrl: string | null | undefined,
 ): Promise<string | null> {
   if (!pathOrLegacyUrl) return null;
   if (/^https?:\/\//i.test(pathOrLegacyUrl)) return pathOrLegacyUrl;
-  const provider = activeProvider();
   try {
+    assertPrivateObjectKeyAccess(pathOrLegacyUrl, organizationId);
+    const provider = activeProvider();
     if (provider === supabaseAvatarProvider) {
       return await provider.getDisplayUrl(supabase, pathOrLegacyUrl);
     }
@@ -200,7 +200,8 @@ export async function getMemberAvatarUrl(
  * every call site hand-rolling its own Promise.all. */
 export async function getMemberAvatarUrls(
   supabase: SupabaseClient<Database>,
+  organizationId: string,
   paths: (string | null | undefined)[],
 ): Promise<(string | null)[]> {
-  return Promise.all(paths.map((p) => getMemberAvatarUrl(supabase, p)));
+  return Promise.all(paths.map((p) => getMemberAvatarUrl(supabase, organizationId, p)));
 }

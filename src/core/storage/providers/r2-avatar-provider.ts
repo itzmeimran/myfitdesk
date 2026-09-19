@@ -7,14 +7,13 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { r2Client } from "../r2-client";
+import { PRIVATE_SIGNED_URL_TTL_SECONDS } from "../r2-object-key";
 import type { AvatarStorageProvider } from "./avatar-provider";
 
 /** How long a signed GET URL stays valid. Regenerated fresh on every
  * server render (see getMemberAvatarUrl in avatar-storage.ts) — nothing in
  * this app persists a signed URL, so this only has to outlive one page
  * load's <img> fetch, not a caching window. */
-const SIGNED_URL_TTL_SECONDS = 300;
-
 /**
  * R2 is used through the plain S3-compatible API (Cloudflare's own
  * documented integration path — there is no separate "R2 SDK"). The bucket
@@ -43,7 +42,7 @@ export const r2AvatarProvider: AvatarStorageProvider = {
   async getDisplayUrl(_supabase, key) {
     const { client, bucket } = r2Client("legacy");
     return getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), {
-      expiresIn: SIGNED_URL_TTL_SECONDS,
+      expiresIn: PRIVATE_SIGNED_URL_TTL_SECONDS,
     });
   },
 };

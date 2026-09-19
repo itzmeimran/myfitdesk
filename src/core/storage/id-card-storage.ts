@@ -14,8 +14,10 @@ import {
   existsInR2Target,
   signR2TargetGetUrl,
 } from "./r2-router";
-
-const PRIVATE_SIGNED_URL_TTL_SECONDS = 300;
+import {
+  assertPrivateObjectKeyAccess,
+  PRIVATE_SIGNED_URL_TTL_SECONDS,
+} from "./r2-object-key";
 
 /**
  * A member's optional ID card image, on the exact same storage abstraction
@@ -139,12 +141,14 @@ export async function deleteMemberIdCardObject(
  * short-lived signed URL). `null`/empty input returns `null`. */
 export async function getMemberIdCardUrl(
   supabase: SupabaseClient<Database>,
+  organizationId: string,
   pathOrLegacyUrl: string | null | undefined,
 ): Promise<string | null> {
   if (!pathOrLegacyUrl) return null;
   if (/^https?:\/\//i.test(pathOrLegacyUrl)) return pathOrLegacyUrl;
-  const provider = activeProvider();
   try {
+    assertPrivateObjectKeyAccess(pathOrLegacyUrl, organizationId);
+    const provider = activeProvider();
     if (provider === supabaseAvatarProvider) {
       return await provider.getDisplayUrl(supabase, pathOrLegacyUrl);
     }

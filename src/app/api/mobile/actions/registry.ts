@@ -70,6 +70,16 @@ import { completeGymSignup } from "@/features/onboarding/actions";
 import { acceptInvitation } from "@/app/invite/accept/actions";
 import { convertLead, createLead, updateLead, updateLeadStatus } from "@/features/leads/actions";
 import { sendExpiryWatchReminder, setExpiredReminderEnabled } from "@/features/expiry-watch/actions";
+import {
+  createProduct,
+  deleteProduct,
+  recordAdjustment,
+  recordPurchase,
+  recordSale,
+  resolveProductImageUrls,
+  setProductStatus,
+  updateProduct,
+} from "@/features/inventory/actions";
 
 /**
  * Every server action the Android app may call, by name. Nothing outside
@@ -136,6 +146,16 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   // Expiry Watch
   "expiryWatch.setExpiredReminderEnabled": args(setExpiredReminderEnabled),
   "expiryWatch.sendExpiryWatchReminder": args(sendExpiryWatchReminder),
+
+  // Inventory
+  "inventory.create": formState(createProduct, { error: null }),
+  "inventory.update": formState(updateProduct, { error: null }),
+  "inventory.setStatus": form(setProductStatus),
+  "inventory.delete": args(deleteProduct),
+  "inventory.recordPurchase": formState(recordPurchase, { error: null }),
+  "inventory.recordSale": formState(recordSale, { error: null }),
+  "inventory.recordAdjustment": formState(recordAdjustment, { error: null }),
+  "inventory.resolveImageUrls": args(resolveProductImageUrls),
 
   // Payments
   "payments.record": formState(recordMemberPayment, { error: null }),

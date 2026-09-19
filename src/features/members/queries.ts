@@ -176,7 +176,7 @@ export async function listMembersWithStatus(
         status,
         planName: sub?.plan_name_snapshot ?? null,
         endsOn: sub?.end_date ?? null,
-        avatarUrl: await getMemberAvatarUrl(supabase, m.avatar_path ?? m.avatar_url),
+        avatarUrl: await getMemberAvatarUrl(supabase, organizationId, m.avatar_path ?? m.avatar_url),
       };
     }),
   );

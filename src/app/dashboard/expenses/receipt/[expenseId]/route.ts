@@ -28,7 +28,7 @@ export async function GET(
     .maybeSingle();
   if (!expense?.receipt_path) return new Response("No receipt on file.", { status: 404 });
 
-  const url = await getExpenseReceiptUrl(supabase, expense.receipt_path);
+  const url = await getExpenseReceiptUrl(supabase, ctx.organization.id, expense.receipt_path);
   if (!url) return new Response("Couldn't open this receipt.", { status: 502 });
 
   return new Response(null, {

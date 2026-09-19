@@ -13,6 +13,10 @@ import {
   existsInR2Target,
   signR2TargetGetUrl,
 } from "./r2-router";
+import {
+  assertPrivateObjectKeyAccess,
+  PRIVATE_SIGNED_URL_TTL_SECONDS,
+} from "./r2-object-key";
 
 /**
  * An expense's optional bill/receipt attachment. On the same dual-provider
@@ -41,8 +45,6 @@ import {
  * ---------------------------------------------------------------------
  */
 const EXPENSE_RECEIPTS_BUCKET = "expense-receipts";
-const SIGNED_URL_TTL_SECONDS = 600;
-
 /** `{organization_id}/expenses/{expense_id}.{ext}` — deterministic, so a
  * replace is an atomic overwrite when the kind (image vs PDF) doesn't
  * change, and `replaceExpenseReceipt` explicitly deletes the old object
@@ -137,7 +139,7 @@ async function legacySignedReceiptUrl(key: string): Promise<string | null> {
   try {
     const { client, bucket } = r2Client("legacy");
     return await getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), {
-      expiresIn: SIGNED_URL_TTL_SECONDS,
+      expiresIn: PRIVATE_SIGNED_URL_TTL_SECONDS,
     });
   } catch (err) {
     console.error(
@@ -151,25 +153,27 @@ async function legacySignedReceiptUrl(key: string): Promise<string | null> {
  * input returns `null` — most expenses have no receipt at all. */
 export async function getExpenseReceiptUrl(
   supabase: SupabaseClient<Database>,
+  organizationId: string,
   key: string | null | undefined,
 ): Promise<string | null> {
   if (!key) return null;
-  if (resolveStorageProvider() !== "r2") {
-    const { data, error } = await supabase.storage
-      .from(EXPENSE_RECEIPTS_BUCKET)
-      .createSignedUrl(key, SIGNED_URL_TTL_SECONDS);
-    if (error) {
-      console.error(`expense-receipt-storage: couldn't sign ${key}: ${error.message}`);
-      return null;
-    }
-    return data.signedUrl;
-  }
-
-  const mode = resolveR2RolloutMode();
   try {
+    assertPrivateObjectKeyAccess(key, organizationId);
+    if (resolveStorageProvider() !== "r2") {
+      const { data, error } = await supabase.storage
+        .from(EXPENSE_RECEIPTS_BUCKET)
+        .createSignedUrl(key, PRIVATE_SIGNED_URL_TTL_SECONDS);
+      if (error) {
+        console.error(`expense-receipt-storage: couldn't sign ${key}: ${error.message}`);
+        return null;
+      }
+      return data.signedUrl;
+    }
+
+    const mode = resolveR2RolloutMode();
     const { result } = await routedRead<string | null>(mode, key, {
       legacyRead: (k) => legacySignedReceiptUrl(k),
-      targetRead: (k) => signR2TargetGetUrl("private", k, SIGNED_URL_TTL_SECONDS),
+      targetRead: (k) => signR2TargetGetUrl("private", k, PRIVATE_SIGNED_URL_TTL_SECONDS),
       targetExists: (k) => existsInR2Target("private", k),
       targetConfigured: isR2TargetConfigured("private"),
     });
@@ -185,12 +189,16 @@ export async function getExpenseReceiptUrl(
 /** id → signed URL for every expense that has a receipt on file. */
 export async function getExpenseReceiptUrls(
   supabase: SupabaseClient<Database>,
+  organizationId: string,
   expenses: { id: string; receipt_path: string | null }[],
 ): Promise<Record<string, string>> {
   const entries = await Promise.all(
     expenses
       .filter((e) => e.receipt_path)
-      .map(async (e) => [e.id, await getExpenseReceiptUrl(supabase, e.receipt_path)] as const),
+      .map(
+        async (e) =>
+          [e.id, await getExpenseReceiptUrl(supabase, organizationId, e.receipt_path)] as const,
+      ),
   );
   const out: Record<string, string> = {};
   for (const [id, url] of entries) if (url) out[id] = url;
