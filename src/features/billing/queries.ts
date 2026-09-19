@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { isMissingTableError } from "@/core/db/missing-table";
+import { isMissingTableError, isMissingColumnError } from "@/core/db/missing-table";
 import { resolveBillingAccess, type BillingAccess, type SubscriptionRow } from "@/features/billing/access";
 
 export type PlatformPackage = {
@@ -27,6 +27,23 @@ export type OrganizationSubscription = {
   graceDays: number;
   autoRenew: boolean;
   access: BillingAccess;
+  /**
+   * A package assigned (migration 0074) while this org was still inside a
+   * live period — trialing or already paid — so it hasn't touched today's
+   * access, price or caps at all. It starts automatically at
+   * `periodStart` (== the current period's own end date), once the
+   * `activate-pending-subscriptions` cron runs on or after that moment.
+   * Null when nothing is queued.
+   */
+  pendingPackage: {
+    packageId: string;
+    packageName: string | null;
+    priceMinor: number | null;
+    currency: string | null;
+    billingPeriod: string | null;
+    periodStart: string;
+    periodEnd: string;
+  } | null;
 };
 
 export type PlatformPaymentEntry = {
@@ -99,9 +116,85 @@ export async function getOrganizationSubscription(
 ): Promise<OrganizationSubscription | null> {
   const { data, error } = await supabase
     .from("organization_subscriptions")
+    // Both embeds are disambiguated by FK constraint name — this table has
+    // two FKs to platform_packages since migration 0074 (package_id and
+    // pending_package_id), and an unqualified `platform_packages(...)` is
+    // ambiguous to PostgREST.
     .select(
-      "package_id, status, current_period_end, grace_days, auto_renew, platform_packages(name)",
+      "package_id, status, current_period_end, grace_days, auto_renew, " +
+        "pending_package_id, pending_period_start, pending_period_end, " +
+        "current_package:platform_packages!organization_subscriptions_package_id_fkey(name), " +
+        "pending_package:platform_packages!organization_subscriptions_pending_package_id_fkey(name, price_minor, currency, billing_period)",
     )
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingTableError(error)) return null;
+    // A deployment that has applied 0028 but not yet 0074 doesn't have the
+    // pending_* columns at all — degrade to "nothing queued" rather than
+    // failing the whole billing screen over a column this org will never
+    // actually have populated until the migration lands.
+    if (isMissingColumnError(error)) return getOrganizationSubscriptionLegacy(supabase, organizationId);
+    throw new Error(`Failed to load the subscription: ${error.message}`);
+  }
+  if (!data) return null;
+
+  // The disambiguated `!fkey(...)` embed syntax plus the aliased column
+  // names above are past what postgrest-js's select-string type inference
+  // can follow (it falls back to an untyped "generic string" shape rather
+  // than the real one) — an explicit cast, same as every other embed in
+  // this file, rather than fighting the inference.
+  const row = data as unknown as {
+    package_id: string | null;
+    status: "trialing" | "active" | "cancelled";
+    current_period_end: string;
+    grace_days: number;
+    auto_renew: boolean;
+    pending_package_id: string | null;
+    pending_period_start: string | null;
+    pending_period_end: string | null;
+    current_package: { name: string } | null;
+    pending_package: { name: string; price_minor: number; currency: string; billing_period: string } | null;
+  };
+  const subscription: SubscriptionRow = {
+    status: row.status,
+    current_period_end: row.current_period_end,
+    grace_days: row.grace_days,
+  };
+
+  return {
+    packageId: row.package_id,
+    packageName: row.current_package?.name ?? null,
+    status: row.status,
+    currentPeriodEnd: row.current_period_end,
+    graceDays: row.grace_days,
+    autoRenew: row.auto_renew,
+    access: resolveBillingAccess(subscription),
+    pendingPackage:
+      row.pending_package_id && row.pending_period_start && row.pending_period_end
+        ? {
+            packageId: row.pending_package_id,
+            packageName: row.pending_package?.name ?? null,
+            priceMinor: row.pending_package?.price_minor ?? null,
+            currency: row.pending_package?.currency ?? null,
+            billingPeriod: row.pending_package?.billing_period ?? null,
+            periodStart: row.pending_period_start,
+            periodEnd: row.pending_period_end,
+          }
+        : null,
+  };
+}
+
+/** Same read, without the 0074 pending-package columns — the fallback for
+ * a deployment that has 0028 applied but not yet 0074. */
+async function getOrganizationSubscriptionLegacy(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+): Promise<OrganizationSubscription | null> {
+  const { data, error } = await supabase
+    .from("organization_subscriptions")
+    .select("package_id, status, current_period_end, grace_days, auto_renew, platform_packages!organization_subscriptions_package_id_fkey(name)")
     .eq("organization_id", organizationId)
     .maybeSingle();
 
@@ -126,6 +219,7 @@ export async function getOrganizationSubscription(
     graceDays: row.grace_days,
     autoRenew: row.auto_renew,
     access: resolveBillingAccess(subscription),
+    pendingPackage: null,
   };
 }
 

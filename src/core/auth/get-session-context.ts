@@ -148,7 +148,13 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
       client.from("branches").select("*").order("created_at", { ascending: true }),
       client
         .from("organization_subscriptions")
-        .select("status, current_period_end, grace_days, platform_packages(max_branches, max_members, max_staff)")
+        // Disambiguated by FK constraint name (0074 gave this table a
+        // second FK to platform_packages via pending_package_id — an
+        // unqualified `platform_packages(...)` embed is now ambiguous and
+        // PostgREST refuses it outright).
+        .select(
+          "status, current_period_end, grace_days, platform_packages!organization_subscriptions_package_id_fkey(max_branches, max_members, max_staff)",
+        )
         .limit(1),
       client.from("user_preferences").select("*").eq("user_id", userId).maybeSingle(),
     ]);

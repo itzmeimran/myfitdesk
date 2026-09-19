@@ -542,6 +542,13 @@ export type Database = {
           provider_subscription_id: string | null;
           provider_mandate_id: string | null;
           cancelled_at: string | null;
+          // migration 0074 — a package queued to take over at
+          // current_period_end, never touching today's access/caps. All
+          // three null, or all three set (see that migration's check
+          // constraint).
+          pending_package_id: string | null;
+          pending_period_start: string | null;
+          pending_period_end: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -556,6 +563,9 @@ export type Database = {
           provider_subscription_id?: string | null;
           provider_mandate_id?: string | null;
           cancelled_at?: string | null;
+          pending_package_id?: string | null;
+          pending_period_start?: string | null;
+          pending_period_end?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["organization_subscriptions"]["Insert"]>;
         Relationships: [];
@@ -1876,6 +1886,14 @@ export type Database = {
       next_platform_invoice_number: {
         Args: Record<PropertyKey, never>;
         Returns: string;
+      };
+      /** migration 0074 — service-role only; called by the
+       * activate-pending-subscriptions cron. Promotes every
+       * organization_subscriptions row whose pending package's start date
+       * has arrived. Returns how many rows it activated. */
+      activate_due_pending_subscription_packages: {
+        Args: Record<PropertyKey, never>;
+        Returns: number;
       };
       /** migration 0056 — audit M-18's remaining half. Cancels
        * `p_superseded_ids` and inserts the new term in one statement, so an
