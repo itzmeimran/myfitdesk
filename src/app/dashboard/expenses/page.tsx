@@ -3,7 +3,6 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { listExpenses, listRecurringExpenses } from "@/features/expenses/queries";
-import { getExpenseReceiptUrls } from "@/core/storage/expense-receipt-storage";
 import { ExpensesBoard } from "@/features/expenses/components/ExpensesBoard";
 import { AddExpenseSheet } from "@/features/expenses/components/AddExpenseSheet";
 import { PageHeader } from "@/components/PageHeader";
@@ -52,7 +51,12 @@ export default async function ExpensesPage({
     listRecurringExpenses(supabase, ctx.organization.id, ctx.currentBranch.id),
     listStaffDirectory(supabase, ctx.organization.id),
   ]);
-  const receiptUrls = await getExpenseReceiptUrls(supabase, expenses);
+  // Stable same-origin links, not signed URLs: the route signs on click, so
+  // a page left open past the 10-minute TTL never holds a dead link.
+  const receiptUrls: Record<string, string> = {};
+  for (const e of expenses) {
+    if (e.receipt_path) receiptUrls[e.id] = `/dashboard/expenses/receipt/${e.id}`;
+  }
 
   // Loaded once, here, on the initial render — never re-fetched per
   // keystroke in the "Paid to" search box (req 3/4 of the salary-picker
