@@ -118,12 +118,16 @@ export async function inviteStaff(
     const confirmationUrl = `${await resolveOrigin()}/auth/confirm?token_hash=${encodeURIComponent(
       data.properties.hashed_token,
     )}&type=invite&next=${encodeURIComponent("/invite/accept")}`;
+    const appConfirmationUrl = `myfitdesk://auth/confirm?token_hash=${encodeURIComponent(
+      data.properties.hashed_token,
+    )}&type=invite&next=accept-invite`;
 
     const { subject, html, text } = inviteEmail({
       gymName: ctx.organization.name,
       role: parsed.data.role,
       invitedByName,
       confirmationUrl,
+      appConfirmationUrl,
       gymInfo: gymContactInfoFromOrg(ctx.organization),
     });
     const sendResult = await sendSystemEmail({ to: parsed.data.email, subject, html, text });

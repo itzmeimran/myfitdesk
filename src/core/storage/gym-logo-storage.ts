@@ -1,11 +1,11 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { serverEnv } from "@/core/config/server";
-import { isR2Configured, resolveStorageProvider } from "./r2-client";
+import { isR2Configured, resolveR2RolloutMode, resolveStorageProvider } from "./r2-client";
 import { supabaseGymLogoProvider } from "./providers/supabase-gym-logo-provider";
-import { r2GymLogoProvider } from "./providers/r2-gym-logo-provider";
-import type { GymLogoStorageProvider } from "./providers/gym-logo-provider";
+import { r2GymLogoProvider, isLegacyGymLogoPublicUrlConfigured } from "./providers/r2-gym-logo-provider";
+import { routedWrite, routedRemove, uploadToR2Target, removeFromR2Target } from "./r2-router";
+import { buildPublicR2Url } from "./r2-object-key";
 
 /**
  * Storage-provider-independent gym-logo service — the gym-logo counterpart
@@ -22,16 +22,30 @@ import type { GymLogoStorageProvider } from "./providers/gym-logo-provider";
  * already a full Supabase public URL, and the Supabase provider still
  * produces the exact same kind of URL, just from the server now.
  *
- * "auto" (the default) still requires `R2_PUBLIC_URL_BASE` on top of the
- * four core R2 vars `isR2Configured()` checks — a logo needs a durable
- * public URL, which the R2 provider can't produce without it (see
- * gym-logo-provider.ts) — so a deployment with R2 set up for avatars but no
- * public bucket/custom domain yet correctly keeps writing logos to
- * Supabase instead of failing every upload.
+ * "auto" (the default) still requires R2_LEGACY_PUBLIC_URL_BASE on top of
+ * the four core legacy R2 vars `isR2Configured()` checks — a logo needs a
+ * durable public URL, which the legacy R2 provider can't produce without it
+ * (see providers/r2-gym-logo-provider.ts) — so a deployment with R2 set up
+ * for avatars but no legacy public bucket/custom domain yet correctly keeps
+ * writing logos to Supabase instead of failing every upload.
+ *
+ * ---------------------------------------------------------------------
+ * R2 storage migration (see CLAUDE.md's "R2 storage migration" note): once
+ * the legacy-vs-Supabase choice above lands on R2, every write/read ALSO
+ * passes through `resolveR2RolloutMode()` (r2-client.ts). In "legacy" mode
+ * — the default, and all of production today — nothing here changes at
+ * all: every gym logo write/read still goes through `r2GymLogoProvider`
+ * exactly as before this migration, and `targetWrite`/`targetRead` below
+ * are never even called. "mirror"/"prefer-target" additionally write to
+ * the new myfitdesk-public bucket (best-effort, logged on failure, never
+ * blocking); "prefer-target" also prefers reading the new bucket once the
+ * mirrored write there actually succeeded. "target" writes ONLY the new
+ * bucket and returns a CDN URL built by `buildPublicR2Url`.
+ * ---------------------------------------------------------------------
  */
-function activeProvider(): GymLogoStorageProvider {
-  const r2Ready = isR2Configured() && Boolean(serverEnv.R2_PUBLIC_URL_BASE);
-  return resolveStorageProvider(r2Ready) === "r2" ? r2GymLogoProvider : supabaseGymLogoProvider;
+function isR2ActiveForLogos(): boolean {
+  const r2Ready = isR2Configured() && isLegacyGymLogoPublicUrlConfigured();
+  return resolveStorageProvider(r2Ready) === "r2";
 }
 
 /** Deterministic per-org key, mirroring memberAvatarKey's own reasoning: a
@@ -47,12 +61,54 @@ export async function uploadGymLogoObject(
   buffer: Buffer,
   contentType: string,
 ): Promise<{ url: string | null; error: string | null }> {
-  try {
-    const url = await activeProvider().upload(supabase, key, buffer, contentType);
-    return { url, error: null };
-  } catch (err) {
-    return { url: null, error: err instanceof Error ? err.message : "Couldn't upload this logo." };
+  if (!isR2ActiveForLogos()) {
+    try {
+      const url = await supabaseGymLogoProvider.upload(supabase, key, buffer, contentType);
+      return { url, error: null };
+    } catch (err) {
+      return { url: null, error: err instanceof Error ? err.message : "Couldn't upload this logo." };
+    }
   }
+
+  const mode = resolveR2RolloutMode();
+  let legacyUrl: string | null = null;
+  const { error, mirrorError } = await routedWrite(mode, key, buffer, contentType, {
+    legacyWrite: async (k, b, ct) => {
+      try {
+        legacyUrl = await r2GymLogoProvider.upload(supabase, k, b, ct);
+        return { error: null };
+      } catch (err) {
+        return { error: err instanceof Error ? err.message : "Couldn't upload this logo." };
+      }
+    },
+    targetWrite: async (k, b, ct) => {
+      try {
+        await uploadToR2Target("public", k, b, ct);
+        return { error: null };
+      } catch (err) {
+        return {
+          error: err instanceof Error ? err.message : "Couldn't mirror this logo to the public bucket.",
+        };
+      }
+    },
+  });
+
+  if (mirrorError) {
+    console.error(
+      `gym-logo-storage: mirrored write to the public R2 bucket failed for ${key}: ${mirrorError}`,
+    );
+  }
+  if (error) return { url: null, error };
+
+  // Read preference: "target" mode always serves the new bucket's CDN URL;
+  // "prefer-target" does too, but only once the mirrored write above
+  // actually landed there — otherwise it falls back to the legacy URl,
+  // matching the same "not there yet -> fall back" rule reads use.
+  // "mirror" and "legacy" both keep the legacy URL, since mirror mode's
+  // reads stay on the legacy bucket by design.
+  const preferTarget = mode === "target" || (mode === "prefer-target" && !mirrorError);
+  const url = preferTarget ? buildPublicR2Url(key) : legacyUrl;
+  return { url, error: null };
 }
 
 /** Best-effort delete, same convention as deleteMemberAvatarObject — an
@@ -61,11 +117,28 @@ export async function deleteGymLogoObject(
   supabase: SupabaseClient<Database>,
   key: string,
 ): Promise<void> {
-  try {
-    await activeProvider().remove(supabase, key);
-  } catch (err) {
+  if (!isR2ActiveForLogos()) {
+    try {
+      await supabaseGymLogoProvider.remove(supabase, key);
+    } catch (err) {
+      console.error(
+        `gym-logo-storage: couldn't remove ${key}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    return;
+  }
+
+  const mode = resolveR2RolloutMode();
+  const { error, mirrorError } = await routedRemove(mode, key, {
+    legacyRemove: (k) => r2GymLogoProvider.remove(supabase, k),
+    targetRemove: (k) => removeFromR2Target("public", k),
+  });
+  if (error) {
+    console.error(`gym-logo-storage: couldn't remove ${key}: ${error}`);
+  }
+  if (mirrorError) {
     console.error(
-      `gym-logo-storage: couldn't remove ${key}: ${err instanceof Error ? err.message : String(err)}`,
+      `gym-logo-storage: mirrored delete on the public R2 bucket failed for ${key}: ${mirrorError}`,
     );
   }
 }

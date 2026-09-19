@@ -77,18 +77,27 @@ const serverEnvSchema = z.object({
   R2_ACCESS_KEY_ID: z.string().min(1).optional(),
   R2_SECRET_ACCESS_KEY: z.string().min(1).optional(),
   R2_BUCKET_NAME: z.string().min(1).optional(),
-  // Only needed for the gym-logo half of R2 storage, not member avatars.
-  // Member avatars are served through a short-lived presigned URL (private
-  // bucket, resolved fresh on every render — see r2-avatar-provider.ts); a
-  // gym logo is embedded as a literal <img src> in transactional emails
-  // that may be opened days later, so it needs a URL that stays valid
-  // indefinitely, which a presigned URL cannot provide. This is the base
-  // URL of a *public* R2 bucket/custom domain (Cloudflare's own "Public
-  // Development URL" or a connected custom domain) — set up once in the
-  // R2 dashboard, outside anything code can do. Unset, the gym-logo R2
-  // provider refuses with a clear error rather than emitting a URL that
-  // will 403.
-  R2_PUBLIC_URL_BASE: z.string().url().optional(),
+  // Only needed for the gym-logo half of the LEGACY R2 bucket, not member
+  // avatars. Member avatars are served through a short-lived presigned URL
+  // (private bucket, resolved fresh on every render — see
+  // r2-avatar-provider.ts); a gym logo is embedded as a literal <img src>
+  // in transactional emails that may be opened days later, so it needs a
+  // URL that stays valid indefinitely, which a presigned URL cannot
+  // provide.
+  //
+  // Deliberately NOT R2_PUBLIC_URL_BASE below — the R2 storage migration
+  // (see CLAUDE.md's "R2 storage migration" note) repurposes that variable
+  // to mean the NEW myfitdesk-public bucket's CDN root. This legacy
+  // provider still writes to the single OLD bucket (R2_BUCKET_NAME), so if
+  // it built its URL from R2_PUBLIC_URL_BASE, simply setting that new var
+  // would silently point every gym-logo URL at an object that only exists
+  // in the new bucket — exactly the "presence of new credentials changes
+  // production behavior" failure the migration's rollout-safety rules
+  // forbid. Unset, the legacy gym-logo R2 provider refuses with a clear
+  // error rather than emitting a URL that will 403 (which — before this
+  // var existed — meant it fell back to Supabase Storage; nothing about
+  // that changes here).
+  R2_LEGACY_PUBLIC_URL_BASE: z.string().url().optional(),
   // "auto" (default) prefers R2 for every *new* avatar/ID-card/gym-logo/
   // expense-receipt write whenever R2 is actually configured, falling back
   // to Supabase Storage only when it isn't — see
@@ -98,6 +107,47 @@ const serverEnvSchema = z.object({
   // in one provider. Not per-record; see avatar-storage.ts's own doc
   // comment.
   AVATAR_STORAGE_PROVIDER: z.enum(["auto", "supabase", "r2"]).default("auto"),
+
+  // ---------------------------------------------------------------------
+  // R2 storage migration — public/private bucket split (see CLAUDE.md's
+  // "R2 storage migration" note for the full architecture and rollout
+  // plan). All optional: a deployment that hasn't set any of these still
+  // behaves exactly as it did before this migration (R2_STORAGE_ROLLOUT_MODE
+  // resolves to "legacy" — see resolveR2RolloutMode() in r2-client.ts — and
+  // every one of these public/private vars is simply never read).
+  // ---------------------------------------------------------------------
+  // The new public bucket (myfitdesk-public) — gym logos, inventory/
+  // product images. Bucket-scoped credentials, distinct from the legacy
+  // R2_ACCESS_KEY_ID/R2_SECRET_ACCESS_KEY pair; shares R2_ACCOUNT_ID (one
+  // Cloudflare account, three buckets).
+  R2_PUBLIC_BUCKET_NAME: z.string().min(1).optional(),
+  R2_PUBLIC_ACCESS_KEY_ID: z.string().min(1).optional(),
+  R2_PUBLIC_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+  // The public bucket's durable public URL base (e.g.
+  // https://cdn.myfitdesk.app) — read by src/core/storage/r2-object-key.ts's
+  // buildPublicR2Url(), the ONLY place in the app allowed to turn a "public"
+  // -classified object key into a CDN URL. This is the same variable name
+  // the pre-migration code already used for the legacy gym-logo provider —
+  // see R2_LEGACY_PUBLIC_URL_BASE above for why that provider was moved off
+  // of it rather than left to share it.
+  R2_PUBLIC_URL_BASE: z.string().url().optional(),
+  // The new private bucket (myfitdesk-private) — member avatars, member ID
+  // cards, expense receipts. No public URL base: every read goes through a
+  // short-lived presigned GET URL (src/core/storage/r2-router.ts's
+  // signR2TargetGetUrl()), minted only after the caller's own
+  // organization/tenant authorization check has already passed.
+  R2_PRIVATE_BUCKET_NAME: z.string().min(1).optional(),
+  R2_PRIVATE_ACCESS_KEY_ID: z.string().min(1).optional(),
+  R2_PRIVATE_SECRET_ACCESS_KEY: z.string().min(1).optional(),
+  // "legacy" | "mirror" | "prefer-target" | "target" — see
+  // resolveR2RolloutMode() in r2-client.ts. Deliberately NOT a z.enum: an
+  // invalid or malformed value must degrade to "legacy" rather than fail
+  // the whole app's env validation at boot (rollout-safety requirement —
+  // merely deploying this code, or merely setting this var to something
+  // unrecognized, must never change production storage behavior). Left as
+  // a plain optional string here; resolveR2RolloutMode() does the
+  // normalizing-with-safe-default at the point of use.
+  R2_STORAGE_ROLLOUT_MODE: z.string().optional(),
 });
 
 const parsed = serverEnvSchema.safeParse({
@@ -124,8 +174,16 @@ const parsed = serverEnvSchema.safeParse({
   R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID,
   R2_SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY,
   R2_BUCKET_NAME: process.env.R2_BUCKET_NAME,
-  R2_PUBLIC_URL_BASE: process.env.R2_PUBLIC_URL_BASE,
+  R2_LEGACY_PUBLIC_URL_BASE: process.env.R2_LEGACY_PUBLIC_URL_BASE,
   AVATAR_STORAGE_PROVIDER: process.env.AVATAR_STORAGE_PROVIDER,
+  R2_PUBLIC_BUCKET_NAME: process.env.R2_PUBLIC_BUCKET_NAME,
+  R2_PUBLIC_ACCESS_KEY_ID: process.env.R2_PUBLIC_ACCESS_KEY_ID,
+  R2_PUBLIC_SECRET_ACCESS_KEY: process.env.R2_PUBLIC_SECRET_ACCESS_KEY,
+  R2_PUBLIC_URL_BASE: process.env.R2_PUBLIC_URL_BASE,
+  R2_PRIVATE_BUCKET_NAME: process.env.R2_PRIVATE_BUCKET_NAME,
+  R2_PRIVATE_ACCESS_KEY_ID: process.env.R2_PRIVATE_ACCESS_KEY_ID,
+  R2_PRIVATE_SECRET_ACCESS_KEY: process.env.R2_PRIVATE_SECRET_ACCESS_KEY,
+  R2_STORAGE_ROLLOUT_MODE: process.env.R2_STORAGE_ROLLOUT_MODE,
 });
 
 if (!parsed.success) {
@@ -167,6 +225,14 @@ export const serverEnv = {
   R2_ACCESS_KEY_ID: parsed.data.R2_ACCESS_KEY_ID,
   R2_SECRET_ACCESS_KEY: parsed.data.R2_SECRET_ACCESS_KEY,
   R2_BUCKET_NAME: parsed.data.R2_BUCKET_NAME,
-  R2_PUBLIC_URL_BASE: parsed.data.R2_PUBLIC_URL_BASE,
+  R2_LEGACY_PUBLIC_URL_BASE: parsed.data.R2_LEGACY_PUBLIC_URL_BASE,
   AVATAR_STORAGE_PROVIDER: parsed.data.AVATAR_STORAGE_PROVIDER,
+  R2_PUBLIC_BUCKET_NAME: parsed.data.R2_PUBLIC_BUCKET_NAME,
+  R2_PUBLIC_ACCESS_KEY_ID: parsed.data.R2_PUBLIC_ACCESS_KEY_ID,
+  R2_PUBLIC_SECRET_ACCESS_KEY: parsed.data.R2_PUBLIC_SECRET_ACCESS_KEY,
+  R2_PUBLIC_URL_BASE: parsed.data.R2_PUBLIC_URL_BASE,
+  R2_PRIVATE_BUCKET_NAME: parsed.data.R2_PRIVATE_BUCKET_NAME,
+  R2_PRIVATE_ACCESS_KEY_ID: parsed.data.R2_PRIVATE_ACCESS_KEY_ID,
+  R2_PRIVATE_SECRET_ACCESS_KEY: parsed.data.R2_PRIVATE_SECRET_ACCESS_KEY,
+  R2_STORAGE_ROLLOUT_MODE: parsed.data.R2_STORAGE_ROLLOUT_MODE,
 };

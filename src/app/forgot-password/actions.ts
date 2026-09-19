@@ -39,6 +39,7 @@ export async function requestPasswordReset(
   _prev: RequestPasswordResetState,
   formData: FormData,
 ): Promise<RequestPasswordResetState> {
+  const mobile = formData.get("client") === "android";
   const parsed = requestResetSchema.safeParse({ email: formData.get("email") });
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Enter a valid email.", sent: false };
@@ -49,15 +50,17 @@ export async function requestPasswordReset(
   }
 
   if (!isEmailConfigured()) {
+    const origin = await resolveOrigin();
     const supabase = await createClient();
     await supabase.auth.resetPasswordForEmail(parsed.data.email, {
-      redirectTo: `${await resolveOrigin()}/auth/callback?next=/reset-password`,
+      redirectTo: mobile ? "myfitdesk://auth/confirm?next=reset-password" : `${origin}/auth/callback?next=/reset-password`,
     });
     return { error: null, sent: true };
   }
 
   const serviceClient = createServiceClient();
-  const redirectTo = `${await resolveOrigin()}/reset-password`;
+  const origin = await resolveOrigin();
+  const redirectTo = `${origin}/reset-password`;
   const { data, error } = await serviceClient.auth.admin.generateLink({
     type: "recovery",
     email: parsed.data.email,
@@ -67,9 +70,11 @@ export async function requestPasswordReset(
   // No account for this email — generateLink errors, but the caller can't
   // learn that: fall through to the same "sent" response as a real send.
   if (!error) {
-    const confirmationUrl = `${await resolveOrigin()}/auth/confirm?token_hash=${encodeURIComponent(
-      data.properties.hashed_token,
-    )}&type=recovery&next=${encodeURIComponent("/reset-password")}`;
+    const confirmationUrl = mobile
+      ? `myfitdesk://auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=recovery&next=reset-password`
+      : `${origin}/auth/confirm?token_hash=${encodeURIComponent(
+          data.properties.hashed_token,
+        )}&type=recovery&next=${encodeURIComponent("/reset-password")}`;
 
     const { subject, html, text } = passwordResetEmail({ confirmationUrl });
     await sendSystemEmail({ to: parsed.data.email, subject, html, text });

@@ -4,6 +4,7 @@ import {
   deleteMember,
   removeMemberAvatar,
   replaceMemberAvatar,
+  resolveMemberAvatarUrls,
   restoreMember,
   sendRenewalReminderSms,
   transferMemberToBranch,
@@ -26,7 +27,16 @@ import { sendPaymentLink } from "@/features/payment-gateway/actions";
 import { createCheckoutOrder, verifyCheckoutPayment } from "@/features/payment-gateway/checkout-actions";
 import { freezeSubscription, sellMembership, unfreezeSubscription } from "@/features/subscriptions/actions";
 import { sellMembershipWithPayment } from "@/features/subscriptions/sell-with-payment-actions";
-import { archivePlan, createPlan, unarchivePlan, updatePlan } from "@/features/plans/actions";
+import {
+  archivePlan,
+  archivePlanGroup,
+  createPlan,
+  createPlanGroup,
+  unarchivePlan,
+  unarchivePlanGroup,
+  updatePlan,
+  updatePlanGroup,
+} from "@/features/plans/actions";
 import { archiveBranch, createBranch, unarchiveBranch, updateBranch } from "@/features/branches/actions";
 import { getBranchSwitchStats } from "@/features/branches/actions-stats";
 import {
@@ -46,17 +56,20 @@ import {
 import {
   removeGymLogo,
   replaceGymLogo,
+  updateGstSettings,
   updateGymProfile,
   updateMembershipPolicy,
   updateReminderPreferences,
 } from "@/features/settings/actions";
 import { sendTestEmail } from "@/features/email/actions";
 import { changePassword, requestAccountDeletion, updateOwnerName } from "@/features/settings/account-actions";
-import { updateUserPreferences } from "@/features/preferences/actions";
+import { setHideFinancialAmounts, updateUserPreferences } from "@/features/preferences/actions";
 import { loadMoreAuditLog } from "@/app/dashboard/audit-log/actions";
 import { createPackageOrder, createPlanOrder, verifyPackagePayment } from "@/app/dashboard/billing/actions";
 import { completeGymSignup } from "@/features/onboarding/actions";
 import { acceptInvitation } from "@/app/invite/accept/actions";
+import { convertLead, createLead, updateLead, updateLeadStatus } from "@/features/leads/actions";
+import { sendExpiryWatchReminder, setExpiredReminderEnabled } from "@/features/expiry-watch/actions";
 
 /**
  * Every server action the Android app may call, by name. Nothing outside
@@ -110,8 +123,19 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
     run: (formData) => replaceMemberAvatar(String(formData.get("memberId") ?? ""), formData),
   },
   "members.removeAvatar": args(removeMemberAvatar),
+  "members.resolveAvatarUrls": args(resolveMemberAvatarUrls),
   "members.bulkImport": args(bulkImportMembers),
   "members.notifyCsvImportCompleted": args(notifyCsvImportCompleted),
+
+  // Leads
+  "leads.create": formState(createLead, { error: null }),
+  "leads.update": formState(updateLead, { error: null }),
+  "leads.updateStatus": form(updateLeadStatus),
+  "leads.convert": form(convertLead),
+
+  // Expiry Watch
+  "expiryWatch.setExpiredReminderEnabled": args(setExpiredReminderEnabled),
+  "expiryWatch.sendExpiryWatchReminder": args(sendExpiryWatchReminder),
 
   // Payments
   "payments.record": formState(recordMemberPayment, { error: null }),
@@ -137,6 +161,10 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "plans.update": formState(updatePlan, { error: null }),
   "plans.archive": form(archivePlan),
   "plans.unarchive": form(unarchivePlan),
+  "plans.createGroup": formState(createPlanGroup, { error: null }),
+  "plans.updateGroup": formState(updatePlanGroup, { error: null }),
+  "plans.archiveGroup": form(archivePlanGroup),
+  "plans.unarchiveGroup": form(unarchivePlanGroup),
 
   // Branches
   "branches.create": formState(createBranch, { error: null }),
@@ -163,6 +191,7 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "settings.updateGymProfile": formState(updateGymProfile, { fieldErrors: {}, formError: null }),
   "settings.replaceGymLogo": form(replaceGymLogo),
   "settings.removeGymLogo": args(removeGymLogo),
+  "settings.updateGstSettings": formState(updateGstSettings, { error: null }),
   "settings.updateReminderPreferences": formState(updateReminderPreferences, { error: null }),
   "settings.updateMembershipPolicy": formState(updateMembershipPolicy, { error: null }),
   "settings.sendTestEmail": args(sendTestEmail),
@@ -170,6 +199,7 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "account.changePassword": formState(changePassword, { error: null }),
   "account.requestDeletion": formState(requestAccountDeletion, { error: null }),
   "preferences.update": formState(updateUserPreferences, { error: null }),
+  "preferences.setHideFinancialAmounts": args(setHideFinancialAmounts),
 
   // Activity
   "auditLog.loadMore": args(loadMoreAuditLog),

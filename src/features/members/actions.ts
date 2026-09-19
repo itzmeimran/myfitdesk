@@ -23,6 +23,7 @@ import {
   uploadMemberAvatar as uploadMemberAvatarObject,
   deleteMemberAvatarObject,
   getMemberAvatarUrl,
+  getMemberAvatarUrls,
 } from "@/core/storage/avatar-storage";
 import { processIdCardImage } from "@/core/storage/process-id-card-image";
 import {
@@ -366,8 +367,8 @@ export type ReplaceMemberAvatarState = { url: string | null; error: string | nul
  * plus multipart overhead fits), processed with Sharp
  * (process-avatar-image.ts) into a small, fixed-dimension WebP, and only
  * then uploaded through the storage-provider-independent service
- * (core/storage/avatar-storage.ts — Supabase Storage today, Cloudflare R2
- * once AVATAR_STORAGE_PROVIDER=r2). Nothing here trusts the client past
+ * (core/storage/avatar-storage.ts — Cloudflare R2 when configured, with
+ * Supabase Storage retained only as the deployment fallback). Nothing here trusts the client past
  * "which member" and "which bytes" — size, real image content, and
  * org/member ownership are all re-checked here regardless of what the
  * browser already checked.
@@ -570,6 +571,47 @@ export async function removeMemberAvatar(memberId: string): Promise<{ error: str
   revalidatePath(`/dashboard/members/${parsed.data}`);
 
   return { error: null };
+}
+
+/**
+ * Resolves private avatar objects for the Android app without exposing an
+ * R2 key as an authorization primitive. The caller supplies only member
+ * IDs; organization ownership is re-derived from the bearer-token session
+ * and constrained again in the query. A small batch limit prevents this
+ * read helper from becoming an unbounded presigning endpoint.
+ */
+export async function resolveMemberAvatarUrls(memberIds: string[]): Promise<Record<string, string | null>> {
+  const parsed = z.array(z.string().uuid()).max(100).safeParse(memberIds);
+  if (!parsed.success || parsed.data.length === 0) return {};
+
+  const ctx = await getSessionContext();
+  const supabase = await createClient();
+  const ids = [...new Set(parsed.data)];
+  let { data: members, error } = await supabase
+    .from("members")
+    .select("id, avatar_url, avatar_path")
+    .eq("organization_id", ctx.organization.id)
+    .is("deleted_at", null)
+    .in("id", ids);
+
+  if (error && isMissingColumnError(error)) {
+    const fallback = await supabase
+      .from("members")
+      .select("id, avatar_url")
+      .eq("organization_id", ctx.organization.id)
+      .is("deleted_at", null)
+      .in("id", ids);
+    members = fallback.data?.map((member) => ({ ...member, avatar_path: null })) ?? null;
+    error = fallback.error;
+  }
+  if (error) throw new Error(`Couldn't load member photos: ${error.message}`);
+
+  const rows = members ?? [];
+  const urls = await getMemberAvatarUrls(
+    supabase,
+    rows.map((member) => member.avatar_path ?? member.avatar_url),
+  );
+  return Object.fromEntries(rows.map((member, index) => [member.id, urls[index] ?? null]));
 }
 
 export type ReplaceMemberIdCardState = { url: string | null; error: string | null };

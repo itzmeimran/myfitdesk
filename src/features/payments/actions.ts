@@ -97,6 +97,9 @@ export async function recordMemberPayment(
     method: formData.get("method"),
     reference: formData.get("reference"),
     paidAtDate: formData.get("paidAtDate"),
+    gstBaseRupees: formData.get("gstBaseRupees"),
+    gstPercent: formData.get("gstPercent"),
+    gstAmountRupees: formData.get("gstAmountRupees"),
   });
 
   if (!parsed.success) {

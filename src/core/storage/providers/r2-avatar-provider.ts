@@ -29,19 +29,19 @@ const SIGNED_URL_TTL_SECONDS = 300;
  */
 export const r2AvatarProvider: AvatarStorageProvider = {
   async upload(_supabase, key, buffer, contentType) {
-    const { client, bucket } = r2Client();
+    const { client, bucket } = r2Client("legacy");
     await client.send(
       new PutObjectCommand({ Bucket: bucket, Key: key, Body: buffer, ContentType: contentType }),
     );
   },
 
   async remove(_supabase, key) {
-    const { client, bucket } = r2Client();
+    const { client, bucket } = r2Client("legacy");
     await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
   },
 
   async getDisplayUrl(_supabase, key) {
-    const { client, bucket } = r2Client();
+    const { client, bucket } = r2Client("legacy");
     return getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), {
       expiresIn: SIGNED_URL_TTL_SECONDS,
     });
@@ -58,7 +58,7 @@ export const r2AvatarProvider: AvatarStorageProvider = {
 export async function headR2Object(
   key: string,
 ): Promise<{ exists: true; size: number; contentType: string | null } | { exists: false }> {
-  const { client, bucket } = r2Client();
+  const { client, bucket } = r2Client("legacy");
   try {
     const res = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
     return { exists: true, size: res.ContentLength ?? 0, contentType: res.ContentType ?? null };

@@ -66,6 +66,7 @@ export type SignUpState = {
 };
 
 export async function signUpForGym(_prev: SignUpState, formData: FormData): Promise<SignUpState> {
+  const mobile = formData.get("client") === "android";
   const parsed = signUpSchema.safeParse({
     firstName: formData.get("firstName"),
     lastName: formData.get("lastName"),
@@ -79,6 +80,14 @@ export async function signUpForGym(_prev: SignUpState, formData: FormData): Prom
   if (!parsed.success) {
     return {
       error: parsed.error.issues[0]?.message ?? "Check the form and try again.",
+      needsEmailConfirmation: false,
+      email: null,
+    };
+  }
+
+  if (!(await checkRateLimit(`signup:${parsed.data.email}`, 3, 15 * 60 * 1000))) {
+    return {
+      error: "Too many requests. Wait a few minutes and try again.",
       needsEmailConfirmation: false,
       email: null,
     };
@@ -99,7 +108,8 @@ export async function signUpForGym(_prev: SignUpState, formData: FormData): Prom
     pending_last_name: parsed.data.lastName?.trim() || null,
     pending_owner_phone: ownerPhone,
   };
-  const redirectTo = `${await resolveOrigin()}/onboarding/finish`;
+  const origin = await resolveOrigin();
+  const redirectTo = `${origin}/onboarding/finish`;
 
   if (!isEmailConfigured()) {
     // No Resend SMTP on this deployment — fall back to Supabase's own
@@ -108,7 +118,10 @@ export async function signUpForGym(_prev: SignUpState, formData: FormData): Prom
     const { data, error } = await supabase.auth.signUp({
       email: parsed.data.email,
       password: parsed.data.password,
-      options: { data: userMetadata, emailRedirectTo: `${await resolveOrigin()}/auth/callback?next=/onboarding/finish` },
+      options: {
+        data: userMetadata,
+        emailRedirectTo: mobile ? "myfitdesk://auth/confirm?next=finish-signup" : `${origin}/auth/callback?next=/onboarding/finish`,
+      },
     });
     if (error) {
       return { error: error.message, needsEmailConfirmation: false, email: null };
@@ -131,9 +144,11 @@ export async function signUpForGym(_prev: SignUpState, formData: FormData): Prom
     return { error: error.message, needsEmailConfirmation: false, email: null };
   }
 
-  const confirmationUrl = `${await resolveOrigin()}/auth/confirm?token_hash=${encodeURIComponent(
-    data.properties.hashed_token,
-  )}&type=signup&next=${encodeURIComponent("/onboarding/finish")}`;
+  const confirmationUrl = mobile
+    ? `myfitdesk://auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=signup&next=finish-signup`
+    : `${origin}/auth/confirm?token_hash=${encodeURIComponent(
+        data.properties.hashed_token,
+      )}&type=signup&next=${encodeURIComponent("/onboarding/finish")}`;
 
   const { subject, html, text } = emailVerificationEmail({ confirmationUrl });
   const sendResult = await sendSystemEmail({ to: parsed.data.email, subject, html, text });
@@ -167,6 +182,7 @@ export async function resendConfirmationEmail(
   _prev: ResendConfirmationState,
   formData: FormData,
 ): Promise<ResendConfirmationState> {
+  const mobile = formData.get("client") === "android";
   const parsed = resendConfirmationSchema.safeParse({ email: formData.get("email") });
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Enter a valid email.", resent: false };
@@ -176,14 +192,17 @@ export async function resendConfirmationEmail(
     return { error: "Too many requests. Wait a few minutes and try again.", resent: false };
   }
 
-  const redirectTo = `${await resolveOrigin()}/onboarding/finish`;
+  const origin = await resolveOrigin();
+  const redirectTo = `${origin}/onboarding/finish`;
 
   if (!isEmailConfigured()) {
     const supabase = await createClient();
     const { error } = await supabase.auth.resend({
       type: "signup",
       email: parsed.data.email,
-      options: { emailRedirectTo: `${await resolveOrigin()}/auth/callback?next=/onboarding/finish` },
+      options: {
+        emailRedirectTo: mobile ? "myfitdesk://auth/confirm?next=finish-signup" : `${origin}/auth/callback?next=/onboarding/finish`,
+      },
     });
     if (error) return { error: error.message, resent: false };
     return { error: null, resent: true };
@@ -200,9 +219,11 @@ export async function resendConfirmationEmail(
     return { error: error.message, resent: false };
   }
 
-  const confirmationUrl = `${await resolveOrigin()}/auth/confirm?token_hash=${encodeURIComponent(
-    data.properties.hashed_token,
-  )}&type=magiclink&next=${encodeURIComponent("/onboarding/finish")}`;
+  const confirmationUrl = mobile
+    ? `myfitdesk://auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=magiclink&next=finish-signup`
+    : `${origin}/auth/confirm?token_hash=${encodeURIComponent(
+        data.properties.hashed_token,
+      )}&type=magiclink&next=${encodeURIComponent("/onboarding/finish")}`;
 
   const { subject, html, text } = emailVerificationEmail({ confirmationUrl });
   const sendResult = await sendSystemEmail({ to: parsed.data.email, subject, html, text });

@@ -3,7 +3,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { r2Client, resolveStorageProvider } from "./r2-client";
+import { r2Client, resolveStorageProvider, resolveR2RolloutMode, isR2TargetConfigured } from "./r2-client";
+import {
+  routedWrite,
+  routedRemove,
+  routedRead,
+  uploadToR2Target,
+  removeFromR2Target,
+  existsInR2Target,
+  signR2TargetGetUrl,
+} from "./r2-router";
 
 /**
  * An expense's optional bill/receipt attachment. On the same dual-provider
@@ -16,6 +25,20 @@ import { r2Client, resolveStorageProvider } from "./r2-client";
  * private, every read goes through a short-lived signed URL, resolved fresh
  * on every render (never cached), the same "never persist a stale signed
  * URL" rule the R2 avatar/product-image providers follow.
+ *
+ * ---------------------------------------------------------------------
+ * R2 storage migration (see CLAUDE.md's "R2 storage migration" note):
+ * expense receipts are classified "private" — same target bucket as member
+ * avatars/ID cards. In "legacy" rollout mode (the default, all of
+ * production today), nothing here changes: once the Supabase-vs-R2 choice
+ * below lands on R2, every write/read still goes through the legacy bucket
+ * exactly as before this migration. "mirror"/"prefer-target" additionally
+ * write to the new myfitdesk-private bucket (best-effort, logged on
+ * failure); "prefer-target" reads prefer the new bucket once confirmed
+ * present. "target" reads/writes ONLY the new private bucket. The
+ * Supabase-vs-R2 switch is untouched: a deployment still on Supabase never
+ * looks at the rollout mode at all.
+ * ---------------------------------------------------------------------
  */
 const EXPENSE_RECEIPTS_BUCKET = "expense-receipts";
 const SIGNED_URL_TTL_SECONDS = 600;
@@ -28,46 +51,99 @@ export function expenseReceiptKey(organizationId: string, expenseId: string, ext
   return `${organizationId}/expenses/${expenseId}.${ext}`;
 }
 
+async function legacyR2UploadReceipt(
+  key: string,
+  buffer: Buffer,
+  contentType: string,
+): Promise<{ error: string | null }> {
+  try {
+    const { client, bucket } = r2Client("legacy");
+    await client.send(
+      new PutObjectCommand({ Bucket: bucket, Key: key, Body: buffer, ContentType: contentType }),
+    );
+    return { error: null };
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : "Couldn't upload this receipt." };
+  }
+}
+
 export async function uploadExpenseReceipt(
   supabase: SupabaseClient<Database>,
   key: string,
   buffer: Buffer,
   contentType: string,
 ): Promise<{ error: string | null }> {
-  if (resolveStorageProvider() === "r2") {
-    try {
-      const { client, bucket } = r2Client();
-      await client.send(
-        new PutObjectCommand({ Bucket: bucket, Key: key, Body: buffer, ContentType: contentType }),
-      );
-      return { error: null };
-    } catch (err) {
-      return { error: err instanceof Error ? err.message : "Couldn't upload this receipt." };
-    }
+  if (resolveStorageProvider() !== "r2") {
+    const { error } = await supabase.storage
+      .from(EXPENSE_RECEIPTS_BUCKET)
+      .upload(key, buffer, { contentType, upsert: true });
+    return { error: error ? error.message : null };
   }
-  const { error } = await supabase.storage
-    .from(EXPENSE_RECEIPTS_BUCKET)
-    .upload(key, buffer, { contentType, upsert: true });
-  return { error: error ? error.message : null };
+
+  const mode = resolveR2RolloutMode();
+  const { error, mirrorError } = await routedWrite(mode, key, buffer, contentType, {
+    legacyWrite: legacyR2UploadReceipt,
+    targetWrite: async (k, b, ct) => {
+      try {
+        await uploadToR2Target("private", k, b, ct);
+        return { error: null };
+      } catch (err) {
+        return {
+          error: err instanceof Error ? err.message : "Couldn't mirror this receipt to the private bucket.",
+        };
+      }
+    },
+  });
+  if (mirrorError) {
+    console.error(
+      `expense-receipt-storage: mirrored write to the private bucket failed for ${key}: ${mirrorError}`,
+    );
+  }
+  return { error };
+}
+
+async function legacyR2RemoveReceipt(key: string): Promise<void> {
+  const { client, bucket } = r2Client("legacy");
+  await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
 }
 
 /** Best-effort delete — same convention as every other storage module in
  * this app: an orphaned object is a log line, never a user-facing error. */
 export async function deleteExpenseReceiptObject(supabase: SupabaseClient<Database>, key: string): Promise<void> {
-  if (resolveStorageProvider() === "r2") {
-    try {
-      const { client, bucket } = r2Client();
-      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
-    } catch (err) {
-      console.error(
-        `expense-receipt-storage: couldn't remove ${key}: ${err instanceof Error ? err.message : String(err)}`,
-      );
+  if (resolveStorageProvider() !== "r2") {
+    const { error } = await supabase.storage.from(EXPENSE_RECEIPTS_BUCKET).remove([key]);
+    if (error) {
+      console.error(`expense-receipt-storage: couldn't remove ${key}: ${error.message}`);
     }
     return;
   }
-  const { error } = await supabase.storage.from(EXPENSE_RECEIPTS_BUCKET).remove([key]);
+
+  const mode = resolveR2RolloutMode();
+  const { error, mirrorError } = await routedRemove(mode, key, {
+    legacyRemove: legacyR2RemoveReceipt,
+    targetRemove: (k) => removeFromR2Target("private", k),
+  });
   if (error) {
-    console.error(`expense-receipt-storage: couldn't remove ${key}: ${error.message}`);
+    console.error(`expense-receipt-storage: couldn't remove ${key}: ${error}`);
+  }
+  if (mirrorError) {
+    console.error(
+      `expense-receipt-storage: mirrored delete on the private bucket failed for ${key}: ${mirrorError}`,
+    );
+  }
+}
+
+async function legacySignedReceiptUrl(key: string): Promise<string | null> {
+  try {
+    const { client, bucket } = r2Client("legacy");
+    return await getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), {
+      expiresIn: SIGNED_URL_TTL_SECONDS,
+    });
+  } catch (err) {
+    console.error(
+      `expense-receipt-storage: couldn't sign ${key}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return null;
   }
 }
 
@@ -78,27 +154,32 @@ export async function getExpenseReceiptUrl(
   key: string | null | undefined,
 ): Promise<string | null> {
   if (!key) return null;
-  if (resolveStorageProvider() === "r2") {
-    try {
-      const { client, bucket } = r2Client();
-      return await getSignedUrl(client, new GetObjectCommand({ Bucket: bucket, Key: key }), {
-        expiresIn: SIGNED_URL_TTL_SECONDS,
-      });
-    } catch (err) {
-      console.error(
-        `expense-receipt-storage: couldn't sign ${key}: ${err instanceof Error ? err.message : String(err)}`,
-      );
+  if (resolveStorageProvider() !== "r2") {
+    const { data, error } = await supabase.storage
+      .from(EXPENSE_RECEIPTS_BUCKET)
+      .createSignedUrl(key, SIGNED_URL_TTL_SECONDS);
+    if (error) {
+      console.error(`expense-receipt-storage: couldn't sign ${key}: ${error.message}`);
       return null;
     }
+    return data.signedUrl;
   }
-  const { data, error } = await supabase.storage
-    .from(EXPENSE_RECEIPTS_BUCKET)
-    .createSignedUrl(key, SIGNED_URL_TTL_SECONDS);
-  if (error) {
-    console.error(`expense-receipt-storage: couldn't sign ${key}: ${error.message}`);
+
+  const mode = resolveR2RolloutMode();
+  try {
+    const { result } = await routedRead<string | null>(mode, key, {
+      legacyRead: (k) => legacySignedReceiptUrl(k),
+      targetRead: (k) => signR2TargetGetUrl("private", k, SIGNED_URL_TTL_SECONDS),
+      targetExists: (k) => existsInR2Target("private", k),
+      targetConfigured: isR2TargetConfigured("private"),
+    });
+    return result;
+  } catch (err) {
+    console.error(
+      `expense-receipt-storage: couldn't sign ${key}: ${err instanceof Error ? err.message : String(err)}`,
+    );
     return null;
   }
-  return data.signedUrl;
 }
 
 /** id → signed URL for every expense that has a receipt on file. */

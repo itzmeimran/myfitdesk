@@ -1,10 +1,21 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { resolveStorageProvider } from "./r2-client";
+import { resolveStorageProvider, resolveR2RolloutMode, isR2TargetConfigured } from "./r2-client";
 import { supabaseAvatarProvider } from "./providers/supabase-avatar-provider";
 import { r2AvatarProvider } from "./providers/r2-avatar-provider";
 import type { AvatarStorageProvider } from "./providers/avatar-provider";
+import {
+  routedWrite,
+  routedRemove,
+  routedRead,
+  uploadToR2Target,
+  removeFromR2Target,
+  existsInR2Target,
+  signR2TargetGetUrl,
+} from "./r2-router";
+
+const PRIVATE_SIGNED_URL_TTL_SECONDS = 300;
 
 /**
  * A member's optional ID card image, on the exact same storage abstraction
@@ -21,6 +32,15 @@ import type { AvatarStorageProvider } from "./providers/avatar-provider";
  * (`(storage.foldername(name))[1]::uuid = any (app.current_user_org_ids())`)
  * — `memberIdCardKey()` below still puts `organization_id` first, so it
  * passes the exact same policy with no storage-side migration needed.
+ *
+ * ---------------------------------------------------------------------
+ * R2 storage migration (see CLAUDE.md's "R2 storage migration" note): ID
+ * cards are classified "private" — same target bucket as member avatars —
+ * and follow the exact same rollout-mode dispatch avatar-storage.ts does.
+ * In "legacy" mode (the default, all of production today) nothing here
+ * changes. See avatar-storage.ts's own doc comment for the full per-mode
+ * behavior; it's identical here, just against the ID card's own key.
+ * ---------------------------------------------------------------------
  */
 function activeProvider(): AvatarStorageProvider {
   return resolveStorageProvider() === "r2" ? r2AvatarProvider : supabaseAvatarProvider;
@@ -45,12 +65,41 @@ export async function uploadMemberIdCard(
   buffer: Buffer,
   contentType: string,
 ): Promise<{ error: string | null }> {
-  try {
-    await activeProvider().upload(supabase, key, buffer, contentType);
-    return { error: null };
-  } catch (err) {
-    return { error: err instanceof Error ? err.message : "Couldn't upload this ID card." };
+  const provider = activeProvider();
+  if (provider === supabaseAvatarProvider) {
+    try {
+      await provider.upload(supabase, key, buffer, contentType);
+      return { error: null };
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : "Couldn't upload this ID card." };
+    }
   }
+
+  const mode = resolveR2RolloutMode();
+  const { error, mirrorError } = await routedWrite(mode, key, buffer, contentType, {
+    legacyWrite: async (k, b, ct) => {
+      try {
+        await r2AvatarProvider.upload(supabase, k, b, ct);
+        return { error: null };
+      } catch (err) {
+        return { error: err instanceof Error ? err.message : "Couldn't upload this ID card." };
+      }
+    },
+    targetWrite: async (k, b, ct) => {
+      try {
+        await uploadToR2Target("private", k, b, ct);
+        return { error: null };
+      } catch (err) {
+        return {
+          error: err instanceof Error ? err.message : "Couldn't mirror this ID card to the private bucket.",
+        };
+      }
+    },
+  });
+  if (mirrorError) {
+    console.error(`id-card-storage: mirrored write to the private bucket failed for ${key}: ${mirrorError}`);
+  }
+  return { error };
 }
 
 /** Best-effort delete — same convention as deleteMemberAvatarObject: an
@@ -59,12 +108,28 @@ export async function deleteMemberIdCardObject(
   supabase: SupabaseClient<Database>,
   key: string,
 ): Promise<void> {
-  try {
-    await activeProvider().remove(supabase, key);
-  } catch (err) {
-    console.error(
-      `id-card-storage: couldn't remove ${key}: ${err instanceof Error ? err.message : String(err)}`,
-    );
+  const provider = activeProvider();
+  if (provider === supabaseAvatarProvider) {
+    try {
+      await provider.remove(supabase, key);
+    } catch (err) {
+      console.error(
+        `id-card-storage: couldn't remove ${key}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    return;
+  }
+
+  const mode = resolveR2RolloutMode();
+  const { error, mirrorError } = await routedRemove(mode, key, {
+    legacyRemove: (k) => r2AvatarProvider.remove(supabase, k),
+    targetRemove: (k) => removeFromR2Target("private", k),
+  });
+  if (error) {
+    console.error(`id-card-storage: couldn't remove ${key}: ${error}`);
+  }
+  if (mirrorError) {
+    console.error(`id-card-storage: mirrored delete on the private bucket failed for ${key}: ${mirrorError}`);
   }
 }
 
@@ -78,8 +143,19 @@ export async function getMemberIdCardUrl(
 ): Promise<string | null> {
   if (!pathOrLegacyUrl) return null;
   if (/^https?:\/\//i.test(pathOrLegacyUrl)) return pathOrLegacyUrl;
+  const provider = activeProvider();
   try {
-    return await activeProvider().getDisplayUrl(supabase, pathOrLegacyUrl);
+    if (provider === supabaseAvatarProvider) {
+      return await provider.getDisplayUrl(supabase, pathOrLegacyUrl);
+    }
+    const mode = resolveR2RolloutMode();
+    const { result } = await routedRead<string>(mode, pathOrLegacyUrl, {
+      legacyRead: (k) => r2AvatarProvider.getDisplayUrl(supabase, k),
+      targetRead: (k) => signR2TargetGetUrl("private", k, PRIVATE_SIGNED_URL_TTL_SECONDS),
+      targetExists: (k) => existsInR2Target("private", k),
+      targetConfigured: isR2TargetConfigured("private"),
+    });
+    return result;
   } catch (err) {
     console.error(
       `id-card-storage: couldn't resolve a URL for ${pathOrLegacyUrl}: ${err instanceof Error ? err.message : String(err)}`,

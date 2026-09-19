@@ -1095,12 +1095,14 @@ export function inviteEmail({
   role,
   invitedByName,
   confirmationUrl,
+  appConfirmationUrl,
   gymInfo,
 }: {
   gymName: string;
   role: "owner" | "staff" | "trainer";
   invitedByName: string;
   confirmationUrl: string;
+  appConfirmationUrl?: string;
   gymInfo?: GymContactInfo;
 }): RenderedEmail {
   const roleLabel = role === "owner" ? "Owner" : role === "trainer" ? "Trainer" : "Staff";
@@ -1117,9 +1119,11 @@ export function inviteEmail({
         ["Invited by", invitedByName],
       ])}
       ${ctaButton("Accept invitation", confirmationUrl)}
+      ${appConfirmationUrl ? `<p style="margin:14px 0 0;text-align:center;font-size:11.5px;"><a href="${escapeHtml(appConfirmationUrl)}" style="color:#6f6259;text-decoration:underline;">Open in the MyFitDesk Android app</a></p>` : ""}
       <p style="margin:18px 0 0;color:#6f6259;font-size:11.5px;">This link expires soon — if it's no longer valid, ask ${escapeHtml(invitedByName)} to send a new one. If you weren't expecting this, you can ignore this email.</p>`,
   });
-  const text = `${invitedByName} has invited you to join ${gymName} on MyFitDesk as ${roleLabel}.\n\nFollow the link below to set a password and finish setting up your account:\n${confirmationUrl}\n\nThis link expires soon -- if it's no longer valid, ask ${invitedByName} to send a new one. If you weren't expecting this, you can ignore this email.${textFooter(gymInfo)}`;
+  const appText = appConfirmationUrl ? `\n\nOpen in the MyFitDesk Android app:\n${appConfirmationUrl}` : "";
+  const text = `${invitedByName} has invited you to join ${gymName} on MyFitDesk as ${roleLabel}.\n\nFollow the link below to set a password and finish setting up your account:\n${confirmationUrl}${appText}\n\nThis link expires soon -- if it's no longer valid, ask ${invitedByName} to send a new one. If you weren't expecting this, you can ignore this email.${textFooter(gymInfo)}`;
   return { subject, html, text };
 }
 
