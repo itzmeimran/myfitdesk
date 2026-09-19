@@ -9,7 +9,8 @@ import { ButtonLabel } from "@/components/ButtonLabel";
 import { UploadImageIcon } from "@/core/ui/icons";
 
 /**
- * Owner-only gym logo uploader for Settings. The bytes are sent to
+ * Owner-only gym logo uploader for Settings — always available, any number
+ * of times, whether or not a logo is already set. The bytes are sent to
  * replaceGymLogo (features/settings/actions.ts) as a Server Action
  * argument, the same imperative-FormData pattern MemberAvatarUpload uses —
  * processed with Sharp and uploaded through the storage-provider-
@@ -21,6 +22,13 @@ import { UploadImageIcon } from "@/core/ui/icons";
  * gym-initials spot in this app uses (BranchSwitchSheet's header badge,
  * ReceiptPreview) when no logo is set — this component's preview is just
  * that same convention made editable.
+ *
+ * NOT gated behind organizations_lock_identity_fields (the DB trigger that
+ * locks the gym's name/address/phone after onboarding) — that trigger never
+ * covered logo_url. An earlier version of this component still hid the
+ * upload control once a logo was set ("contact MyFitDesk Admin to change"),
+ * which was a UI-only restriction with no backend enforcement behind it;
+ * replaceGymLogo itself has never checked whether a logo already exists.
  */
 export function GymLogoUpload({
   gymName,
@@ -34,13 +42,6 @@ export function GymLogoUpload({
   const inputRef = useRef<HTMLInputElement>(null);
   const [pending, setPending] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(logoUrl);
-  // Gym identity fields are collected once (onboarding) and locked
-  // afterward — organizations_lock_identity_fields (the DB trigger) is what
-  // actually enforces this; `initiallySet` (never re-derived from
-  // `previewUrl`, which would flip the moment an upload succeeds) is what
-  // keeps a gym that onboarded before this feature existed able to set its
-  // logo for the very first time right here.
-  const initiallySet = Boolean(logoUrl);
 
   const initials = gymName.slice(0, 2).toUpperCase();
 
@@ -95,31 +96,25 @@ export function GymLogoUpload({
         <p className="text-[11px] text-mute2">
           Shown on receipts in place of the initials badge. PNG or JPG works best.
         </p>
-        {initiallySet ? (
-          <span className="mt-1 text-[10px] text-mute">Set during onboarding — contact MyFitDesk Admin to change.</span>
-        ) : (
-          <>
-            <div className="mt-1 flex items-center gap-3">
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => inputRef.current?.click()}
-                className="flex items-center text-[11.5px] font-bold text-accent disabled:pointer-events-none disabled:opacity-60"
-              >
-                <ButtonLabel icon={UploadImageIcon} pending={pending}>
-                  {pending ? "Uploading…" : "Upload logo"}
-                </ButtonLabel>
-              </button>
-            </div>
-            <input
-              ref={inputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={handleFileChange}
-            />
-          </>
-        )}
+        <div className="mt-1 flex items-center gap-3">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => inputRef.current?.click()}
+            className="flex items-center text-[11.5px] font-bold text-accent disabled:pointer-events-none disabled:opacity-60"
+          >
+            <ButtonLabel icon={UploadImageIcon} pending={pending}>
+              {pending ? "Uploading…" : previewUrl ? "Replace logo" : "Upload logo"}
+            </ButtonLabel>
+          </button>
+        </div>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={handleFileChange}
+        />
       </div>
     </div>
   );
