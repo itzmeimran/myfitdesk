@@ -139,7 +139,7 @@ export async function completeGymSignup(
   // now that a real org id exists, same deferred-upload reasoning as a
   // member's avatar/ID card.
   const logoObjectKey = gymLogoKey(orgId);
-  const { error: uploadError } = await uploadGymLogoObject(
+  const { url: uploadedLogoUrl, error: uploadError } = await uploadGymLogoObject(
     supabase,
     logoObjectKey,
     processedLogo.buffer,
@@ -158,7 +158,11 @@ export async function completeGymSignup(
       state,
       city,
       postal_code: postalCode,
-      ...(uploadError ? {} : { logo_url: logoObjectKey }),
+      // logo_url must be the resolved URL uploadGymLogoObject() returns
+      // (a full Supabase public URL, or an R2 CDN URL), never the bare
+      // object key — every reader of this column (GymLogoUpload, emails)
+      // renders it directly as an <img src>/href with no resolution step.
+      ...(uploadError || !uploadedLogoUrl ? {} : { logo_url: uploadedLogoUrl }),
     })
     .eq("id", orgId);
 
