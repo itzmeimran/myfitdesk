@@ -22,7 +22,11 @@ export type PlatformPackage = {
 export type OrganizationSubscription = {
   packageId: string | null;
   packageName: string | null;
+  packagePriceMinor: number | null;
+  packageCurrency: string | null;
+  packageBillingPeriod: string | null;
   status: "trialing" | "active" | "cancelled";
+  currentPeriodStart: string | null;
   currentPeriodEnd: string;
   graceDays: number;
   autoRenew: boolean;
@@ -48,6 +52,7 @@ export type OrganizationSubscription = {
 
 export type PlatformPaymentEntry = {
   id: string;
+  packageId: string | null;
   amountMinor: number;
   currency: string;
   status: "created" | "succeeded" | "failed" | "refunded";
@@ -121,9 +126,9 @@ export async function getOrganizationSubscription(
     // pending_package_id), and an unqualified `platform_packages(...)` is
     // ambiguous to PostgREST.
     .select(
-      "package_id, status, current_period_end, grace_days, auto_renew, " +
+      "package_id, status, current_period_start, current_period_end, grace_days, auto_renew, " +
         "pending_package_id, pending_period_start, pending_period_end, " +
-        "current_package:platform_packages!organization_subscriptions_package_id_fkey(name), " +
+        "current_package:platform_packages!organization_subscriptions_package_id_fkey(name, price_minor, currency, billing_period), " +
         "pending_package:platform_packages!organization_subscriptions_pending_package_id_fkey(name, price_minor, currency, billing_period)",
     )
     .eq("organization_id", organizationId)
@@ -148,13 +153,14 @@ export async function getOrganizationSubscription(
   const row = data as unknown as {
     package_id: string | null;
     status: "trialing" | "active" | "cancelled";
+    current_period_start: string | null;
     current_period_end: string;
     grace_days: number;
     auto_renew: boolean;
     pending_package_id: string | null;
     pending_period_start: string | null;
     pending_period_end: string | null;
-    current_package: { name: string } | null;
+    current_package: { name: string; price_minor: number; currency: string; billing_period: string } | null;
     pending_package: { name: string; price_minor: number; currency: string; billing_period: string } | null;
   };
   const subscription: SubscriptionRow = {
@@ -166,7 +172,11 @@ export async function getOrganizationSubscription(
   return {
     packageId: row.package_id,
     packageName: row.current_package?.name ?? null,
+    packagePriceMinor: row.current_package?.price_minor ?? null,
+    packageCurrency: row.current_package?.currency ?? null,
+    packageBillingPeriod: row.current_package?.billing_period ?? null,
     status: row.status,
+    currentPeriodStart: row.current_period_start,
     currentPeriodEnd: row.current_period_end,
     graceDays: row.grace_days,
     autoRenew: row.auto_renew,
@@ -194,7 +204,7 @@ async function getOrganizationSubscriptionLegacy(
 ): Promise<OrganizationSubscription | null> {
   const { data, error } = await supabase
     .from("organization_subscriptions")
-    .select("package_id, status, current_period_end, grace_days, auto_renew, platform_packages!organization_subscriptions_package_id_fkey(name)")
+    .select("package_id, status, current_period_start, current_period_end, grace_days, auto_renew, platform_packages!organization_subscriptions_package_id_fkey(name, price_minor, currency, billing_period)")
     .eq("organization_id", organizationId)
     .maybeSingle();
 
@@ -204,7 +214,9 @@ async function getOrganizationSubscriptionLegacy(
   }
   if (!data) return null;
 
-  const row = data as typeof data & { platform_packages: { name: string } | null };
+  const row = data as typeof data & {
+    platform_packages: { name: string; price_minor: number; currency: string; billing_period: string } | null;
+  };
   const subscription: SubscriptionRow = {
     status: row.status,
     current_period_end: row.current_period_end,
@@ -214,7 +226,11 @@ async function getOrganizationSubscriptionLegacy(
   return {
     packageId: row.package_id,
     packageName: row.platform_packages?.name ?? null,
+    packagePriceMinor: row.platform_packages?.price_minor ?? null,
+    packageCurrency: row.platform_packages?.currency ?? null,
+    packageBillingPeriod: row.platform_packages?.billing_period ?? null,
     status: row.status,
+    currentPeriodStart: row.current_period_start,
     currentPeriodEnd: row.current_period_end,
     graceDays: row.grace_days,
     autoRenew: row.auto_renew,
@@ -232,7 +248,7 @@ export async function listPlatformPayments(
   const { data, error } = await supabase
     .from("platform_payments")
     .select(
-      "id, amount_minor, currency, status, invoice_number, period_start, period_end, paid_at, created_at, platform_packages(name)",
+      "id, package_id, amount_minor, currency, status, invoice_number, period_start, period_end, paid_at, created_at, platform_packages(name)",
     )
     .eq("organization_id", organizationId)
     // A `created` row is an abandoned checkout — real history is what was
@@ -250,6 +266,7 @@ export async function listPlatformPayments(
     const row = p as typeof p & { platform_packages: { name: string } | null };
     return {
       id: row.id,
+      packageId: row.package_id,
       amountMinor: row.amount_minor,
       currency: row.currency,
       status: row.status,

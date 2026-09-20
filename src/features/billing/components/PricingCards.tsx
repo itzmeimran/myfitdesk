@@ -40,6 +40,7 @@ export type PricingCardData = {
   limits: PricingLimit[];
   features: string[];
   isCurrent: boolean;
+  isUpcoming?: boolean;
   isFeatured: boolean;
   /** The checkout button. A node rather than a render-prop because both
    * callers are themselves Client Components (a function crossing the RSC
@@ -166,13 +167,17 @@ export function PricingCard({ data }: { data: PricingCardData }) {
           >
             {data.name}
           </h3>
-          {data.isCurrent ? (
+          {data.isUpcoming ? (
+            <span className="bg-hi px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.1em] text-on-hi">
+              Upcoming plan
+            </span>
+          ) : data.isCurrent ? (
             <span
               className={`border px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.12em] ${
                 f ? "border-paper/40 text-paper" : "border-ink text-ink"
               }`}
             >
-              Current
+              Current plan
             </span>
           ) : f ? (
             <span className="bg-hi px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.1em] text-on-hi">

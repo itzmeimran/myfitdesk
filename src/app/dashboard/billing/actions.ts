@@ -276,6 +276,84 @@ export type VerifyPackagePaymentResult = {
   periodEnd?: string | null;
 };
 
+export type ActivatePendingPackageResult = {
+  error: string | null;
+  packageName?: string;
+};
+
+/**
+ * Starts the package already queued by MyFitDesk immediately, forfeiting
+ * the remainder of the current trial/paid period only after the owner has
+ * confirmed that consequence in the UI.
+ *
+ * The pending columns are the capability: the browser sends no package,
+ * price, duration or dates. We re-read the owner's row server-side, retain
+ * the exact duration captured when the admin scheduled it, and consume all
+ * three pending fields in the same guarded UPDATE. Matching the pending
+ * snapshot makes a double click or stale tab harmless — only one caller can
+ * move that exact pending assignment into the active slot.
+ */
+export async function activatePendingPackageNow(): Promise<ActivatePendingPackageResult> {
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") return { error: "Only an owner can activate an upcoming plan." };
+  if (!(await checkRateLimit(`billing:activate-pending:${ctx.organization.id}`, 6, 5 * 60 * 1000))) {
+    return { error: "Too many attempts. Wait a few minutes and try again." };
+  }
+
+  const service = createServiceClient();
+  const { data: subscription, error: readError } = await service
+    .from("organization_subscriptions")
+    .select(
+      "pending_package_id, pending_period_start, pending_period_end, pending_package:platform_packages!organization_subscriptions_pending_package_id_fkey(name)",
+    )
+    .eq("organization_id", ctx.organization.id)
+    .maybeSingle();
+
+  if (readError) return { error: `Couldn't load the upcoming plan: ${readError.message}` };
+  if (!subscription?.pending_package_id || !subscription.pending_period_start || !subscription.pending_period_end) {
+    return { error: "There is no upcoming plan to activate." };
+  }
+
+  const scheduledStart = new Date(subscription.pending_period_start);
+  const scheduledEnd = new Date(subscription.pending_period_end);
+  const durationMs = scheduledEnd.getTime() - scheduledStart.getTime();
+  if (!Number.isFinite(durationMs) || durationMs <= 0) {
+    return { error: "The upcoming plan has invalid dates. Please contact support." };
+  }
+
+  const now = new Date();
+  const newEnd = new Date(now.getTime() + durationMs);
+  const { data: activated, error: updateError } = await service
+    .from("organization_subscriptions")
+    .update({
+      package_id: subscription.pending_package_id,
+      status: "active",
+      current_period_start: now.toISOString(),
+      current_period_end: newEnd.toISOString(),
+      pending_package_id: null,
+      pending_period_start: null,
+      pending_period_end: null,
+      cancelled_at: null,
+    })
+    .eq("organization_id", ctx.organization.id)
+    .eq("pending_package_id", subscription.pending_package_id)
+    .eq("pending_period_start", subscription.pending_period_start)
+    .eq("pending_period_end", subscription.pending_period_end)
+    .select("organization_id")
+    .maybeSingle();
+
+  if (updateError) return { error: `Couldn't activate the upcoming plan: ${updateError.message}` };
+  if (!activated) {
+    return { error: "That upcoming plan was already activated or changed. The page has been refreshed." };
+  }
+
+  revalidatePath("/dashboard/billing");
+  revalidatePath("/dashboard");
+
+  const pendingPackage = subscription.pending_package as unknown as { name: string } | null;
+  return { error: null, packageName: pendingPackage?.name ?? "Plan" };
+}
+
 /**
  * Same two-gate verification as the member-payment checkout: the HMAC over
  * `order_id|payment_id` proves the response is Razorpay's, and a

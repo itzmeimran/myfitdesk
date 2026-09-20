@@ -47,12 +47,16 @@ type Period = "monthly" | "yearly";
 export function PackagePicker({
   packages,
   currentPackageId,
+  upcomingPackageId,
+  canRenewCurrent = false,
   mode = "billing",
 }: {
   packages: PlatformPackage[];
   /** Only the dashboard billing page passes this — highlights the tier the
    * org is currently subscribed to. Onboarding has no subscription yet. */
   currentPackageId?: string | null;
+  upcomingPackageId?: string | null;
+  canRenewCurrent?: boolean;
   /** Which screen this picker is on, which is the only thing that differs
    * between the two: onboarding shows one identical solid CTA per card and
    * moves on to the dashboard once a package activates, while the billing
@@ -115,6 +119,7 @@ export function PackagePicker({
     const p = tier[period] ?? tier.monthly ?? tier.yearly;
     if (!p) return [];
     const isCurrent = currentPackageId != null && currentPackageId === p.id;
+    const isUpcoming = upcomingPackageId != null && upcomingPackageId === p.id;
     const isFeatured = index === featuredIndex;
     return [
       {
@@ -131,11 +136,36 @@ export function PackagePicker({
         ],
         features: p.features,
         isCurrent,
+        isUpcoming,
         isFeatured,
-        action: (
+        action: isUpcoming ? (
+          <button
+            type="button"
+            disabled
+            className="w-full border-[1.5px] border-ink bg-sand py-3 text-[12.5px] font-bold text-ink disabled:cursor-not-allowed"
+          >
+            Scheduled
+          </button>
+        ) : isCurrent && !canRenewCurrent && mode === "billing" ? (
+          <button
+            type="button"
+            disabled
+            className="w-full border-[1.5px] border-ink bg-sand py-3 text-[12.5px] font-bold text-ink disabled:cursor-not-allowed"
+          >
+            Current plan
+          </button>
+        ) : (
           <BillingCheckoutButton
             packageId={p.id}
-            label={mode === "onboarding" ? "Choose this package" : isCurrent ? "Renew" : "Choose"}
+            label={
+              mode === "onboarding"
+                ? "Choose this package"
+                : isCurrent
+                  ? "Renew plan"
+                  : currentPackageId
+                    ? "Switch to this plan"
+                    : "Choose plan"
+            }
             // The featured card's background is ink, so an outline button
             // would be invisible on it — it always gets the solid fill, as
             // does the tier the org is already on.
