@@ -117,7 +117,13 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
   }
 
   const templateDef = WHATSAPP_TEMPLATES[input.template];
-  const category: WhatsAppMessageCategory = input.category ?? "utility";
+  // The template's own registry entry is the default, not a bare "utility"
+  // literal — a caller can still override it, but nothing has ever needed
+  // to, since every template in the registry today genuinely is "utility".
+  // This is what keeps the credit cost a caller pays in sync with what the
+  // Templates tab displays for the same template, from one registry instead
+  // of two independent guesses.
+  const category: WhatsAppMessageCategory = input.category ?? templateDef.category;
 
   // Insert the message row first (status='processing') so credit
   // consumption has a stable id to key off of before any Meta call is

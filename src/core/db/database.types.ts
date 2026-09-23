@@ -893,6 +893,10 @@ export type Database = {
           expiry_reminder_days: number;
           auto_notifications_enabled: boolean;
           expired_reminder_enabled: boolean;
+          last_webhook_at: string | null;
+          last_reminder_scan_at: string | null;
+          last_reminder_queued: number | null;
+          last_reminder_skipped: number | null;
           created_at: string;
           updated_at: string;
         };
@@ -915,8 +919,41 @@ export type Database = {
           expiry_reminder_days?: number;
           auto_notifications_enabled?: boolean;
           expired_reminder_enabled?: boolean;
+          last_webhook_at?: string | null;
+          last_reminder_scan_at?: string | null;
+          last_reminder_queued?: number | null;
+          last_reminder_skipped?: number | null;
         };
         Update: Partial<Database["public"]["Tables"]["whatsapp_integrations"]["Insert"]>;
+        Relationships: [];
+      };
+      /** migration 0075 — one row, platform-wide (id is always 'singleton').
+       * Readable by any signed-in user (no tenant data); written only by the
+       * cron routes' service-role client. */
+      whatsapp_platform_status: {
+        Row: {
+          id: string;
+          last_reminder_cron_at: string | null;
+          last_reminder_cron_organizations: number | null;
+          last_queue_drain_at: string | null;
+          last_queue_drain_sent: number | null;
+          last_queue_drain_failed: number | null;
+          last_queue_drain_skipped: number | null;
+          last_queue_drain_batches: number | null;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          last_reminder_cron_at?: string | null;
+          last_reminder_cron_organizations?: number | null;
+          last_queue_drain_at?: string | null;
+          last_queue_drain_sent?: number | null;
+          last_queue_drain_failed?: number | null;
+          last_queue_drain_skipped?: number | null;
+          last_queue_drain_batches?: number | null;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["whatsapp_platform_status"]["Insert"]>;
         Relationships: [];
       };
       whatsapp_messages: {

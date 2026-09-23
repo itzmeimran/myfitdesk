@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/core/db/service-client";
 import { serverEnv } from "@/core/config/server";
+import { isMissingColumnError } from "@/core/db/missing-table";
 import { parseWhatsAppWebhookPayload, verifyWebhookSignature } from "@/features/whatsapp/server/webhook";
 import type { Database } from "@/core/db/database.types";
 
@@ -75,6 +76,22 @@ export async function POST(request: NextRequest) {
     .select("organization_id, phone_number_id")
     .in("phone_number_id", phoneNumberIds);
   const orgIdByPhoneNumberId = new Map((integrations ?? []).map((row) => [row.phone_number_id, row.organization_id]));
+
+  // Best-effort "last webhook received" stamp for the Health section — never
+  // lets a failure here affect the actual status/inbound processing below.
+  // Column may not exist yet on a deployment that hasn't applied migration
+  // 0075 (isMissingColumnError swallows that silently, same degrade-open
+  // shape as everything else that reads/writes it).
+  const seenOrgIds = [...new Set([...orgIdByPhoneNumberId.values()])];
+  if (seenOrgIds.length > 0) {
+    const { error: stampError } = await supabase
+      .from("whatsapp_integrations")
+      .update({ last_webhook_at: new Date().toISOString() })
+      .in("organization_id", seenOrgIds);
+    if (stampError && !isMissingColumnError(stampError)) {
+      console.error("Failed to stamp last_webhook_at", stampError.message);
+    }
+  }
 
   for (const status of statuses) {
     const organizationId = orgIdByPhoneNumberId.get(status.phoneNumberId);

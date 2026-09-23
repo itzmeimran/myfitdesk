@@ -10,6 +10,7 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
 import type { BulkReminderCategory } from "@/core/membership/status";
 import { startBulkCommunication, processBulkCommunicationBatch } from "@/features/communications/actions";
 import { renderBulkMessage } from "@/features/communications/templates";
+import { WHATSAPP_TEMPLATES } from "@/features/whatsapp/templates";
 
 type Channel = "sms" | "whatsapp";
 
@@ -26,6 +27,7 @@ export function SendBulkMessageSheet({
   messageTemplate,
   gymName,
   branchName,
+  whatsappCredits,
 }: {
   open: boolean;
   onClose: () => void;
@@ -37,11 +39,27 @@ export function SendBulkMessageSheet({
   messageTemplate: string;
   gymName: string;
   branchName: string;
+  /** Real balance + real per-message rate (whatsapp_credit_rates), so the
+   * precheck below can never disagree with what a send will actually cost —
+   * spec section 9's "Required/Available/Remaining After Campaign" and
+   * section 13's "one source of truth for pricing". Not needed for the SMS
+   * channel, which doesn't spend MyFitDesk WhatsApp credits at all. */
+  whatsappCredits: { balance: number; rate: number };
 }) {
   const router = useRouter();
   const toast = useToast();
   const anyChannel = availability.whatsapp || availability.sms;
   const [channel, setChannel] = useState<Channel>(availability.whatsapp ? "whatsapp" : "sms");
+  const requiredCredits = channel === "whatsapp" ? eligible * whatsappCredits.rate : 0;
+  const insufficientCredits = channel === "whatsapp" && requiredCredits > whatsappCredits.balance;
+  // Same category -> template mapping startBulkCommunication/sendOne use
+  // server-side (features/communications/actions.ts) — for display only.
+  const whatsappTemplateName =
+    category === "due"
+      ? WHATSAPP_TEMPLATES.membership_due.name
+      : category === "expired"
+        ? WHATSAPP_TEMPLATES.membership_expired.name
+        : WHATSAPP_TEMPLATES.membership_expiry.name;
   const [step, setStep] = useState<"confirm" | "sending" | "done">("confirm");
   const [startError, setStartError] = useState<string | null>(null);
   const [progress, setProgress] = useState({ sent: 0, failed: 0, pending: total, total });
@@ -159,20 +177,68 @@ export function SendBulkMessageSheet({
             .
           </div>
 
-          {startError ? (
-            <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
-              {startError}
-            </p>
+          {channel === "whatsapp" ? (
+            <div className={`flex flex-col gap-1.5 border-[1.5px] px-3 py-2.5 text-[12px] ${insufficientCredits ? "border-accent bg-accent/8" : "border-line"}`}>
+              <div className="flex items-center justify-between">
+                <span className="text-mute">Template</span>
+                <span className="font-semibold text-ink">{whatsappTemplateName} · Utility</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-mute">Cost</span>
+                <span className="font-semibold text-ink">{whatsappCredits.rate} credit{whatsappCredits.rate === 1 ? "" : "s"}/message</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-mute">Required credits</span>
+                <span className="font-semibold text-ink">{requiredCredits.toLocaleString("en-IN")}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-mute">Available credits</span>
+                <span className="font-semibold text-ink">{whatsappCredits.balance.toLocaleString("en-IN")}</span>
+              </div>
+              {insufficientCredits ? (
+                <div className="flex items-center justify-between border-t border-accent/30 pt-1.5">
+                  <span className="font-bold text-accent">Additional credits needed</span>
+                  <span className="font-bold text-accent">{(requiredCredits - whatsappCredits.balance).toLocaleString("en-IN")}</span>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between border-t border-line pt-1.5">
+                  <span className="text-mute">Remaining after this send</span>
+                  <span className="font-semibold text-ink">{(whatsappCredits.balance - requiredCredits).toLocaleString("en-IN")}</span>
+                </div>
+              )}
+            </div>
           ) : null}
 
-          <AsyncButton
-            onClick={handleStart}
-            pendingLabel="Starting…"
-            icon={SendIcon}
-            className="min-h-[46px] w-full border-none bg-hi text-[13px] font-bold text-ink"
-          >
-            Send to {eligible} member{eligible === 1 ? "" : "s"}
-          </AsyncButton>
+          {insufficientCredits ? (
+            <div className="flex flex-col gap-2">
+              <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
+                Not enough WhatsApp credits to message everyone in this category. Recharge before sending.
+              </p>
+              <a
+                href="/dashboard/whatsapp?tab=overview"
+                className="press-scale flex min-h-[44px] items-center justify-center border-[1.5px] border-ink text-[12.5px] font-bold text-ink hover:bg-ink hover:text-paper"
+              >
+                Recharge Credits
+              </a>
+            </div>
+          ) : (
+            <>
+              {startError ? (
+                <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
+                  {startError}
+                </p>
+              ) : null}
+
+              <AsyncButton
+                onClick={handleStart}
+                pendingLabel="Starting…"
+                icon={SendIcon}
+                className="min-h-[46px] w-full border-none bg-hi text-[13px] font-bold text-ink"
+              >
+                Send to {eligible} member{eligible === 1 ? "" : "s"}
+              </AsyncButton>
+            </>
+          )}
         </div>
       ) : (
         <ProgressView step={step} progress={progress} onClose={onClose} />

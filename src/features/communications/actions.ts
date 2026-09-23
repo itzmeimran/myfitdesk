@@ -12,7 +12,8 @@ import type { BulkReminderCategory } from "@/core/membership/status";
 import { smsTemplateIdFor } from "@/core/sms/config";
 import { sendTemplateSms } from "@/core/sms/msg91";
 import { sendWhatsAppMessage } from "@/features/whatsapp/messaging-service";
-import type { WhatsAppTemplateKey } from "@/features/whatsapp/templates";
+import { WHATSAPP_TEMPLATES, type WhatsAppTemplateKey } from "@/features/whatsapp/templates";
+import { getWhatsAppCreditRate, getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
 import {
   listBulkReminderCandidates,
   getBulkMessageTemplates,
@@ -119,6 +120,29 @@ export async function startBulkCommunication(input: {
           ? `No ${BULK_CATEGORY_LABELS[category].toLowerCase()} right now.`
           : `Every member in ${BULK_CATEGORY_LABELS[category].toLowerCase()} is missing a mobile number.`,
     };
+  }
+
+  // Block the campaign outright rather than let it start and trickle into
+  // per-recipient "insufficient credits" failures partway through (spec
+  // section 9 — "if credits are insufficient, block the campaign"). This is
+  // the authoritative check; SendBulkMessageSheet's own precheck is the same
+  // arithmetic shown ahead of time so an owner isn't surprised by this
+  // refusal, but a client that skipped straight to this action would still
+  // be refused here.
+  if (channel === "whatsapp") {
+    const templateKey: WhatsAppTemplateKey =
+      category === "due" ? "membership_due" : category === "expired" ? "membership_expired" : "membership_expiry";
+    const [{ balance }, rate] = await Promise.all([
+      getWhatsAppCreditSummary(supabase, ctx.organization.id),
+      getWhatsAppCreditRate(supabase, WHATSAPP_TEMPLATES[templateKey].category),
+    ]);
+    const required = eligible.length * rate;
+    if (required > balance) {
+      return {
+        ok: false,
+        error: `Not enough WhatsApp credits: this send needs ${required.toLocaleString("en-IN")}, you have ${balance.toLocaleString("en-IN")}. Recharge ${(required - balance).toLocaleString("en-IN")} more credits and try again.`,
+      };
+    }
   }
 
   const templates = await getBulkMessageTemplates(supabase, ctx.organization.id);
@@ -404,6 +428,13 @@ async function sendOne(
       recipientPhoneE164: phoneE164,
       template: templateKey,
       variables,
+      // Was defaulting to "single" (messaging-service.ts's own default) —
+      // every bulk-reminder WhatsApp send was silently recorded under the
+      // wrong origin, corrupting the origin breakdown the schema was built
+      // to support (Message History's trigger-source filter, the Overview
+      // tab's monthly stats). Found auditing this feature for the WhatsApp
+      // module redesign; SMS sends have no such field to get wrong.
+      origin: "bulk",
     });
     return result.ok ? { ok: true, messageId: result.messageId } : { ok: false, error: result.error };
   }

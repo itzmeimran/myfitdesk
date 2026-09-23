@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/core/db/service-client";
 import { serverEnv } from "@/core/config/server";
 import { drainWhatsAppQueue } from "@/features/whatsapp/queue";
+import { recordQueueDrain } from "@/features/whatsapp/observability";
 
 /**
  * Drains the WhatsApp send queue without discovering anything new — the
@@ -49,6 +50,7 @@ export async function GET(request: NextRequest) {
     batchSize: serverEnv.WHATSAPP_QUEUE_BATCH_SIZE ?? DEFAULT_BATCH_SIZE,
     maxBatches: serverEnv.WHATSAPP_QUEUE_MAX_BATCHES_PER_RUN ?? DEFAULT_MAX_BATCHES_PER_RUN,
   });
+  await recordQueueDrain(supabase, summary);
 
   return NextResponse.json(summary);
 }

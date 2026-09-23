@@ -14,6 +14,11 @@ export type WhatsAppIntegrationSummary = {
   autoNotificationsEnabled: boolean;
   expiryReminderEnabled: boolean;
   expiryReminderDays: number;
+  expiredReminderEnabled: boolean;
+  lastWebhookAt: string | null;
+  lastReminderScanAt: string | null;
+  lastReminderQueued: number | null;
+  lastReminderSkipped: number | null;
 } | null;
 
 /**
@@ -30,15 +35,24 @@ export async function getWhatsAppIntegrationSummary(
   const { data, error } = await supabase
     .from("whatsapp_integrations")
     .select(
-      "status, business_name, phone_number_e164, waba_id, phone_number_id, connected_at, last_error, auto_notifications_enabled, expiry_reminder_enabled, expiry_reminder_days",
+      "status, business_name, phone_number_e164, waba_id, phone_number_id, connected_at, last_error, auto_notifications_enabled, expiry_reminder_enabled, expiry_reminder_days, expired_reminder_enabled, last_webhook_at, last_reminder_scan_at, last_reminder_queued, last_reminder_skipped",
     )
     .eq("organization_id", organizationId)
     .maybeSingle();
 
   if (error) {
     // migration 0006 may not be applied yet — treat it the same as "never
-    // connected" rather than crashing the whole Settings page.
-    if (isMissingTableError(error)) return null;
+    // connected" rather than crashing the whole page. Also guard the
+    // column-level version of the same problem: this select list spans
+    // migrations 0006 through 0075, so a deployment that has the table but
+    // is missing one of the later columns (0062/0069/0075) must degrade the
+    // same way, not throw — a bare isMissingTableError check here was a real
+    // bug (found in this pass): PostgREST returns a *column*-level error
+    // code (PGRST204/42703) for a missing column, which isMissingTableError
+    // does not match, so it fell through to the generic throw and took down
+    // every page that calls this (Settings, /dashboard/whatsapp, the Bulk
+    // Reminders page's getChannelAvailability) with it.
+    if (isMissingTableError(error) || isMissingColumnError(error)) return null;
     throw new Error(`Failed to load the WhatsApp integration: ${error.message}`);
   }
   if (!data) return null;
@@ -51,12 +65,18 @@ export async function getWhatsAppIntegrationSummary(
     phoneNumberId: data.phone_number_id,
     connectedAt: data.connected_at,
     lastError: data.last_error,
-    // Both columns are migration 0062 — a deployment that hasn't applied it
-    // yet still gets a row back (0006 predates it), just without these two
-    // fields; default to "off, 3 days" rather than throwing.
+    // These columns arrived across several migrations (0062/0069/0075) after
+    // the table itself (0006) — a deployment that hasn't applied one yet
+    // still gets a row back, just without that field; default rather than
+    // throwing.
     autoNotificationsEnabled: data.auto_notifications_enabled ?? false,
     expiryReminderEnabled: data.expiry_reminder_enabled ?? false,
     expiryReminderDays: data.expiry_reminder_days ?? 3,
+    expiredReminderEnabled: data.expired_reminder_enabled ?? false,
+    lastWebhookAt: data.last_webhook_at ?? null,
+    lastReminderScanAt: data.last_reminder_scan_at ?? null,
+    lastReminderQueued: data.last_reminder_queued ?? null,
+    lastReminderSkipped: data.last_reminder_skipped ?? null,
   };
 }
 
@@ -65,37 +85,76 @@ export type WhatsAppMessageRow = {
   memberName: string | null;
   phoneNumberE164: string;
   templateName: string | null;
+  category: "utility" | "marketing" | "authentication";
   status: "queued" | "processing" | "sent" | "delivered" | "read" | "failed" | "skipped";
-  createdAt: string;
   origin: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "webhook_inbound";
+  createdAt: string;
+  sentAt: string | null;
+  deliveredAt: string | null;
+  readAt: string | null;
   creditsUsed: number;
+  errorCode: string | null;
   errorMessage: string | null;
+  metaMessageId: string | null;
+  attempts: number;
+  maxAttempts: number;
+  nextAttemptAt: string | null;
 };
 
 export type WhatsAppMessageStatusFilter = "all" | "sent" | "delivered" | "read" | "failed" | "queued" | "skipped";
 
-/** Admin dashboard's message list — filterable by status (spec section 11),
- * newest first. `getWhatsAppIntegrationSummary`'s "not yet migrated" fallback
- * shape is reused here since both tables come from the same migration. */
+export type WhatsAppMessageFilters = {
+  status?: WhatsAppMessageStatusFilter;
+  category?: "utility" | "marketing" | "authentication";
+  origin?: WhatsAppMessageRow["origin"];
+  templateName?: string;
+  /** Inclusive, calendar-date (YYYY-MM-DD) bounds — compared against
+   * `created_at` as UTC-midnight boundaries, same simplification the rest of
+   * this app's date-range filters use for a "pick a range" UI rather than a
+   * precise per-org-timezone one (this is a filter convenience, not a
+   * billing boundary). */
+  from?: string;
+  to?: string;
+};
+
+const MESSAGE_COLUMNS =
+  "id, member_id, phone_number_e164, template_name, category, status, created_at, sent_at, delivered_at, read_at, origin, credits_used, error_code, error_message, meta_message_id, attempts, max_attempts, next_attempt_at";
+
+/**
+ * Admin dashboard's message list — filterable by status/category/origin/
+ * template/date range (spec section 11), newest first. Name/phone search is
+ * applied by the caller over this page's results (see MessageHistoryTab) —
+ * a member's display name doesn't live on this table, so it can't be a
+ * database-level filter without a join this list doesn't otherwise need.
+ * `getWhatsAppIntegrationSummary`'s "not yet migrated" fallback shape is
+ * reused here since both tables come from the same migration.
+ */
 export async function listWhatsAppMessages(
   supabase: SupabaseClient<Database>,
   organizationId: string,
-  filter: WhatsAppMessageStatusFilter,
+  filters: WhatsAppMessageStatusFilter | WhatsAppMessageFilters,
   limit = 50,
 ): Promise<WhatsAppMessageRow[]> {
+  const f: WhatsAppMessageFilters = typeof filters === "string" ? { status: filters } : filters;
+
   let query = supabase
     .from("whatsapp_messages")
-    .select("id, member_id, phone_number_e164, template_name, status, created_at, origin, credits_used, error_message")
+    .select(MESSAGE_COLUMNS)
     .eq("organization_id", organizationId)
     .eq("direction", "outbound")
     .order("created_at", { ascending: false })
     .limit(limit);
 
-  if (filter !== "all") query = query.eq("status", filter);
+  if (f.status && f.status !== "all") query = query.eq("status", f.status);
+  if (f.category) query = query.eq("category", f.category);
+  if (f.origin) query = query.eq("origin", f.origin);
+  if (f.templateName) query = query.eq("template_name", f.templateName);
+  if (f.from) query = query.gte("created_at", `${f.from}T00:00:00.000Z`);
+  if (f.to) query = query.lte("created_at", `${f.to}T23:59:59.999Z`);
 
   const { data, error } = await query;
   if (error) {
-    if (isMissingTableError(error)) return [];
+    if (isMissingTableError(error) || isMissingColumnError(error)) return [];
     throw new Error(`Failed to load WhatsApp message history: ${error.message}`);
   }
   const rows = data ?? [];
@@ -114,11 +173,20 @@ export async function listWhatsAppMessages(
     memberName: r.member_id ? (namesById.get(r.member_id) ?? null) : null,
     phoneNumberE164: r.phone_number_e164,
     templateName: r.template_name,
+    category: r.category ?? "utility",
     status: r.status,
-    createdAt: r.created_at,
     origin: r.origin ?? "single",
+    createdAt: r.created_at,
+    sentAt: r.sent_at,
+    deliveredAt: r.delivered_at,
+    readAt: r.read_at,
     creditsUsed: r.credits_used ?? 0,
+    errorCode: r.error_code,
     errorMessage: r.error_message,
+    metaMessageId: r.meta_message_id,
+    attempts: r.attempts ?? 0,
+    maxAttempts: r.max_attempts ?? 0,
+    nextAttemptAt: r.next_attempt_at,
   }));
 }
 
@@ -131,6 +199,181 @@ export async function listRecentWhatsAppMessages(
   limit = 8,
 ): Promise<WhatsAppMessageRow[]> {
   return listWhatsAppMessages(supabase, organizationId, "all", limit);
+}
+
+export type WhatsAppPlatformStatus = {
+  lastReminderCronAt: string | null;
+  lastReminderCronOrganizations: number | null;
+  lastQueueDrainAt: string | null;
+  lastQueueDrainSent: number | null;
+  lastQueueDrainFailed: number | null;
+  lastQueueDrainSkipped: number | null;
+  lastQueueDrainBatches: number | null;
+} | null;
+
+/**
+ * The one platform-wide signal in this whole module (migration 0075) — is
+ * the shared cron/queue-worker infrastructure actually running at all, which
+ * is equally true for every org since one Vercel Cron invocation serves
+ * every tenant. Degrades to null on a deployment that hasn't applied 0075,
+ * or has never had a cron run yet — the Health section reads null as "no
+ * data yet", not an error.
+ */
+export async function getWhatsAppPlatformStatus(supabase: SupabaseClient<Database>): Promise<WhatsAppPlatformStatus> {
+  const { data, error } = await supabase
+    .from("whatsapp_platform_status")
+    .select(
+      "last_reminder_cron_at, last_reminder_cron_organizations, last_queue_drain_at, last_queue_drain_sent, last_queue_drain_failed, last_queue_drain_skipped, last_queue_drain_batches",
+    )
+    .eq("id", "singleton")
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingTableError(error) || isMissingColumnError(error)) return null;
+    throw new Error(`Failed to load WhatsApp platform status: ${error.message}`);
+  }
+  if (!data) return null;
+
+  return {
+    lastReminderCronAt: data.last_reminder_cron_at,
+    lastReminderCronOrganizations: data.last_reminder_cron_organizations,
+    lastQueueDrainAt: data.last_queue_drain_at,
+    lastQueueDrainSent: data.last_queue_drain_sent,
+    lastQueueDrainFailed: data.last_queue_drain_failed,
+    lastQueueDrainSkipped: data.last_queue_drain_skipped,
+    lastQueueDrainBatches: data.last_queue_drain_batches,
+  };
+}
+
+/** Live count of what's still sitting in the send queue for this org right
+ * now — not persisted anywhere, computed on read, since a backlog changes
+ * constantly and a stale cached count would be actively misleading on a
+ * "why isn't this sending" panel. */
+export async function getWhatsAppQueueBacklog(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+): Promise<number> {
+  const { count, error } = await supabase
+    .from("whatsapp_messages")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", organizationId)
+    .eq("direction", "outbound")
+    .in("status", ["queued", "processing"]);
+
+  if (error) {
+    if (isMissingTableError(error)) return 0;
+    throw new Error(`Failed to load the WhatsApp queue backlog: ${error.message}`);
+  }
+  return count ?? 0;
+}
+
+export type WhatsAppMonthlyStats = {
+  sent: number;
+  delivered: number;
+  read: number;
+  failed: number;
+  /** Everything else outbound this month (queued/processing/skipped) — kept
+   * out of the four headline tiles so a message still in flight doesn't get
+   * miscounted as any of them, but tracked so the four tiles' total can be
+   * reconciled against the real row count if ever needed. */
+  other: number;
+  creditsUsed: number;
+};
+
+/**
+ * This calendar month's outbound message counts, by the most-advanced
+ * status each message reached (a `read` message is not also counted as
+ * `sent`/`delivered` — see the CASE below). Read/write of the same shape as
+ * every other "this month" figure in the app (e.g. getExpenseMonthSummary) —
+ * counts, not a chart, per the module's own "prefer useful counts rather
+ * than too many charts" instruction.
+ */
+export async function getWhatsAppMonthlyStats(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  monthStartIso: string,
+): Promise<WhatsAppMonthlyStats> {
+  const { data, error } = await supabase
+    .from("whatsapp_messages")
+    .select("status, credits_used")
+    .eq("organization_id", organizationId)
+    .eq("direction", "outbound")
+    .gte("created_at", monthStartIso);
+
+  if (error) {
+    if (isMissingTableError(error)) return { sent: 0, delivered: 0, read: 0, failed: 0, other: 0, creditsUsed: 0 };
+    throw new Error(`Failed to load this month's WhatsApp stats: ${error.message}`);
+  }
+
+  const stats = { sent: 0, delivered: 0, read: 0, failed: 0, other: 0, creditsUsed: 0 };
+  for (const row of data ?? []) {
+    stats.creditsUsed += row.credits_used ?? 0;
+    switch (row.status) {
+      case "sent":
+        stats.sent += 1;
+        break;
+      case "delivered":
+        stats.delivered += 1;
+        break;
+      case "read":
+        stats.read += 1;
+        break;
+      case "failed":
+        stats.failed += 1;
+        break;
+      default:
+        stats.other += 1;
+    }
+  }
+  return stats;
+}
+
+/** Failed automated-reminder sends since the most recent scan — the
+ * Automations tab's "Failed" count for the expiry ladder/post-expiry notice.
+ * `sinceIso` is that org's own `last_reminder_scan_at` (null = no scan
+ * recorded yet, so there is nothing to count). */
+export async function countReminderFailuresSince(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  sinceIso: string | null,
+): Promise<number> {
+  if (!sinceIso) return 0;
+  const { count, error } = await supabase
+    .from("whatsapp_messages")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", organizationId)
+    .eq("origin", "cron_reminder")
+    .eq("status", "failed")
+    .gte("created_at", sinceIso);
+
+  if (error) {
+    if (isMissingTableError(error) || isMissingColumnError(error)) return 0;
+    throw new Error(`Failed to load reminder failure count: ${error.message}`);
+  }
+  return count ?? 0;
+}
+
+/** When this org's automatic payment receipt last fired — the Automations
+ * tab's "Last triggered" for that card. Null means never (or not yet
+ * migrated). */
+export async function getLastAutoReceiptAt(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("whatsapp_messages")
+    .select("created_at")
+    .eq("organization_id", organizationId)
+    .eq("origin", "auto_receipt")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) {
+    if (isMissingTableError(error) || isMissingColumnError(error)) return null;
+    throw new Error(`Failed to load the last automatic receipt: ${error.message}`);
+  }
+  return data?.created_at ?? null;
 }
 
 export type AutoReceiptStatus = "queued" | "processing" | "sent" | "delivered" | "read" | "failed" | "skipped";

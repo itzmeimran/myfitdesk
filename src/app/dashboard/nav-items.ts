@@ -15,7 +15,6 @@ import {
   InventoryIcon,
   ExpensesIcon,
   LeadsIcon,
-  SendIcon,
   WhatsAppIcon,
   OperationsIcon,
   TrendUpIcon,
@@ -126,16 +125,16 @@ export const NAV_ITEMS: NavItem[] = [
       // the page itself). Sits beside Bulk Reminders rather than replacing
       // it: this is a daily follow-up list, Bulk Reminders is a mass send.
       { href: "/dashboard/expiry-watch", label: "Expiry Watch", icon: WarningIcon, roles: ["owner", "staff"] },
-      // Owner-only (req 9 of the bulk-communication spec: "prefer owner-only
-      // access unless the existing permission model already supports granular
-      // communication permissions" — it doesn't, so this follows Financial
-      // Reports/Expenses/Activity/Subscription's precedent). RLS on
-      // bulk_communication_runs/recipients (migration 0059) is the real gate.
-      { href: "/dashboard/communications", label: "Bulk Reminders", icon: SendIcon, roles: ["owner"] },
       // Owner-only, matching the page's own gate and the owner-only RLS on
-      // whatsapp_integrations/credits. Sits beside Bulk Reminders because it
-      // is the same job — reaching members — not a one-off settings form;
-      // that is why it moved out of Settings (owner decision, 2026-09-13).
+      // whatsapp_integrations/credits/bulk_communication_runs (0059). This one
+      // nav entry now reaches the whole WhatsApp module, including Bulk
+      // Messages (its own tab) — "Bulk Reminders" used to be a separate nav
+      // item pointing at /dashboard/communications, which folded in here as
+      // part of the module's tab-based redesign; that route now just
+      // redirects (see next.config.ts) so old links/bookmarks keep working.
+      // It moved out of Settings into Operations for the same reason it was
+      // never a one-off settings form — reaching members is a day-to-day job
+      // (owner decision, 2026-09-13).
       { href: "/dashboard/whatsapp", label: "WhatsApp", icon: WhatsAppIcon, roles: ["owner"] },
       // Owner+staff, matching inventory_products_select — staff record sales,
       // an owner manages the catalogue/purchases/adjustments.

@@ -9,6 +9,7 @@ import {
   EMPTY_REMINDER_SUMMARY,
   type ReminderRunSummary,
 } from "@/features/whatsapp/expiry-reminders";
+import { recordReminderScanForOrganization, recordReminderCronRun, recordQueueDrain } from "@/features/whatsapp/observability";
 
 /**
  * Automated WhatsApp membership-expiry reminders.
@@ -124,23 +125,41 @@ export async function GET(request: NextRequest) {
   for (const row of (orgs ?? []) as unknown as EligibleOrgRow[]) {
     const org = row.organizations;
     if (!org) continue;
+    const orgSummary: ReminderRunSummary = { ...EMPTY_REMINDER_SUMMARY };
     try {
       if (row.expiry_reminder_enabled) {
-        addInto(totals, await enqueueExpiryRemindersForOrganization(supabase, org, row.expiry_reminder_days));
+        const result = await enqueueExpiryRemindersForOrganization(supabase, org, row.expiry_reminder_days);
+        addInto(totals, result);
+        addInto(orgSummary, result);
       }
       if (row.expired_reminder_enabled) {
-        addInto(expiredTotals, await enqueueExpiredRemindersForOrganization(supabase, org));
+        const result = await enqueueExpiredRemindersForOrganization(supabase, org);
+        addInto(expiredTotals, result);
+        addInto(orgSummary, result);
       }
     } catch (err) {
       // One gym's failure must not stop every other gym's reminders.
       orgErrors.push({ organizationId: org.id, error: err instanceof Error ? err.message : "Unknown error" });
     }
+    // Best-effort — this org was genuinely considered this run whether or
+    // not anything ended up queued, which is exactly what the Health
+    // section's "last scan" needs to show, including a run that queued 0
+    // because everyone eligible had already renewed.
+    await recordReminderScanForOrganization(
+      supabase,
+      org.id,
+      orgSummary.queued,
+      orgSummary.duplicate + orgSummary.skippedNoPhone + orgSummary.skippedRenewed + orgSummary.skippedNoCredits,
+    );
   }
+
+  await recordReminderCronRun(supabase, (orgs ?? []).length);
 
   const drain = await drainWhatsAppQueue(supabase, {
     batchSize: serverEnv.WHATSAPP_QUEUE_BATCH_SIZE ?? DEFAULT_BATCH_SIZE,
     maxBatches: serverEnv.WHATSAPP_QUEUE_MAX_BATCHES_PER_RUN ?? DEFAULT_MAX_BATCHES_PER_RUN,
   });
+  await recordQueueDrain(supabase, drain);
 
   return NextResponse.json(
     { expiring: totals, expired: expiredTotals, drain, organizations: (orgs ?? []).length, errors: orgErrors },
