@@ -44,8 +44,8 @@ export async function getWhatsAppIntegrationSummary(
     // migration 0006 may not be applied yet — treat it the same as "never
     // connected" rather than crashing the whole page. Also guard the
     // column-level version of the same problem: this select list spans
-    // migrations 0006 through 0075, so a deployment that has the table but
-    // is missing one of the later columns (0062/0069/0075) must degrade the
+    // migrations 0006 through 0076, so a deployment that has the table but
+    // is missing one of the later columns (0062/0069/0076) must degrade the
     // same way, not throw — a bare isMissingTableError check here was a real
     // bug (found in this pass): PostgREST returns a *column*-level error
     // code (PGRST204/42703) for a missing column, which isMissingTableError
@@ -65,7 +65,7 @@ export async function getWhatsAppIntegrationSummary(
     phoneNumberId: data.phone_number_id,
     connectedAt: data.connected_at,
     lastError: data.last_error,
-    // These columns arrived across several migrations (0062/0069/0075) after
+    // These columns arrived across several migrations (0062/0069/0076) after
     // the table itself (0006) — a deployment that hasn't applied one yet
     // still gets a row back, just without that field; default rather than
     // throwing.
@@ -212,10 +212,10 @@ export type WhatsAppPlatformStatus = {
 } | null;
 
 /**
- * The one platform-wide signal in this whole module (migration 0075) — is
+ * The one platform-wide signal in this whole module (migration 0076) — is
  * the shared cron/queue-worker infrastructure actually running at all, which
  * is equally true for every org since one Vercel Cron invocation serves
- * every tenant. Degrades to null on a deployment that hasn't applied 0075,
+ * every tenant. Degrades to null on a deployment that hasn't applied 0076,
  * or has never had a cron run yet — the Health section reads null as "no
  * data yet", not an error.
  */

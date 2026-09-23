@@ -1,5 +1,5 @@
 -- ===========================================================================
--- 0075 — WhatsApp observability: make "why isn't messaging working" answerable
+-- 0076 — WhatsApp observability: make "why isn't messaging working" answerable
 --        from the dashboard instead of only from Vercel/Supabase logs.
 --
 -- Audited before writing this (see the WhatsApp module UI/UX pass this

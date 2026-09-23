@@ -8,8 +8,8 @@ type Client = SupabaseClient<Database>;
 
 /**
  * Best-effort writers for the Health section's "is this actually running"
- * signals (migration 0075). Every call swallows a missing-table/column error
- * silently (a deployment that hasn't applied 0075 yet just has nothing to
+ * signals (migration 0076). Every call swallows a missing-table/column error
+ * silently (a deployment that hasn't applied 0076 yet just has nothing to
  * show) and logs, never throws, any other error — an observability write
  * must never be able to fail the cron run it's reporting on.
  */

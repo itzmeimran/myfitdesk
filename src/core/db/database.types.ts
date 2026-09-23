@@ -927,7 +927,7 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["whatsapp_integrations"]["Insert"]>;
         Relationships: [];
       };
-      /** migration 0075 — one row, platform-wide (id is always 'singleton').
+      /** migration 0076 — one row, platform-wide (id is always 'singleton').
        * Readable by any signed-in user (no tenant data); written only by the
        * cron routes' service-role client. */
       whatsapp_platform_status: {
