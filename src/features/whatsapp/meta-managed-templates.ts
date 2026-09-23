@@ -19,24 +19,29 @@ import type { WhatsAppTemplateKey } from "@/features/whatsapp/templates";
  *
  * `communications/template-library.ts` (the free-text bulk-message
  * composer, NOT wired to Cloud API sending — see its own doc comment) has
- * slugs that closely mirror most of the 15 PENDING names below. That is
- * almost certainly not a coincidence — this catalogue's `librarySlug` field
- * cross-references it for whoever wires these up once Meta approves them,
- * WITHOUT duplicating or depending on that file. Two names differ slightly
- * from their closest library slug (`special_occasion_discount` vs the
- * library's `discount_for_special_occasion`; `parq_form_share` vs the
- * library's `par_q_form_share`) — left unmapped rather than guessed, since a
- * wrong slug reference would be worse than none.
+ * slugs that closely mirror most of the 15 non-expiry-reminder names below.
+ * That is almost certainly not a coincidence — this catalogue's
+ * `librarySlug` field cross-references it, WITHOUT duplicating or depending
+ * on that file. Two names differ slightly from their closest library slug
+ * (`special_occasion_discount` vs the library's `discount_for_special_occasion`;
+ * `parq_form_share` vs the library's `par_q_form_share`) — left unmapped
+ * rather than guessed, since a wrong slug reference would be worse than none.
  *
- * ONLY `membership_expiry_reminder` is `status: "approved"`. Every other
- * entry is `status: "pending"` and — per explicit instruction — has NO
- * `namedParameters`/`parameterFormat` filled in: this app has no evidence of
- * what variables Meta actually approved for any of them (their bodies below
- * are quoted from the task spec purely as a human-readable description, not
- * evidence of a real approved variable shape), so inventing one would be
- * exactly the "assume Meta template variables without evidence" mistake
- * this pass was told not to make. A pending template can never be sent
- * (see `isManagedTemplateSendable`) regardless of what's filled in here.
+ * All 16 templates are `status: "approved"` — confirmed by the gym owner
+ * that every template in this catalogue has cleared Meta review. Only
+ * `membership_expiry_reminder` has a real `WhatsAppTemplateKey` behind it
+ * (`internalKey` non-null) and real, evidenced `namedParameters`; the other
+ * 15 keep `internalKey: null` and no `namedParameters`, because this app
+ * still has no confirmed evidence of the exact variable names/order Meta
+ * approved for each of them (their `description` is quoted from the task
+ * spec purely as a human-readable label, not a variable shape). That is a
+ * deliberate safety property, not an oversight: `internalKey: null` means
+ * `findManagedMappingForInternalKey` can never resolve one of these 15 for
+ * an actual send (see `messaging-service.ts`), so marking them approved only
+ * changes what the admin "template status" list shows — it cannot cause a
+ * send with an unverified parameter shape. Fill in `namedParameters` and
+ * `internalKey` for one of these only once its real approved variable names
+ * are confirmed and it has a genuine internal template counterpart to send.
  */
 
 export type ManagedTemplateStatus = "approved" | "pending";
@@ -86,71 +91,71 @@ export const MANAGED_TEMPLATE_CATALOG: readonly ManagedTemplateMapping[] = [
     metaTemplateName: "new_facility_equipment_alert",
     metaCategory: "marketing",
     metaLanguage: "en",
-    status: "pending",
+    status: "approved",
     parameterFormat: "named",
     internalKey: null,
     librarySlug: "new_facility_equipment_alert",
-    description: "New facility/equipment alert — awaiting Meta approval.",
+    description: "New facility/equipment alert — approved.",
   },
   {
     metaTemplateName: "fitness_challenge_announcement",
     metaCategory: "marketing",
     metaLanguage: "en",
-    status: "pending",
+    status: "approved",
     parameterFormat: "named",
     internalKey: null,
     librarySlug: "fitness_challenge_announcement",
-    description: "Fitness challenge announcement — awaiting Meta approval.",
+    description: "Fitness challenge announcement — approved.",
   },
   {
     metaTemplateName: "community_event",
     metaCategory: "marketing",
     metaLanguage: "en",
-    status: "pending",
+    status: "approved",
     parameterFormat: "named",
     internalKey: null,
     librarySlug: "community_event",
-    description: "Community event — awaiting Meta approval.",
+    description: "Community event — approved.",
   },
   {
     metaTemplateName: "new_class_announcement",
     metaCategory: "marketing",
     metaLanguage: "en",
-    status: "pending",
+    status: "approved",
     parameterFormat: "named",
     internalKey: null,
     librarySlug: "new_class_announcement",
-    description: "New class announcement — awaiting Meta approval.",
+    description: "New class announcement — approved.",
   },
   {
     metaTemplateName: "festival_wishes",
     metaCategory: "marketing",
     metaLanguage: "en",
-    status: "pending",
+    status: "approved",
     parameterFormat: "named",
     internalKey: null,
     librarySlug: "festival_wishes",
-    description: "Festival wishes — awaiting Meta approval.",
+    description: "Festival wishes — approved.",
   },
   {
     metaTemplateName: "gym_closed",
     metaCategory: "utility",
     metaLanguage: "en",
-    status: "pending",
+    status: "approved",
     parameterFormat: "named",
     internalKey: null,
     librarySlug: "gym_closed",
-    description: "Gym closed — awaiting Meta approval.",
+    description: "Gym closed — approved.",
   },
   {
     metaTemplateName: "gym_closed_with_reopening_date",
     metaCategory: "utility",
     metaLanguage: "en",
-    status: "pending",
+    status: "approved",
     parameterFormat: "named",
     internalKey: null,
     librarySlug: "gym_closed_with_reopening_date",
-    description: "Gym closed with reopening date — awaiting Meta approval.",
+    description: "Gym closed with reopening date — approved.",
   },
   {
     metaTemplateName: "gym_timing_change",
@@ -159,84 +164,84 @@ export const MANAGED_TEMPLATE_CATALOG: readonly ManagedTemplateMapping[] = [
     // deliberately NOT assumed to be UTILITY.
     metaCategory: "marketing",
     metaLanguage: "en",
-    status: "pending",
+    status: "approved",
     parameterFormat: "named",
     internalKey: null,
     librarySlug: "gym_timing_change",
-    description: "Gym timing change — awaiting Meta approval. Meta classifies this MARKETING, not utility.",
+    description: "Gym timing change — approved. Meta classifies this MARKETING, not utility.",
   },
   {
     metaTemplateName: "gym_timing_change_due_to_event",
     metaCategory: "marketing",
     metaLanguage: "en",
-    status: "pending",
+    status: "approved",
     parameterFormat: "named",
     internalKey: null,
     librarySlug: "gym_timing_change_due_to_event",
-    description: "Gym timing change due to event — awaiting Meta approval.",
+    description: "Gym timing change due to event — approved.",
   },
   {
     metaTemplateName: "important_notice",
     metaCategory: "utility",
     metaLanguage: "en",
-    status: "pending",
+    status: "approved",
     parameterFormat: "named",
     internalKey: null,
     librarySlug: "important_notice",
-    description: "Important notice — awaiting Meta approval.",
+    description: "Important notice — approved.",
   },
   {
     metaTemplateName: "gym_experience_feedback_survey",
     metaCategory: "marketing",
     metaLanguage: "en",
-    status: "pending",
+    status: "approved",
     parameterFormat: "named",
     internalKey: null,
     librarySlug: "gym_experience_feedback_survey",
-    description: "Gym experience feedback survey — awaiting Meta approval.",
+    description: "Gym experience feedback survey — approved.",
   },
   {
     metaTemplateName: "referral_discount",
     metaCategory: "marketing",
     metaLanguage: "en",
-    status: "pending",
+    status: "approved",
     parameterFormat: "named",
     internalKey: null,
     librarySlug: "referral_discount",
-    description: "Referral discount — awaiting Meta approval.",
+    description: "Referral discount — approved.",
   },
   {
     metaTemplateName: "discount_on_item",
     metaCategory: "marketing",
     metaLanguage: "en",
-    status: "pending",
+    status: "approved",
     parameterFormat: "named",
     internalKey: null,
     librarySlug: "discount_on_item",
-    description: "Discount on item — awaiting Meta approval.",
+    description: "Discount on item — approved.",
   },
   {
     metaTemplateName: "special_occasion_discount",
     metaCategory: "marketing",
     metaLanguage: "en",
-    status: "pending",
+    status: "approved",
     parameterFormat: "named",
     // No exact-match library slug — closest is `discount_for_special_occasion`,
     // a different name, so deliberately not cross-referenced (see file
     // top comment).
     internalKey: null,
-    description: "Special occasion discount — awaiting Meta approval.",
+    description: "Special occasion discount — approved.",
   },
   {
     metaTemplateName: "parq_form_share",
     metaCategory: "utility",
     metaLanguage: "en",
-    status: "pending",
+    status: "approved",
     parameterFormat: "named",
     // No exact-match library slug — closest is `par_q_form_share`, a
     // different spelling, so deliberately not cross-referenced.
     internalKey: null,
-    description: "PAR-Q form share — awaiting Meta approval.",
+    description: "PAR-Q form share — approved.",
   },
 ];
 

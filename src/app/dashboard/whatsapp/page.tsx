@@ -42,12 +42,12 @@ export default async function WhatsAppPage({
 
   return (
     <div className="flex flex-col gap-6 px-4 py-6 md:px-8 md:py-9">
+      <WhatsAppTabs activeTab={tab} />
       <PageHeader
         eyebrow="Operations"
         title="WhatsApp Business"
         subtitle="Connection, credits, automations, templates and bulk messaging in one place."
       />
-      <WhatsAppTabs activeTab={tab} />
 
       {tab === "overview" ? (
         <OverviewTab organizationId={ctx.organization.id} timezone={ctx.organization.default_timezone} />
