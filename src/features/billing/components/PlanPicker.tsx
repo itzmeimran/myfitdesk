@@ -112,7 +112,9 @@ export function PlanPicker({
             cycleId={cycle.id}
             label={
               mode === "onboarding"
-                ? "Choose this plan"
+                ? // Payment happens immediately here too — see PackagePicker's
+                  // identical reasoning.
+                  `Subscribe for ${formatMinor(offer ? offer.effectivePriceMinor : cycle.priceMinor, cycle.currency)}`
                 : isCurrent
                   ? "Renew plan"
                   : currentPackageId
@@ -120,7 +122,7 @@ export function PlanPicker({
                     : "Choose plan"
             }
             variant={mode === "onboarding" || isCurrent || isFeatured ? "primary" : "secondary"}
-            activatedHref={mode === "onboarding" ? "/dashboard" : undefined}
+            activatedHref={mode === "onboarding" ? "/onboarding/complete" : undefined}
           />
         ),
       },

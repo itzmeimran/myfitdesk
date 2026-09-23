@@ -159,7 +159,10 @@ export function PackagePicker({
             packageId={p.id}
             label={
               mode === "onboarding"
-                ? "Choose this package"
+                ? // Payment happens immediately on this screen — the CTA says
+                  // so rather than a generic "Choose", per the spec's own
+                  // rule that wording must match actual business behavior.
+                  `Subscribe for ${formatMinor(p.priceMinor, p.currency)}`
                 : isCurrent
                   ? "Renew plan"
                   : currentPackageId
@@ -170,7 +173,7 @@ export function PackagePicker({
             // would be invisible on it — it always gets the solid fill, as
             // does the tier the org is already on.
             variant={mode === "onboarding" || isCurrent || isFeatured ? "primary" : "secondary"}
-            activatedHref={mode === "onboarding" ? "/dashboard" : undefined}
+            activatedHref={mode === "onboarding" ? "/onboarding/complete" : undefined}
           />
         ),
       },

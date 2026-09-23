@@ -7,6 +7,7 @@ import { listActivePackages, listActivePlans, getBillingModel } from "@/features
 import { isPlatformBillingConfigured } from "@/features/billing/server/platform-gateway";
 import { PackagePicker } from "@/features/billing/components/PackagePicker";
 import { PlanPicker } from "@/features/billing/components/PlanPicker";
+import { OnboardingProgress } from "@/components/onboarding/OnboardingProgress";
 
 // Formatted in the gym's own timezone, not the server's — see
 // formatBillingDate. `current_period_end` is a timestamptz, so an IST gym
@@ -53,8 +54,10 @@ export default async function OnboardingSubscriptionPage() {
     : null;
 
   return (
-    <div className="flex min-h-screen flex-col items-center px-4 py-10">
+    <div className="flex min-h-[100dvh] flex-col items-center px-4 py-8 sm:px-6 sm:py-10">
       <div className="flex w-full max-w-4xl flex-col gap-6">
+        <OnboardingProgress current={3} />
+
         <div className="flex flex-col gap-2 text-center">
           <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
             {ctx.organization.name}
@@ -64,10 +67,17 @@ export default async function OnboardingSubscriptionPage() {
           </h1>
           <p className="mx-auto max-w-md text-[13px] leading-relaxed text-mute">
             {trialEnds
-              ? `Your 14-day free trial is already running and ends on ${trialEnds}. Pick a package now, or continue on the trial and choose later from Subscription in the dashboard.`
-              : "Pick a package to get started, or continue on your free trial and choose later."}
+              ? `Your 14-day free trial is active until ${trialEnds}. You can choose a package now or continue using your free trial and decide later.`
+              : "Choose a package to get started, or continue using your free trial and decide later."}
           </p>
         </div>
+
+        {configured && trialEnds ? (
+          <p className="mx-auto max-w-lg border-[1.5px] border-line bg-sand px-4 py-2.5 text-center text-[11.5px] leading-relaxed text-mute">
+            Choosing a package activates it right away — any trial days you have left are added on top, so
+            you never lose them. Your card is only charged for the package itself.
+          </p>
+        ) : null}
 
         {!configured ? (
           <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-10 text-center">
@@ -95,12 +105,15 @@ export default async function OnboardingSubscriptionPage() {
           <PackagePicker packages={packages} mode="onboarding" />
         )}
 
-        <Link
-          href="/dashboard"
-          className="press-scale w-full border-[1.5px] border-ink py-3 text-center text-[12.5px] font-bold text-ink transition hover:bg-ink hover:text-sand"
-        >
-          Continue with my 14-day free trial
-        </Link>
+        <div className="flex flex-col items-center gap-1.5">
+          <Link
+            href="/onboarding/complete"
+            className="press-scale w-full border-[1.5px] border-ink py-3 text-center text-[12px] font-bold uppercase tracking-[0.1em] text-ink transition hover:bg-ink hover:text-sand"
+          >
+            Continue with my 14-day free trial
+          </Link>
+          <p className="text-[11px] text-mute3">No payment required during your trial.</p>
+        </div>
       </div>
     </div>
   );
