@@ -3,7 +3,6 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
 import { listPaymentsForBranch, type PaymentRow } from "@/features/payments/queries";
-import { resolveAutoNotificationState } from "@/features/whatsapp/auto-notifications";
 import { listAutoReceiptStatuses } from "@/features/whatsapp/queries";
 import { confirmPayment, cancelPendingPayment, refundPayment } from "@/features/payments/actions";
 import { ReceiptSheet } from "@/features/payments/components/ReceiptSheet";
@@ -115,11 +114,12 @@ export default async function PaymentsPage({
 
   const memberIds = [...new Set(payments.map((p) => p.member_id))];
   const subscriptionIds = [...new Set(payments.map((p) => p.subscription_id).filter((id): id is string => !!id))];
-  // Whether automatic WhatsApp receipts are genuinely available for this gym,
-  // and what happened to each of these payments' own receipt. Both resolved
-  // server-side: the Receipt sheet only *renders* from them and never decides
-  // on its own whether a receipt was handled.
-  const [{ data: memberRows }, { data: subscriptionRows }, autoWhatsApp, autoReceiptStatuses] = await Promise.all([
+  // What happened to each of these payments' own automatic-receipt row, if
+  // one exists from before this app stopped auto-sending WhatsApp payment
+  // receipts to members (see receipt-delivery.ts) — kept so a historical
+  // payment's sheet still reports accurately what happened to it. Resolved
+  // server-side: the Receipt sheet only *renders* from it.
+  const [{ data: memberRows }, { data: subscriptionRows }, autoReceiptStatuses] = await Promise.all([
     memberIds.length > 0
       ? supabase.from("members").select("id, first_name, last_name, phone_e164").in("id", memberIds)
       : Promise.resolve({ data: [] as { id: string; first_name: string; last_name: string | null; phone_e164: string | null }[] }),
@@ -131,7 +131,6 @@ export default async function PaymentsPage({
       : Promise.resolve({
           data: [] as { id: string; plan_name_snapshot: string; end_date: string; agreed_price_minor: number }[],
         }),
-    resolveAutoNotificationState(supabase, ctx.organization.id),
     listAutoReceiptStatuses(supabase, ctx.organization.id, payments.map((p) => p.id)),
   ]);
   const memberNames = new Map(
@@ -326,7 +325,12 @@ export default async function PaymentsPage({
           provider={p.provider}
           providerMetadata={p.provider_metadata}
           invoiceNumber={p.invoice_number}
-          autoWhatsAppReceipts={autoWhatsApp.enabled}
+          // Automatic WhatsApp payment receipts are permanently off (product
+          // decision — see receipt-delivery.ts) regardless of the gym's own
+          // Auto Notifications setting, so the manual Share/Send buttons
+          // always stay available here instead of being hidden for a send
+          // that will never happen.
+          autoWhatsAppReceipts={false}
           autoReceiptStatus={autoReceiptStatuses.get(p.id) ?? null}
           baseAmountMinor={p.base_amount_minor}
           gstPercent={p.gst_percent}

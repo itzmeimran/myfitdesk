@@ -17,11 +17,20 @@ function formatDateTime(iso: string | null): string {
 
 /**
  * Every automated WhatsApp flow this app actually has, one card each (spec
- * section 4) — nothing invented for a flow that isn't built. There are
- * exactly three today: the before-expiry ladder, the post-expiry notice, and
- * the payment receipt; anything else (birthday wishes, etc.) is explicitly
- * marked "Not built yet" rather than left silently absent, which would read
- * as "I forgot this" rather than "this doesn't exist".
+ * section 4) — nothing invented for a flow that isn't built. There are two
+ * today: the before-expiry ladder and the post-expiry notice; anything else
+ * (birthday wishes, etc.) is explicitly marked "Not built yet" rather than
+ * left silently absent, which would read as "I forgot this" rather than
+ * "this doesn't exist".
+ *
+ * A third, the automatic payment receipt, existed (migration 0069) and was
+ * deliberately turned off by product decision — a member should never get an
+ * unsolicited "payment successful" WhatsApp text, only the email receipt.
+ * `sendAutoPaymentReceipt` (`auto-notifications.ts`) and its queue/credit
+ * machinery are left in place rather than deleted, in case this is
+ * revisited, but `receipt-delivery.ts` no longer calls it — so this tab
+ * shows it as off rather than reading `resolveAutoNotificationState` for it,
+ * which would otherwise show "Active" for something that never fires.
  */
 export async function AutomationsTab({ organizationId }: { organizationId: string }) {
   const supabase = await createClient();
@@ -43,11 +52,9 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
   const automation = automationStatusLabel(autoState);
   const ladderTemplate = WHATSAPP_TEMPLATES.membership_expiry;
   const expiredTemplate = WHATSAPP_TEMPLATES.membership_expired;
-  const receiptTemplate = WHATSAPP_TEMPLATES.payment_success;
 
   const ladderActive = Boolean(integration?.expiryReminderEnabled) && automation.tone === "ok";
   const expiredActive = Boolean(integration?.expiredReminderEnabled) && automation.tone === "ok";
-  const receiptActive = autoState.enabled;
 
   const nextScan = integration?.expiryReminderEnabled || integration?.expiredReminderEnabled
     ? nextDailyCronRunIso(WHATSAPP_REMINDERS_CRON_UTC.hour, WHATSAPP_REMINDERS_CRON_UTC.minute)
@@ -99,23 +106,19 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
 
       <div className="flex flex-col gap-3.5">
         <SectionHeading label="Payment Receipt" />
-        <AutomationCard
-          active={receiptActive}
-          enabledSwitch={Boolean(integration?.autoNotificationsEnabled)}
-          description="Automatically sends the payment receipt after a successful member payment."
-          template={receiptTemplate.name}
-          category={receiptTemplate.category}
-          credits={rates[receiptTemplate.category]}
-          rows={[{ label: "Last triggered", value: formatDateTime(lastReceiptAt) }]}
-        />
-        <p className="text-[11px] leading-relaxed text-mute">
-          A dedicated &quot;Member Payment Receipt&quot; template has been announced but its exact Meta template
-          name and variables haven&apos;t been provided yet — this app never guesses a template&apos;s
-          variables (a mismatch fails the send outright). The architecture is ready: once the real details
-          arrive, adding it is one entry in the template registry, with no other change needed. Until then
-          this automation continues to use the existing, working <span className="font-mono">payment_success</span>{" "}
-          template above.
-        </p>
+        <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
+          <span className="flex items-center gap-2 text-[12px] font-bold text-mute">
+            <span aria-hidden className="h-2 w-2 flex-shrink-0 bg-mute3" />
+            Status: Off by design
+          </span>
+          <p className="text-[12px] leading-relaxed text-mute">
+            MyFitDesk does not message a member on WhatsApp when their payment succeeds — a member gets their
+            receipt by email only (when they have one on file). Nothing costs credits for this any more.
+          </p>
+          {lastReceiptAt ? (
+            <p className="text-[10.5px] text-mute">Last sent automatically, before this was turned off: {formatDateTime(lastReceiptAt)}.</p>
+          ) : null}
+        </div>
       </div>
 
       <div className="flex flex-col gap-3.5">
