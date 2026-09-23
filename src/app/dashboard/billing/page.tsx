@@ -1,86 +1,189 @@
 import Link from "next/link";
+import { PageHeader } from "@/components/PageHeader";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { statusPillClass } from "@/core/ui/status-style";
-import { formatBillingDate, type BillingAccess } from "@/features/billing/access";
-import {
-  listActivePackages,
-  getOrganizationSubscription,
-  listPlatformPayments,
-  getBillingModel,
-  listActivePlans,
-  getRenewalPackage,
-} from "@/features/billing/queries";
-import { isPlatformBillingConfigured } from "@/features/billing/server/platform-gateway";
-import { PackagePicker } from "@/features/billing/components/PackagePicker";
-import { PlanPicker } from "@/features/billing/components/PlanPicker";
+import { ExportIcon, SubscriptionIcon } from "@/core/ui/icons";
+import type { BillingAccess } from "@/features/billing/access";
+import { ActivateUpcomingPlanButton } from "@/features/billing/components/ActivateUpcomingPlanButton";
 import { BillingCheckoutButton } from "@/features/billing/components/BillingCheckoutButton";
+import { PackagePicker } from "@/features/billing/components/PackagePicker";
 import { PlanCheckoutButton } from "@/features/billing/components/PlanCheckoutButton";
+import { PlanPicker } from "@/features/billing/components/PlanPicker";
 import { PlanUsagePanel } from "@/features/billing/components/PlanUsagePanel";
 import { getPlanUsage } from "@/features/billing/plan-usage";
+import {
+  getBillingModel,
+  getOrganizationSubscription,
+  getRenewalPackage,
+  listActivePackages,
+  listActivePlans,
+  listPlatformPayments,
+  type PlatformPaymentEntry,
+} from "@/features/billing/queries";
+import { isPlatformBillingConfigured } from "@/features/billing/server/platform-gateway";
 
-/** Dates here are formatted in the gym's own timezone, not the server's —
- * see formatBillingDate. `current_period_end` is a timestamptz, so an IST
- * gym reads a day early for the last 5½ hours of every day otherwise, and
- * would disagree with the header's own subscription pill. */
 function formatDate(iso: string | null, timeZone: string): string {
   if (!iso) return "—";
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "—" : formatBillingDate(date, timeZone);
+  if (Number.isNaN(date.getTime())) return "—";
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone,
+  }).format(date);
 }
 
-const STATE_LABEL: Record<string, string> = {
-  trialing: "Free trial",
-  active: "Active",
-  grace: "Payment overdue",
-  read_only: "Expired — read-only",
-};
-
-/** The one-sentence status line (req: "Active" / "Free Trial" / "Expiring
- * Soon" / "Expired" — always built from the real subscription dates, never
- * a hardcoded label). */
-function statusSentence(
-  access: BillingAccess,
-  planName: string,
-  periodEndIso: string | null,
-  timeZone: string,
-): string {
-  const periodEnd = formatDate(periodEndIso, timeZone);
-  if (access.state === "read_only") {
-    return `Your subscription expired on ${periodEnd}. Your account is currently in read-only mode.`;
-  }
-  if (access.state === "grace") {
-    const d = access.daysUntilReadOnly ?? 0;
-    return `Your subscription expired on ${periodEnd}. You have ${d} more ${d === 1 ? "day" : "days"} of full access before read-only mode begins.`;
-  }
-  if (access.state === "trialing") {
-    const d = access.daysUntilExpiry ?? 0;
-    return d <= 0 ? "Your free trial ends today." : `Your free trial ends in ${d} ${d === 1 ? "day" : "days"}.`;
-  }
-  // Cancelled but still inside the paid period: fully active, yet it will
-  // not renew. Saying "active until" without saying why it stops there
-  // reads as a renewal date, which is the one thing it isn't.
-  if (access.status === "cancelled") {
-    return `Your ${planName} plan is cancelled and stays active until ${periodEnd}. It won't renew after that.`;
-  }
-  const d = access.daysUntilExpiry;
-  if (d !== null && d <= 7) {
-    return `Your ${planName} plan expires in ${d} ${d === 1 ? "day" : "days"}.`;
-  }
-  return `Your ${planName} plan is active until ${periodEnd}.`;
+function periodNoun(period: string | null): string {
+  const key = period?.trim().toLowerCase() ?? "";
+  if (["yearly", "annual", "annually"].includes(key)) return "year";
+  if (key === "monthly") return "month";
+  if (key === "quarterly") return "quarter";
+  if (["half-yearly", "half_yearly"].includes(key)) return "half-year";
+  return key || "period";
 }
 
-/**
- * The gym owner's own billing screen: what package they are on, when it
- * runs out, and how to renew. This is MyFitDesk charging the gym — not the
- * gym charging its members, which lives at /dashboard/payments.
- *
- * Owner-only. Staff and trainers have no business seeing what the gym pays
- * for its software, matching the same rule that makes gym revenue
- * owner-only (migration 0025).
- */
+function StatusBadge({ label, tone = "quiet" }: { label: string; tone?: "quiet" | "gold" | "dark" | "warn" }) {
+  const classes =
+    tone === "dark"
+      ? "bg-ink text-paper"
+      : tone === "gold"
+        ? "bg-hi/45 text-ink"
+        : tone === "warn"
+          ? "bg-accent/10 text-accent"
+          : "bg-sand text-ink";
+  return (
+    <span className={`inline-flex px-2.5 py-1 text-[9.5px] font-bold uppercase tracking-[0.12em] ${classes}`}>
+      {label}
+    </span>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 px-0 py-2.5 sm:px-4 sm:first:pl-0">
+      <dt className="text-[11px] font-medium text-mute">{label}</dt>
+      <dd className="text-[14px] font-bold tabular-nums text-ink">{value}</dd>
+    </div>
+  );
+}
+
+function accessBadge(access: BillingAccess): { label: string; tone: "gold" | "dark" | "warn" | "quiet" } {
+  if (access.state === "trialing") return { label: "Trial", tone: "gold" };
+  if (access.state === "read_only") return { label: "Expired", tone: "dark" };
+  if (access.state === "grace") return { label: "Past due", tone: "warn" };
+  if (access.status === "cancelled") return { label: "Cancelled", tone: "quiet" };
+  return { label: "Active", tone: "dark" };
+}
+
+function paymentStatus(entry: PlatformPaymentEntry): { label: string; tone: "dark" | "warn" | "quiet" } {
+  if (entry.status === "succeeded") return { label: "Paid", tone: "dark" };
+  if (entry.status === "failed") return { label: "Failed", tone: "warn" };
+  if (entry.status === "refunded") return { label: "Refunded", tone: "quiet" };
+  return { label: "Pending", tone: "warn" };
+}
+
+function BillingHistory({
+  history,
+  timeZone,
+  totalPaidMinor,
+  totalPaidCurrency,
+  paidInvoices,
+}: {
+  history: PlatformPaymentEntry[];
+  timeZone: string;
+  totalPaidMinor: number;
+  totalPaidCurrency: string;
+  paidInvoices: number;
+}) {
+  return (
+    <section className="border-2 border-ink bg-paper" aria-labelledby="billing-history-title">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-3.5 sm:px-5">
+        <div>
+          <h2 id="billing-history-title" className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">
+            Billing history
+          </h2>
+          <p className="mt-1 text-[11.5px] text-mute">View and download your invoices.</p>
+        </div>
+        <dl className="flex gap-5 text-right">
+          <div>
+            <dt className="text-[9.5px] font-bold uppercase tracking-[0.1em] text-mute">Total paid</dt>
+            <dd className="mt-0.5 text-[12.5px] font-bold text-ink">{formatMinor(totalPaidMinor, totalPaidCurrency)}</dd>
+          </div>
+          <div>
+            <dt className="text-[9.5px] font-bold uppercase tracking-[0.1em] text-mute">Invoices</dt>
+            <dd className="mt-0.5 text-[12.5px] font-bold text-ink">{paidInvoices.toLocaleString("en-IN")}</dd>
+          </div>
+        </dl>
+      </div>
+
+      {history.length === 0 ? (
+        <p className="px-4 py-8 text-center text-[12px] text-mute">No billing history yet.</p>
+      ) : (
+        <>
+          <div className="hidden grid-cols-[0.9fr_0.9fr_2.1fr_1fr_0.9fr_0.9fr] bg-sand/55 px-5 py-2 text-[9.5px] font-bold text-ink md:grid">
+            <span>Date</span>
+            <span>Invoice</span>
+            <span>Description</span>
+            <span>Amount</span>
+            <span>Status</span>
+            <span className="text-right">Actions</span>
+          </div>
+          <div className="divide-y divide-line">
+            {history.map((entry) => {
+              const status = paymentStatus(entry);
+              const invoiceHref = `/api/platform-invoices/${entry.id}`;
+              return (
+                <div key={entry.id}>
+                  <div className="hidden grid-cols-[0.9fr_0.9fr_2.1fr_1fr_0.9fr_0.9fr] items-center gap-2 px-5 py-3 text-[11.5px] md:grid">
+                    <span>{formatDate(entry.paidAt ?? entry.createdAt, timeZone)}</span>
+                    <span className="font-bold">{entry.invoiceNumber ?? "—"}</span>
+                    <span className="font-bold">{entry.packageName ?? "MyFitDesk plan"}</span>
+                    <span className="font-bold tabular-nums">{formatMinor(entry.amountMinor, entry.currency)}</span>
+                    <span><StatusBadge label={status.label} tone={status.tone} /></span>
+                    <span className="text-right">
+                      {entry.invoiceNumber && entry.status === "succeeded" ? (
+                        <a href={invoiceHref} className="inline-flex items-center gap-1.5 font-bold text-ink underline decoration-line underline-offset-4 hover:decoration-ink">
+                          <ExportIcon size={13} aria-hidden /> Download
+                        </a>
+                      ) : (
+                        <span className="text-mute">—</span>
+                      )}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col gap-3 px-4 py-4 md:hidden">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-[13px] font-bold text-ink">{entry.packageName ?? "MyFitDesk plan"}</p>
+                        <p className="mt-0.5 text-[11px] text-mute">
+                          {formatDate(entry.paidAt ?? entry.createdAt, timeZone)}
+                          {entry.invoiceNumber ? ` · ${entry.invoiceNumber}` : ""}
+                        </p>
+                      </div>
+                      <span className="shrink-0 text-[13px] font-bold tabular-nums">{formatMinor(entry.amountMinor, entry.currency)}</span>
+                    </div>
+                    <div className="flex items-center justify-between gap-3">
+                      <StatusBadge label={status.label} tone={status.tone} />
+                      {entry.invoiceNumber && entry.status === "succeeded" ? (
+                        <a href={invoiceHref} className="inline-flex min-h-10 items-center gap-1.5 border-[1.5px] border-ink px-3 text-[11.5px] font-bold text-ink">
+                          <ExportIcon size={14} aria-hidden /> Download invoice
+                        </a>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 export default async function BillingPage({
   searchParams,
 }: {
@@ -89,295 +192,242 @@ export default async function BillingPage({
   const ctx = await getSessionContext(resolveBranchParam(await searchParams));
 
   if (ctx.role !== "owner") {
-    return (
-      <div className="px-4 py-10 text-center text-sm text-mute md:px-8">
-        Only an owner can see billing.
-      </div>
-    );
+    return <div className="px-4 py-10 text-center text-sm text-mute md:px-8">Only an owner can see billing.</div>;
   }
 
   const supabase = await createClient();
-  const [billingModel, packages, plans, subscription, history] = await Promise.all([
+  const [billingModel, packages, plans, subscription, history, usage] = await Promise.all([
     getBillingModel(supabase),
     listActivePackages(supabase),
     listActivePlans(supabase),
     getOrganizationSubscription(supabase, ctx.organization.id),
     listPlatformPayments(supabase, ctx.organization.id),
+    getPlanUsage(supabase, ctx),
   ]);
 
   const access = ctx.billing;
   const configured = isPlatformBillingConfigured();
-  const planName = subscription?.packageName ?? "MyFitDesk";
-  const usage = await getPlanUsage(supabase, ctx);
-  const periodEndIso = subscription?.currentPeriodEnd ?? null;
   const timeZone = ctx.organization.default_timezone;
-
-  // Renewal continuity: the buyer's own current package must stay
-  // renewable no matter which catalogue is globally active right now. If
-  // it isn't already present in whichever list is about to render below,
-  // fetch it directly (works for a legacy or a dynamic row identically)
-  // and show a dedicated renew affordance instead of the picker grid.
-  const currentInLegacyList = packages.some((p) => p.id === subscription?.packageId);
-  const currentInDynamicList = plans.some((p) => p.cycles.some((c) => c.id === subscription?.packageId));
-  const currentInActiveList = billingModel === "dynamic" ? currentInDynamicList : currentInLegacyList;
-  const renewalPackage =
-    subscription?.packageId && !currentInActiveList
-      ? await getRenewalPackage(supabase, subscription.packageId)
-      : null;
-
-  // "Lifetime paid to MyFitDesk" — the same figure the platform-admin card
-  // shows (admin_myfitdesk's Subscription & Billing tab), computed from the
-  // history this page already loaded rather than a second query.
-  const succeededHistory = history.filter((h) => h.status === "succeeded");
-  const lifetimePaidMinor = succeededHistory.reduce((sum, h) => sum + h.amountMinor, 0);
-  const lifetimeCurrency = succeededHistory[0]?.currency ?? ctx.organization.default_currency;
-  const averagePaidMinor =
-    succeededHistory.length > 0 ? Math.round(lifetimePaidMinor / succeededHistory.length) : 0;
-
   const pending = subscription?.pendingPackage ?? null;
+  const paidHistory = history.filter((entry) => entry.status === "succeeded");
+  const totalPaidMinor = paidHistory.reduce((sum, entry) => sum + entry.amountMinor, 0);
+  const totalPaidCurrency = paidHistory[0]?.currency ?? ctx.organization.default_currency;
+  const latestCurrentPayment = paidHistory.find((entry) => entry.packageId === subscription?.packageId);
+  const currentPriceMinor = latestCurrentPayment?.amountMinor ?? subscription?.packagePriceMinor ?? null;
+  const currentCurrency = latestCurrentPayment?.currency ?? subscription?.packageCurrency ?? ctx.organization.default_currency;
+  const currentPackageId = access.state === "trialing" ? null : (subscription?.packageId ?? null);
+  const canRenewCurrent =
+    access.state !== "trialing" &&
+    (access.state !== "active" || access.status === "cancelled" || (access.daysUntilExpiry ?? 999) <= 30);
+
+  const currentInLegacyList = packages.some((p) => p.id === currentPackageId);
+  const currentInDynamicList = plans.some((p) => p.cycles.some((cycle) => cycle.id === currentPackageId));
+  const currentInActiveList = billingModel === "dynamic" ? currentInDynamicList : currentInLegacyList;
+  const renewalPackage = currentPackageId && !currentInActiveList
+    ? await getRenewalPackage(supabase, currentPackageId)
+    : null;
+
+  const badge = accessBadge(access);
+  const daysRemaining = Math.max(0, access.daysUntilExpiry ?? 0);
+  const isTrial = access.state === "trialing";
+  const currentTitle = isTrial ? "Free Trial" : (subscription?.packageName ?? "MyFitDesk access");
 
   return (
-    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
-      {/* ── Expired: prominent, clean notice ────────────────────────────── */}
+    <div className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-7">
+      <PageHeader
+        eyebrow="Account"
+        title="Subscription & Billing"
+        subtitle="Manage your subscription, plan usage and billing."
+      />
+
       {access.state === "read_only" ? (
-        <section className="flex flex-col gap-1.5 border-[1.5px] border-accent bg-accent/10 px-4 py-3.5">
-          <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-accent">
-            Subscription expired
-          </span>
-          <p className="text-[13.5px] font-bold text-ink">
-            Your subscription expired on {formatDate(periodEndIso, timeZone)}.
-          </p>
-          <p className="text-[12px] text-mute">
-            Your account is in read-only mode — you can still see every member, payment and report.
-            Adding, editing or deleting anything is paused until you renew. Nothing has been deleted.
+        <section className="border-[1.5px] border-accent bg-accent/8 px-4 py-3.5" aria-label="Subscription expired">
+          <p className="text-[10px] font-bold uppercase tracking-[0.13em] text-accent">Subscription expired</p>
+          <p className="mt-1 text-[13px] font-bold text-ink">Your account is currently read-only.</p>
+          <p className="mt-1 text-[11.5px] leading-relaxed text-mute">
+            Your records are safe. Activate or renew a plan to add and edit information again.
           </p>
         </section>
       ) : null}
 
-      {/* ── Current plan — same card shape as the platform-admin "Current
-          subscription" panel (admin_myfitdesk's Subscription & Billing
-          tab): a bordered panel with the plan details on the left and a
-          dark "lifetime paid" figure on the right. ─────────────────────── */}
-      <section className="flex flex-col gap-4 border-2 border-ink bg-paper p-4 md:flex-row">
-        <div className="flex flex-1 flex-col gap-2.5">
-          <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Your package</span>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="font-display text-[26px] tracking-[-0.03em]">
-              {subscription?.packageName ?? "No package selected"}
-            </span>
-            {/* A cancelled package inside its paid period resolves to state
-                "active" — true of its access, misleading as a label, since
-                nothing will renew. Named for what it is, matching the header
-                pill. */}
-            <span
-              className={`px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(
-                access.state === "read_only"
-                  ? "expired"
-                  : access.status === "cancelled" && access.state === "active"
-                    ? "cancelled"
-                    : "active",
-              )}`}
-            >
-              {access.status === "cancelled" && access.state === "active"
-                ? "Cancelled"
-                : (STATE_LABEL[access.state] ?? access.state)}
-            </span>
+      <section className="grid border-2 border-ink bg-paper p-4 sm:p-5 md:grid-cols-[minmax(0,1fr)_270px] md:gap-7" aria-labelledby="current-subscription-title">
+        <div className="min-w-0">
+          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">Your subscription</p>
+          <div className="mt-2 flex flex-wrap items-center gap-2.5">
+            <h2 id="current-subscription-title" className="font-display text-[26px] leading-none tracking-[-0.03em] sm:text-[30px]">
+              {currentTitle}
+            </h2>
+            <StatusBadge label={badge.label} tone={badge.tone} />
           </div>
 
-          <p className="text-[13px] font-medium text-ink">
-            {statusSentence(access, planName, periodEndIso, timeZone)}
-          </p>
-
-          <dl className="flex flex-col">
-            <Detail
-              k={
-                access.state === "read_only"
-                  ? "Expired on"
+          {isTrial ? (
+            <>
+              <p className="mt-2 text-[16px] font-bold text-ink">
+                {daysRemaining} {daysRemaining === 1 ? "day" : "days"} remaining
+              </p>
+              <p className="mt-1 text-[12px] text-mute">Premium features are available during your trial.</p>
+              <dl className="mt-3 grid border-t border-line sm:grid-cols-2 sm:divide-x sm:divide-line">
+                <Detail label="Trial ends on" value={formatDate(subscription?.currentPeriodEnd ?? null, timeZone)} />
+                <Detail label="Days remaining" value={`${daysRemaining} ${daysRemaining === 1 ? "day" : "days"}`} />
+              </dl>
+            </>
+          ) : (
+            <>
+              {currentPriceMinor !== null ? (
+                <p className="mt-2 text-[16px] font-bold text-ink">
+                  {formatMinor(currentPriceMinor, currentCurrency)} / {periodNoun(subscription?.packageBillingPeriod ?? null)}
+                </p>
+              ) : null}
+              <p className="mt-1 text-[12px] text-mute">
+                {access.state === "grace"
+                  ? "Your paid period has ended, but full access remains available during the grace period."
                   : access.status === "cancelled"
-                    ? "Ends on"
-                    : "Renews on"
-              }
-              v={formatDate(periodEndIso, timeZone)}
-            />
-            <Detail
-              k="Read-only from"
-              v={access.readOnlyFrom ? formatDate(access.readOnlyFrom.toISOString(), timeZone) : "—"}
-            />
-          </dl>
-
-          {access.state === "grace" ? (
-            <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
-              Your package has expired. You keep full access for{" "}
-              {access.daysUntilReadOnly ?? 0} more {access.daysUntilReadOnly === 1 ? "day" : "days"},
-              then the dashboard becomes read-only until you renew.
-            </p>
-          ) : null}
-          {access.state === "trialing" && !pending ? (
-            <p className="text-[12px] text-mute">
-              You&apos;re on the free trial. Pick a package below to keep full access after{" "}
-              {formatDate(periodEndIso, timeZone)}.
-            </p>
-          ) : null}
+                    ? "Your plan remains active until the current period ends and will not renew automatically."
+                    : "Your plan is active and your gym data remains fully available."}
+              </p>
+              <dl className="mt-3 grid border-t border-line sm:grid-cols-2 sm:divide-x sm:divide-line">
+                <Detail
+                  label={subscription?.currentPeriodStart ? "Current period" : "Access through"}
+                  value={
+                    subscription?.currentPeriodStart
+                      ? `${formatDate(subscription.currentPeriodStart, timeZone)} → ${formatDate(subscription.currentPeriodEnd, timeZone)}`
+                      : formatDate(subscription?.currentPeriodEnd ?? null, timeZone)
+                  }
+                />
+                <Detail
+                  label={subscription?.autoRenew ? "Next renewal" : access.status === "cancelled" ? "Ends on" : "Plan ends"}
+                  value={formatDate(subscription?.currentPeriodEnd ?? null, timeZone)}
+                />
+              </dl>
+            </>
+          )}
         </div>
 
-        <div className="flex flex-col gap-2 bg-ink p-4 text-paper md:w-[240px] md:flex-shrink-0">
-          <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute3">
-            Lifetime paid to MyFitDesk
-          </span>
-          <span className="font-display text-[32px] tracking-[-0.035em] text-hi">
-            {formatMinor(lifetimePaidMinor, lifetimeCurrency)}
-          </span>
-          <span className="text-[12px] leading-relaxed text-mute3">
-            {succeededHistory.length > 0
-              ? `${succeededHistory.length.toLocaleString("en-IN")} invoice${succeededHistory.length === 1 ? "" : "s"} on file`
-              : "No invoices yet"}
-          </span>
-          {succeededHistory.length > 0 ? (
-            <span className="mt-auto border-t border-ink2 pt-2.5 text-[11.5px] text-mute3">
-              Average {formatMinor(averagePaidMinor, lifetimeCurrency)} / invoice
-            </span>
-          ) : null}
-        </div>
+        <aside className="mt-4 flex gap-3 bg-sand/65 p-4 md:mt-0 md:flex-col md:justify-center" aria-label="Subscription summary">
+          <SubscriptionIcon size={27} className="shrink-0 text-accent" aria-hidden />
+          <div>
+            <p className="text-[13px] font-bold text-ink">{isTrial ? "You're exploring Premium" : "Your plan is in place"}</p>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-mute">
+              {isTrial
+                ? "Enjoy full access to all features during your trial period."
+                : access.status === "cancelled"
+                  ? "You keep full access until the date shown in your current period."
+                  : "Your subscription status and access dates are shown here in one place."}
+            </p>
+          </div>
+        </aside>
       </section>
 
-      {/* ── Upcoming package — closes the gap between an admin assigning a
-          package to a gym that's still mid-trial (or mid-period) and that
-          package actually starting: it's queued, not applied, so it never
-          touches today's access/price/caps, and this is the one place that
-          says so. Cleared automatically once the activate-pending-
-          subscriptions cron promotes it at periodStart. ─────────────────── */}
       {pending ? (
-        <section className="flex flex-col gap-2 border-[1.5px] border-hi bg-hi/12 px-4 py-3.5">
-          <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-ink2">Upcoming package</span>
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-            <span className="font-display text-lg">{pending.packageName ?? "Package"}</span>
-            {pending.priceMinor != null ? (
-              <span className="text-[13px] font-bold text-ink">
-                {formatMinor(pending.priceMinor, pending.currency ?? "INR")}
-                {pending.billingPeriod ? ` per ${pending.billingPeriod}` : ""}
-              </span>
+        <section className="grid border-2 border-ink bg-paper p-4 sm:p-5 md:grid-cols-[minmax(0,1fr)_270px] md:gap-7" aria-labelledby="upcoming-plan-title">
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">Upcoming plan</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2.5">
+              <h2 id="upcoming-plan-title" className="font-display text-[24px] leading-none tracking-[-0.03em] sm:text-[28px]">
+                {pending.packageName ?? "MyFitDesk plan"}
+              </h2>
+              <StatusBadge label="Upcoming" tone="gold" />
+            </div>
+            {pending.priceMinor !== null ? (
+              <p className="mt-2 text-[16px] font-bold text-ink">
+                {formatMinor(pending.priceMinor, pending.currency ?? ctx.organization.default_currency)} / {periodNoun(pending.billingPeriod)}
+              </p>
             ) : null}
+            <dl className="mt-3 grid border-t border-line sm:grid-cols-2 sm:divide-x sm:divide-line">
+              <Detail label="Starts on" value={formatDate(pending.periodStart, timeZone)} />
+              <Detail label="Next renewal" value={formatDate(pending.periodEnd, timeZone)} />
+            </dl>
           </div>
-          <p className="text-[12px] leading-relaxed text-ink2">
-            Starts automatically on {formatDate(pending.periodStart, timeZone)}, the day your{" "}
-            {access.state === "trialing" ? "free trial" : `${planName} plan`} ends — it won&apos;t change your
-            access, price or limits before then.
-          </p>
+
+          <aside className="mt-4 flex flex-col items-start justify-center border-t border-line pt-4 md:mt-0 md:border-l md:border-t-0 md:pl-7 md:pt-0">
+            <p className="text-[12.5px] leading-relaxed text-mute">
+              Your {pending.packageName ?? "upcoming"} plan will automatically start when your {isTrial ? "trial" : "current plan"} ends.
+            </p>
+            <div className="mt-3 w-full">
+              <ActivateUpcomingPlanButton
+                packageName={pending.packageName ?? "plan"}
+                currentPeriodLabel={isTrial ? "free trial" : "current plan"}
+              />
+            </div>
+          </aside>
         </section>
       ) : null}
 
       <PlanUsagePanel usage={usage} />
 
-      {/* ── Packages ─────────────────────────────────────────────────── */}
-      <section className="flex flex-col gap-3">
-        <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-          {subscription?.packageId ? "Change or renew" : "Choose a package"}
-        </span>
+      <section className="flex flex-col gap-3 pt-2" aria-labelledby="change-plan-title">
+        <div>
+          <h2 id="change-plan-title" className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">
+            {currentPackageId || pending ? "Change plan" : "Choose a plan"}
+          </h2>
+          <p className="mt-1 text-[11.5px] text-mute">Compare billing periods and choose what fits your gym.</p>
+        </div>
 
         {!configured ? (
-          <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-10 text-center">
-            <span className="font-display text-base">Online payment isn&apos;t set up</span>
-            <p className="text-[12px] text-mute">
-              This deployment has no Razorpay keys configured, so packages can&apos;t be bought here yet.
-            </p>
+          <div className="border-[1.5px] border-line px-6 py-9 text-center">
+            <p className="font-display text-base">Online payment isn&apos;t set up</p>
+            <p className="mt-1 text-[12px] text-mute">Contact support to activate or change a plan.</p>
           </div>
         ) : (
           <>
             {renewalPackage ? (
-              <div className="flex flex-col gap-2 border-[1.5px] border-ink p-4">
-                <div className="flex flex-col gap-1">
-                  <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-                    Your current plan
-                  </span>
-                  <span className="font-display text-lg">{renewalPackage.name}</span>
+              <div className="flex flex-col gap-3 border-[1.5px] border-ink p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Your current plan</p>
+                  <p className="mt-1 font-display text-lg">{renewalPackage.name}</p>
                 </div>
-                {renewalPackage.isDynamic ? (
-                  <PlanCheckoutButton cycleId={renewalPackage.id} label="Renew" variant="primary" />
-                ) : (
-                  <BillingCheckoutButton packageId={renewalPackage.id} label="Renew" variant="primary" />
-                )}
+                <div className="sm:w-44">
+                  {canRenewCurrent ? (
+                    renewalPackage.isDynamic ? (
+                      <PlanCheckoutButton cycleId={renewalPackage.id} label="Renew plan" variant="primary" />
+                    ) : (
+                      <BillingCheckoutButton packageId={renewalPackage.id} label="Renew plan" variant="primary" />
+                    )
+                  ) : (
+                    <button type="button" disabled className="w-full border-[1.5px] border-ink bg-sand py-3 text-[12.5px] font-bold text-ink">
+                      Current plan
+                    </button>
+                  )}
+                </div>
               </div>
             ) : null}
 
             {billingModel === "dynamic" ? (
               plans.length === 0 ? (
-                <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-10 text-center">
-                  <span className="font-display text-base">No plans available yet</span>
-                  <p className="text-[12px] text-mute">
-                    MyFitDesk hasn&apos;t published any plans. Your access is unaffected in the meantime.
-                  </p>
-                </div>
+                <div className="border-[1.5px] border-line px-6 py-9 text-center text-[12px] text-mute">No plans are available yet.</div>
               ) : (
-                <PlanPicker plans={plans} currentPackageId={subscription?.packageId ?? null} />
+                <PlanPicker
+                  plans={plans}
+                  currentPackageId={currentPackageId}
+                  upcomingPackageId={pending?.packageId ?? null}
+                  canRenewCurrent={canRenewCurrent}
+                />
               )
             ) : packages.length === 0 ? (
-              <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-10 text-center">
-                <span className="font-display text-base">No packages available yet</span>
-                <p className="text-[12px] text-mute">
-                  MyFitDesk hasn&apos;t published any packages. Your access is unaffected in the meantime.
-                </p>
-              </div>
+              <div className="border-[1.5px] border-line px-6 py-9 text-center text-[12px] text-mute">No plans are available yet.</div>
             ) : (
-              <PackagePicker packages={packages} currentPackageId={subscription?.packageId ?? null} />
+              <PackagePicker
+                packages={packages}
+                currentPackageId={currentPackageId}
+                upcomingPackageId={pending?.packageId ?? null}
+                canRenewCurrent={canRenewCurrent}
+              />
             )}
           </>
         )}
       </section>
 
-      {/* ── History ──────────────────────────────────────────────────── */}
-      <section className="flex flex-col gap-3">
-        <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Billing history</span>
-        {history.length === 0 ? (
-          <p className="border-[1.5px] border-line px-4 py-6 text-center text-[12px] text-mute">
-            No payments yet.
-          </p>
-        ) : (
-          <div className="flex flex-col">
-            {history.map((h) => (
-              <div
-                key={h.id}
-                className="flex items-center justify-between gap-3 border-b-[1.5px] border-line py-3 last:border-b-0"
-              >
-                <div className="flex flex-col gap-0.5">
-                  <span className="text-[13px] font-bold">{h.packageName ?? "Package"}</span>
-                  <span className="text-[11.5px] text-mute">
-                    {formatDate(h.paidAt ?? h.createdAt, timeZone)}
-                    {h.invoiceNumber ? ` · ${h.invoiceNumber}` : ""}
-                    {h.periodEnd ? ` · until ${formatDate(h.periodEnd, timeZone)}` : ""}
-                  </span>
-                </div>
-                <div className="flex flex-col items-end gap-0.5">
-                  <span className="text-[13px] font-bold">{formatMinor(h.amountMinor, h.currency)}</span>
-                  {h.status !== "succeeded" ? (
-                    <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-accent">
-                      {h.status}
-                    </span>
-                  ) : null}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
+      <BillingHistory
+        history={history}
+        timeZone={timeZone}
+        totalPaidMinor={totalPaidMinor}
+        totalPaidCurrency={totalPaidCurrency}
+        paidInvoices={paidHistory.length}
+      />
 
-      <Link
-        href="/dashboard/settings"
-        className="py-1 text-center text-[11.5px] font-bold text-accent underline underline-offset-2"
-      >
+      <Link href="/dashboard/settings" className="py-1 text-center text-[11.5px] font-bold text-accent underline underline-offset-2">
         Back to settings
       </Link>
-    </div>
-  );
-}
-
-/** A label/value row inside the current-package card — same dt/dd shape as
- * the platform-admin "Current subscription" panel this card is styled to
- * match. */
-function Detail({ k, v }: { k: string; v: string }) {
-  return (
-    <div className="flex items-baseline justify-between gap-3 border-b border-line py-1.5 text-[12.5px]">
-      <dt className="text-mute">{k}</dt>
-      <dd className="text-right font-bold text-ink">{v}</dd>
     </div>
   );
 }

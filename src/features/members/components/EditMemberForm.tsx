@@ -16,6 +16,7 @@ export function EditMemberForm({
   phone,
   email,
   gender = null,
+  whatsappOptOut = false,
   onSuccess,
 }: {
   memberId: string;
@@ -24,11 +25,13 @@ export function EditMemberForm({
   phone: string | null;
   email: string | null;
   gender?: "male" | "female" | null;
+  whatsappOptOut?: boolean;
   onSuccess?: () => void;
 }) {
   const [state, formAction, pending] = useActionState(updateMember, initialState);
   const wasPending = useRef(false);
   const [genderValue, setGenderValue] = useState(gender);
+  const [optOut, setOptOut] = useState(whatsappOptOut);
 
   useEffect(() => {
     if (wasPending.current && !pending && !state.error) {
@@ -103,6 +106,22 @@ export function EditMemberForm({
           ))}
         </div>
       </div>
+
+      <label className="flex items-start gap-2.5 border-[1.5px] border-line px-3 py-2.5">
+        <input
+          type="checkbox"
+          name="whatsappOptOut"
+          checked={optOut}
+          onChange={(e) => setOptOut(e.target.checked)}
+          className="mt-0.5 h-4 w-4 flex-shrink-0"
+        />
+        <span className="text-[12px] leading-relaxed">
+          <span className="font-bold">Do not send WhatsApp messages</span>
+          <span className="block text-mute">
+            This member will be excluded from reminders, receipts and bulk WhatsApp sends.
+          </span>
+        </span>
+      </label>
 
       {state.error ? (
         <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">

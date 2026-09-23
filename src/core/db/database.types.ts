@@ -217,6 +217,10 @@ export type Database = {
            * legacy full URL for anything written before this existed). */
           id_card_url: string | null;
           id_card_path: string | null;
+          /** migration 0075 — explicit opt-out, defaults false so every
+           * existing member keeps being messaged exactly as before this
+           * column existed. */
+          whatsapp_opt_out: boolean;
           created_at: string;
           updated_at: string;
           deleted_at: string | null;
@@ -237,6 +241,7 @@ export type Database = {
           gender?: "male" | "female" | null;
           id_card_url?: string | null;
           id_card_path?: string | null;
+          whatsapp_opt_out?: boolean;
           deleted_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["members"]["Insert"]>;
@@ -893,6 +898,10 @@ export type Database = {
           expiry_reminder_days: number;
           auto_notifications_enabled: boolean;
           expired_reminder_enabled: boolean;
+          last_webhook_at: string | null;
+          last_reminder_scan_at: string | null;
+          last_reminder_queued: number | null;
+          last_reminder_skipped: number | null;
           created_at: string;
           updated_at: string;
         };
@@ -915,8 +924,41 @@ export type Database = {
           expiry_reminder_days?: number;
           auto_notifications_enabled?: boolean;
           expired_reminder_enabled?: boolean;
+          last_webhook_at?: string | null;
+          last_reminder_scan_at?: string | null;
+          last_reminder_queued?: number | null;
+          last_reminder_skipped?: number | null;
         };
         Update: Partial<Database["public"]["Tables"]["whatsapp_integrations"]["Insert"]>;
+        Relationships: [];
+      };
+      /** migration 0076 — one row, platform-wide (id is always 'singleton').
+       * Readable by any signed-in user (no tenant data); written only by the
+       * cron routes' service-role client. */
+      whatsapp_platform_status: {
+        Row: {
+          id: string;
+          last_reminder_cron_at: string | null;
+          last_reminder_cron_organizations: number | null;
+          last_queue_drain_at: string | null;
+          last_queue_drain_sent: number | null;
+          last_queue_drain_failed: number | null;
+          last_queue_drain_skipped: number | null;
+          last_queue_drain_batches: number | null;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          last_reminder_cron_at?: string | null;
+          last_reminder_cron_organizations?: number | null;
+          last_queue_drain_at?: string | null;
+          last_queue_drain_sent?: number | null;
+          last_queue_drain_failed?: number | null;
+          last_queue_drain_skipped?: number | null;
+          last_queue_drain_batches?: number | null;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["whatsapp_platform_status"]["Insert"]>;
         Relationships: [];
       };
       whatsapp_messages: {
@@ -949,6 +991,13 @@ export type Database = {
           subscription_id: string | null;
           payment_id: string | null;
           failed_at: string | null;
+          /** migration 0075 — which number actually sent this message. Null
+           * for a pre-0075 row or one that never reached a send attempt. */
+          sender_mode: "own_waba" | "managed" | null;
+          /** migration 0075 — this app's own internal template key, distinct
+           * from template_name (the literal Meta template name, which can
+           * differ by sender_mode). Null for a pre-0075 row. */
+          template_key: string | null;
         };
         Insert: {
           id?: string;
@@ -978,6 +1027,8 @@ export type Database = {
           subscription_id?: string | null;
           payment_id?: string | null;
           failed_at?: string | null;
+          sender_mode?: "own_waba" | "managed" | null;
+          template_key?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["whatsapp_messages"]["Insert"]>;
         Relationships: [];

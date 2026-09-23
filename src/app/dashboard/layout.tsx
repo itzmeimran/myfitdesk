@@ -44,7 +44,7 @@ function BottomTabBarFallback() {
 // fallback doesn't cause a layout shift once the client boundary resolves.
 function SidebarFallback() {
   return (
-    <aside className="hidden md:fixed md:inset-y-0 md:left-0 md:z-10 md:block md:h-dvh md:w-60 md:flex-shrink-0 md:border-r-[1.5px] md:border-ink md:bg-ink" />
+    <aside className="hidden md:fixed md:inset-y-0 md:left-0 md:z-10 md:block md:h-dvh md:w-16 md:flex-shrink-0 md:border-r-[1.5px] md:border-ink md:bg-ink lg:w-60" />
   );
 }
 
@@ -109,8 +109,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
         />
       </Suspense>
 
-      <div className="flex h-dvh flex-1 flex-col md:min-w-0 md:ml-60">
-        <header className="flex flex-shrink-0 items-center gap-3 border-b-[1.5px] border-ink bg-paper px-4 py-3 md:px-6">
+      <div className="flex h-dvh flex-1 flex-col md:ml-16 md:min-w-0 lg:ml-60">
+        <header className="flex flex-shrink-0 items-center gap-2.5 border-b-[1.5px] border-ink bg-paper px-3.5 py-2.5 md:gap-3 md:px-5 lg:px-6">
           <Suspense
             fallback={
               <>

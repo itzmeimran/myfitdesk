@@ -33,7 +33,10 @@ export function NotificationsBell({ initialCount }: { initialCount: number }) {
     >
       <NotificationsIcon size={16} aria-hidden />
       {count > 0 ? (
-        <span className="absolute -right-1.5 -top-1.5 flex h-[17px] min-w-[17px] items-center justify-center bg-accent px-1 text-[9px] font-bold text-paper">
+        // Smaller and slightly less saturated than a full accent block — it
+        // needs to read as "something's here", not compete with the KPI
+        // tiles and money figures on the page underneath it.
+        <span className="absolute -right-1 -top-1 flex h-[15px] min-w-[15px] items-center justify-center bg-accent/85 px-1 text-[8.5px] font-bold text-paper">
           {count > 9 ? "9+" : count}
         </span>
       ) : null}

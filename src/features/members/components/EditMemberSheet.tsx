@@ -15,6 +15,7 @@ export function EditMemberSheet({
   phone,
   email,
   gender,
+  whatsappOptOut,
   avatarUrl,
   idCardUrl,
 }: {
@@ -24,6 +25,7 @@ export function EditMemberSheet({
   phone: string | null;
   email: string | null;
   gender?: "male" | "female" | null;
+  whatsappOptOut?: boolean;
   avatarUrl: string | null;
   idCardUrl?: string | null;
 }) {
@@ -61,6 +63,7 @@ export function EditMemberSheet({
           phone={phone}
           email={email}
           gender={gender}
+          whatsappOptOut={whatsappOptOut}
           onSuccess={() => setOpen(false)}
         />
       </Sheet>

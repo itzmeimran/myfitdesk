@@ -33,10 +33,14 @@ import {
 export function PlanPicker({
   plans,
   currentPackageId,
+  upcomingPackageId,
+  canRenewCurrent = false,
   mode = "billing",
 }: {
   plans: PlanWithCycles[];
   currentPackageId?: string | null;
+  upcomingPackageId?: string | null;
+  canRenewCurrent?: boolean;
   mode?: "billing" | "onboarding";
 }) {
   const periods = useMemo(() => {
@@ -60,6 +64,7 @@ export function PlanPicker({
     const cycle = plan.cycles.find((c) => c.billingPeriod === period) ?? plan.cycles[0];
     if (!cycle) return [];
     const isCurrent = currentPackageId != null && currentPackageId === cycle.id;
+    const isUpcoming = upcomingPackageId != null && upcomingPackageId === cycle.id;
     const isFeatured = index === featuredIndex;
     const offer = cycle.offer;
 
@@ -84,13 +89,40 @@ export function PlanPicker({
         ],
         features: plan.features,
         isCurrent,
+        isUpcoming,
         isFeatured,
-        action: (
+        action: isUpcoming ? (
+          <button
+            type="button"
+            disabled
+            className="w-full border-[1.5px] border-ink bg-sand py-3 text-[12.5px] font-bold text-ink disabled:cursor-not-allowed"
+          >
+            Scheduled
+          </button>
+        ) : isCurrent && !canRenewCurrent && mode === "billing" ? (
+          <button
+            type="button"
+            disabled
+            className="w-full border-[1.5px] border-ink bg-sand py-3 text-[12.5px] font-bold text-ink disabled:cursor-not-allowed"
+          >
+            Current plan
+          </button>
+        ) : (
           <PlanCheckoutButton
             cycleId={cycle.id}
-            label={mode === "onboarding" ? "Choose this plan" : isCurrent ? "Renew" : "Choose"}
+            label={
+              mode === "onboarding"
+                ? // Payment happens immediately here too — see PackagePicker's
+                  // identical reasoning.
+                  `Subscribe for ${formatMinor(offer ? offer.effectivePriceMinor : cycle.priceMinor, cycle.currency)}`
+                : isCurrent
+                  ? "Renew plan"
+                  : currentPackageId
+                    ? "Switch to this plan"
+                    : "Choose plan"
+            }
             variant={mode === "onboarding" || isCurrent || isFeatured ? "primary" : "secondary"}
-            activatedHref={mode === "onboarding" ? "/dashboard" : undefined}
+            activatedHref={mode === "onboarding" ? "/onboarding/complete" : undefined}
           />
         ),
       },

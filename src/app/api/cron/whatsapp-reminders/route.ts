@@ -9,6 +9,8 @@ import {
   EMPTY_REMINDER_SUMMARY,
   type ReminderRunSummary,
 } from "@/features/whatsapp/expiry-reminders";
+import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
+import { recordReminderScanForOrganization, recordReminderCronRun, recordQueueDrain } from "@/features/whatsapp/observability";
 
 /**
  * Automated WhatsApp membership-expiry reminders.
@@ -88,17 +90,26 @@ export async function GET(request: NextRequest) {
 
   const supabase = createServiceClient();
 
-  // The whole eligibility filter, in one indexed query rather than "load
-  // every gym, then check in application code": connected + the master Auto
+  // Most of the eligibility filter is one indexed query rather than "load
+  // every gym, then check in application code": the master Auto
   // Notifications switch + at least one of the two reminder switches. A gym
-  // failing all of these costs exactly nothing — no member query, no credit
-  // read, no Meta call (spec section 3 and 12).
+  // failing either costs exactly nothing — no member query, no credit read,
+  // no Meta call (spec section 3 and 12).
+  //
+  // Deliberately NOT also filtered to `status = 'connected'` here — a row
+  // can belong to a gym that has never completed Embedded Signup but has
+  // configured reminder settings anyway (updateWhatsAppReminderSettings
+  // upserts, it no longer requires a connected integration), meaning to use
+  // MyFitDesk's managed WhatsApp number. Whether THIS org can actually send
+  // right now (own connected WABA, managed sender, or neither) is resolved
+  // per-org below via resolveWhatsAppSender, the same resolver every send
+  // path uses — so this query and the actual send path can never disagree
+  // about who's eligible.
   const { data: orgs, error: orgsError } = await supabase
     .from("whatsapp_integrations")
     .select(
       "organization_id, expiry_reminder_enabled, expiry_reminder_days, expired_reminder_enabled, organizations(id, name, default_timezone)",
     )
-    .eq("status", "connected")
     .eq("auto_notifications_enabled", true)
     .or("expiry_reminder_enabled.eq.true,expired_reminder_enabled.eq.true");
 
@@ -119,28 +130,57 @@ export async function GET(request: NextRequest) {
     target.skippedNoPhone += result.skippedNoPhone;
     target.skippedRenewed += result.skippedRenewed;
     target.skippedNoCredits += result.skippedNoCredits;
+    target.skippedOptedOut += result.skippedOptedOut;
   };
 
   for (const row of (orgs ?? []) as unknown as EligibleOrgRow[]) {
     const org = row.organizations;
     if (!org) continue;
+    const orgSummary: ReminderRunSummary = { ...EMPTY_REMINDER_SUMMARY };
     try {
+      // No sender at all (never connected, and this deployment has no
+      // managed sender configured either) — costs nothing beyond this one
+      // check, no member/credit work.
+      const sender = await resolveWhatsAppSender(supabase, org.id);
+      if (sender.mode === "none") continue;
+
       if (row.expiry_reminder_enabled) {
-        addInto(totals, await enqueueExpiryRemindersForOrganization(supabase, org, row.expiry_reminder_days));
+        const result = await enqueueExpiryRemindersForOrganization(supabase, org, row.expiry_reminder_days);
+        addInto(totals, result);
+        addInto(orgSummary, result);
       }
       if (row.expired_reminder_enabled) {
-        addInto(expiredTotals, await enqueueExpiredRemindersForOrganization(supabase, org));
+        const result = await enqueueExpiredRemindersForOrganization(supabase, org);
+        addInto(expiredTotals, result);
+        addInto(orgSummary, result);
       }
     } catch (err) {
       // One gym's failure must not stop every other gym's reminders.
       orgErrors.push({ organizationId: org.id, error: err instanceof Error ? err.message : "Unknown error" });
     }
+    // Best-effort — this org was genuinely considered this run whether or
+    // not anything ended up queued, which is exactly what the Health
+    // section's "last scan" needs to show, including a run that queued 0
+    // because everyone eligible had already renewed.
+    await recordReminderScanForOrganization(
+      supabase,
+      org.id,
+      orgSummary.queued,
+      orgSummary.duplicate +
+        orgSummary.skippedNoPhone +
+        orgSummary.skippedRenewed +
+        orgSummary.skippedNoCredits +
+        orgSummary.skippedOptedOut,
+    );
   }
+
+  await recordReminderCronRun(supabase, (orgs ?? []).length);
 
   const drain = await drainWhatsAppQueue(supabase, {
     batchSize: serverEnv.WHATSAPP_QUEUE_BATCH_SIZE ?? DEFAULT_BATCH_SIZE,
     maxBatches: serverEnv.WHATSAPP_QUEUE_MAX_BATCHES_PER_RUN ?? DEFAULT_MAX_BATCHES_PER_RUN,
   });
+  await recordQueueDrain(supabase, drain);
 
   return NextResponse.json(
     { expiring: totals, expired: expiredTotals, drain, organizations: (orgs ?? []).length, errors: orgErrors },

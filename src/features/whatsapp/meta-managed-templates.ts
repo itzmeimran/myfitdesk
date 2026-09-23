@@ -1,0 +1,264 @@
+import type { WhatsAppTemplateKey } from "@/features/whatsapp/templates";
+
+/**
+ * The Meta template mapping layer (Phase 3) — MyFitDesk internal template
+ * key → real Meta template name → category → language → parameter format →
+ * named-parameter list, for the templates that exist on MyFitDesk's OWN
+ * managed WhatsApp Business Account (WABA id in `WHATSAPP_MANAGED_WABA_ID`,
+ * see `src/core/config/server.ts` — never hard-coded here or anywhere else).
+ *
+ * This is NOT a second template library. `WHATSAPP_TEMPLATES`
+ * (./templates.ts) stays the single registry of internal template keys and
+ * is still what a gym's OWN connected WABA sends (a gym's own template
+ * names/shapes are entirely up to that gym — this app has no way to know
+ * them). This file only decorates the ONE internal key that has a confirmed
+ * real counterpart on MyFitDesk's managed WABA (`membership_expiry` →
+ * `membership_expiry_reminder`) and separately catalogues every other real
+ * Meta template that exists on the managed WABA today, most of which have
+ * no internal-template counterpart at all yet.
+ *
+ * `communications/template-library.ts` (the free-text bulk-message
+ * composer, NOT wired to Cloud API sending — see its own doc comment) has
+ * slugs that closely mirror most of the 15 PENDING names below. That is
+ * almost certainly not a coincidence — this catalogue's `librarySlug` field
+ * cross-references it for whoever wires these up once Meta approves them,
+ * WITHOUT duplicating or depending on that file. Two names differ slightly
+ * from their closest library slug (`special_occasion_discount` vs the
+ * library's `discount_for_special_occasion`; `parq_form_share` vs the
+ * library's `par_q_form_share`) — left unmapped rather than guessed, since a
+ * wrong slug reference would be worse than none.
+ *
+ * ONLY `membership_expiry_reminder` is `status: "approved"`. Every other
+ * entry is `status: "pending"` and — per explicit instruction — has NO
+ * `namedParameters`/`parameterFormat` filled in: this app has no evidence of
+ * what variables Meta actually approved for any of them (their bodies below
+ * are quoted from the task spec purely as a human-readable description, not
+ * evidence of a real approved variable shape), so inventing one would be
+ * exactly the "assume Meta template variables without evidence" mistake
+ * this pass was told not to make. A pending template can never be sent
+ * (see `isManagedTemplateSendable`) regardless of what's filled in here.
+ */
+
+export type ManagedTemplateStatus = "approved" | "pending";
+export type ManagedTemplateCategory = "utility" | "marketing" | "authentication";
+export type ManagedParameterFormat = "positional" | "named";
+
+export type ManagedTemplateMapping = {
+  /** The literal Meta template name — what actually gets sent to the Cloud
+   * API's `template.name` field for a managed send. */
+  metaTemplateName: string;
+  metaCategory: ManagedTemplateCategory;
+  /** Confirmed against the real Meta template for `membership_expiry_reminder`
+   * only. Every other entry's language is a placeholder ("en") pending
+   * confirmation against the real approved template — see this file's own
+   * top comment and the final implementation report's "what's still
+   * required from Meta" section. Verify before relying on it. */
+  metaLanguage: string;
+  status: ManagedTemplateStatus;
+  parameterFormat: ManagedParameterFormat;
+  /** Ordered Meta variable names for a NAMED template. Only ever populated
+   * for an `approved` entry with real evidence behind it. */
+  namedParameters?: readonly string[];
+  /** The existing internal `WhatsAppTemplateKey` (./templates.ts) this real
+   * Meta template corresponds to, when one exists — null when this Meta
+   * template has no internal-template counterpart yet (every pending one
+   * today). */
+  internalKey: WhatsAppTemplateKey | null;
+  /** Cross-reference into communications/template-library.ts's slugs, only
+   * when it's an exact match — see this file's top comment. */
+  librarySlug?: string;
+  /** One line, human-readable, for the admin "template status" list. */
+  description: string;
+};
+
+export const MANAGED_TEMPLATE_CATALOG: readonly ManagedTemplateMapping[] = [
+  {
+    metaTemplateName: "membership_expiry_reminder",
+    metaCategory: "utility",
+    metaLanguage: "en",
+    status: "approved",
+    parameterFormat: "named",
+    namedParameters: ["name", "plan_name", "gym_name", "date", "contact_gym_name"],
+    internalKey: "membership_expiry",
+    description: "Membership expiry reminder — approved, sends today.",
+  },
+  {
+    metaTemplateName: "new_facility_equipment_alert",
+    metaCategory: "marketing",
+    metaLanguage: "en",
+    status: "pending",
+    parameterFormat: "named",
+    internalKey: null,
+    librarySlug: "new_facility_equipment_alert",
+    description: "New facility/equipment alert — awaiting Meta approval.",
+  },
+  {
+    metaTemplateName: "fitness_challenge_announcement",
+    metaCategory: "marketing",
+    metaLanguage: "en",
+    status: "pending",
+    parameterFormat: "named",
+    internalKey: null,
+    librarySlug: "fitness_challenge_announcement",
+    description: "Fitness challenge announcement — awaiting Meta approval.",
+  },
+  {
+    metaTemplateName: "community_event",
+    metaCategory: "marketing",
+    metaLanguage: "en",
+    status: "pending",
+    parameterFormat: "named",
+    internalKey: null,
+    librarySlug: "community_event",
+    description: "Community event — awaiting Meta approval.",
+  },
+  {
+    metaTemplateName: "new_class_announcement",
+    metaCategory: "marketing",
+    metaLanguage: "en",
+    status: "pending",
+    parameterFormat: "named",
+    internalKey: null,
+    librarySlug: "new_class_announcement",
+    description: "New class announcement — awaiting Meta approval.",
+  },
+  {
+    metaTemplateName: "festival_wishes",
+    metaCategory: "marketing",
+    metaLanguage: "en",
+    status: "pending",
+    parameterFormat: "named",
+    internalKey: null,
+    librarySlug: "festival_wishes",
+    description: "Festival wishes — awaiting Meta approval.",
+  },
+  {
+    metaTemplateName: "gym_closed",
+    metaCategory: "utility",
+    metaLanguage: "en",
+    status: "pending",
+    parameterFormat: "named",
+    internalKey: null,
+    librarySlug: "gym_closed",
+    description: "Gym closed — awaiting Meta approval.",
+  },
+  {
+    metaTemplateName: "gym_closed_with_reopening_date",
+    metaCategory: "utility",
+    metaLanguage: "en",
+    status: "pending",
+    parameterFormat: "named",
+    internalKey: null,
+    librarySlug: "gym_closed_with_reopening_date",
+    description: "Gym closed with reopening date — awaiting Meta approval.",
+  },
+  {
+    metaTemplateName: "gym_timing_change",
+    // Meta's own final classification is MARKETING, despite the name
+    // reading like an operational notice — confirmed explicitly by spec,
+    // deliberately NOT assumed to be UTILITY.
+    metaCategory: "marketing",
+    metaLanguage: "en",
+    status: "pending",
+    parameterFormat: "named",
+    internalKey: null,
+    librarySlug: "gym_timing_change",
+    description: "Gym timing change — awaiting Meta approval. Meta classifies this MARKETING, not utility.",
+  },
+  {
+    metaTemplateName: "gym_timing_change_due_to_event",
+    metaCategory: "marketing",
+    metaLanguage: "en",
+    status: "pending",
+    parameterFormat: "named",
+    internalKey: null,
+    librarySlug: "gym_timing_change_due_to_event",
+    description: "Gym timing change due to event — awaiting Meta approval.",
+  },
+  {
+    metaTemplateName: "important_notice",
+    metaCategory: "utility",
+    metaLanguage: "en",
+    status: "pending",
+    parameterFormat: "named",
+    internalKey: null,
+    librarySlug: "important_notice",
+    description: "Important notice — awaiting Meta approval.",
+  },
+  {
+    metaTemplateName: "gym_experience_feedback_survey",
+    metaCategory: "marketing",
+    metaLanguage: "en",
+    status: "pending",
+    parameterFormat: "named",
+    internalKey: null,
+    librarySlug: "gym_experience_feedback_survey",
+    description: "Gym experience feedback survey — awaiting Meta approval.",
+  },
+  {
+    metaTemplateName: "referral_discount",
+    metaCategory: "marketing",
+    metaLanguage: "en",
+    status: "pending",
+    parameterFormat: "named",
+    internalKey: null,
+    librarySlug: "referral_discount",
+    description: "Referral discount — awaiting Meta approval.",
+  },
+  {
+    metaTemplateName: "discount_on_item",
+    metaCategory: "marketing",
+    metaLanguage: "en",
+    status: "pending",
+    parameterFormat: "named",
+    internalKey: null,
+    librarySlug: "discount_on_item",
+    description: "Discount on item — awaiting Meta approval.",
+  },
+  {
+    metaTemplateName: "special_occasion_discount",
+    metaCategory: "marketing",
+    metaLanguage: "en",
+    status: "pending",
+    parameterFormat: "named",
+    // No exact-match library slug — closest is `discount_for_special_occasion`,
+    // a different name, so deliberately not cross-referenced (see file
+    // top comment).
+    internalKey: null,
+    description: "Special occasion discount — awaiting Meta approval.",
+  },
+  {
+    metaTemplateName: "parq_form_share",
+    metaCategory: "utility",
+    metaLanguage: "en",
+    status: "pending",
+    parameterFormat: "named",
+    // No exact-match library slug — closest is `par_q_form_share`, a
+    // different spelling, so deliberately not cross-referenced.
+    internalKey: null,
+    description: "PAR-Q form share — awaiting Meta approval.",
+  },
+];
+
+const BY_META_NAME = new Map(MANAGED_TEMPLATE_CATALOG.map((m) => [m.metaTemplateName, m]));
+const BY_INTERNAL_KEY = new Map(
+  MANAGED_TEMPLATE_CATALOG.filter((m) => m.internalKey !== null).map((m) => [m.internalKey as WhatsAppTemplateKey, m]),
+);
+
+/** The managed-WABA mapping for this app's internal template key, if one
+ * exists (approved or pending) — the lookup every managed send starts from. */
+export function findManagedMappingForInternalKey(key: WhatsAppTemplateKey): ManagedTemplateMapping | null {
+  return BY_INTERNAL_KEY.get(key) ?? null;
+}
+
+export function findManagedMappingByMetaName(metaTemplateName: string): ManagedTemplateMapping | null {
+  return BY_META_NAME.get(metaTemplateName) ?? null;
+}
+
+/** A managed send is only ever attempted for a mapping that is BOTH known
+ * and Meta-approved — a pending or unmapped template must never reach the
+ * Cloud API (spec: "Pending templates must NOT be treated as available for
+ * production sending"). */
+export function isManagedTemplateSendable(mapping: ManagedTemplateMapping | null): mapping is ManagedTemplateMapping {
+  return mapping !== null && mapping.status === "approved";
+}

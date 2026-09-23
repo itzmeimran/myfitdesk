@@ -57,6 +57,26 @@ export async function getWhatsAppCreditRate(
   return data.credits_cost;
 }
 
+export type WhatsAppCreditRates = Record<WhatsAppMessageCategory, number>;
+
+/** All three category rates in one read — what the Overview tab's pricing
+ * copy and the Bulk Messages credits precheck both render, so a rate change
+ * in whatsapp_credit_rates shows up everywhere at once instead of needing a
+ * matching edit in some component's own hardcoded string (that drift is
+ * exactly what this function replaces — see WhatsAppCreditsPanel.tsx). */
+export async function getWhatsAppCreditRates(supabase: SupabaseClient<Database>): Promise<WhatsAppCreditRates> {
+  const { data, error } = await supabase.from("whatsapp_credit_rates").select("category, credits_cost");
+  if (error || !data) return { ...DEFAULT_RATES };
+
+  const rates: WhatsAppCreditRates = { ...DEFAULT_RATES };
+  for (const row of data) {
+    if (row.category === "utility" || row.category === "marketing" || row.category === "authentication") {
+      rates[row.category] = row.credits_cost;
+    }
+  }
+  return rates;
+}
+
 export type ConsumeCreditsResult =
   | { ok: true; balance: number }
   | { ok: false; error: string; insufficientCredits: boolean };

@@ -13,6 +13,7 @@ import {
 } from "@/features/dashboard/queries";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { NextIcon, WhatsAppIcon, CallIcon, RenewIcon, MembersIcon } from "@/core/ui/icons";
+import { relativeDayLabel } from "@/features/expiry-watch/message";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { CollectedCard } from "@/features/dashboard/components/CollectedCard";
 import { OverviewAlerts } from "@/features/dashboard/components/OverviewAlerts";
@@ -149,11 +150,20 @@ async function OverviewStats({
     userId: ctx.userId,
   }).slice(0, ACTIVITY_ROWS);
 
-  const tiles = [
-    { label: "Active memberships", value: stats.activeMembers },
-    { label: "Total members", value: stats.totalMembers },
+  // Every tile is now a real link (section 5A) — Active/Total go to the
+  // Members list, pre-filtered where a filter exists; Expiring/Expired
+  // already went to Expiry Watch. `sub` is a small supporting line under the
+  // number stating the tile's own timeframe (section 12: each metric states
+  // its own period rather than a global filter that doesn't exist here).
+  const tiles: Array<{ label: string; value: number; href: string; tone?: string; sub?: string }> = [
+    { label: "Active memberships", value: stats.activeMembers, href: `/dashboard/members${branchSuffix}&status=Active` },
+    { label: "Total members", value: stats.totalMembers, href: `/dashboard/members${branchSuffix}` },
     {
-      label: "Expiring in 7 days",
+      // "Expiring in 7 days" wrapped awkwardly onto two lines at tile width;
+      // "Expiring soon" is the heading, "Next 7 days" is the supporting
+      // line underneath the number (section 5B).
+      label: "Expiring soon",
+      sub: "Next 7 days",
       value: stats.expiringIn7Days,
       tone: "text-accent",
       href: `/dashboard/expiry-watch${branchSuffix}`,
@@ -163,40 +173,33 @@ async function OverviewStats({
       // stats.expiredCount's all-time total — an ever-growing all-time
       // figure isn't actionable, and this matches what clicking through to
       // Expiry Watch's own "Recently expired" section now shows.
-      label: "Expired (30d)",
+      label: "Expired",
+      sub: "Last 30 days",
       value: lapsed.last30Days,
       tone: "text-accent",
       href: `/dashboard/expiry-watch${branchSuffix}`,
     },
   ];
-  const collectedTotal = revenue.collectedMinor + revenue.pendingMinor;
-  const collectedShare = collectedTotal > 0 ? Math.round((revenue.collectedMinor / collectedTotal) * 100) : 0;
-
   return (
     <>
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        {tiles.map((t) => {
-          const tileBody = (
-            <>
-              <span className="text-[9px] font-bold uppercase tracking-[0.13em] leading-snug text-mute">
-                {t.label}
-              </span>
-              <span className={`font-display text-[27px] leading-none tracking-[-0.02em] ${t.tone ?? ""}`}>
-                {t.value}
-              </span>
-            </>
-          );
-          const tileClass = "flex min-h-[100px] flex-col gap-1.5 border-[1.5px] border-line p-3.5";
-          return t.href ? (
-            <Link key={t.label} href={t.href} className={`${tileClass} transition-colors hover:border-ink`}>
-              {tileBody}
-            </Link>
-          ) : (
-            <div key={t.label} className={tileClass}>
-              {tileBody}
-            </div>
-          );
-        })}
+        {tiles.map((t) => (
+          <Link
+            key={t.label}
+            href={t.href}
+            className="flex min-h-[100px] flex-col gap-1 border-[1.5px] border-line p-3.5 outline-offset-[-3px] transition-colors hover:border-ink hover:bg-sand/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink"
+          >
+            <span className="text-[9.5px] font-bold uppercase tracking-[0.1em] leading-snug text-mute">
+              {t.label}
+            </span>
+            <span className={`font-display text-[27px] leading-none tracking-[-0.02em] ${t.tone ?? ""}`}>
+              {t.value}
+            </span>
+            {/* text-mute, not mute3 — this tile has a light background, and
+                mute3 was tuned for dark cards (section 10). */}
+            {t.sub ? <span className="text-[9.5px] text-mute">{t.sub}</span> : null}
+          </Link>
+        ))}
       </div>
 
       {/* Above the empty state on purpose: leads, stock and pending payments
@@ -225,7 +228,6 @@ async function OverviewStats({
           <CollectedCard
             collectedMinor={revenue.collectedMinor}
             currency={revenue.currency}
-            collectedShare={collectedShare}
             pendingMinor={revenue.pendingMinor}
             pendingCount={revenue.pendingCount}
             refundedMinor={revenue.refundedMinor}
@@ -242,7 +244,7 @@ async function OverviewStats({
           {ctx.branches.length > 1 ? (
             <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between gap-2.5">
-                <h2 className="text-[10px] font-bold uppercase tracking-[0.14em]">Across branches</h2>
+                <h2 className="text-[10.5px] font-bold uppercase tracking-[0.1em]">Across branches</h2>
                 <Link
                   href="/dashboard/branches"
                   className="flex items-center gap-1.5 text-[11px] font-bold text-accent"
@@ -277,7 +279,7 @@ async function OverviewStats({
           {expiringSoon.length > 0 ? (
             <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between gap-2.5">
-                <h2 className="text-[10px] font-bold uppercase tracking-[0.14em]">Expiring this week</h2>
+                <h2 className="text-[10.5px] font-bold uppercase tracking-[0.1em]">Expiring this week</h2>
                 <Link
                   href={`/dashboard/members${branchSuffix}`}
                   className="flex items-center gap-1.5 text-[11px] font-bold text-accent"
@@ -309,17 +311,26 @@ async function OverviewStats({
                         </span>
                       </span>
                     </Link>
+                    {/* "2D" read as a cryptic label rather than a countdown —
+                        spelled out, with correct singular/plural, matches
+                        the wording Expiry Watch already uses elsewhere in
+                        this app (section 8). */}
                     <span className="flex-shrink-0 bg-accent/8 px-1.5 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] text-accent">
-                      {m.daysLeft === 0 ? "today" : `${m.daysLeft}d`}
+                      {m.daysLeft === 0 ? "Expires today" : `Expires ${relativeDayLabel(m.daysLeft)}`}
                     </span>
                   </div>
+                  {/* Renew stays the one primary action (solid accent fill);
+                      Remind/Call are visually quieter now — a thin outline
+                      that only darkens on hover/focus, so they read as
+                      secondary without losing their own tap target or
+                      contrast (section 8). */}
                   <div className="flex gap-1.5">
                     {m.phone ? (
                       <a
                         href={waLink(m.phone, m.name)}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex flex-1 items-center justify-center gap-2 border-[1.5px] border-ink py-2 text-center text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
+                        className="flex flex-1 items-center justify-center gap-2 border border-line py-2 text-center text-[11.5px] font-bold text-mute transition-colors hover:border-ink hover:bg-ink hover:text-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink"
                       >
                         <WhatsAppIcon size={ICON_SIZE.button} aria-hidden />
                         Remind
@@ -328,7 +339,7 @@ async function OverviewStats({
                     {m.phone ? (
                       <a
                         href={`tel:${m.phone}`}
-                        className="flex flex-1 items-center justify-center gap-2 border-[1.5px] border-ink py-2 text-center text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
+                        className="flex flex-1 items-center justify-center gap-2 border border-line py-2 text-center text-[11.5px] font-bold text-mute transition-colors hover:border-ink hover:bg-ink hover:text-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink"
                       >
                         <CallIcon size={ICON_SIZE.button} aria-hidden />
                         Call
@@ -336,7 +347,7 @@ async function OverviewStats({
                     ) : null}
                     <Link
                       href={`/dashboard/members/${m.memberId}${branchSuffix}`}
-                      className="flex flex-1 items-center justify-center gap-2 bg-hi py-2 text-center text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
+                      className="flex flex-1 items-center justify-center gap-2 bg-hi py-2 text-center text-[11.5px] font-bold text-ink transition-colors hover:bg-ink hover:text-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink focus-visible:outline-offset-2"
                     >
                       <RenewIcon size={ICON_SIZE.button} aria-hidden />
                       Renew
@@ -349,14 +360,29 @@ async function OverviewStats({
 
           {lapsed.last30Days > 0 ? (
             <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
-              <h2 className="text-[10px] font-bold uppercase tracking-[0.14em]">Lapsed memberships</h2>
-              <div className="flex items-end gap-3">
-                <span className="font-display text-[33px] leading-[0.9] tracking-[-0.02em]">
-                  {lapsed.last30Days}
-                </span>
-                <span className="pb-0.5 text-[11.5px] leading-tight text-mute">
-                  expired without renewing in the last 30 days. {lapsed.total} in total, all time.
-                </span>
+              <h2 className="text-[10.5px] font-bold uppercase tracking-[0.1em]">Lapsed memberships</h2>
+              {/* Plain, dynamic sentence instead of the old machine-shaped
+                  "N expired without renewing in the last 30 days. M in
+                  total, all time." — singular/plural handled properly, and
+                  the lifetime total moved to its own smaller secondary line
+                  rather than tacked onto the same sentence (section 9). */}
+              <div className="flex flex-col gap-1">
+                <div className="flex items-end gap-3">
+                  <span className="font-display text-[33px] leading-[0.9] tracking-[-0.02em]">
+                    {lapsed.last30Days}
+                  </span>
+                  <span className="pb-0.5 text-[11.5px] leading-tight text-mute">
+                    membership{lapsed.last30Days === 1 ? "" : "s"} lapsed in the last 30 days.
+                  </span>
+                </div>
+                {lapsed.total > lapsed.last30Days ? (
+                  // text-mute, not mute3 — mute3 was tuned for the dark
+                  // Collected card and drops under 3:1 contrast on this
+                  // light card's cream background (section 10).
+                  <span className="text-[10px] text-mute">
+                    {lapsed.total} total lapsed membership{lapsed.total === 1 ? "" : "s"}
+                  </span>
+                ) : null}
               </div>
               <Link
                 href={`/dashboard/members${branchSuffix}`}

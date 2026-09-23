@@ -16,10 +16,12 @@ const finishSignupSchema = z.object({
   lastName: lineField(MAX.name).nullish(),
   gymName: labelField("Name your gym."),
   phone: lineField(MAX.phone).nullish(),
-  // Gym identity, collected mandatorily here rather than left for Settings —
-  // req 16. Locked immediately afterward (organizations_lock_identity_fields,
-  // the DB trigger), which is exactly why there is no second chance to get
-  // these right later and they must be required now.
+  // Gym identity, collected here rather than left entirely for Settings —
+  // req 16 — but every one of these (including the logo) stays editable
+  // afterward from Settings' own gym-profile form: there is no DB trigger
+  // locking them, so "get it exactly right now or never" doesn't apply. The
+  // logo specifically is optional (spec: don't make it mandatory) since it
+  // can be added later with zero cost to anything else in the app.
   contactPhone: lineField(MAX.phone).min(1, "Enter the gym's contact phone number."),
   address: z
     .string()
@@ -30,6 +32,14 @@ const finishSignupSchema = z.object({
   state: labelField("Select a state."),
   city: labelField("Select a city."),
   postalCode: z.string().trim().regex(/^[0-9]{6}$/, "Enter 6 digits."),
+  // Detected client-side (Intl.DateTimeFormat().resolvedOptions().timeZone)
+  // and sent along as plain, unvalidated-beyond-non-empty text — the browser
+  // is the one authority for "what timezone is this person actually in",
+  // and the value already comes from a closed set the runtime itself
+  // produces, not something typed. Falls back to the DB column's own
+  // 'Asia/Kolkata' default when a client sends nothing (an old app build,
+  // or a browser where Intl detection failed).
+  timezone: z.string().trim().max(MAX.label).nullish(),
 });
 
 export type FinishSignupState = { error: string | null };
@@ -58,6 +68,7 @@ export async function completeGymSignup(
     state: formData.get("state"),
     city: formData.get("city"),
     postalCode: formData.get("postalCode"),
+    timezone: formData.get("timezone"),
   });
 
   if (!parsed.success) {
@@ -83,25 +94,27 @@ export async function completeGymSignup(
   if (!states) return { error: "Select a country from the list." };
   if (!(state in states)) return { error: "Select a state from the list." };
 
-  // The logo is mandatory (req 16) — validated and processed BEFORE the
-  // org is created, so a bad file never leaves a half-onboarded account
-  // (an org with no logo that's now locked out of ever setting one).
+  // The logo is optional (spec: "do not make logo mandatory") — it can be
+  // added or changed any time afterward from Settings' gym-profile form, so
+  // there is nothing lost by skipping it here. Validated and processed
+  // BEFORE the org is created only when one was actually provided, so a bad
+  // file never leaves a half-onboarded account.
   const logoFile = formData.get("logo");
-  if (!(logoFile instanceof File) || logoFile.size === 0) {
-    return { error: "Upload a gym logo to continue." };
-  }
-  if (!logoFile.type.startsWith("image/")) {
-    return { error: "Choose an image file for the logo." };
-  }
-  if (logoFile.size > MAX_AVATAR_UPLOAD_BYTES) {
-    return { error: `Logo file size must be less than ${AVATAR_MAX_SIZE_LABEL}.` };
-  }
-  let processedLogo;
-  try {
-    const bytes = Buffer.from(await logoFile.arrayBuffer());
-    processedLogo = await processLogoImage(bytes);
-  } catch (err) {
-    return { error: err instanceof Error ? err.message : "That doesn't look like a valid logo image." };
+  const hasLogo = logoFile instanceof File && logoFile.size > 0;
+  let processedLogo: Awaited<ReturnType<typeof processLogoImage>> | null = null;
+  if (hasLogo) {
+    if (!logoFile.type.startsWith("image/")) {
+      return { error: "Choose an image file for the logo." };
+    }
+    if (logoFile.size > MAX_AVATAR_UPLOAD_BYTES) {
+      return { error: `Logo file size must be less than ${AVATAR_MAX_SIZE_LABEL}.` };
+    }
+    try {
+      const bytes = Buffer.from(await logoFile.arrayBuffer());
+      processedLogo = await processLogoImage(bytes);
+    } catch (err) {
+      return { error: err instanceof Error ? err.message : "That doesn't look like a valid logo image." };
+    }
   }
 
   const supabase = await createClient();
@@ -137,18 +150,21 @@ export async function completeGymSignup(
   // inserted that membership), so an ordinary RLS-scoped update — not the
   // service client — is what sets the rest of its identity. Uploaded only
   // now that a real org id exists, same deferred-upload reasoning as a
-  // member's avatar/ID card.
+  // member's avatar/ID card. Skipped entirely when no logo was provided —
+  // Settings can add one any time afterward.
+  let uploadedLogoUrl: string | null = null;
+  let uploadError: string | null = null;
   const logoObjectKey = gymLogoKey(orgId);
-  const { url: uploadedLogoUrl, error: uploadError } = await uploadGymLogoObject(
-    supabase,
-    logoObjectKey,
-    processedLogo.buffer,
-    processedLogo.contentType,
-  );
+  if (processedLogo) {
+    const result = await uploadGymLogoObject(supabase, logoObjectKey, processedLogo.buffer, processedLogo.contentType);
+    uploadedLogoUrl = result.url;
+    uploadError = result.error;
+  }
   // A failed logo upload doesn't strand the new owner outside their own
   // account — the org and membership already exist; they can retry the
   // logo once from Settings (still open at this point, since the profile
   // update below hasn't set it yet).
+  const timezone = parsed.data.timezone?.trim() || null;
   const { error: profileError } = await supabase
     .from("organizations")
     .update({
@@ -163,11 +179,16 @@ export async function completeGymSignup(
       // object key — every reader of this column (GymLogoUpload, emails)
       // renders it directly as an <img src>/href with no resolution step.
       ...(uploadError || !uploadedLogoUrl ? {} : { logo_url: uploadedLogoUrl }),
+      // Detected client-side from the browser's own Intl data (see the
+      // schema comment above) — a real improvement over the DB column's
+      // hardcoded 'Asia/Kolkata' default for every gym outside IST, and
+      // editable later from Settings same as everything else here.
+      ...(timezone ? { default_timezone: timezone } : {}),
     })
     .eq("id", orgId);
 
   if (profileError) {
-    if (!uploadError) await deleteGymLogoObject(supabase, logoObjectKey);
+    if (uploadedLogoUrl && !uploadError) await deleteGymLogoObject(supabase, logoObjectKey);
     return { error: `Your gym was created, but its details couldn't be saved: ${profileError.message}. Finish this from Settings.` };
   }
 

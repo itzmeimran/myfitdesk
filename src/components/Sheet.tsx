@@ -29,10 +29,15 @@ export function Sheet({
     if (!open) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", handleKeyDown);
     return () => {
       document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", handleKeyDown);
     };
-  }, [open]);
+  }, [onClose, open]);
 
   if (!open) return null;
 
@@ -55,6 +60,9 @@ export function Sheet({
         className="fade-in absolute inset-0 cursor-pointer border-none bg-black/45"
       />
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
         className={`sheet-slide-up relative flex flex-col gap-3.5 overflow-y-auto border-t-[1.5px] border-ink bg-paper p-4 md:mx-auto md:w-full md:max-w-lg md:border-x-[1.5px] ${maxHeightClassName}`}
       >
         <div className="flex items-start justify-between gap-3">

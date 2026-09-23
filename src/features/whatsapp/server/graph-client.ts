@@ -176,3 +176,58 @@ export async function sendTemplateMessage(params: {
   }
   return { metaMessageId };
 }
+
+/**
+ * Sends a template message using Meta's NAMED parameter format — each body
+ * parameter carries its own `parameter_name`, matching the variable names
+ * the template was actually approved with, rather than filling `{{1}}`,
+ * `{{2}}`, … positionally. Required for `membership_expiry_reminder` (see
+ * meta-managed-templates.ts) and for any future managed template that Meta
+ * approves with named variables.
+ *
+ * A deliberately separate function from `sendTemplateMessage` above rather
+ * than a shared one with a format flag: every existing caller of that
+ * function passes a plain `string[]` and must keep working completely
+ * unchanged (spec: "existing OWN_WABA behavior is not broken") — branching
+ * inside one function on the shape of `bodyParameters` would make that
+ * contract implicit instead of explicit at the call site.
+ */
+export async function sendNamedTemplateMessage(params: {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  templateName: string;
+  languageCode: string;
+  namedParameters: Record<string, string>;
+}): Promise<{ metaMessageId: string }> {
+  const json = await graphFetch(`/${params.phoneNumberId}/messages`, {
+    method: "POST",
+    headers: { ...authHeader(params.accessToken), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      messaging_product: "whatsapp",
+      to: params.to,
+      type: "template",
+      template: {
+        name: params.templateName,
+        language: { code: params.languageCode },
+        components: [
+          {
+            type: "body",
+            parameters: Object.entries(params.namedParameters).map(([parameter_name, text]) => ({
+              type: "text",
+              parameter_name,
+              text,
+            })),
+          },
+        ],
+      },
+    }),
+  });
+
+  const messages = json.messages as Array<{ id?: string }> | undefined;
+  const metaMessageId = messages?.[0]?.id;
+  if (!metaMessageId) {
+    throw new MetaGraphError("Meta accepted the request but returned no message id.");
+  }
+  return { metaMessageId };
+}

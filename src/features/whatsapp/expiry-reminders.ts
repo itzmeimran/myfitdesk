@@ -31,6 +31,7 @@ export type ReminderRunSummary = {
   skippedNoPhone: number;
   skippedRenewed: number;
   skippedNoCredits: number;
+  skippedOptedOut: number;
 };
 
 export const EMPTY_REMINDER_SUMMARY: ReminderRunSummary = {
@@ -39,6 +40,7 @@ export const EMPTY_REMINDER_SUMMARY: ReminderRunSummary = {
   skippedNoPhone: 0,
   skippedRenewed: 0,
   skippedNoCredits: 0,
+  skippedOptedOut: 0,
 };
 
 type ReminderSubscription = {
@@ -46,6 +48,11 @@ type ReminderSubscription = {
   member_id: string;
   group_id: string | null;
   end_date: string;
+  /** Snapshotted at sale time (see CLAUDE.md's "plan_name_snapshot" note) —
+   * used for the managed WABA's `membership_expiry_reminder` template's
+   * `plan_name` variable. Never re-derived from plan_id, which can point at
+   * a since-renamed or archived plan. */
+  plan_name_snapshot: string;
 };
 
 /**
@@ -117,7 +124,7 @@ export async function enqueueExpiryRemindersForOrganization(
 
   const { data: subs, error: subsError } = await supabase
     .from("member_subscriptions")
-    .select("id, member_id, group_id, end_date")
+    .select("id, member_id, group_id, end_date, plan_name_snapshot")
     .eq("organization_id", org.id)
     .eq("status", "active")
     .is("deleted_at", null)
@@ -147,7 +154,7 @@ export async function enqueueExpiryRemindersForOrganization(
   const memberIds = [...new Set(eligibleSubs.map((s) => s.member_id))];
   const { data: members, error: membersError } = await supabase
     .from("members")
-    .select("id, first_name, last_name, phone_e164")
+    .select("id, first_name, last_name, phone_e164, whatsapp_opt_out")
     .in("id", memberIds)
     // A deleted/archived member is never messaged. Their subscription rows
     // survive deletion by design (P0.4), so this filter is what keeps them
@@ -166,6 +173,10 @@ export async function enqueueExpiryRemindersForOrganization(
       summary.skippedNoPhone += 1;
       continue;
     }
+    if (member.whatsapp_opt_out) {
+      summary.skippedOptedOut += 1;
+      continue;
+    }
 
     if (remaining <= 0) {
       summary.skippedNoCredits += 1;
@@ -176,6 +187,7 @@ export async function enqueueExpiryRemindersForOrganization(
     if (offset === undefined) continue; // unreachable: end_date came from this map
 
     const memberName = [member.first_name, member.last_name].filter(Boolean).join(" ") || "there";
+    const formattedDate = formatIsoDateForDisplay(sub.end_date);
     const outcome = await enqueueWhatsAppReminder(supabase, {
       organizationId: org.id,
       memberId: sub.member_id,
@@ -183,7 +195,22 @@ export async function enqueueExpiryRemindersForOrganization(
       phoneNumberE164: member.phone_e164,
       reminderDueDate: sub.end_date,
       offsetDays: offset,
-      variables: [memberName, org.name, formatIsoDateForDisplay(sub.end_date)],
+      // Positional — used verbatim if this org's sender resolves to its own
+      // connected WABA (whatever it named its own "membership_expiry"-purposed
+      // template).
+      variables: [memberName, org.name, formattedDate],
+      // Named — used if this org's sender resolves to MyFitDesk's managed
+      // WABA, whose real, Meta-approved `membership_expiry_reminder`
+      // template needs exactly these five (see meta-managed-templates.ts).
+      // `contact_gym_name` is the same gym name as `gym_name` — this schema
+      // has no separate "who to contact" identity from the gym itself.
+      namedVariables: {
+        name: memberName,
+        plan_name: sub.plan_name_snapshot,
+        gym_name: org.name,
+        date: formattedDate,
+        contact_gym_name: org.name,
+      },
     });
 
     if (outcome === "queued") {
@@ -259,7 +286,7 @@ export async function enqueueExpiredRemindersForOrganization(
   const memberIds = [...new Set(eligibleSubs.map((s) => s.member_id))];
   const { data: members, error: membersError } = await supabase
     .from("members")
-    .select("id, first_name, last_name, phone_e164")
+    .select("id, first_name, last_name, phone_e164, whatsapp_opt_out")
     .in("id", memberIds)
     // A deleted/archived member is never messaged, same as the ladder.
     .is("deleted_at", null);
@@ -274,6 +301,10 @@ export async function enqueueExpiredRemindersForOrganization(
     const member = membersById.get(sub.member_id);
     if (!member?.phone_e164) {
       summary.skippedNoPhone += 1;
+      continue;
+    }
+    if (member.whatsapp_opt_out) {
+      summary.skippedOptedOut += 1;
       continue;
     }
 

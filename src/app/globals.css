@@ -182,6 +182,29 @@ body {
 }
 
 
+/* Keep the browser's own autofill styling inside the app's cream/ink
+   palette instead of the default yellow/blue background every browser
+   injects for a remembered login. The 9999s transition delay is the
+   standard trick for -webkit-autofill: Chrome/Safari apply the yellow
+   background via an internal transition, and simply pushing that
+   transition's duration out past any realistic session lets our own
+   `box-shadow` (an inset shadow the size of the field, in --paper) paint
+   over it instead. Firefox and current Chromium also support the
+   unprefixed `:autofill` pseudo-class directly. */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+input:-webkit-autofill:active {
+  -webkit-text-fill-color: var(--ink);
+  caret-color: var(--ink);
+  box-shadow: 0 0 0px 1000px var(--paper) inset;
+  transition: background-color 9999s ease-in-out 0s, color 9999s ease-in-out 0s;
+}
+input:autofill {
+  -webkit-text-fill-color: var(--ink);
+  caret-color: var(--ink);
+}
+
 /* The Operations design's KPI band (components/KpiBand.tsx). An auto-fit
    track whose minimum column width differs between phone and desktop — a
    Tailwind arbitrary value cannot carry a custom property through

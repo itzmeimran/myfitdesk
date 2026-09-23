@@ -19,6 +19,9 @@ export type BulkCandidate = {
   phone: string | null;
   planName: string | null;
   endDate: string | null;
+  /** migration 0075 — excluded from WhatsApp sends when true (spec section
+   * 11's consent requirement). Never affects SMS eligibility. */
+  whatsappOptedOut: boolean;
 };
 
 export type BulkCandidatesByCategory = Record<BulkReminderCategory, BulkCandidate[]>;
@@ -43,7 +46,7 @@ export async function listBulkReminderCandidates(
 
   const { data: members, error: membersError } = await supabase
     .from("members")
-    .select("id, first_name, last_name, phone_e164")
+    .select("id, first_name, last_name, phone_e164, whatsapp_opt_out")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .is("deleted_at", null);
@@ -81,6 +84,7 @@ export async function listBulkReminderCandidates(
       phone: m.phone_e164,
       planName: current?.plan_name_snapshot ?? null,
       endDate: current?.end_date ?? null,
+      whatsappOptedOut: m.whatsapp_opt_out ?? false,
     });
   }
 

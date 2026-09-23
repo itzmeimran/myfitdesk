@@ -12,7 +12,8 @@ import type { BulkReminderCategory } from "@/core/membership/status";
 import { smsTemplateIdFor } from "@/core/sms/config";
 import { sendTemplateSms } from "@/core/sms/msg91";
 import { sendWhatsAppMessage } from "@/features/whatsapp/messaging-service";
-import type { WhatsAppTemplateKey } from "@/features/whatsapp/templates";
+import { WHATSAPP_TEMPLATES, type WhatsAppTemplateKey } from "@/features/whatsapp/templates";
+import { getWhatsAppCreditRate, getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
 import {
   listBulkReminderCandidates,
   getBulkMessageTemplates,
@@ -108,7 +109,12 @@ export async function startBulkCommunication(input: {
     ctx.organization.grace_period_days,
   );
   const candidates = candidatesByCategory[category];
-  const eligible = candidates.filter((c): c is BulkCandidate & { phone: string } => Boolean(c.phone));
+  // WhatsApp consent (spec section 11) only ever excludes the WhatsApp
+  // channel — an opted-out member can still receive SMS, since opting out
+  // of WhatsApp is not the same as opting out of every channel this app has.
+  const eligible = candidates.filter(
+    (c): c is BulkCandidate & { phone: string } => Boolean(c.phone) && !(channel === "whatsapp" && c.whatsappOptedOut),
+  );
   const skippedNoPhone = candidates.length - eligible.length;
 
   if (eligible.length === 0) {
@@ -117,8 +123,33 @@ export async function startBulkCommunication(input: {
       error:
         candidates.length === 0
           ? `No ${BULK_CATEGORY_LABELS[category].toLowerCase()} right now.`
-          : `Every member in ${BULK_CATEGORY_LABELS[category].toLowerCase()} is missing a mobile number.`,
+          : channel === "whatsapp" && candidates.every((c) => c.whatsappOptedOut || !c.phone)
+            ? `Every member in ${BULK_CATEGORY_LABELS[category].toLowerCase()} is missing a mobile number or has opted out of WhatsApp.`
+            : `Every member in ${BULK_CATEGORY_LABELS[category].toLowerCase()} is missing a mobile number.`,
     };
+  }
+
+  // Block the campaign outright rather than let it start and trickle into
+  // per-recipient "insufficient credits" failures partway through (spec
+  // section 9 — "if credits are insufficient, block the campaign"). This is
+  // the authoritative check; SendBulkMessageSheet's own precheck is the same
+  // arithmetic shown ahead of time so an owner isn't surprised by this
+  // refusal, but a client that skipped straight to this action would still
+  // be refused here.
+  if (channel === "whatsapp") {
+    const templateKey: WhatsAppTemplateKey =
+      category === "due" ? "membership_due" : category === "expired" ? "membership_expired" : "membership_expiry";
+    const [{ balance }, rate] = await Promise.all([
+      getWhatsAppCreditSummary(supabase, ctx.organization.id),
+      getWhatsAppCreditRate(supabase, WHATSAPP_TEMPLATES[templateKey].category),
+    ]);
+    const required = eligible.length * rate;
+    if (required > balance) {
+      return {
+        ok: false,
+        error: `Not enough WhatsApp credits: this send needs ${required.toLocaleString("en-IN")}, you have ${balance.toLocaleString("en-IN")}. Recharge ${(required - balance).toLocaleString("en-IN")} more credits and try again.`,
+      };
+    }
   }
 
   const templates = await getBulkMessageTemplates(supabase, ctx.organization.id);
@@ -404,6 +435,23 @@ async function sendOne(
       recipientPhoneE164: phoneE164,
       template: templateKey,
       variables,
+      // Only "expiring_soon" (membership_expiry) has a known, approved
+      // mapping on MyFitDesk's managed WABA (membership_expiry_reminder —
+      // see meta-managed-templates.ts). Ignored entirely when this org's
+      // sender resolves to its own connected WABA. "due"/"expired" have no
+      // managed-WABA mapping at all yet — a managed send for either is
+      // gracefully refused (pending template) rather than guessed at.
+      namedVariables:
+        templateKey === "membership_expiry"
+          ? { name: vars.memberName, plan_name: vars.planName, gym_name: vars.gymName, date: vars.expiryDate, contact_gym_name: vars.gymName }
+          : undefined,
+      // Was defaulting to "single" (messaging-service.ts's own default) —
+      // every bulk-reminder WhatsApp send was silently recorded under the
+      // wrong origin, corrupting the origin breakdown the schema was built
+      // to support (Message History's trigger-source filter, the Overview
+      // tab's monthly stats). Found auditing this feature for the WhatsApp
+      // module redesign; SMS sends have no such field to get wrong.
+      origin: "bulk",
     });
     return result.ok ? { ok: true, messageId: result.messageId } : { ok: false, error: result.error };
   }

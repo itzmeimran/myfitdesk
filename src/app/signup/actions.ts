@@ -10,7 +10,7 @@ import { toE164 } from "@/core/phone/normalize";
 import { isEmailConfigured } from "@/features/email/transporter";
 import { sendSystemEmail } from "@/features/email/system-email";
 import { emailVerificationEmail } from "@/features/email/templates";
-import { MAX, emailField, labelField, lineField, nameField, passwordField } from "@/core/validation/limits";
+import { MAX, emailField, lineField, nameField, passwordField } from "@/core/validation/limits";
 
 // This file lives outside src/features/** on purpose, same reason as
 // dashboard/staff/actions.ts: sending our own branded confirmation email
@@ -45,11 +45,13 @@ const signUpSchema = z
   .object({
     firstName: nameField("Enter your first name."),
     lastName: lineField(MAX.name).nullish(),
-    gymName: labelField("Name your gym."),
+    // Gym name is asked exactly once, on the Gym Setup screen — see
+    // FinishSignupForm. Asking it here too was the same field twice.
     phone: lineField(MAX.phone).nullish(),
     email: emailField().toLowerCase(),
     password: passwordField("Use at least 8 characters."),
     confirmPassword: z.string().max(MAX.password),
+    termsAccepted: z.literal("on", { message: "Accept the Terms of Service and Privacy Policy to continue." }),
   })
   .refine((val) => val.password === val.confirmPassword, {
     message: "Passwords don't match.",
@@ -70,11 +72,11 @@ export async function signUpForGym(_prev: SignUpState, formData: FormData): Prom
   const parsed = signUpSchema.safeParse({
     firstName: formData.get("firstName"),
     lastName: formData.get("lastName"),
-    gymName: formData.get("gymName"),
     phone: formData.get("phone"),
     email: formData.get("email"),
     password: formData.get("password"),
     confirmPassword: formData.get("confirmPassword"),
+    termsAccepted: formData.get("termsAccepted"),
   });
 
   if (!parsed.success) {
@@ -103,7 +105,6 @@ export async function signUpForGym(_prev: SignUpState, formData: FormData): Prom
   }
 
   const userMetadata = {
-    pending_gym_name: parsed.data.gymName,
     pending_first_name: parsed.data.firstName,
     pending_last_name: parsed.data.lastName?.trim() || null,
     pending_owner_phone: ownerPhone,

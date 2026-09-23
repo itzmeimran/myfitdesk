@@ -5,6 +5,7 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
 import { sendWhatsAppMessage } from "@/features/whatsapp/messaging-service";
+import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 
 export type SetExpiredReminderResult = { error: string | null };
@@ -25,9 +26,18 @@ export async function setExpiredReminderEnabled(enabled: boolean): Promise<SetEx
   }
 
   const supabase = await createClient();
+
+  // A gym using MyFitDesk's managed sender (no own WABA connected) can still
+  // turn this on — same resolver every other WhatsApp entry point uses, so
+  // this can't disagree with what the actual send path will do.
+  const sender = await resolveWhatsAppSender(supabase, ctx.organization.id);
+  if (sender.mode === "none") {
+    return { error: "Connect WhatsApp, or ask MyFitDesk to enable managed sending, before turning this on." };
+  }
+
   const { data: integration, error: loadError } = await supabase
     .from("whatsapp_integrations")
-    .select("status, auto_notifications_enabled")
+    .select("auto_notifications_enabled")
     .eq("organization_id", ctx.organization.id)
     .maybeSingle();
 
@@ -37,10 +47,7 @@ export async function setExpiredReminderEnabled(enabled: boolean): Promise<SetEx
     }
     return { error: `Couldn't load the WhatsApp connection: ${loadError.message}` };
   }
-  if (!integration || integration.status !== "connected") {
-    return { error: "Connect WhatsApp before turning this on." };
-  }
-  if (enabled && !integration.auto_notifications_enabled) {
+  if (enabled && !integration?.auto_notifications_enabled) {
     return { error: 'Turn on "Send WhatsApp automatically" in WhatsApp settings first.' };
   }
 
@@ -92,7 +99,7 @@ export async function sendExpiryWatchReminder(
 
   const { data: subscription } = await supabase
     .from("member_subscriptions")
-    .select("end_date")
+    .select("end_date, plan_name_snapshot")
     .eq("organization_id", ctx.organization.id)
     .eq("id", subscriptionId)
     .maybeSingle();
@@ -107,6 +114,15 @@ export async function sendExpiryWatchReminder(
     recipientPhoneE164: member.phone_e164,
     template: kind === "expired" ? "membership_expired" : "membership_expiry",
     variables: [name, ctx.organization.name, dateLabel],
+    // Only "expiring" (membership_expiry) has a known, approved mapping on
+    // MyFitDesk's managed WABA — membership_expiry_reminder, see
+    // meta-managed-templates.ts. Ignored entirely for OWN_WABA sending, and
+    // for the "expired" kind, which has no managed mapping yet (a managed
+    // send for it is refused as pending, not guessed at).
+    namedVariables:
+      kind === "expiring"
+        ? { name, plan_name: subscription.plan_name_snapshot, gym_name: ctx.organization.name, date: dateLabel, contact_gym_name: ctx.organization.name }
+        : undefined,
     category: "utility",
     origin: "single",
     subscriptionId,
