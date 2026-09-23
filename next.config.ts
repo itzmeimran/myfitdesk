@@ -27,6 +27,15 @@ const nextConfig: NextConfig = {
         destination: "/dashboard/whatsapp",
         permanent: false,
       },
+      // Bulk Reminders folded into the WhatsApp module as its "Bulk Messages"
+      // tab (2026-09 redesign) — same reasoning as the entry above: a real
+      // redirect, not `permanent`, so the route can still move again later
+      // without every browser having cached a 308 forever.
+      {
+        source: "/dashboard/communications",
+        destination: "/dashboard/whatsapp?tab=bulk",
+        permanent: false,
+      },
     ];
   },
   experimental: {

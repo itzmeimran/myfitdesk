@@ -124,7 +124,13 @@ export function resolveTemplatePayload(
       ok: true,
       metaTemplateName: templateDef.name,
       metaLanguage: templateDef.language,
-      category: input.category ?? "utility",
+      // The internal registry's own category (templates.ts) is the default,
+      // not a bare "utility" literal — a caller can still override it, but
+      // nothing has ever needed to, since every template in the registry
+      // today genuinely is "utility". Keeps the credit cost a gym's own-WABA
+      // send pays in sync with what the Templates tab displays for the same
+      // template, from one registry instead of two independent guesses.
+      category: input.category ?? templateDef.category,
       parameterFormat: "positional",
       positionalValues: variables,
       namedValues: null,

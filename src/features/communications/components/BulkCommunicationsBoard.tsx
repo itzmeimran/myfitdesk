@@ -17,6 +17,7 @@ export function BulkCommunicationsBoard({
   recentRuns,
   gymName,
   branchName,
+  whatsappCredits,
 }: {
   counts: Record<BulkReminderCategory, BulkCategoryCounts>;
   availability: ChannelAvailability;
@@ -24,6 +25,7 @@ export function BulkCommunicationsBoard({
   recentRuns: BulkRunRow[];
   gymName: string;
   branchName: string;
+  whatsappCredits: { balance: number; rate: number };
 }) {
   const [openCategory, setOpenCategory] = useState<BulkReminderCategory | null>(null);
 
@@ -61,6 +63,7 @@ export function BulkCommunicationsBoard({
           messageTemplate={templates[openCategory]}
           gymName={gymName}
           branchName={branchName}
+          whatsappCredits={whatsappCredits}
         />
       ) : null}
     </div>

@@ -429,7 +429,7 @@ export async function enqueueWhatsAppReminder(
     template_key: templateKey,
     message_type: "template",
     status: "queued",
-    category: input.category ?? "utility",
+    category: input.category ?? templateDef.category,
     origin: "cron_reminder",
     reminder_due_date: input.reminderDueDate,
     reminder_offset_days: input.offsetDays,
@@ -489,7 +489,7 @@ export async function enqueueAutoReceipt(
       // the behaviour we want, just not within the first 15 minutes.
       status: "processing",
       locked_at: new Date().toISOString(),
-      category: "utility",
+      category: templateDef.category,
       origin: "auto_receipt",
       payload: { variables: input.variables },
       max_attempts: 5,
