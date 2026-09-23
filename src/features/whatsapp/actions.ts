@@ -287,11 +287,8 @@ export async function testWhatsAppConnection(): Promise<WhatsAppActionResult> {
 }
 
 const reminderSettingsSchema = z.object({
-  /** The master switch (migration 0069) — governs the automated WhatsApp
-   * expiry-reminder ladder and post-expiry notice. The automatic payment
-   * receipt it originally also gated has since been permanently disabled by
-   * product decision (see receipt-delivery.ts), so this switch no longer
-   * affects payments. */
+  /** The master switch (migration 0069) — governs every automated WhatsApp
+   * send, including automatic payment receipts, not just expiry reminders. */
   autoNotifications: z.boolean(),
   enabled: z.boolean(),
   days: z.coerce.number().int().min(1).max(60),

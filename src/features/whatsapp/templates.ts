@@ -129,13 +129,7 @@ export const WHATSAPP_TEMPLATES: Record<WhatsAppTemplateKey, WhatsAppTemplateDef
     description: "Sent after a payment is recorded as successful.",
     category: "utility",
     approval: "assumed_approved",
-    // No longer sent automatically (product decision, see
-    // receipt-delivery.ts — a member's WhatsApp receipt was turned off, the
-    // email receipt is the only channel now) and there is no manual send
-    // path that goes through the Cloud API for it either — the Receipt
-    // sheet's "Send to member" opens a wa.me deep link the owner sends
-    // themselves, it never calls sendWhatsAppMessage with this template.
-    usedBy: [],
+    usedBy: ["Automatic payment receipt"],
     sample: "Hi {{1}}, we've received your payment of {{2}} at {{3}}. Thank you!",
   },
   payment_reminder: {

@@ -81,16 +81,6 @@ function seed({ credits = {}, integrations = {} } = {}) {
       { organization_id: ORG, balance: credits[ORG] ?? 100, purchased_total: credits[ORG] ?? 100, used_total: 0 },
       { organization_id: ORG_B, balance: credits[ORG_B] ?? 100, purchased_total: credits[ORG_B] ?? 100, used_total: 0 },
     ],
-    // Pinned locally rather than left to fall back to the app's own
-    // DEFAULT_RATES — this suite is testing queue/retry/credit-race
-    // mechanics, not the real production price list (whatsapp_credit_rates,
-    // currently utility=5/marketing=12 — see migration 0077), and those two
-    // should be free to change independently. Same reasoning as
-    // scripts/test-whatsapp-auto.mjs's own local rate fixture.
-    whatsapp_credit_rates: [
-      { category: "utility", credits_cost: 1 },
-      { category: "marketing", credits_cost: 3 },
-    ],
   });
 }
 

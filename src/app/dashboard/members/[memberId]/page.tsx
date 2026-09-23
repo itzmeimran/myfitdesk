@@ -21,6 +21,7 @@ import { SellMembershipSheet } from "@/features/subscriptions/components/SellMem
 import { RecordPaymentSheet } from "@/features/payments/components/RecordPaymentSheet";
 import { getMemberPaymentContext } from "@/features/payments/payment-context";
 import { PaymentHistoryList, type PaymentHistoryEntry } from "@/features/payments/components/PaymentHistoryList";
+import { resolveAutoNotificationState } from "@/features/whatsapp/auto-notifications";
 import { listAutoReceiptStatuses } from "@/features/whatsapp/queries";
 import { EditMemberSheet } from "@/features/members/components/EditMemberSheet";
 import { DeleteMemberSheet } from "@/features/members/components/DeleteMemberSheet";
@@ -167,11 +168,13 @@ export default async function MemberDetailPage({
     : 0;
 
   const branchTimeZone = ctx.currentBranch.timezone;
-  // What happened to each of these payments' own automatic-receipt row, if
-  // one exists from before this app stopped auto-sending WhatsApp payment
-  // receipts to members (see receipt-delivery.ts) — kept so a historical
-  // payment's sheet still reports accurately what happened to it.
-  const autoReceiptStatuses = await listAutoReceiptStatuses(supabase, ctx.organization.id, payments.map((p) => p.id));
+  // Server-resolved, exactly as on the Payments screen: whether this gym has
+  // automatic WhatsApp receipts available at all, and what happened to each
+  // of these payments' own receipt.
+  const [autoWhatsApp, autoReceiptStatuses] = await Promise.all([
+    resolveAutoNotificationState(supabase, ctx.organization.id),
+    listAutoReceiptStatuses(supabase, ctx.organization.id, payments.map((p) => p.id)),
+  ]);
   const paymentEntries: PaymentHistoryEntry[] = payments.map((p) => {
     const coveringSub = p.subscription_id ? subscriptions.find((s) => s.id === p.subscription_id) : null;
     const paymentDay = paymentDateLabel(p.paid_at, branchTimeZone, true);
@@ -447,10 +450,7 @@ export default async function MemberDetailPage({
               memberPhone={member.phone_e164}
               timeZone={ctx.currentBranch.timezone}
               gatewayConnected={paymentGateway?.status === "connected"}
-              // Automatic WhatsApp payment receipts are permanently off
-              // (product decision — see receipt-delivery.ts), so the manual
-              // Share/Send buttons always stay available here.
-              autoWhatsAppReceipts={false}
+              autoWhatsAppReceipts={autoWhatsApp.enabled}
               gymName={ctx.organization.name}
               gymLogoUrl={ctx.organization.logo_url}
               gymContactPhone={ctx.organization.contact_phone}

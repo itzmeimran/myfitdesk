@@ -13,20 +13,15 @@ const initialState: UpdateWhatsAppReminderSettingsState = { error: null };
  *
  * `autoNotifications` is the master (migration 0069): it governs every
  * automated WhatsApp send this app makes on the gym's behalf — the expiry
- * ladder and the post-expiry notice (`ExpiredReminderToggle`, its own
- * separate switch, is also gated on this one being on). `enabled` is the
- * expiry-reminder sub-switch specifically.
+ * ladder AND the automatic payment receipt that replaces the manual "Share
+ * receipt" button. `enabled` is the expiry-reminder sub-switch, so a gym can
+ * have automatic receipts without chasing members about renewals.
  *
- * The automatic payment-receipt send this master switch originally also
- * covered (migration 0069) has since been permanently turned off by product
- * decision — a member never gets an unsolicited "payment successful"
- * WhatsApp text, only the email receipt (see receipt-delivery.ts) — so this
- * switch no longer affects payments at all, only membership reminders.
- *
- * The daily cron (/api/cron/whatsapp-reminders) requires both switches.
- * Neither switch is the actual gate on anything — every send re-resolves
- * the same state server-side (resolveAutoNotificationState) and credits are
- * enforced atomically in Postgres regardless.
+ * The daily cron (/api/cron/whatsapp-reminders) requires both; the receipt
+ * path requires only the master. Neither switch is the actual gate on
+ * anything — every send re-resolves the same state server-side
+ * (resolveAutoNotificationState) and credits are enforced atomically in
+ * Postgres regardless.
  */
 export function WhatsAppReminderSettingsForm({
   autoNotifications,
@@ -47,8 +42,9 @@ export function WhatsAppReminderSettingsForm({
         Automatic WhatsApp
       </span>
       <p className="text-[11.5px] leading-relaxed text-mute">
-        Let MyFitDesk message members on WhatsApp for you about their membership — reminders as it
-        approaches expiry and a notice once it has expired. Each message costs credits.
+        Let MyFitDesk message members on WhatsApp for you. With this on, payment receipts are sent
+        automatically the moment a payment succeeds, so nobody has to share one by hand. Each
+        message costs credits.
       </p>
 
       <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
