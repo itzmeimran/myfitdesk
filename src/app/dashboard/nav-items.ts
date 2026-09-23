@@ -150,7 +150,13 @@ export const NAV_ITEMS: NavItem[] = [
     // time. Its children are the report *categories* (catalog.ts); the
     // report itself is picked by tabs on the page, not a third nav level.
     key: "reports",
-    label: "Financial Reports",
+    // Shortened from "Financial Reports" — that label truncated to
+    // "Financial R…" in the sidebar even at full width (14px bold text in a
+    // 240px rail leaves too little room once the icon/padding/badge/chevron
+    // are accounted for). "Finance" says the same thing and always fits.
+    // The route, page headers and every reference elsewhere in the app keep
+    // saying "Financial Reports" — this is a sidebar-label-only change.
+    label: "Finance",
     icon: ReportsIcon,
     roles: ["owner"],
     liveBadgeFromChildren: true,

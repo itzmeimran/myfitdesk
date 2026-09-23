@@ -81,11 +81,21 @@ test("trial with one day left says 'day', not 'days'", () => {
 
 test("trial ending within hours reads as ending today, never '0 days left'", () => {
   // 4 hours out. daysUntilExpiry ceils to 1, so the pill must not be
-  // allowed to render a bare number here without checking.
+  // allowed to render a bare number here without checking. 1 day is inside
+  // the 0–2-day urgent tier, so this is also the sharpest "stop" tone, not
+  // just a quiet warning.
   const hours = { status: "trialing", current_period_end: new Date(NOW.getTime() + 4 * 3600_000).toISOString(), grace_days: 3 };
   const pill = pillFor(hours);
-  assert.equal(pill.tone, "warn");
+  assert.equal(pill.tone, "stop");
   assert.ok(!/0 day/.test(pill.detail), `never "0 days": got ${pill.detail}`);
+});
+
+test("trial urgency is three tiers, not two: healthy / warning (3–7d) / urgent (0–2d)", () => {
+  assert.equal(pillFor(sub("trialing", 8)).tone, "neutral", "8 days out is still healthy");
+  assert.equal(pillFor(sub("trialing", 7)).tone, "warn", "7 days out crosses into warning");
+  assert.equal(pillFor(sub("trialing", 3)).tone, "warn", "3 days out is still just a warning");
+  assert.equal(pillFor(sub("trialing", 2)).tone, "stop", "2 days out is urgent");
+  assert.equal(pillFor(sub("trialing", 0)).tone, "stop", "ending today is urgent");
 });
 
 test("expired trial is Expired, not Trial — grace does not soften it", () => {

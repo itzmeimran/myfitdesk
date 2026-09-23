@@ -15,6 +15,43 @@ before starting anything in payments, RLS, or error handling, and tick items off
 land rather than only describing them here. Findings marked *Verified* were reproduced against
 the live database, not inferred from code.
 
+## Installed skills — use proactively, don't wait to be asked
+
+These are installed locally (`~/.claude/skills/`, CLI-installed, available in every session on this
+machine) and apply to this project specifically. Invoke them the way their own trigger describes,
+not just when the user types `/name` — most of them are written as "use before X", not "use if asked".
+
+- **`brainstorming`** — before any creative/feature work: a new screen, a new server action, a new
+  table, or any change to existing behavior. This project's own history (every "owner decision
+  confirmed before writing code" note throughout this file) is exactly this skill's process already
+  being followed by hand — use the skill to actually run that conversation instead of skipping
+  straight to implementation, especially for anything touching money, RLS, or a new module shaped
+  like Inventory/Expenses/Leads.
+- **`frontend-design`** — for any new UI or a reshaped existing one (a new sheet, a redesigned
+  screen, a new email template). This app already has a deliberate identity ("Clay & Rust" tokens in
+  `globals.css`, Archivo Black/Space Grotesk, the imported Claude Design references) — use this skill
+  to keep new UI decisions as intentional as the ones already recorded here, not templated defaults.
+- **`ui-ux-pro-max`** — companion to the above for concrete decisions: color palettes, typography
+  pairing, component patterns (tables, sheets, dashboards, charts), accessibility, and this stack's
+  own conventions (Next.js/Tailwind/shadcn-style). Reach for it when frontend-design sets the
+  direction and a specific palette/spacing/contrast/chart choice is needed.
+- **`mobile-design`** — for anything touching the phone-width chrome (bottom tab bar, hamburger
+  drawer, sheets, the `md:`/`lg:` responsive passes already documented above) or the companion
+  Android app (`../FitDeskAndroid`, which calls this app's `/api/mobile/actions/*` route — see
+  "Mobile API for the Android app" above). Touch targets, offline/loading states, and platform
+  convention questions go through this skill, not general web-design judgment.
+- **`senior-fullstack`** — general Next.js/Node/Postgres architecture, code-quality and pattern
+  guidance; this project's stack (Next.js App Router, Supabase/Postgres, RLS, server actions) is
+  squarely what it covers. Useful for scaffolding a new feature module or sanity-checking an
+  architectural choice against established fullstack patterns.
+- **`graphify`** (see the global `graphify` instruction — trigger `/graphify`) — especially valuable
+  here given the size of this codebase and this file: use it when asked broad "how does X relate to
+  Y" / "where does this data flow" questions, or when `graphify-out/` already exists in this repo.
+- **`seo-audit`** — narrower fit (this is a signed-in dashboard SaaS, not a content/marketing site),
+  but relevant for the public-facing surfaces that do exist: `/login`, `/signup`, `/forgot-password`,
+  and any future marketing page. Use it if asked about discoverability/ranking for those pages
+  specifically, not for anything behind `/dashboard`.
+
 The Member → Membership → Payment → Renewal rework has its own working document,
 [MEMBERSHIP-PAYMENT-RENEWAL.md](MEMBERSHIP-PAYMENT-RENEWAL.md) — the audit that produced it, the
 business rules it implements, the activity tracker (all complete), and the five things a session

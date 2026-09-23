@@ -55,11 +55,18 @@ function Figure({
  * their cost of goods and excludes inventory purchases from operating
  * expenses — so the card says "Net" and links to Reports rather than
  * claiming to be profit.
+ *
+ * **No progress bar.** This used to draw a filled bar for
+ * `collected / (collected + pending)` — with no pending payments at all
+ * (the common case) that ratio is always 100%, which reads as "target
+ * met" when there was never a target to meet. There is no collection
+ * target or budget anywhere in this schema, so a decorative bar that
+ * implies progress toward one is misleading rather than informative;
+ * removed rather than kept for visual balance.
  */
 export function CollectedCard({
   collectedMinor,
   currency,
-  collectedShare,
   pendingMinor,
   pendingCount,
   refundedMinor,
@@ -71,7 +78,6 @@ export function CollectedCard({
 }: {
   collectedMinor: number;
   currency: string;
-  collectedShare: number;
   pendingMinor: number;
   pendingCount: number;
   /** Already subtracted from `collectedMinor`; shown so a month that moved
@@ -101,19 +107,30 @@ export function CollectedCard({
     });
   };
 
-  const pendingText =
-    pendingMinor > 0
-      ? `${hidden ? MASK : formatMinor(pendingMinor, currency)} pending · ${pendingCount} payment${pendingCount === 1 ? "" : "s"}`
-      : "Nothing pending confirmation";
+  const hasDues = pendingCount > 0;
+  const pendingText = hasDues
+    ? `${hidden ? MASK : formatMinor(pendingMinor, currency)} pending · ${pendingCount} payment${pendingCount === 1 ? "" : "s"}`
+    : null;
 
   const hasExpenses = expenseCount > 0;
   const netMinor = collectedMinor - spentMinor;
   const showBreakdown = refundedMinor > 0 || hasExpenses;
 
+  // Dynamic, plain-language explanation of the sign — never just a bare
+  // negative number for someone scanning the card quickly (section 6B).
+  // Masked the same way every other figure on this card is, so toggling
+  // "hide amounts" hides this too, not just the headline number.
+  const netSentence =
+    netMinor === 0
+      ? "Collections matched expenses exactly this month."
+      : netMinor > 0
+        ? `Collections exceeded expenses by ${hidden ? MASK : formatMinor(netMinor, currency)} this month.`
+        : `Expenses exceeded collections by ${hidden ? MASK : formatMinor(-netMinor, currency)} this month.`;
+
   return (
     <div className="flex flex-col gap-2.5 bg-ink p-4 text-paper">
       <div className="flex items-center justify-between gap-2.5">
-        <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-hi">
+        <span className="text-[9.5px] font-bold uppercase tracking-[0.1em] text-hi">
           Collected this month
         </span>
         <button
@@ -129,14 +146,19 @@ export function CollectedCard({
       <span className="font-display text-[29px] tracking-[-0.02em]">
         {hidden ? MASK : formatMinor(collectedMinor, currency)}
       </span>
-      <div className="flex h-1.5 bg-inkline">
-        <span className="bg-hi" style={{ width: `${collectedShare}%` }} />
-      </div>
       <div className="flex items-center justify-between gap-2.5">
-        <span className="text-[10.5px] text-mute3">{pendingText}</span>
-        <Link href={duesHref} className="text-[11px] font-bold text-hi">
-          Chase dues →
-        </Link>
+        {hasDues ? (
+          <>
+            <span className="text-[10.5px] text-mute3">{pendingText}</span>
+            <Link href={duesHref} className="text-[11px] font-bold text-hi">
+              Chase dues →
+            </Link>
+          </>
+        ) : (
+          // Never "Nothing pending" next to a live "Chase dues →" link —
+          // when there is nothing to chase, there is no link (section 6C).
+          <span className="text-[10.5px] text-mute3">No outstanding dues</span>
+        )}
       </div>
 
       {showBreakdown ? (
@@ -162,6 +184,11 @@ export function CollectedCard({
               />
             ) : null}
           </div>
+          {hasExpenses ? (
+            <p className={`text-[11px] leading-snug ${netMinor < 0 ? "font-bold text-hi" : "text-mute3"}`}>
+              {netSentence}
+            </p>
+          ) : null}
           {hasExpenses ? (
             <Link href={reportsHref} className="text-[10px] leading-snug text-mute3 hover:text-hi">
               Net is collections minus expenses. Product sales and cost of goods are in Financial

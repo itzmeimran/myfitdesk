@@ -18,6 +18,13 @@ export type SignInState = {
    * L-7). Never the password — only the identifier, which the browser is
    * autofilling anyway. */
   email?: string;
+  /** True when the account exists and the password matched, but Supabase
+   * refused the sign-in because the address was never confirmed
+   * (`email_not_confirmed`). Distinct from `error` — a real sign-in failure
+   * — so the UI can offer a resend instead of restating a mismatch that
+   * didn't happen. Only ever set for a real email address (never a bare
+   * staff username — those synthetic accounts have no inbox to resend to). */
+  needsVerification?: boolean;
 };
 
 export async function signIn(_prev: SignInState, formData: FormData): Promise<SignInState> {
@@ -40,11 +47,35 @@ export async function signIn(_prev: SignInState, formData: FormData): Promise<Si
   const identifier = parsed.data.email.trim();
   const email = isBareUsername(identifier) ? usernameToSyntheticEmail(identifier) : identifier;
 
-  const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({ email, password: parsed.data.password });
+  try {
+    const supabase = await createClient();
+    const { error } = await supabase.auth.signInWithPassword({ email, password: parsed.data.password });
 
-  if (error) {
-    return { error: "That email or password doesn't match an account.", email: identifier };
+    if (error) {
+      if (error.code === "email_not_confirmed") {
+        return { error: null, email: identifier, needsVerification: !isBareUsername(identifier) };
+      }
+      if (error.code === "over_request_rate_limit" || error.code === "over_email_send_rate_limit") {
+        return { error: "Too many sign-in attempts. Wait a few minutes and try again.", email: identifier };
+      }
+      if (error.code === "user_banned") {
+        return {
+          error: "This account has been restricted. Contact your gym owner or MyFitDesk support.",
+          email: identifier,
+        };
+      }
+      if (error.name === "AuthRetryableFetchError" || error.status === 0) {
+        return { error: "Couldn't reach the server. Check your connection and try again.", email: identifier };
+      }
+      return { error: "That email or password doesn't match an account.", email: identifier };
+    }
+  } catch {
+    // signInWithPassword itself doesn't normally throw (network failures
+    // come back as an AuthRetryableFetchError in `error` above), but this
+    // guards against an unexpected exception (e.g. createClient() itself
+    // failing) taking down the whole login page instead of showing a
+    // message.
+    return { error: "Couldn't reach the server. Check your connection and try again.", email: identifier };
   }
 
   redirect("/dashboard");

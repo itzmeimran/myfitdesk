@@ -24,11 +24,19 @@ export function NavList({
   unreadNotifications,
   rowMinHeightClass,
   onNavigate,
+  compact = false,
 }: {
   role: string;
   unreadNotifications: number;
   rowMinHeightClass: string;
   onNavigate?: () => void;
+  /** True only for the md+ sidebar rail (never the phone drawer, which
+   * always has full width to work with). Collapses every label to a
+   * tooltip-only icon between `md` and `lg` — the tablet range the sidebar
+   * itself narrows to — and shows it again from `lg` up. Pure CSS
+   * (`hidden lg:inline`), so this never fights the phone drawer's own width:
+   * below `md` none of these classes are active at all. */
+  compact?: boolean;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -39,6 +47,14 @@ export function NavList({
 
   const isPendingFor = (href: string, isDefault?: boolean) =>
     pendingTarget !== null && isNavHrefActive(href, pendingTarget.pathname, pendingTarget.params, isDefault);
+
+  // Below `lg` (but only when `compact` is set — the sidebar rail, never the
+  // phone drawer) the label collapses to nothing and the row centers its
+  // icon/badge instead of left-aligning them against empty space. `title`
+  // gives every row a native tooltip regardless of width — free, accessible,
+  // and exactly what a icon-only control needs (section 1's own ask).
+  const labelClass = compact ? "hidden flex-1 truncate lg:inline" : "flex-1 truncate";
+  const rowJustify = compact ? "justify-center lg:justify-start" : "";
 
   return (
     <>
@@ -54,26 +70,29 @@ export function NavList({
             isPendingFor={isPendingFor}
             onNavigate={onNavigate}
             reportBadges={reportBadges}
+            compact={compact}
+            labelClass={labelClass}
+            rowJustify={rowJustify}
           />
         ) : (
           <PendingLink
             key={item.key}
             href={withBranchParam(item.href as string, branch)}
             onClick={onNavigate}
-            className={`flex ${rowMinHeightClass} items-center gap-3.5 border-l-2 px-3 text-[14px] ${
+            title={item.label}
+            aria-label={item.label}
+            className={`flex ${rowMinHeightClass} items-center gap-3.5 border-l-2 px-3 text-[14px] ${rowJustify} ${
               isNavHrefActive(item.href as string, pathname, searchParams)
                 ? "border-hi bg-[#302620] font-bold text-paper"
                 : "border-transparent text-mute3 hover:bg-[#302620] hover:text-paper"
             }`}
           >
             <item.icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
-            <span className="flex-1 truncate">{item.label}</span>
+            <span className={labelClass}>{item.label}</span>
             {isPendingFor(item.href as string) ? (
               <SpinnerIcon size={13} className="flex-shrink-0 animate-spin text-mute3" aria-hidden />
             ) : item.href === "/dashboard/notifications" && unreadNotifications > 0 ? (
-              <span className="flex h-[17px] min-w-[17px] flex-shrink-0 items-center justify-center bg-accent px-1 text-[9px] font-bold text-paper">
-                {unreadNotifications > 9 ? "9+" : unreadNotifications}
-              </span>
+              <span className={BADGE_CLASS}>{unreadNotifications > 9 ? "9+" : unreadNotifications}</span>
             ) : null}
           </PendingLink>
         ),
@@ -81,6 +100,14 @@ export function NavList({
     </>
   );
 }
+
+/** Deliberately smaller and less saturated than a full accent block — the
+ * counts stay legible but no longer compete with the tile numbers and money
+ * figures they sit beside (section 2: reduce dominance, keep it readable,
+ * keep the theme colour). Shared by every badge in this file so they can't
+ * drift to different sizes from each other. */
+const BADGE_CLASS =
+  "flex h-[14px] min-w-[14px] flex-shrink-0 items-center justify-center bg-accent/85 px-1 text-[8px] font-bold text-paper";
 
 function NavGroup({
   item,
@@ -91,6 +118,9 @@ function NavGroup({
   isPendingFor,
   onNavigate,
   reportBadges,
+  compact,
+  labelClass,
+  rowJustify,
 }: {
   item: NavItem & { children: NavChild[] };
   pathname: string;
@@ -100,6 +130,9 @@ function NavGroup({
   isPendingFor: (href: string, isDefault?: boolean) => boolean;
   onNavigate?: () => void;
   reportBadges: ReturnType<typeof useReportCategoryBadges>;
+  compact: boolean;
+  labelClass: string;
+  rowJustify: string;
 }) {
   const active = item.children.some((c) => isNavHrefActive(c.href, pathname, searchParams, c.isDefault));
 
@@ -129,21 +162,25 @@ function NavGroup({
         type="button"
         onClick={() => setExpanded((e) => !e)}
         aria-expanded={expanded}
-        className={`flex ${rowMinHeightClass} w-full items-center gap-3.5 border-l-2 border-transparent px-3 text-[14px] ${
+        title={item.label}
+        aria-label={item.label}
+        className={`flex ${rowMinHeightClass} w-full items-center gap-3.5 border-l-2 border-transparent px-3 text-[14px] ${rowJustify} ${
           active ? "font-bold text-paper" : "text-mute3 hover:bg-[#302620] hover:text-paper"
         }`}
       >
         <item.icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
-        <span className="flex-1 truncate text-left">{item.label}</span>
+        <span className={`${labelClass} text-left`}>{item.label}</span>
         {liveBadge !== undefined && liveBadge > 0 ? (
-          <span className="flex h-[17px] min-w-[17px] flex-shrink-0 items-center justify-center bg-accent px-1 text-[9px] font-bold text-paper">
-            {liveBadge > 9 ? "9+" : liveBadge}
-          </span>
+          <span className={BADGE_CLASS}>{liveBadge > 9 ? "9+" : liveBadge}</span>
         ) : null}
+        {/* The chevron itself always stays — even icon-only, a group must
+            still look expandable — but hides at the exact same breakpoint
+            the label reappears at compact widths, where its own indented
+            child list already makes the group's open/closed state obvious. */}
         <ChevronIcon
           size={13}
           aria-hidden
-          className={`flex-shrink-0 text-mute3 transition-transform ${expanded ? "" : "-rotate-90"}`}
+          className={`flex-shrink-0 text-mute3 transition-transform ${compact ? "hidden lg:block" : ""} ${expanded ? "" : "-rotate-90"}`}
         />
       </button>
       {expanded ? (
@@ -156,24 +193,28 @@ function NavGroup({
                 key={child.href}
                 href={withBranchParam(child.href, branch)}
                 onClick={onNavigate}
-                className={`flex min-h-[38px] items-center gap-2.5 border-l-2 px-3 text-[13px] ${
+                title={child.label}
+                aria-label={child.label}
+                className={`flex min-h-[38px] items-center gap-2.5 border-l-2 px-3 text-[13px] ${rowJustify} ${
                   childActive
                     ? "border-hi bg-[#3a2d24] font-bold text-paper"
                     : "border-transparent text-mute3 hover:bg-[#302620] hover:text-paper"
                 }`}
               >
                 {child.icon ? <child.icon size={15} className="flex-shrink-0" aria-hidden /> : null}
-                <span className="flex-1 truncate">{child.label}</span>
+                <span className={labelClass}>{child.label}</span>
                 {childPending ? (
                   <SpinnerIcon size={13} className="flex-shrink-0 animate-spin text-mute3" aria-hidden />
                 ) : child.reportCategoryId ? (
                   reportBadges[child.reportCategoryId] > 0 ? (
-                    <span className="flex h-[16px] min-w-[16px] flex-shrink-0 items-center justify-center bg-accent px-1 text-[9px] font-bold text-paper">
+                    <span className={BADGE_CLASS}>
                       {reportBadges[child.reportCategoryId] > 9 ? "9+" : reportBadges[child.reportCategoryId]}
                     </span>
                   ) : null
                 ) : child.count !== undefined ? (
-                  <span className="flex-shrink-0 text-[10.5px] text-mute3">{child.count}</span>
+                  <span className={`flex-shrink-0 text-[10.5px] text-mute3 ${compact ? "hidden lg:inline" : ""}`}>
+                    {child.count}
+                  </span>
                 ) : null}
               </PendingLink>
             );

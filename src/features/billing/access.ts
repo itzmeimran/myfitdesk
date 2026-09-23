@@ -166,9 +166,10 @@ export type BillingTone = "neutral" | "warn" | "stop";
  * owner has to act on, not an FYI. */
 const NOTICE_WINDOW_DAYS = 7;
 
-/** Inside this many days, the *trial* pill stops being quiet. Short enough
- * that it still means something when it happens. */
-const TRIAL_URGENT_DAYS = 3;
+/** Inside this many days, the *trial* pill goes from a quiet amber warning to
+ * the same filled/urgent treatment expiry itself gets — the "0–2 days left"
+ * tier a gym owner genuinely needs to act on today, not just notice. */
+const TRIAL_CRITICAL_DAYS = 2;
 
 function plural(n: number, word: string): string {
   return `${n} ${n === 1 ? word : `${word}s`}`;
@@ -253,8 +254,14 @@ export function billingStatusPill(access: BillingAccess, timeZone: string): Bill
   if (access.state === "trialing") {
     const d = access.daysUntilExpiry ?? 0;
     const endsToday = d <= 0;
+    // Three progressive tiers, not just on/off: healthy (>7 days, quiet
+    // sand — same as "Active"), warning (3–7 days, amber outline), urgent
+    // (0–2 days, the same filled/stop treatment an actual expiry gets) — so
+    // the pill's own colour already tells the owner how much time is left,
+    // not just that a trial exists.
+    const tone: BillingTone = endsToday || d <= TRIAL_CRITICAL_DAYS ? "stop" : d <= NOTICE_WINDOW_DAYS ? "warn" : "neutral";
     return {
-      tone: endsToday || d <= TRIAL_URGENT_DAYS ? "warn" : "neutral",
+      tone,
       label: "Trial",
       detail: endsToday ? "Ends today" : `${plural(d, "day")} left`,
       short: endsToday ? "Trial · today" : `Trial · ${d}d`,

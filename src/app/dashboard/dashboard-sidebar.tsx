@@ -38,15 +38,23 @@ export function DashboardSidebar({
   const initials = initialsFor({ firstName, lastName, email });
 
   return (
-    <aside className="hidden md:fixed md:inset-y-0 md:left-0 md:z-10 md:flex md:h-dvh md:w-60 md:flex-shrink-0 md:flex-col md:justify-between md:overflow-y-auto md:border-r-[1.5px] md:border-ink md:bg-ink md:p-4 md:text-paper">
+    // Tablet (md, 768–1023px) gets a compact icon-only rail — 64px, well
+    // under the "don't let the sidebar eat 25–30% of the screen" ceiling
+    // (64/768 ≈ 8%, vs the old fixed 240px which was ≈31% at 768px). Desktop
+    // (lg, 1024px+) keeps the full labelled rail unchanged. NavList's own
+    // `compact` prop drives the matching label/tooltip behaviour inside.
+    <aside className="hidden md:fixed md:inset-y-0 md:left-0 md:z-10 md:flex md:h-dvh md:w-16 md:flex-shrink-0 md:flex-col md:justify-between md:overflow-y-auto md:border-r-[1.5px] md:border-ink md:bg-ink md:px-2 md:py-4 md:text-paper lg:w-60 lg:px-4">
       <div className="flex flex-col gap-6">
-        <span className="flex items-center gap-2.5 px-1.5">
+        <span className="flex items-center justify-center gap-2.5 px-1.5 lg:justify-start">
           <OrgBadge
             logoUrl={organizationLogoUrl ?? null}
             name={organizationName}
             className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center bg-hi text-[10.5px] font-bold text-ink"
           />
-          <span className="truncate text-[10.5px] font-bold uppercase tracking-[0.12em]">
+          <span
+            title={organizationName}
+            className="hidden truncate text-[10.5px] font-bold uppercase tracking-[0.1em] lg:inline"
+          >
             {organizationName}
           </span>
         </span>
@@ -56,16 +64,17 @@ export function DashboardSidebar({
             role={role}
             unreadNotifications={liveUnreadNotifications}
             rowMinHeightClass="min-h-[44px]"
+            compact
           />
         </nav>
       </div>
 
       <div className="flex flex-col gap-3 border-t border-inkline px-1.5 pt-3.5">
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center justify-center gap-2.5 lg:justify-start" title={`${name} · ${role}`}>
           <span className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center bg-hi text-[10.5px] font-bold text-ink">
             {initials}
           </span>
-          <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="hidden min-w-0 flex-col gap-0.5 lg:flex">
             <span className="truncate text-[11.5px] font-bold">{name}</span>
             <span className="truncate text-[10px] capitalize text-mute3">{role}</span>
           </span>
@@ -74,9 +83,10 @@ export function DashboardSidebar({
           <SubmitButton
             icon={SignOutIcon}
             pendingLabel="Signing out…"
+            ariaLabel="Sign out"
             className="min-h-[36px] w-full border border-inkline text-[10px] font-bold text-mute3 hover:border-paper hover:text-paper"
           >
-            Sign out
+            <span className="hidden lg:inline">Sign out</span>
           </SubmitButton>
         </form>
       </div>
