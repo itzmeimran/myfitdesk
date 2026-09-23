@@ -160,6 +160,7 @@ const updateMemberSchema = z.object({
   phone: z.string().trim().min(1, "Enter a mobile number."),
   email: z.string().trim().email("Enter a valid email.").optional().or(z.literal("")),
   gender: z.enum(["male", "female"]).nullish(),
+  whatsappOptOut: z.boolean().optional(),
 });
 
 export type UpdateMemberState = { error: string | null; ok?: boolean };
@@ -175,6 +176,7 @@ export async function updateMember(
     phone: formData.get("phone"),
     email: formData.get("email"),
     gender: formData.get("gender") || null,
+    whatsappOptOut: formData.get("whatsappOptOut") === "on",
   });
 
   if (!parsed.success) {
@@ -207,6 +209,7 @@ export async function updateMember(
       phone_e164: phoneE164,
       email: parsed.data.email || null,
       gender: parsed.data.gender ?? null,
+      whatsapp_opt_out: parsed.data.whatsappOptOut ?? false,
     })
     .eq("id", parsed.data.memberId)
     .eq("organization_id", ctx.organization.id);
@@ -216,7 +219,24 @@ export async function updateMember(
     if (error.code === "23505") {
       return { error: "A member with this phone number already exists." };
     }
-    return { error: `Couldn't update this member: ${error.message}` };
+    // Migration 0075 not applied yet on this deployment — retry without the
+    // new column rather than blocking every member edit on it.
+    if (isMissingColumnError(error)) {
+      const retry = await supabase
+        .from("members")
+        .update({
+          first_name: parsed.data.firstName,
+          last_name: parsed.data.lastName || null,
+          phone_e164: phoneE164,
+          email: parsed.data.email || null,
+          gender: parsed.data.gender ?? null,
+        })
+        .eq("id", parsed.data.memberId)
+        .eq("organization_id", ctx.organization.id);
+      if (retry.error) return { error: `Couldn't update this member: ${retry.error.message}` };
+    } else {
+      return { error: `Couldn't update this member: ${error.message}` };
+    }
   }
 
   revalidatePath("/dashboard/members");

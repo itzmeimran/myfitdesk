@@ -5,6 +5,7 @@ import { formatMinor } from "@/core/money/format";
 import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
 import { getWhatsAppCreditRate, getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
 import { dispatchQueuedWhatsAppMessage, enqueueAutoReceipt, type QueuedMessageRow } from "@/features/whatsapp/queue";
+import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
 
 /**
  * "Is this gym set up to have MyFitDesk send WhatsApp on its behalf, without
@@ -50,9 +51,18 @@ export async function resolveAutoNotificationState(
   supabase: SupabaseClient<Database>,
   organizationId: string,
 ): Promise<AutoNotificationState> {
+  // MyFitDesk's managed sender counts as "connected" for this purpose too —
+  // a gym that never completed Embedded Signup can still turn Auto
+  // Notifications on once it has configured reminder settings (see
+  // updateWhatsAppReminderSettings's upsert). Reusing resolveWhatsAppSender
+  // is what keeps this decision identical to what the actual send path will
+  // do — this function is presentation only, per its own doc comment above.
+  const sender = await resolveWhatsAppSender(supabase, organizationId);
+  if (sender.mode === "none") return { enabled: false, reason: "not_connected" };
+
   const { data: integration, error } = await supabase
     .from("whatsapp_integrations")
-    .select("status, phone_number_id, auto_notifications_enabled, expiry_reminder_enabled, expiry_reminder_days")
+    .select("auto_notifications_enabled, expiry_reminder_enabled, expiry_reminder_days")
     .eq("organization_id", organizationId)
     .maybeSingle();
 
@@ -60,10 +70,10 @@ export async function resolveAutoNotificationState(
     if (isMissingTableError(error) || isMissingColumnError(error)) return { enabled: false, reason: "unavailable" };
     return { enabled: false, reason: "unavailable" };
   }
-  if (!integration || integration.status !== "connected" || !integration.phone_number_id) {
-    return { enabled: false, reason: "not_connected" };
-  }
-  if (!integration.auto_notifications_enabled) return { enabled: false, reason: "disabled" };
+  // A sender resolved (own WABA or managed) but this org has never saved
+  // reminder settings at all — nothing to read, so default to "disabled"
+  // rather than assuming on.
+  if (!integration || !integration.auto_notifications_enabled) return { enabled: false, reason: "disabled" };
 
   // "> 0" is not the right test: a marketing message costs 3, so a balance of
   // 1 is zero deliverable messages for it. Compare against the real rate.
@@ -179,6 +189,7 @@ export async function sendAutoPaymentReceipt(
       member_id: payment.member_id,
       phone_number_e164: member.phone_e164,
       template_name: "payment_success",
+      template_key: "payment_success",
       category: "utility",
       attempts: 0,
       max_attempts: 5,

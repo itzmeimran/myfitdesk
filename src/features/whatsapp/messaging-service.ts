@@ -3,12 +3,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { createClient } from "@/core/db/server-client";
 import { WHATSAPP_TEMPLATES, resolveTemplateVariables, type WhatsAppTemplateKey } from "@/features/whatsapp/templates";
-import { MetaGraphError, sendTemplateMessage } from "@/features/whatsapp/server/graph-client";
-import { resolveSendCredentials } from "@/features/whatsapp/server/token";
-import { loadWhatsAppSecret } from "@/features/whatsapp/server/secrets";
+import { MetaGraphError, sendNamedTemplateMessage, sendTemplateMessage } from "@/features/whatsapp/server/graph-client";
 import { describeMetaError } from "@/features/whatsapp/errors";
 import { checkRateLimit } from "@/core/rate-limit";
 import { consumeWhatsAppCredits, getWhatsAppCreditRate, type WhatsAppMessageCategory } from "@/features/whatsapp/credits";
+import { resolveWhatsAppSender, type ResolvedWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
+import {
+  findManagedMappingForInternalKey,
+  isManagedTemplateSendable,
+} from "@/features/whatsapp/meta-managed-templates";
+import { isMissingColumnError } from "@/core/db/missing-table";
 
 type Client = SupabaseClient<Database>;
 
@@ -19,10 +23,25 @@ export type SendWhatsAppMessageInput = {
   memberId?: string | null;
   recipientPhoneE164: string;
   template: WhatsAppTemplateKey;
+  /** Positional `{{1}}, {{2}}, …` values — what every OWN_WABA send uses
+   * (a gym's own template, whatever shape it was approved with), and the
+   * fallback for a managed send whose mapping is positional-format. */
   variables: string[];
-  /** Determines the credit cost (whatsapp_credit_rates) — defaults to
-   * 'utility', the cheapest and most common category (renewal/expiry/
-   * payment notices are all service messages, not marketing). */
+  /** NAMED `{{variable_name}}` values, keyed by Meta's own approved
+   * parameter names (see meta-managed-templates.ts). Only consulted for a
+   * MANAGED send whose resolved mapping is `parameterFormat: "named"` —
+   * ignored entirely for OWN_WABA, which never has evidence of named-vs-
+   * positional shape for a gym's own template. Optional so every existing
+   * caller (which only ever sends OWN_WABA-shaped positional templates)
+   * needs no change. */
+  namedVariables?: Record<string, string>;
+  /** Determines the credit cost (whatsapp_credit_rates). Ignored for a
+   * MANAGED send with a known mapping — that mapping's own `metaCategory`
+   * is Meta's real, confirmed classification and must not be second-guessed
+   * by a caller-supplied default (spec: "use the actual configured DB
+   * rates... template category should determine the... cost"). Still used
+   * as-is for OWN_WABA, where this app has no way to know a gym's own
+   * template's real Meta category. Defaults to 'utility'. */
   category?: WhatsAppMessageCategory;
   /** Who initiated this send — purely descriptive, for the admin dashboard
    * and reporting; never affects behavior. */
@@ -40,48 +59,144 @@ export type SendWhatsAppMessageInput = {
 
 export type SendWhatsAppMessageResult = { ok: true; messageId: string } | { ok: false; error: string };
 
-type ConnectedIntegration = { phoneNumberId: string };
-
-async function loadConnectedIntegration(
-  supabase: Client,
-  organizationId: string,
-): Promise<{ ok: true; integration: ConnectedIntegration } | { ok: false; error: string }> {
-  const { data: integration, error } = await supabase
-    .from("whatsapp_integrations")
-    .select("status, phone_number_id")
+/**
+ * Whether this member may be sent a WhatsApp message at all — the
+ * consent check every send path must pass before anything else (spec
+ * section 11). `null` (member not found / lookup failed) is treated as
+ * "no consent info available", which blocks the send rather than assuming
+ * consent — same degrade-closed reasoning as
+ * resolveAutoNotificationState's own gating.
+ */
+async function memberHasWhatsAppConsent(supabase: Client, organizationId: string, memberId: string): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("members")
+    .select("whatsapp_opt_out")
     .eq("organization_id", organizationId)
+    .eq("id", memberId)
     .maybeSingle();
-
-  if (error) return { ok: false, error: `Couldn't load the WhatsApp connection: ${error.message}` };
-  if (!integration || integration.status !== "connected" || !integration.phone_number_id) {
-    return { ok: false, error: "WhatsApp isn't connected for this gym yet. Connect it in Settings." };
+  if (error) {
+    // Migration 0075 not applied yet on this deployment — degrade to
+    // "consented" (the pre-0075 behavior for every existing member) rather
+    // than blocking every send because a column doesn't exist yet.
+    if (isMissingColumnError(error)) return true;
+    return false;
   }
-  return { ok: true, integration: { phoneNumberId: integration.phone_number_id } };
+  if (!data) return false;
+  return data.whatsapp_opt_out !== true;
 }
 
+type ResolvedTemplatePayload =
+  | {
+      ok: true;
+      metaTemplateName: string;
+      metaLanguage: string;
+      category: WhatsAppMessageCategory;
+      parameterFormat: "positional" | "named";
+      positionalValues: string[] | null;
+      namedValues: Record<string, string> | null;
+    }
+  | { ok: false; error: string };
+
 /**
- * The one place that actually calls Meta — shared by the synchronous
- * "send now" path (sendWhatsAppMessage) and the queue worker
- * (dispatchQueuedWhatsAppMessage), so credential resolution and the Graph
- * API call itself can never drift between the two.
+ * "Given this internal template key and this resolved sender, what does
+ * this app actually send to Meta?" — the one place that decides between a
+ * gym's own OWN_WABA template (whatever it's named/shaped — trusted as-is,
+ * exactly as before this pass) and MyFitDesk's managed-WABA mapping (only
+ * ever a KNOWN, APPROVED real Meta template — see meta-managed-templates.ts).
+ * Shared by the synchronous send below and the queue's retryable dispatch,
+ * so the two can never resolve a different payload for the same
+ * (template, sender mode) pair.
  */
+export function resolveTemplatePayload(
+  templateKey: WhatsAppTemplateKey,
+  sender: ResolvedWhatsAppSender,
+  input: { variables: string[]; namedVariables?: Record<string, string>; category?: WhatsAppMessageCategory },
+): ResolvedTemplatePayload {
+  if (sender.mode === "own_waba") {
+    let variables: string[];
+    try {
+      variables = resolveTemplateVariables(templateKey, input.variables);
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : "Invalid template variables." };
+    }
+    const templateDef = WHATSAPP_TEMPLATES[templateKey];
+    return {
+      ok: true,
+      metaTemplateName: templateDef.name,
+      metaLanguage: templateDef.language,
+      category: input.category ?? "utility",
+      parameterFormat: "positional",
+      positionalValues: variables,
+      namedValues: null,
+    };
+  }
+
+  // sender.mode === "managed"
+  const mapping = findManagedMappingForInternalKey(templateKey);
+  if (!isManagedTemplateSendable(mapping)) {
+    return {
+      ok: false,
+      error: mapping
+        ? "This message type is waiting for Meta's approval on MyFitDesk's shared WhatsApp number — it can't be sent yet."
+        : "This message type isn't available through MyFitDesk's shared WhatsApp number.",
+    };
+  }
+
+  if (mapping.parameterFormat === "named") {
+    const named = input.namedVariables;
+    if (!named) {
+      return { ok: false, error: "This message is missing the values it needs to send." };
+    }
+    const missing = mapping.namedParameters?.filter((name) => !(name in named)) ?? [];
+    if (missing.length > 0) {
+      return { ok: false, error: `This message is missing required values: ${missing.join(", ")}.` };
+    }
+    return {
+      ok: true,
+      metaTemplateName: mapping.metaTemplateName,
+      metaLanguage: mapping.metaLanguage,
+      category: mapping.metaCategory,
+      parameterFormat: "named",
+      positionalValues: null,
+      namedValues: named,
+    };
+  }
+
+  return {
+    ok: true,
+    metaTemplateName: mapping.metaTemplateName,
+    metaLanguage: mapping.metaLanguage,
+    category: mapping.metaCategory,
+    parameterFormat: "positional",
+    positionalValues: input.variables,
+    namedValues: null,
+  };
+}
+
 async function callMeta(
-  supabase: Client,
-  organizationId: string,
-  integration: ConnectedIntegration,
-  templateDef: (typeof WHATSAPP_TEMPLATES)[WhatsAppTemplateKey],
-  variables: string[],
+  sender: ResolvedWhatsAppSender,
+  payload: Extract<ResolvedTemplatePayload, { ok: true }>,
   recipientPhoneE164: string,
 ): Promise<{ metaMessageId: string }> {
-  const secret = await loadWhatsAppSecret(supabase, organizationId);
-  const { accessToken } = await resolveSendCredentials(secret);
+  if (sender.mode === "none") throw new Error("No WhatsApp sender resolved.");
+
+  if (payload.parameterFormat === "named" && payload.namedValues) {
+    return sendNamedTemplateMessage({
+      phoneNumberId: sender.phoneNumberId,
+      accessToken: sender.accessToken,
+      to: recipientPhoneE164,
+      templateName: payload.metaTemplateName,
+      languageCode: payload.metaLanguage,
+      namedParameters: payload.namedValues,
+    });
+  }
   return sendTemplateMessage({
-    phoneNumberId: integration.phoneNumberId,
-    accessToken,
+    phoneNumberId: sender.phoneNumberId,
+    accessToken: sender.accessToken,
     to: recipientPhoneE164,
-    templateName: templateDef.name,
-    languageCode: templateDef.language,
-    bodyParameters: variables,
+    templateName: payload.metaTemplateName,
+    languageCode: payload.metaLanguage,
+    bodyParameters: payload.positionalValues ?? [],
   });
 }
 
@@ -92,13 +207,16 @@ async function callMeta(
  * so future triggers — membership created/expiring/expired, payment
  * success/failed/reminder, birthday, attendance — only ever need to call
  * this function with a template key and variables, never touch the Graph
- * API, token storage, credits, or template plumbing directly.
+ * API, token storage, credits, sender resolution, or template plumbing
+ * directly.
  *
- * Runs "identify tenant → load integration → verify active → check credits
- * → send → record result → deduct credits" every time. For an *automated,
- * retryable* send (the expiry-reminder cron), use the queue instead —
- * enqueueWhatsAppReminder + dispatchQueuedWhatsAppMessage — which adds
- * backoff/retry on top of this same callMeta/credits core.
+ * Runs "identify tenant → check consent → resolve sender (own gym WABA, or
+ * MyFitDesk's managed WABA as a fallback) → resolve the actual Meta
+ * template for that sender → check credits → send → record result → deduct
+ * credits" every time. For an *automated, retryable* send (the expiry-
+ * reminder cron), use the queue instead — enqueueWhatsAppReminder +
+ * dispatchQueuedWhatsAppMessage — which adds backoff/retry on top of this
+ * same callMeta/credits core.
  */
 export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Promise<SendWhatsAppMessageResult> {
   if (!(await checkRateLimit(`whatsapp:send:${input.organizationId}`, 30, 60 * 1000))) {
@@ -106,18 +224,23 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
   }
 
   const supabase = await createClient();
-  const loaded = await loadConnectedIntegration(supabase, input.organizationId);
-  if (!loaded.ok) return { ok: false, error: loaded.error };
 
-  let variables: string[];
-  try {
-    variables = resolveTemplateVariables(input.template, input.variables);
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : "Invalid template variables." };
+  if (input.memberId) {
+    const consented = await memberHasWhatsAppConsent(supabase, input.organizationId, input.memberId);
+    if (!consented) {
+      return { ok: false, error: "This member has opted out of WhatsApp messages." };
+    }
   }
 
-  const templateDef = WHATSAPP_TEMPLATES[input.template];
-  const category: WhatsAppMessageCategory = input.category ?? "utility";
+  const sender = await resolveWhatsAppSender(supabase, input.organizationId);
+  if (sender.mode === "none") return { ok: false, error: sender.reason };
+
+  const resolved = resolveTemplatePayload(input.template, sender, {
+    variables: input.variables,
+    namedVariables: input.namedVariables,
+    category: input.category,
+  });
+  if (!resolved.ok) return { ok: false, error: resolved.error };
 
   // Insert the message row first (status='processing') so credit
   // consumption has a stable id to key off of before any Meta call is
@@ -128,12 +251,14 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
       organization_id: input.organizationId,
       member_id: input.memberId ?? null,
       phone_number_e164: input.recipientPhoneE164,
-      template_name: templateDef.name,
+      template_name: resolved.metaTemplateName,
+      template_key: input.template,
+      sender_mode: sender.mode,
       message_type: "template",
       status: "processing",
-      category,
+      category: resolved.category,
       origin: input.origin ?? "single",
-      payload: { variables },
+      payload: { variables: resolved.positionalValues ?? [], namedVariables: resolved.namedValues ?? undefined },
       attempts: 1,
       subscription_id: input.subscriptionId ?? null,
       reminder_due_date: input.reminderDueDate ?? null,
@@ -145,8 +270,8 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
     return { ok: false, error: `Couldn't record this WhatsApp message: ${insertError?.message ?? "unknown error"}` };
   }
 
-  const rate = await getWhatsAppCreditRate(supabase, category);
-  const credit = await consumeWhatsAppCredits(supabase, input.organizationId, row.id, category);
+  const rate = await getWhatsAppCreditRate(supabase, resolved.category);
+  const credit = await consumeWhatsAppCredits(supabase, input.organizationId, row.id, resolved.category);
   if (!credit.ok) {
     await supabase
       .from("whatsapp_messages")
@@ -156,7 +281,7 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
   }
 
   try {
-    const result = await callMeta(supabase, input.organizationId, loaded.integration, templateDef, variables, input.recipientPhoneE164);
+    const result = await callMeta(sender, resolved, input.recipientPhoneE164);
 
     await supabase
       .from("whatsapp_messages")

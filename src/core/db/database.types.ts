@@ -217,6 +217,10 @@ export type Database = {
            * legacy full URL for anything written before this existed). */
           id_card_url: string | null;
           id_card_path: string | null;
+          /** migration 0075 — explicit opt-out, defaults false so every
+           * existing member keeps being messaged exactly as before this
+           * column existed. */
+          whatsapp_opt_out: boolean;
           created_at: string;
           updated_at: string;
           deleted_at: string | null;
@@ -237,6 +241,7 @@ export type Database = {
           gender?: "male" | "female" | null;
           id_card_url?: string | null;
           id_card_path?: string | null;
+          whatsapp_opt_out?: boolean;
           deleted_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["members"]["Insert"]>;
@@ -949,6 +954,13 @@ export type Database = {
           subscription_id: string | null;
           payment_id: string | null;
           failed_at: string | null;
+          /** migration 0075 — which number actually sent this message. Null
+           * for a pre-0075 row or one that never reached a send attempt. */
+          sender_mode: "own_waba" | "managed" | null;
+          /** migration 0075 — this app's own internal template key, distinct
+           * from template_name (the literal Meta template name, which can
+           * differ by sender_mode). Null for a pre-0075 row. */
+          template_key: string | null;
         };
         Insert: {
           id?: string;
@@ -978,6 +990,8 @@ export type Database = {
           subscription_id?: string | null;
           payment_id?: string | null;
           failed_at?: string | null;
+          sender_mode?: "own_waba" | "managed" | null;
+          template_key?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["whatsapp_messages"]["Insert"]>;
         Relationships: [];

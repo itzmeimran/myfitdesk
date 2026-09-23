@@ -489,6 +489,7 @@ export default async function MemberDetailPage({
               phone={member.phone_e164}
               email={member.email}
               gender={member.gender}
+              whatsappOptOut={member.whatsapp_opt_out ?? false}
               avatarUrl={avatarDisplayUrl}
               idCardUrl={idCardDisplayUrl}
             />

@@ -9,6 +9,7 @@ import {
   EMPTY_REMINDER_SUMMARY,
   type ReminderRunSummary,
 } from "@/features/whatsapp/expiry-reminders";
+import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
 
 /**
  * Automated WhatsApp membership-expiry reminders.
@@ -88,17 +89,26 @@ export async function GET(request: NextRequest) {
 
   const supabase = createServiceClient();
 
-  // The whole eligibility filter, in one indexed query rather than "load
-  // every gym, then check in application code": connected + the master Auto
+  // Most of the eligibility filter is one indexed query rather than "load
+  // every gym, then check in application code": the master Auto
   // Notifications switch + at least one of the two reminder switches. A gym
-  // failing all of these costs exactly nothing — no member query, no credit
-  // read, no Meta call (spec section 3 and 12).
+  // failing either costs exactly nothing — no member query, no credit read,
+  // no Meta call (spec section 3 and 12).
+  //
+  // Deliberately NOT also filtered to `status = 'connected'` here — a row
+  // can belong to a gym that has never completed Embedded Signup but has
+  // configured reminder settings anyway (updateWhatsAppReminderSettings
+  // upserts, it no longer requires a connected integration), meaning to use
+  // MyFitDesk's managed WhatsApp number. Whether THIS org can actually send
+  // right now (own connected WABA, managed sender, or neither) is resolved
+  // per-org below via resolveWhatsAppSender, the same resolver every send
+  // path uses — so this query and the actual send path can never disagree
+  // about who's eligible.
   const { data: orgs, error: orgsError } = await supabase
     .from("whatsapp_integrations")
     .select(
       "organization_id, expiry_reminder_enabled, expiry_reminder_days, expired_reminder_enabled, organizations(id, name, default_timezone)",
     )
-    .eq("status", "connected")
     .eq("auto_notifications_enabled", true)
     .or("expiry_reminder_enabled.eq.true,expired_reminder_enabled.eq.true");
 
@@ -119,12 +129,19 @@ export async function GET(request: NextRequest) {
     target.skippedNoPhone += result.skippedNoPhone;
     target.skippedRenewed += result.skippedRenewed;
     target.skippedNoCredits += result.skippedNoCredits;
+    target.skippedOptedOut += result.skippedOptedOut;
   };
 
   for (const row of (orgs ?? []) as unknown as EligibleOrgRow[]) {
     const org = row.organizations;
     if (!org) continue;
     try {
+      // No sender at all (never connected, and this deployment has no
+      // managed sender configured either) — costs nothing beyond this one
+      // check, no member/credit work.
+      const sender = await resolveWhatsAppSender(supabase, org.id);
+      if (sender.mode === "none") continue;
+
       if (row.expiry_reminder_enabled) {
         addInto(totals, await enqueueExpiryRemindersForOrganization(supabase, org, row.expiry_reminder_days));
       }

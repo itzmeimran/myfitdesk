@@ -21,6 +21,7 @@ import { resolveSendCredentials } from "@/features/whatsapp/server/token";
 import { loadWhatsAppSecret, saveWhatsAppSecret } from "@/features/whatsapp/server/secrets";
 import { describeMetaError } from "@/features/whatsapp/errors";
 import { checkRateLimit } from "@/core/rate-limit";
+import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
 
 export type WhatsAppActionResult = { error: string | null };
 
@@ -319,19 +320,26 @@ export async function updateWhatsAppReminderSettings(
   }
 
   const supabase = await createClient();
-  const { data: integration, error: loadError } = await supabase
-    .from("whatsapp_integrations")
-    .select("status")
-    .eq("organization_id", ctx.organization.id)
-    .maybeSingle();
-  if (loadError) return { error: `Couldn't load the WhatsApp connection: ${loadError.message}` };
-  if (!integration || integration.status !== "connected") {
-    return { error: "Connect WhatsApp before configuring expiry reminders." };
+  // A gym can configure reminder settings without having connected its own
+  // WABA — MyFitDesk's managed sender (spec sections 4/9) covers it, once
+  // configured on this deployment. resolveWhatsAppSender is the single
+  // place that decides "own WABA, managed, or neither" — reused here so
+  // this check can never disagree with what the reminder cron and the send
+  // path itself will actually do.
+  const sender = await resolveWhatsAppSender(supabase, ctx.organization.id);
+  if (sender.mode === "none") {
+    return { error: "Connect WhatsApp, or ask MyFitDesk to enable managed sending, before configuring expiry reminders." };
   }
 
-  const { error } = await supabase
-    .from("whatsapp_integrations")
-    .update({
+  // Upsert, not update — a gym using ONLY the managed sender may have no
+  // whatsapp_integrations row at all yet (one is only ever created today by
+  // a successful Embedded Signup connect). This is the one place that row
+  // gets created for a gym that has never connected anything, deliberately
+  // with `status` left at its default ('disconnected') rather than implying
+  // a WABA connection that doesn't exist.
+  const { error } = await supabase.from("whatsapp_integrations").upsert(
+    {
+      organization_id: ctx.organization.id,
       auto_notifications_enabled: parsed.data.autoNotifications,
       // Expiry reminders are a sub-switch of the master one. Turning the
       // master off leaves this value untouched rather than clearing it, so
@@ -339,8 +347,9 @@ export async function updateWhatsAppReminderSettings(
       // configured instead of silently resetting it.
       expiry_reminder_enabled: parsed.data.enabled,
       expiry_reminder_days: parsed.data.days,
-    })
-    .eq("organization_id", ctx.organization.id);
+    },
+    { onConflict: "organization_id" },
+  );
   if (error) return { error: `Couldn't save the reminder settings: ${error.message}` };
 
   revalidatePath("/dashboard/whatsapp");

@@ -17,6 +17,25 @@ const serverEnvSchema = z.object({
   // for every org instead of a per-gym stored token — no per-gym token
   // refresh to manage. See CLAUDE.md for how to generate one.
   WHATSAPP_SYSTEM_USER_TOKEN: z.string().min(1).optional(),
+  // MyFitDesk's OWN WhatsApp Business Account — the "managed" sender
+  // (src/features/whatsapp/server/sender-resolution.ts) used when a gym has
+  // NOT connected its own number via Embedded Signup, so it can still send
+  // WhatsApp (consuming the same credits) through MyFitDesk's shared number.
+  // Deliberately separate from the per-gym OWN_WABA path above — never
+  // confuse the two. NEVER hard-code the real production WABA/phone-number
+  // id anywhere in code; both are configured here, read only server-side.
+  // See CLAUDE.md for the confirmed production WABA id and how the
+  // corresponding Phone Number ID was resolved — this app has no way to
+  // discover it on its own (Meta's API returns it, but only to a caller
+  // that already holds a valid access token for this WABA).
+  WHATSAPP_MANAGED_WABA_ID: z.string().min(1).optional(),
+  WHATSAPP_MANAGED_PHONE_NUMBER_ID: z.string().min(1).optional(),
+  // The access token used for managed sends. Optional on its own — when
+  // unset, falls back to WHATSAPP_SYSTEM_USER_TOKEN above (in practice the
+  // same Meta Business very plausibly owns both the Tech Provider System
+  // User and the managed WABA, so one token may already cover both). Set
+  // this explicitly only if the managed WABA needs a distinct token.
+  WHATSAPP_MANAGED_ACCESS_TOKEN: z.string().min(1).optional(),
   // 32 bytes, base64-encoded (e.g. `openssl rand -base64 32`). Only
   // required when WHATSAPP_SYSTEM_USER_TOKEN is unset, since that's the
   // only case where a per-gym access token is ever written to the database.
@@ -156,6 +175,9 @@ const parsed = serverEnvSchema.safeParse({
   META_VERIFY_TOKEN: process.env.META_VERIFY_TOKEN,
   META_GRAPH_API_VERSION: process.env.META_GRAPH_API_VERSION,
   WHATSAPP_SYSTEM_USER_TOKEN: process.env.WHATSAPP_SYSTEM_USER_TOKEN,
+  WHATSAPP_MANAGED_WABA_ID: process.env.WHATSAPP_MANAGED_WABA_ID,
+  WHATSAPP_MANAGED_PHONE_NUMBER_ID: process.env.WHATSAPP_MANAGED_PHONE_NUMBER_ID,
+  WHATSAPP_MANAGED_ACCESS_TOKEN: process.env.WHATSAPP_MANAGED_ACCESS_TOKEN,
   WHATSAPP_TOKEN_ENCRYPTION_KEY: process.env.WHATSAPP_TOKEN_ENCRYPTION_KEY,
   SECRET_ENCRYPTION_KEY: process.env.SECRET_ENCRYPTION_KEY,
   RESEND_SMTP_HOST: process.env.RESEND_SMTP_HOST,
@@ -207,6 +229,9 @@ export const serverEnv = {
   META_VERIFY_TOKEN: parsed.data.META_VERIFY_TOKEN,
   META_GRAPH_API_VERSION: parsed.data.META_GRAPH_API_VERSION,
   WHATSAPP_SYSTEM_USER_TOKEN: parsed.data.WHATSAPP_SYSTEM_USER_TOKEN,
+  WHATSAPP_MANAGED_WABA_ID: parsed.data.WHATSAPP_MANAGED_WABA_ID,
+  WHATSAPP_MANAGED_PHONE_NUMBER_ID: parsed.data.WHATSAPP_MANAGED_PHONE_NUMBER_ID,
+  WHATSAPP_MANAGED_ACCESS_TOKEN: parsed.data.WHATSAPP_MANAGED_ACCESS_TOKEN,
   WHATSAPP_TOKEN_ENCRYPTION_KEY: parsed.data.WHATSAPP_TOKEN_ENCRYPTION_KEY,
   SECRET_ENCRYPTION_KEY: parsed.data.SECRET_ENCRYPTION_KEY,
   RESEND_SMTP_HOST: parsed.data.RESEND_SMTP_HOST,

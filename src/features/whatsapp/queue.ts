@@ -1,14 +1,14 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { WHATSAPP_TEMPLATES, resolveTemplateVariables, type WhatsAppTemplateKey } from "@/features/whatsapp/templates";
-import { MetaGraphError, sendTemplateMessage } from "@/features/whatsapp/server/graph-client";
-import { resolveSendCredentials } from "@/features/whatsapp/server/token";
-import { loadWhatsAppSecret } from "@/features/whatsapp/server/secrets";
+import { WHATSAPP_TEMPLATES, type WhatsAppTemplateKey } from "@/features/whatsapp/templates";
+import { MetaGraphError, sendNamedTemplateMessage, sendTemplateMessage } from "@/features/whatsapp/server/graph-client";
 import { describeMetaError } from "@/features/whatsapp/errors";
 import { consumeWhatsAppCredits, getWhatsAppCreditRate, type WhatsAppMessageCategory } from "@/features/whatsapp/credits";
 import { checkRateLimit } from "@/core/rate-limit";
 import { isMissingFunctionError } from "@/core/db/missing-table";
+import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
+import { resolveTemplatePayload } from "@/features/whatsapp/messaging-service";
 
 /**
  * The retryable half of WhatsApp sending — used only by the automated
@@ -35,6 +35,13 @@ export type QueuedMessageRow = {
   member_id: string | null;
   phone_number_e164: string;
   template_name: string | null;
+  /** This app's own internal template key (migration 0075) — the
+   * dispatcher's preferred way to know which template this row is about,
+   * since template_name is re-resolved per sender mode at dispatch time and
+   * can therefore differ from what was stored at enqueue time. Null for a
+   * row written before this column existed; dispatch falls back to
+   * matching `template_name` against WHATSAPP_TEMPLATES for those. */
+  template_key: string | null;
   category: "utility" | "marketing" | "authentication";
   attempts: number;
   max_attempts: number;
@@ -160,29 +167,68 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
     return { outcome: "retrying", nextAttemptAt };
   };
 
-  const { data: integration, error: integrationError } = await supabase
-    .from("whatsapp_integrations")
-    .select("status, phone_number_id")
-    .eq("organization_id", row.organization_id)
-    .maybeSingle();
-  if (integrationError) return fail(`Couldn't load the WhatsApp connection: ${integrationError.message}`);
-  if (!integration || integration.status !== "connected" || !integration.phone_number_id) {
-    return fail("WhatsApp isn't connected for this gym anymore.");
+  // Re-checked at dispatch time, not just at enqueue: a member can opt out
+  // of WhatsApp between the day this reminder was queued and the moment it
+  // is actually attempted — this is what stops that race from sending
+  // anyway (spec section 11). Deliberately narrow — only an EXPLICIT
+  // whatsapp_opt_out=true skips. Every row reaching this queue was created
+  // by this app's own trusted enqueue code (expiry-reminders.ts,
+  // auto-notifications.ts), which already resolved a real member in this
+  // exact organization before enqueuing — "no matching member row" here
+  // would mean that data changed underneath an already-valid row (a rare
+  // edge case, not the common "member not found" the client-facing
+  // memberHasWhatsAppConsent in messaging-service.ts has to defend against),
+  // so it is not treated as a consent failure and falls through to whatever
+  // the rest of dispatch naturally does with it.
+  if (row.member_id) {
+    const { data: member, error: memberError } = await supabase
+      .from("members")
+      .select("whatsapp_opt_out")
+      .eq("organization_id", row.organization_id)
+      .eq("id", row.member_id)
+      .maybeSingle();
+    if (!memberError && member?.whatsapp_opt_out === true) {
+      return skip("This member has opted out of WhatsApp messages.");
+    }
   }
 
-  const templateKey = (Object.keys(WHATSAPP_TEMPLATES) as WhatsAppTemplateKey[]).find(
-    (key) => WHATSAPP_TEMPLATES[key].name === row.template_name,
-  );
+  // Resolved fresh on every dispatch — not trusted from enqueue time — since
+  // an org's sender can change between the two (e.g. it connects its own
+  // WABA while a reminder is still queued).
+  const sender = await resolveWhatsAppSender(supabase, row.organization_id);
+  if (sender.mode === "none") return fail(sender.reason);
+
+  // `template_key` (migration 0075) is the app's own internal key, preferred
+  // over matching `template_name` — a row written under MANAGED mode has
+  // `template_name` set to the real Meta name (e.g.
+  // "membership_expiry_reminder"), which WHATSAPP_TEMPLATES has no entry
+  // for at all. Rows written before 0075 fall back to the old
+  // name-matching lookup.
+  const templateKey =
+    (row.template_key as WhatsAppTemplateKey | null) ??
+    (Object.keys(WHATSAPP_TEMPLATES) as WhatsAppTemplateKey[]).find((key) => WHATSAPP_TEMPLATES[key].name === row.template_name);
   if (!templateKey) return fail(`Unknown WhatsApp template "${row.template_name}".`);
 
   const rawVariables = row.payload && Array.isArray((row.payload as { variables?: unknown }).variables)
     ? ((row.payload as { variables: unknown[] }).variables as string[])
     : [];
-  let variables: string[];
-  try {
-    variables = resolveTemplateVariables(templateKey, rawVariables);
-  } catch (err) {
-    return fail(err instanceof Error ? err.message : "Invalid template variables.");
+  const rawNamedVariables =
+    row.payload && typeof (row.payload as { namedVariables?: unknown }).namedVariables === "object"
+      ? ((row.payload as { namedVariables: Record<string, string> }).namedVariables ?? undefined)
+      : undefined;
+
+  const resolved = resolveTemplatePayload(templateKey, sender, {
+    variables: rawVariables,
+    namedVariables: rawNamedVariables,
+    category: row.category,
+  });
+  if (!resolved.ok) {
+    // A managed mapping that isn't approved yet is the same shape as
+    // "never attempted, never charged" as insufficient credits — retrying
+    // it costs nothing, and once Meta approves the template a fresh
+    // enqueue can pick it straight back up (the dedupe index excludes
+    // status='skipped').
+    return skip(resolved.error);
   }
 
   // Credits are spent once, on the first attempt only — a retry reuses the
@@ -190,26 +236,33 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
   // message_id) would no-op anyway, but skipping the call entirely on a
   // retry avoids an extra round trip for the common case.
   if (row.attempts === 0) {
-    const credit = await consumeWhatsAppCredits(supabase, row.organization_id, row.id, row.category);
+    const credit = await consumeWhatsAppCredits(supabase, row.organization_id, row.id, resolved.category);
     // Running out of credits is not a delivery failure — nothing was sent and
     // nothing was charged — so it must not burn the dedupe key. See `skip`.
     if (!credit.ok) return credit.insufficientCredits ? skip(credit.error) : fail(credit.error);
   }
 
-  const templateDef = WHATSAPP_TEMPLATES[templateKey];
   try {
-    const secret = await loadWhatsAppSecret(supabase, row.organization_id);
-    const { accessToken } = await resolveSendCredentials(secret);
-    const result = await sendTemplateMessage({
-      phoneNumberId: integration.phone_number_id,
-      accessToken,
-      to: row.phone_number_e164,
-      templateName: templateDef.name,
-      languageCode: templateDef.language,
-      bodyParameters: variables,
-    });
+    const result =
+      resolved.parameterFormat === "named" && resolved.namedValues
+        ? await sendNamedTemplateMessage({
+            phoneNumberId: sender.phoneNumberId,
+            accessToken: sender.accessToken,
+            to: row.phone_number_e164,
+            templateName: resolved.metaTemplateName,
+            languageCode: resolved.metaLanguage,
+            namedParameters: resolved.namedValues,
+          })
+        : await sendTemplateMessage({
+            phoneNumberId: sender.phoneNumberId,
+            accessToken: sender.accessToken,
+            to: row.phone_number_e164,
+            templateName: resolved.metaTemplateName,
+            languageCode: resolved.metaLanguage,
+            bodyParameters: resolved.positionalValues ?? [],
+          });
 
-    const rate = await getWhatsAppCreditRate(supabase, row.category);
+    const rate = await getWhatsAppCreditRate(supabase, resolved.category);
     await supabase
       .from("whatsapp_messages")
       .update({
@@ -219,6 +272,10 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
         attempts: attemptNumber,
         credits_used: rate,
         next_attempt_at: null,
+        // Reflects what was ACTUALLY sent, which can differ from what was
+        // recorded at enqueue time if sender mode changed in between.
+        template_name: resolved.metaTemplateName,
+        sender_mode: sender.mode,
       })
       .eq("id", row.id);
 
@@ -326,6 +383,13 @@ export type EnqueueReminderInput = {
    * offsetDays. */
   templateKey?: "membership_expiry" | "membership_expired";
   variables: string[];
+  /** NAMED values for the managed-WABA mapping of this template (see
+   * meta-managed-templates.ts), stored alongside `variables` so a dispatch
+   * that resolves to MANAGED sender mode has what it needs — only
+   * consulted then; an OWN_WABA dispatch uses `variables` exactly as
+   * before. Optional: a template with no managed mapping (e.g.
+   * `membership_expired`, unmapped as of this pass) simply never uses it. */
+  namedVariables?: Record<string, string>;
 };
 
 export type EnqueueOutcome = "queued" | "duplicate";
@@ -351,20 +415,25 @@ export async function enqueueWhatsAppReminder(
   supabase: Client,
   input: EnqueueReminderInput,
 ): Promise<EnqueueOutcome | { error: string }> {
-  const templateDef = WHATSAPP_TEMPLATES[input.templateKey ?? "membership_expiry"];
+  const templateKey = input.templateKey ?? "membership_expiry";
+  const templateDef = WHATSAPP_TEMPLATES[templateKey];
   const { error } = await supabase.from("whatsapp_messages").insert({
     organization_id: input.organizationId,
     member_id: input.memberId,
     subscription_id: input.subscriptionId,
     phone_number_e164: input.phoneNumberE164,
+    // Best-guess default for the admin table before dispatch ever runs —
+    // dispatch overwrites this with whichever real name it actually sent
+    // once it resolves the sender fresh (see dispatchQueuedWhatsAppMessage).
     template_name: templateDef.name,
+    template_key: templateKey,
     message_type: "template",
     status: "queued",
     category: input.category ?? "utility",
     origin: "cron_reminder",
     reminder_due_date: input.reminderDueDate,
     reminder_offset_days: input.offsetDays,
-    payload: { variables: input.variables },
+    payload: { variables: input.variables, namedVariables: input.namedVariables ?? undefined },
     max_attempts: 5,
   });
 
@@ -410,6 +479,7 @@ export async function enqueueAutoReceipt(
       payment_id: input.paymentId,
       phone_number_e164: input.phoneNumberE164,
       template_name: templateDef.name,
+      template_key: "payment_success",
       message_type: "template",
       // Inserted already claimed, not 'queued'. The caller dispatches this
       // row inline on the same request; a queue cron running at that exact
