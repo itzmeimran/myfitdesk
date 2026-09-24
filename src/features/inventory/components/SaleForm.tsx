@@ -1,166 +1,89 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { recordSale, type SaleFormState } from "../actions";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { SaleIcon, CashIcon, CardIcon } from "@/core/ui/icons";
+import { formatMinor, toMinorUnits } from "@/core/money/format";
 import { MemberPicker } from "./MemberPicker";
 import type { ProductRow } from "../queries";
 
 const initialState: SaleFormState = { error: null };
 const fieldClass = "border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink";
-
-const METHODS: { value: "cash" | "upi" | "card" | "bank_transfer" | "cheque"; label: string }[] = [
-  { value: "cash", label: "Cash" },
-  { value: "upi", label: "UPI" },
-  { value: "card", label: "Card" },
-  { value: "bank_transfer", label: "Bank transfer" },
+const labelClass = "flex flex-col gap-1 text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute";
+const METHODS = [
+  { value: "cash", label: "Cash" }, { value: "upi", label: "UPI" },
+  { value: "card", label: "Card" }, { value: "bank_transfer", label: "Bank transfer" },
   { value: "cheque", label: "Cheque" },
-];
+] as const;
 
 export function SaleForm({ product, onSuccess }: { product: ProductRow; onSuccess?: () => void }) {
   const [state, formAction, pending] = useActionState(recordSale, initialState);
   const formRef = useRef<HTMLFormElement>(null);
   const wasPending = useRef(false);
+  const reactId = useId();
+  const [submission, setSubmission] = useState(0);
   const [method, setMethod] = useState<(typeof METHODS)[number]["value"]>("cash");
-
-  // Live, read-only discount % — computed from quantity/selling-price/
-  // discount as they're typed, never entered directly (per the requirement:
-  // the owner enters ₹, the % is derived, not the other way round).
+  const [discountMode, setDiscountMode] = useState<"amount" | "percent">("amount");
   const [quantity, setQuantity] = useState("1");
-  const [unitPriceRupees, setUnitPriceRupees] = useState((product.selling_price_minor / 100).toFixed(2));
-  const [discountRupees, setDiscountRupees] = useState("");
-  const qty = Math.max(0, Number(quantity) || 0);
-  const unitPrice = Math.max(0, Number(unitPriceRupees) || 0);
-  const discount = Math.max(0, Number(discountRupees) || 0);
-  const grossTotal = qty * unitPrice;
-  const discountPercent = grossTotal > 0 ? Math.min(100, (discount / grossTotal) * 100) : 0;
-  const finalTotal = Math.max(0, grossTotal - discount);
-  const discountExceedsPrice = grossTotal > 0 && discount > grossTotal;
+  const [unitPrice, setUnitPrice] = useState((product.selling_price_minor / 100).toFixed(2));
+  const [discountValue, setDiscountValue] = useState("");
+  const [gstPercent, setGstPercent] = useState(product.gst_enabled && product.gst_percent !== null ? String(product.gst_percent) : "");
+  const qty = Number(quantity);
+  const unitMinor = toMinorUnits(unitPrice) ?? 0;
+  const subtotalMinor = Number.isInteger(qty) && qty > 0 ? qty * unitMinor : 0;
+  const discountMinor = discountMode === "percent"
+    ? Math.round(subtotalMinor * Math.max(0, Number(discountValue) || 0) / 100)
+    : (toMinorUnits(discountValue || "0") ?? 0);
+  const discountInvalid = discountMode === "percent" ? Number(discountValue) > 100 : discountMinor > subtotalMinor;
+  const baseMinor = Math.max(0, subtotalMinor - discountMinor);
+  const gstMinor = Math.round(baseMinor * Math.max(0, Number(gstPercent) || 0) / 100);
+  const totalMinor = baseMinor + gstMinor;
+  const stockInvalid = Number.isFinite(qty) && qty > product.current_stock;
+  const outOfStock = product.current_stock <= 0;
 
   useEffect(() => {
     if (wasPending.current && !pending && !state.error) {
       formRef.current?.reset();
       setQuantity("1");
-      setUnitPriceRupees((product.selling_price_minor / 100).toFixed(2));
-      setDiscountRupees("");
+      setUnitPrice((product.selling_price_minor / 100).toFixed(2));
+      setDiscountValue("");
+      setSubmission((value) => value + 1);
       onSuccess?.();
     }
     wasPending.current = pending;
   }, [pending, state.error, onSuccess, product.selling_price_minor]);
 
-  const outOfStock = product.current_stock <= 0;
-
   return (
     <form ref={formRef} action={formAction} className="flex flex-col gap-3">
       <input type="hidden" name="productId" value={product.id} />
       <input type="hidden" name="paymentMethod" value={method} />
-      <p className="text-[11px] text-mute">{product.current_stock} in stock right now.</p>
-
-      {outOfStock ? (
-        <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
-          This product is out of stock. Record a purchase before selling more.
-        </p>
-      ) : (
+      <input type="hidden" name="discountMode" value={discountMode} />
+      <input type="hidden" name="idempotencyKey" value={`sale:${product.id}:${reactId}:${submission}`} />
+      <p className="text-[11px] text-mute">Available: {product.current_stock} units.</p>
+      {outOfStock ? <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">This product is out of stock. Record a purchase before selling more.</p> : (
         <>
-          <div className="grid grid-cols-2 gap-2.5">
-            <input
-              name="quantity"
-              type="number"
-              min="1"
-              max={product.current_stock}
-              placeholder="Quantity *"
-              required
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-              className={fieldClass}
-            />
-            <input
-              name="unitPriceRupees"
-              placeholder="Selling price (₹) *"
-              required
-              value={unitPriceRupees}
-              onChange={(e) => setUnitPriceRupees(e.target.value)}
-              className={fieldClass}
-            />
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <label className={labelClass}>Quantity *<input name="quantity" type="number" inputMode="numeric" min="1" max={product.current_stock} required value={quantity} onChange={(e) => setQuantity(e.target.value)} className={`${fieldClass} normal-case tracking-normal`} /></label>
+            <label className={labelClass}>Unit selling price *<span className="flex border-[1.5px] border-line bg-paper focus-within:border-ink"><span className="flex items-center border-r border-line px-3 text-[13px]">₹</span><input name="unitPriceRupees" inputMode="decimal" required value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-[13px] normal-case tracking-normal outline-none" /></span></label>
           </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <input
-              name="discountRupees"
-              placeholder="Discount (₹, optional)"
-              value={discountRupees}
-              onChange={(e) => setDiscountRupees(e.target.value)}
-              aria-invalid={discountExceedsPrice}
-              className={discountExceedsPrice ? `${fieldClass} border-accent` : fieldClass}
-            />
-            <input
-              name="gstPercent"
-              type="number"
-              step="0.01"
-              min="0"
-              max="100"
-              placeholder="GST % (optional)"
-              defaultValue={product.gst_enabled && product.gst_percent !== null ? String(product.gst_percent) : ""}
-              className={fieldClass}
-            />
-          </div>
-
-          {discount > 0 || grossTotal > 0 ? (
-            <div className="flex flex-col gap-1 border-[1.5px] border-line bg-sand/40 px-3 py-2 text-[11.5px]">
-              <div className="flex items-center justify-between text-mute">
-                <span>Discount %</span>
-                <span className="font-bold text-ink">{discountPercent.toFixed(1)}%</span>
-              </div>
-              <div className="flex items-center justify-between text-mute">
-                <span>Final amount</span>
-                <span className="font-bold text-ink">₹{finalTotal.toFixed(2)}</span>
-              </div>
-            </div>
-          ) : null}
-          {discountExceedsPrice ? (
-            <p className="text-[11px] font-medium text-accent">
-              Discount can&apos;t be more than the selling price.
-            </p>
-          ) : null}
-
+          {stockInvalid ? <p className="text-[11px] font-medium text-accent">Only {product.current_stock} units are currently available.</p> : null}
+          <label className={labelClass}>Discount<div className="grid grid-cols-[auto_minmax(0,1fr)]"><span className="flex border-[1.5px] border-r-0 border-line"><button type="button" onClick={() => setDiscountMode("amount")} className={`min-h-[42px] px-3 ${discountMode === "amount" ? "bg-ink text-paper" : "bg-paper text-mute"}`}>₹</button><button type="button" onClick={() => setDiscountMode("percent")} className={`min-h-[42px] px-3 ${discountMode === "percent" ? "bg-ink text-paper" : "bg-paper text-mute"}`}>%</button></span><input name="discountValue" inputMode="decimal" placeholder={discountMode === "amount" ? "Amount" : "Percentage"} value={discountValue} onChange={(e) => setDiscountValue(e.target.value)} className={`${fieldClass} normal-case tracking-normal`} /></div></label>
+          {discountInvalid ? <p className="text-[11px] font-medium text-accent">Discount can&apos;t be more than the subtotal.</p> : null}
+          <label className={labelClass}>GST<input name="gstPercent" type="number" inputMode="decimal" min="0" max="100" step="0.01" placeholder="GST percentage (optional)" value={gstPercent} onChange={(e) => setGstPercent(e.target.value)} className={`${fieldClass} normal-case tracking-normal`} /></label>
           <MemberPicker />
-
-          <div className="grid grid-cols-5 gap-1.5">
-            {METHODS.map((m) => (
-              <button
-                key={m.value}
-                type="button"
-                onClick={() => setMethod(m.value)}
-                className={`flex min-h-[42px] items-center justify-center gap-1 border-[1.5px] px-1 text-[10px] font-bold uppercase ${
-                  method === m.value ? "border-ink bg-ink text-paper" : "border-line text-mute"
-                }`}
-              >
-                {m.value === "cash" ? <CashIcon size={13} aria-hidden /> : null}
-                {m.value === "card" ? <CardIcon size={13} aria-hidden /> : null}
-                {m.label}
-              </button>
-            ))}
+          <div className="flex flex-col gap-1"><span className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute">Payment method *</span><div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">{METHODS.map((m) => <button key={m.value} type="button" onClick={() => setMethod(m.value)} className={`flex min-h-[42px] items-center justify-center gap-1 border-[1.5px] px-1 text-[10px] font-bold uppercase ${method === m.value ? "border-ink bg-ink text-paper" : "border-line text-mute"}`}>{m.value === "cash" ? <CashIcon size={13} aria-hidden /> : null}{m.value === "card" ? <CardIcon size={13} aria-hidden /> : null}{m.label}</button>)}</div></div>
+          <label className={labelClass}>Notes<textarea name="notes" placeholder="Optional sale notes" rows={2} className={`${fieldClass} resize-none normal-case tracking-normal`} /></label>
+          <div className="flex flex-col gap-1 border-[1.5px] border-line bg-sand/40 px-3 py-2.5 text-[11.5px]">
+            <div className="flex justify-between"><span>Subtotal</span><strong>{formatMinor(subtotalMinor, product.currency)}</strong></div>
+            <div className="flex justify-between"><span>Discount</span><strong>-{formatMinor(Math.min(discountMinor, subtotalMinor), product.currency)}</strong></div>
+            <div className="flex justify-between"><span>GST</span><strong>{formatMinor(gstMinor, product.currency)}</strong></div>
+            <div className="mt-1 flex justify-between border-t border-line pt-1 font-bold"><span>Total</span><span>{formatMinor(totalMinor, product.currency)}</span></div>
           </div>
-
-          <textarea name="notes" placeholder="Notes (optional)" rows={2} className={`${fieldClass} resize-none`} />
         </>
       )}
-
-      {state.error ? (
-        <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
-          {state.error}
-        </p>
-      ) : null}
-
-      <button
-        type="submit"
-        disabled={pending || outOfStock || discountExceedsPrice}
-        className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
-      >
-        <ButtonLabel icon={SaleIcon} pending={pending}>
-          {pending ? "Recording…" : "Record sale"}
-        </ButtonLabel>
-      </button>
+      {state.error ? <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">{state.error}</p> : null}
+      <button type="submit" disabled={pending || outOfStock || stockInvalid || discountInvalid} className="flex min-h-[46px] items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"><ButtonLabel icon={SaleIcon} pending={pending}>{pending ? "Recording sale…" : "Record sale"}</ButtonLabel></button>
     </form>
   );
 }

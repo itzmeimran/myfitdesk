@@ -4,12 +4,60 @@ import type { Database } from "@/core/db/database.types";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { addDaysToIsoDate } from "@/core/dates/add-days";
 import { startOfZonedDayUtcIso } from "@/core/dates/timezone";
-import { isMissingTableError } from "@/core/db/missing-table";
+import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
+import { isExpiringSoon, isLowStock, STOCK_EXPIRY_HORIZON_DAYS } from "./status";
 
-export type ProductRow = Database["public"]["Tables"]["inventory_products"]["Row"];
+type ProductDatabaseRow = Database["public"]["Tables"]["inventory_products"]["Row"];
+export type ProductRow = ProductDatabaseRow & { next_batch_expiry: string | null };
 export type PurchaseRow = Database["public"]["Tables"]["inventory_purchases"]["Row"];
 export type SaleRow = Database["public"]["Tables"]["inventory_sales"]["Row"];
 export type TransactionRow = Database["public"]["Tables"]["inventory_transactions"]["Row"];
+export type StockMovementRow = TransactionRow & {
+  actor_name: string | null;
+  detail: {
+    occurred_on: string | null;
+    unit_price_minor: number | null;
+    total_minor: number | null;
+    party: string | null;
+    payment_method: string | null;
+    notes: string | null;
+    expiry_date: string | null;
+    reference: string | null;
+    expense_linked: boolean;
+    receipt_path: string | null;
+  } | null;
+};
+
+async function nextBatchExpiries(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+  productIds: string[],
+): Promise<Map<string, string>> {
+  if (productIds.length === 0) return new Map();
+  const { data, error } = await supabase
+    .from("inventory_purchases")
+    .select("product_id, expiry_date, remaining_quantity")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .in("product_id", productIds)
+    .gt("remaining_quantity", 0)
+    .not("expiry_date", "is", null)
+    .order("expiry_date", { ascending: true });
+  if (error) {
+    if (isMissingColumnError(error)) return new Map();
+    throw new Error(`Failed to load batch expiry: ${error.message}`);
+  }
+  const result = new Map<string, string>();
+  for (const row of data ?? []) {
+    if (row.expiry_date && !result.has(row.product_id)) result.set(row.product_id, row.expiry_date);
+  }
+  return result;
+}
+
+function withBatchExpiry(row: ProductDatabaseRow, expiries: Map<string, string>): ProductRow {
+  return { ...row, next_batch_expiry: expiries.get(row.id) ?? null };
+}
 
 export async function listProducts(
   supabase: SupabaseClient<Database>,
@@ -32,7 +80,9 @@ export async function listProducts(
   if (error) {
     throw new Error(`Failed to load products: ${error.message}`);
   }
-  return data ?? [];
+  const rows = data ?? [];
+  const expiries = await nextBatchExpiries(supabase, organizationId, branchId, rows.map((row) => row.id));
+  return rows.map((row) => withBatchExpiry(row, expiries));
 }
 
 export type MemberPurchaseRow = {
@@ -133,7 +183,9 @@ export async function getProduct(
   if (error) {
     throw new Error(`Failed to load this product: ${error.message}`);
   }
-  return data;
+  if (!data) return null;
+  const expiries = await nextBatchExpiries(supabase, organizationId, branchId, [data.id]);
+  return withBatchExpiry(data, expiries);
 }
 
 /** The full stock ledger for one product, newest first — this alone is the
@@ -145,7 +197,7 @@ export async function listProductTransactions(
   branchId: string,
   productId: string,
   limit = 100,
-): Promise<TransactionRow[]> {
+): Promise<StockMovementRow[]> {
   const { data, error } = await supabase
     .from("inventory_transactions")
     .select("*")
@@ -158,7 +210,66 @@ export async function listProductTransactions(
   if (error) {
     throw new Error(`Failed to load stock history: ${error.message}`);
   }
-  return data ?? [];
+  const rows = data ?? [];
+  const purchaseIds = rows.filter((row) => row.reference_table === "inventory_purchases" && row.reference_id).map((row) => row.reference_id as string);
+  const saleIds = rows.filter((row) => row.reference_table === "inventory_sales" && row.reference_id).map((row) => row.reference_id as string);
+  const actorIds = [...new Set(rows.map((row) => row.created_by).filter((id): id is string => Boolean(id)))];
+
+  const [purchasesResult, salesResult, actorsResult] = await Promise.all([
+    purchaseIds.length > 0
+      ? supabase.from("inventory_purchases").select("id, unit_cost_minor, total_cost_minor, supplier, purchase_date, expiry_date, reference, notes, expense_id, receipt_path").eq("organization_id", organizationId).in("id", purchaseIds)
+      : Promise.resolve({ data: [], error: null }),
+    saleIds.length > 0
+      ? supabase.from("inventory_sales").select("id, member_id, unit_price_minor, final_amount_minor, payment_method, sale_date, notes").eq("organization_id", organizationId).in("id", saleIds)
+      : Promise.resolve({ data: [], error: null }),
+    actorIds.length > 0
+      ? supabase.from("staff_memberships").select("user_id, first_name, last_name").eq("organization_id", organizationId).in("user_id", actorIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
+  if (purchasesResult.error && !isMissingColumnError(purchasesResult.error)) throw new Error(`Failed to load purchase details: ${purchasesResult.error.message}`);
+  if (salesResult.error) throw new Error(`Failed to load sale details: ${salesResult.error.message}`);
+
+  const purchases = new Map((purchasesResult.data ?? []).map((row) => [row.id, row]));
+  const sales = new Map((salesResult.data ?? []).map((row) => [row.id, row]));
+  const memberIds = [...new Set([...sales.values()].map((row) => row.member_id).filter((id): id is string => Boolean(id)))];
+  const membersResult = memberIds.length > 0
+    ? await supabase.from("members").select("id, first_name, last_name, member_code").eq("organization_id", organizationId).in("id", memberIds)
+    : { data: [], error: null };
+  const members = new Map((membersResult.data ?? []).map((member) => [member.id, member]));
+  const actors = new Map((actorsResult.data ?? []).map((actor) => [actor.user_id, [actor.first_name, actor.last_name].filter(Boolean).join(" ") || "Staff member"]));
+
+  return rows.map((row) => {
+    const purchase = row.reference_id ? purchases.get(row.reference_id) : undefined;
+    const sale = row.reference_id ? sales.get(row.reference_id) : undefined;
+    const member = sale?.member_id ? members.get(sale.member_id) : undefined;
+    return {
+      ...row,
+      actor_name: row.created_by ? actors.get(row.created_by) ?? null : null,
+      detail: purchase ? {
+        occurred_on: purchase.purchase_date,
+        unit_price_minor: purchase.unit_cost_minor,
+        total_minor: purchase.total_cost_minor,
+        party: purchase.supplier ? `Supplier: ${purchase.supplier}` : null,
+        payment_method: null,
+        notes: purchase.notes,
+        expiry_date: purchase.expiry_date,
+        reference: purchase.reference,
+        expense_linked: Boolean(purchase.expense_id),
+        receipt_path: purchase.receipt_path,
+      } : sale ? {
+        occurred_on: sale.sale_date,
+        unit_price_minor: sale.unit_price_minor,
+        total_minor: sale.final_amount_minor,
+        party: member ? `${member.first_name} ${member.last_name ?? ""}`.trim() + ` · ${member.member_code}` : "Walk-in customer",
+        payment_method: sale.payment_method,
+        notes: sale.notes,
+        expiry_date: null,
+        reference: null,
+        expense_linked: false,
+        receipt_path: null,
+      } : null,
+    };
+  });
 }
 
 export async function listRecentSales(
@@ -357,30 +468,6 @@ export async function getProductSalesBreakdown(
     .sort((a, b) => b.revenueMinor - a.revenueMinor);
 }
 
-/** How far ahead a product counts as "expiring soon", everywhere it is
- * asked. */
-export const STOCK_EXPIRY_HORIZON_DAYS = 30;
-
-/** The two "this product needs attention" rules, as pure predicates so the
- * Inventory dashboard and Overview's alert strip cannot drift into
- * disagreeing about which products they mean. Both assume an *active*
- * product — an archived or soft-deleted one is filtered out before it gets
- * here, since neither is on sale to run short of. */
-export function isLowStock(p: { current_stock: number; low_stock_threshold: number }): boolean {
-  return p.current_stock <= p.low_stock_threshold;
-}
-
-export function isExpiringSoon(
-  p: { expiry_date: string | null },
-  todayIso: string,
-  horizonIso: string,
-): boolean {
-  // Already-expired stock is deliberately excluded: it is a write-off, not a
-  // "sell it before it goes" prompt, and the Inventory screen reports it
-  // separately.
-  return p.expiry_date !== null && p.expiry_date >= todayIso && p.expiry_date <= horizonIso;
-}
-
 export type InventoryDashboardStats = {
   totalProducts: number;
   totalQuantity: number;
@@ -411,7 +498,7 @@ export async function getInventoryDashboardStats(
   const [productsResult, todaySalesResult, monthSalesResult] = await Promise.all([
     supabase
       .from("inventory_products")
-      .select("current_stock, average_cost_minor, low_stock_threshold, expiry_date, status")
+      .select("id, current_stock, average_cost_minor, low_stock_threshold, expiry_date, status")
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
       .is("deleted_at", null),
@@ -433,7 +520,11 @@ export async function getInventoryDashboardStats(
   if (todaySalesResult.error) throw new Error(`Failed to load today's sales: ${todaySalesResult.error.message}`);
   if (monthSalesResult.error) throw new Error(`Failed to load this month's sales: ${monthSalesResult.error.message}`);
 
-  const activeProducts = (productsResult.data ?? []).filter((p) => p.status === "active");
+  const productRows = productsResult.data ?? [];
+  const batchExpiries = await nextBatchExpiries(supabase, organizationId, branchId, productRows.map((p) => p.id));
+  const activeProducts = productRows
+    .filter((p) => p.status === "active")
+    .map((p) => ({ ...p, next_batch_expiry: batchExpiries.get(p.id) ?? null }));
   const totalQuantity = activeProducts.reduce((sum, p) => sum + p.current_stock, 0);
   const inventoryValueMinor = activeProducts.reduce(
     (sum, p) => sum + p.current_stock * p.average_cost_minor,
@@ -490,7 +581,7 @@ export async function getInventoryAlertCounts(
 
   const { data, error } = await supabase
     .from("inventory_products")
-    .select("current_stock, low_stock_threshold, expiry_date")
+    .select("id, current_stock, low_stock_threshold, expiry_date")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .eq("status", "active")
@@ -501,7 +592,9 @@ export async function getInventoryAlertCounts(
   // nothing to be alerted about.
   if (error) return { lowStock: 0, expiringSoon: 0 };
 
-  const products = data ?? [];
+  const rows = data ?? [];
+  const expiries = await nextBatchExpiries(supabase, organizationId, branchId, rows.map((p) => p.id));
+  const products = rows.map((p) => ({ ...p, next_batch_expiry: expiries.get(p.id) ?? null }));
   return {
     lowStock: products.filter(isLowStock).length,
     expiringSoon: products.filter((p) => isExpiringSoon(p, todayIso, horizonIso)).length,

@@ -20,6 +20,12 @@ import {
   MAX_PRODUCT_IMAGE_UPLOAD_BYTES,
   PRODUCT_IMAGE_MAX_SIZE_LABEL,
 } from "@/core/storage/product-image-limits";
+import { processReceiptFile } from "@/core/storage/process-receipt-file";
+import {
+  deleteExpenseReceiptObject,
+  inventoryPurchaseReceiptKey,
+  uploadExpenseReceipt,
+} from "@/core/storage/expense-receipt-storage";
 import { PRODUCT_CATEGORY_KEYS } from "./categories";
 import {
   AMOUNT_OUT_OF_RANGE,
@@ -36,6 +42,11 @@ function parseMoney(raw: string): number | null {
   if (minor === null || minor < 0 || !isAcceptableAmountMinor(minor)) return null;
   return minor;
 }
+
+const optionalIsoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid date.")
+  .nullish();
 
 /** The picked image, compressed and validated — or null when none was
  * chosen. An empty <input type="file"> still submits a zero-byte File, which
@@ -100,7 +111,7 @@ const productFieldsSchema = z.object({
   gstEnabled: z.coerce.boolean().optional(),
   gstPercent: gstPercentField().nullish(),
   lowStockThreshold: z.coerce.number().int().min(0).max(100_000).optional(),
-  expiryDate: z.string().nullish(),
+  expiryDate: optionalIsoDate,
 });
 
 export type ProductFormState = { error: string | null };
@@ -168,6 +179,14 @@ export async function createProduct(
   if (!Number.isFinite(openingStock) || openingStock < 0 || !Number.isInteger(openingStock)) {
     return { error: "Opening stock must be a whole number." };
   }
+  const openingReceivedDate = String(formData.get("openingReceivedDate") || "") || null;
+  const openingNotes = String(formData.get("openingNotes") || "").trim() || null;
+  if (openingReceivedDate && !/^\d{4}-\d{2}-\d{2}$/.test(openingReceivedDate)) {
+    return { error: "Enter a valid received date." };
+  }
+  if (openingReceivedDate && parsed.data.expiryDate && parsed.data.expiryDate < openingReceivedDate) {
+    return { error: "Expiry date cannot be before the received date." };
+  }
 
   const ctx = await getSessionContext();
   const billingError = billingWriteError(ctx);
@@ -213,9 +232,14 @@ export async function createProduct(
       p_unit_cost_minor: purchasePriceMinor,
       p_gst_percent: null,
       p_supplier: parsed.data.supplier || null,
-      p_purchase_date: null,
+      p_purchase_date: openingReceivedDate,
       p_reference: "Opening stock",
-      p_notes: null,
+      p_notes: openingNotes,
+      p_expiry_date: parsed.data.expiryDate || null,
+      p_record_expense: false,
+      p_payment_method: null,
+      p_idempotency_key: `opening:${product.id}`,
+      p_receipt_path: null,
     });
     if (purchaseError) {
       warnings.push(
@@ -385,9 +409,13 @@ const purchaseSchema = z.object({
   unitCostRupees: moneyInputField("Enter a unit cost."),
   gstPercent: gstPercentField().nullish(),
   supplier: lineField(120).optional(),
-  purchaseDate: z.string().nullish(),
+  purchaseDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid purchase date."),
+  expiryDate: optionalIsoDate,
   reference: lineField(120).optional(),
   notes: lineField(500).optional(),
+  paymentMethod: z.enum(["cash", "upi", "card", "bank_transfer", "cheque"]).nullish(),
+  recordExpense: z.boolean(),
+  idempotencyKey: z.string().trim().min(1).max(200),
 });
 
 export type PurchaseFormState = { error: string | null };
@@ -403,8 +431,12 @@ export async function recordPurchase(
     gstPercent: formData.get("gstPercent") || null,
     supplier: formData.get("supplier") || undefined,
     purchaseDate: formData.get("purchaseDate") || null,
+    expiryDate: formData.get("expiryDate") || null,
     reference: formData.get("reference") || undefined,
     notes: formData.get("notes") || undefined,
+    paymentMethod: formData.get("paymentMethod") || null,
+    recordExpense: formData.get("recordExpense") === "on",
+    idempotencyKey: formData.get("idempotencyKey"),
   });
 
   if (!parsed.success) {
@@ -413,6 +445,13 @@ export async function recordPurchase(
 
   const unitCostMinor = parseMoney(parsed.data.unitCostRupees);
   if (unitCostMinor === null) return { error: AMOUNT_OUT_OF_RANGE };
+  if (parsed.data.purchaseDate && parsed.data.expiryDate && parsed.data.expiryDate < parsed.data.purchaseDate) {
+    return { error: "Expiry date cannot be before the purchase date." };
+  }
+
+  const receipt = formData.get("receipt");
+  const processedReceipt = receipt instanceof File ? await processReceiptFile(receipt) : null;
+  if (processedReceipt && "error" in processedReceipt) return { error: processedReceipt.error };
 
   const ctx = await getSessionContext();
   const billingError = billingWriteError(ctx);
@@ -421,7 +460,7 @@ export async function recordPurchase(
   if (ctx.role !== "owner") return { error: "Only an owner can record a purchase." };
 
   const supabase = await createClient();
-  const { error } = await supabase.rpc("record_inventory_purchase", {
+  const rpcArgs = {
     p_organization_id: ctx.organization.id,
     p_branch_id: ctx.currentBranch.id,
     p_product_id: parsed.data.productId,
@@ -432,13 +471,42 @@ export async function recordPurchase(
     p_purchase_date: parsed.data.purchaseDate || null,
     p_reference: parsed.data.reference || null,
     p_notes: parsed.data.notes || null,
-  });
+    p_expiry_date: parsed.data.expiryDate || null,
+    p_record_expense: parsed.data.recordExpense,
+    p_payment_method: parsed.data.paymentMethod ?? null,
+    p_idempotency_key: parsed.data.idempotencyKey,
+    p_receipt_path: null as string | null,
+  };
+  const { data: purchaseId, error } = await supabase.rpc("record_inventory_purchase", rpcArgs);
 
   if (error) {
     if (isMissingFunctionError(error)) {
       return { error: "Purchases aren't available on this deployment yet — the schema migration hasn't run." };
     }
     return { error: error.message };
+  }
+
+  if (processedReceipt && purchaseId) {
+    const key = inventoryPurchaseReceiptKey(ctx.organization.id, purchaseId, processedReceipt.ext);
+    const { error: uploadError } = await uploadExpenseReceipt(
+      supabase,
+      key,
+      processedReceipt.buffer,
+      processedReceipt.contentType,
+    );
+    if (uploadError) {
+      revalidatePath("/dashboard/inventory");
+      revalidatePath(`/dashboard/inventory/${parsed.data.productId}`);
+      return { error: `Purchase recorded, but the receipt couldn't be uploaded: ${uploadError}` };
+    }
+    const { error: linkError } = await supabase.rpc("record_inventory_purchase", {
+      ...rpcArgs,
+      p_receipt_path: key,
+    });
+    if (linkError) {
+      await deleteExpenseReceiptObject(supabase, key);
+      return { error: `Purchase recorded, but the receipt couldn't be linked: ${linkError.message}` };
+    }
   }
 
   revalidatePath("/dashboard/inventory");
@@ -451,11 +519,13 @@ const saleSchema = z.object({
   memberId: z.string().uuid().nullish(),
   quantity: quantityField("Enter a quantity."),
   unitPriceRupees: moneyInputField("Enter a selling price."),
-  discountRupees: moneyInputField("Enter a discount.").nullish(),
+  discountMode: z.enum(["amount", "percent"]),
+  discountValue: moneyInputField("Enter a discount.").nullish(),
   gstPercent: gstPercentField().nullish(),
   paymentMethod: z.enum(["cash", "upi", "card", "bank_transfer", "cheque"]),
-  saleDate: z.string().nullish(),
+  saleDate: optionalIsoDate,
   notes: lineField(500).optional(),
+  idempotencyKey: z.string().trim().min(1).max(200),
 });
 
 export type SaleFormState = { error: string | null };
@@ -469,11 +539,13 @@ export async function recordSale(_prev: SaleFormState, formData: FormData): Prom
     memberId: formData.get("memberId") || null,
     quantity: formData.get("quantity"),
     unitPriceRupees: formData.get("unitPriceRupees"),
-    discountRupees: formData.get("discountRupees") || null,
+    discountMode: formData.get("discountMode") || "amount",
+    discountValue: formData.get("discountValue") || null,
     gstPercent: formData.get("gstPercent") || null,
     paymentMethod: formData.get("paymentMethod"),
     saleDate: formData.get("saleDate") || null,
     notes: formData.get("notes") || undefined,
+    idempotencyKey: formData.get("idempotencyKey"),
   });
 
   if (!parsed.success) {
@@ -483,18 +555,26 @@ export async function recordSale(_prev: SaleFormState, formData: FormData): Prom
   const unitPriceMinor = parseMoney(parsed.data.unitPriceRupees);
   if (unitPriceMinor === null) return { error: AMOUNT_OUT_OF_RANGE };
   let discountMinor = 0;
-  if (parsed.data.discountRupees) {
-    const parsedDiscount = parseMoney(parsed.data.discountRupees);
-    if (parsedDiscount === null) return { error: "That doesn't look like a valid discount." };
-    discountMinor = parsedDiscount;
+  const grossMinor = parsed.data.quantity * unitPriceMinor;
+  if (parsed.data.discountValue) {
+    if (parsed.data.discountMode === "percent") {
+      const percent = Number(parsed.data.discountValue);
+      if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+        return { error: "Discount percentage must be between 0 and 100." };
+      }
+      discountMinor = Math.round((grossMinor * percent) / 100);
+    } else {
+      const parsedDiscount = parseMoney(parsed.data.discountValue);
+      if (parsedDiscount === null) return { error: "That doesn't look like a valid discount." };
+      discountMinor = parsedDiscount;
+    }
   }
   // Authoritative check — the client already blocks submit on this, but
   // record_inventory_sale itself only clamps the base amount to 0 rather
   // than refusing, so a request that bypasses the form entirely still needs
   // rejecting here.
-  const grossMinor = parsed.data.quantity * unitPriceMinor;
   if (discountMinor > grossMinor) {
-    return { error: "Discount can't be more than the selling price." };
+    return { error: "Discount can't be more than the subtotal." };
   }
 
   const ctx = await getSessionContext();
@@ -518,6 +598,7 @@ export async function recordSale(_prev: SaleFormState, formData: FormData): Prom
     p_payment_method: parsed.data.paymentMethod,
     p_sale_date: parsed.data.saleDate || null,
     p_notes: parsed.data.notes || null,
+    p_idempotency_key: parsed.data.idempotencyKey,
   });
 
   if (error) {
@@ -536,8 +617,11 @@ export async function recordSale(_prev: SaleFormState, formData: FormData): Prom
 const adjustmentSchema = z.object({
   productId: z.string().uuid(),
   transactionType: z.enum(["adjustment", "damaged", "expired", "return"]),
-  quantityChange: z.coerce.number().int().refine((n) => n !== 0, "Enter a non-zero quantity."),
-  reason: lineField(500).min(1, "A reason is required for a stock adjustment."),
+  quantity: z.coerce.number().int().min(1).max(100_000).nullish(),
+  actualStock: z.coerce.number().int().min(0).max(100_000).nullish(),
+  reason: lineField(500).optional(),
+  notes: lineField(500).optional(),
+  idempotencyKey: z.string().trim().min(1).max(200),
 });
 
 export type AdjustmentFormState = { error: string | null };
@@ -551,12 +635,24 @@ export async function recordAdjustment(
   const parsed = adjustmentSchema.safeParse({
     productId: formData.get("productId"),
     transactionType: formData.get("transactionType"),
-    quantityChange: formData.get("quantityChange"),
-    reason: formData.get("reason"),
+    quantity: formData.get("quantity") || null,
+    actualStock: formData.get("actualStock") || null,
+    reason: formData.get("reason") || undefined,
+    notes: formData.get("notes") || undefined,
+    idempotencyKey: formData.get("idempotencyKey"),
   });
 
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+  }
+  if (parsed.data.transactionType === "adjustment" && parsed.data.actualStock === null) {
+    return { error: "Enter the actual stock count." };
+  }
+  if (parsed.data.transactionType === "adjustment" && !parsed.data.reason) {
+    return { error: "A reason is required for a stock correction." };
+  }
+  if (parsed.data.transactionType !== "adjustment" && parsed.data.quantity === null) {
+    return { error: "Enter a quantity." };
   }
 
   const ctx = await getSessionContext();
@@ -571,8 +667,10 @@ export async function recordAdjustment(
     p_branch_id: ctx.currentBranch.id,
     p_product_id: parsed.data.productId,
     p_transaction_type: parsed.data.transactionType,
-    p_quantity_change: parsed.data.quantityChange,
-    p_reason: parsed.data.reason,
+    p_quantity_change: parsed.data.quantity ?? 0,
+    p_reason: parsed.data.transactionType === "adjustment" ? (parsed.data.reason ?? null) : (parsed.data.notes ?? null),
+    p_actual_stock: parsed.data.actualStock ?? null,
+    p_idempotency_key: parsed.data.idempotencyKey,
   });
 
   if (error) {

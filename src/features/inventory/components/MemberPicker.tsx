@@ -34,7 +34,9 @@ export function MemberPicker() {
 
   if (selected) {
     return (
-      <div className="flex items-center justify-between gap-2 border-[1.5px] border-ink bg-ink px-3 py-2.5 text-paper">
+      <div className="flex flex-col gap-1">
+        <span className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute">Sold to (optional)</span>
+        <div className="flex items-center justify-between gap-2 border-[1.5px] border-ink bg-ink px-3 py-2.5 text-paper">
         <input type="hidden" name="memberId" value={selected.id} />
         <span className="text-[12.5px] font-bold">
           {selected.name}
@@ -54,16 +56,18 @@ export function MemberPicker() {
         >
           <CancelIcon size={14} aria-hidden />
         </button>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="relative flex flex-col gap-1.5">
+      <span className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute">Sold to (optional)</span>
       <input
         value={query}
         onChange={(e) => onQueryChange(e.target.value)}
-        placeholder="Search a member by name, ID or phone (optional)"
+        placeholder="Search by name, phone or member ID"
         className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
       />
       {query.trim() && results.length > 0 ? (

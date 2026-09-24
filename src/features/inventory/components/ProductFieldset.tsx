@@ -4,6 +4,7 @@ import { useState } from "react";
 import { PRODUCT_CATEGORIES } from "../categories";
 import { Select } from "@/components/Select";
 import { ProductImageField } from "./ProductImageField";
+import { formatMinor, toMinorUnits } from "@/core/money/format";
 
 const fieldClass =
   "border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink";
@@ -15,6 +16,7 @@ const fieldClass =
 export function ProductFieldset({
   defaults,
   imageUrl,
+  showExpiry = true,
 }: {
   defaults?: {
     name: string;
@@ -31,61 +33,80 @@ export function ProductFieldset({
   };
   /** Presigned URL of the product's current photo (edit form only). */
   imageUrl?: string | null;
+  /** Add Product places expiry with Opening stock so the field is not
+   * duplicated; Edit keeps the backward-compatible product expiry here. */
+  showExpiry?: boolean;
 }) {
   const [gstEnabled, setGstEnabled] = useState(defaults?.gstEnabled ?? false);
+  const [purchasePrice, setPurchasePrice] = useState(defaults?.purchasePriceRupees ?? "");
+  const [sellingPrice, setSellingPrice] = useState(defaults?.sellingPriceRupees ?? "");
+  const purchaseMinor = toMinorUnits(purchasePrice);
+  const sellingMinor = toMinorUnits(sellingPrice);
+  const profitMinor = purchaseMinor !== null && sellingMinor !== null ? sellingMinor - purchaseMinor : null;
+  const margin = profitMinor !== null && sellingMinor !== null && sellingMinor > 0
+    ? (profitMinor / sellingMinor) * 100
+    : null;
+  const labelClass = "flex flex-col gap-1 text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute";
 
   return (
     <>
       <ProductImageField existingUrl={imageUrl} />
-      <input
-        name="name"
-        placeholder="Product name (e.g. Whey Protein) *"
-        defaultValue={defaults?.name}
-        required
-        className={fieldClass}
-      />
-      <div className="grid grid-cols-2 gap-2.5">
-        <Select
-          name="category"
-          options={PRODUCT_CATEGORIES}
-          defaultValue={defaults?.category ?? ""}
-          placeholder="Category *"
-          aria-label="Category"
-          required
-          requiredMessage="Choose a category."
-        />
-        <input name="sku" placeholder="SKU (optional)" defaultValue={defaults?.sku} className={fieldClass} />
+      <label className={labelClass}>
+        Product name *
+        <input name="name" placeholder="e.g. Whey Protein" defaultValue={defaults?.name} required className={`${fieldClass} normal-case tracking-normal`} />
+      </label>
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <label className={labelClass}>
+          Category *
+          <Select
+            name="category"
+            options={PRODUCT_CATEGORIES}
+            defaultValue={defaults?.category ?? ""}
+            placeholder="Choose a category"
+            aria-label="Category"
+            required
+            requiredMessage="Choose a category."
+          />
+        </label>
+        <label className={labelClass}>
+          SKU
+          <input name="sku" placeholder="Optional, e.g. WHEY-1KG" defaultValue={defaults?.sku} className={`${fieldClass} normal-case tracking-normal`} />
+        </label>
       </div>
-      <input
-        name="supplier"
-        placeholder="Supplier / vendor (optional)"
-        defaultValue={defaults?.supplier}
-        className={fieldClass}
-      />
-      <textarea
-        name="description"
-        placeholder="Description (optional)"
-        defaultValue={defaults?.description}
-        rows={2}
-        className={`${fieldClass} resize-none`}
-      />
-      <div className="grid grid-cols-2 gap-2.5">
-        <input
-          name="purchasePriceRupees"
-          placeholder="Purchase price (₹) *"
-          defaultValue={defaults?.purchasePriceRupees}
-          required
-          className={fieldClass}
-        />
-        <input
-          name="sellingPriceRupees"
-          placeholder="Selling price (₹) *"
-          defaultValue={defaults?.sellingPriceRupees}
-          required
-          className={fieldClass}
-        />
+      <label className={labelClass}>
+        Supplier / Vendor
+        <input name="supplier" placeholder="Optional supplier name" defaultValue={defaults?.supplier} className={`${fieldClass} normal-case tracking-normal`} />
+      </label>
+      <label className={labelClass}>
+        Description
+        <textarea name="description" placeholder="Optional product details" defaultValue={defaults?.description} rows={2} className={`${fieldClass} resize-none normal-case tracking-normal`} />
+      </label>
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <label className={labelClass}>
+          Purchase price *
+          <span className="flex border-[1.5px] border-line bg-paper focus-within:border-ink">
+            <span className="flex items-center border-r border-line px-3 text-[13px] text-mute">₹</span>
+            <input name="purchasePriceRupees" inputMode="decimal" placeholder="2200.00" defaultValue={defaults?.purchasePriceRupees} onChange={(e) => setPurchasePrice(e.target.value)} required className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-[13px] normal-case tracking-normal outline-none" />
+          </span>
+        </label>
+        <label className={labelClass}>
+          Selling price *
+          <span className="flex border-[1.5px] border-line bg-paper focus-within:border-ink">
+            <span className="flex items-center border-r border-line px-3 text-[13px] text-mute">₹</span>
+            <input name="sellingPriceRupees" inputMode="decimal" placeholder="2600.00" defaultValue={defaults?.sellingPriceRupees} onChange={(e) => setSellingPrice(e.target.value)} required className="min-w-0 flex-1 bg-transparent px-3 py-2.5 text-[13px] normal-case tracking-normal outline-none" />
+          </span>
+        </label>
       </div>
-      <div className="grid grid-cols-2 gap-2.5">
+      {profitMinor !== null ? (
+        <div className={`flex flex-wrap items-center justify-between gap-2 border-[1.5px] px-3 py-2 text-[11.5px] ${profitMinor < 0 ? "border-accent bg-accent/8 text-accent" : "border-line bg-sand/40 text-mute"}`}>
+          {profitMinor < 0 ? (
+            <span className="font-medium">You&apos;re selling below cost by {formatMinor(Math.abs(profitMinor))} per unit.</span>
+          ) : (
+            <><span>Profit per unit <strong className="text-ink">{formatMinor(profitMinor)}</strong></span><span>Margin <strong className="text-ink">{margin?.toFixed(2) ?? "0.00"}%</strong></span></>
+          )}
+        </div>
+      ) : null}
+      <div className={`grid grid-cols-1 gap-2.5 ${showExpiry ? "sm:grid-cols-2" : ""}`}>
         <label className="flex flex-col gap-1 text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute">
           Low-stock alert at
           <input
@@ -96,15 +117,7 @@ export function ProductFieldset({
             className={`${fieldClass} normal-case tracking-normal`}
           />
         </label>
-        <label className="flex flex-col gap-1 text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute">
-          Expiry date (optional)
-          <input
-            name="expiryDate"
-            type="date"
-            defaultValue={defaults?.expiryDate}
-            className={`${fieldClass} normal-case tracking-normal`}
-          />
-        </label>
+        {showExpiry ? <label className={labelClass}>Expiry date<input name="expiryDate" type="date" defaultValue={defaults?.expiryDate} className={`${fieldClass} normal-case tracking-normal`} /></label> : null}
       </div>
       <label className="flex items-center gap-2.5 border-[1.5px] border-line px-3 py-2.5 text-[12.5px] font-bold">
         <input
@@ -117,16 +130,11 @@ export function ProductFieldset({
         Apply GST to this product
       </label>
       {gstEnabled ? (
-        <input
-          name="gstPercent"
-          type="number"
-          step="0.01"
-          min="0"
-          max="100"
-          placeholder="GST % (e.g. 18)"
-          defaultValue={defaults?.gstPercent}
-          className={fieldClass}
-        />
+        <label className={labelClass}>
+          GST percentage
+          <input name="gstPercent" type="number" inputMode="decimal" step="0.01" min="0" max="100" placeholder="e.g. 18" defaultValue={defaults?.gstPercent} className={`${fieldClass} normal-case tracking-normal`} />
+          <span className="normal-case font-normal tracking-normal">Selling price is GST exclusive; GST is added at sale.</span>
+        </label>
       ) : null}
     </>
   );

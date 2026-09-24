@@ -7,6 +7,9 @@ export type KpiItem = {
    * true to say — never padded out with filler. */
   note?: string | null;
   tone?: KpiTone;
+  /** Makes a KPI a compact navigation affordance without changing the
+   * band's visual language (used by Inventory's Needs Attention card). */
+  onActivate?: () => void;
 };
 
 const TONE_CLASS: Record<KpiTone, string> = {
@@ -75,8 +78,10 @@ export function KpiBand({
           ) : null}
         </div>
 
-        {items.map((item) => (
-          <div key={item.label} className={CELL}>
+        {items.map((item) => {
+          const Tag = item.onActivate ? "button" : "div";
+          return (
+          <Tag key={item.label} type={item.onActivate ? "button" : undefined} onClick={item.onActivate} className={`${CELL} ${item.onActivate ? "text-left transition-colors hover:bg-sand/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink" : ""}`}>
             <span className="text-[9.5px] font-bold uppercase leading-tight tracking-[0.16em] text-mute2">
               {item.label}
             </span>
@@ -88,8 +93,8 @@ export function KpiBand({
               {item.value}
             </span>
             {item.note ? <span className="text-[11px] leading-snug text-mute">{item.note}</span> : null}
-          </div>
-        ))}
+          </Tag>
+        );})}
       </div>
     </div>
   );

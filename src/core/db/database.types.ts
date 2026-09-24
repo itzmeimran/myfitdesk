@@ -945,6 +945,9 @@ export type Database = {
           last_queue_drain_failed: number | null;
           last_queue_drain_skipped: number | null;
           last_queue_drain_batches: number | null;
+          // migration 0082
+          managed_webhook_subscribed_at: string | null;
+          managed_webhook_subscription_error: string | null;
           updated_at: string;
         };
         Insert: {
@@ -956,6 +959,8 @@ export type Database = {
           last_queue_drain_failed?: number | null;
           last_queue_drain_skipped?: number | null;
           last_queue_drain_batches?: number | null;
+          managed_webhook_subscribed_at?: string | null;
+          managed_webhook_subscription_error?: string | null;
           updated_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["whatsapp_platform_status"]["Insert"]>;
@@ -1517,8 +1522,13 @@ export type Database = {
           currency: string;
           supplier: string | null;
           purchase_date: string | null;
+          expiry_date: string | null;
+          remaining_quantity: number;
           reference: string | null;
           notes: string | null;
+          expense_id: string | null;
+          receipt_path: string | null;
+          idempotency_key: string | null;
           created_by: string | null;
           created_at: string;
         };
@@ -1535,8 +1545,13 @@ export type Database = {
           currency?: string;
           supplier?: string | null;
           purchase_date?: string | null;
+          expiry_date?: string | null;
+          remaining_quantity?: number;
           reference?: string | null;
           notes?: string | null;
+          expense_id?: string | null;
+          receipt_path?: string | null;
+          idempotency_key?: string | null;
           created_by?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["inventory_purchases"]["Insert"]>;
@@ -1565,6 +1580,7 @@ export type Database = {
           payment_method: "cash" | "upi" | "card" | "bank_transfer" | "cheque";
           sale_date: string;
           notes: string | null;
+          idempotency_key: string | null;
           created_by: string | null;
           created_at: string;
         };
@@ -1587,6 +1603,7 @@ export type Database = {
           payment_method: "cash" | "upi" | "card" | "bank_transfer" | "cheque";
           sale_date?: string;
           notes?: string | null;
+          idempotency_key?: string | null;
           created_by?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["inventory_sales"]["Insert"]>;
@@ -1623,6 +1640,7 @@ export type Database = {
           reference_table: "inventory_purchases" | "inventory_sales" | null;
           reference_id: string | null;
           reason: string | null;
+          idempotency_key: string | null;
           created_by: string | null;
           created_at: string;
         };
@@ -1639,6 +1657,7 @@ export type Database = {
           reference_table?: "inventory_purchases" | "inventory_sales" | null;
           reference_id?: string | null;
           reason?: string | null;
+          idempotency_key?: string | null;
           created_by?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["inventory_transactions"]["Insert"]>;
@@ -2063,6 +2082,18 @@ export type Database = {
         };
         Returns: number;
       };
+      /** migration 0082 — authenticated + service_role. Upserts the one
+       * whatsapp_platform_status singleton row's managed-webhook-subscription
+       * observability columns; a SECURITY DEFINER function specifically so
+       * the RLS-scoped single/auto-receipt send path (not just the
+       * service-role crons) can record an outcome. */
+      record_managed_webhook_subscription: {
+        Args: {
+          p_ok: boolean;
+          p_error?: string | null;
+        };
+        Returns: undefined;
+      };
       /** migration 0062 — service_role only as of migration 0065 (the
        * `authenticated` grant that backed the manual "Add credits" top-up
        * was revoked once real, paid packages shipped). Adds credits and
@@ -2226,6 +2257,11 @@ export type Database = {
           p_purchase_date: string | null;
           p_reference: string | null;
           p_notes: string | null;
+          p_expiry_date?: string | null;
+          p_record_expense?: boolean;
+          p_payment_method?: string | null;
+          p_idempotency_key?: string | null;
+          p_receipt_path?: string | null;
         };
         Returns: string;
       };
@@ -2245,6 +2281,7 @@ export type Database = {
           p_payment_method: string;
           p_sale_date: string | null;
           p_notes: string | null;
+          p_idempotency_key?: string | null;
         };
         Returns: string;
       };
@@ -2258,7 +2295,9 @@ export type Database = {
           p_product_id: string;
           p_transaction_type: string;
           p_quantity_change: number;
-          p_reason: string;
+          p_reason: string | null;
+          p_actual_stock?: number | null;
+          p_idempotency_key?: string | null;
         };
         Returns: number;
       };
