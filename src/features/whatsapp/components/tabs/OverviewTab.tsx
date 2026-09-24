@@ -87,10 +87,10 @@ export async function OverviewTab({ organizationId, timezone }: { organizationId
             <span
               aria-hidden
               className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${
-                canSend ? "bg-[#3fc79a]" : integration?.status === "error" ? "bg-accent" : "bg-mute3"
+                canSend ? "bg-positive-on-ink" : integration?.status === "error" ? "bg-accent" : "bg-mute3"
               }`}
             />
-            <span className={canSend ? "text-[#3fc79a]" : integration?.status === "error" ? "text-accent" : "text-mute3"}>
+            <span className={canSend ? "text-positive-on-ink" : integration?.status === "error" ? "text-accent" : "text-mute3"}>
               WhatsApp Connected: {canSend ? "Yes" : "No"}
             </span>
           </span>

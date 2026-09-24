@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { EmptyState } from "@/components/EmptyState";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { listDeletedMembers } from "@/features/members/queries";
@@ -40,10 +41,7 @@ export default async function DeletedMembersPage({
       <h1 className="font-display text-xl tracking-[-0.02em]">Deleted members</h1>
 
       {deleted.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-          <span className="font-display text-base">Nothing here</span>
-          <p className="text-[12px] text-mute">Removed members will show up here and can be restored.</p>
-        </div>
+        <EmptyState title="Nothing here" body="Removed members will show up here and can be restored." />
       ) : (
         <div className="flex flex-col">
           {deleted.map((m) => (

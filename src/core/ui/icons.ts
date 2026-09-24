@@ -129,4 +129,9 @@ export {
   LuEyeOff as HideIcon,
   LuKeyRound as PasswordIcon,
   LuLoaderCircle as SpinnerIcon,
+  LuClock as PendingIcon,
+  LuCheck as SingleCheckIcon,
+  LuCheckCheck as DoubleCheckIcon,
+  LuCircleAlert as FailedIcon,
+  LuInfo as InfoIcon,
 } from "react-icons/lu";

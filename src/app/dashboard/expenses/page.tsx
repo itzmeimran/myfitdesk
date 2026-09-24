@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { EmptyState } from "@/components/EmptyState";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
@@ -27,10 +28,7 @@ export default async function ExpensesPage({
     return (
       <div className="flex flex-col gap-6 px-4 py-6 md:px-8 md:py-9">
         <PageHeader eyebrow="Operations" title="Expenses" />
-        <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-          <span className="font-display text-base">Owner-only</span>
-          <p className="text-[12px] text-mute">Expenses are visible to the gym owner only.</p>
-        </div>
+        <EmptyState title="Owner-only" body="Expenses are visible to the gym owner only." />
       </div>
     );
   }

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { AsyncButton } from "@/components/AsyncButton";
+import { EmptyState } from "@/components/EmptyState";
 import type { AuditLogEntry } from "@/features/audit-log/queries";
 import { loadMoreAuditLog } from "@/app/dashboard/audit-log/actions";
 import {
@@ -33,12 +34,10 @@ export function AuditLogList({
 
   if (entries.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-        <span className="font-display text-base">Nothing here yet</span>
-        <p className="text-[12px] text-mute">
-          Every sale, payment, plan edit and staff change will show up here as it happens.
-        </p>
-      </div>
+      <EmptyState
+        title="Nothing here yet"
+        body="Every sale, payment, plan edit and staff change will show up here as it happens."
+      />
     );
   }
 

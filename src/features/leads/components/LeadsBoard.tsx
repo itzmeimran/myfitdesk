@@ -7,6 +7,8 @@ import { LEAD_STATUS_LABEL, LEAD_SOURCE_LABEL } from "../labels";
 import { KpiBand } from "@/components/KpiBand";
 import { SectionHeading } from "@/components/SectionHeading";
 import { Select } from "@/components/Select";
+import { FilterTabs } from "@/components/Tabs";
+import { EmptyState } from "@/components/EmptyState";
 import { statusPillClass } from "@/core/ui/status-style";
 import { formatIsoDateForDisplay, todayIsoDate } from "@/core/dates/add-days";
 import { SearchIcon, NextIcon, WarningIcon } from "@/core/ui/icons";
@@ -73,10 +75,7 @@ export function LeadsBoard({
 
   if (!isOwnerOrStaff) {
     return (
-      <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-        <span className="font-display text-base">Owner and staff only</span>
-        <p className="text-[12px] text-mute">Leads are visible to the gym owner and staff.</p>
-      </div>
+      <EmptyState title="Owner and staff only" body="Leads are visible to the gym owner and staff." />
     );
   }
 
@@ -148,35 +147,21 @@ export function LeadsBoard({
         />
       </div>
 
-      <div role="tablist" aria-label="Filter leads by status" className="flex overflow-x-auto border-[1.5px] border-line">
-        {STATUS_FILTERS.map((f) => {
-          const selected = statusFilter === f.key;
-          const count = f.key === "all" ? summary.total : summary.byStatus[f.key];
-          return (
-            <button
-              key={f.key}
-              role="tab"
-              type="button"
-              aria-selected={selected}
-              aria-controls={`leads-panel-${panelId}`}
-              onClick={() => setStatusFilter(f.key)}
-              className={`flex min-h-[42px] flex-1 flex-shrink-0 items-center justify-center gap-1.5 border-l-[1.5px] border-line px-2 text-[10.5px] font-bold transition-colors first:border-l-0 ${
-                selected ? "bg-ink text-paper" : "text-mute hover:bg-sand hover:text-ink"
-              }`}
-            >
-              {f.label}
-              <span className={selected ? "text-paper/70" : "text-mute2"}>{count}</span>
-            </button>
-          );
-        })}
-      </div>
+      <FilterTabs
+        ariaLabel="Filter leads by status"
+        panelId={`leads-panel-${panelId}`}
+        value={statusFilter}
+        onChange={setStatusFilter}
+        items={STATUS_FILTERS.map((f) => ({
+          value: f.key,
+          label: f.label,
+          count: f.key === "all" ? summary.total : summary.byStatus[f.key],
+        }))}
+      />
 
       <div id={`leads-panel-${panelId}`} key={statusFilter + sourceFilter + query} className="fade-in flex flex-col gap-2.5">
         {visible.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-            <span className="font-display text-base">{emptyState.title}</span>
-            {emptyState.body ? <p className="text-[12px] text-mute">{emptyState.body}</p> : null}
-          </div>
+          <EmptyState title={emptyState.title} body={emptyState.body ?? undefined} />
         ) : (
           visible.map((l) => {
             const overdue = isOverdue(l, todayIso);

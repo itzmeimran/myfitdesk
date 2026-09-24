@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Select } from "@/components/Select";
+import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { ReferredByField } from "./ReferredByField";
 import { CalendarIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
@@ -96,7 +97,7 @@ export function LeadFieldset({
       <div className="flex flex-col gap-2.5">
         <input name="name" placeholder="Name *" defaultValue={defaults?.name} required className={fieldClass} />
         <div className="grid grid-cols-2 gap-2.5">
-          <input name="phone" placeholder="Mobile number" defaultValue={defaults?.phone} className={fieldClass} />
+          <PhoneInputIN name="phone" defaultValue={defaults?.phone} />
           <input name="email" type="email" placeholder="Email" defaultValue={defaults?.email} className={fieldClass} />
         </div>
         <p className="text-[10.5px] text-mute">Add a mobile number or email — at least one is needed to contact this lead.</p>

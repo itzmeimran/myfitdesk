@@ -15,7 +15,7 @@ export type KpiItem = {
 const TONE_CLASS: Record<KpiTone, string> = {
   default: "",
   accent: "text-accent",
-  positive: "text-[#0a8a6f]",
+  positive: "text-positive",
 };
 
 const CELL = "flex flex-col gap-2.5 border-l-[1.5px] border-t-[1.5px] border-line p-4 md:p-5";

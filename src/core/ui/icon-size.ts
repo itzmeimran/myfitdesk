@@ -20,4 +20,7 @@
 export const ICON_SIZE = {
   button: 15,
   nav: 18,
+  /** Small enough to sit inline in an uppercase status badge without
+   * out-weighing its 10–10.5px label. */
+  badge: 11,
 } as const;

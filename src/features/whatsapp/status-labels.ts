@@ -50,15 +50,15 @@ function blockedReasonLabel(reason: AutoNotificationBlockedReason): { label: str
 }
 
 export const STATUS_TONE_CLASS: Record<StatusTone, string> = {
-  ok: "text-[#0a8a6f]",
-  warn: "text-[#c98a12]",
+  ok: "text-positive",
+  warn: "text-warning",
   bad: "text-accent",
   unknown: "text-mute",
 };
 
 export const STATUS_DOT_CLASS: Record<StatusTone, string> = {
-  ok: "bg-[#0a8a6f]",
-  warn: "bg-[#c98a12]",
+  ok: "bg-positive",
+  warn: "bg-warning",
   bad: "bg-accent",
   unknown: "bg-mute3",
 };

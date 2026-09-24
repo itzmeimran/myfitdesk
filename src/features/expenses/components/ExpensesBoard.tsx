@@ -7,6 +7,7 @@ import { RecurringExpensesList } from "./RecurringExpensesList";
 import { SubmitButton } from "@/components/SubmitButton";
 import { SectionHeading } from "@/components/SectionHeading";
 import { KpiBand } from "@/components/KpiBand";
+import { EmptyState } from "@/components/EmptyState";
 import { DeleteIcon, RecurringIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { formatMinor } from "@/core/money/format";
@@ -62,10 +63,7 @@ export function ExpensesBoard({
 
   if (!isOwner) {
     return (
-      <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-        <span className="font-display text-base">Owner-only</span>
-        <p className="text-[12px] text-mute">Expenses are visible to the gym owner only.</p>
-      </div>
+      <EmptyState title="Owner-only" body="Expenses are visible to the gym owner only." />
     );
   }
 

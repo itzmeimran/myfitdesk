@@ -84,7 +84,7 @@ export async function TemplatesTab() {
               </div>
               <span
                 className={`flex-shrink-0 border-[1.5px] px-2 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] ${
-                  m.status === "approved" ? "border-[#0a8a6f] text-[#0a8a6f]" : "border-mute3 text-mute3"
+                  m.status === "approved" ? "border-positive text-positive" : "border-mute3 text-mute3"
                 }`}
               >
                 {m.status === "approved" ? "Approved" : "Pending"}

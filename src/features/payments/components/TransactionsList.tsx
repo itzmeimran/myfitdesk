@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { SearchIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
+import { EmptyState } from "@/components/EmptyState";
 import { formatMinor } from "@/core/money/format";
 
 export type TransactionItem = {
@@ -86,10 +87,7 @@ export function TransactionsList({
       </div>
 
       {groups.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-          <span className="font-display text-base">No matches</span>
-          <p className="text-[12px] text-mute">No payment on this page matches “{query.trim()}”.</p>
-        </div>
+        <EmptyState title="No matches" body={`No payment on this page matches “${query.trim()}”.`} />
       ) : (
         groups.map((group) => (
           <section key={group.dayLabel} className="flex flex-col">

@@ -15,6 +15,7 @@ import { WHATSAPP_TEMPLATES } from "@/features/whatsapp/templates";
 import { BulkCommunicationsBoard } from "@/features/communications/components/BulkCommunicationsBoard";
 import type { BulkReminderCategory } from "@/core/membership/status";
 import { WarningIcon } from "@/core/ui/icons";
+import { EmptyState } from "@/components/EmptyState";
 
 type BulkMessagesData = {
   counts: Record<BulkReminderCategory, BulkCategoryCounts>;
@@ -96,10 +97,7 @@ export async function BulkMessagesTab({
 }) {
   if (!branchId) {
     return (
-      <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-        <span className="font-display text-base">No branch selected</span>
-        <p className="text-[12px] text-mute">Choose a branch to send bulk reminders for.</p>
-      </div>
+      <EmptyState title="No branch selected" body="Choose a branch to send bulk reminders for." />
     );
   }
 

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { EmptyState } from "@/components/EmptyState";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
@@ -473,26 +474,26 @@ export default async function PaymentsPage({
       {payments.length === 0 ? (
         <>
           {methodFilterRow}
-          <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-          <span className="font-display text-base">
-            {duesOnly
-              ? "Nothing outstanding"
-              : dateFilter
-                ? "No payments in this range"
-                : method
-                  ? "No payments by this method"
-                  : "No payments yet"}
-          </span>
-          <p className="text-[12px] text-mute">
-            {duesOnly
-              ? "Every UPI payment on this branch has been confirmed or rejected."
-              : dateFilter
-                ? `Nothing recorded between ${dateFilter.fromIso} and ${dateFilter.toIso}. Try another range, or clear it.`
-                : method
-                  ? "Try another method, or clear the filter."
-                  : "Record one from a member's page."}
-            </p>
-          </div>
+          <EmptyState
+            title={
+              duesOnly
+                ? "Nothing outstanding"
+                : dateFilter
+                  ? "No payments in this range"
+                  : method
+                    ? "No payments by this method"
+                    : "No payments yet"
+            }
+            body={
+              duesOnly
+                ? "Every UPI payment on this branch has been confirmed or rejected."
+                : dateFilter
+                  ? `Nothing recorded between ${dateFilter.fromIso} and ${dateFilter.toIso}. Try another range, or clear it.`
+                  : method
+                    ? "Try another method, or clear the filter."
+                    : "Record one from a member's page."
+            }
+          />
         </>
       ) : (
         <TransactionsList items={items} filters={methodFilterRow} />

@@ -20,6 +20,26 @@
   --faint: #a9a69b;
   --on-hi: #6b3b10;
   --on-accent: #f7d6c6;
+  /* Semantic "this succeeded" tone — the same green Financial Reports'
+     chart-theme.ts already uses for a succeeded payment (#0a8a6f), promoted
+     to a real token so non-chart UI (status badges, delivered/read
+     treatments) can reference one centralized value instead of a
+     per-component hex. Chart SVGs paint from plain JS strings and are left
+     on their own hex, verified and unaffected. */
+  --positive: #0a8a6f;
+  --on-positive: #eaf6f2;
+  /* Same reasoning as --positive: the amber Financial Reports' chart-theme.ts
+     already uses in its categorical palette (#c98a12), promoted to a token
+     for the "needs attention, not urgent" status tone (WhatsApp health/
+     automation cards) that was hardcoding this hex three separate times. */
+  --warning: #c98a12;
+  --on-warning: #fbf1de;
+  /* --positive, brightened for legibility on a dark (--ink) surface — the
+     WhatsApp Overview tab's connection-status card is the one place in the
+     app that needs a "this succeeded" color sitting directly on --ink
+     rather than --paper/--sand, where --positive's darker green reads too
+     close to the background. */
+  --positive-on-ink: #3fc79a;
 }
 
 @theme inline {
@@ -37,6 +57,11 @@
   --color-faint: var(--faint);
   --color-on-hi: var(--on-hi);
   --color-on-accent: var(--on-accent);
+  --color-positive: var(--positive);
+  --color-on-positive: var(--on-positive);
+  --color-warning: var(--warning);
+  --color-on-warning: var(--on-warning);
+  --color-positive-on-ink: var(--positive-on-ink);
   --font-display: var(--font-archivo-black);
   --font-body: var(--font-space-grotesk);
 }

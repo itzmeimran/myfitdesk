@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { EmptyState } from "@/components/EmptyState";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { canSeeFinancialReports, canHandlePayments } from "@/core/auth/permissions";
 import { todayIsoInTimeZone } from "@/core/membership/status";
@@ -254,23 +255,22 @@ export default async function MembersPage({
       ) : null}
 
       {allMembers.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-          <span className="font-display text-base">No members yet</span>
-          <p className="text-[12px] text-mute">Add the first member above.</p>
-        </div>
+        <EmptyState title="No members yet" body="Add the first member above." />
       ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-          <span className="font-display text-base">No members match</span>
-          <p className="text-[12px] text-mute">No members match these filters.</p>
-          {hasActiveFilters ? (
-            <Link
-              href={`/dashboard/members${branchSuffix}`}
-              className="mt-1 text-[11.5px] font-bold text-accent transition-colors hover:text-ink"
-            >
-              Clear filters
-            </Link>
-          ) : null}
-        </div>
+        <EmptyState
+          title="No members match"
+          body="No members match these filters."
+          action={
+            hasActiveFilters ? (
+              <Link
+                href={`/dashboard/members${branchSuffix}`}
+                className="text-[11.5px] font-bold text-accent transition-colors hover:text-ink"
+              >
+                Clear filters
+              </Link>
+            ) : undefined
+          }
+        />
       ) : (
         <>
           <div className="flex flex-col">
