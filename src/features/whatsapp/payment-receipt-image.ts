@@ -64,6 +64,15 @@ export async function buildPaymentReceiptSend(
     payment_method: payment.methodLabel,
     payment_date: payment.dateLabel,
     receipt_number: payment.invoiceNumber ?? "—",
+    // The approved template uses the gym's name twice under two DIFFERENT
+    // variable names — {{to_gym_name}} in the opening line and a separate
+    // {{gym_name}} in the closing "Thank you for choosing..." line. Meta
+    // treats every named placeholder as its own required parameter
+    // regardless of value reuse, so both must be sent even though they hold
+    // the same string — omitting either one fails the whole send with
+    // error 132018 ("doesn't match the approved template's component
+    // parameters"), which is what happened here before this was added.
+    gym_name: params.gymName,
   };
 
   return { mediaId, namedVariables };

@@ -113,6 +113,14 @@ export const MANAGED_TEMPLATE_CATALOG: readonly ManagedTemplateMapping[] = [
       "payment_method",
       "payment_date",
       "receipt_number",
+      // The approved template uses the gym's name a second time, under a
+      // DIFFERENT variable name, in its closing line ("Thank you for
+      // choosing {{gym_name}}") — confirmed directly against the live
+      // template body 2026-09-24. This 10th parameter was missing from this
+      // list and from the send payload (payment-receipt-image.ts), which is
+      // what caused every membership_payment_receipt send to fail with Meta
+      // error 132018.
+      "gym_name",
     ],
     headerImage: "payment_receipt",
     internalKey: "payment_success",
