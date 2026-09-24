@@ -251,6 +251,21 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
   // Insert the message row first (status='processing') so credit
   // consumption has a stable id to key off of before any Meta call is
   // made — a message that can't be paid for is never sent.
+  //
+  // `locked_at` MUST be set here, matching enqueueAutoReceipt's own insert
+  // (queue.ts) exactly. claim_whatsapp_queue_batch's stale-lock recovery
+  // (migration 0063) only ever re-claims a 'processing' row whose
+  // `locked_at is not null` — a row inserted without it is invisible to
+  // that recovery forever. This was the actual bug behind messages stuck
+  // showing "Sending" indefinitely in the WhatsApp message history: if
+  // callMeta below hangs (Meta/network stall, no fetch timeout previously
+  // existed — see graph-client.ts) and the serverless function is killed
+  // by the platform before the catch block runs, the row was permanently
+  // orphaned in 'processing' with no lock timestamp for the queue worker
+  // to ever find. Setting `locked_at` here means the same 15-minute
+  // stale-lock sweep that already recovers a crashed queue dispatch also
+  // recovers a crashed single/manual send.
+  const insertedAt = new Date().toISOString();
   const { data: row, error: insertError } = await supabase
     .from("whatsapp_messages")
     .insert({
@@ -262,6 +277,7 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
       sender_mode: sender.mode,
       message_type: "template",
       status: "processing",
+      locked_at: insertedAt,
       category: resolved.category,
       origin: input.origin ?? "single",
       payload: { variables: resolved.positionalValues ?? [], namedVariables: resolved.namedValues ?? undefined },

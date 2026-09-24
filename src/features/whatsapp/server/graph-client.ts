@@ -41,8 +41,33 @@ function authHeader(accessToken: string): Record<string, string> {
   return { Authorization: `Bearer ${accessToken}` };
 }
 
+// Meta's own API has no documented SLA, and the underlying fetch() has no
+// default timeout of its own — an unresponsive Meta endpoint or a network
+// stall would otherwise hang until the *platform* kills the serverless
+// function outright, which never runs a catch block and never gets to
+// record a failure. That's what previously left whatsapp_messages rows
+// stuck showing "Sending" forever: a hung callMeta() call plus a request
+// that could then never be retried. 20s is comfortably inside every
+// caller's own function timeout (the shortest is a Server Action's
+// default) while still generous for a real Graph API round trip.
+const GRAPH_FETCH_TIMEOUT_MS = 20_000;
+
 async function graphFetch(path: string, init?: RequestInit): Promise<Record<string, unknown>> {
-  const response = await fetch(`${graphBase()}${path}`, init);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), GRAPH_FETCH_TIMEOUT_MS);
+
+  let response: Response;
+  try {
+    response = await fetch(`${graphBase()}${path}`, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new MetaGraphError("WhatsApp didn't respond in time. Try again.");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
+
   const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   const error = json.error as { message?: string; code?: number; error_subcode?: number } | undefined;
 
