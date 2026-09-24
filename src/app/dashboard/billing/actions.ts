@@ -274,6 +274,9 @@ export type VerifyPackagePaymentResult = {
   error: string | null;
   invoiceNumber?: string | null;
   periodEnd?: string | null;
+  /** true when this purchase landed on "Upcoming plan" rather than
+   * activating immediately — see settlePlatformPayment's own doc comment. */
+  scheduled?: boolean;
 };
 
 export type ActivatePendingPackageResult = {
@@ -391,6 +394,9 @@ export async function verifyPackagePayment(input: {
 
   if (payment.status === "succeeded") {
     // The webhook got here first. That is the outcome the payer wanted.
+    // `scheduled` isn't knowable from the payment row alone at this point —
+    // the caller only needs it for the success toast's wording, and
+    // `router.refresh()` (called either way) shows the real state regardless.
     return { error: null, invoiceNumber: payment.invoice_number, periodEnd: payment.period_end };
   }
   if (payment.status !== "created") return { error: "This payment has already been resolved." };
@@ -441,6 +447,6 @@ export async function verifyPackagePayment(input: {
   revalidatePath("/dashboard");
 
   return result.outcome === "settled"
-    ? { error: null, invoiceNumber: result.invoiceNumber, periodEnd: result.periodEnd }
+    ? { error: null, invoiceNumber: result.invoiceNumber, periodEnd: result.periodEnd, scheduled: result.scheduled }
     : { error: null };
 }

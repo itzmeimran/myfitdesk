@@ -5319,6 +5319,184 @@ against real data — a real owner invitation created from admin_myfitdesk, clic
 completing with a real `staff_memberships` row (`role='owner'`) is the first thing a session with
 live access to both repos should confirm.
 
+### Subscription & Billing audit and rebuild — the upcoming-plan feature was already live and undocumented; invoice PDF rebuilt; admin can now schedule a package (2026-09-24)
+
+A full audit-then-improve pass over `/dashboard/billing`, plan usage, the "Choose a plan" picker,
+billing history and the subscription invoice PDF, plus the admin-side counterpart in
+`AdminMyFitdesk`. **Headline finding, worth remembering**: migration `0074_scheduled_subscription_
+package.sql` (applied to the live project, never described in this file before now) had already
+built the entire tenant-side "upcoming subscription" mechanism — `organization_subscriptions.
+pending_package_id`/`pending_period_start`/`pending_period_end`, the daily
+`/api/cron/activate-pending-subscriptions` promoter, the manual `activatePendingPackageNow()`
+escape hatch, and the "Upcoming plan" card on the billing page. The only real gap was that nothing
+could ever populate it — `AdminMyFitdesk`'s only "assign a package" action was
+`admin_change_subscription_package`, which reassigns `package_id` **immediately**, never touching
+the pending columns. That gap is now closed.
+
+- **Admin-side scheduling, `AdminMyFitdesk` migration `1014_admin_schedule_subscription_package.sql`
+  (applied to the live project)**: `admin_schedule_subscription_package(org_id, package_id)` —
+  admin-gated, validates the package is active, reads the org's own `current_period_end`, and sets
+  `pending_period_start` to that date and `pending_period_end` to `+duration_days` (the pending
+  window always starts at the row's own renewal date, never an admin-picked one, per `0074`'s own
+  "shouldn't replace the trial, should show as upcoming" requirement). `admin_clear_scheduled_
+  package(org_id)` — the inverse, raises `'Nothing is scheduled'` if there's nothing to clear.
+  `admin_get_scheduled_package(org_id)` — the read side, SECURITY DEFINER, for the sheet to fetch
+  fresh state on open. All three: both-revokes (`anon`=false/`authenticated`=true, confirmed via
+  `has_function_privilege`), `admin_audit_log` entries (`subscription.schedule_package`/
+  `subscription.clear_scheduled_package`), same shape as every other `admin_*` RPC in that repo.
+- **`ManageSubscriptionSheet.tsx`** (`AdminMyFitdesk`) gained a "Schedule a package" section between
+  "Change package" and "Cancel" — fetches the current scheduled state on open (`getScheduledPackage`,
+  a fresh RPC call every time, not threaded through as a stale prop from the Gyms list row), shows a
+  summary + "Clear scheduled package" button when one exists, otherwise a package picker + "Schedule
+  package" button. Both call sites (`gym-row-actions.tsx`, `gym-detail-actions.tsx`) needed zero
+  changes — the sheet is self-contained.
+- **Verified directly against the live database** (impersonating the real platform admin via
+  `authenticator` + `set role authenticated` + a `request.jwt.claims` GUC, inside a `begin...
+  rollback` so nothing was left behind): scheduling the 90-day package for a real org set
+  `pending_period_start = current_period_end` and `pending_period_end = current_period_end + 90
+  days` exactly; the read RPC returned matching data; a non-admin caller was refused
+  `insufficient_privilege`; scheduling an archived package was refused; clearing with nothing
+  scheduled raised `'Nothing is scheduled'`; scheduling for an unknown org raised `'Subscription not
+  found'`.
+- **FitDeskApp `/dashboard/billing` polish, no schema change** — every item below is presentation
+  over data that was already correct:
+  - "Your subscription" eyebrow renamed **"Current subscription"**.
+  - The static "You're exploring Premium" / "Your plan is in place" side panel is replaced with
+    `subscriptionOutlook()` — a real "what happens next" message that varies by state: read-only
+    ("Renew to restore full access"), grace, an upcoming package already scheduled ("{name} is
+    already lined up... switches on automatically"), trialing with no schedule ("Choose your plan"
+    + the trial end date), cancelled-but-paid, renewal-approaching (≤7 days), and the healthy
+    default ("You're all set"). This is what closes the spec's "what happens after my trial"
+    requirement, which the page previously said nothing about.
+  - **Plan Usage panel**: dropped the third "Trial"/"Plan validity" cell (`PlanUsagePanel.tsx`,
+    grid `sm:grid-cols-3` → `sm:grid-cols-2`) — it duplicated the Current-subscription card's own
+    Trial-ends/Days-remaining detail row one section up. `usage.validity`/`validityUsage()` are
+    untouched (still computed, still used by `PlanUsageCompact` on Overview, which never showed the
+    third cell in the first place — see the "Personal preferences" section above). Members/Staff
+    already rendered a flat unfilled track rather than a fake full/empty bar for an Unlimited cap,
+    so no change was needed there.
+  - **"Online payment isn't set up"** shrunk from a 9-row centered empty-state box to a compact
+    inline notice, and — when a package is already scheduled — its copy changes from "contact
+    support to change a plan" to "your next plan is already scheduled above, contact support if
+    you'd like to change it," so it can't contradict the Upcoming-plan card sitting right above it.
+    A matching one-line note was added under the "Choose/Change plan" heading itself, for the
+    `configured` path: "You already have {name} scheduled to start on {date}... picking a different
+    plan below changes what happens next, not what's active today" — this is the real answer to the
+    spec's "avoid contradictory UI" requirement, since buying a *different* package via checkout
+    still activates immediately (`settlePlatformPayment` has no scheduling concept at all — see
+    below) and would otherwise silently outrun an already-scheduled one.
+  - **Billing history**: each row now shows the paid period under the package name
+    (`29 Sept 2026 – 29 Sept 2027`) and, when a succeeded invoice funded the package sitting in
+    "Upcoming plan" (`entry.packageId === pending?.packageId`), a small accent "Starts {date}" tag —
+    the exact worked example from the audit brief ("I already paid, so why am I still on trial?").
+  - **Follow-up correction, same session**: the paragraph above originally said
+    `settlePlatformPayment()` was deliberately left always-immediate. That was wrong — re-read
+    against spec point 24 ("Do NOT incorrectly activate Premium just because payment exists"), it
+    was a real bug, not a deliberate scope cut, and the user confirmed it directly. Fixed: see
+    "Self-service purchases now schedule instead of always activating immediately" below.
+- **Invoice PDF (`src/app/api/platform-invoices/[paymentId]/route.ts`) rebuilt from a near-blank
+  minimum.** Before: header + "Billed to" = gym name only + one line item + a flat "Total paid" +
+  one static footer line — no address, no owner name, no payment method, no transaction id, a
+  hardcoded "Payment status: Paid" string. Now, still built entirely from data that already existed
+  (`ctx.organization`'s own address/contact fields, a `staff_memberships` lookup for the paying
+  owner's name/email/phone via `initiated_by` — same pattern `sendPlatformReceiptEmail` already
+  uses, `describeInstrument()` reused as-is from `features/payment-gateway/instrument.ts` for the
+  payment method line):
+  - Header band: wordmark, "Subscription Invoice" title, a 3-column meta row (Invoice number /
+    Status / Invoice date) instead of just the invoice number.
+  - **Billed to**: gym name, its address lines (only the non-empty ones — `address_line`,
+    `city, state`, `postal_code country`), phone/email if on file, and — new — an "Account holder"
+    block with the paying owner's real name (via `realName()`, never an email-derived fallback like
+    "Ikik790" on a financial document) + email + phone, shown only when resolvable.
+  - **Payment details** (new column, beside Billed to): payment date, payment method (from
+    `provider_metadata` via `describeInstrument()` — "UPI · name@bank", "Card · Visa •••• 4532",
+    etc. — omitted when not resolvable, never fabricated), the real Razorpay transaction id
+    (`provider_payment_id`), and status.
+  - Line-item table gained a **Billing Period** column (Monthly/Yearly/etc.) alongside Description/
+    Service Period/Amount.
+  - Amount summary is now a bordered Total/Amount paid/Balance box, not a bare two-line pair.
+  - Footer gained "This invoice was generated electronically and does not require a signature." and
+    a Support/website line (`support@myfitdesk.app`, the same `LEGAL_CONTACT_EMAIL` constant the
+    Terms/Privacy pages already use — not a second hardcoded address).
+  - **Deliberately still absent, per explicit instruction**: no GSTIN or office address for
+    MyFitDesk itself (neither exists — see "Decisions already made"), no GST/CGST/SGST rows on this
+    document (platform billing has no tax logic at all), no fabricated fields of any kind. Long gym
+    names, long plan names and multi-line addresses all wrap via `doc.splitTextToSize` with the row
+    height/cursor computed dynamically rather than fixed y-coordinates, so wrapped content pushes
+    everything below it down instead of overlapping. Still uses `"INR 2,499.00"`, never the ₹ glyph
+    — the same jsPDF/Helvetica WinAnsi limitation `report-pdf.ts` already documents.
+- **Not touched, audited and found already correct**: `resolveBillingAccess()`'s four-state model
+  (trialing/active/grace/read_only) plus the separately-tracked `status` (trialing/active/cancelled)
+  already covers every state in the brief's list except "lifetime plan" (this product has none —
+  every package has a `duration_days`) and "payment pending" (a `platform_payments` row can sit at
+  `status='created'` mid-checkout, but that's a transient in-flight state with no subscription-level
+  analogue to design for, and `verifyPackagePayment`/the webhook already resolve it within seconds).
+  "Admin-assigned subscription" needed no special UI marker — the page is entirely state-derived and
+  can't tell (or need to tell) an admin-driven change from a self-service one. Loading/error/empty
+  states were already correct (`billing/loading.tsx`, `dashboard/error.tsx`'s auto-retry). Security/
+  tenancy was already correct — the invoice route is owner-only + org-scoped + `status='succeeded'`-
+  only, `organization_subscriptions`/`platform_payments` still have no client write policy at all.
+- **Verified**: `tsc --noEmit` and `eslint` clean on every changed file in both repos (`AdminMyFitdesk`
+  re-run separately, also clean). `npm run test:billing-status` — **21/21**, unaffected (the suite
+  exercises `access.ts`/`plan-usage.ts` logic, neither of which changed). `npm test`'s other suites
+  were not re-run this pass — this machine's Node needs `--experimental-strip-types`, which the
+  `package.json` scripts still don't pass (a pre-existing environment quirk this file already
+  documents elsewhere, not something this pass introduced or needs to fix).
+- **Not verified**: no signed-in browser pass — the redesigned billing page (the outlook panel, the
+  shrunk empty state, the billing-history "Starts on" tag), the admin sheet's new "Schedule a
+  package" section, and the rebuilt invoice PDF's actual rendered layout are all type-checked,
+  RPC-verified against live Postgres, and production-built but unclicked. Worth doing next: as the
+  platform admin, schedule a package for a trialing gym, confirm it renders as "Upcoming plan" on
+  that gym's own `/dashboard/billing`, then download an invoice PDF for a real succeeded payment and
+  visually check the new layout (address wrapping, the account-holder block, the payment-method
+  line) at both A4 and on a phone-sized PDF viewer.
+
+### Self-service purchases now schedule instead of always activating immediately (same session, follow-up)
+
+The user pushed back on the audit above, directly: "when a user is on trial and bought a plan we
+are supposed to show upcoming plan with activate now button and that is missing." Correct — this
+was the real remaining gap, not a deliberate scope cut. `settlePlatformPayment()` (shared by the
+checkout-verify action and the platform billing webhook) always overwrote `package_id`/`status`/
+`current_period_*` the instant a payment settled, **even mid-trial** — paying for Premium on day 5
+of a 14-day trial ended the trial that same second, with no scheduling step at all. Only an
+admin-assigned package (the migration-`1014` work above) went through the pending-columns path.
+
+- **`settlePlatformPayment` now branches on whether there's a current period worth protecting.**
+  If the org still has time left (`current_period_end > now` — trialing, or already on a different
+  unexpired paid package) **and** the purchased package differs from what's currently active, the
+  purchase writes to `pending_package_id`/`pending_period_start`/`pending_period_end` instead of
+  `package_id`/`status`/`current_period_*` — the exact same columns, and the exact same "starts at
+  the current period's own end date" placement rule, as the admin-side scheduling RPC. The payment
+  row still settles as `succeeded` immediately either way (real money, shown in Billing History at
+  once, with its correct future service period already on the invoice) — only the *subscription*
+  itself is deferred. A renewal of the **same** package, or any purchase made after the current
+  period has genuinely ended, still activates immediately — there's no current period left to
+  protect in either case, and this is also what keeps "Renew" on the billing page instant as before.
+- **Nothing new to build on the display side** — the "Upcoming plan" card, its "Activate Now" button
+  (with the forfeit-the-rest-of-the-trial confirmation sheet), and the daily promotion cron were all
+  already live from the `0074` mechanism; they just had nothing routing into them from a self-service
+  purchase until now. This also means: buying during **onboarding** ("pay now" instead of "continue
+  my free trial") now lands the same way — scheduled, with Activate Now available immediately on
+  `/dashboard` if the owner wants to skip the rest of the trial right there, rather than silently
+  activating and erasing the 14-day trial the moment they pay.
+- **`SettlePlatformPaymentResult`/`VerifyPackagePaymentResult` gained a `scheduled: boolean`** so
+  `BillingCheckoutButton.tsx`/`PlanCheckoutButton.tsx` can show the right toast — "Payment received…
+  this plan will start automatically once your current period ends" instead of "Package activated"
+  when the purchase was queued rather than applied.
+- **Verified the database-write shape directly against live Postgres** (a real trialing org, inside
+  a `begin...rollback`): applying the scheduled branch's exact UPDATE left `package_id` null,
+  `status` still `'trialing'` and `current_period_end` completely untouched, while
+  `pending_package_id`/`pending_period_start`/`pending_period_end` populated correctly — confirming
+  the write shape is exactly what `resolveBillingAccess()` needs to keep showing "Free Trial" as
+  current while the purchase surfaces as "Upcoming plan."
+- **Not verified**: no signed-in browser pass and no real Razorpay checkout completed against this
+  changed path (this environment cannot enter card details) — the branching logic is confirmed by
+  reading + the direct-SQL check above, not by clicking through an actual trial-then-purchase flow.
+  Worth doing next: as a trialing gym owner, buy a package from `/dashboard/billing`, confirm the
+  Current-subscription card still reads "Free Trial" immediately after payment, confirm the new
+  package appears under "Upcoming plan" with the right start date, and confirm "Activate Now" both
+  works and correctly forfeits the remaining trial when clicked.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
