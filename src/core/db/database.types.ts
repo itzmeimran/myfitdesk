@@ -1813,6 +1813,19 @@ export type Database = {
           last_contacted_at: string | null;
           converted_at: string | null;
           converted_member_id: string | null;
+          lost_reason:
+            | "too_expensive"
+            | "joined_another_gym"
+            | "not_interested"
+            | "no_response"
+            | "location_issue"
+            | "timing_issue"
+            | "other"
+            | null;
+          lost_reason_note: string | null;
+          follow_up_completed_at: string | null;
+          referred_by_member_id: string | null;
+          referred_by_name: string | null;
           created_by: string | null;
           created_at: string;
           updated_at: string;
@@ -1845,9 +1858,65 @@ export type Database = {
           last_contacted_at?: string | null;
           converted_at?: string | null;
           converted_member_id?: string | null;
+          lost_reason?:
+            | "too_expensive"
+            | "joined_another_gym"
+            | "not_interested"
+            | "no_response"
+            | "location_issue"
+            | "timing_issue"
+            | "other"
+            | null;
+          lost_reason_note?: string | null;
+          follow_up_completed_at?: string | null;
+          referred_by_member_id?: string | null;
+          referred_by_name?: string | null;
           created_by?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["leads"]["Insert"]>;
+        Relationships: [];
+      };
+      lead_activities: {
+        Row: {
+          id: string;
+          organization_id: string;
+          branch_id: string;
+          lead_id: string;
+          activity_type:
+            | "created"
+            | "edited"
+            | "status_changed"
+            | "follow_up_scheduled"
+            | "follow_up_completed"
+            | "follow_up_rescheduled"
+            | "message_sent"
+            | "marked_lost"
+            | "converted";
+          description: string;
+          metadata: Record<string, unknown>;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          branch_id: string;
+          lead_id: string;
+          activity_type:
+            | "created"
+            | "edited"
+            | "status_changed"
+            | "follow_up_scheduled"
+            | "follow_up_completed"
+            | "follow_up_rescheduled"
+            | "message_sent"
+            | "marked_lost"
+            | "converted";
+          description: string;
+          metadata?: Record<string, unknown>;
+          created_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["lead_activities"]["Insert"]>;
         Relationships: [];
       };
     };

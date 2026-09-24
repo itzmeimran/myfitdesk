@@ -1,4 +1,4 @@
-import { MembersIcon, RolesIcon, SubscriptionIcon } from "@/core/ui/icons";
+import { MembersIcon, RolesIcon } from "@/core/ui/icons";
 import type { ResourceUsage, PlanUsage } from "@/features/billing/plan-usage";
 
 function plural(count: number, singular: string): string {
@@ -58,8 +58,12 @@ export function PlanUsagePanel({ usage }: { usage: PlanUsage }) {
       <h2 id="plan-usage-title" className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">
         Plan usage
       </h2>
-
-      <div className="mt-2 grid divide-y divide-line sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      {/* Trial/subscription validity is deliberately not repeated here — it's
+          already shown in full, once, on the Current subscription card
+          above. A progress bar for an Unlimited cap has no meaning either,
+          which is why ResourceCell renders a flat unfilled track instead of
+          a fake full/empty bar when limit === null. */}
+      <div className="mt-2 grid divide-y divide-line sm:grid-cols-2 sm:divide-x sm:divide-y-0">
         <ResourceCell
           label="Members"
           singular="member"
@@ -72,27 +76,6 @@ export function PlanUsagePanel({ usage }: { usage: PlanUsage }) {
           usage={usage.staff}
           icon={<RolesIcon size={23} />}
         />
-        <div className="flex min-w-0 gap-3 px-1 py-2 sm:px-4 sm:py-1">
-          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center text-ink" aria-hidden>
-            <SubscriptionIcon size={24} />
-          </span>
-          <div className="flex min-w-0 flex-1 flex-col gap-1">
-            <span className="text-[12px] font-bold text-ink">
-              {usage.validity.kind === "trial" ? "Trial" : "Plan validity"}
-            </span>
-            <span className="text-[12px] font-bold text-ink">{usage.validity.detail}</span>
-            <span
-              className={`mt-1 block h-1.5 w-full ${
-                usage.validity.level === "expired"
-                  ? "bg-accent"
-                  : usage.validity.level === "high"
-                    ? "bg-hi"
-                    : "bg-line"
-              }`}
-              aria-hidden
-            />
-          </div>
-        </div>
       </div>
 
       {usage.members.level === "over" || usage.staff.level === "over" ? (

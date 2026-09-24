@@ -40,6 +40,15 @@ export type MemberPurchaseRow = {
   productId: string;
   productName: string;
   productCode: string;
+  /** The category key (see features/inventory/categories.ts) — "Removed
+   * product" rows (see below) carry null, since there's no live product row
+   * left to read it from. */
+  category: string | null;
+  /** The product's own image key (inventory_products.image_path), resolved
+   * into a display URL by the page via getProductImageUrls — kept as a bare
+   * key here so this query doesn't need to know about presigned URLs. Null
+   * for a product with no photo, or a removed one. */
+  imagePath: string | null;
   quantity: number;
   unitPriceMinor: number;
   baseAmountMinor: number;
@@ -63,7 +72,7 @@ export async function listMemberProductPurchases(
   const { data, error } = await supabase
     .from("inventory_sales")
     .select(
-      "id, product_id, quantity, unit_price_minor, base_amount_minor, discount_minor, gst_amount_minor, final_amount_minor, currency, sale_date, inventory_products(name, product_code)",
+      "id, product_id, quantity, unit_price_minor, base_amount_minor, discount_minor, gst_amount_minor, final_amount_minor, currency, sale_date, inventory_products(name, product_code, category, image_path)",
     )
     .eq("organization_id", organizationId)
     .eq("member_id", memberId)
@@ -81,12 +90,19 @@ export async function listMemberProductPurchases(
     // 0060) still keeps its row here for history — inventory_transactions'
     // own on-delete-restrict FK is what guarantees a purchase can never
     // point at a product that no longer exists at all.
-    const product = s.inventory_products as { name: string; product_code: string } | null;
+    const product = s.inventory_products as {
+      name: string;
+      product_code: string;
+      category: string | null;
+      image_path: string | null;
+    } | null;
     return {
       id: s.id,
       productId: s.product_id,
       productName: product?.name ?? "Removed product",
       productCode: product?.product_code ?? "—",
+      category: product?.category ?? null,
+      imagePath: product?.image_path ?? null,
       quantity: s.quantity,
       unitPriceMinor: s.unit_price_minor,
       baseAmountMinor: s.base_amount_minor,

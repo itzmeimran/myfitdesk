@@ -19,11 +19,23 @@ const STUBS = {
       return globalThis.__testRateLimitAllow !== false;
     }
   `,
+  "stub:supabase-js": `
+    export function createClient() {
+      throw new Error("The WhatsApp unit tests must use createFakeSupabase, not a network Supabase client.");
+    }
+  `,
+  "stub:supabase-ssr": `
+    export function createServerClient() {
+      throw new Error("The WhatsApp unit tests must use createFakeSupabase, not a network Supabase client.");
+    }
+  `,
 };
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier === "@/core/rate-limit") return { url: "stub:rate-limit", shortCircuit: true };
+    if (specifier === "@supabase/supabase-js") return { url: "stub:supabase-js", shortCircuit: true };
+    if (specifier === "@supabase/ssr") return { url: "stub:supabase-ssr", shortCircuit: true };
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {

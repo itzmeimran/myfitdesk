@@ -85,18 +85,102 @@ function paymentStatus(entry: PlatformPaymentEntry): { label: string; tone: "dar
   return { label: "Pending", tone: "warn" };
 }
 
+/**
+ * "What happens next" for the current subscription card's side panel —
+ * replaces the old static "You're exploring Premium" / "Your plan is in
+ * place" copy, which said nothing an owner could act on. One function so
+ * the card and the picker section below it can't describe the same
+ * subscription two different ways (see the pending-aware note near
+ * "Choose a plan" below, which reuses this same `pending` value).
+ */
+function subscriptionOutlook({
+  access,
+  pending,
+  isTrial,
+  timeZone,
+}: {
+  access: BillingAccess;
+  pending: { packageName: string | null } | null;
+  isTrial: boolean;
+  timeZone: string;
+}): { title: string; message: string } {
+  const periodEndLabel = access.periodEnd ? formatDate(access.periodEnd.toISOString(), timeZone) : null;
+
+  if (access.state === "read_only") {
+    return {
+      title: "Renew to restore full access",
+      message: "Your records are safe. Choose a plan below to start adding and editing again.",
+    };
+  }
+
+  if (access.state === "grace") {
+    return {
+      title: "Renew before access pauses",
+      message: periodEndLabel
+        ? `Your paid period ended on ${periodEndLabel}. Choose a plan below to keep full access without a gap.`
+        : "Choose a plan below to keep full access without a gap.",
+    };
+  }
+
+  if (pending) {
+    return {
+      title: `${pending.packageName ?? "Your next plan"} is already lined up`,
+      message: `It switches on automatically the moment your ${isTrial ? "trial" : "current plan"} ends — nothing else to do.`,
+    };
+  }
+
+  if (isTrial) {
+    return {
+      title: "Choose your plan",
+      message: periodEndLabel
+        ? `Your trial ends on ${periodEndLabel}. Pick a plan below before then to continue without interruption.`
+        : "Pick a plan below before your trial ends to continue without interruption.",
+    };
+  }
+
+  if (access.status === "cancelled") {
+    return {
+      title: "Your plan won't renew",
+      message: periodEndLabel
+        ? `You keep full access until ${periodEndLabel}. Choose a plan below any time to keep going without a gap.`
+        : "Choose a plan below any time to keep going without a gap.",
+    };
+  }
+
+  const daysLeft = access.daysUntilExpiry;
+  if (daysLeft !== null && daysLeft <= 7) {
+    return {
+      title: "Renewal is coming up",
+      message: periodEndLabel
+        ? `Renewal is manual — renew by ${periodEndLabel} to avoid a gap in service.`
+        : "Renewal is manual — renew soon to avoid a gap in service.",
+    };
+  }
+
+  return {
+    title: "You're all set",
+    message: "Your subscription is active and your gym data is fully available. We'll let you know here before it's time to renew.",
+  };
+}
+
 function BillingHistory({
   history,
   timeZone,
   totalPaidMinor,
   totalPaidCurrency,
   paidInvoices,
+  pendingPackageId,
 }: {
   history: PlatformPaymentEntry[];
   timeZone: string;
   totalPaidMinor: number;
   totalPaidCurrency: string;
   paidInvoices: number;
+  /** When a succeeded entry funded the package now sitting in "Upcoming
+   * plan", the row says so — otherwise a paid invoice sitting above a
+   * still-on-trial current subscription reads like a billing mistake
+   * ("I already paid, so why am I still on trial?"). */
+  pendingPackageId: string | null;
 }) {
   return (
     <section className="border-2 border-ink bg-paper" aria-labelledby="billing-history-title">
@@ -135,12 +219,25 @@ function BillingHistory({
             {history.map((entry) => {
               const status = paymentStatus(entry);
               const invoiceHref = `/api/platform-invoices/${entry.id}`;
+              const servicePeriod =
+                entry.periodStart && entry.periodEnd
+                  ? `${formatDate(entry.periodStart, timeZone)} – ${formatDate(entry.periodEnd, timeZone)}`
+                  : null;
+              const fundsUpcoming = entry.status === "succeeded" && pendingPackageId !== null && entry.packageId === pendingPackageId;
               return (
                 <div key={entry.id}>
                   <div className="hidden grid-cols-[0.9fr_0.9fr_2.1fr_1fr_0.9fr_0.9fr] items-center gap-2 px-5 py-3 text-[11.5px] md:grid">
                     <span>{formatDate(entry.paidAt ?? entry.createdAt, timeZone)}</span>
                     <span className="font-bold">{entry.invoiceNumber ?? "—"}</span>
-                    <span className="font-bold">{entry.packageName ?? "MyFitDesk plan"}</span>
+                    <span className="min-w-0">
+                      <span className="block font-bold">{entry.packageName ?? "MyFitDesk plan"}</span>
+                      {servicePeriod ? <span className="block text-[10.5px] font-medium text-mute">{servicePeriod}</span> : null}
+                      {fundsUpcoming ? (
+                        <span className="mt-0.5 inline-flex px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-accent">
+                          Starts {formatDate(entry.periodStart, timeZone)}
+                        </span>
+                      ) : null}
+                    </span>
                     <span className="font-bold tabular-nums">{formatMinor(entry.amountMinor, entry.currency)}</span>
                     <span><StatusBadge label={status.label} tone={status.tone} /></span>
                     <span className="text-right">
@@ -162,6 +259,12 @@ function BillingHistory({
                           {formatDate(entry.paidAt ?? entry.createdAt, timeZone)}
                           {entry.invoiceNumber ? ` · ${entry.invoiceNumber}` : ""}
                         </p>
+                        {servicePeriod ? <p className="mt-0.5 text-[11px] text-mute">{servicePeriod}</p> : null}
+                        {fundsUpcoming ? (
+                          <p className="mt-1 text-[10.5px] font-bold uppercase tracking-[0.06em] text-accent">
+                            Starts {formatDate(entry.periodStart, timeZone)}
+                          </p>
+                        ) : null}
                       </div>
                       <span className="shrink-0 text-[13px] font-bold tabular-nums">{formatMinor(entry.amountMinor, entry.currency)}</span>
                     </div>
@@ -231,6 +334,7 @@ export default async function BillingPage({
   const daysRemaining = Math.max(0, access.daysUntilExpiry ?? 0);
   const isTrial = access.state === "trialing";
   const currentTitle = isTrial ? "Free Trial" : (subscription?.packageName ?? "MyFitDesk access");
+  const outlook = subscriptionOutlook({ access, pending, isTrial, timeZone });
 
   return (
     <div className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-7">
@@ -252,7 +356,7 @@ export default async function BillingPage({
 
       <section className="grid border-2 border-ink bg-paper p-4 sm:p-5 md:grid-cols-[minmax(0,1fr)_270px] md:gap-7" aria-labelledby="current-subscription-title">
         <div className="min-w-0">
-          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">Your subscription</p>
+          <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">Current subscription</p>
           <div className="mt-2 flex flex-wrap items-center gap-2.5">
             <h2 id="current-subscription-title" className="font-display text-[26px] leading-none tracking-[-0.03em] sm:text-[30px]">
               {currentTitle}
@@ -303,17 +407,11 @@ export default async function BillingPage({
           )}
         </div>
 
-        <aside className="mt-4 flex gap-3 bg-sand/65 p-4 md:mt-0 md:flex-col md:justify-center" aria-label="Subscription summary">
+        <aside className="mt-4 flex gap-3 bg-sand/65 p-4 md:mt-0 md:flex-col md:justify-center" aria-label="What happens next">
           <SubscriptionIcon size={27} className="shrink-0 text-accent" aria-hidden />
           <div>
-            <p className="text-[13px] font-bold text-ink">{isTrial ? "You're exploring Premium" : "Your plan is in place"}</p>
-            <p className="mt-1 text-[11.5px] leading-relaxed text-mute">
-              {isTrial
-                ? "Enjoy full access to all features during your trial period."
-                : access.status === "cancelled"
-                  ? "You keep full access until the date shown in your current period."
-                  : "Your subscription status and access dates are shown here in one place."}
-            </p>
+            <p className="text-[13px] font-bold text-ink">{outlook.title}</p>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-mute">{outlook.message}</p>
           </div>
         </aside>
       </section>
@@ -361,12 +459,25 @@ export default async function BillingPage({
             {currentPackageId || pending ? "Change plan" : "Choose a plan"}
           </h2>
           <p className="mt-1 text-[11.5px] text-mute">Compare billing periods and choose what fits your gym.</p>
+          {pending ? (
+            <p className="mt-1.5 text-[11.5px] font-medium text-accent">
+              You already have {pending.packageName ?? "a plan"} scheduled to start on {formatDate(pending.periodStart, timeZone)} — see
+              &quot;Upcoming plan&quot; above. Picking a different plan below changes what happens next, not what&apos;s active today.
+            </p>
+          ) : null}
         </div>
 
         {!configured ? (
-          <div className="border-[1.5px] border-line px-6 py-9 text-center">
-            <p className="font-display text-base">Online payment isn&apos;t set up</p>
-            <p className="mt-1 text-[12px] text-mute">Contact support to activate or change a plan.</p>
+          <div className="flex items-start gap-2.5 border-[1.5px] border-line bg-sand/40 px-4 py-3">
+            <SubscriptionIcon size={18} className="mt-0.5 shrink-0 text-mute" aria-hidden />
+            <div>
+              <p className="text-[12.5px] font-bold text-ink">Online plan purchase is currently unavailable</p>
+              <p className="mt-0.5 text-[11.5px] text-mute">
+                {pending
+                  ? "Your next plan is already scheduled above. Contact MyFitDesk support if you'd like to change it."
+                  : "Contact MyFitDesk support if you'd like to change your subscription."}
+              </p>
+            </div>
           </div>
         ) : (
           <>
@@ -423,6 +534,7 @@ export default async function BillingPage({
         totalPaidMinor={totalPaidMinor}
         totalPaidCurrency={totalPaidCurrency}
         paidInvoices={paidHistory.length}
+        pendingPackageId={pending?.packageId ?? null}
       />
 
       <Link href="/dashboard/settings" className="py-1 text-center text-[11.5px] font-bold text-accent underline underline-offset-2">

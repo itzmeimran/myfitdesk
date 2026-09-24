@@ -188,7 +188,10 @@ storage abstraction" below): `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACC
 `R2_BUCKET_NAME` (all server-only), and `AVATAR_STORAGE_PROVIDER` (`"supabase"` default | `"r2"`).
 Unset, avatars keep working exactly as before, stored in Supabase Storage.
 
-Demo login (seeded, no other data): `owner@fitdesk.demo` / `Debug-WA-2026!` (reset again during the
+Demo login (seeded, no other data): `owner@fitdesk.demo` / `PlansUxAudit-2026!` (reset again during
+the Plans-page UX audit below — `Debug-WA-2026!` had already gone stale before this session, same
+class of drift already flagged multiple times in this file; update this line again if it drifts
+further). Prior values, oldest first, kept only for context: `Debug-WA-2026!` (reset again during the
 WhatsApp-connect-button browser-repro pass below — `TempVerify-2026-Retry!` had already gone stale
 before this session, same class of drift P4.7's environment note already flagged; update this line
 again if it drifts further).

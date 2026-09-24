@@ -26,7 +26,7 @@ export function SellMembershipSheet({
   memberId: string;
   plans: PlanRow[];
   label: string;
-  variant?: "primary" | "secondary";
+  variant?: "primary" | "secondary" | "link";
   icon?: IconType;
   eyebrow?: string;
   title?: string;
@@ -53,7 +53,9 @@ export function SellMembershipSheet({
         className={
           variant === "primary"
             ? "flex min-h-[46px] w-full items-center justify-center gap-2 border-none bg-hi text-[13px] font-bold text-ink hover:bg-ink hover:text-paper"
-            : "flex min-h-[40px] flex-1 items-center justify-center gap-2 border-[1.5px] border-ink bg-transparent text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
+            : variant === "secondary"
+              ? "flex min-h-[40px] flex-1 items-center justify-center gap-2 border-[1.5px] border-ink bg-transparent text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
+              : "flex items-center gap-1.5 text-[11px] font-bold text-accent hover:text-ink"
         }
       >
         <Icon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />

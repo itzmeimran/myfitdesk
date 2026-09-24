@@ -1,53 +1,78 @@
 "use client";
 
-import { useId, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import type { PlanRow, PlanGroupRow } from "../queries";
-import { archivePlan, unarchivePlan } from "../actions";
 import { CreatePlanSheet } from "./CreatePlanSheet";
-import { EditPlanSheet } from "./EditPlanSheet";
 import { CreateGroupSheet } from "./CreateGroupSheet";
-import { EditGroupSheet } from "./EditGroupSheet";
-import { GroupChips, type GroupFilter } from "./GroupChips";
-import { SubmitButton } from "@/components/SubmitButton";
-import { ArchiveIcon, UnarchiveIcon } from "@/core/ui/icons";
-import { statusPillClass } from "@/core/ui/status-style";
-import { BTN_SECONDARY_SM } from "@/core/ui/button-styles";
-import { formatMinor } from "@/core/money/format";
+import { GroupActionsMenu } from "./GroupActionsMenu";
+import { PlanCard } from "./PlanCard";
+import { PageHeader } from "@/components/PageHeader";
+import { Select } from "@/components/Select";
+import { SearchIcon, CancelIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
 
 type FilterKey = "active" | "archived" | "all";
+type GroupFilter = "all" | string;
+type SortKey = "name" | "price_asc" | "price_desc" | "duration_asc" | "duration_desc" | "members_desc";
 
-const FILTERS: { key: FilterKey; label: string }[] = [
-  { key: "active", label: "Active" },
-  { key: "archived", label: "Archived" },
-  { key: "all", label: "All" },
+const FILTER_LABELS: Record<FilterKey, string> = {
+  active: "Active",
+  archived: "Archived",
+  all: "All",
+};
+
+const SORT_OPTIONS: { value: SortKey; label: string }[] = [
+  { value: "name", label: "Name (A–Z)" },
+  { value: "price_asc", label: "Price (low–high)" },
+  { value: "price_desc", label: "Price (high–low)" },
+  { value: "duration_asc", label: "Duration (short–long)" },
+  { value: "duration_desc", label: "Duration (long–short)" },
+  { value: "members_desc", label: "Members (most first)" },
 ];
 
+function comparePlans(a: PlanRow, b: PlanRow, sort: SortKey, usage: Record<string, number>): number {
+  switch (sort) {
+    case "price_asc":
+      return a.list_price_minor - b.list_price_minor;
+    case "price_desc":
+      return b.list_price_minor - a.list_price_minor;
+    case "duration_asc":
+      return a.duration_days - b.duration_days;
+    case "duration_desc":
+      return b.duration_days - a.duration_days;
+    case "members_desc":
+      return (usage[b.id] ?? 0) - (usage[a.id] ?? 0);
+    case "name":
+    default:
+      return a.name.localeCompare(b.name);
+  }
+}
+
 /**
- * Active/Archived/All tabs above the plan list, plus the list itself.
+ * Search plus one toolbar of the app's shared dropdown (`Select`) — Status,
+ * Group and Sort — above the plan list grouped by group.
  * `membership_plans.status` ("active" | "archived") is the only source of
- * truth here — this only ever filters `plans`, it never re-derives or
- * duplicates that status. All plan data is already loaded by the Server
- * Component page in one query, so switching tabs filters in memory with no
- * refetch; the selected tab is local state, not a URL param, since nothing
- * else needs to link into a specific tab.
+ * truth for the status filter — this only ever filters `plans`, it never
+ * re-derives or duplicates that status. All plan data is already loaded by
+ * the Server Component page in one query, so every filter/sort/search here
+ * runs in memory with no refetch; none of it is a URL param, since nothing
+ * else needs to link into a specific view of this screen.
  */
 export function PlansBoard({
   plans,
   groups,
   usage,
-  totalOnAPlan,
   isOwner,
 }: {
   plans: PlanRow[];
   groups: PlanGroupRow[];
   usage: Record<string, number>;
-  totalOnAPlan: number;
   isOwner: boolean;
 }) {
   const [filter, setFilter] = useState<FilterKey>("active");
   const [groupFilter, setGroupFilter] = useState<GroupFilter>("all");
-  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const panelId = useId();
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<SortKey>("name");
 
   const counts = useMemo(() => {
     let active = 0;
@@ -65,212 +90,168 @@ export function PlansBoard({
     return plans;
   }, [plans, filter]);
 
+  const hasSearch = search.trim().length > 0;
+
   // Plans grouped under their own group, in the group list's own order
-  // (active-first, default group first, alphabetical) — a group with no
-  // plans in the current status filter is simply skipped, so switching to
-  // "Archived" doesn't show a wall of empty group headers.
+  // (active-first, default group first, alphabetical), each group's own
+  // plans sorted by the chosen sort — a group with nothing left after the
+  // status/group/search filters is simply skipped, so narrowing down never
+  // shows a wall of empty group headers.
   const sections = useMemo(() => {
+    const q = search.trim().toLowerCase();
     const byGroup = new Map<string, PlanRow[]>();
     for (const p of visible) {
+      const group = groups.find((g) => g.id === p.group_id);
+      const matches = !q || p.name.toLowerCase().includes(q) || Boolean(group?.name.toLowerCase().includes(q));
+      if (!matches) continue;
       const list = byGroup.get(p.group_id);
       if (list) list.push(p);
       else byGroup.set(p.group_id, [p]);
     }
     return groups
       .filter((g) => groupFilter === "all" || g.id === groupFilter)
-      .map((g) => ({ group: g, plans: byGroup.get(g.id) ?? [] }))
+      .map((g) => ({
+        group: g,
+        plans: [...(byGroup.get(g.id) ?? [])].sort((a, b) => comparePlans(a, b, sort, usage)),
+      }))
       .filter((s) => s.plans.length > 0);
-  }, [visible, groups, groupFilter]);
+  }, [visible, groups, groupFilter, search, sort, usage]);
 
-  function focusTab(index: number) {
-    const wrapped = (index + FILTERS.length) % FILTERS.length;
-    setFilter(FILTERS[wrapped].key);
-    tabRefs.current[wrapped]?.focus();
-  }
+  const groupOptions = [
+    { value: "all", label: "All groups" },
+    ...groups.map((g) => ({ value: g.id, label: g.status === "archived" ? `${g.name} (archived)` : g.name })),
+  ];
 
-  function onTabKeyDown(e: React.KeyboardEvent<HTMLButtonElement>, index: number) {
-    if (e.key === "ArrowRight") {
-      e.preventDefault();
-      focusTab(index + 1);
-    } else if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      focusTab(index - 1);
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      focusTab(0);
-    } else if (e.key === "End") {
-      e.preventDefault();
-      focusTab(FILTERS.length - 1);
-    }
-  }
+  // The same reusable dropdown (`Select`) that already drives Group and
+  // Sort below — one consistent "Status | Group | Sort" toolbar instead of
+  // a separate tab strip, with the count folded straight into each label so
+  // it stays visible without a second control.
+  const statusOptions: { value: FilterKey; label: string }[] = (["active", "archived", "all"] as const).map(
+    (key) => ({ value: key, label: `${FILTER_LABELS[key]} (${counts[key]})` }),
+  );
 
   return (
     <div className="flex flex-col gap-5">
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-          {visible.length} plan{visible.length === 1 ? "" : "s"}
-        </span>
-      </div>
+      <PageHeader
+        eyebrow="People"
+        title="Plans"
+        subtitle={`${plans.length} plan${plans.length === 1 ? "" : "s"} · Create and manage membership plans.`}
+        actions={
+          isOwner ? (
+            <>
+              <CreatePlanSheet
+                groups={groups}
+                defaultGroupId={groupFilter !== "all" ? groupFilter : undefined}
+                label="Create plan"
+              />
+              <CreateGroupSheet onCreated={setGroupFilter} />
+            </>
+          ) : null
+        }
+      />
 
-      <div role="tablist" aria-label="Filter plans by status" className="flex border-[1.5px] border-line">
-        {FILTERS.map((f, i) => {
-          const selected = filter === f.key;
-          return (
+      <div className="flex flex-col gap-2.5 md:flex-row md:items-center md:justify-between">
+        <label className="flex min-h-[42px] min-w-0 items-center gap-2.5 border-[1.5px] border-line px-3 transition-colors focus-within:border-ink md:max-w-[260px] md:flex-1">
+          <SearchIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute" aria-hidden />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search plans…"
+            aria-label="Search plans by name or group"
+            className="min-h-[40px] w-full min-w-0 border-none bg-transparent text-[13px] text-ink outline-none placeholder:text-mute"
+          />
+          {search ? (
             <button
-              key={f.key}
-              ref={(el) => {
-                tabRefs.current[i] = el;
-              }}
-              role="tab"
               type="button"
-              id={`plans-tab-${f.key}`}
-              aria-selected={selected}
-              aria-controls={`plans-panel-${panelId}`}
-              tabIndex={selected ? 0 : -1}
-              onClick={() => setFilter(f.key)}
-              onKeyDown={(e) => onTabKeyDown(e, i)}
-              className={`flex min-h-[44px] flex-1 items-center justify-center gap-1.5 px-2 text-[11.5px] font-bold transition-colors active:scale-[0.97] ${
-                i > 0 ? "border-l-[1.5px] border-line" : ""
-              } ${
-                selected
-                  ? "bg-ink text-paper"
-                  : "text-mute hover:bg-sand hover:text-ink focus-visible:bg-sand focus-visible:text-ink"
-              }`}
+              aria-label="Clear search"
+              onClick={() => setSearch("")}
+              className="press-scale flex-shrink-0 px-1 leading-none text-mute transition-colors hover:text-ink"
             >
-              {f.label}
-              <span className={selected ? "text-paper/70" : "text-mute2"}>{counts[f.key]}</span>
+              <CancelIcon size={ICON_SIZE.button} aria-hidden />
             </button>
-          );
-        })}
+          ) : null}
+        </label>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Select
+            options={statusOptions}
+            value={filter}
+            onChange={(v) => setFilter(v as FilterKey)}
+            aria-label="Filter plans by status"
+            size="compact"
+            className="w-[146px] flex-shrink-0"
+          />
+          {groups.length > 1 ? (
+            <Select
+              options={groupOptions}
+              value={groupFilter}
+              onChange={setGroupFilter}
+              aria-label="Filter by group"
+              size="compact"
+              className="w-[150px] flex-shrink-0"
+            />
+          ) : null}
+          <Select
+            options={SORT_OPTIONS}
+            value={sort}
+            onChange={(v) => setSort(v as SortKey)}
+            aria-label="Sort plans"
+            size="compact"
+            className="w-[176px] flex-shrink-0"
+          />
+        </div>
       </div>
 
-      {groups.length > 1 ? (
-        <GroupChips groups={groups} selected={groupFilter} onSelect={setGroupFilter} isOwner={isOwner} />
-      ) : null}
-
-      <div
-        id={`plans-panel-${panelId}`}
-        role="tabpanel"
-        aria-labelledby={`plans-tab-${filter}`}
-        tabIndex={-1}
-        key={filter}
-        className="fade-in flex flex-col gap-6"
-      >
+      <div key={filter} className="fade-in flex flex-col gap-6">
         {sections.length === 0 ? (
           <EmptyState
             filter={filter}
             isOwner={isOwner}
+            hasSearch={hasSearch}
             groupName={groupFilter !== "all" ? (groups.find((g) => g.id === groupFilter)?.name ?? null) : null}
+            groups={groups}
+            groupFilter={groupFilter}
           />
         ) : (
-          sections.map(({ group, plans: groupPlans }) => (
-            <div key={group.id} className="flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-line pb-2">
-                <div className="flex items-baseline gap-2">
-                  <span className="font-display text-[15px] tracking-[-0.02em]">{group.name}</span>
-                  <span className="text-[10.5px] text-mute2">
-                    {groupPlans.length} plan{groupPlans.length === 1 ? "" : "s"}
-                  </span>
-                  {group.status === "archived" ? (
-                    <span className="px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-mute2">
-                      archived
+          sections.map(({ group, plans: groupPlans }) => {
+            const groupMembers = groupPlans.reduce((sum, p) => sum + (usage[p.id] ?? 0), 0);
+            return (
+              <div key={group.id} className="flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-line pb-2">
+                  <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <span className="truncate font-display text-[15px] tracking-[-0.02em]">{group.name}</span>
+                    <span className="flex-shrink-0 text-[10.5px] text-mute2">
+                      {groupPlans.length} plan{groupPlans.length === 1 ? "" : "s"}
+                      {groupMembers > 0
+                        ? ` · ${groupMembers} member${groupMembers === 1 ? "" : "s"}`
+                        : ""}
                     </span>
+                    {group.status === "archived" ? (
+                      <span className="flex-shrink-0 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-mute2">
+                        archived
+                      </span>
+                    ) : null}
+                  </div>
+                  {isOwner ? (
+                    <GroupActionsMenu
+                      groupId={group.id}
+                      name={group.name}
+                      status={group.status}
+                      isDefault={group.is_default}
+                    />
                   ) : null}
                 </div>
-                {isOwner ? (
-                  <EditGroupSheet
-                    groupId={group.id}
-                    name={group.name}
-                    status={group.status}
-                    isDefault={group.is_default}
-                  />
-                ) : null}
-              </div>
 
-              <div className="flex flex-col gap-3 md:grid md:grid-cols-2">
-                {groupPlans.map((p) => {
-                  const members = usage[p.id] ?? 0;
-                  const share = totalOnAPlan > 0 ? Math.round((members / totalOnAPlan) * 100) : 0;
-                  const archived = p.status === "archived";
-                  return (
-                    <div
-                      key={p.id}
-                      className={`flex flex-col gap-2.5 border-[1.5px] border-line p-3.5 ${
-                        archived ? "opacity-70" : ""
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2.5">
-                        <div className="flex min-w-0 flex-col gap-0.5">
-                          <span className="truncate text-[13px] font-bold">{p.name}</span>
-                          <span className="text-[10.5px] text-mute">
-                            {p.duration_days} days · {formatMinor(p.list_price_minor, p.currency)}
-                          </span>
-                        </div>
-                        <span
-                          className={`flex flex-shrink-0 items-center gap-1 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(p.status)}`}
-                        >
-                          {archived ? <ArchiveIcon size={10} aria-hidden /> : null}
-                          {p.status}
-                        </span>
-                      </div>
-                      {isOwner ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <EditPlanSheet
-                            planId={p.id}
-                            groups={groups}
-                            groupId={p.group_id}
-                            name={p.name}
-                            durationDays={p.duration_days}
-                            priceRupees={(p.list_price_minor / 100).toFixed(2)}
-                            gstEnabled={p.gst_enabled}
-                            gstPercent={p.gst_percent !== null ? String(p.gst_percent) : ""}
-                          />
-                          {archived ? (
-                            <form action={unarchivePlan}>
-                              <input type="hidden" name="planId" value={p.id} />
-                              <SubmitButton
-                                icon={UnarchiveIcon}
-                                pendingLabel="Unarchiving…"
-                                className={`${BTN_SECONDARY_SM} hover:border-accent hover:text-accent`}
-                              >
-                                Unarchive
-                              </SubmitButton>
-                            </form>
-                          ) : (
-                            <form action={archivePlan}>
-                              <input type="hidden" name="planId" value={p.id} />
-                              <SubmitButton
-                                icon={ArchiveIcon}
-                                pendingLabel="Archiving…"
-                                className={`${BTN_SECONDARY_SM} hover:border-accent hover:text-accent`}
-                              >
-                                Archive
-                              </SubmitButton>
-                            </form>
-                          )}
-                        </div>
-                      ) : null}
-                      <div className={`flex h-1.5 ${archived ? "bg-line" : "bg-sand"}`}>
-                        <span className={archived ? "bg-mute3" : "bg-ink"} style={{ width: `${share}%` }} />
-                      </div>
-                      <span className="text-[10.5px] text-mute">
-                        {members} member{members === 1 ? "" : "s"} on this plan
-                      </span>
-                    </div>
-                  );
-                })}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {groupPlans.map((p) => (
+                    <PlanCard key={p.id} plan={p} groups={groups} members={usage[p.id] ?? 0} isOwner={isOwner} />
+                  ))}
+                </div>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
-
-      {isOwner ? (
-        <div className="flex flex-wrap gap-2">
-          <CreatePlanSheet groups={groups} defaultGroupId={groupFilter !== "all" ? groupFilter : undefined} />
-          <CreateGroupSheet onCreated={setGroupFilter} />
-        </div>
-      ) : null}
     </div>
   );
 }
@@ -278,30 +259,48 @@ export function PlansBoard({
 function EmptyState({
   filter,
   isOwner,
+  hasSearch,
   groupName,
+  groups,
+  groupFilter,
 }: {
   filter: FilterKey;
   isOwner: boolean;
+  hasSearch: boolean;
   groupName: string | null;
+  groups: PlanGroupRow[];
+  groupFilter: GroupFilter;
 }) {
-  const scope = groupName ? ` in ${groupName}` : "";
-  const copy =
-    filter === "archived"
-      ? { title: "No archived plans", body: `Archived plans${scope} will appear here.` }
-      : filter === "active"
-        ? {
+  const copy = hasSearch
+    ? { title: "No plans found", body: "Try a different search." }
+    : (() => {
+        const scope = groupName ? ` in ${groupName}` : "";
+        if (filter === "archived") {
+          return { title: "No archived plans", body: `Archived plans${scope} will appear here.` };
+        }
+        if (filter === "active") {
+          return {
             title: `No active plans${scope}`,
             body: isOwner ? "Create a new plan to get started." : "Ask an owner to add a plan.",
-          }
-        : {
-            title: `No plans${scope} yet`,
-            body: isOwner ? "Create the first plan below." : "Ask an owner to add a plan.",
           };
+        }
+        return {
+          title: `No plans${scope} yet`,
+          body: isOwner ? "Create the first plan to get started." : "Ask an owner to add a plan.",
+        };
+      })();
+
+  const showCreate = isOwner && !hasSearch && filter !== "archived";
 
   return (
-    <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
+    <div className="flex flex-col items-center gap-3 border-[1.5px] border-line px-6 py-14 text-center">
       <span className="font-display text-base">{copy.title}</span>
       <p className="text-[12px] text-mute">{copy.body}</p>
+      {showCreate ? (
+        <div className="mt-1">
+          <CreatePlanSheet groups={groups} defaultGroupId={groupFilter !== "all" ? groupFilter : undefined} />
+        </div>
+      ) : null}
     </div>
   );
 }

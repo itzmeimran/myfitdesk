@@ -5,6 +5,7 @@ import { updateLead, type LeadFormState } from "../actions";
 import { LeadFieldset } from "./LeadFieldset";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { SaveIcon } from "@/core/ui/icons";
+import { BTN_PRIMARY } from "@/core/ui/button-styles";
 import type { LeadRow } from "../queries";
 
 const initialState: LeadFormState = { error: null };
@@ -49,6 +50,9 @@ export function EditLeadForm({
           expectedJoiningDate: lead.expected_joining_date ?? "",
           followUpDate: lead.follow_up_date ?? "",
           notes: lead.notes ?? "",
+          referredByName: lead.referred_by_name ?? "",
+          referredByMemberId: lead.referred_by_member_id ?? "",
+          referredByPhone: null,
         }}
       />
 
@@ -61,7 +65,7 @@ export function EditLeadForm({
       <button
         type="submit"
         disabled={pending}
-        className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
+        className={`${BTN_PRIMARY} w-full min-h-[46px] py-3 text-[12px] uppercase tracking-[0.12em]`}
       >
         <ButtonLabel icon={SaveIcon} pending={pending}>
           {pending ? "Saving…" : "Save changes"}

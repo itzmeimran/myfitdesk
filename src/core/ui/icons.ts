@@ -62,6 +62,7 @@ export {
   LuTriangleAlert as WarningIcon,
   LuClipboardList as HistoryIcon,
   LuCalendarClock as RecurringIcon,
+  LuCalendar as CalendarIcon,
 
   // Create / edit / destroy
   LuPlus as AddIcon,

@@ -55,6 +55,22 @@ export type ParsedWebhookPayload = {
   inbound: WhatsAppInboundEvent[];
 };
 
+/** Status events from a managed shared number must resolve through the
+ * outbound Meta message id; own-WABA and inbound events can still resolve
+ * through their unique phone number id. Keeping the precedence pure makes
+ * the tenant-routing rule directly testable outside a Route Handler. */
+export function resolveWebhookOrganizationId(
+  event: { phoneNumberId: string; metaMessageId?: string },
+  orgIdByPhoneNumberId: ReadonlyMap<string, string>,
+  orgIdByMetaMessageId: ReadonlyMap<string, string>,
+): string | null {
+  return (
+    (event.metaMessageId ? orgIdByMetaMessageId.get(event.metaMessageId) : undefined) ??
+    orgIdByPhoneNumberId.get(event.phoneNumberId) ??
+    null
+  );
+}
+
 /**
  * Parses Meta's webhook payload into a flat list of status/inbound events,
  * resolved against `metadata.phone_number_id` in each `changes[].value` —

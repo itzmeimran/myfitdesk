@@ -21,13 +21,19 @@ export function describeMetaError(code?: number, fallback?: string): string {
     case 131053:
       return "The recipient's phone number couldn't be reached on WhatsApp.";
     case 132000:
-      return "This message template doesn't exist.";
+      return "This message doesn't match the approved template's required variables.";
     case 132001:
-      return "This message template hasn't been approved by Meta yet.";
+      return "This message template isn't approved for the configured name and language.";
     case 132005:
-      return "This message template has been paused by Meta.";
+      return "This message is too long for the approved template translation.";
+    case 132012:
+      return "This message's variables use a different format from the approved template.";
     case 132015:
-      return "This message template was rejected by Meta.";
+      return "This message template has been paused by Meta because of low quality.";
+    case 132016:
+      return "This message template has been disabled by Meta because of repeated low quality.";
+    case 132018:
+      return "This message doesn't match the approved template's component parameters.";
     case 33:
       return "This WhatsApp phone number is no longer available. Reconnect WhatsApp in Settings.";
     case 4:

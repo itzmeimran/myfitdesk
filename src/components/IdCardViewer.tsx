@@ -15,14 +15,29 @@ export function IdCardViewer({
   label,
   className,
   children,
+  open: openProp,
+  onOpenChange,
 }: {
   url: string;
   isPdf: boolean;
   label?: string;
   className?: string;
-  children: React.ReactNode;
+  children?: React.ReactNode;
+  /** Controlled mode — when provided (together with `onOpenChange`), this
+   * component renders no trigger of its own and just the lightbox, so a
+   * "View ID" item somewhere else (a menu, say) can open the exact same
+   * viewer instead of a second copy of it. Omitted call sites keep working
+   * exactly as before, driving their own internal open state. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const controlled = openProp !== undefined;
+  const open = controlled ? openProp : internalOpen;
+  const setOpen = (value: boolean) => {
+    onOpenChange?.(value);
+    if (!controlled) setInternalOpen(value);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -35,18 +50,20 @@ export function IdCardViewer({
 
   return (
     <>
-      <button
-        type="button"
-        title={label ?? "View full size"}
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          setOpen(true);
-        }}
-        className={className}
-      >
-        {children}
-      </button>
+      {children ? (
+        <button
+          type="button"
+          title={label ?? "View full size"}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setOpen(true);
+          }}
+          className={className}
+        >
+          {children}
+        </button>
+      ) : null}
       {open ? (
         <div
           className="fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6"

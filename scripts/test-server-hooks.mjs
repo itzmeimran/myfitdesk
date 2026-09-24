@@ -15,9 +15,10 @@
  * Nothing in the app loads this; it is test scaffolding only.
  */
 import { registerHooks } from "node:module";
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
+import ts from "typescript";
 
 const SRC = path.resolve(import.meta.dirname, "..", "src");
 
@@ -90,6 +91,25 @@ registerHooks({
   load(url, context, nextLoad) {
     if (url in STUBS) {
       return { format: "module", source: STUBS[url], shortCircuit: true };
+    }
+    // Node 22 can erase simple TypeScript syntax, but its native stripping
+    // currently collides with Supabase's CommonJS dependencies when these
+    // custom hooks are active. Transpile only this repo's source modules
+    // through the already-installed TypeScript compiler and leave packages
+    // to Node's normal loader.
+    if (url.startsWith("file:") && /\.tsx?$/.test(new URL(url).pathname)) {
+      const filename = fileURLToPath(url);
+      const source = readFileSync(filename, "utf8");
+      const { outputText } = ts.transpileModule(source, {
+        fileName: filename,
+        compilerOptions: {
+          module: ts.ModuleKind.ESNext,
+          target: ts.ScriptTarget.ES2022,
+          jsx: ts.JsxEmit.ReactJSX,
+          verbatimModuleSyntax: true,
+        },
+      });
+      return { format: "module", source: outputText, shortCircuit: true };
     }
     return nextLoad(url, context);
   },

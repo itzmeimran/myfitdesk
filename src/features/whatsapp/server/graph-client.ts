@@ -13,12 +13,14 @@ import { serverEnv } from "@/core/config/server";
 export class MetaGraphError extends Error {
   code?: number;
   errorSubcode?: number;
+  details?: string;
 
-  constructor(message: string, code?: number, errorSubcode?: number) {
+  constructor(message: string, code?: number, errorSubcode?: number, details?: string) {
     super(message);
     this.name = "MetaGraphError";
     this.code = code;
     this.errorSubcode = errorSubcode;
+    this.details = details;
   }
 }
 
@@ -69,13 +71,16 @@ async function graphFetch(path: string, init?: RequestInit): Promise<Record<stri
   }
 
   const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  const error = json.error as { message?: string; code?: number; error_subcode?: number } | undefined;
+  const error = json.error as
+    | { message?: string; code?: number; error_subcode?: number; error_data?: { details?: string } }
+    | undefined;
 
   if (!response.ok || error) {
     throw new MetaGraphError(
       error?.message ?? `Meta API request failed (HTTP ${response.status}).`,
       error?.code,
       error?.error_subcode,
+      error?.error_data?.details,
     );
   }
   return json;
@@ -169,6 +174,94 @@ export async function getWabaOwnerBusinessId(wabaId: string, accessToken: string
   return typeof owner?.id === "string" ? owner.id : null;
 }
 
+export type WhatsAppTemplateComponent = {
+  type?: string;
+  format?: string;
+  text?: string;
+  example?: {
+    body_text_named_params?: Array<{ param_name?: string }>;
+  };
+  buttons?: Array<Record<string, unknown>>;
+};
+
+export type WhatsAppTemplateMetadata = {
+  name: string;
+  language: string;
+  status: string;
+  parameterFormat: "named" | "positional";
+  components: WhatsAppTemplateComponent[];
+};
+
+/**
+ * Reads the template definition from the WABA that will actually send it.
+ * Meta identifies a template by WABA + name + language, and the live
+ * definition is also the only authoritative source for its parameter count.
+ */
+export async function getWhatsAppTemplateMetadata(params: {
+  wabaId: string;
+  accessToken: string;
+  templateName: string;
+  preferredLanguage?: string;
+}): Promise<WhatsAppTemplateMetadata> {
+  const query = new URLSearchParams({
+    fields: "name,status,language,parameter_format,components",
+    name: params.templateName,
+    limit: "100",
+  });
+  const json = await graphFetch(`/${params.wabaId}/message_templates?${query.toString()}`, {
+    headers: authHeader(params.accessToken),
+  });
+  const rows = Array.isArray(json.data) ? (json.data as Array<Record<string, unknown>>) : [];
+  const matching = rows.filter(
+    (row) => row.name === params.templateName && String(row.status ?? "").toUpperCase() === "APPROVED",
+  );
+  const row =
+    matching.find((candidate) => candidate.language === params.preferredLanguage) ??
+    matching.find((candidate) => String(candidate.language ?? "").toLowerCase().startsWith("en")) ??
+    matching[0];
+
+  if (!row) {
+    throw new MetaGraphError(
+      `The approved WhatsApp template "${params.templateName}" was not found on the configured managed WABA.`,
+      132001,
+    );
+  }
+
+  const format = String(row.parameter_format ?? "POSITIONAL").toLowerCase();
+  return {
+    name: String(row.name),
+    language: String(row.language),
+    status: String(row.status),
+    parameterFormat: format === "named" ? "named" : "positional",
+    components: Array.isArray(row.components) ? (row.components as WhatsAppTemplateComponent[]) : [],
+  };
+}
+
+export function getTemplateBodyParameterNames(template: WhatsAppTemplateMetadata): string[] {
+  const body = template.components.find((component) => String(component.type ?? "").toUpperCase() === "BODY");
+  const fromExample = body?.example?.body_text_named_params
+    ?.map((parameter) => parameter.param_name)
+    .filter((name): name is string => Boolean(name));
+  if (fromExample?.length) return [...new Set(fromExample)];
+
+  const names = [...String(body?.text ?? "").matchAll(/\{\{([a-z0-9_]+)\}\}/gi)].map((match) => match[1]);
+  return [...new Set(names)];
+}
+
+export function getTemplateBodyParameterCount(template: WhatsAppTemplateMetadata): number {
+  const body = template.components.find((component) => String(component.type ?? "").toUpperCase() === "BODY");
+  const positions = [...String(body?.text ?? "").matchAll(/\{\{(\d+)\}\}/g)].map((match) => Number(match[1]));
+  return positions.length ? Math.max(...positions) : 0;
+}
+
+export function templateHasImageHeader(template: WhatsAppTemplateMetadata): boolean {
+  return template.components.some(
+    (component) =>
+      String(component.type ?? "").toUpperCase() === "HEADER" &&
+      String(component.format ?? "").toUpperCase() === "IMAGE",
+  );
+}
+
 export async function sendTemplateMessage(params: {
   phoneNumberId: string;
   accessToken: string;
@@ -176,7 +269,16 @@ export async function sendTemplateMessage(params: {
   templateName: string;
   languageCode: string;
   bodyParameters: string[];
+  headerImageId?: string;
 }): Promise<{ metaMessageId: string }> {
+  const components: Record<string, unknown>[] = [];
+  if (params.headerImageId) {
+    components.push({ type: "header", parameters: [{ type: "image", image: { id: params.headerImageId } }] });
+  }
+  if (params.bodyParameters.length) {
+    components.push({ type: "body", parameters: params.bodyParameters.map((text) => ({ type: "text", text })) });
+  }
+
   const json = await graphFetch(`/${params.phoneNumberId}/messages`, {
     method: "POST",
     headers: { ...authHeader(params.accessToken), "Content-Type": "application/json" },
@@ -187,9 +289,7 @@ export async function sendTemplateMessage(params: {
       template: {
         name: params.templateName,
         language: { code: params.languageCode },
-        components: params.bodyParameters.length
-          ? [{ type: "body", parameters: params.bodyParameters.map((text) => ({ type: "text", text })) }]
-          : undefined,
+        components: components.length ? components : undefined,
       },
     }),
   });
@@ -297,12 +397,15 @@ export async function uploadWhatsAppMedia(
     body: form,
   });
   const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  const error = json.error as { message?: string; code?: number; error_subcode?: number } | undefined;
+  const error = json.error as
+    | { message?: string; code?: number; error_subcode?: number; error_data?: { details?: string } }
+    | undefined;
   if (!response.ok || error) {
     throw new MetaGraphError(
       error?.message ?? `Meta media upload failed (HTTP ${response.status}).`,
       error?.code,
       error?.error_subcode,
+      error?.error_data?.details,
     );
   }
   const mediaId = json.id as string | undefined;

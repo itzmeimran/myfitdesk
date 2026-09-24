@@ -2,7 +2,11 @@ import { type NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/core/db/service-client";
 import { serverEnv } from "@/core/config/server";
 import { isMissingColumnError } from "@/core/db/missing-table";
-import { parseWhatsAppWebhookPayload, verifyWebhookSignature } from "@/features/whatsapp/server/webhook";
+import {
+  parseWhatsAppWebhookPayload,
+  resolveWebhookOrganizationId,
+  verifyWebhookSignature,
+} from "@/features/whatsapp/server/webhook";
 import type { Database } from "@/core/db/database.types";
 
 type WhatsAppMessageUpdate = Database["public"]["Tables"]["whatsapp_messages"]["Update"];
@@ -75,26 +79,55 @@ export async function POST(request: NextRequest) {
     .from("whatsapp_integrations")
     .select("organization_id, phone_number_id")
     .in("phone_number_id", phoneNumberIds);
-  const orgIdByPhoneNumberId = new Map((integrations ?? []).map((row) => [row.phone_number_id, row.organization_id]));
+  const orgIdByPhoneNumberId = new Map(
+    (integrations ?? []).flatMap((row) =>
+      row.phone_number_id ? [[row.phone_number_id, row.organization_id] as const] : [],
+    ),
+  );
 
-  // Best-effort "last webhook received" stamp for the Health section — never
-  // lets a failure here affect the actual status/inbound processing below.
-  // Column may not exist yet on a deployment that hasn't applied migration
-  // 0075 (isMissingColumnError swallows that silently, same degrade-open
-  // shape as everything else that reads/writes it).
-  const seenOrgIds = [...new Set([...orgIdByPhoneNumberId.values()])];
+  // A gym's own WABA can be resolved by phone_number_id. MyFitDesk's managed
+  // sender cannot: every tenant shares the same env-configured number and it
+  // is deliberately not copied into every whatsapp_integrations row (the
+  // column is unique). Status callbacks already carry the outbound Meta
+  // message id, so use the row created at send time as the tenant boundary.
+  const statusMessageIds = [...new Set(statuses.map((status) => status.metaMessageId))];
+  const { data: statusMessages, error: statusLookupError } = statusMessageIds.length
+    ? await supabase
+        .from("whatsapp_messages")
+        .select("organization_id, meta_message_id")
+        .in("meta_message_id", statusMessageIds)
+    : { data: [], error: null };
+  if (statusLookupError) {
+    console.error("Failed to resolve WhatsApp status webhook messages", statusLookupError.message);
+  }
+  const orgIdByMetaMessageId = new Map(
+    (statusMessages ?? []).flatMap((row) => (row.meta_message_id ? [[row.meta_message_id, row.organization_id] as const] : [])),
+  );
+
+  // Best-effort "last webhook received" stamp for the Health section. The
+  // message-id lookup adds managed-sender organizations; phone-number lookup
+  // still covers own-WABA status and inbound events.
+  const seenOrgIds = [
+    ...new Set([...orgIdByPhoneNumberId.values(), ...orgIdByMetaMessageId.values()]),
+  ];
   if (seenOrgIds.length > 0) {
+    // A managed-only gym may not have an integration row yet. Upsert the
+    // observability stamp so its Health panel can report a real webhook,
+    // while preserving every existing own-WABA field on conflict.
+    const receivedAt = new Date().toISOString();
     const { error: stampError } = await supabase
       .from("whatsapp_integrations")
-      .update({ last_webhook_at: new Date().toISOString() })
-      .in("organization_id", seenOrgIds);
+      .upsert(
+        seenOrgIds.map((organizationId) => ({ organization_id: organizationId, last_webhook_at: receivedAt })),
+        { onConflict: "organization_id" },
+      );
     if (stampError && !isMissingColumnError(stampError)) {
       console.error("Failed to stamp last_webhook_at", stampError.message);
     }
   }
 
   for (const status of statuses) {
-    const organizationId = orgIdByPhoneNumberId.get(status.phoneNumberId);
+    const organizationId = resolveWebhookOrganizationId(status, orgIdByPhoneNumberId, orgIdByMetaMessageId);
     if (!organizationId) continue; // event for a phone number this app doesn't recognize — ignore
 
     // The per-status timestamp column is always recorded, but `status`
@@ -152,6 +185,9 @@ export async function POST(request: NextRequest) {
 
   for (const event of inbound) {
     const organizationId = orgIdByPhoneNumberId.get(event.phoneNumberId);
+    // A shared managed number cannot attribute a new inbound conversation to
+    // one tenant from phone_number_id alone. This app has no inbox today, so
+    // ignore it rather than guessing and leaking one gym's contact to another.
     if (!organizationId) continue;
 
     // Records that contact happened, not the message body — no scheduled

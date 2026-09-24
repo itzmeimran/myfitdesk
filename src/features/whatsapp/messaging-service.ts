@@ -7,7 +7,11 @@ import { MetaGraphError, sendNamedTemplateMessage, sendTemplateMessage } from "@
 import { describeMetaError } from "@/features/whatsapp/errors";
 import { checkRateLimit } from "@/core/rate-limit";
 import { consumeWhatsAppCredits, getWhatsAppCreditRate, type WhatsAppMessageCategory } from "@/features/whatsapp/credits";
-import { resolveWhatsAppSender, type ResolvedWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
+import {
+  ensureManagedWebhookSubscription,
+  resolveWhatsAppSender,
+  type ResolvedWhatsAppSender,
+} from "@/features/whatsapp/server/sender-resolution";
 import {
   findManagedMappingForInternalKey,
   isManagedTemplateSendable,
@@ -204,6 +208,15 @@ async function callMeta(
   recipientPhoneE164: string,
 ): Promise<{ metaMessageId: string }> {
   if (sender.mode === "none") throw new Error("No WhatsApp sender resolved.");
+
+  try {
+    await ensureManagedWebhookSubscription(sender);
+  } catch (error) {
+    console.error(
+      "Failed to subscribe the managed WhatsApp WABA to webhook events",
+      error instanceof Error ? error.message : error,
+    );
+  }
 
   if (payload.parameterFormat === "named" && payload.namedValues) {
     return sendNamedTemplateMessage({

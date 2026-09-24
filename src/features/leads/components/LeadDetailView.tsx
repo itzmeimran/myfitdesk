@@ -4,22 +4,14 @@ import Link from "next/link";
 import { LeadStatusControl } from "./LeadStatusControl";
 import { EditLeadSheet } from "./EditLeadSheet";
 import { ConvertLeadSheet } from "./ConvertLeadSheet";
+import { FollowUpCard } from "./FollowUpCard";
+import { LeadActivityTimeline } from "./LeadActivityTimeline";
 import { statusPillClass } from "@/core/ui/status-style";
-import { BackIcon, CallIcon, WhatsAppIcon } from "@/core/ui/icons";
+import { BackIcon, CallIcon, WhatsAppIcon, ConfirmIcon, NextIcon } from "@/core/ui/icons";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { formatE164ForDisplay } from "@/core/phone/normalize";
-import type { LeadRow } from "../queries";
-
-const SOURCE_LABEL: Record<string, string> = {
-  walk_in: "Walk-in",
-  instagram: "Instagram",
-  facebook: "Facebook",
-  website: "Website",
-  whatsapp: "WhatsApp",
-  referral: "Referral",
-  advertisement: "Advertisement",
-  other: "Other",
-};
+import { LEAD_SOURCE_LABEL, lostReasonLabel } from "../labels";
+import type { LeadRow, LeadActivityRow } from "../queries";
 
 export function LeadDetailView({
   lead,
@@ -27,6 +19,8 @@ export function LeadDetailView({
   staff,
   assignedStaffName,
   interestedPlanName,
+  activities,
+  todayIso,
   branchSuffix,
 }: {
   lead: LeadRow;
@@ -34,6 +28,8 @@ export function LeadDetailView({
   staff: { id: string; name: string }[];
   assignedStaffName: string | null;
   interestedPlanName: string | null;
+  activities: LeadActivityRow[];
+  todayIso: string;
   branchSuffix: string;
 }) {
   const details: { label: string; value: string }[] = [];
@@ -44,17 +40,14 @@ export function LeadDetailView({
   if (assignedStaffName) details.push({ label: "Assigned to", value: assignedStaffName });
   if (lead.expected_joining_date)
     details.push({ label: "Expected joining", value: formatIsoDateForDisplay(lead.expected_joining_date) });
-  if (lead.follow_up_date) details.push({ label: "Follow-up", value: formatIsoDateForDisplay(lead.follow_up_date) });
   if (lead.last_contacted_at)
     details.push({ label: "Last contacted", value: formatIsoDateForDisplay(lead.last_contacted_at.slice(0, 10)) });
+  if (lead.referred_by_name) details.push({ label: "Referred by", value: lead.referred_by_name });
 
   const subtitleParts = [
-    SOURCE_LABEL[lead.source] ?? lead.source,
+    LEAD_SOURCE_LABEL[lead.source] ?? lead.source,
     `added ${formatIsoDateForDisplay(lead.created_at.slice(0, 10))}`,
   ];
-  if (lead.status === "converted" && lead.converted_at) {
-    subtitleParts.push(`converted ${formatIsoDateForDisplay(lead.converted_at.slice(0, 10))}`);
-  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -107,10 +100,40 @@ export function LeadDetailView({
         {lead.email ? <span className="text-[11.5px] text-paper/65">{lead.email}</span> : null}
       </div>
 
+      {lead.status === "converted" && lead.converted_member_id ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-[1.5px] border-ink bg-sand/40 p-3">
+          <div className="flex items-center gap-2">
+            <ConfirmIcon size={16} aria-hidden className="flex-shrink-0 text-ink" />
+            <div className="flex flex-col gap-0.5">
+              <span className="text-[12.5px] font-bold">Converted to member</span>
+              {lead.converted_at ? (
+                <span className="text-[10.5px] text-mute">{formatIsoDateForDisplay(lead.converted_at.slice(0, 10))}</span>
+              ) : null}
+            </div>
+          </div>
+          <Link
+            href={`/dashboard/members/${lead.converted_member_id}${branchSuffix}`}
+            className="group flex items-center gap-1 text-[11.5px] font-bold text-accent transition-colors hover:text-ink"
+          >
+            View member
+            <NextIcon size={11} aria-hidden className="transition-transform group-hover:translate-x-0.5" />
+          </Link>
+        </div>
+      ) : null}
+
+      {lead.status === "lost" && lead.lost_reason ? (
+        <div className="flex flex-col gap-0.5 border-[1.5px] border-line p-3">
+          <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">Lost reason</span>
+          <span className="text-[12.5px] font-bold">{lostReasonLabel(lead.lost_reason)}</span>
+          {lead.lost_reason_note ? <p className="text-[12px] leading-relaxed text-mute">{lead.lost_reason_note}</p> : null}
+        </div>
+      ) : null}
+
       {lead.status !== "converted" ? (
         <div className="flex flex-col gap-3">
           <LeadStatusControl leadId={lead.id} status={lead.status} />
-          <ConvertLeadSheet lead={lead} />
+          <FollowUpCard lead={lead} todayIso={todayIso} />
+          <ConvertLeadSheet lead={lead} interestedPlanName={interestedPlanName} />
         </div>
       ) : null}
 
@@ -130,6 +153,8 @@ export function LeadDetailView({
       ) : null}
 
       <EditLeadSheet lead={lead} plans={plans} staff={staff} />
+
+      <LeadActivityTimeline activities={activities} />
     </div>
   );
 }

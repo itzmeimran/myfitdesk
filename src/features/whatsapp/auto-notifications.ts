@@ -127,13 +127,9 @@ export type AutoReceiptSkipReason =
  * webhook, a Razorpay double event and a post-deploy retry to all call it for
  * the same payment.
  *
- * What is deliberately NOT sent: the receipt *document*. A WhatsApp template
- * can carry a PDF only through a document header pointing at a publicly
- * fetchable URL, and this app's receipt exists as a client-rendered PNG and an
- * email — there is no public receipt URL, and R2 is a private bucket. So the
- * member gets the approved `payment_success` confirmation (name, amount, gym);
- * the document keeps going by email and the Share sheet. Inventing a
- * fake attachment would be worse than being honest about the capability.
+ * The managed `membership_payment_receipt` template receives a server-rendered
+ * receipt card through its approved image header. The member also keeps the
+ * existing email and Share-sheet receipt paths.
  */
 export async function sendAutoPaymentReceipt(
   supabase: SupabaseClient<Database>,

@@ -1,8 +1,8 @@
 /**
  * The MyFitDesk-managed WhatsApp sending path: sender resolution (own WABA
  * vs MyFitDesk's shared number vs neither), the Meta template mapping layer
- * (only `membership_expiry_reminder` is approved — everything else must be
- * refused, never guessed at), named-parameter payload construction, consent,
+ * (including the two templates with real internal mappings), live template
+ * contract handling, named-parameter payload construction, consent,
  * and that none of this disturbs the existing OWN_WABA behavior.
  *
  * Run: `npm run test:whatsapp-managed` (same two `--import` hooks as
@@ -31,6 +31,7 @@ process.env.WHATSAPP_SYSTEM_USER_TOKEN ??= "own-waba-system-token";
 // them afterward, since env vars are only read once at module-load time.
 process.env.WHATSAPP_MANAGED_PHONE_NUMBER_ID ??= "managed-phone-1";
 process.env.WHATSAPP_MANAGED_ACCESS_TOKEN ??= "managed-token-1";
+process.env.WHATSAPP_MANAGED_WABA_ID ??= "managed-waba-1";
 
 import assert from "node:assert/strict";
 import { createFakeSupabase } from "./lib/fake-supabase.mjs";
@@ -43,6 +44,12 @@ const { MANAGED_TEMPLATE_CATALOG, findManagedMappingForInternalKey, isManagedTem
 );
 const { serverEnv } = await import("@/core/config/server");
 const { getWhatsAppIntegrationSummary } = await import("@/features/whatsapp/queries");
+const {
+  getWhatsAppTemplateMetadata,
+  getTemplateBodyParameterCount,
+  getTemplateBodyParameterNames,
+  templateHasImageHeader,
+} = await import("@/features/whatsapp/server/graph-client");
 
 // ── A programmable fake for graph.facebook.com ─────────────────────────────
 
@@ -50,10 +57,20 @@ const metaQueue = [];
 let lastMetaRequest = null;
 
 function queueMetaSuccess(id = "wamid.test") {
-  metaQueue.push({ ok: true, status: 200, json: async () => ({ messages: [{ id }] }) });
+  queueMetaJson({ messages: [{ id }] });
+}
+
+function queueMetaJson(payload) {
+  metaQueue.push({ ok: true, status: 200, json: async () => payload });
 }
 
 globalThis.fetch = async (url, init) => {
+  // Managed sends ensure the app is subscribed to its WABA before sending.
+  // Treat that idempotent Meta operation separately so it does not consume
+  // the queued response or replace the captured request for the actual send.
+  if (String(url).endsWith("/subscribed_apps")) {
+    return { ok: true, status: 200, json: async () => ({ success: true }) };
+  }
   lastMetaRequest = { url, body: init?.body ? JSON.parse(init.body) : null, headers: init?.headers };
   if (metaQueue.length > 0) return metaQueue.shift();
   throw new Error("test error: no Meta response queued for this call");
@@ -114,6 +131,7 @@ await test("2: managed sender used when the org has no connected WABA", async ()
   assert.equal(sender.mode, "managed");
   assert.equal(sender.phoneNumberId, "managed-phone-1");
   assert.equal(sender.accessToken, "managed-token-1");
+  assert.equal(sender.wabaId, "managed-waba-1");
 });
 
 await test("2b: sender resolution is per-org — one org's connected WABA never leaks into another's", async () => {
@@ -149,18 +167,22 @@ await test("3: neither WABA connected nor managed configured -> mode 'none'", as
 
 // ── Meta template mapping layer ─────────────────────────────────────────────
 
-await test("4: every managed template is approved, and membership_expiry_reminder is the one with a real internal key", async () => {
-  // All 16 are confirmed approved by the gym owner — status no longer
+await test("4: every managed template is approved, and the two production mappings have internal keys", async () => {
+  // All 17 are confirmed approved by the gym owner — status no longer
   // discriminates "has real evidence of its variable shape" from "doesn't"
   // (internalKey does that now, see test 5). membership_expiry_reminder is
-  // still the only one with a confirmed real Meta template counterpart and
-  // evidenced named parameters.
+  // membership_expiry_reminder and membership_payment_receipt are the two
+  // mappings with confirmed internal counterparts and parameter names.
   assert.equal(MANAGED_TEMPLATE_CATALOG.every((m) => m.status === "approved"), true);
   const withInternalKey = MANAGED_TEMPLATE_CATALOG.filter((m) => m.internalKey !== null);
-  assert.equal(withInternalKey.length, 1);
-  assert.equal(withInternalKey[0].metaTemplateName, "membership_expiry_reminder");
-  assert.equal(withInternalKey[0].internalKey, "membership_expiry");
-  assert.deepEqual(withInternalKey[0].namedParameters, ["name", "plan_name", "gym_name", "date", "contact_gym_name"]);
+  assert.equal(withInternalKey.length, 2);
+  const expiry = findManagedMappingForInternalKey("membership_expiry");
+  assert.equal(expiry.metaTemplateName, "membership_expiry_reminder");
+  assert.deepEqual(expiry.namedParameters, ["name", "plan_name", "gym_name", "date", "contact_gym_name"]);
+  const receipt = findManagedMappingForInternalKey("payment_success");
+  assert.equal(receipt.metaTemplateName, "membership_payment_receipt");
+  assert.equal(receipt.headerImage, "payment_receipt");
+  assert.equal(receipt.namedParameters.length, 9);
 });
 
 await test("5: every mapping without a real internal key is genuinely unsendable, and none invents named parameters", async () => {
@@ -181,10 +203,71 @@ await test("5: every mapping without a real internal key is genuinely unsendable
   // structural guarantee that keeps "approved" from being reachable by an
   // actual send: findManagedMappingForInternalKey only ever returns a
   // mapping whose internalKey is non-null.
-  for (const key of ["welcome_member", "membership_renewal", "membership_due", "payment_success", "payment_reminder"]) {
+  for (const key of ["welcome_member", "membership_renewal", "membership_due", "membership_expired", "payment_reminder"]) {
     const found = findManagedMappingForInternalKey(key);
-    assert.ok(found === null || found.metaTemplateName === "membership_expiry_reminder", key);
+    assert.equal(found, null, key);
   }
+});
+
+await test("5b: live template metadata exposes the approved receipt parameter contract", async () => {
+  const named = {
+    name: "membership_payment_receipt",
+    language: "en_US",
+    status: "APPROVED",
+    parameterFormat: "named",
+    components: [
+      { type: "HEADER", format: "IMAGE" },
+      {
+        type: "BODY",
+        text: "Hi {{name}}, receipt {{receipt_number}} from {{to_gym_name}}.",
+        example: {
+          body_text_named_params: [
+            { param_name: "name" },
+            { param_name: "receipt_number" },
+            { param_name: "to_gym_name" },
+          ],
+        },
+      },
+    ],
+  };
+  assert.equal(templateHasImageHeader(named), true);
+  assert.deepEqual(getTemplateBodyParameterNames(named), ["name", "receipt_number", "to_gym_name"]);
+
+  const positional = {
+    ...named,
+    parameterFormat: "positional",
+    components: [{ type: "BODY", text: "Hi {{1}}, receipt {{2}} from {{3}}." }],
+  };
+  assert.equal(getTemplateBodyParameterCount(positional), 3);
+});
+
+await test("5c: managed receipt lookup selects the approved live language and format", async () => {
+  queueMetaJson({
+    data: [
+      { name: "membership_payment_receipt", language: "en", status: "PENDING", parameter_format: "NAMED", components: [] },
+      {
+        name: "membership_payment_receipt",
+        language: "en_US",
+        status: "APPROVED",
+        parameter_format: "NAMED",
+        components: [{ type: "HEADER", format: "IMAGE" }, { type: "BODY", text: "Hi {{name}}" }],
+      },
+    ],
+  });
+
+  const template = await getWhatsAppTemplateMetadata({
+    wabaId: "managed-waba-1",
+    accessToken: "managed-token-1",
+    templateName: "membership_payment_receipt",
+    preferredLanguage: "en",
+  });
+
+  assert.equal(template.language, "en_US");
+  assert.equal(template.parameterFormat, "named");
+  assert.equal(templateHasImageHeader(template), true);
+  assert.match(lastMetaRequest.url, /managed-waba-1\/message_templates/);
+  assert.match(lastMetaRequest.url, /name=membership_payment_receipt/);
+  assert.equal(lastMetaRequest.headers.Authorization, "Bearer managed-token-1");
 });
 
 await test("6: gym_timing_change is classified MARKETING, not utility", async () => {
