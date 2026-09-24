@@ -152,10 +152,11 @@ export const NAV_ITEMS: NavItem[] = [
     // Shortened from "Financial Reports" — that label truncated to
     // "Financial R…" in the sidebar even at full width (14px bold text in a
     // 240px rail leaves too little room once the icon/padding/badge/chevron
-    // are accounted for). "Finance" says the same thing and always fits.
-    // The route, page headers and every reference elsewhere in the app keep
-    // saying "Financial Reports" — this is a sidebar-label-only change.
-    label: "Finance",
+    // are accounted for). "Financials" says the same thing and fits (sidebar
+    // audit, 2026-09-24 — checked against the same 240px rail). The route,
+    // page headers and every reference elsewhere in the app keep saying
+    // "Financial Reports" — this is a sidebar-label-only change.
+    label: "Financials",
     icon: ReportsIcon,
     roles: ["owner"],
     liveBadgeFromChildren: true,

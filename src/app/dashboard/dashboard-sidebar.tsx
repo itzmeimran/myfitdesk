@@ -59,7 +59,11 @@ export function DashboardSidebar({
           </span>
         </span>
 
-        <nav className="flex flex-col gap-0.5">
+        {/* gap-1 rather than the children's own tighter gap-0.5 (nav-list.tsx)
+            — a small amount of extra room between top-level sections
+            (Overview/Notifications/each group) without changing row height
+            or introducing a visible divider (sidebar audit, 2026-09-24). */}
+        <nav className="flex flex-col gap-1">
           <NavList
             role={role}
             unreadNotifications={liveUnreadNotifications}
