@@ -5,6 +5,7 @@ import { WHATSAPP_TEMPLATES, type WhatsAppTemplateKey } from "@/features/whatsap
 import {
   getTemplateBodyParameterCount,
   getTemplateBodyParameterNames,
+  getWabaPhoneNumberIds,
   getWhatsAppTemplateMetadata,
   MetaGraphError,
   sendNamedTemplateMessage,
@@ -215,7 +216,7 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
   const sender = await resolveWhatsAppSender(supabase, row.organization_id);
   if (sender.mode === "none") return fail(sender.reason);
   try {
-    await ensureManagedWebhookSubscription(sender);
+    await ensureManagedWebhookSubscription(sender, supabase);
   } catch (error) {
     // Delivery is still more important than observability. Keep sending, but
     // make the deployment/configuration failure visible in server logs so the
@@ -275,8 +276,9 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
   try {
     // The receipt mapping was initially handwritten from a WhatsApp Manager
     // preview. Query the WABA that will actually send it so the approved
-    // language, parameter format and component counts are authoritative.
-    // This also catches a phone/WABA mismatch before spending a credit.
+    // language, parameter format and component counts are authoritative,
+    // and (below) confirm the sending phone number actually belongs to that
+    // same WABA — both checks happen before spending a credit.
     let liveTemplate: WhatsAppTemplateMetadata | null = null;
     if (resolved.headerImage === "payment_receipt") {
       if (sender.mode !== "managed" || !sender.wabaId) {
@@ -292,6 +294,45 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
         throw new MetaGraphError(
           "The approved membership_payment_receipt template does not have the image header this send requires.",
           132018,
+        );
+      }
+
+      // The lookup above is scoped to sender.wabaId and just proved the
+      // template exists and is approved THERE — it says nothing about
+      // whether sender.phoneNumberId (what actually sends the message) is a
+      // number registered under that same WABA. Templates are approved per
+      // WABA but a phone number can only send templates belonging to its
+      // OWN WABA, so a mismatched pair of env vars
+      // (WHATSAPP_MANAGED_WABA_ID / WHATSAPP_MANAGED_PHONE_NUMBER_ID) would
+      // otherwise sail through the check above and still fail at the actual
+      // send with a bare "template doesn't exist" from Meta — correct from
+      // the phone number's own WABA's point of view, but confusing without
+      // this context. Best-effort only: if this diagnostic call itself
+      // fails (a permission this token doesn't have, a transient Graph
+      // error), swallow it and let the real send attempt proceed and fail
+      // on its own terms rather than blocking a send on a broken diagnostic.
+      try {
+        const wabaPhoneNumberIds = await getWabaPhoneNumberIds(sender.wabaId, sender.accessToken);
+        if (wabaPhoneNumberIds.length > 0 && !wabaPhoneNumberIds.includes(sender.phoneNumberId)) {
+          // Synthetic code, never one Meta itself sends: identifies this as
+          // OUR OWN diagnosis (so the inner catch below can recognize and
+          // rethrow it without accidentally swallowing it as "the diagnostic
+          // call failed"), and keeps describeMetaError's switch statement
+          // from overwriting this specific, actionable message with its
+          // generic 132001 wording — while still classifying as a permanent
+          // (non-retryable) failure via isTransientMetaError, since retrying
+          // a misconfigured env var five times over half an hour teaches
+          // nothing new.
+          throw new MetaGraphError(
+            `MyFitDesk's configured WhatsApp sending number isn't registered under the WhatsApp Business Account where "${resolved.metaTemplateName}" is approved — check that WHATSAPP_MANAGED_WABA_ID and WHATSAPP_MANAGED_PHONE_NUMBER_ID reference the same WhatsApp Business Account in Meta Business Manager.`,
+            999001,
+          );
+        }
+      } catch (mismatchCheckError) {
+        if (mismatchCheckError instanceof MetaGraphError && mismatchCheckError.code === 999001) throw mismatchCheckError;
+        console.error(
+          "Couldn't verify the managed WhatsApp phone number belongs to the configured WABA (continuing anyway)",
+          mismatchCheckError instanceof Error ? mismatchCheckError.message : mismatchCheckError,
         );
       }
     }

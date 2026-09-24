@@ -203,6 +203,7 @@ export function resolveTemplatePayload(
 }
 
 async function callMeta(
+  supabase: Client,
   sender: ResolvedWhatsAppSender,
   payload: Extract<ResolvedTemplatePayload, { ok: true }>,
   recipientPhoneE164: string,
@@ -210,7 +211,7 @@ async function callMeta(
   if (sender.mode === "none") throw new Error("No WhatsApp sender resolved.");
 
   try {
-    await ensureManagedWebhookSubscription(sender);
+    await ensureManagedWebhookSubscription(sender, supabase);
   } catch (error) {
     console.error(
       "Failed to subscribe the managed WhatsApp WABA to webhook events",
@@ -335,7 +336,7 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
   }
 
   try {
-    const result = await callMeta(sender, resolved, input.recipientPhoneE164);
+    const result = await callMeta(supabase, sender, resolved, input.recipientPhoneE164);
 
     await supabase
       .from("whatsapp_messages")

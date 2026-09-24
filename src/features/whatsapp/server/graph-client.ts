@@ -254,6 +254,24 @@ export function getTemplateBodyParameterCount(template: WhatsAppTemplateMetadata
   return positions.length ? Math.max(...positions) : 0;
 }
 
+/**
+ * Every phone number id currently registered under this WABA — the only way
+ * to confirm a configured phone number and a configured WABA actually
+ * belong to the same WhatsApp Business Account. Templates are approved per
+ * WABA but sent from a specific phone number; if the two configured ids
+ * (WHATSAPP_MANAGED_WABA_ID, WHATSAPP_MANAGED_PHONE_NUMBER_ID) don't
+ * actually pair up, a live template lookup against the WABA can succeed
+ * while the send itself still fails with a template-not-found-shaped error
+ * from the phone number's own (different) WABA — exactly the confusing
+ * "the template exists, but sending says it doesn't" shape this function
+ * exists to catch before it costs a credit.
+ */
+export async function getWabaPhoneNumberIds(wabaId: string, accessToken: string): Promise<string[]> {
+  const json = await graphFetch(`/${wabaId}/phone_numbers?fields=id&limit=100`, { headers: authHeader(accessToken) });
+  const rows = Array.isArray(json.data) ? (json.data as Array<{ id?: string }>) : [];
+  return rows.map((row) => row.id).filter((id): id is string => typeof id === "string");
+}
+
 export function templateHasImageHeader(template: WhatsAppTemplateMetadata): boolean {
   return template.components.some(
     (component) =>

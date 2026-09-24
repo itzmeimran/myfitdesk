@@ -476,6 +476,105 @@ await test("17: insufficient credits SKIPS a managed dispatch, spends nothing, n
   assert.equal(stored.status, "skipped");
 });
 
+// Regression coverage for the reported "payment receipts fail — 'This
+// message template doesn't exist'" bug: a live template lookup scoped to
+// WHATSAPP_MANAGED_WABA_ID can find "membership_payment_receipt" approved
+// there while WHATSAPP_MANAGED_PHONE_NUMBER_ID actually belongs to a
+// DIFFERENT WABA — a phone number can only send templates approved on its
+// OWN WABA, so the send would otherwise sail past the metadata check above
+// and still fail at the real /messages call with exactly that confusing
+// "template doesn't exist" shape. The fix (queue.ts) cross-checks the
+// configured phone number against the WABA's own /phone_numbers list
+// before spending a credit or building the receipt image (which needs real
+// canvas rendering this harness deliberately never exercises).
+await test("17b: a managed payment_success dispatch fails fast, no credit charged, when the phone number doesn't belong to the receipt template's WABA", async () => {
+  const supabase = seed({ ownWabaConnected: false, credits: 10 });
+  // 1) the live template lookup, scoped to the WABA — finds the approved
+  //    image-header receipt template there.
+  queueMetaJson({
+    data: [
+      {
+        name: "membership_payment_receipt",
+        language: "en",
+        status: "APPROVED",
+        parameter_format: "NAMED",
+        components: [{ type: "HEADER", format: "IMAGE" }, { type: "BODY", text: "Hi {{name}}" }],
+      },
+    ],
+  });
+  // 2) the phone-number-ownership check — deliberately omits
+  //    "managed-phone-1" (the env-configured sending number), reproducing a
+  //    mismatched WHATSAPP_MANAGED_WABA_ID/WHATSAPP_MANAGED_PHONE_NUMBER_ID pair.
+  queueMetaJson({ data: [{ id: "some-other-phone-under-the-same-waba" }] });
+
+  const row = queuedRow({
+    id: "msg-receipt-1",
+    template_key: "payment_success",
+    template_name: "payment_success",
+    payment_id: "payment-1",
+    payload: { variables: ["Priya", "₹2,800.00", "Gold Monthly"] },
+  });
+  seedQueuedMessage(supabase, row);
+
+  const outcome = await dispatchQueuedWhatsAppMessage(supabase, row);
+
+  assert.equal(outcome.outcome, "failed");
+  assert.match(outcome.error, /isn't registered under the WhatsApp Business Account/i);
+  assert.match(outcome.error, /WHATSAPP_MANAGED_WABA_ID/);
+  assert.match(outcome.error, /WHATSAPP_MANAGED_PHONE_NUMBER_ID/);
+
+  // Both queued responses (template lookup, phone-number list) were
+  // consumed and nothing else — the actual /messages send was never
+  // attempted, and neither was the receipt-image build.
+  assert.equal(metaQueue.length, 0);
+  const balance = supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG);
+  assert.equal(balance.balance, 10, "a permanently misconfigured send must never spend a credit");
+
+  const stored = supabase.db.tables.whatsapp_messages.find((m) => m.id === "msg-receipt-1");
+  assert.equal(stored.status, "failed");
+  assert.equal(stored.attempts, 1);
+  assert.equal(stored.error_code, "999001");
+});
+
+await test("17c: a managed payment_success dispatch proceeds normally when the phone number IS registered under the receipt template's WABA", async () => {
+  const supabase = seed({ ownWabaConnected: false, credits: 10 });
+  queueMetaJson({
+    data: [
+      {
+        name: "membership_payment_receipt",
+        language: "en",
+        status: "APPROVED",
+        parameter_format: "NAMED",
+        components: [{ type: "HEADER", format: "IMAGE" }, { type: "BODY", text: "Hi {{name}}" }],
+      },
+    ],
+  });
+  // The configured sending number IS in the WABA's own phone number list this time.
+  queueMetaJson({ data: [{ id: "some-other-phone" }, { id: "managed-phone-1" }] });
+
+  const row = queuedRow({
+    id: "msg-receipt-2",
+    template_key: "payment_success",
+    template_name: "payment_success",
+    payment_id: "payment-1",
+    payload: { variables: ["Priya", "₹2,800.00", "Gold Monthly"] },
+  });
+  seedQueuedMessage(supabase, row);
+
+  // No payments/members receipt-context row is seeded, so buildPaymentReceiptSend
+  // (which this test deliberately never wants to reach — it needs real canvas
+  // rendering) returns null via loadPaymentReceiptContext, and dispatch fails
+  // on that instead. What this test actually proves is that the phone-number
+  // check itself does NOT block a genuinely matching pair — if it wrongly
+  // flagged a mismatch here, the error would name WHATSAPP_MANAGED_WABA_ID
+  // instead of this unrelated "couldn't find the payment" failure.
+  const outcome = await dispatchQueuedWhatsAppMessage(supabase, row);
+
+  assert.equal(outcome.outcome, "failed");
+  assert.doesNotMatch(outcome.error, /WHATSAPP_MANAGED_WABA_ID/);
+  assert.equal(metaQueue.length, 0);
+});
+
 // Note on cross-tenant isolation (spec testing item 17): dispatchQueuedWhatsAppMessage
 // trusts row.organization_id/row.member_id because both are set entirely by
 // this app's own server-side enqueue code (expiry-reminders.ts,

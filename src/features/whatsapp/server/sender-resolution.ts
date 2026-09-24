@@ -4,7 +4,8 @@ import type { Database } from "@/core/db/database.types";
 import { serverEnv } from "@/core/config/server";
 import { loadWhatsAppSecret } from "@/features/whatsapp/server/secrets";
 import { resolveSendCredentials } from "@/features/whatsapp/server/token";
-import { subscribeAppToWaba } from "@/features/whatsapp/server/graph-client";
+import { MetaGraphError, subscribeAppToWaba } from "@/features/whatsapp/server/graph-client";
+import { recordManagedWebhookSubscriptionOutcome } from "@/features/whatsapp/observability";
 
 /**
  * "Which WhatsApp number does this org actually send from right now?" — the
@@ -41,15 +42,38 @@ export type ResolvedWhatsAppSender =
 const confirmedManagedWebhookSubscriptions = new Set<string>();
 const managedWebhookSubscriptionChecks = new Map<string, Promise<void>>();
 
-export async function ensureManagedWebhookSubscription(sender: ResolvedWhatsAppSender): Promise<void> {
+/**
+ * `supabase` is optional purely so this function's existing signature keeps
+ * working for any caller that genuinely has no client on hand — but every
+ * real caller today (messaging-service.ts, queue.ts) does have one and
+ * should pass it, or a subscription failure goes back to being invisible
+ * outside Vercel's own function logs (migration 0082's whole point).
+ */
+export async function ensureManagedWebhookSubscription(
+  sender: ResolvedWhatsAppSender,
+  supabase?: SupabaseClient<Database>,
+): Promise<void> {
   if (sender.mode !== "managed" || !sender.wabaId || confirmedManagedWebhookSubscriptions.has(sender.wabaId)) return;
 
   const wabaId = sender.wabaId;
   let check = managedWebhookSubscriptionChecks.get(wabaId);
   if (!check) {
     check = subscribeAppToWaba(wabaId, sender.accessToken)
-      .then(() => {
+      .then(async () => {
         confirmedManagedWebhookSubscriptions.add(wabaId);
+        if (supabase) await recordManagedWebhookSubscriptionOutcome(supabase, { ok: true });
+      })
+      .catch(async (error: unknown) => {
+        if (supabase) {
+          const message =
+            error instanceof MetaGraphError
+              ? error.message
+              : error instanceof Error
+                ? error.message
+                : "Couldn't confirm the WhatsApp webhook subscription.";
+          await recordManagedWebhookSubscriptionOutcome(supabase, { ok: false, error: message });
+        }
+        throw error;
       })
       .finally(() => {
         managedWebhookSubscriptionChecks.delete(wabaId);
