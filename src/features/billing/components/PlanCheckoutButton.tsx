@@ -69,7 +69,11 @@ export function PlanCheckoutButton({
     }
 
     toast.success(
-      result.invoiceNumber ? `Plan activated — invoice ${result.invoiceNumber}.` : "Plan activated.",
+      result.scheduled
+        ? `Payment received${result.invoiceNumber ? ` — invoice ${result.invoiceNumber}` : ""}. This plan will start automatically once your current period ends — see "Upcoming plan".`
+        : result.invoiceNumber
+          ? `Plan activated — invoice ${result.invoiceNumber}.`
+          : "Plan activated.",
     );
 
     settlement.settle(() => {

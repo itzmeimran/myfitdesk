@@ -19,6 +19,9 @@ export function EditMemberSheet({
   avatarUrl,
   idCardUrl,
   defaultOpen = false,
+  hideTrigger = false,
+  open: openProp,
+  onOpenChange,
 }: {
   memberId: string;
   firstName: string;
@@ -33,20 +36,34 @@ export function EditMemberSheet({
    * with `?edit=1` so "Edit" lands with the form already open instead of
    * just on the same page "View member" already does. */
   defaultOpen?: boolean;
+  /** Suppresses this component's own trigger button — for a caller (the
+   * member detail page's "More" menu) that supplies its own trigger and
+   * drives visibility through `open`/`onOpenChange` instead. */
+  hideTrigger?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(defaultOpen);
+  const [internalOpen, setInternalOpen] = useState(defaultOpen);
+  const controlled = openProp !== undefined;
+  const open = controlled ? openProp : internalOpen;
+  const setOpen = (value: boolean) => {
+    onOpenChange?.(value);
+    if (!controlled) setInternalOpen(value);
+  };
   const fullName = `${firstName} ${lastName ?? ""}`.trim();
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="press-scale flex min-h-[46px] flex-1 items-center justify-center gap-2 border-[1.5px] border-line text-[12px] font-bold uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-sand"
-      >
-        <EditIcon size={ICON_SIZE.button} aria-hidden />
-        Edit details
-      </button>
+      {!hideTrigger ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="press-scale flex min-h-[46px] flex-1 items-center justify-center gap-2 border-[1.5px] border-line text-[12px] font-bold uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-sand"
+        >
+          <EditIcon size={ICON_SIZE.button} aria-hidden />
+          Edit details
+        </button>
+      ) : null}
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Member" title="Edit member">
         <div className="flex flex-col gap-3.5">

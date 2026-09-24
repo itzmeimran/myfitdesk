@@ -24,3 +24,18 @@ export function formatMinor(minor: number, currency = "INR"): string {
     maximumFractionDigits: EXPONENT,
   }).format(minor / 10 ** EXPONENT);
 }
+
+/** Same as `formatMinor`, but drops the ".00" when the amount is a whole
+ * number — for a compact card/list figure where the exact paise never
+ * matters (a plan's list price, a product's price). Anything with real
+ * fractional value still shows it in full (e.g. "₹999.50"), so this never
+ * silently rounds a stored amount. */
+export function formatMinorTrimmed(minor: number, currency = "INR"): string {
+  const hasFraction = minor % 10 ** EXPONENT !== 0;
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: hasFraction ? EXPONENT : 0,
+    maximumFractionDigits: EXPONENT,
+  }).format(minor / 10 ** EXPONENT);
+}

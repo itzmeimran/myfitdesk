@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
+import { isMissingColumnError, isMissingFunctionError, isMissingTableError } from "@/core/db/missing-table";
 import type { DrainQueueSummary } from "./queue";
 
 type Client = SupabaseClient<Database>;
@@ -59,4 +59,46 @@ export async function recordQueueDrain(supabase: Client, drain: DrainQueueSummar
     last_queue_drain_skipped: drain.skipped,
     last_queue_drain_batches: drain.batches,
   });
+}
+
+/**
+ * Persists the outcome of the one Graph call (`POST /{waba_id}/subscribed_apps`)
+ * that decides whether Meta will ever send this app a delivery-status
+ * webhook for the managed sender at all (migration 0082). Previously this
+ * outcome only reached a `console.error` — invisible from the dashboard, so
+ * "Webhook: no events yet" on the Health panel couldn't tell an admin
+ * whether Meta had never been asked, was asked and refused, or accepted the
+ * subscription but simply has nowhere configured to send events (the App
+ * Dashboard's own Webhook Callback URL/Verify Token, a separate step this
+ * call cannot perform). Called from every managed send attempt
+ * (messaging-service.ts, queue.ts) right after `subscribeAppToWaba`
+ * resolves or rejects — success clears any previously recorded error, so a
+ * transient failure that later succeeds doesn't keep pointing at a stale
+ * problem.
+ *
+ * Deliberately NOT `upsertPlatformStatus` (a plain client-side upsert) like
+ * every other writer above — those are only ever called from the cron
+ * routes' service-role client, which is why 0076 gave this table no
+ * insert/update policy for any client role at all. This one is different:
+ * the most important caller is the single/auto-receipt send path
+ * (messaging-service.ts's sendWhatsAppMessage, reached from
+ * recordPaymentCore/confirmPayment's `after()`), which runs with the
+ * signed-in owner/staff's own RLS-scoped client — a plain upsert from there
+ * would be silently refused by RLS. `record_managed_webhook_subscription`
+ * (migration 0082) is a SECURITY DEFINER function any authenticated session
+ * can call, the same shape this app already uses for every other "an RLS
+ * session needs one narrowly-scoped elevated write" case.
+ */
+export async function recordManagedWebhookSubscriptionOutcome(
+  supabase: Client,
+  outcome: { ok: true } | { ok: false; error: string },
+): Promise<void> {
+  const { error } = await supabase.rpc("record_managed_webhook_subscription", {
+    p_ok: outcome.ok,
+    p_error: outcome.ok ? null : outcome.error,
+  });
+
+  if (error && !isMissingColumnError(error) && !isMissingTableError(error) && !isMissingFunctionError(error)) {
+    console.error("Failed to record WhatsApp managed webhook subscription outcome", error.message);
+  }
 }

@@ -14,12 +14,27 @@ export function DeleteMemberSheet({
   memberId,
   memberName,
   branchId,
+  hideTrigger = false,
+  open: openProp,
+  onOpenChange,
 }: {
   memberId: string;
   memberName: string;
   branchId: string;
+  /** Suppresses this component's own trigger button — for a caller (the
+   * member detail page's "More" menu) that supplies its own trigger and
+   * drives visibility through `open`/`onOpenChange` instead. */
+  hideTrigger?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const controlled = openProp !== undefined;
+  const open = controlled ? openProp : internalOpen;
+  const setOpen = (value: boolean) => {
+    onOpenChange?.(value);
+    if (!controlled) setInternalOpen(value);
+  };
   const [state, formAction, pending] = useActionState(deleteMember, initialState);
   const router = useRouter();
   const wasPending = useRef(false);
@@ -35,14 +50,16 @@ export function DeleteMemberSheet({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="press-scale flex min-h-[46px] flex-1 items-center justify-center gap-2 border-[1.5px] border-accent/40 text-[12px] font-bold uppercase tracking-[0.06em] text-accent transition-colors hover:bg-accent/8"
-      >
-        <RemoveMemberIcon size={ICON_SIZE.button} aria-hidden />
-        Delete member
-      </button>
+      {!hideTrigger ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="press-scale flex min-h-[46px] flex-1 items-center justify-center gap-2 border-[1.5px] border-accent/40 text-[12px] font-bold uppercase tracking-[0.06em] text-accent transition-colors hover:bg-accent/8"
+        >
+          <RemoveMemberIcon size={ICON_SIZE.button} aria-hidden />
+          Delete member
+        </button>
+      ) : null}
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Members" title="Remove member?">
         <p className="text-[12.5px] leading-relaxed text-mute">

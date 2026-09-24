@@ -53,6 +53,16 @@ export function expenseReceiptKey(organizationId: string, expenseId: string, ext
   return `${organizationId}/expenses/${expenseId}.${ext}`;
 }
 
+/** Inventory purchase bills share the same private bucket, signing rules,
+ * upload path and rollout strategy as expense receipts. */
+export function inventoryPurchaseReceiptKey(
+  organizationId: string,
+  purchaseId: string,
+  ext: "webp" | "pdf",
+): string {
+  return `${organizationId}/inventory-purchases/${purchaseId}.${ext}`;
+}
+
 async function legacyR2UploadReceipt(
   key: string,
   buffer: Buffer,

@@ -11,13 +11,16 @@ import { SectionHeading } from "@/components/SectionHeading";
 import { KpiBand, KpiStrip } from "@/components/KpiBand";
 import { PRODUCT_CATEGORIES, productCategoryLabel } from "../categories";
 import { formatMinor } from "@/core/money/format";
+import { AddProductSheet } from "./AddProductSheet";
+import { isExpiringSoon } from "../status";
 
-type FilterKey = "active" | "low_stock" | "expiring" | "inactive";
+type FilterKey = "active" | "low_stock" | "out_of_stock" | "expiring" | "inactive";
 type SortKey = "stock_asc" | "value_desc" | "name_asc";
 
 const FILTERS: { key: FilterKey; label: string }[] = [
   { key: "active", label: "In stock" },
   { key: "low_stock", label: "Low stock" },
+  { key: "out_of_stock", label: "Out of stock" },
   { key: "expiring", label: "Expiring" },
   { key: "inactive", label: "Inactive" },
 ];
@@ -67,10 +70,9 @@ export function InventoryBoard({
     const active = products.filter((p) => p.status === "active");
     return {
       active: active.length,
-      low_stock: active.filter((p) => p.current_stock <= p.low_stock_threshold).length,
-      expiring: active.filter(
-        (p) => p.expiry_date !== null && p.expiry_date <= expiryHorizonIso && p.expiry_date >= todayIso,
-      ).length,
+      low_stock: active.filter((p) => p.current_stock > 0 && p.current_stock <= p.low_stock_threshold).length,
+      out_of_stock: active.filter((p) => p.current_stock === 0).length,
+      expiring: active.filter((p) => isExpiringSoon(p, todayIso, expiryHorizonIso)).length,
       inactive: products.filter((p) => p.status === "inactive").length,
     };
   }, [products, todayIso, expiryHorizonIso]);
@@ -98,11 +100,12 @@ export function InventoryBoard({
     let list = products;
     if (filter === "active") list = list.filter((p) => p.status === "active");
     else if (filter === "low_stock")
-      list = list.filter((p) => p.status === "active" && p.current_stock <= p.low_stock_threshold);
+      list = list.filter((p) => p.status === "active" && p.current_stock > 0 && p.current_stock <= p.low_stock_threshold);
+    else if (filter === "out_of_stock") list = list.filter((p) => p.status === "active" && p.current_stock === 0);
     else if (filter === "expiring")
       list = list.filter(
         (p) =>
-          p.status === "active" && p.expiry_date !== null && p.expiry_date <= expiryHorizonIso && p.expiry_date >= todayIso,
+          p.status === "active" && isExpiringSoon(p, todayIso, expiryHorizonIso),
       );
     else if (filter === "inactive") list = list.filter((p) => p.status === "inactive");
 
@@ -127,7 +130,7 @@ export function InventoryBoard({
     return sorted;
   }, [products, filter, category, query, sort, todayIso, expiryHorizonIso]);
 
-  const needsAttention = stats.lowStockCount + stats.expiringCount;
+  const needsAttention = products.filter((p) => p.status === "active" && (p.current_stock <= p.low_stock_threshold || isExpiringSoon(p, todayIso, expiryHorizonIso))).length;
 
   return (
     <div className="flex flex-col gap-6 md:gap-7">
@@ -151,7 +154,8 @@ export function InventoryBoard({
             label: "Needs attention",
             value: String(needsAttention),
             tone: needsAttention > 0 ? "accent" : "default",
-            note: `${stats.lowStockCount} low stock · ${stats.expiringCount} expiring`,
+            note: `${counts.low_stock} low · ${counts.out_of_stock} out · ${counts.expiring} expiring`,
+            onActivate: needsAttention > 0 ? () => setFilter(counts.out_of_stock > 0 ? "out_of_stock" : counts.low_stock > 0 ? "low_stock" : "expiring") : undefined,
           },
         ]}
       />
@@ -251,16 +255,17 @@ export function InventoryBoard({
         <div id={`inventory-panel-${panelId}`} key={filter + category + query + sort} className="fade-in flex flex-col">
           {visible.length === 0 ? (
             <div className="flex flex-col items-center gap-2 border-b-[1.5px] border-line px-6 py-14 text-center">
-              <span className="font-display text-base">No products here</span>
+              <span className="font-display text-base">{products.length === 0 ? "Your inventory is empty" : "No products match this view"}</span>
               <p className="text-[12px] text-mute">
-                {isOwner ? "Add a product to get started." : "Ask an owner to add a product."}
+                {products.length === 0 ? "Add supplements, drinks, merchandise or other products you sell at your gym." : "Try another filter or clear your search."}
               </p>
+              {products.length === 0 && isOwner ? <AddProductSheet label="Add your first product" className="mt-2 flex min-h-[42px] items-center justify-center gap-2 bg-hi px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-ink" /> : null}
             </div>
           ) : (
             visible.map((p) => {
-              const low = p.current_stock <= p.low_stock_threshold;
-              const expiringSoon =
-                p.expiry_date !== null && p.expiry_date <= expiryHorizonIso && p.expiry_date >= todayIso;
+              const out = p.current_stock === 0;
+              const low = p.current_stock > 0 && p.current_stock <= p.low_stock_threshold;
+              const expiringSoon = isExpiringSoon(p, todayIso, expiryHorizonIso);
               const margin =
                 p.selling_price_minor > 0
                   ? `${(((p.selling_price_minor - p.average_cost_minor) / p.selling_price_minor) * 100).toFixed(1)}%`
@@ -283,7 +288,9 @@ export function InventoryBoard({
                     <span className="flex min-w-0 flex-col gap-1">
                       <span className="flex flex-wrap items-center gap-2">
                         <span className="truncate text-[13.5px] font-bold tracking-[-0.01em]">{p.name}</span>
-                        {low ? (
+                        {out ? (
+                          <span className="flex flex-shrink-0 items-center gap-1 bg-accent/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-accent"><WarningIcon size={10} aria-hidden /> Out of stock</span>
+                        ) : low ? (
                           <span className="flex flex-shrink-0 items-center gap-1 bg-accent/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-accent">
                             <WarningIcon size={10} aria-hidden /> Low stock
                           </span>
@@ -313,7 +320,7 @@ export function InventoryBoard({
                     <span
                       className={`font-display text-[18px] leading-none tabular-nums ${low ? "text-accent" : ""}`}
                     >
-                      {p.current_stock}
+                      {p.current_stock} <span className="font-sans text-[10px] font-bold uppercase tracking-[0.06em]">units</span>
                     </span>
                     <NextPageIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute3" aria-hidden />
                   </span>

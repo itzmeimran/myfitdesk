@@ -87,7 +87,11 @@ export function BillingCheckoutButton({
     }
 
     toast.success(
-      result.invoiceNumber ? `Package activated — invoice ${result.invoiceNumber}.` : "Package activated.",
+      result.scheduled
+        ? `Payment received${result.invoiceNumber ? ` — invoice ${result.invoiceNumber}` : ""}. This plan will start automatically once your current period ends — see "Upcoming plan".`
+        : result.invoiceNumber
+          ? `Package activated — invoice ${result.invoiceNumber}.`
+          : "Package activated.",
     );
 
     // Verified. The package is real now, but the page is still showing the

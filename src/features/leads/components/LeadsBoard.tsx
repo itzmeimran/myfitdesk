@@ -3,39 +3,39 @@
 import { useId, useMemo, useState } from "react";
 import Link from "next/link";
 import type { LeadRow, LeadStatus, LeadSummary } from "../queries";
+import { LEAD_STATUS_LABEL, LEAD_SOURCE_LABEL } from "../labels";
 import { KpiBand } from "@/components/KpiBand";
 import { SectionHeading } from "@/components/SectionHeading";
 import { Select } from "@/components/Select";
 import { statusPillClass } from "@/core/ui/status-style";
-import { formatIsoDateForDisplay } from "@/core/dates/add-days";
-import { SearchIcon, NextIcon } from "@/core/ui/icons";
+import { formatIsoDateForDisplay, todayIsoDate } from "@/core/dates/add-days";
+import { SearchIcon, NextIcon, WarningIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
 const STATUS_FILTERS: { key: LeadStatus | "all"; label: string }[] = [
   { key: "all", label: "All" },
-  { key: "new", label: "New" },
-  { key: "contacted", label: "Contacted" },
-  { key: "follow_up", label: "Follow-up" },
-  { key: "trial", label: "Trial" },
-  { key: "converted", label: "Converted" },
-  { key: "lost", label: "Lost" },
+  { key: "new", label: LEAD_STATUS_LABEL.new },
+  { key: "contacted", label: LEAD_STATUS_LABEL.contacted },
+  { key: "follow_up", label: LEAD_STATUS_LABEL.follow_up },
+  { key: "trial", label: LEAD_STATUS_LABEL.trial },
+  { key: "converted", label: LEAD_STATUS_LABEL.converted },
+  { key: "lost", label: LEAD_STATUS_LABEL.lost },
 ];
-
-const SOURCE_LABEL: Record<string, string> = {
-  walk_in: "Walk-in",
-  instagram: "Instagram",
-  facebook: "Facebook",
-  website: "Website",
-  whatsapp: "WhatsApp",
-  referral: "Referral",
-  advertisement: "Advertisement",
-  other: "Other",
-};
 
 const SOURCE_OPTIONS = [
   { value: "all", label: "All sources" },
-  ...Object.entries(SOURCE_LABEL).map(([value, label]) => ({ value, label })),
+  ...Object.entries(LEAD_SOURCE_LABEL).map(([value, label]) => ({ value, label })),
 ];
+
+function isOverdue(lead: LeadRow, todayIso: string): boolean {
+  return (
+    Boolean(lead.follow_up_date) &&
+    !lead.follow_up_completed_at &&
+    lead.follow_up_date! < todayIso &&
+    lead.status !== "converted" &&
+    lead.status !== "lost"
+  );
+}
 
 export function LeadsBoard({
   leads,
@@ -54,6 +54,7 @@ export function LeadsBoard({
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
   const panelId = useId();
+  const todayIso = todayIsoDate();
 
   const staffNameById = useMemo(() => new Map(staff.map((s) => [s.id, s.name])), [staff]);
 
@@ -79,6 +80,22 @@ export function LeadsBoard({
     );
   }
 
+  const emptyState = (() => {
+    if (leads.length === 0) {
+      return { title: "No leads yet", body: "Add your first lead to start tracking potential members." };
+    }
+    if (query.trim()) {
+      return { title: "No leads match your search.", body: null };
+    }
+    if (sourceFilter !== "all") {
+      return { title: `No leads found from ${LEAD_SOURCE_LABEL[sourceFilter as LeadRow["source"]] ?? sourceFilter}.`, body: null };
+    }
+    if (statusFilter !== "all") {
+      return { title: "No leads in this stage.", body: null };
+    }
+    return { title: "No leads here", body: "Add a lead to get started." };
+  })();
+
   return (
     <div className="flex flex-col gap-5">
       <KpiBand
@@ -94,14 +111,17 @@ export function LeadsBoard({
       {summary.bySource.length > 0 ? (
         <div className="flex flex-col gap-2.5">
           <SectionHeading label="Source performance" />
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className={`grid grid-cols-1 gap-2.5 ${summary.bySource.length > 1 ? "sm:grid-cols-2" : ""}`}>
             {summary.bySource.map((s, i) => (
-              <div key={s.source} className="flex items-center justify-between gap-2 border-[1.5px] border-line p-3">
-                <span className={`text-[12.5px] font-bold ${i % 2 === 1 ? "text-accent" : ""}`}>
-                  {SOURCE_LABEL[s.source] ?? s.source}
+              <div key={s.source} className="flex items-center justify-between gap-3 border-[1.5px] border-line p-3">
+                <span className="min-w-0 truncate text-[12.5px] font-bold">
+                  {LEAD_SOURCE_LABEL[s.source] ?? s.source}
                 </span>
-                <span className="text-[11px] text-mute">
-                  {s.total} lead{s.total === 1 ? "" : "s"} → {s.converted} converted
+                <span className="flex flex-shrink-0 items-baseline gap-2 text-[11px] text-mute">
+                  <span>
+                    {s.total} lead{s.total === 1 ? "" : "s"} → {s.converted} converted
+                  </span>
+                  <span className={`font-bold ${i % 2 === 1 ? "text-accent" : "text-ink"}`}>{s.conversionRate}%</span>
                 </span>
               </div>
             ))}
@@ -154,36 +174,49 @@ export function LeadsBoard({
       <div id={`leads-panel-${panelId}`} key={statusFilter + sourceFilter + query} className="fade-in flex flex-col gap-2.5">
         {visible.length === 0 ? (
           <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-            <span className="font-display text-base">No leads here</span>
-            <p className="text-[12px] text-mute">Add a lead to get started.</p>
+            <span className="font-display text-base">{emptyState.title}</span>
+            {emptyState.body ? <p className="text-[12px] text-mute">{emptyState.body}</p> : null}
           </div>
         ) : (
-          visible.map((l) => (
-            <Link
-              key={l.id}
-              href={`/dashboard/leads/${l.id}${branchSuffix}`}
-              className="group flex items-center justify-between gap-3 border-[1.5px] border-line p-3 transition-colors hover:border-ink hover:bg-sand/30"
-            >
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span className="truncate text-[13px] font-bold">{l.name}</span>
-                <span className="text-[10.5px] text-mute">
-                  {SOURCE_LABEL[l.source] ?? l.source}
-                  {l.assigned_staff_id ? ` · ${staffNameById.get(l.assigned_staff_id) ?? "Unassigned"}` : ""}
-                  {l.follow_up_date ? ` · Follow-up ${formatIsoDateForDisplay(l.follow_up_date)}` : ""}
-                </span>
-              </div>
-              <div className="flex flex-shrink-0 items-center gap-2">
-                <span className={`px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(l.status)}`}>
-                  {l.status.replace("_", " ")}
-                </span>
-                <NextIcon
-                  size={13}
-                  aria-hidden
-                  className="flex-shrink-0 text-mute3 transition-transform group-hover:translate-x-0.5 group-hover:text-mute"
-                />
-              </div>
-            </Link>
-          ))
+          visible.map((l) => {
+            const overdue = isOverdue(l, todayIso);
+            return (
+              <Link
+                key={l.id}
+                href={`/dashboard/leads/${l.id}${branchSuffix}`}
+                className={`group flex items-center justify-between gap-3 border-[1.5px] p-3 transition-colors hover:border-ink hover:bg-sand/30 ${
+                  overdue ? "border-accent/50" : "border-line"
+                }`}
+              >
+                <div className="flex min-w-0 flex-col gap-0.5">
+                  <span className="truncate text-[13px] font-bold">{l.name}</span>
+                  <span className="flex flex-wrap items-center gap-x-1 text-[10.5px] text-mute">
+                    <span>{LEAD_SOURCE_LABEL[l.source] ?? l.source}</span>
+                    {l.assigned_staff_id ? <span>· {staffNameById.get(l.assigned_staff_id) ?? "Unassigned"}</span> : null}
+                    {l.follow_up_date ? (
+                      overdue ? (
+                        <span className="flex items-center gap-0.5 font-bold text-accent">
+                          <WarningIcon size={10} aria-hidden />· Follow-up overdue
+                        </span>
+                      ) : (
+                        <span>· Follow-up {formatIsoDateForDisplay(l.follow_up_date)}</span>
+                      )
+                    ) : null}
+                  </span>
+                </div>
+                <div className="flex flex-shrink-0 items-center gap-2">
+                  <span className={`px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(l.status)}`}>
+                    {LEAD_STATUS_LABEL[l.status]}
+                  </span>
+                  <NextIcon
+                    size={13}
+                    aria-hidden
+                    className="flex-shrink-0 text-mute3 transition-transform group-hover:translate-x-0.5 group-hover:text-mute"
+                  />
+                </div>
+              </Link>
+            );
+          })
         )}
       </div>
     </div>

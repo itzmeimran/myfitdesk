@@ -37,6 +37,7 @@ const {
   isTransientMetaError,
 } = await import("@/features/whatsapp/queue");
 const { consumeWhatsAppCredits, addWhatsAppCredits, getWhatsAppCreditSummary } = await import("@/features/whatsapp/credits");
+const { describeMetaError } = await import("@/features/whatsapp/errors");
 
 // ── A programmable fake for graph.facebook.com ─────────────────────────────
 
@@ -514,6 +515,28 @@ await test("isTransientMetaError classifies rate-limit/overload codes as transie
   assert.equal(isTransientMetaError(131030), false); // invalid recipient
   assert.equal(isTransientMetaError(132001), false); // template not approved
   assert.equal(isTransientMetaError(190), false); // auth expired
+});
+
+await test("Meta template error codes describe the real failure", () => {
+  assert.match(describeMetaError(132000), /variables/i);
+  assert.match(describeMetaError(132001), /name and language/i);
+  assert.match(describeMetaError(132005), /too long/i);
+  assert.match(describeMetaError(132015), /paused/i);
+  assert.match(describeMetaError(132016), /disabled/i);
+});
+
+await test("managed status webhooks resolve by message id before the shared phone id", async () => {
+  const { resolveWebhookOrganizationId } = await import("@/features/whatsapp/server/webhook");
+  const byPhone = new Map([["own-phone", "org-own"]]);
+  const byMessage = new Map([["wamid.managed", "org-managed"]]);
+  assert.equal(
+    resolveWebhookOrganizationId({ phoneNumberId: "shared-phone", metaMessageId: "wamid.managed" }, byPhone, byMessage),
+    "org-managed",
+  );
+  assert.equal(
+    resolveWebhookOrganizationId({ phoneNumberId: "own-phone", metaMessageId: "wamid.own" }, byPhone, byMessage),
+    "org-own",
+  );
 });
 
 // ── Q: a network-level failure (not a Meta error payload) is transient ──────

@@ -7,6 +7,9 @@ import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing
 import { createClient } from "@/core/db/server-client";
 import { toE164 } from "@/core/phone/normalize";
 import { emailField, labelField, lineField } from "@/core/validation/limits";
+import { findLeadDuplicate, type LeadDuplicateMatch } from "./queries";
+import { logLeadActivity } from "./log-activity";
+import { LEAD_STATUS_LABEL, LOST_REASONS, lostReasonLabel, type LostReasonValue } from "./labels";
 
 const LEAD_SOURCES = [
   "walk_in",
@@ -19,27 +22,40 @@ const LEAD_SOURCES = [
   "other",
 ] as const;
 const LEAD_STATUSES = ["new", "contacted", "follow_up", "trial", "converted", "lost"] as const;
+const LOST_REASON_VALUES = LOST_REASONS.map((r) => r.value) as [LostReasonValue, ...LostReasonValue[]];
 
 function requireOwnerOrStaff(role: string): string | null {
   return role === "owner" || role === "staff" ? null : "Only an owner or staff member can manage leads.";
 }
 
-const leadSchema = z.object({
-  name: labelField("Name this lead."),
-  phone: lineField(24).optional(),
-  email: z.union([emailField(), z.literal("")]).optional(),
-  age: z.coerce.number().int().min(1).max(119).nullish(),
-  gender: z.enum(["male", "female", "other"]).nullish(),
-  source: z.enum(LEAD_SOURCES),
-  interestedPlanId: z.string().uuid().nullish(),
-  interestedService: lineField(120).optional(),
-  assignedStaffId: z.string().uuid().nullish(),
-  expectedJoiningDate: z.string().nullish(),
-  followUpDate: z.string().nullish(),
-  notes: lineField(500).optional(),
-});
+const leadSchema = z
+  .object({
+    name: labelField("Name this lead."),
+    phone: lineField(24).optional(),
+    email: z.union([emailField(), z.literal("")]).optional(),
+    age: z.coerce.number().int().min(1).max(119).nullish(),
+    gender: z.enum(["male", "female", "other"]).nullish(),
+    source: z.enum(LEAD_SOURCES),
+    interestedPlanId: z.string().uuid().nullish(),
+    interestedService: lineField(120).optional(),
+    assignedStaffId: z.string().uuid().nullish(),
+    expectedJoiningDate: z.string().nullish(),
+    followUpDate: z.string().nullish(),
+    notes: lineField(500).optional(),
+    referredByMemberId: z.string().uuid().nullish(),
+    referredByName: lineField(120).optional(),
+  })
+  // Phase 7: a lead needs at least one usable contact method. Neither field
+  // is forced individually — only the combination of both being empty is
+  // rejected, checked here rather than as a DB constraint so existing rows
+  // (created before this rule existed) never need a backfill to stay valid.
+  .refine((data) => Boolean(data.phone?.trim()) || Boolean(data.email?.trim()), {
+    message: "Add a mobile number or email address so you can contact this lead.",
+    path: ["phone"],
+  });
 
-export type LeadFormState = { error: string | null };
+export type LeadDuplicateWarning = LeadDuplicateMatch;
+export type LeadFormState = { error: string | null; duplicate?: LeadDuplicateWarning | null };
 
 export async function createLead(_prev: LeadFormState, formData: FormData): Promise<LeadFormState> {
   const parsed = leadSchema.safeParse({
@@ -55,6 +71,8 @@ export async function createLead(_prev: LeadFormState, formData: FormData): Prom
     expectedJoiningDate: formData.get("expectedJoiningDate") || null,
     followUpDate: formData.get("followUpDate") || null,
     notes: formData.get("notes") || undefined,
+    referredByMemberId: formData.get("referredByMemberId") || null,
+    referredByName: formData.get("referredByName") || undefined,
   });
 
   if (!parsed.success) {
@@ -66,6 +84,7 @@ export async function createLead(_prev: LeadFormState, formData: FormData): Prom
     phoneE164 = toE164(parsed.data.phone.trim());
     if (!phoneE164) return { error: "That doesn't look like a valid mobile number." };
   }
+  const email = parsed.data.email?.trim() || null;
 
   const ctx = await getSessionContext();
   const billingError = billingWriteError(ctx);
@@ -75,33 +94,59 @@ export async function createLead(_prev: LeadFormState, formData: FormData): Prom
   if (roleError) return { error: roleError };
 
   const supabase = await createClient();
-  const { error } = await supabase.from("leads").insert({
-    organization_id: ctx.organization.id,
-    branch_id: ctx.currentBranch.id,
-    name: parsed.data.name,
-    phone_e164: phoneE164,
-    email: parsed.data.email || null,
-    age: parsed.data.age ?? null,
-    gender: parsed.data.gender ?? null,
-    source: parsed.data.source,
-    interested_plan_id: parsed.data.interestedPlanId || null,
-    interested_service: parsed.data.interestedService || null,
-    assigned_staff_id: parsed.data.assignedStaffId || null,
-    expected_joining_date: parsed.data.expectedJoiningDate || null,
-    follow_up_date: parsed.data.followUpDate || null,
-    notes: parsed.data.notes || null,
-    created_by: ctx.userId,
-  });
+
+  // Phase 8: warn before creating a duplicate, unless the caller has
+  // already seen the warning and chosen to proceed anyway
+  // (`confirmDuplicate`). This runs server-side regardless of what the
+  // frontend does, so it can't be skipped by posting directly.
+  const confirmDuplicate = formData.get("confirmDuplicate") === "1";
+  if (!confirmDuplicate) {
+    const duplicate = await findLeadDuplicate(supabase, ctx.organization.id, { phoneE164, email });
+    if (duplicate) return { error: null, duplicate };
+  }
+
+  const { data, error } = await supabase
+    .from("leads")
+    .insert({
+      organization_id: ctx.organization.id,
+      branch_id: ctx.currentBranch.id,
+      name: parsed.data.name,
+      phone_e164: phoneE164,
+      email,
+      age: parsed.data.age ?? null,
+      gender: parsed.data.gender ?? null,
+      source: parsed.data.source,
+      interested_plan_id: parsed.data.interestedPlanId || null,
+      interested_service: parsed.data.interestedService || null,
+      assigned_staff_id: parsed.data.assignedStaffId || null,
+      expected_joining_date: parsed.data.expectedJoiningDate || null,
+      follow_up_date: parsed.data.followUpDate || null,
+      notes: parsed.data.notes || null,
+      referred_by_member_id: parsed.data.referredByMemberId || null,
+      referred_by_name: parsed.data.referredByName || null,
+      created_by: ctx.userId,
+    })
+    .select("id")
+    .single();
 
   if (error) {
     return { error: `Couldn't add this lead: ${error.message}` };
   }
 
+  await logLeadActivity(supabase, {
+    organizationId: ctx.organization.id,
+    branchId: ctx.currentBranch.id,
+    leadId: data.id,
+    activityType: "created",
+    description: "Lead created",
+    createdBy: ctx.userId,
+  });
+
   revalidatePath("/dashboard/leads");
   return { error: null };
 }
 
-const updateLeadSchema = leadSchema.extend({ leadId: z.string().uuid() });
+const updateLeadSchema = leadSchema.and(z.object({ leadId: z.string().uuid() }));
 
 export async function updateLead(_prev: LeadFormState, formData: FormData): Promise<LeadFormState> {
   const parsed = updateLeadSchema.safeParse({
@@ -118,6 +163,8 @@ export async function updateLead(_prev: LeadFormState, formData: FormData): Prom
     expectedJoiningDate: formData.get("expectedJoiningDate") || null,
     followUpDate: formData.get("followUpDate") || null,
     notes: formData.get("notes") || undefined,
+    referredByMemberId: formData.get("referredByMemberId") || null,
+    referredByName: formData.get("referredByName") || undefined,
   });
 
   if (!parsed.success) {
@@ -129,6 +176,7 @@ export async function updateLead(_prev: LeadFormState, formData: FormData): Prom
     phoneE164 = toE164(parsed.data.phone.trim());
     if (!phoneE164) return { error: "That doesn't look like a valid mobile number." };
   }
+  const email = parsed.data.email?.trim() || null;
 
   const ctx = await getSessionContext();
   const billingError = billingWriteError(ctx);
@@ -137,12 +185,20 @@ export async function updateLead(_prev: LeadFormState, formData: FormData): Prom
   if (roleError) return { error: roleError };
 
   const supabase = await createClient();
+
+  const { data: before } = await supabase
+    .from("leads")
+    .select("name, phone_e164, email, assigned_staff_id, follow_up_date, expected_joining_date, interested_plan_id")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", parsed.data.leadId)
+    .maybeSingle();
+
   const { error } = await supabase
     .from("leads")
     .update({
       name: parsed.data.name,
       phone_e164: phoneE164,
-      email: parsed.data.email || null,
+      email,
       age: parsed.data.age ?? null,
       gender: parsed.data.gender ?? null,
       source: parsed.data.source,
@@ -152,12 +208,36 @@ export async function updateLead(_prev: LeadFormState, formData: FormData): Prom
       expected_joining_date: parsed.data.expectedJoiningDate || null,
       follow_up_date: parsed.data.followUpDate || null,
       notes: parsed.data.notes || null,
+      referred_by_member_id: parsed.data.referredByMemberId || null,
+      referred_by_name: parsed.data.referredByName || null,
     })
     .eq("organization_id", ctx.organization.id)
     .eq("id", parsed.data.leadId);
 
   if (error) {
     return { error: `Couldn't update this lead: ${error.message}` };
+  }
+
+  if (before) {
+    const changed: string[] = [];
+    if (before.name !== parsed.data.name) changed.push("Name");
+    if ((before.phone_e164 ?? null) !== phoneE164) changed.push("Mobile number");
+    if ((before.email ?? null) !== email) changed.push("Email");
+    if ((before.assigned_staff_id ?? null) !== (parsed.data.assignedStaffId || null)) changed.push("Assigned to");
+    if ((before.follow_up_date ?? null) !== (parsed.data.followUpDate || null)) changed.push("Follow-up date");
+    if ((before.expected_joining_date ?? null) !== (parsed.data.expectedJoiningDate || null))
+      changed.push("Expected joining");
+    if ((before.interested_plan_id ?? null) !== (parsed.data.interestedPlanId || null)) changed.push("Interested plan");
+    if (changed.length > 0 && ctx.currentBranch) {
+      await logLeadActivity(supabase, {
+        organizationId: ctx.organization.id,
+        branchId: ctx.currentBranch.id,
+        leadId: parsed.data.leadId,
+        activityType: "edited",
+        description: `Lead edited — ${changed.join(", ")}`,
+        createdBy: ctx.userId,
+      });
+    }
   }
 
   revalidatePath("/dashboard/leads");
@@ -168,13 +248,16 @@ export async function updateLead(_prev: LeadFormState, formData: FormData): Prom
 /** Changes just the status, stamping last_contacted_at whenever it moves
  * out of "new" — a lightweight, frequent action (a phone call, a follow-up
  * visit), so it's a plain void action rather than round-tripping the whole
- * edit form. Never used for "converted" — see convertLead below, which
- * additionally records what the lead became. */
+ * edit form. Never used for "converted" (see convertLead) or "lost" (see
+ * markLeadLost) — both need to record more than a bare status flip. */
 export async function updateLeadStatus(formData: FormData): Promise<void> {
   const leadId = z.string().uuid().parse(formData.get("leadId"));
   const status = z.enum(LEAD_STATUSES).parse(formData.get("status"));
   if (status === "converted") {
     throw new Error("Use the Convert action to mark a lead converted — it needs to link the new member.");
+  }
+  if (status === "lost") {
+    throw new Error("Use the Mark lost action — it needs a reason.");
   }
 
   const ctx = await getSessionContext();
@@ -183,6 +266,14 @@ export async function updateLeadStatus(formData: FormData): Promise<void> {
   if (roleError) throw new Error(roleError);
 
   const supabase = await createClient();
+
+  const { data: before } = await supabase
+    .from("leads")
+    .select("status, branch_id")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", leadId)
+    .maybeSingle();
+
   const update: { status: (typeof LEAD_STATUSES)[number]; last_contacted_at?: string } = { status };
   if (status !== "new") update.last_contacted_at = new Date().toISOString();
 
@@ -193,6 +284,154 @@ export async function updateLeadStatus(formData: FormData): Promise<void> {
     .eq("id", leadId);
 
   if (error) throw new Error(`Couldn't update this lead's status: ${error.message}`);
+
+  if (before && before.status !== status) {
+    await logLeadActivity(supabase, {
+      organizationId: ctx.organization.id,
+      branchId: before.branch_id,
+      leadId,
+      activityType: "status_changed",
+      description: `Status changed — ${LEAD_STATUS_LABEL[before.status]} → ${LEAD_STATUS_LABEL[status]}`,
+      metadata: { from: before.status, to: status },
+      createdBy: ctx.userId,
+    });
+  }
+
+  revalidatePath("/dashboard/leads");
+  revalidatePath(`/dashboard/leads/${leadId}`);
+}
+
+/** Phase 6: "Lost" always goes through here, never a bare status flip — the
+ * reason is the whole point of asking. */
+export async function markLeadLost(formData: FormData): Promise<void> {
+  const leadId = z.string().uuid().parse(formData.get("leadId"));
+  const reason = z.enum(LOST_REASON_VALUES).parse(formData.get("reason"));
+  const note = lineField(300).optional().parse(formData.get("note") || undefined);
+
+  const ctx = await getSessionContext();
+  assertBillingWriteAccess(ctx);
+  const roleError = requireOwnerOrStaff(ctx.role);
+  if (roleError) throw new Error(roleError);
+
+  const supabase = await createClient();
+  const { data: before } = await supabase
+    .from("leads")
+    .select("branch_id")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", leadId)
+    .maybeSingle();
+  if (!before) throw new Error("This lead couldn't be found.");
+
+  const { error } = await supabase
+    .from("leads")
+    .update({
+      status: "lost",
+      lost_reason: reason,
+      lost_reason_note: note || null,
+      last_contacted_at: new Date().toISOString(),
+    })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", leadId);
+
+  if (error) throw new Error(`Couldn't mark this lead lost: ${error.message}`);
+
+  const label = lostReasonLabel(reason) ?? reason;
+  await logLeadActivity(supabase, {
+    organizationId: ctx.organization.id,
+    branchId: before.branch_id,
+    leadId,
+    activityType: "marked_lost",
+    description: note ? `Marked lost — ${label}: ${note}` : `Marked lost — ${label}`,
+    metadata: { reason, note: note || null },
+    createdBy: ctx.userId,
+  });
+
+  revalidatePath("/dashboard/leads");
+  revalidatePath(`/dashboard/leads/${leadId}`);
+}
+
+/** Phase 4: sets or moves a follow-up date, clearing any earlier completion
+ * so a rescheduled follow-up isn't shown as already done. Logs
+ * "scheduled" the first time a lead gets a follow-up date and
+ * "rescheduled" every time after. */
+export async function scheduleFollowUp(formData: FormData): Promise<void> {
+  const leadId = z.string().uuid().parse(formData.get("leadId"));
+  const followUpDate = z.string().min(1, "Choose a follow-up date.").parse(formData.get("followUpDate"));
+
+  const ctx = await getSessionContext();
+  assertBillingWriteAccess(ctx);
+  const roleError = requireOwnerOrStaff(ctx.role);
+  if (roleError) throw new Error(roleError);
+
+  const supabase = await createClient();
+  const { data: before } = await supabase
+    .from("leads")
+    .select("branch_id, follow_up_date")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", leadId)
+    .maybeSingle();
+  if (!before) throw new Error("This lead couldn't be found.");
+
+  const { error } = await supabase
+    .from("leads")
+    .update({ follow_up_date: followUpDate, follow_up_completed_at: null })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", leadId);
+
+  if (error) throw new Error(`Couldn't schedule this follow-up: ${error.message}`);
+
+  const wasRescheduled = Boolean(before.follow_up_date);
+  await logLeadActivity(supabase, {
+    organizationId: ctx.organization.id,
+    branchId: before.branch_id,
+    leadId,
+    activityType: wasRescheduled ? "follow_up_rescheduled" : "follow_up_scheduled",
+    description: wasRescheduled
+      ? `Follow-up rescheduled to ${followUpDate}`
+      : `Follow-up scheduled for ${followUpDate}`,
+    metadata: { followUpDate },
+    createdBy: ctx.userId,
+  });
+
+  revalidatePath("/dashboard/leads");
+  revalidatePath(`/dashboard/leads/${leadId}`);
+}
+
+/** Phase 4: marks the current follow-up done without changing its date —
+ * the date stays as the record of when it was due. */
+export async function completeFollowUp(formData: FormData): Promise<void> {
+  const leadId = z.string().uuid().parse(formData.get("leadId"));
+
+  const ctx = await getSessionContext();
+  assertBillingWriteAccess(ctx);
+  const roleError = requireOwnerOrStaff(ctx.role);
+  if (roleError) throw new Error(roleError);
+
+  const supabase = await createClient();
+  const { data: before } = await supabase
+    .from("leads")
+    .select("branch_id")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", leadId)
+    .maybeSingle();
+  if (!before) throw new Error("This lead couldn't be found.");
+
+  const { error } = await supabase
+    .from("leads")
+    .update({ follow_up_completed_at: new Date().toISOString() })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", leadId);
+
+  if (error) throw new Error(`Couldn't complete this follow-up: ${error.message}`);
+
+  await logLeadActivity(supabase, {
+    organizationId: ctx.organization.id,
+    branchId: before.branch_id,
+    leadId,
+    activityType: "follow_up_completed",
+    description: "Follow-up completed",
+    createdBy: ctx.userId,
+  });
 
   revalidatePath("/dashboard/leads");
   revalidatePath(`/dashboard/leads/${leadId}`);
@@ -232,12 +471,22 @@ export async function convertLead(formData: FormData): Promise<void> {
     // same lead is a silent no-op here rather than overwriting which member
     // the lead is linked to.
     .is("converted_member_id", null)
-    .select("id");
+    .select("id, branch_id");
 
   if (error) throw new Error(`Couldn't link this lead to the new member: ${error.message}`);
   if (!data || data.length === 0) {
     throw new Error("This lead has already been converted to a member.");
   }
+
+  await logLeadActivity(supabase, {
+    organizationId: ctx.organization.id,
+    branchId: data[0].branch_id,
+    leadId,
+    activityType: "converted",
+    description: "Converted to member",
+    metadata: { memberId },
+    createdBy: ctx.userId,
+  });
 
   revalidatePath("/dashboard/leads");
   revalidatePath(`/dashboard/leads/${leadId}`);

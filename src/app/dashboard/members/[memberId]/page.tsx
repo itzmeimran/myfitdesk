@@ -10,6 +10,7 @@ import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { listActivePlans, listSubscriptionsForMember } from "@/features/subscriptions/queries";
 import { listPlanGroups } from "@/features/plans/queries";
 import { listMemberProductPurchases } from "@/features/inventory/queries";
+import { getProductImageUrls } from "@/core/storage/product-image-storage";
 import { listPaymentsForMember } from "@/features/payments/queries";
 import { listStaffDirectory } from "@/features/staff/queries";
 import { realName } from "@/core/text/display-name";
@@ -23,22 +24,24 @@ import { getMemberPaymentContext } from "@/features/payments/payment-context";
 import { PaymentHistoryList, type PaymentHistoryEntry } from "@/features/payments/components/PaymentHistoryList";
 import { resolveAutoNotificationState } from "@/features/whatsapp/auto-notifications";
 import { listAutoReceiptStatuses } from "@/features/whatsapp/queries";
-import { EditMemberSheet } from "@/features/members/components/EditMemberSheet";
-import { DeleteMemberSheet } from "@/features/members/components/DeleteMemberSheet";
+import { IdCardViewer } from "@/components/IdCardViewer";
+import { MemberDetailMenu } from "@/features/members/components/MemberDetailMenu";
 import { TransferMemberSheet } from "@/features/members/components/TransferMemberSheet";
 import { EnrolledClassesSection } from "@/features/members/components/EnrolledClassesSection";
-import { IdCardViewer } from "@/components/IdCardViewer";
 import { MemberPurchaseHistory } from "@/features/members/components/MemberPurchaseHistory";
 import { MemberValueSummary } from "@/features/members/components/MemberValueSummary";
 import { formatMinor } from "@/core/money/format";
 import { formatE164ForDisplay } from "@/core/phone/normalize";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { deriveMembershipStatus, pickCurrentTerm, todayIsoInTimeZone } from "@/core/membership/status";
+import {
+  deriveMembershipStatus,
+  pickCurrentTerm,
+  todayIsoInTimeZone,
+  daysBetweenIso,
+} from "@/core/membership/status";
 import { Avatar } from "@/components/Avatar";
 import { SectionHeading } from "@/components/SectionHeading";
-import { freezeSubscription, unfreezeSubscription } from "@/features/subscriptions/actions";
-import { SubmitButton } from "@/components/SubmitButton";
-import { RestoreIcon, ArchiveIcon, BackIcon, PlansIcon, RenewIcon, CardIcon, CallIcon, WhatsAppIcon } from "@/core/ui/icons";
+import { BackIcon, PlansIcon, CardIcon, CallIcon, WhatsAppIcon } from "@/core/ui/icons";
 import { statusPillClass } from "@/core/ui/status-style";
 
 // `date`-only Postgres columns (no time component) — pin timeZone: "UTC" so
@@ -87,6 +90,7 @@ export default async function MemberDetailPage({
     ctx.organization.id,
     member.id_card_path ?? member.id_card_url,
   );
+  const idCardIsPdf = idCardDisplayUrl ? isPdfPath(idCardDisplayUrl) : false;
 
   const [plans, subscriptions, groups, purchases, payments, staff, paymentGateway, paymentContext] =
     await Promise.all([
@@ -126,6 +130,16 @@ export default async function MemberDetailPage({
   // above is already membership revenue alone — no extra filtering needed
   // to keep the two figures apart.
   const productPurchasesMinor = purchases.reduce((sum, p) => sum + p.finalAmountMinor, 0);
+  // Thumbnails for the "Product purchases" section — same resolver the
+  // Inventory list itself uses, only ever run when that section will
+  // actually render (staff/trainer see a note instead, not the list).
+  const purchaseImageUrls = showFinancials
+    ? await getProductImageUrls(
+        purchases
+          .filter((p) => p.imagePath)
+          .map((p) => ({ id: p.productId, image_path: p.imagePath })),
+      )
+    : {};
   const ltvCurrency = payments[0]?.currency ?? purchases[0]?.currency ?? ctx.organization.default_currency;
   const memberName = `${member.first_name} ${member.last_name ?? ""}`.trim();
   // The member's term *today* — not simply the first row that happens to
@@ -141,6 +155,10 @@ export default async function MemberDetailPage({
     year: "numeric",
     timeZone: "UTC",
   });
+  // The full day for the compact "Member details" section below — the
+  // header's own joinedLabel stays abbreviated (month + year) on purpose,
+  // it's a byline, not a record.
+  const joinedFullLabel = formatIsoDate(member.joined_on, true);
 
   const membershipStatus = deriveMembershipStatus(
     currentSub,
@@ -151,8 +169,32 @@ export default async function MemberDetailPage({
   // CLAUDE.md's roles decision on why trainers stay read-only on members.
   const canManageMember = ctx.role !== "trainer";
 
+  // Both ends always carry a year — a bare "15 Aug" read as truncated even
+  // though it wasn't, and a period spanning a year boundary needs it on the
+  // start date too, not just the end.
   const periodLabel = currentSub
-    ? `${formatIsoDate(currentSub.start_date, false)} – ${formatIsoDate(currentSub.end_date, true)}`
+    ? `${formatIsoDate(currentSub.start_date, true)} → ${formatIsoDate(currentSub.end_date, true)}`
+    : null;
+  // A one-line "so what" under the raw date range — the pill already says
+  // Expired/Expiring/Frozen, this says *when*, in terms a person at the desk
+  // can act on without doing date math themselves.
+  const periodNote = currentSub
+    ? (() => {
+        if (membershipStatus === "Expired") {
+          const daysAgo = daysBetweenIso(currentSub.end_date, todayIso);
+          return `Expired · ${daysAgo <= 1 ? "1 day ago" : `${daysAgo} days ago`}`;
+        }
+        if (membershipStatus === "Expiring") {
+          if (currentSub.end_date < todayIso) {
+            const daysAgo = daysBetweenIso(currentSub.end_date, todayIso);
+            return `In grace period · expired ${daysAgo <= 1 ? "1 day ago" : `${daysAgo} days ago`}`;
+          }
+          const daysLeft = daysBetweenIso(todayIso, currentSub.end_date);
+          return daysLeft <= 0 ? "Expires today" : daysLeft === 1 ? "Expires tomorrow" : `Expires in ${daysLeft} days`;
+        }
+        if (membershipStatus === "Frozen") return "Paused — the clock is stopped";
+        return null;
+      })()
     : null;
   // What was actually collected against the current term — not the plan's
   // agreed price, which can differ from a partial payment or an added
@@ -170,6 +212,24 @@ export default async function MemberDetailPage({
     : 0;
 
   const branchTimeZone = ctx.currentBranch.timezone;
+  // `payments` is already ordered paid_at desc, created_at desc (see
+  // listPaymentsForMember), so the first succeeded row is genuinely the most
+  // recent one — no extra sort needed.
+  const lastSucceededPayment = payments.find((p) => p.status === "succeeded") ?? null;
+  // The fourth summary card, replacing what used to be a second "Member ID"
+  // tile (already shown right by the member's name above it) — the most
+  // useful thing to surface instead depends on where this membership
+  // actually stands: a reservation already holding their next term, how long
+  // ago a lapsed one ran out, or when money last came in.
+  const stateCard: { label: string; value: string } | null = !currentSub
+    ? null
+    : paymentContext?.pendingRenewal
+      ? { label: "Next renewal", value: formatIsoDate(paymentContext.pendingRenewal.startDate, true) }
+      : membershipStatus === "Expired"
+        ? { label: "Expired since", value: formatIsoDate(currentSub.end_date, true) }
+        : lastSucceededPayment
+          ? { label: "Last payment", value: paymentDateLabel(lastSucceededPayment.paid_at, branchTimeZone, true) }
+          : { label: "Member ID", value: member.member_code };
   // Server-resolved, exactly as on the Payments screen: whether this gym has
   // automatic WhatsApp receipts available at all, and what happened to each
   // of these payments' own receipt.
@@ -252,23 +312,48 @@ export default async function MemberDetailPage({
             below — that flow wraps on narrow screens, and with the status
             badge inside it, a single-item wrapped line was left-aligned by
             `justify-between` instead of pinned to the right. Anchoring it to
-            the card's own corner keeps it top-right at every width. */}
-        {currentSub ? (
-          <div className="absolute right-3 top-3 flex flex-wrap items-center justify-end gap-1.5 md:right-4 md:top-4">
-            <span
-              className={`w-fit px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(membershipStatus)}`}
-            >
-              {membershipStatus}
-            </span>
-            {balanceDueForCurrentTermMinor > 0 ? (
-              <span className="w-fit bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
-                {formatMinor(balanceDueForCurrentTermMinor, currentSub.currency)} due
+            the card's own corner keeps it top-right at every width. Always
+            rendered (not just when a membership exists) so the "More" menu —
+            Edit/View ID/Freeze/Delete — stays reachable even for a member
+            with no membership at all. */}
+        <div className="absolute right-3 top-3 flex flex-wrap items-center justify-end gap-1.5 md:right-4 md:top-4">
+          {currentSub ? (
+            <>
+              <span
+                className={`w-fit px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(membershipStatus)}`}
+              >
+                {membershipStatus}
               </span>
-            ) : null}
-          </div>
-        ) : null}
+              {balanceDueForCurrentTermMinor > 0 ? (
+                <span className="w-fit bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
+                  {formatMinor(balanceDueForCurrentTermMinor, currentSub.currency)} due
+                </span>
+              ) : null}
+            </>
+          ) : null}
+          <MemberDetailMenu
+            memberId={member.id}
+            memberName={memberName}
+            firstName={member.first_name}
+            lastName={member.last_name}
+            phone={member.phone_e164}
+            email={member.email}
+            gender={member.gender}
+            whatsappOptOut={member.whatsapp_opt_out ?? false}
+            avatarUrl={avatarDisplayUrl}
+            idCardUrl={idCardDisplayUrl}
+            idCardDisplayUrl={idCardDisplayUrl}
+            idCardIsPdf={idCardIsPdf}
+            branchId={ctx.currentBranch.id}
+            canManageMember={canManageMember}
+            currentSubscriptionId={currentSub?.id ?? null}
+            currentSubscriptionStatus={currentSub?.status ?? null}
+            isExpired={membershipStatus === "Expired"}
+            defaultOpenEdit={sp.edit === "1"}
+          />
+        </div>
 
-        <div className="flex min-w-0 items-center gap-3 pr-20 md:pr-28">
+        <div className="flex min-w-0 items-center gap-3 pr-24 md:pr-32">
           <Avatar url={avatarDisplayUrl} name={memberName} size={56} />
           <div className="flex min-w-0 flex-col gap-1">
             <h1 className="truncate font-display text-[22px] leading-tight tracking-[-0.02em] text-paper md:text-[26px]">
@@ -295,7 +380,7 @@ export default async function MemberDetailPage({
               rel="noreferrer"
               className="press-scale flex min-h-[40px] items-center justify-center gap-1.5 bg-hi px-3 text-[11.5px] font-bold text-ink transition-colors hover:bg-paper"
             >
-              <WhatsAppIcon size={13} aria-hidden /> Message
+              <WhatsAppIcon size={13} aria-hidden /> WhatsApp
             </a>
           </div>
         ) : null}
@@ -313,78 +398,48 @@ export default async function MemberDetailPage({
                   : formatMinor(amountPaidForCurrentTermMinor, currentSub.currency)
               }
             />
-            <Detail label="Membership period" value={periodLabel ?? "—"} />
-            <Detail label="Member ID" value={member.member_code} />
+            <Detail label="Membership period" value={periodLabel ?? "—"} sub={periodNote} wrap />
+            {stateCard ? <Detail label={stateCard.label} value={stateCard.value} /> : null}
           </div>
         ) : null}
 
         {currentSub ? (
           <>
-            {/* Renew is the same-plan path — the one thing "Change plan"
-                deliberately cannot do, since it excludes the member's
-                current plan from its picker. Until this existed a member on
-                Monthly literally could not buy Monthly again from their own
-                profile. It runs through the payment form because a renewal
-                is a term AND the money for it, never one without the
-                other. */}
+            {/* One entry point for taking money from this member, not two —
+                a "Renew" button used to sit here, opening the exact same
+                sheet as "Record payment" below, just with "Renew / extend
+                their membership" pre-selected. The form's own "What is this
+                payment for?" picker already covers that (same plan or, via
+                its "Package" dropdown, a different one), so a second button
+                to the identical form was a duplicate door, not a distinct
+                action. Record payment's own default target already resolves
+                to a renewal the moment there's nothing outstanding on the
+                current term — the common "time to renew" case — so nothing
+                is lost by collapsing to one button. */}
             {paymentContext ? (
-              <RecordPaymentSheet
-                context={paymentContext}
-                label={
-                  paymentContext.renewal.basis === "extend"
-                    ? `Renew ${currentSub.plan_name_snapshot}`
-                    : "Renew membership"
-                }
-                variant="primary"
-                icon={RenewIcon}
-                eyebrow="Membership"
-                title="Renew membership"
-                initialTarget="renew"
-              />
+              <RecordPaymentSheet context={paymentContext} label="Record payment" variant="primary" icon={CardIcon} />
             ) : null}
-            <div className="flex gap-2">
-              {paymentContext ? (
-                <RecordPaymentSheet
-                  context={paymentContext}
-                  label="Add payment"
-                  variant="secondary"
-                  icon={CardIcon}
-                />
-              ) : null}
-              <SellMembershipSheet
-                memberId={member.id}
-                plans={plans}
-                label="Change plan"
-                variant="secondary"
-                icon={PlansIcon}
-                eyebrow="Membership"
-                title="Change plan"
-                currentPlanId={currentSub.plan_id}
-                currentPlanName={currentSub.plan_name_snapshot}
-                currentPlanDetail={`${formatMinor(currentSub.agreed_price_minor, currentSub.currency)} · ${periodLabel}`}
-                // Defaults to the day after the member's last owned day rather
-                // than today, so changing plan schedules after the current term
-                // instead of colliding with it and offering to cancel it.
-                defaultStartDate={paymentContext?.renewal.startDate ?? null}
-                chainedFromEndDate={
-                  paymentContext?.renewal.basis === "extend" ? paymentContext.renewal.anchorEndDate : null
-                }
-                submitLabel="Change plan"
-                pendingLabel="Changing plan…"
-              />
-            </div>
-            {canManageMember ? (
-              <form action={currentSub.status === "frozen" ? unfreezeSubscription : freezeSubscription}>
-                <input type="hidden" name="subscriptionId" value={currentSub.id} />
-                <SubmitButton
-                  icon={currentSub.status === "frozen" ? RestoreIcon : ArchiveIcon}
-                  pendingLabel={currentSub.status === "frozen" ? "Unfreezing…" : "Freezing…"}
-                  className="press-scale w-full border-[1.5px] border-line px-3 py-2 text-[11px] font-bold uppercase tracking-[0.08em] text-mute transition-colors hover:border-accent hover:text-accent"
-                >
-                  {currentSub.status === "frozen" ? "Unfreeze membership" : "Freeze membership"}
-                </SubmitButton>
-              </form>
-            ) : null}
+            <SellMembershipSheet
+              memberId={member.id}
+              plans={plans}
+              label="Change plan"
+              variant="link"
+              icon={PlansIcon}
+              eyebrow="Membership"
+              title="Change plan"
+              currentPlanId={currentSub.plan_id}
+              currentPlanName={currentSub.plan_name_snapshot}
+              currentPlanDetail={`${formatMinor(currentSub.agreed_price_minor, currentSub.currency)} · ${periodLabel}`}
+              // Defaults to the day after the member's last owned day rather
+              // than today, so changing plan schedules after the current term
+              // instead of colliding with it and offering to cancel it.
+              defaultStartDate={paymentContext?.renewal.startDate ?? null}
+              chainedFromEndDate={
+                paymentContext?.renewal.basis === "extend" ? paymentContext.renewal.anchorEndDate : null
+              }
+              submitLabel="Change plan"
+              pendingLabel="Changing plan…"
+            />
           </>
         ) : (
           <>
@@ -400,35 +455,50 @@ export default async function MemberDetailPage({
               }
             />
             {paymentContext ? (
-              <RecordPaymentSheet context={paymentContext} label="Add payment" variant="secondary" icon={CardIcon} />
+              <RecordPaymentSheet
+                context={paymentContext}
+                label="Record payment"
+                variant="secondary"
+                icon={CardIcon}
+              />
             ) : null}
           </>
         )}
       </div>
 
-      {idCardDisplayUrl ? (
-        <IdCardViewer
-          url={idCardDisplayUrl}
-          isPdf={isPdfPath(idCardDisplayUrl)}
-          label="View the full-size ID card"
-          className="press-scale flex w-fit items-center gap-3 border-[1.5px] border-line p-2.5 text-left transition-colors hover:border-accent"
-        >
-          <span className="flex h-12 w-[72px] flex-shrink-0 items-center justify-center overflow-hidden border border-line bg-sand">
-            {isPdfPath(idCardDisplayUrl) ? (
-              <CardIcon size={18} className="text-mute" aria-hidden />
-            ) : (
-              // eslint-disable-next-line @next/next/no-img-element -- a short-lived signed R2 URL, not something next/image should cache
-              <img src={idCardDisplayUrl} alt="Member ID card" className="h-full w-full object-cover" />
-            )}
-          </span>
-          <span className="flex flex-col gap-0.5">
-            <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">ID card</span>
-            <span className="text-[11.5px] font-bold text-accent">
-              View full {isPdfPath(idCardDisplayUrl) ? "PDF" : "size"}
+      <div className="flex flex-col gap-2.5">
+        <SectionHeading label="Member details" />
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <Detail label="Phone" value={member.phone_e164 ? formatE164ForDisplay(member.phone_e164) : "—"} />
+          <Detail label="Email" value={member.email ?? "—"} wrap />
+          <Detail label="Branch" value={ctx.currentBranch.name} />
+          <Detail label="Joined" value={joinedFullLabel} />
+        </div>
+
+        {idCardDisplayUrl ? (
+          <IdCardViewer
+            url={idCardDisplayUrl}
+            isPdf={idCardIsPdf}
+            label="View the full-size ID card"
+            className="press-scale flex w-fit items-center gap-3 border-[1.5px] border-line p-2.5 text-left transition-colors hover:border-accent"
+          >
+            <span className="flex h-12 w-[72px] flex-shrink-0 items-center justify-center overflow-hidden border border-line bg-sand">
+              {idCardIsPdf ? (
+                <CardIcon size={18} className="text-mute" aria-hidden />
+              ) : (
+                // eslint-disable-next-line @next/next/no-img-element -- a short-lived signed R2 URL, not something next/image should cache
+                <img src={idCardDisplayUrl} alt="Member ID card" className="h-full w-full object-cover" />
+              )}
             </span>
-          </span>
-        </IdCardViewer>
-      ) : null}
+            <span className="flex flex-col gap-0.5">
+              <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">ID card</span>
+              <span className="text-[11.5px] font-bold text-accent">
+                View full {idCardIsPdf ? "PDF" : "size"}
+              </span>
+            </span>
+          </IdCardViewer>
+        ) : null}
+      </div>
 
       <EnrolledClassesSection
         subscriptions={subscriptions}
@@ -446,80 +516,100 @@ export default async function MemberDetailPage({
           </p>
         ) : (
           <>
-            <PaymentHistoryList
-              entries={paymentEntries}
-              autoOpenPaymentId={openPaymentId}
-              memberName={memberName}
-              memberPhone={member.phone_e164}
-              timeZone={ctx.currentBranch.timezone}
-              gatewayConnected={paymentGateway?.status === "connected"}
-              autoWhatsAppReceipts={autoWhatsApp.enabled}
-              gymName={ctx.organization.name}
-              gymLogoUrl={ctx.organization.logo_url}
-              gymContactPhone={ctx.organization.contact_phone}
-              gymContactEmail={ctx.organization.contact_email}
-              gymAddressLine={ctx.organization.address_line}
-              gymCity={ctx.organization.city}
-              gymState={ctx.organization.state}
-              gymPostalCode={ctx.organization.postal_code}
-              gymCountry={ctx.organization.country}
-            />
-            {showFinancials ? (
-              <MemberValueSummary
-                membershipRevenueMinor={lifetimeValueMinor}
-                productPurchasesMinor={productPurchasesMinor}
-                currency={ltvCurrency}
+            {/* One outer border around the whole table — rows, pager and
+                the value summary below them — so it reads as a single,
+                well-defined section rather than a loose list of rows. */}
+            <div className="border-[1.5px] border-line p-3.5">
+              <PaymentHistoryList
+                entries={paymentEntries}
+                autoOpenPaymentId={openPaymentId}
+                memberName={memberName}
+                memberPhone={member.phone_e164}
+                timeZone={ctx.currentBranch.timezone}
+                gatewayConnected={paymentGateway?.status === "connected"}
+                autoWhatsAppReceipts={autoWhatsApp.enabled}
+                gymName={ctx.organization.name}
+                gymLogoUrl={ctx.organization.logo_url}
+                gymContactPhone={ctx.organization.contact_phone}
+                gymContactEmail={ctx.organization.contact_email}
+                gymAddressLine={ctx.organization.address_line}
+                gymCity={ctx.organization.city}
+                gymState={ctx.organization.state}
+                gymPostalCode={ctx.organization.postal_code}
+                gymCountry={ctx.organization.country}
               />
-            ) : (
-              <p className="border-t border-line pt-2.5 text-[11px] leading-relaxed text-mute">
-                Showing payments you recorded. Ask an owner for this member&apos;s full history.
-              </p>
-            )}
+              {showFinancials ? (
+                <MemberValueSummary
+                  membershipRevenueMinor={lifetimeValueMinor}
+                  productPurchasesMinor={productPurchasesMinor}
+                  currency={ltvCurrency}
+                />
+              ) : (
+                <p className="border-t border-line pt-2.5 text-[11px] leading-relaxed text-mute">
+                  Showing payments you recorded. Ask an owner for this member&apos;s full history.
+                </p>
+              )}
+            </div>
           </>
         )}
       </div>
 
-      {showFinancials ? <MemberPurchaseHistory purchases={purchases} /> : null}
+      {showFinancials ? (
+        <MemberPurchaseHistory purchases={purchases} imageUrls={purchaseImageUrls} />
+      ) : (
+        <div className="flex flex-col gap-2.5">
+          <SectionHeading label="Product purchases" />
+          <p className="border-[1.5px] border-line px-4 py-6 text-center text-[12px] text-mute">
+            Ask an owner to see this member&apos;s product purchases.
+          </p>
+        </div>
+      )}
 
-      {canManageMember ? (
-        <div className="flex flex-col gap-2.5 border-t border-line pt-4">
-          <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">Managing this member</span>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <EditMemberSheet
-              memberId={member.id}
-              firstName={member.first_name}
-              lastName={member.last_name}
-              phone={member.phone_e164}
-              email={member.email}
-              gender={member.gender}
-              whatsappOptOut={member.whatsapp_opt_out ?? false}
-              avatarUrl={avatarDisplayUrl}
-              idCardUrl={idCardDisplayUrl}
-              defaultOpen={sp.edit === "1"}
-            />
-            {ctx.role === "owner" ? (
-              <TransferMemberSheet
-                memberId={member.id}
-                memberName={memberName}
-                currentBranchId={member.branch_id}
-                branches={ctx.branches
-                  .filter((b) => b.status === "active")
-                  .map((b) => ({ id: b.id, name: b.name }))}
-              />
-            ) : null}
-            <DeleteMemberSheet memberId={member.id} memberName={memberName} branchId={ctx.currentBranch.id} />
-          </div>
+      {/* Edit / View ID / Freeze / Delete all live in the "More" menu by the
+          member's name now (see MemberDetailMenu above) — the only thing
+          left down here is moving a member to another branch, an owner-only,
+          infrequent action that doesn't need to compete for space up top.
+          TransferMemberSheet itself renders nothing when there's nowhere
+          else to move a member to. */}
+      {ctx.role === "owner" ? (
+        <div className="flex border-t border-line pt-4">
+          <TransferMemberSheet
+            memberId={member.id}
+            memberName={memberName}
+            currentBranchId={member.branch_id}
+            branches={ctx.branches
+              .filter((b) => b.status === "active")
+              .map((b) => ({ id: b.id, name: b.name }))}
+          />
         </div>
       ) : null}
     </div>
   );
 }
 
-function Detail({ label, value }: { label: string; value: string }) {
+function Detail({
+  label,
+  value,
+  sub,
+  wrap = false,
+}: {
+  label: string;
+  value: string;
+  /** A small secondary line under the value — used for the membership
+   * period's "Expired · 8 days ago" style context. */
+  sub?: string | null;
+  /** Lets the value wrap onto a second line instead of truncating with an
+   * ellipsis — used for content that must stay fully readable (full dates,
+   * an email address) rather than clipped. */
+  wrap?: boolean;
+}) {
   return (
     <div className="flex flex-col gap-0.5 border-[1.5px] border-line p-2.5">
       <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">{label}</span>
-      <span className="truncate text-[12.5px] font-bold">{value}</span>
+      <span className={`text-[12.5px] font-bold ${wrap ? "break-words leading-snug" : "truncate"}`}>
+        {value}
+      </span>
+      {sub ? <span className="text-[10px] leading-snug text-mute">{sub}</span> : null}
     </div>
   );
 }

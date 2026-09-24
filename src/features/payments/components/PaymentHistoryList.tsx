@@ -105,7 +105,7 @@ export function PaymentHistoryList({
         {visible.map((entry) => (
           <ReceiptSheet
             key={entry.id}
-            className="flex items-center gap-2.5 border-b border-line py-2.5 text-left transition-colors hover:bg-sand/40"
+            className="flex items-center gap-2.5 border-b border-line py-2.5 text-left transition-colors last:border-b-0 hover:bg-sand/40"
             memberName={memberName}
             memberPhone={memberPhone}
             amountMinor={entry.amountMinor}

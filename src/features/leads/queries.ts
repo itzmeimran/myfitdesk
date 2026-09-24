@@ -5,6 +5,7 @@ import type { Database } from "@/core/db/database.types";
 export type LeadRow = Database["public"]["Tables"]["leads"]["Row"];
 export type LeadStatus = LeadRow["status"];
 export type LeadSource = LeadRow["source"];
+export type LeadActivityRow = Database["public"]["Tables"]["lead_activities"]["Row"];
 
 export async function listLeads(
   supabase: SupabaseClient<Database>,
@@ -36,7 +37,10 @@ export async function listLeads(
  *
  * The filters below match that index's own predicate exactly, so it is used
  * rather than merely available: a converted lead is already a member and a
- * lost one has been given up on, so neither is owed a call.
+ * lost one has been given up on, so neither is owed a call. A follow-up
+ * already marked complete (`follow_up_completed_at`, migration 0080) is
+ * excluded too — completing it is the whole point of the workflow this
+ * count exists to drive.
  *
  * Overdue counts as due. A follow-up someone missed on Friday is more
  * urgent on Monday, not less, and silently dropping it is how it stays
@@ -55,11 +59,12 @@ export async function countLeadFollowUpsDue(
     .eq("branch_id", branchId)
     .not("follow_up_date", "is", null)
     .lte("follow_up_date", todayIso)
+    .is("follow_up_completed_at", null)
     .not("status", "in", "(converted,lost)");
 
-  // Migration 0058 may not be applied, or this role may not read leads at
-  // all — either way there is nothing to alert about, and an alert strip is
-  // never a reason to take Overview down.
+  // Migration 0058/0080 may not be applied, or this role may not read leads
+  // at all — either way there is nothing to alert about, and an alert strip
+  // is never a reason to take Overview down.
   if (error) return 0;
   return count ?? 0;
 }
@@ -82,11 +87,108 @@ export async function getLead(
   return data;
 }
 
+/** Newest first — same convention `/dashboard/audit-log` already
+ * established for a per-record activity feed. */
+export async function listLeadActivities(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  leadId: string,
+): Promise<LeadActivityRow[]> {
+  const { data, error } = await supabase
+    .from("lead_activities")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .eq("lead_id", leadId)
+    .order("created_at", { ascending: false })
+    .limit(200);
+
+  if (error) throw new Error(`Failed to load this lead's activity: ${error.message}`);
+  return data ?? [];
+}
+
+export type LeadDuplicateMatch = {
+  kind: "lead" | "member";
+  id: string;
+  label: string;
+  status?: LeadStatus;
+};
+
+/**
+ * Phase 8's duplicate check: before a lead is created, look for the same
+ * phone or email already on an active/converted lead, or an existing
+ * member. A `'lost'` lead is deliberately excluded — re-approaching someone
+ * who was previously given up on is a legitimate new attempt, not a
+ * duplicate. Members are checked first (a person already paying is a more
+ * significant match than a pipeline entry).
+ *
+ * Runs the same handful of indexed lookups the server action itself calls
+ * before every insert, so this can't be skipped by going around the
+ * frontend — see `createLead` in actions.ts.
+ */
+export async function findLeadDuplicate(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  params: { phoneE164: string | null; email: string | null; excludeLeadId?: string },
+): Promise<LeadDuplicateMatch | null> {
+  const { phoneE164, email, excludeLeadId } = params;
+  if (!phoneE164 && !email) return null;
+
+  if (phoneE164) {
+    const { data } = await supabase
+      .from("members")
+      .select("id, first_name, last_name")
+      .eq("organization_id", organizationId)
+      .eq("phone_e164", phoneE164)
+      .is("deleted_at", null)
+      .limit(1);
+    const match = data?.[0];
+    if (match) return { kind: "member", id: match.id, label: `${match.first_name} ${match.last_name ?? ""}`.trim() };
+  }
+  if (email) {
+    const { data } = await supabase
+      .from("members")
+      .select("id, first_name, last_name")
+      .eq("organization_id", organizationId)
+      .eq("email", email)
+      .is("deleted_at", null)
+      .limit(1);
+    const match = data?.[0];
+    if (match) return { kind: "member", id: match.id, label: `${match.first_name} ${match.last_name ?? ""}`.trim() };
+  }
+
+  if (phoneE164) {
+    let query = supabase
+      .from("leads")
+      .select("id, name, status")
+      .eq("organization_id", organizationId)
+      .eq("phone_e164", phoneE164)
+      .neq("status", "lost");
+    if (excludeLeadId) query = query.neq("id", excludeLeadId);
+    const { data } = await query.limit(1);
+    const match = data?.[0];
+    if (match) return { kind: "lead", id: match.id, label: match.name, status: match.status };
+  }
+  if (email) {
+    let query = supabase
+      .from("leads")
+      .select("id, name, status")
+      .eq("organization_id", organizationId)
+      .eq("email", email)
+      .neq("status", "lost");
+    if (excludeLeadId) query = query.neq("id", excludeLeadId);
+    const { data } = await query.limit(1);
+    const match = data?.[0];
+    if (match) return { kind: "lead", id: match.id, label: match.name, status: match.status };
+  }
+
+  return null;
+}
+
 export type LeadSummary = {
   total: number;
   byStatus: Record<LeadStatus, number>;
   conversionRate: number;
-  bySource: { source: LeadSource; total: number; converted: number }[];
+  bySource: { source: LeadSource; total: number; converted: number; conversionRate: number }[];
 };
 
 /** Summary metrics + per-source performance, folded out of the same bounded
@@ -115,7 +217,12 @@ export function summarizeLeads(leads: LeadRow[]): LeadSummary {
   const total = leads.length;
   const conversionRate = total > 0 ? Math.round((byStatus.converted / total) * 100) : 0;
   const bySource = [...sourceMap.entries()]
-    .map(([source, v]) => ({ source, total: v.total, converted: v.converted }))
+    .map(([source, v]) => ({
+      source,
+      total: v.total,
+      converted: v.converted,
+      conversionRate: v.total > 0 ? Math.round((v.converted / v.total) * 100) : 0,
+    }))
     .sort((a, b) => b.total - a.total);
 
   return { total, byStatus, conversionRate, bySource };

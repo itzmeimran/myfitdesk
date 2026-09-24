@@ -42,6 +42,7 @@ export function computeHealthRows(input: {
 }): HealthRow[] {
   const { integration, sender, platformStatus, queueBacklog, creditBalance, rates } = input;
   const connected = integration?.status === "connected";
+  const webhookApplicable = sender.mode !== "none";
 
   const rows: HealthRow[] = [];
 
@@ -61,14 +62,32 @@ export function computeHealthRows(input: {
           },
   );
 
-  if (!connected) {
-    rows.push({ key: "webhook", label: "Webhook", tone: "unknown", detail: "Not applicable until WhatsApp is connected." });
+  if (!webhookApplicable) {
+    rows.push({ key: "webhook", label: "Webhook", tone: "unknown", detail: "Not applicable until a WhatsApp sender is available." });
   } else if (integration?.lastWebhookAt) {
     rows.push({
       key: "webhook",
       label: "Webhook",
       tone: "ok",
       detail: `Last event received ${relativeTime(integration.lastWebhookAt)}.`,
+    });
+  } else if (platformStatus?.managedWebhookSubscriptionError) {
+    // Meta itself refused the subscription call — this app was never able
+    // to ask Meta to send events here at all. Distinct from "subscribed but
+    // nothing arrived yet" below, which points at a different fix (the App
+    // Dashboard's own Webhook Callback URL/Verify Token).
+    rows.push({
+      key: "webhook",
+      label: "Webhook",
+      tone: "bad",
+      detail: `Couldn't subscribe to delivery updates: ${platformStatus.managedWebhookSubscriptionError}`,
+    });
+  } else if (platformStatus?.managedWebhookSubscribedAt) {
+    rows.push({
+      key: "webhook",
+      label: "Webhook",
+      tone: "warn",
+      detail: `Subscribed ${relativeTime(platformStatus.managedWebhookSubscribedAt)}, but no events received yet — check the Webhook Callback URL is configured in the Meta App Dashboard.`,
     });
   } else {
     rows.push({ key: "webhook", label: "Webhook", tone: "unknown", detail: "No delivery-status events received yet." });

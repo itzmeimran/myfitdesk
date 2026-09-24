@@ -5,6 +5,7 @@ import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { getProduct, listProductTransactions } from "@/features/inventory/queries";
 import { ProductDetailView } from "@/features/inventory/components/ProductDetailView";
 import { getProductImageUrl } from "@/core/storage/product-image-storage";
+import { getExpenseReceiptUrls } from "@/core/storage/expense-receipt-storage";
 
 export default async function ProductDetailPage({
   params,
@@ -28,7 +29,17 @@ export default async function ProductDetailPage({
 
   if (!product) notFound();
 
-  const imageUrl = await getProductImageUrl(product.image_path);
+  const [imageUrl, receiptUrls] = await Promise.all([
+    getProductImageUrl(product.image_path),
+    getExpenseReceiptUrls(
+      supabase,
+      ctx.organization.id,
+      transactions.map((transaction) => ({
+        id: String(transaction.id),
+        receipt_path: transaction.detail?.receipt_path ?? null,
+      })),
+    ),
+  ]);
   const branchSuffix = `?branch=${ctx.currentBranch.id}`;
 
   return (
@@ -37,6 +48,7 @@ export default async function ProductDetailPage({
         product={product}
         imageUrl={imageUrl}
         transactions={transactions}
+        receiptUrls={receiptUrls}
         isOwner={ctx.role === "owner"}
         canSell={ctx.role === "owner" || ctx.role === "staff"}
         branchSuffix={branchSuffix}

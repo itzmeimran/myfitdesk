@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { ProductRow, TransactionRow } from "../queries";
+import type { ProductRow, StockMovementRow, TransactionRow } from "../queries";
 import { PurchaseSheet } from "./PurchaseSheet";
 import { SaleSheet } from "./SaleSheet";
 import { AdjustmentSheet } from "./AdjustmentSheet";
@@ -40,6 +40,7 @@ export function ProductDetailView({
   product,
   imageUrl,
   transactions,
+  receiptUrls,
   isOwner,
   canSell,
   branchSuffix,
@@ -47,7 +48,8 @@ export function ProductDetailView({
 }: {
   product: ProductRow;
   imageUrl: string | null;
-  transactions: TransactionRow[];
+  transactions: StockMovementRow[];
+  receiptUrls: Record<string, string>;
   isOwner: boolean;
   canSell: boolean;
   branchSuffix: string;
@@ -61,7 +63,7 @@ export function ProductDetailView({
   // date still needs to see it.
   const meta = [
     product.supplier ? `Supplier ${product.supplier}` : null,
-    product.expiry_date ? `Expires ${product.expiry_date}` : null,
+    (product.next_batch_expiry ?? product.expiry_date) ? `Next expiry ${product.next_batch_expiry ?? product.expiry_date}` : null,
     product.gst_enabled ? `GST ${product.gst_percent}%` : null,
   ].filter((x): x is string => x !== null);
 
@@ -137,14 +139,7 @@ export function ProductDetailView({
                 {product.status === "active" ? "Archive" : "Restore"}
               </SubmitButton>
             </form>
-            <DeleteProductButton
-              productId={product.id}
-              productName={product.name}
-              currentStock={product.current_stock}
-              listHref={`/dashboard/inventory${branchSuffix}`}
-              className={`${BTN_ICON_DANGER} h-[38px] w-[38px]`}
-              iconOnly
-            />
+            {transactions.length === 0 && product.current_stock === 0 ? <DeleteProductButton productId={product.id} productName={product.name} listHref={`/dashboard/inventory${branchSuffix}`} className={`${BTN_ICON_DANGER} h-[38px] w-[38px]`} iconOnly /> : null}
           </div>
         ) : null}
       </div>
@@ -230,6 +225,23 @@ export function ProductDetailView({
                     })}
                     {t.reason ? ` · ${t.reason}` : ""}
                   </span>
+                  {t.detail?.party ? <span className="truncate text-[11px] text-mute">{t.detail.party}</span> : null}
+                  {t.detail?.unit_price_minor !== null && t.detail?.unit_price_minor !== undefined ? (
+                    <span className="text-[11px] text-mute">{formatMinor(t.detail.unit_price_minor, product.currency)}/unit{t.detail.total_minor !== null ? ` · ${formatMinor(t.detail.total_minor, product.currency)} total` : ""}{t.detail.payment_method ? ` · ${t.detail.payment_method.replace("_", " ")}` : ""}</span>
+                  ) : null}
+                  {t.detail?.expiry_date ? <span className="text-[11px] text-mute">Batch expiry {t.detail.expiry_date}</span> : null}
+                  {t.detail?.notes ? <span className="truncate text-[11px] text-mute">Notes: {t.detail.notes}</span> : null}
+                  {receiptUrls[t.id] ? (
+                    <a
+                      href={receiptUrls[t.id]}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="w-fit text-[11px] font-bold text-accent underline-offset-2 hover:underline"
+                    >
+                      View receipt
+                    </a>
+                  ) : null}
+                  <span className="text-[10.5px] text-mute2">Recorded by {t.actor_name ?? "a former staff member"}</span>
                 </span>
                 <span className="flex flex-shrink-0 flex-col items-end gap-1">
                   <span

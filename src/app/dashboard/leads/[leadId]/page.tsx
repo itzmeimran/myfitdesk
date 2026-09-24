@@ -2,11 +2,12 @@ import { notFound } from "next/navigation";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { getLead } from "@/features/leads/queries";
+import { getLead, listLeadActivities } from "@/features/leads/queries";
 import { LeadDetailView } from "@/features/leads/components/LeadDetailView";
 import { listActivePlans } from "@/features/subscriptions/queries";
 import { listStaffDirectory } from "@/features/staff/queries";
 import { realName } from "@/core/text/display-name";
+import { todayIsoInTimeZone } from "@/core/membership/status";
 
 export default async function LeadDetailPage({
   params,
@@ -34,6 +35,9 @@ export default async function LeadDetailPage({
 
   if (!lead) notFound();
 
+  const activities = await listLeadActivities(supabase, ctx.organization.id, leadId);
+  const todayIso = todayIsoInTimeZone(ctx.currentBranch.timezone ?? ctx.organization.default_timezone);
+
   const staff = staffDirectory
     .filter((s) => (s.role === "owner" || s.role === "staff") && (s.branch_id === null || s.branch_id === ctx.currentBranch!.id))
     .map((s) => ({ id: s.id, name: realName({ firstName: s.first_name, lastName: s.last_name }) ?? "Unnamed" }));
@@ -57,6 +61,8 @@ export default async function LeadDetailPage({
         staff={staff}
         assignedStaffName={assignedStaffName}
         interestedPlanName={interestedPlanName}
+        activities={activities}
+        todayIso={todayIso}
         branchSuffix={branchSuffix}
       />
     </div>

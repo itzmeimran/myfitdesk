@@ -54,11 +54,9 @@ export type ManagedTemplateMapping = {
    * API's `template.name` field for a managed send. */
   metaTemplateName: string;
   metaCategory: ManagedTemplateCategory;
-  /** Confirmed against the real Meta template for `membership_expiry_reminder`
-   * only. Every other entry's language is a placeholder ("en") pending
-   * confirmation against the real approved template — see this file's own
-   * top comment and the final implementation report's "what's still
-   * required from Meta" section. Verify before relying on it. */
+  /** Registry fallback used for display and when no live lookup is needed.
+   * Managed sends read the approved template from Meta first and use its
+   * actual language and parameter format. */
   metaLanguage: string;
   status: ManagedTemplateStatus;
   parameterFormat: ManagedParameterFormat;
@@ -97,15 +95,9 @@ export const MANAGED_TEMPLATE_CATALOG: readonly ManagedTemplateMapping[] = [
     description: "Membership expiry reminder — approved, sends today.",
   },
   {
-    // Named parameters and the IMAGE header are read directly off the
-    // approved template's own preview in WhatsApp Manager (name/body/
-    // footer copy match verbatim). `metaLanguage` is a placeholder ("en")
-    // like every other entry below except membership_expiry_reminder —
-    // Meta's template language is part of its identity, and "English" in
-    // the WhatsApp Manager UI doesn't disambiguate "en" from "en_US"; the
-    // first real send confirms or corrects this (a wrong language code
-    // fails with a clear "template does not exist" error, not a silent
-    // wrong-language send).
+    // The registry records the previewed shape as a fallback. Dispatch reads
+    // this approved template from Meta and uses the live language, parameter
+    // format and body-variable contract before constructing the send.
     metaTemplateName: "membership_payment_receipt",
     metaCategory: "utility",
     metaLanguage: "en",

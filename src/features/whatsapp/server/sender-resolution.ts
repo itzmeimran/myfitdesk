@@ -4,6 +4,8 @@ import type { Database } from "@/core/db/database.types";
 import { serverEnv } from "@/core/config/server";
 import { loadWhatsAppSecret } from "@/features/whatsapp/server/secrets";
 import { resolveSendCredentials } from "@/features/whatsapp/server/token";
+import { MetaGraphError, subscribeAppToWaba } from "@/features/whatsapp/server/graph-client";
+import { recordManagedWebhookSubscriptionOutcome } from "@/features/whatsapp/observability";
 
 /**
  * "Which WhatsApp number does this org actually send from right now?" — the
@@ -31,8 +33,55 @@ import { resolveSendCredentials } from "@/features/whatsapp/server/token";
  */
 export type ResolvedWhatsAppSender =
   | { mode: "own_waba"; phoneNumberId: string; accessToken: string }
-  | { mode: "managed"; phoneNumberId: string; accessToken: string }
+  | { mode: "managed"; phoneNumberId: string; accessToken: string; wabaId: string | null }
   | { mode: "none"; reason: string };
+
+// Server-instance cache only. Meta's subscribed_apps endpoint is idempotent,
+// so a cold start can safely confirm again while normal sends avoid adding a
+// second Graph round trip every time.
+const confirmedManagedWebhookSubscriptions = new Set<string>();
+const managedWebhookSubscriptionChecks = new Map<string, Promise<void>>();
+
+/**
+ * `supabase` is optional purely so this function's existing signature keeps
+ * working for any caller that genuinely has no client on hand — but every
+ * real caller today (messaging-service.ts, queue.ts) does have one and
+ * should pass it, or a subscription failure goes back to being invisible
+ * outside Vercel's own function logs (migration 0082's whole point).
+ */
+export async function ensureManagedWebhookSubscription(
+  sender: ResolvedWhatsAppSender,
+  supabase?: SupabaseClient<Database>,
+): Promise<void> {
+  if (sender.mode !== "managed" || !sender.wabaId || confirmedManagedWebhookSubscriptions.has(sender.wabaId)) return;
+
+  const wabaId = sender.wabaId;
+  let check = managedWebhookSubscriptionChecks.get(wabaId);
+  if (!check) {
+    check = subscribeAppToWaba(wabaId, sender.accessToken)
+      .then(async () => {
+        confirmedManagedWebhookSubscriptions.add(wabaId);
+        if (supabase) await recordManagedWebhookSubscriptionOutcome(supabase, { ok: true });
+      })
+      .catch(async (error: unknown) => {
+        if (supabase) {
+          const message =
+            error instanceof MetaGraphError
+              ? error.message
+              : error instanceof Error
+                ? error.message
+                : "Couldn't confirm the WhatsApp webhook subscription.";
+          await recordManagedWebhookSubscriptionOutcome(supabase, { ok: false, error: message });
+        }
+        throw error;
+      })
+      .finally(() => {
+        managedWebhookSubscriptionChecks.delete(wabaId);
+      });
+    managedWebhookSubscriptionChecks.set(wabaId, check);
+  }
+  await check;
+}
 
 /** Pure env check — no DB, no network. Used both by resolveWhatsAppSender
  * and by UI/settings code that needs to know "is a managed sender even
@@ -43,11 +92,11 @@ export function isManagedSenderConfigured(): boolean {
   return Boolean(phoneNumberId && accessToken);
 }
 
-function managedSenderCredentials(): { phoneNumberId: string; accessToken: string } | null {
+function managedSenderCredentials(): { phoneNumberId: string; accessToken: string; wabaId: string | null } | null {
   const phoneNumberId = serverEnv.WHATSAPP_MANAGED_PHONE_NUMBER_ID;
   const accessToken = serverEnv.WHATSAPP_MANAGED_ACCESS_TOKEN ?? serverEnv.WHATSAPP_SYSTEM_USER_TOKEN;
   if (!phoneNumberId || !accessToken) return null;
-  return { phoneNumberId, accessToken };
+  return { phoneNumberId, accessToken, wabaId: serverEnv.WHATSAPP_MANAGED_WABA_ID ?? null };
 }
 
 export async function resolveWhatsAppSender(
@@ -79,7 +128,7 @@ export async function resolveWhatsAppSender(
       const message = err instanceof Error ? err.message : "Couldn't resolve WhatsApp credentials.";
       const managedFallback = managedSenderCredentials();
       if (managedFallback) {
-        return { mode: "managed", phoneNumberId: managedFallback.phoneNumberId, accessToken: managedFallback.accessToken };
+        return { mode: "managed", ...managedFallback };
       }
       return { mode: "none", reason: `This gym's WhatsApp connection is misconfigured: ${message}` };
     }
@@ -87,7 +136,7 @@ export async function resolveWhatsAppSender(
 
   const managed = managedSenderCredentials();
   if (managed) {
-    return { mode: "managed", phoneNumberId: managed.phoneNumberId, accessToken: managed.accessToken };
+    return { mode: "managed", ...managed };
   }
 
   return {

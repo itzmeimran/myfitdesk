@@ -1,8 +1,14 @@
 "use client";
 
+import { useState } from "react";
+import { Select } from "@/components/Select";
+import { ReferredByField } from "./ReferredByField";
+import { CalendarIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
+
 const fieldClass = "border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink";
 
-const SOURCES: { value: string; label: string }[] = [
+const SOURCES = [
   { value: "walk_in", label: "Walk-in" },
   { value: "instagram", label: "Instagram" },
   { value: "facebook", label: "Facebook" },
@@ -13,6 +19,51 @@ const SOURCES: { value: string; label: string }[] = [
   { value: "other", label: "Other" },
 ];
 
+const GENDERS = [
+  { value: "male", label: "Male" },
+  { value: "female", label: "Female" },
+  { value: "other", label: "Other" },
+];
+
+function DateField({
+  name,
+  label,
+  defaultValue,
+}: {
+  name: string;
+  label: string;
+  defaultValue?: string;
+}) {
+  return (
+    <label className="flex flex-col gap-1 text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute">
+      {label}
+      <div className="relative">
+        <CalendarIcon
+          size={ICON_SIZE.button}
+          aria-hidden
+          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute"
+        />
+        <input
+          name={name}
+          type="date"
+          defaultValue={defaultValue}
+          className={`${fieldClass} w-full pl-9 normal-case tracking-normal`}
+        />
+      </div>
+    </label>
+  );
+}
+
+/**
+ * Phase 11: reordered so the fields a staff member actually needs to hand
+ * over a lead — name, mobile, email, source — come first, with everything
+ * else (age, gender, interested plan/service, assigned staff, dates, notes)
+ * grouped below as secondary detail. `source` is now the app's own `Select`
+ * (not a native `<select>`) both for the design-system reason every other
+ * dropdown in this app already made this switch, and because it needs to be
+ * reactive here — picking "Referral" reveals the "Referred by" field
+ * (Phase 9), which a native, uncontrolled `<select>` can't drive.
+ */
 export function LeadFieldset({
   plans,
   staff,
@@ -33,81 +84,95 @@ export function LeadFieldset({
     expectedJoiningDate: string;
     followUpDate: string;
     notes: string;
+    referredByName: string;
+    referredByMemberId: string;
+    referredByPhone: string | null;
   };
 }) {
+  const [source, setSource] = useState(defaults?.source ?? "walk_in");
+
   return (
     <>
-      <input name="name" placeholder="Name *" defaultValue={defaults?.name} required className={fieldClass} />
-      <div className="grid grid-cols-2 gap-2.5">
-        <input name="phone" placeholder="Mobile number" defaultValue={defaults?.phone} className={fieldClass} />
-        <input name="email" type="email" placeholder="Email (optional)" defaultValue={defaults?.email} className={fieldClass} />
-      </div>
-      <div className="grid grid-cols-2 gap-2.5">
-        <input name="age" type="number" min="1" max="119" placeholder="Age (optional)" defaultValue={defaults?.age} className={fieldClass} />
-        <select name="gender" defaultValue={defaults?.gender ?? ""} className={fieldClass}>
-          <option value="">Gender (optional)</option>
-          <option value="male">Male</option>
-          <option value="female">Female</option>
-          <option value="other">Other</option>
-        </select>
+      <div className="flex flex-col gap-2.5">
+        <input name="name" placeholder="Name *" defaultValue={defaults?.name} required className={fieldClass} />
+        <div className="grid grid-cols-2 gap-2.5">
+          <input name="phone" placeholder="Mobile number" defaultValue={defaults?.phone} className={fieldClass} />
+          <input name="email" type="email" placeholder="Email" defaultValue={defaults?.email} className={fieldClass} />
+        </div>
+        <p className="text-[10.5px] text-mute">Add a mobile number or email — at least one is needed to contact this lead.</p>
+
+        <Select
+          name="source"
+          options={SOURCES}
+          value={source}
+          onChange={setSource}
+          required
+          requiredMessage="Choose a lead source."
+          aria-label="Lead source"
+        />
+        {source === "referral" ? (
+          <ReferredByField
+            defaultName={defaults?.referredByName}
+            defaultSelected={
+              defaults?.referredByMemberId
+                ? { id: defaults.referredByMemberId, name: defaults.referredByName, phone: defaults.referredByPhone ?? null }
+                : null
+            }
+          />
+        ) : null}
       </div>
 
-      <select name="source" defaultValue={defaults?.source ?? "walk_in"} required className={fieldClass}>
-        {SOURCES.map((s) => (
-          <option key={s.value} value={s.value}>
-            {s.label}
-          </option>
-        ))}
-      </select>
+      <div className="flex flex-col gap-2.5 border-t-[1.5px] border-line pt-3">
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute2">More detail (optional)</span>
 
-      <div className="grid grid-cols-2 gap-2.5">
-        <select name="interestedPlanId" defaultValue={defaults?.interestedPlanId ?? ""} className={fieldClass}>
-          <option value="">Interested plan (optional)</option>
-          {plans.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <input
-          name="interestedService"
-          placeholder="Interested service (optional)"
-          defaultValue={defaults?.interestedService}
-          className={fieldClass}
+        <div className="grid grid-cols-2 gap-2.5">
+          <input name="age" type="number" min="1" max="119" placeholder="Age" defaultValue={defaults?.age} className={fieldClass} />
+          <Select
+            name="gender"
+            options={GENDERS}
+            defaultValue={defaults?.gender ?? ""}
+            placeholder="Gender"
+            aria-label="Gender"
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <Select
+            name="interestedPlanId"
+            options={plans.map((p) => ({ value: p.id, label: p.name }))}
+            defaultValue={defaults?.interestedPlanId ?? ""}
+            placeholder="Interested plan"
+            aria-label="Interested plan"
+          />
+          <input
+            name="interestedService"
+            placeholder="Interested service"
+            defaultValue={defaults?.interestedService}
+            className={fieldClass}
+          />
+        </div>
+
+        <Select
+          name="assignedStaffId"
+          options={staff.map((s) => ({ value: s.id, label: s.name }))}
+          defaultValue={defaults?.assignedStaffId ?? ""}
+          placeholder="Assigned to"
+          aria-label="Assigned to"
+        />
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <DateField name="expectedJoiningDate" label="Expected joining" defaultValue={defaults?.expectedJoiningDate} />
+          <DateField name="followUpDate" label="Follow-up date" defaultValue={defaults?.followUpDate} />
+        </div>
+
+        <textarea
+          name="notes"
+          placeholder="Notes"
+          defaultValue={defaults?.notes}
+          rows={2}
+          className={`${fieldClass} resize-none`}
         />
       </div>
-
-      <select name="assignedStaffId" defaultValue={defaults?.assignedStaffId ?? ""} className={fieldClass}>
-        <option value="">Assigned to (optional)</option>
-        {staff.map((s) => (
-          <option key={s.id} value={s.id}>
-            {s.name}
-          </option>
-        ))}
-      </select>
-
-      <div className="grid grid-cols-2 gap-2.5">
-        <label className="flex flex-col gap-1 text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute">
-          Expected joining
-          <input
-            name="expectedJoiningDate"
-            type="date"
-            defaultValue={defaults?.expectedJoiningDate}
-            className={`${fieldClass} normal-case tracking-normal`}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute">
-          Follow-up date
-          <input
-            name="followUpDate"
-            type="date"
-            defaultValue={defaults?.followUpDate}
-            className={`${fieldClass} normal-case tracking-normal`}
-          />
-        </label>
-      </div>
-
-      <textarea name="notes" placeholder="Notes (optional)" defaultValue={defaults?.notes} rows={2} className={`${fieldClass} resize-none`} />
     </>
   );
 }

@@ -34,7 +34,7 @@ export function MemberValueSummary({
         </div>
       ) : null}
       <div className="flex items-center justify-between border-t border-line pt-1.5">
-        <span className="text-[11.5px] font-bold text-mute">Total value</span>
+        <span className="text-[11.5px] font-bold text-mute">Lifetime value</span>
         <span className="text-[13px] font-bold">{formatMinor(totalMinor, currency)}</span>
       </div>
     </div>

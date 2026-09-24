@@ -15,8 +15,7 @@ import {
   moneyInputField,
 } from "@/core/validation/limits";
 import { isSalaryCategory } from "./categories";
-import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
-import { processIdCardImage } from "@/core/storage/process-id-card-image";
+import { processReceiptFile } from "@/core/storage/process-receipt-file";
 import {
   expenseReceiptKey,
   uploadExpenseReceipt,
@@ -67,37 +66,6 @@ async function resolvePayeeName(
   if (!data) return null;
   const full = [data.first_name, data.last_name].filter(Boolean).join(" ").trim();
   return full || null;
-}
-
-/** A PDF is stored as-is (Sharp cannot process one); an image is compressed
- * the same way a member ID card is. Returns `null` for "no file chosen" —
- * the browser hands back a zero-byte File for an empty file input, not
- * `null`, so size is what actually distinguishes the two. */
-async function processReceiptFile(
-  file: File,
-): Promise<{ buffer: Buffer; contentType: string; ext: "webp" | "pdf" } | { error: string } | null> {
-  if (file.size === 0) return null;
-  const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
-  if (!isPdf && !file.type.startsWith("image/")) {
-    return { error: "Choose a JPG, PNG or PDF file." };
-  }
-  if (file.size > MAX_AVATAR_UPLOAD_BYTES) {
-    return { error: `File size must be less than ${AVATAR_MAX_SIZE_LABEL}.` };
-  }
-  if (isPdf) {
-    const buffer = Buffer.from(await file.arrayBuffer());
-    if (buffer.subarray(0, 5).toString("latin1") !== "%PDF-") {
-      return { error: "That doesn't look like a valid PDF." };
-    }
-    return { buffer, contentType: "application/pdf", ext: "pdf" };
-  }
-  try {
-    const bytes = Buffer.from(await file.arrayBuffer());
-    const processed = await processIdCardImage(bytes);
-    return { buffer: processed.buffer, contentType: processed.contentType, ext: "webp" };
-  } catch (err) {
-    return { error: err instanceof Error ? err.message : "Couldn't process this image." };
-  }
 }
 
 export type ExpenseFormState = { error: string | null };

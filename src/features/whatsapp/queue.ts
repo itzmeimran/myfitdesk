@@ -2,14 +2,25 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { WHATSAPP_TEMPLATES, type WhatsAppTemplateKey } from "@/features/whatsapp/templates";
-import { MetaGraphError, sendNamedTemplateMessage, sendTemplateMessage } from "@/features/whatsapp/server/graph-client";
+import {
+  getTemplateBodyParameterCount,
+  getTemplateBodyParameterNames,
+  getWabaPhoneNumberIds,
+  getWhatsAppTemplateMetadata,
+  MetaGraphError,
+  sendNamedTemplateMessage,
+  sendTemplateMessage,
+  templateHasImageHeader,
+  type WhatsAppTemplateMetadata,
+} from "@/features/whatsapp/server/graph-client";
 import { describeMetaError } from "@/features/whatsapp/errors";
 import { consumeWhatsAppCredits, getWhatsAppCreditRate, type WhatsAppMessageCategory } from "@/features/whatsapp/credits";
 import { checkRateLimit } from "@/core/rate-limit";
 import { isMissingFunctionError } from "@/core/db/missing-table";
-import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
+import { ensureManagedWebhookSubscription, resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
 import { resolveTemplatePayload } from "@/features/whatsapp/messaging-service";
 import { buildPaymentReceiptSend } from "@/features/whatsapp/payment-receipt-image";
+import { findManagedMappingForInternalKey } from "@/features/whatsapp/meta-managed-templates";
 
 /**
  * The retryable half of WhatsApp sending — used only by the automated
@@ -204,6 +215,17 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
   // WABA while a reminder is still queued).
   const sender = await resolveWhatsAppSender(supabase, row.organization_id);
   if (sender.mode === "none") return fail(sender.reason);
+  try {
+    await ensureManagedWebhookSubscription(sender, supabase);
+  } catch (error) {
+    // Delivery is still more important than observability. Keep sending, but
+    // make the deployment/configuration failure visible in server logs so the
+    // Health panel's missing-webhook state has an actionable counterpart.
+    console.error(
+      "Failed to subscribe the managed WhatsApp WABA to webhook events",
+      error instanceof Error ? error.message : error,
+    );
+  }
 
   // `template_key` (migration 0075) is the app's own internal key, preferred
   // over matching `template_name` — a row written under MANAGED mode has
@@ -238,18 +260,92 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
     return skip(resolved.error);
   }
 
-  // Credits are spent once, on the first attempt only — a retry reuses the
-  // same message id, so consumeWhatsAppCredits' own idempotency (keyed on
-  // message_id) would no-op anyway, but skipping the call entirely on a
-  // retry avoids an extra round trip for the common case.
-  if (row.attempts === 0) {
-    const credit = await consumeWhatsAppCredits(supabase, row.organization_id, row.id, resolved.category);
-    // Running out of credits is not a delivery failure — nothing was sent and
-    // nothing was charged — so it must not burn the dedupe key. See `skip`.
-    if (!credit.ok) return credit.insufficientCredits ? skip(credit.error) : fail(credit.error);
+  // Record what this attempt is actually about before any Graph call. A
+  // failed managed send used to keep the enqueue-time internal name
+  // (`payment_success`) and a null sender_mode, which made Message History
+  // conceal that Meta had actually rejected `membership_payment_receipt` on
+  // the shared number.
+  const { error: attemptStampError } = await supabase
+    .from("whatsapp_messages")
+    .update({ template_name: resolved.metaTemplateName, sender_mode: sender.mode })
+    .eq("id", row.id);
+  if (attemptStampError) {
+    console.error("Failed to record WhatsApp attempt metadata", attemptStampError.message);
   }
 
   try {
+    // The receipt mapping was initially handwritten from a WhatsApp Manager
+    // preview. Query the WABA that will actually send it so the approved
+    // language, parameter format and component counts are authoritative,
+    // and (below) confirm the sending phone number actually belongs to that
+    // same WABA — both checks happen before spending a credit.
+    let liveTemplate: WhatsAppTemplateMetadata | null = null;
+    if (resolved.headerImage === "payment_receipt") {
+      if (sender.mode !== "managed" || !sender.wabaId) {
+        throw new MetaGraphError("The managed WhatsApp WABA ID isn't configured for receipt templates.");
+      }
+      liveTemplate = await getWhatsAppTemplateMetadata({
+        wabaId: sender.wabaId,
+        accessToken: sender.accessToken,
+        templateName: resolved.metaTemplateName,
+        preferredLanguage: resolved.metaLanguage,
+      });
+      if (!templateHasImageHeader(liveTemplate)) {
+        throw new MetaGraphError(
+          "The approved membership_payment_receipt template does not have the image header this send requires.",
+          132018,
+        );
+      }
+
+      // The lookup above is scoped to sender.wabaId and just proved the
+      // template exists and is approved THERE — it says nothing about
+      // whether sender.phoneNumberId (what actually sends the message) is a
+      // number registered under that same WABA. Templates are approved per
+      // WABA but a phone number can only send templates belonging to its
+      // OWN WABA, so a mismatched pair of env vars
+      // (WHATSAPP_MANAGED_WABA_ID / WHATSAPP_MANAGED_PHONE_NUMBER_ID) would
+      // otherwise sail through the check above and still fail at the actual
+      // send with a bare "template doesn't exist" from Meta — correct from
+      // the phone number's own WABA's point of view, but confusing without
+      // this context. Best-effort only: if this diagnostic call itself
+      // fails (a permission this token doesn't have, a transient Graph
+      // error), swallow it and let the real send attempt proceed and fail
+      // on its own terms rather than blocking a send on a broken diagnostic.
+      try {
+        const wabaPhoneNumberIds = await getWabaPhoneNumberIds(sender.wabaId, sender.accessToken);
+        if (wabaPhoneNumberIds.length > 0 && !wabaPhoneNumberIds.includes(sender.phoneNumberId)) {
+          // Synthetic code, never one Meta itself sends: identifies this as
+          // OUR OWN diagnosis (so the inner catch below can recognize and
+          // rethrow it without accidentally swallowing it as "the diagnostic
+          // call failed"), and keeps describeMetaError's switch statement
+          // from overwriting this specific, actionable message with its
+          // generic 132001 wording — while still classifying as a permanent
+          // (non-retryable) failure via isTransientMetaError, since retrying
+          // a misconfigured env var five times over half an hour teaches
+          // nothing new.
+          throw new MetaGraphError(
+            `MyFitDesk's configured WhatsApp sending number isn't registered under the WhatsApp Business Account where "${resolved.metaTemplateName}" is approved — check that WHATSAPP_MANAGED_WABA_ID and WHATSAPP_MANAGED_PHONE_NUMBER_ID reference the same WhatsApp Business Account in Meta Business Manager.`,
+            999001,
+          );
+        }
+      } catch (mismatchCheckError) {
+        if (mismatchCheckError instanceof MetaGraphError && mismatchCheckError.code === 999001) throw mismatchCheckError;
+        console.error(
+          "Couldn't verify the managed WhatsApp phone number belongs to the configured WABA (continuing anyway)",
+          mismatchCheckError instanceof Error ? mismatchCheckError.message : mismatchCheckError,
+        );
+      }
+    }
+
+    // Credits are spent once, on the first attempt only — a retry reuses the
+    // same message id, so consumeWhatsAppCredits' own idempotency (keyed on
+    // message_id) would no-op anyway. Template validation above deliberately
+    // happens first so a configuration mismatch never costs the gym.
+    if (row.attempts === 0) {
+      const credit = await consumeWhatsAppCredits(supabase, row.organization_id, row.id, resolved.category);
+      if (!credit.ok) return credit.insufficientCredits ? skip(credit.error) : fail(credit.error);
+    }
+
     // The one template with an IMAGE header: build the receipt card and
     // upload it to Meta first, then send with both the resulting media id
     // (header) and the fuller variable set the approved template needs
@@ -259,6 +355,9 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
     // here, same "resolved fresh at dispatch, not trusted from enqueue
     // time" reasoning the sender itself already follows above).
     let namedValues = resolved.namedValues;
+    let positionalValues = resolved.positionalValues;
+    let parameterFormat = resolved.parameterFormat;
+    const languageCode = liveTemplate?.language ?? resolved.metaLanguage;
     let headerImageId: string | undefined;
     if (resolved.headerImage === "payment_receipt") {
       if (!row.payment_id) return fail("This receipt message has no payment to build a receipt from.");
@@ -273,16 +372,42 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
       if (!built) return fail("Couldn't find the payment this receipt is for.");
       namedValues = built.namedVariables;
       headerImageId = built.mediaId;
+
+      if (liveTemplate?.parameterFormat === "named") {
+        const expectedNames = getTemplateBodyParameterNames(liveTemplate);
+        const missing = expectedNames.filter((name) => !(name in built.namedVariables));
+        if (missing.length > 0) {
+          throw new MetaGraphError(`The approved receipt template requires unsupported variables: ${missing.join(", ")}.`, 132018);
+        }
+        // Extra values are intentionally dropped. Meta error 132000 is a
+        // component count mismatch, so only parameters present in the live
+        // approved BODY are allowed into the send request.
+        namedValues = Object.fromEntries(expectedNames.map((name) => [name, built.namedVariables[name]]));
+        positionalValues = null;
+        parameterFormat = "named";
+      } else if (liveTemplate) {
+        const expectedCount = getTemplateBodyParameterCount(liveTemplate);
+        const configuredOrder = findManagedMappingForInternalKey(templateKey)?.namedParameters ?? [];
+        if (configuredOrder.length < expectedCount) {
+          throw new MetaGraphError(
+            `The approved receipt template expects ${expectedCount} body variables, but only ${configuredOrder.length} are configured.`,
+            132000,
+          );
+        }
+        positionalValues = configuredOrder.slice(0, expectedCount).map((name) => built.namedVariables[name] ?? "—");
+        namedValues = null;
+        parameterFormat = "positional";
+      }
     }
 
     const result =
-      resolved.parameterFormat === "named" && namedValues
+      parameterFormat === "named" && namedValues
         ? await sendNamedTemplateMessage({
             phoneNumberId: sender.phoneNumberId,
             accessToken: sender.accessToken,
             to: row.phone_number_e164,
             templateName: resolved.metaTemplateName,
-            languageCode: resolved.metaLanguage,
+            languageCode,
             namedParameters: namedValues,
             headerImageId,
           })
@@ -291,8 +416,9 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
             accessToken: sender.accessToken,
             to: row.phone_number_e164,
             templateName: resolved.metaTemplateName,
-            languageCode: resolved.metaLanguage,
-            bodyParameters: resolved.positionalValues ?? [],
+            languageCode,
+            bodyParameters: positionalValues ?? [],
+            headerImageId,
           });
 
     const rate = await getWhatsAppCreditRate(supabase, resolved.category);
@@ -317,6 +443,16 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
     const code = err instanceof MetaGraphError ? err.code : undefined;
     const message = err instanceof MetaGraphError ? describeMetaError(code, err.message) : "Couldn't send this WhatsApp message.";
     const codeStr = code !== undefined ? String(code) : null;
+
+    if (err instanceof MetaGraphError) {
+      console.error("WhatsApp Graph request failed", {
+        code: err.code ?? null,
+        details: err.details ?? null,
+        templateName: resolved.metaTemplateName,
+        language: resolved.metaLanguage,
+        senderMode: sender.mode,
+      });
+    }
 
     if (attemptNumber < row.max_attempts && isTransientMetaError(code)) {
       return retry(message, codeStr);

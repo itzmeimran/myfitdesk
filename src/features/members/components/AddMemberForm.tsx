@@ -135,7 +135,9 @@ export function AddMemberForm({
   branchSuffix = "",
   prefillName = "",
   prefillPhone = "",
+  prefillEmail = "",
   prefillGender = null,
+  prefillPlanId = "",
   onCompleted,
   onCancel,
 }: {
@@ -152,8 +154,13 @@ export function AddMemberForm({
   prefillName?: string;
   /** Bare local digits, no country prefix — PhoneInputIN owns the +91. */
   prefillPhone?: string;
+  prefillEmail?: string;
   /** Converting a lead that already recorded a gender shouldn't ask again. */
   prefillGender?: "male" | "female" | null;
+  /** A lead's "interested plan" carried into the membership step — silently
+   * ignored if it isn't one of this branch's own `plans` (a different
+   * branch/group's plan, or one since archived). */
+  prefillPlanId?: string;
   /** Fired once the flow succeeds, with whatever it actually achieved.
    * `paymentRecorded` is false when "Pay later" was chosen. */
   onCompleted?: (result: AddMemberResult) => void;
@@ -169,7 +176,7 @@ export function AddMemberForm({
 
   const [fullName, setFullName] = useState(prefillName);
   const [phone, setPhone] = useState(prefillPhone);
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(prefillEmail);
   const [gender, setGender] = useState<"male" | "female" | null>(prefillGender);
   const [branchId, setBranchId] = useState(defaultBranchId);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
@@ -184,7 +191,7 @@ export function AddMemberForm({
   const [memberId, setMemberId] = useState<string | null>(null);
   const [doneName, setDoneName] = useState("");
 
-  const [planId, setPlanId] = useState("");
+  const [planId, setPlanId] = useState(() => (plans.some((p) => p.id === prefillPlanId) ? prefillPlanId : ""));
   const [startDate, setStartDate] = useState(todayIsoDate());
   const [trainerId, setTrainerId] = useState("");
   const [joiningFeeOn, setJoiningFeeOn] = useState(false);

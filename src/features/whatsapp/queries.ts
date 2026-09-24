@@ -215,6 +215,16 @@ export type WhatsAppPlatformStatus = {
   lastQueueDrainFailed: number | null;
   lastQueueDrainSkipped: number | null;
   lastQueueDrainBatches: number | null;
+  /** When Meta last confirmed (POST /{waba_id}/subscribed_apps) that this
+   * app is subscribed to the managed WABA's webhook events — migration 0082.
+   * Not proof events are actually arriving (that's
+   * whatsapp_integrations.last_webhook_at); only proof the subscription call
+   * itself last succeeded. */
+  managedWebhookSubscribedAt: string | null;
+  /** The most recent error from that same subscription call, cleared on the
+   * next success. Null alongside managedWebhookSubscribedAt also null means
+   * it has simply never been attempted (no managed send has happened yet). */
+  managedWebhookSubscriptionError: string | null;
 } | null;
 
 /**
@@ -229,7 +239,7 @@ export async function getWhatsAppPlatformStatus(supabase: SupabaseClient<Databas
   const { data, error } = await supabase
     .from("whatsapp_platform_status")
     .select(
-      "last_reminder_cron_at, last_reminder_cron_organizations, last_queue_drain_at, last_queue_drain_sent, last_queue_drain_failed, last_queue_drain_skipped, last_queue_drain_batches",
+      "last_reminder_cron_at, last_reminder_cron_organizations, last_queue_drain_at, last_queue_drain_sent, last_queue_drain_failed, last_queue_drain_skipped, last_queue_drain_batches, managed_webhook_subscribed_at, managed_webhook_subscription_error",
     )
     .eq("id", "singleton")
     .maybeSingle();
@@ -248,6 +258,8 @@ export async function getWhatsAppPlatformStatus(supabase: SupabaseClient<Databas
     lastQueueDrainFailed: data.last_queue_drain_failed,
     lastQueueDrainSkipped: data.last_queue_drain_skipped,
     lastQueueDrainBatches: data.last_queue_drain_batches,
+    managedWebhookSubscribedAt: data.managed_webhook_subscribed_at,
+    managedWebhookSubscriptionError: data.managed_webhook_subscription_error,
   };
 }
 
