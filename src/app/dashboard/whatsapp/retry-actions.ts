@@ -50,7 +50,7 @@ export async function retryWhatsAppMessage(messageId: string): Promise<RetryWhat
   const { data: row, error: loadError } = await service
     .from("whatsapp_messages")
     .select(
-      "id, organization_id, member_id, phone_number_e164, template_name, template_key, category, attempts, max_attempts, payload, status, locked_at, direction",
+      "id, organization_id, member_id, payment_id, phone_number_e164, template_name, template_key, category, attempts, max_attempts, payload, status, locked_at, direction",
     )
     .eq("id", parsed.data)
     .maybeSingle();
@@ -93,6 +93,7 @@ export async function retryWhatsAppMessage(messageId: string): Promise<RetryWhat
     id: row.id,
     organization_id: row.organization_id,
     member_id: row.member_id,
+    payment_id: row.payment_id,
     phone_number_e164: row.phone_number_e164,
     template_name: row.template_name,
     template_key: row.template_key,
