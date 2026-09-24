@@ -41,8 +41,33 @@ function authHeader(accessToken: string): Record<string, string> {
   return { Authorization: `Bearer ${accessToken}` };
 }
 
+// Meta's own API has no documented SLA, and the underlying fetch() has no
+// default timeout of its own — an unresponsive Meta endpoint or a network
+// stall would otherwise hang until the *platform* kills the serverless
+// function outright, which never runs a catch block and never gets to
+// record a failure. That's what previously left whatsapp_messages rows
+// stuck showing "Sending" forever: a hung callMeta() call plus a request
+// that could then never be retried. 20s is comfortably inside every
+// caller's own function timeout (the shortest is a Server Action's
+// default) while still generous for a real Graph API round trip.
+const GRAPH_FETCH_TIMEOUT_MS = 20_000;
+
 async function graphFetch(path: string, init?: RequestInit): Promise<Record<string, unknown>> {
-  const response = await fetch(`${graphBase()}${path}`, init);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), GRAPH_FETCH_TIMEOUT_MS);
+
+  let response: Response;
+  try {
+    response = await fetch(`${graphBase()}${path}`, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new MetaGraphError("WhatsApp didn't respond in time. Try again.");
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+  }
+
   const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   const error = json.error as { message?: string; code?: number; error_subcode?: number } | undefined;
 
@@ -199,7 +224,28 @@ export async function sendNamedTemplateMessage(params: {
   templateName: string;
   languageCode: string;
   namedParameters: Record<string, string>;
+  /** A media id already uploaded via `uploadWhatsAppMedia` — required only
+   * for a template whose approved definition has an IMAGE header (see
+   * `ManagedTemplateMapping.headerImage` in meta-managed-templates.ts).
+   * Omitted for every other named-parameter template. */
+  headerImageId?: string;
 }): Promise<{ metaMessageId: string }> {
+  const components: Record<string, unknown>[] = [];
+  if (params.headerImageId) {
+    components.push({
+      type: "header",
+      parameters: [{ type: "image", image: { id: params.headerImageId } }],
+    });
+  }
+  components.push({
+    type: "body",
+    parameters: Object.entries(params.namedParameters).map(([parameter_name, text]) => ({
+      type: "text",
+      parameter_name,
+      text,
+    })),
+  });
+
   const json = await graphFetch(`/${params.phoneNumberId}/messages`, {
     method: "POST",
     headers: { ...authHeader(params.accessToken), "Content-Type": "application/json" },
@@ -210,16 +256,7 @@ export async function sendNamedTemplateMessage(params: {
       template: {
         name: params.templateName,
         language: { code: params.languageCode },
-        components: [
-          {
-            type: "body",
-            parameters: Object.entries(params.namedParameters).map(([parameter_name, text]) => ({
-              type: "text",
-              parameter_name,
-              text,
-            })),
-          },
-        ],
+        components,
       },
     }),
   });
@@ -230,4 +267,47 @@ export async function sendNamedTemplateMessage(params: {
     throw new MetaGraphError("Meta accepted the request but returned no message id.");
   }
   return { metaMessageId };
+}
+
+/**
+ * Uploads a binary (here, always the rendered receipt PNG) to Meta's Media
+ * API and returns its media id — the id a template's IMAGE header
+ * component references (`{ type: "image", image: { id } }`), never a URL.
+ *
+ * Uploading bytes directly, rather than pointing Meta at a public URL, is
+ * the deliberate choice: this app's other stored images (member avatars,
+ * receipts) are either private (R2) or simply don't have a public,
+ * permanent address, and a payment receipt is not something that should be
+ * reachable by anyone who guesses a URL anyway. The media id this returns
+ * is single-use for one outbound message; nothing here stores it.
+ */
+export async function uploadWhatsAppMedia(
+  phoneNumberId: string,
+  accessToken: string,
+  file: Buffer,
+  mimeType: string,
+): Promise<{ mediaId: string }> {
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("file", new Blob([new Uint8Array(file)], { type: mimeType }), "receipt.png");
+
+  const response = await fetch(`${graphBase()}/${phoneNumberId}/media`, {
+    method: "POST",
+    headers: authHeader(accessToken),
+    body: form,
+  });
+  const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  const error = json.error as { message?: string; code?: number; error_subcode?: number } | undefined;
+  if (!response.ok || error) {
+    throw new MetaGraphError(
+      error?.message ?? `Meta media upload failed (HTTP ${response.status}).`,
+      error?.code,
+      error?.error_subcode,
+    );
+  }
+  const mediaId = json.id as string | undefined;
+  if (!mediaId) {
+    throw new MetaGraphError("Meta accepted the media upload but returned no media id.");
+  }
+  return { mediaId };
 }

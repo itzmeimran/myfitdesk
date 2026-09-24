@@ -109,6 +109,14 @@ export function NavList({
 const BADGE_CLASS =
   "flex h-[14px] min-w-[14px] flex-shrink-0 items-center justify-center bg-accent/85 px-1 text-[8px] font-bold text-paper";
 
+/** Sidebar audit (2026-09-24): the Financials group's own pill used to show
+ * its live child-sum as a number (e.g. "9+"), which read as an unread count
+ * competing with Notifications' actual one. It's now a plain accent dot —
+ * "there's new activity, open it to see what" — so a numeric badge stays
+ * reserved for a real count of unseen items (Notifications). Sized to sit
+ * quietly in the same slot the pill used to occupy. */
+const GROUP_ACTIVITY_DOT_CLASS = "block h-[7px] w-[7px] flex-shrink-0 rounded-full bg-accent";
+
 function NavGroup({
   item,
   pathname,
@@ -165,12 +173,24 @@ function NavGroup({
         title={item.label}
         aria-label={item.label}
         className={`flex ${rowMinHeightClass} w-full items-center gap-3.5 border-l-2 border-transparent px-3 text-[14px] ${rowJustify} ${
-          active ? "font-bold text-paper" : "text-mute3 hover:bg-[#302620] hover:text-paper"
+          // Sidebar audit: a parent group (People/Operations/Financials/
+          // Administration) reads as slightly heavier than its own children
+          // even at rest — one font-weight step up, and a touch brighter than
+          // the children's `text-mute3` — without matching the active state's
+          // full weight/border. Kept to a single font-weight utility at a
+          // time (never `font-semibold` and `font-bold` together), since
+          // Tailwind resolves same-property utility conflicts by its own
+          // generated CSS order, not by class-string order.
+          active ? "font-bold text-paper" : "font-semibold text-paper/70 hover:bg-[#302620] hover:text-paper"
         }`}
       >
         <item.icon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
         <span className={`${labelClass} text-left`}>{item.label}</span>
-        {liveBadge !== undefined && liveBadge > 0 ? (
+        {item.liveBadgeFromChildren ? (
+          liveBadge !== undefined && liveBadge > 0 ? (
+            <span className={GROUP_ACTIVITY_DOT_CLASS} title="New financial activity" aria-hidden />
+          ) : null
+        ) : liveBadge !== undefined && liveBadge > 0 ? (
           <span className={BADGE_CLASS}>{liveBadge > 9 ? "9+" : liveBadge}</span>
         ) : null}
         {/* The chevron itself always stays — even icon-only, a group must

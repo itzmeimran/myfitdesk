@@ -57,10 +57,12 @@ export default async function MemberDetailPage({
   searchParams,
 }: {
   params: Promise<{ memberId: string }>;
-  searchParams: Promise<{ branch?: string }>;
+  searchParams: Promise<{ branch?: string; edit?: string; openPayment?: string }>;
 }) {
   const { memberId } = await params;
-  const branchParam = resolveBranchParam(await searchParams);
+  const sp = await searchParams;
+  const branchParam = resolveBranchParam(sp);
+  const openPaymentId = sp.openPayment ?? null;
   const ctx = await getSessionContext(branchParam);
 
   if (!ctx.currentBranch) {
@@ -446,6 +448,7 @@ export default async function MemberDetailPage({
           <>
             <PaymentHistoryList
               entries={paymentEntries}
+              autoOpenPaymentId={openPaymentId}
               memberName={memberName}
               memberPhone={member.phone_e164}
               timeZone={ctx.currentBranch.timezone}
@@ -492,6 +495,7 @@ export default async function MemberDetailPage({
               whatsappOptOut={member.whatsapp_opt_out ?? false}
               avatarUrl={avatarDisplayUrl}
               idCardUrl={idCardDisplayUrl}
+              defaultOpen={sp.edit === "1"}
             />
             {ctx.role === "owner" ? (
               <TransferMemberSheet

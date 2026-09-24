@@ -22,7 +22,7 @@ export type WhatsAppTemplateKey =
 
 /**
  * Which Meta template category this message bills as (whatsapp_credit_rates
- * — utility=1/marketing=3/authentication=1 credit by default, but the rate
+ * — utility=5/marketing=12/authentication=1 credit by default, but the rate
  * table is the real source of truth, never a number copied into a
  * component). All seven templates below are genuinely utility/service
  * messages under Meta's own definition (account and transaction

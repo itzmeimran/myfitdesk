@@ -91,6 +91,7 @@ export {
   LuDownload as ExportIcon,
   LuUpload as ImportIcon,
   LuSearch as SearchIcon,
+  LuListFilter as FilterIcon,
   LuRefreshCw as RefreshIcon,
   LuCopy as CopyIcon,
   LuShare2 as ShareIcon,

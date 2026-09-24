@@ -4,19 +4,48 @@ import { useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { SearchIcon, CancelIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
+import { Select } from "@/components/Select";
+import { MembersAdvancedFilters } from "./MembersAdvancedFilters";
+import { MembersSortMenu } from "./MembersSortMenu";
 
-const FILTERS = ["All", "Active", "Expiring", "Expired"] as const;
+const STATUS_OPTIONS = [
+  { value: "Active", label: "Active" },
+  { value: "Expiring", label: "Expiring" },
+  { value: "Expired", label: "Expired" },
+  { value: "Frozen", label: "Frozen" },
+  { value: "All", label: "All members" },
+] as const;
 
-/** Search + status-filter row above the members list, matching the design's
- * search bar + filter chips. Both write to the URL (?q=, ?status=) so the
- * Server Component page does the actual filtering — this component just
- * debounces typing and keeps the branch/page params intact. */
-export function MembersFilterBar() {
+/** The default view — no `?status=` in the URL means "Active", not "every
+ * member". Picking "All members" is what writes the explicit override. */
+const DEFAULT_STATUS = "Active";
+
+/**
+ * The Members toolbar: search, the Status dropdown, and the compact
+ * Filters/Sort dropdowns — "Search | Status | Filters | Sort". All three
+ * write to the URL (?q=, ?status=, plus whatever MembersAdvancedFilters/
+ * MembersSortMenu own) so the Server Component page does the actual
+ * filtering/sorting; this component and its children just stage input and
+ * keep the branch/page params intact.
+ *
+ * Status/Sort are both the app's one shared dropdown (`Select`,
+ * `@/components/Select`) rather than bespoke popovers — the same component
+ * `MembersAdvancedFilters`' own Plan/Payment-status fields already use, so
+ * every single-value picker on this page looks and behaves identically
+ * instead of each control inventing its own trigger/list/keyboard handling.
+ */
+export function MembersFilterBar({
+  planOptions,
+  showPaymentFilter,
+}: {
+  planOptions: string[];
+  showPaymentFilter: boolean;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const urlQuery = searchParams.get("q") ?? "";
-  const currentStatus = searchParams.get("status") ?? "All";
+  const currentStatus = searchParams.get("status") ?? DEFAULT_STATUS;
 
   const [query, setQuery] = useState(urlQuery);
   const [syncedQuery, setSyncedQuery] = useState(urlQuery);
@@ -33,7 +62,7 @@ export function MembersFilterBar() {
   const pending = isSearching || query !== urlQuery;
 
   // Adjust local state during render when the URL changes elsewhere (e.g. a
-  // filter chip resets ?q=) — the React-recommended alternative to
+  // status change resets ?q=) — the React-recommended alternative to
   // useEffect for "state derived from a prop that also needs local edits".
   if (urlQuery !== syncedQuery) {
     setSyncedQuery(urlQuery);
@@ -65,7 +94,7 @@ export function MembersFilterBar() {
         <input
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
-          placeholder="Search name, phone or member ID"
+          placeholder="Search by name, phone, email or member ID"
           aria-busy={pending}
           className="min-h-[42px] w-full min-w-0 border-none bg-transparent text-[13px] text-ink outline-none placeholder:text-mute"
         />
@@ -90,22 +119,17 @@ export function MembersFilterBar() {
           </button>
         ) : null}
       </label>
-      <div className="flex gap-1.5 overflow-x-auto md:flex-shrink-0">
-        {FILTERS.map((f) => {
-          const active = currentStatus === f;
-          return (
-            <button
-              key={f}
-              type="button"
-              onClick={() => pushParams({ status: f === "All" ? null : f })}
-              className={`press-scale min-h-[34px] flex-shrink-0 border-[1.5px] px-3 text-[11.5px] font-bold transition-colors ${
-                active ? "border-ink bg-ink text-paper" : "border-line text-ink hover:border-mute3"
-              }`}
-            >
-              {f}
-            </button>
-          );
-        })}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Select
+          options={STATUS_OPTIONS}
+          value={currentStatus}
+          onChange={(value) => pushParams({ status: value === DEFAULT_STATUS ? null : value })}
+          aria-label="Membership status"
+          size="compact"
+          className="w-[126px] flex-shrink-0"
+        />
+        <MembersAdvancedFilters planOptions={planOptions} showPaymentFilter={showPaymentFilter} />
+        <MembersSortMenu />
       </div>
     </div>
   );

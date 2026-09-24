@@ -146,6 +146,7 @@ export function ReceiptSheet({
   balanceDueMinor,
   autoWhatsAppReceipts,
   autoReceiptStatus,
+  autoOpen,
 }: {
   children: React.ReactNode;
   className?: string;
@@ -212,9 +213,14 @@ export function ReceiptSheet({
    * (payment-context.ts's outstandingMinor, or the same subtraction from
    * subscription_paid_minor). Omitted/0/null shows no "Balance due" row. */
   balanceDueMinor?: number | null;
+  /** Opens this sheet immediately on mount — used to deep-link straight to
+   * one payment's receipt from a notification card (`?openPayment=`, see
+   * targets.ts). Read only once, at mount: this is a one-time "arrived
+   * here for this receipt" signal, not a controlled `open` prop. */
+  autoOpen?: boolean;
 }) {
   const toast = useToast();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => Boolean(autoOpen));
   const [sharePending, setSharePending] = useState(false);
   const [sendPending, setSendPending] = useState(false);
   const [linkPending, setLinkPending] = useState(false);

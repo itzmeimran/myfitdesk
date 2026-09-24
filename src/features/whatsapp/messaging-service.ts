@@ -94,6 +94,14 @@ type ResolvedTemplatePayload =
       parameterFormat: "positional" | "named";
       positionalValues: string[] | null;
       namedValues: Record<string, string> | null;
+      /** Set when this template's approved definition has an IMAGE header
+       * that must be rendered and uploaded before sending — see
+       * `ManagedTemplateMapping.headerImage` (meta-managed-templates.ts).
+       * `resolveTemplatePayload` only reports which image is needed; it
+       * cannot build one itself (that's async DB/network work, and this
+       * function is deliberately synchronous/pure) — the caller that
+       * actually talks to Meta is responsible for resolving it first. */
+      headerImage?: "payment_receipt";
     }
   | { ok: false; error: string };
 
@@ -150,12 +158,21 @@ export function resolveTemplatePayload(
 
   if (mapping.parameterFormat === "named") {
     const named = input.namedVariables;
-    if (!named) {
-      return { ok: false, error: "This message is missing the values it needs to send." };
-    }
-    const missing = mapping.namedParameters?.filter((name) => !(name in named)) ?? [];
-    if (missing.length > 0) {
-      return { ok: false, error: `This message is missing required values: ${missing.join(", ")}.` };
+    // A template with a `headerImage` marker gets its full named-parameter
+    // set (and its header) built fresh at dispatch time — see
+    // `buildPaymentReceiptSend`/the `resolved.headerImage` branch in
+    // queue.ts — not validated from whatever was known at enqueue time.
+    // `sendAutoPaymentReceipt` only has name/amount/gym on hand when it
+    // enqueues; the rest (plan, period, method, receipt number) is looked
+    // up fresh, same as the sender/credit checks around it already are.
+    if (!mapping.headerImage) {
+      if (!named) {
+        return { ok: false, error: "This message is missing the values it needs to send." };
+      }
+      const missing = mapping.namedParameters?.filter((name) => !(name in named)) ?? [];
+      if (missing.length > 0) {
+        return { ok: false, error: `This message is missing required values: ${missing.join(", ")}.` };
+      }
     }
     return {
       ok: true,
@@ -164,7 +181,8 @@ export function resolveTemplatePayload(
       category: mapping.metaCategory,
       parameterFormat: "named",
       positionalValues: null,
-      namedValues: named,
+      namedValues: named ?? null,
+      headerImage: mapping.headerImage,
     };
   }
 
@@ -176,6 +194,7 @@ export function resolveTemplatePayload(
     parameterFormat: "positional",
     positionalValues: input.variables,
     namedValues: null,
+    headerImage: mapping.headerImage,
   };
 }
 
@@ -251,6 +270,21 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
   // Insert the message row first (status='processing') so credit
   // consumption has a stable id to key off of before any Meta call is
   // made — a message that can't be paid for is never sent.
+  //
+  // `locked_at` MUST be set here, matching enqueueAutoReceipt's own insert
+  // (queue.ts) exactly. claim_whatsapp_queue_batch's stale-lock recovery
+  // (migration 0063) only ever re-claims a 'processing' row whose
+  // `locked_at is not null` — a row inserted without it is invisible to
+  // that recovery forever. This was the actual bug behind messages stuck
+  // showing "Sending" indefinitely in the WhatsApp message history: if
+  // callMeta below hangs (Meta/network stall, no fetch timeout previously
+  // existed — see graph-client.ts) and the serverless function is killed
+  // by the platform before the catch block runs, the row was permanently
+  // orphaned in 'processing' with no lock timestamp for the queue worker
+  // to ever find. Setting `locked_at` here means the same 15-minute
+  // stale-lock sweep that already recovers a crashed queue dispatch also
+  // recovers a crashed single/manual send.
+  const insertedAt = new Date().toISOString();
   const { data: row, error: insertError } = await supabase
     .from("whatsapp_messages")
     .insert({
@@ -262,6 +296,7 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
       sender_mode: sender.mode,
       message_type: "template",
       status: "processing",
+      locked_at: insertedAt,
       category: resolved.category,
       origin: input.origin ?? "single",
       payload: { variables: resolved.positionalValues ?? [], namedVariables: resolved.namedValues ?? undefined },

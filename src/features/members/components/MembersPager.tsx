@@ -61,7 +61,7 @@ export function MembersPager({
         >
           {pageSizes.map((s) => (
             <option key={s} value={s}>
-              {s} / page
+              Rows per page: {s}
             </option>
           ))}
         </select>

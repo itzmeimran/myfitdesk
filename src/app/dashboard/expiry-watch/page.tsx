@@ -17,6 +17,7 @@ import {
 } from "@/features/expiry-watch/message";
 import { ExpiredReminderToggle } from "@/features/expiry-watch/components/ExpiredReminderToggle";
 import { SendReminderButton } from "@/features/expiry-watch/components/SendReminderButton";
+import { getWhatsAppCreditRate } from "@/features/whatsapp/credits";
 import { WhatsAppIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
@@ -32,7 +33,7 @@ export default async function ExpiryWatchPage({
   }
 
   const supabase = await createClient();
-  const [{ recentlyExpired, expiringSoon }, automation] = await Promise.all([
+  const [{ recentlyExpired, expiringSoon }, automation, utilityRate] = await Promise.all([
     listExpiryWatchMembers(
       supabase,
       ctx.organization.id,
@@ -42,7 +43,15 @@ export default async function ExpiryWatchPage({
       UPCOMING_EXPIRY_WATCH_DAYS,
     ),
     getExpiryWatchAutomationSummary(supabase, ctx.organization.id),
+    getWhatsAppCreditRate(supabase, "utility"),
   ]);
+
+  // Whether the paid, real-API "Send" button next to each member could
+  // actually succeed right now -- distinct from the always-available wa.me
+  // deep link beside it, which never costs a credit and never depends on a
+  // sender being configured. Spec requirement: don't show a control that
+  // implies automated messaging will work when the credit balance is zero.
+  const apiSendAvailable = automation.connected && automation.creditBalance >= utilityRate;
 
   return (
     <div className="flex flex-col gap-6 px-4 py-5 md:px-8 md:py-8">
@@ -62,6 +71,7 @@ export default async function ExpiryWatchPage({
         members={recentlyExpired}
         gymName={ctx.organization.name}
         kind="expired"
+        apiSendAvailable={apiSendAvailable}
       />
 
       <Section
@@ -70,6 +80,7 @@ export default async function ExpiryWatchPage({
         members={expiringSoon}
         gymName={ctx.organization.name}
         kind="expiring"
+        apiSendAvailable={apiSendAvailable}
       />
     </div>
   );
@@ -88,11 +99,8 @@ function AutomationCard({
 
       {!automation.connected ? (
         <p className="text-[12px] leading-relaxed text-mute">
-          Connect WhatsApp in{" "}
-          <Link href="/dashboard/whatsapp" className="font-bold text-ink underline underline-offset-2">
-            Operations → WhatsApp
-          </Link>{" "}
-          to send these messages automatically instead of by hand.
+          WhatsApp sending isn&apos;t set up for this deployment yet, so these messages have to be sent by hand
+          below.
         </p>
       ) : ctx.role === "owner" ? (
         <>
@@ -145,12 +153,14 @@ function Section({
   members,
   gymName,
   kind,
+  apiSendAvailable,
 }: {
   title: string;
   emptyText: string;
   members: ExpiryWatchMember[];
   gymName: string;
   kind: "expired" | "expiring";
+  apiSendAvailable: boolean;
 }) {
   return (
     <div className="flex flex-col gap-2">
@@ -164,7 +174,7 @@ function Section({
       ) : (
         <div className="flex flex-col divide-y-[1.5px] divide-line border-[1.5px] border-line">
           {members.map((m) => (
-            <MemberRow key={m.memberId} member={m} gymName={gymName} kind={kind} />
+            <MemberRow key={m.memberId} member={m} gymName={gymName} kind={kind} apiSendAvailable={apiSendAvailable} />
           ))}
         </div>
       )}
@@ -172,7 +182,17 @@ function Section({
   );
 }
 
-function MemberRow({ member, gymName, kind }: { member: ExpiryWatchMember; gymName: string; kind: "expired" | "expiring" }) {
+function MemberRow({
+  member,
+  gymName,
+  kind,
+  apiSendAvailable,
+}: {
+  member: ExpiryWatchMember;
+  gymName: string;
+  kind: "expired" | "expiring";
+  apiSendAvailable: boolean;
+}) {
   const endDateLabel = formatIsoDateForDisplay(member.endDate);
   const message =
     kind === "expired"
@@ -190,12 +210,21 @@ function MemberRow({ member, gymName, kind }: { member: ExpiryWatchMember; gymNa
 
       {member.phone ? (
         <span className="flex flex-shrink-0 items-center gap-1.5">
-          <SendReminderButton
-            memberId={member.memberId}
-            subscriptionId={member.subscriptionId}
-            kind={kind}
-            initialSent={member.whatsAppSent}
-          />
+          {member.whatsAppSent || apiSendAvailable ? (
+            <SendReminderButton
+              memberId={member.memberId}
+              subscriptionId={member.subscriptionId}
+              kind={kind}
+              initialSent={member.whatsAppSent}
+            />
+          ) : (
+            <span
+              title="Not enough WhatsApp credits to send this automatically — use the WhatsApp icon to message manually instead."
+              className="flex flex-shrink-0 items-center gap-1.5 border-[1.5px] border-line px-3 py-2 text-[11px] font-bold text-mute3"
+            >
+              No credits
+            </span>
+          )}
           <a
             href={buildExpiryWatchWhatsAppLink(member.phone, message)}
             target="_blank"

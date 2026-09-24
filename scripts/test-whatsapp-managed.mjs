@@ -149,20 +149,41 @@ await test("3: neither WABA connected nor managed configured -> mode 'none'", as
 
 // ── Meta template mapping layer ─────────────────────────────────────────────
 
-await test("4: only membership_expiry_reminder is approved in the managed catalog", async () => {
-  const approved = MANAGED_TEMPLATE_CATALOG.filter((m) => m.status === "approved");
-  assert.equal(approved.length, 1);
-  assert.equal(approved[0].metaTemplateName, "membership_expiry_reminder");
-  assert.equal(approved[0].internalKey, "membership_expiry");
-  assert.deepEqual(approved[0].namedParameters, ["name", "plan_name", "gym_name", "date", "contact_gym_name"]);
+await test("4: every managed template is approved, and membership_expiry_reminder is the one with a real internal key", async () => {
+  // All 16 are confirmed approved by the gym owner — status no longer
+  // discriminates "has real evidence of its variable shape" from "doesn't"
+  // (internalKey does that now, see test 5). membership_expiry_reminder is
+  // still the only one with a confirmed real Meta template counterpart and
+  // evidenced named parameters.
+  assert.equal(MANAGED_TEMPLATE_CATALOG.every((m) => m.status === "approved"), true);
+  const withInternalKey = MANAGED_TEMPLATE_CATALOG.filter((m) => m.internalKey !== null);
+  assert.equal(withInternalKey.length, 1);
+  assert.equal(withInternalKey[0].metaTemplateName, "membership_expiry_reminder");
+  assert.equal(withInternalKey[0].internalKey, "membership_expiry");
+  assert.deepEqual(withInternalKey[0].namedParameters, ["name", "plan_name", "gym_name", "date", "contact_gym_name"]);
 });
 
-await test("5: every pending mapping is genuinely unsendable, and none invents named parameters", async () => {
-  const pending = MANAGED_TEMPLATE_CATALOG.filter((m) => m.status === "pending");
-  assert.equal(pending.length, 15);
-  for (const mapping of pending) {
-    assert.equal(isManagedTemplateSendable(mapping), false, mapping.metaTemplateName);
+await test("5: every mapping without a real internal key is genuinely unsendable, and none invents named parameters", async () => {
+  // "approved" no longer means "sendable" for these 15 — isManagedTemplateSendable
+  // only checks status, but findManagedMappingForInternalKey (what an actual
+  // send looks up through) can never resolve one of these, since none of
+  // this app's WhatsAppTemplateKey values maps to them (internalKey: null).
+  // Marking them approved was a display-only change; this asserts the real
+  // send path still can't reach them and nothing invented a parameter shape
+  // this app has no evidence for.
+  const withoutInternalKey = MANAGED_TEMPLATE_CATALOG.filter((m) => m.internalKey === null);
+  assert.equal(withoutInternalKey.length, 15);
+  for (const mapping of withoutInternalKey) {
+    assert.equal(isManagedTemplateSendable(mapping), true, `${mapping.metaTemplateName} is approved`);
     assert.equal(mapping.namedParameters, undefined, `${mapping.metaTemplateName} should have no invented parameters`);
+  }
+  // No WhatsAppTemplateKey in this app resolves to any of these 15 — the
+  // structural guarantee that keeps "approved" from being reachable by an
+  // actual send: findManagedMappingForInternalKey only ever returns a
+  // mapping whose internalKey is non-null.
+  for (const key of ["welcome_member", "membership_renewal", "membership_due", "payment_success", "payment_reminder"]) {
+    const found = findManagedMappingForInternalKey(key);
+    assert.ok(found === null || found.metaTemplateName === "membership_expiry_reminder", key);
   }
 });
 

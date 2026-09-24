@@ -187,6 +187,7 @@ export async function sendAutoPaymentReceipt(
       id: enqueued.messageId,
       organization_id: params.organizationId,
       member_id: payment.member_id,
+      payment_id: params.paymentId,
       phone_number_e164: member.phone_e164,
       template_name: "payment_success",
       template_key: "payment_success",

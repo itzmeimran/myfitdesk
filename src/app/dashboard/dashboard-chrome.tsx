@@ -121,7 +121,10 @@ export function DashboardChrome({
                 </button>
               </div>
 
-              <div className="flex flex-col gap-0.5">
+              {/* gap-1, matching the md+ sidebar rail's own top-level spacing
+                  (sidebar audit, 2026-09-24) — nav-list.tsx keeps its own
+                  tighter gap-0.5 between a group's own children. */}
+              <div className="flex flex-col gap-1">
                 {/* Closing the drawer on click (not on arrival) is deliberate:
                     it reveals the page underneath, where the progress bar and
                     the page's own pending state are already showing. */}

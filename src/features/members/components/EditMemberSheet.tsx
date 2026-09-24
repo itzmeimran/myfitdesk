@@ -18,6 +18,7 @@ export function EditMemberSheet({
   whatsappOptOut,
   avatarUrl,
   idCardUrl,
+  defaultOpen = false,
 }: {
   memberId: string;
   firstName: string;
@@ -28,8 +29,12 @@ export function EditMemberSheet({
   whatsappOptOut?: boolean;
   avatarUrl: string | null;
   idCardUrl?: string | null;
+  /** Opens the sheet immediately — the Members list's row menu links here
+   * with `?edit=1` so "Edit" lands with the form already open instead of
+   * just on the same page "View member" already does. */
+  defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const fullName = `${firstName} ${lastName ?? ""}`.trim();
 
   return (

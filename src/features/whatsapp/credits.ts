@@ -35,8 +35,8 @@ export async function getWhatsAppCreditSummary(
 }
 
 const DEFAULT_RATES: Record<WhatsAppMessageCategory, number> = {
-  utility: 1,
-  marketing: 3,
+  utility: 5,
+  marketing: 12,
   authentication: 1,
 };
 
