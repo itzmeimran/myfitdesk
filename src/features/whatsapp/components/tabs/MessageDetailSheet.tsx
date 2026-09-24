@@ -2,8 +2,10 @@
 
 import { useState, type ReactNode } from "react";
 import { Sheet } from "@/components/Sheet";
+import { AsyncButton } from "@/components/AsyncButton";
 import type { WhatsAppMessageRow } from "@/features/whatsapp/queries";
 import { STATUS_LABEL, ORIGIN_LABEL, CATEGORY_LABEL } from "@/features/whatsapp/message-labels";
+import { retryWhatsAppMessage } from "@/app/dashboard/whatsapp/retry-actions";
 
 const SENDER_MODE_LABEL: Record<"own_waba" | "managed", string> = {
   own_waba: "Your own WhatsApp Business number",
@@ -13,8 +15,23 @@ const SENDER_MODE_LABEL: Record<"own_waba" | "managed", string> = {
 /** Same "the row is the sheet's own trigger button" pattern as
  * ReceiptSheet.tsx — the closest existing precedent for "click a row to see
  * full detail" in this app. */
+/** Only offer a retry for a 'processing' row once it has had a real chance
+ * to finish on its own — a message that started sending seconds ago is not
+ * stuck, it's just fast. The server independently re-checks the same
+ * window against the row's actual `locked_at` before doing anything, so
+ * this is a UI convenience, not the real guard. */
+const STUCK_AFTER_MS = 60_000;
+
+function isRetryable(message: WhatsAppMessageRow): boolean {
+  if (message.status === "failed" || message.status === "skipped") return true;
+  if (message.status !== "processing") return false;
+  return Date.now() - new Date(message.createdAt).getTime() > STUCK_AFTER_MS;
+}
+
 export function MessageDetailSheet({ message, children, className }: { message: WhatsAppMessageRow; children: ReactNode; className?: string }) {
   const [open, setOpen] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
+  const [retrySucceeded, setRetrySucceeded] = useState(false);
 
   return (
     <>
@@ -43,12 +60,14 @@ export function MessageDetailSheet({ message, children, className }: { message: 
               label="Retry status"
               value={
                 message.status === "failed" || message.status === "skipped"
-                  ? `Attempt ${message.attempts} of ${message.maxAttempts} — no further retry.`
-                  : message.nextAttemptAt
-                    ? `Retrying — next attempt ${formatTimestamp(message.nextAttemptAt)}.`
-                    : message.attempts > 1
-                      ? `Delivered after ${message.attempts} attempts.`
-                      : "Delivered on the first attempt."
+                  ? `Attempt ${message.attempts} of ${message.maxAttempts} — no further automatic retry.`
+                  : message.status === "processing" && isRetryable(message)
+                    ? "Still showing as sending after more than a minute — this may be stuck."
+                    : message.nextAttemptAt
+                      ? `Retrying automatically — next attempt ${formatTimestamp(message.nextAttemptAt)}.`
+                      : message.attempts > 1
+                        ? `Delivered after ${message.attempts} attempts.`
+                        : "Delivered on the first attempt."
               }
             />
             {message.status === "failed" || message.status === "skipped" ? (
@@ -58,6 +77,25 @@ export function MessageDetailSheet({ message, children, className }: { message: 
                   {message.errorMessage ?? "This message wasn't delivered — no further detail is available."}
                 </p>
               </div>
+            ) : null}
+            {isRetryable(message) && !retrySucceeded ? (
+              <div className="flex flex-col gap-1.5">
+                <AsyncButton
+                  className="min-h-[40px] border-[1.5px] border-ink px-4 text-[12px] font-bold uppercase tracking-[0.08em] text-ink transition-colors hover:bg-ink hover:text-paper"
+                  pendingLabel="Retrying…"
+                  onClick={async () => {
+                    setRetryError(null);
+                    const result = await retryWhatsAppMessage(message.id);
+                    if (result.error) setRetryError(result.error);
+                    else setRetrySucceeded(true);
+                  }}
+                >
+                  Retry now
+                </AsyncButton>
+                {retryError ? <p className="text-[11.5px] font-medium text-accent">{retryError}</p> : null}
+              </div>
+            ) : retrySucceeded ? (
+              <p className="text-[11.5px] font-semibold text-[#0a8a6f]">Retried — refresh to see the result.</p>
             ) : null}
           </div>
         </Sheet>
