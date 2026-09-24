@@ -9,6 +9,7 @@ import { checkRateLimit } from "@/core/rate-limit";
 import { isMissingFunctionError } from "@/core/db/missing-table";
 import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
 import { resolveTemplatePayload } from "@/features/whatsapp/messaging-service";
+import { buildPaymentReceiptSend } from "@/features/whatsapp/payment-receipt-image";
 
 /**
  * The retryable half of WhatsApp sending — used only by the automated
@@ -33,6 +34,12 @@ export type QueuedMessageRow = {
   id: string;
   organization_id: string;
   member_id: string | null;
+  /** The payment this row is a receipt for — only ever set on an
+   * `origin: 'auto_receipt'` row (see auto-notifications.ts). Needed here
+   * to build the `membership_payment_receipt` template's header image and
+   * body variables at dispatch time (see the `resolved.headerImage`
+   * branch below) — never used for any other template. */
+  payment_id?: string | null;
   phone_number_e164: string;
   template_name: string | null;
   /** This app's own internal template key (migration 0075) — the
@@ -243,15 +250,41 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
   }
 
   try {
+    // The one template with an IMAGE header: build the receipt card and
+    // upload it to Meta first, then send with both the resulting media id
+    // (header) and the fuller variable set the approved template needs
+    // (body) — this replaces whatever positional `variables` the row was
+    // originally enqueued with (see auto-notifications.ts, which only
+    // knows name/amount/gym at enqueue time; the rest is looked up fresh
+    // here, same "resolved fresh at dispatch, not trusted from enqueue
+    // time" reasoning the sender itself already follows above).
+    let namedValues = resolved.namedValues;
+    let headerImageId: string | undefined;
+    if (resolved.headerImage === "payment_receipt") {
+      if (!row.payment_id) return fail("This receipt message has no payment to build a receipt from.");
+      const { data: org } = await supabase.from("organizations").select("name").eq("id", row.organization_id).maybeSingle();
+      const built = await buildPaymentReceiptSend(supabase, {
+        organizationId: row.organization_id,
+        gymName: org?.name ?? "MyFitDesk",
+        paymentId: row.payment_id,
+        phoneNumberId: sender.phoneNumberId,
+        accessToken: sender.accessToken,
+      });
+      if (!built) return fail("Couldn't find the payment this receipt is for.");
+      namedValues = built.namedVariables;
+      headerImageId = built.mediaId;
+    }
+
     const result =
-      resolved.parameterFormat === "named" && resolved.namedValues
+      resolved.parameterFormat === "named" && namedValues
         ? await sendNamedTemplateMessage({
             phoneNumberId: sender.phoneNumberId,
             accessToken: sender.accessToken,
             to: row.phone_number_e164,
             templateName: resolved.metaTemplateName,
             languageCode: resolved.metaLanguage,
-            namedParameters: resolved.namedValues,
+            namedParameters: namedValues,
+            headerImageId,
           })
         : await sendTemplateMessage({
             phoneNumberId: sender.phoneNumberId,

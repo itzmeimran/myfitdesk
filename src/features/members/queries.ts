@@ -37,7 +37,14 @@ export type MemberListItem = {
   status: "Active" | "Expiring" | "Expired" | "Frozen" | "No plan";
   planName: string | null;
   endsOn: string | null;
+  /** The date this member joined the gym (`members.joined_on`) — drives the
+   * "Joining date range" filter and the "Newest/Oldest added" sort. */
+  joinedOn: string;
   avatarUrl: string | null;
+  /** The current term's id/raw status (not the derived display `status`
+   * above) — what Freeze/Unfreeze needs to act on. Null with no live term. */
+  subscriptionId: string | null;
+  subscriptionStatus: string | null;
 };
 
 export type MembersWithStatusResult = { items: MemberListItem[]; truncated: boolean };
@@ -76,13 +83,15 @@ export async function listMembersWithStatus(
   const searchFilter = trimmed
     ? (() => {
         const quoted = quoteOrFilterValue(`%${trimmed}%`);
-        return `first_name.ilike.${quoted},last_name.ilike.${quoted},phone_e164.ilike.${quoted},member_code.ilike.${quoted}`;
+        // Name, phone, member ID and email — matching the search field's
+        // own placeholder ("Search by name, phone, email or member ID").
+        return `first_name.ilike.${quoted},last_name.ilike.${quoted},phone_e164.ilike.${quoted},member_code.ilike.${quoted},email.ilike.${quoted}`;
       })()
     : null;
 
   let query = supabase
     .from("members")
-    .select("id, member_code, first_name, last_name, phone_e164, avatar_url, avatar_path")
+    .select("id, member_code, first_name, last_name, phone_e164, joined_on, avatar_url, avatar_path")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .is("deleted_at", null)
@@ -99,7 +108,7 @@ export async function listMembersWithStatus(
     // fallback.
     let fallbackQuery = supabase
       .from("members")
-      .select("id, member_code, first_name, last_name, phone_e164")
+      .select("id, member_code, first_name, last_name, phone_e164, joined_on")
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
       .is("deleted_at", null)
@@ -124,7 +133,7 @@ export async function listMembersWithStatus(
 
   const { data: subs, error: subsError } = await supabase
     .from("member_subscriptions")
-    .select("member_id, plan_name_snapshot, start_date, end_date, status")
+    .select("id, member_id, plan_name_snapshot, start_date, end_date, status")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .is("deleted_at", null)
@@ -147,7 +156,7 @@ export async function listMembersWithStatus(
   // behind an older cancelled row with a later end_date.
   const termsByMember = new Map<
     string,
-    { plan_name_snapshot: string; start_date: string; end_date: string; status: string }[]
+    { id: string; plan_name_snapshot: string; start_date: string; end_date: string; status: string }[]
   >();
   for (const s of subs ?? []) {
     const list = termsByMember.get(s.member_id);
@@ -176,7 +185,10 @@ export async function listMembersWithStatus(
         status,
         planName: sub?.plan_name_snapshot ?? null,
         endsOn: sub?.end_date ?? null,
+        joinedOn: m.joined_on,
         avatarUrl: await getMemberAvatarUrl(supabase, organizationId, m.avatar_path ?? m.avatar_url),
+        subscriptionId: sub?.id ?? null,
+        subscriptionStatus: sub?.status ?? null,
       };
     }),
   );
@@ -190,6 +202,29 @@ export type DeletedMemberItem = {
   phone: string | null;
   deletedAt: string;
 };
+
+/** A head-only count for the Members page's "Deleted members (N)" link —
+ * cheaper than fetching `listDeletedMembers`' full rows just to read
+ * `.length`, same `{ count: "exact", head: true }` pattern used throughout
+ * this app for a badge/label count. */
+export async function countDeletedMembers(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+): Promise<number> {
+  const { count, error } = await supabase
+    .from("members")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .not("deleted_at", "is", null);
+
+  if (error) {
+    throw new Error(`Failed to count deleted members: ${error.message}`);
+  }
+
+  return count ?? 0;
+}
 
 /** Soft-deleted members for the "Deleted members" restore view — mirror
  * image of listMembers's `is("deleted_at", null)` filter. */

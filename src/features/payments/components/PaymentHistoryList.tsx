@@ -57,8 +57,13 @@ export function PaymentHistoryList({
   gymPostalCode,
   gymCountry,
   autoWhatsAppReceipts = false,
+  autoOpenPaymentId,
 }: {
   entries: PaymentHistoryEntry[];
+  /** Opens the matching entry's receipt sheet immediately — set from
+   * `?openPayment=` when a notification card links straight to one payment.
+   * Silently does nothing if the id isn't in this (capped) history list. */
+  autoOpenPaymentId?: string | null;
   /** Whether this gym has automatic WhatsApp receipts genuinely available —
    * resolved server-side by resolveAutoNotificationState on the page. */
   autoWhatsAppReceipts?: boolean;
@@ -80,7 +85,14 @@ export function PaymentHistoryList({
   gymCountry?: string | null;
 }) {
   const [pageSize, setPageSize] = useState(defaultPageSize);
-  const [page, setPage] = useState(0);
+  // Jump straight to the page holding the deep-linked payment, rather than
+  // always starting at page 0 and leaving its ReceiptSheet unmounted (and
+  // therefore unable to auto-open) until the person pages forward to it.
+  const [page, setPage] = useState(() => {
+    if (!autoOpenPaymentId) return 0;
+    const index = entries.findIndex((e) => e.id === autoOpenPaymentId);
+    return index === -1 ? 0 : Math.floor(index / defaultPageSize);
+  });
 
   const totalPages = Math.max(1, Math.ceil(entries.length / pageSize));
   const currentPage = Math.min(page, totalPages - 1);
@@ -118,6 +130,7 @@ export function PaymentHistoryList({
             paymentLinkUrl={entry.paymentLinkUrl}
             gatewayConnected={gatewayConnected}
             paymentId={entry.id}
+            autoOpen={entry.id === autoOpenPaymentId}
             gymName={gymName}
             gymLogoUrl={gymLogoUrl}
             gymContactPhone={gymContactPhone}

@@ -9,6 +9,14 @@ type NotificationTable = Database["public"]["Tables"]["notifications"]["Row"];
  * viewer's own read mark, never anyone else's — see migration 0024. */
 export type NotificationRow = NotificationTable & { readAt: string | null };
 
+/** Cursors a "load older" fetch strictly after the last row's own
+ * (created_at, id) — id breaks ties for two rows written in the same
+ * request-local instant (Postgres's `now()` is constant per statement, and
+ * several `createNotification` calls can land within the same millisecond
+ * of wall-clock time), which a `created_at`-only cursor could otherwise
+ * skip or repeat across a page boundary. */
+export type NotificationCursor = { createdAt: string; id: string };
+
 /**
  * Recent activity for /dashboard/notifications, annotated with the calling
  * user's own read state.
@@ -24,6 +32,11 @@ export type NotificationRow = NotificationTable & { readAt: string | null };
  * mixed every branch's events together even though the rest of that page
  * (and every other dashboard screen) is scoped to the current `?branch=`.
  *
+ * `cursor`, when given, fetches the page strictly older than it — see
+ * `NotificationCursor`. Omitted for every existing caller (Overview's
+ * five-row "Recent activity" widget, and this page's own first load), so
+ * this stays additive rather than a breaking signature change.
+ *
  * Degrades to an unannotated list if migration 0024 hasn't been applied
  * yet, and to an empty list if 0016 hasn't — same "new table might not be
  * live yet" pattern as everywhere else in this app.
@@ -34,6 +47,7 @@ export async function listNotifications(
   userId: string,
   branchId?: string | null,
   limit = 50,
+  cursor?: NotificationCursor | null,
 ): Promise<NotificationRow[]> {
   let query = supabase
     .from("notifications")
@@ -43,7 +57,15 @@ export async function listNotifications(
   if (branchId) {
     query = query.or(`branch_id.eq.${branchId},branch_id.is.null`);
   }
-  const { data, error } = await query.order("created_at", { ascending: false }).limit(limit);
+  if (cursor) {
+    query = query.or(
+      `created_at.lt.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.lt.${cursor.id})`,
+    );
+  }
+  const { data, error } = await query
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(limit);
 
   if (error) {
     if (isMissingTableError(error)) return [];
@@ -57,7 +79,15 @@ export async function listNotifications(
       if (branchId) {
         plainQuery = plainQuery.or(`branch_id.eq.${branchId},branch_id.is.null`);
       }
-      const plain = await plainQuery.order("created_at", { ascending: false }).limit(limit);
+      if (cursor) {
+        plainQuery = plainQuery.or(
+          `created_at.lt.${cursor.createdAt},and(created_at.eq.${cursor.createdAt},id.lt.${cursor.id})`,
+        );
+      }
+      const plain = await plainQuery
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .limit(limit);
       if (plain.error) {
         if (isMissingTableError(plain.error)) return [];
         throw new Error(`Failed to load notifications: ${plain.error.message}`);

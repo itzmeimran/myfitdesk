@@ -8,6 +8,35 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: path.join(__dirname),
   },
+  // @napi-rs/canvas (the WhatsApp payment-receipt image renderer,
+  // src/features/payments/receipt-image-server.ts) ships a native addon
+  // behind a small loader (`js-binding.js`) that does its own runtime
+  // native-module resolution — Turbopack can't place that inside an ESM
+  // chunk ("non-ecmascript placeable asset") and fails the whole build.
+  // Marking it external tells Next to leave it as a plain Node `require`
+  // at runtime instead of bundling it, which is exactly how Vercel's
+  // Node.js serverless functions already run everything in
+  // `node_modules` — the standard fix for a native dependency reached
+  // from a Server Component or Route Handler. `sharp` (already used for
+  // avatar/logo/product-image processing) doesn't need this entry only
+  // because Next has had built-in special-casing for it specifically for
+  // a while; @napi-rs/canvas has no such built-in handling yet.
+  serverExternalPackages: ["@napi-rs/canvas"],
+  // The two brand font files receipt-image-server.ts registers
+  // (GlobalFonts.registerFromPath) are read via a runtime-built path
+  // (`path.join(process.cwd(), "src/features/payments/server-fonts", …)`),
+  // not a static import — Vercel's build-time file tracer can only follow
+  // literal require()/import paths, so without this it would silently omit
+  // these files from the deployed function and every WhatsApp receipt-image
+  // render would fail in production with "no such file" despite working
+  // here and in `next build`'s own local trace. The route that actually
+  // renders the image can vary (any payment-recording path, plus the two
+  // WhatsApp queue crons), so this targets every route rather than trying
+  // to enumerate them all — the files are ~230KB combined, negligible per
+  // function.
+  outputFileTracingIncludes: {
+    "/*": ["src/features/payments/server-fonts/**/*"],
+  },
   // Every dashboard navigation is a fresh Server Component fetch today (see
   // CLAUDE.md's performance audit) — this lets the Router Cache reuse a
   // just-fetched page for a few seconds on back/forward or a repeat click,

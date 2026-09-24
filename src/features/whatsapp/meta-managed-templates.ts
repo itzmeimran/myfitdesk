@@ -27,21 +27,22 @@ import type { WhatsAppTemplateKey } from "@/features/whatsapp/templates";
  * `parq_form_share` vs the library's `par_q_form_share`) — left unmapped
  * rather than guessed, since a wrong slug reference would be worse than none.
  *
- * All 16 templates are `status: "approved"` — confirmed by the gym owner
+ * All 17 templates are `status: "approved"` — confirmed by the gym owner
  * that every template in this catalogue has cleared Meta review. Only
- * `membership_expiry_reminder` has a real `WhatsAppTemplateKey` behind it
- * (`internalKey` non-null) and real, evidenced `namedParameters`; the other
- * 15 keep `internalKey: null` and no `namedParameters`, because this app
- * still has no confirmed evidence of the exact variable names/order Meta
- * approved for each of them (their `description` is quoted from the task
- * spec purely as a human-readable label, not a variable shape). That is a
- * deliberate safety property, not an oversight: `internalKey: null` means
- * `findManagedMappingForInternalKey` can never resolve one of these 15 for
- * an actual send (see `messaging-service.ts`), so marking them approved only
- * changes what the admin "template status" list shows — it cannot cause a
- * send with an unverified parameter shape. Fill in `namedParameters` and
- * `internalKey` for one of these only once its real approved variable names
- * are confirmed and it has a genuine internal template counterpart to send.
+ * `membership_expiry_reminder` and `membership_payment_receipt` have a real
+ * `WhatsAppTemplateKey` behind them (`internalKey` non-null) and real,
+ * evidenced `namedParameters`; the other 15 keep `internalKey: null` and no
+ * `namedParameters`, because this app still has no confirmed evidence of
+ * the exact variable names/order Meta approved for each of them (their
+ * `description` is quoted from the task spec purely as a human-readable
+ * label, not a variable shape). That is a deliberate safety property, not
+ * an oversight: `internalKey: null` means `findManagedMappingForInternalKey`
+ * can never resolve one of these 15 for an actual send (see
+ * `messaging-service.ts`), so marking them approved only changes what the
+ * admin "template status" list shows — it cannot cause a send with an
+ * unverified parameter shape. Fill in `namedParameters` and `internalKey`
+ * for one of these only once its real approved variable names are
+ * confirmed and it has a genuine internal template counterpart to send.
  */
 
 export type ManagedTemplateStatus = "approved" | "pending";
@@ -72,6 +73,14 @@ export type ManagedTemplateMapping = {
   /** Cross-reference into communications/template-library.ts's slugs, only
    * when it's an exact match — see this file's top comment. */
   librarySlug?: string;
+  /** Set when the approved template has an IMAGE header component — the
+   * only shape this app currently builds an image for is the payment
+   * receipt card (`src/features/whatsapp/payment-receipt-image.ts`,
+   * `receipt-image-server.ts`). A narrow, literal marker rather than a
+   * generic "fetch any image" flag on purpose: this is the one template in
+   * the whole registry that needs one, and a generic mechanism would be
+   * speculative for templates that don't exist yet. */
+  headerImage?: "payment_receipt";
   /** One line, human-readable, for the admin "template status" list. */
   description: string;
 };
@@ -86,6 +95,36 @@ export const MANAGED_TEMPLATE_CATALOG: readonly ManagedTemplateMapping[] = [
     namedParameters: ["name", "plan_name", "gym_name", "date", "contact_gym_name"],
     internalKey: "membership_expiry",
     description: "Membership expiry reminder — approved, sends today.",
+  },
+  {
+    // Named parameters and the IMAGE header are read directly off the
+    // approved template's own preview in WhatsApp Manager (name/body/
+    // footer copy match verbatim). `metaLanguage` is a placeholder ("en")
+    // like every other entry below except membership_expiry_reminder —
+    // Meta's template language is part of its identity, and "English" in
+    // the WhatsApp Manager UI doesn't disambiguate "en" from "en_US"; the
+    // first real send confirms or corrects this (a wrong language code
+    // fails with a clear "template does not exist" error, not a silent
+    // wrong-language send).
+    metaTemplateName: "membership_payment_receipt",
+    metaCategory: "utility",
+    metaLanguage: "en",
+    status: "approved",
+    parameterFormat: "named",
+    namedParameters: [
+      "name",
+      "to_gym_name",
+      "plan_name",
+      "start_date",
+      "end_date",
+      "amount",
+      "payment_method",
+      "payment_date",
+      "receipt_number",
+    ],
+    headerImage: "payment_receipt",
+    internalKey: "payment_success",
+    description: "Payment receipt with the full receipt card as its header image — approved.",
   },
   {
     metaTemplateName: "new_facility_equipment_alert",

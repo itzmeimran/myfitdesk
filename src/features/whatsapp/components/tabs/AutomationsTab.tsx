@@ -5,6 +5,7 @@ import { getWhatsAppCreditRates } from "@/features/whatsapp/credits";
 import { resolveAutoNotificationState } from "@/features/whatsapp/auto-notifications";
 import { automationStatusLabel, STATUS_TONE_CLASS, STATUS_DOT_CLASS, type StatusTone } from "@/features/whatsapp/status-labels";
 import { WHATSAPP_TEMPLATES } from "@/features/whatsapp/templates";
+import { findManagedMappingForInternalKey } from "@/features/whatsapp/meta-managed-templates";
 import { nextDailyCronRunIso, WHATSAPP_REMINDERS_CRON_UTC } from "@/features/whatsapp/cron-schedule";
 import { SectionHeading } from "@/components/SectionHeading";
 import { WhatsAppReminderSettingsForm } from "@/features/whatsapp/components/WhatsAppReminderSettingsForm";
@@ -44,6 +45,13 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
   const ladderTemplate = WHATSAPP_TEMPLATES.membership_expiry;
   const expiredTemplate = WHATSAPP_TEMPLATES.membership_expired;
   const receiptTemplate = WHATSAPP_TEMPLATES.payment_success;
+  // Under MyFitDesk's managed sender (the only mode this UI currently
+  // offers — see OverviewTab.tsx), a payment receipt actually sends as the
+  // real approved Meta template, not the internal "payment_success" name —
+  // shown here so this card can't drift into naming a template that isn't
+  // what actually gets sent.
+  const receiptManagedMapping = findManagedMappingForInternalKey("payment_success");
+  const receiptMetaTemplateName = receiptManagedMapping?.metaTemplateName ?? receiptTemplate.name;
 
   const ladderActive = Boolean(integration?.expiryReminderEnabled) && automation.tone === "ok";
   const expiredActive = Boolean(integration?.expiredReminderEnabled) && automation.tone === "ok";
@@ -103,18 +111,15 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
           active={receiptActive}
           enabledSwitch={Boolean(integration?.autoNotificationsEnabled)}
           description="Automatically sends the payment receipt after a successful member payment."
-          template={receiptTemplate.name}
+          template={receiptMetaTemplateName}
           category={receiptTemplate.category}
           credits={rates[receiptTemplate.category]}
           rows={[{ label: "Last triggered", value: formatDateTime(lastReceiptAt) }]}
         />
         <p className="text-[11px] leading-relaxed text-mute">
-          A dedicated &quot;Member Payment Receipt&quot; template has been announced but its exact Meta template
-          name and variables haven&apos;t been provided yet — this app never guesses a template&apos;s
-          variables (a mismatch fails the send outright). The architecture is ready: once the real details
-          arrive, adding it is one entry in the template registry, with no other change needed. Until then
-          this automation continues to use the existing, working <span className="font-mono">payment_success</span>{" "}
-          template above.
+          The message includes the full receipt card as an image — the same one shown when you open a
+          payment&apos;s receipt in the app — along with the plan, period, amount, method, date and
+          receipt number as text.
         </p>
       </div>
 

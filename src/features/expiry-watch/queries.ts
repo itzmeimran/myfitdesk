@@ -4,6 +4,7 @@ import type { Database } from "@/core/db/database.types";
 import { pickCurrentTerm, daysBetweenIso, todayIsoInTimeZone } from "@/core/membership/status";
 import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
 import { getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
+import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
 
 /**
  * One member with a membership close enough to today to matter on the
@@ -172,14 +173,28 @@ const DISABLED_SUMMARY: ExpiryWatchAutomationSummary = {
  * what's actually connected. Degrades to fully-disabled on a deployment
  * that hasn't applied migration 0069/0073 yet, same fallback shape as every
  * other "not yet migrated" check in this app.
+ *
+ * "Connected" here means "a sender is resolvable" — the gym's own WABA OR
+ * MyFitDesk's managed sender (`resolveWhatsAppSender`, the exact function
+ * the actual send path calls) — not a bare `status === 'connected'` check.
+ * That bare check only ever matched a gym's own Embedded Signup connection,
+ * so under the "MyFitDesk sends on your behalf" default sender mode this
+ * card would have permanently read "not connected" for every gym even while
+ * their automated reminders were genuinely sending via the managed sender —
+ * the same mistake `resolveAutoNotificationState` (features/whatsapp/
+ * auto-notifications.ts) already avoids, mirrored here so the two can't
+ * disagree about whether automation is actually running.
  */
 export async function getExpiryWatchAutomationSummary(
   supabase: SupabaseClient<Database>,
   organizationId: string,
 ): Promise<ExpiryWatchAutomationSummary> {
+  const sender = await resolveWhatsAppSender(supabase, organizationId);
+  if (sender.mode === "none") return DISABLED_SUMMARY;
+
   const { data, error } = await supabase
     .from("whatsapp_integrations")
-    .select("status, auto_notifications_enabled, expired_reminder_enabled, expiry_reminder_enabled, expiry_reminder_days")
+    .select("auto_notifications_enabled, expired_reminder_enabled, expiry_reminder_enabled, expiry_reminder_days")
     .eq("organization_id", organizationId)
     .maybeSingle();
 
@@ -187,7 +202,10 @@ export async function getExpiryWatchAutomationSummary(
     if (isMissingTableError(error) || isMissingColumnError(error)) return DISABLED_SUMMARY;
     throw new Error(`Failed to load the WhatsApp connection: ${error.message}`);
   }
-  if (!data || data.status !== "connected") return DISABLED_SUMMARY;
+  // A sender resolved (own WABA or managed) but this org has never saved
+  // reminder settings at all -- nothing to read, so default to disabled
+  // rather than assuming on, same reasoning as resolveAutoNotificationState.
+  if (!data) return DISABLED_SUMMARY;
 
   const { balance } = await getWhatsAppCreditSummary(supabase, organizationId);
 

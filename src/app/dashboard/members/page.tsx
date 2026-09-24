@@ -1,14 +1,16 @@
 import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
-import { canSeeFinancialReports } from "@/core/auth/permissions";
+import { canSeeFinancialReports, canHandlePayments } from "@/core/auth/permissions";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
-import { listMembersWithStatus } from "@/features/members/queries";
+import { listMembersWithStatus, countDeletedMembers, type MemberListItem } from "@/features/members/queries";
 import { getBranchStats } from "@/features/dashboard/queries";
+import { listOutstandingDues } from "@/features/payments/queries";
 import { ImportMembersSheet } from "@/features/members/components/ImportMembersSheet";
 import { MembersFilterBar } from "@/features/members/components/MembersFilterBar";
 import { MembersPager } from "@/features/members/components/MembersPager";
+import { MemberRowMenu } from "@/features/members/components/MemberRowMenu";
 import { PageHeader } from "@/components/PageHeader";
 import { KpiBand } from "@/components/KpiBand";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
@@ -17,12 +19,67 @@ import { formatMinor } from "@/core/money/format";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { Highlight } from "@/components/Highlight";
 import { Avatar } from "@/components/Avatar";
-import { AddMemberIcon, NextIcon } from "@/core/ui/icons";
+import { AddMemberIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
-import { BTN_PRIMARY } from "@/core/ui/button-styles";
+import { BTN_PRIMARY, BTN_SECONDARY_SM } from "@/core/ui/button-styles";
 
-const STATUSES: readonly string[] = ["Active", "Expiring", "Expired"];
+const STATUSES: readonly string[] = ["Active", "Expiring", "Expired", "Frozen"];
 const PAGE_SIZES = [3, 5, 6, 10, 25];
+const SORT_KEYS = ["newest", "oldest", "name_asc", "name_desc", "expiring_soon", "recently_expired"] as const;
+type SortKey = (typeof SORT_KEYS)[number];
+
+/** Every sort option re-orders the members already fetched for this branch
+ * (in this Server Component, not in the browser) — status/plan/expiry are
+ * derived at read time rather than stored columns, so there's no database
+ * `order by` to defer to here the way search already does. "Newest added"
+ * (the default) costs nothing extra: `listMembersWithStatus` already fetches
+ * in `created_at desc` order and filtering never disturbs relative order. */
+function sortMembers(items: MemberListItem[], sort: SortKey, todayIso: string): MemberListItem[] {
+  if (sort === "newest") return items;
+  const copy = [...items];
+  switch (sort) {
+    case "oldest":
+      copy.sort((a, b) => a.joinedOn.localeCompare(b.joinedOn) || a.name.localeCompare(b.name));
+      break;
+    case "name_asc":
+      copy.sort((a, b) => a.name.localeCompare(b.name));
+      break;
+    case "name_desc":
+      copy.sort((a, b) => b.name.localeCompare(a.name));
+      break;
+    case "expiring_soon":
+      // Live/upcoming terms ending soonest first, already-expired terms
+      // after that (oldest expiry within that group), "No plan" last.
+      copy.sort((a, b) => {
+        const ra = expiringRank(a, todayIso);
+        const rb = expiringRank(b, todayIso);
+        return ra !== rb ? ra - rb : (a.endsOn ?? "").localeCompare(b.endsOn ?? "");
+      });
+      break;
+    case "recently_expired":
+      // Most recently lapsed first, then live/upcoming terms, "No plan" last.
+      copy.sort((a, b) => {
+        const ra = recentlyExpiredRank(a, todayIso);
+        const rb = recentlyExpiredRank(b, todayIso);
+        if (ra !== rb) return ra - rb;
+        return ra === 0
+          ? (b.endsOn ?? "").localeCompare(a.endsOn ?? "")
+          : (a.endsOn ?? "").localeCompare(b.endsOn ?? "");
+      });
+      break;
+  }
+  return copy;
+}
+
+function expiringRank(m: MemberListItem, todayIso: string): number {
+  if (!m.endsOn) return 2;
+  return m.endsOn < todayIso ? 1 : 0;
+}
+
+function recentlyExpiredRank(m: MemberListItem, todayIso: string): number {
+  if (!m.endsOn) return 2;
+  return m.endsOn < todayIso ? 0 : 1;
+}
 
 export default async function MembersPage({
   searchParams,
@@ -31,6 +88,13 @@ export default async function MembersPage({
     branch?: string;
     q?: string;
     status?: string;
+    plan?: string;
+    expiryFrom?: string;
+    expiryTo?: string;
+    joinFrom?: string;
+    joinTo?: string;
+    pay?: string;
+    sort?: string;
     page?: string;
     pageSize?: string;
   }>;
@@ -50,11 +114,16 @@ export default async function MembersPage({
   const todayIso = todayIsoInTimeZone(ctx.currentBranch.timezone);
   const supabase = await createClient();
   const canSeeRevenue = canSeeFinancialReports(ctx.role);
+  // Payment status is only a meaningful filter for a role that can actually
+  // see payments (P0.2) — a trainer's own read of `payments` is empty by
+  // RLS, so offering the filter to them would just be a control that always
+  // returns nothing.
+  const showPaymentFilter = canHandlePayments(ctx.role);
   // Plans and trainers used to be loaded here purely to feed the Add-member
   // wizard's props. That form now lives on its own route
   // (/dashboard/members/new) and loads them itself, so listing members costs
   // two fewer round trips than it did.
-  const [{ items: allMembers, truncated }, [branchStats]] = await Promise.all([
+  const [{ items: allMembers, truncated }, [branchStats], duesResult, deletedCount] = await Promise.all([
     withTransientRetry(
       supabase,
       (client) =>
@@ -62,10 +131,57 @@ export default async function MembersPage({
       "dashboard/members: listMembersWithStatus",
     ),
     getBranchStats(supabase, ctx.organization.id, [ctx.currentBranch], canSeeRevenue),
+    showPaymentFilter
+      ? listOutstandingDues(supabase, ctx.organization.id, branchId, ctx.currentBranch.timezone, todayIso, 1, 2000)
+      : Promise.resolve({ rows: [], total: 0, totalAmountMinor: 0 }),
+    countDeletedMembers(supabase, ctx.organization.id, branchId),
   ]);
+  const dueMemberIds = new Set(duesResult.rows.map((r) => r.memberId));
 
-  const statusFilter = sp.status && STATUSES.includes(sp.status) ? sp.status : null;
-  const filtered = statusFilter ? allMembers.filter((m) => m.status === statusFilter) : allMembers;
+  // Every plan currently held by a member on this branch — cheap to derive
+  // from what's already fetched, and only ever offers an option that would
+  // actually narrow the list to something.
+  const planOptions = [...new Set(allMembers.map((m) => m.planName).filter((p): p is string => Boolean(p)))].sort(
+    (a, b) => a.localeCompare(b),
+  );
+
+  // The Status dropdown defaults to "Active" — no `?status=` in the URL
+  // means Active, not every member. "All members" is the explicit override
+  // that writes `status=All` and clears the filter entirely.
+  const statusFilter =
+    sp.status === "All" ? null : sp.status && STATUSES.includes(sp.status) ? sp.status : "Active";
+  const planFilter = sp.plan?.trim() || null;
+  const expiryFrom = sp.expiryFrom?.trim() || null;
+  const expiryTo = sp.expiryTo?.trim() || null;
+  const joinFrom = sp.joinFrom?.trim() || null;
+  const joinTo = sp.joinTo?.trim() || null;
+  const payFilter = sp.pay === "due";
+  const sortKey: SortKey = (SORT_KEYS as readonly string[]).includes(sp.sort ?? "")
+    ? (sp.sort as SortKey)
+    : "newest";
+
+  let filtered = allMembers;
+  if (statusFilter) filtered = filtered.filter((m) => m.status === statusFilter);
+  if (planFilter) filtered = filtered.filter((m) => m.planName === planFilter);
+  if (expiryFrom) filtered = filtered.filter((m) => m.endsOn !== null && m.endsOn >= expiryFrom);
+  if (expiryTo) filtered = filtered.filter((m) => m.endsOn !== null && m.endsOn <= expiryTo);
+  if (joinFrom) filtered = filtered.filter((m) => m.joinedOn >= joinFrom);
+  if (joinTo) filtered = filtered.filter((m) => m.joinedOn <= joinTo);
+  if (payFilter) filtered = filtered.filter((m) => dueMemberIds.has(m.id));
+  filtered = sortMembers(filtered, sortKey, todayIso);
+
+  // "Active" is the default status, not a choice the user made — only an
+  // explicit non-default status counts toward "there's something to clear".
+  const hasActiveFilters = Boolean(
+    sp.q ||
+      (sp.status && sp.status !== "Active") ||
+      planFilter ||
+      expiryFrom ||
+      expiryTo ||
+      joinFrom ||
+      joinTo ||
+      payFilter,
+  );
 
   const pageSize = PAGE_SIZES.includes(Number(sp.pageSize)) ? Number(sp.pageSize) : 6;
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -74,6 +190,9 @@ export default async function MembersPage({
 
   const branchSuffix = `?branch=${ctx.currentBranch.id}`;
   const expiringWithin7 = allMembers.filter((m) => m.status === "Expiring").length;
+  const expiredCount = allMembers.filter((m) => m.status === "Expired").length;
+  const frozenCount = allMembers.filter((m) => m.status === "Frozen").length;
+  const canManageMembers = ctx.role !== "trainer";
 
   return (
     <div className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-8">
@@ -112,13 +231,21 @@ export default async function MembersPage({
             note: expiringWithin7 > 0 ? "Within 7 days" : null,
             tone: "accent",
           },
+          { label: "Expired", value: String(expiredCount) },
+          { label: "Frozen", value: String(frozenCount) },
           ...(canSeeRevenue
-            ? [{ label: "Revenue", value: formatMinor(branchStats?.revenueMinor ?? 0, branchStats?.currency ?? "INR"), tone: "accent" as const }]
+            ? [
+                {
+                  label: "Revenue this month",
+                  value: formatMinor(branchStats?.revenueMinor ?? 0, branchStats?.currency ?? "INR"),
+                  tone: "accent" as const,
+                },
+              ]
             : []),
         ]}
       />
 
-      <MembersFilterBar />
+      <MembersFilterBar planOptions={planOptions} showPaymentFilter={showPaymentFilter} />
 
       {truncated ? (
         <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[11.5px] font-medium text-accent">
@@ -134,46 +261,59 @@ export default async function MembersPage({
       ) : filtered.length === 0 ? (
         <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
           <span className="font-display text-base">No members match</span>
-          <p className="text-[12px] text-mute">Try another name, number or filter.</p>
+          <p className="text-[12px] text-mute">No members match these filters.</p>
+          {hasActiveFilters ? (
+            <Link
+              href={`/dashboard/members${branchSuffix}`}
+              className="mt-1 text-[11.5px] font-bold text-accent transition-colors hover:text-ink"
+            >
+              Clear filters
+            </Link>
+          ) : null}
         </div>
       ) : (
         <>
           <div className="flex flex-col">
             {pageItems.map((m) => (
-              <Link
+              <div
                 key={m.id}
-                href={`/dashboard/members/${m.id}${branchSuffix}`}
-                className="group flex items-center gap-3 border-b border-line py-3 transition-colors hover:bg-sand/40"
+                className="group flex items-center gap-1 border-b border-line transition-colors hover:bg-sand/40"
               >
-                <Avatar url={m.avatarUrl} name={m.name} size={36} />
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="truncate text-[13px] font-bold">
-                    <Highlight text={m.name} query={sp.q ?? ""} />
-                  </span>
-                  <span className="text-[10.5px] text-mute">
-                    <Highlight text={m.memberCode} query={sp.q ?? ""} /> · {m.planName ?? "No plan"} ·{" "}
-                    {m.phone ? <Highlight text={m.phone} query={sp.q ?? ""} /> : "no phone"}
-                  </span>
-                </div>
-                <div className="flex flex-shrink-0 flex-col items-end gap-1">
-                  <span
-                    className={`px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(m.status)}`}
-                  >
-                    {m.status}
-                  </span>
-                  {m.endsOn ? (
-                    <span className="text-[10px] text-mute">
-                      {m.status === "Expired" ? "ended" : "ends"}{" "}
-                      {new Date(m.endsOn).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+                <Link href={`/dashboard/members/${m.id}${branchSuffix}`} className="flex min-w-0 flex-1 items-center gap-3 py-3">
+                  <Avatar url={m.avatarUrl} name={m.name} size={36} />
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="truncate text-[13px] font-bold">
+                      <Highlight text={m.name} query={sp.q ?? ""} />
                     </span>
-                  ) : null}
-                </div>
-                <NextIcon
-                  size={13}
-                  aria-hidden
-                  className="hidden flex-shrink-0 text-mute3 transition-transform group-hover:translate-x-0.5 group-hover:text-mute sm:block"
+                    <span className="text-[10.5px] text-mute">
+                      <Highlight text={m.memberCode} query={sp.q ?? ""} /> · {m.planName ?? "No plan"} ·{" "}
+                      {m.phone ? <Highlight text={m.phone} query={sp.q ?? ""} /> : "no phone"}
+                    </span>
+                  </div>
+                  <div className="flex flex-shrink-0 flex-col items-end gap-1">
+                    <span
+                      className={`px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(m.status)}`}
+                    >
+                      {m.status}
+                    </span>
+                    {m.endsOn ? (
+                      <span className="text-[10px] text-mute">
+                        {m.status === "Expired" ? "ended" : "ends"}{" "}
+                        {new Date(m.endsOn).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+                      </span>
+                    ) : null}
+                  </div>
+                </Link>
+                <MemberRowMenu
+                  memberId={m.id}
+                  name={m.name}
+                  phone={m.phone}
+                  branchSuffix={branchSuffix}
+                  canManage={canManageMembers}
+                  subscriptionId={m.subscriptionId}
+                  subscriptionStatus={m.subscriptionStatus}
                 />
-              </Link>
+              </div>
             ))}
           </div>
           <MembersPager total={filtered.length} page={page} pageSize={pageSize} unit="members" />
@@ -182,9 +322,9 @@ export default async function MembersPage({
 
       <Link
         href={`/dashboard/members/deleted${branchSuffix}`}
-        className="self-start text-[10.5px] font-bold text-mute transition-colors hover:text-ink"
+        className={`${BTN_SECONDARY_SM} self-start`}
       >
-        Deleted members
+        Deleted members ({deletedCount})
       </Link>
     </div>
   );

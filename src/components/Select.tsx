@@ -37,6 +37,7 @@ export function Select({
   disabled,
   "aria-label": ariaLabel,
   className = "",
+  size = "default",
 }: {
   name?: string;
   options: readonly SelectOption[];
@@ -49,6 +50,11 @@ export function Select({
   disabled?: boolean;
   "aria-label"?: string;
   className?: string;
+  /** `compact` trims height/padding/type size to match the app's small
+   * toolbar buttons (`min-h-[34px]`, e.g. Financial Reports' Filters
+   * button) — for a dropdown that sits beside those rather than inside a
+   * form. Defaults to `default`, so every existing call site is unchanged. */
+  size?: "default" | "compact";
 }) {
   const isControlled = controlledValue !== undefined;
   const [innerValue, setInnerValue] = useState(defaultValue);
@@ -233,15 +239,17 @@ export function Select({
         disabled={disabled}
         onClick={() => (open ? setOpen(false) : openList())}
         onKeyDown={onKeyDown}
-        className={`flex min-h-[42px] w-full items-center justify-between gap-2 border-[1.5px] bg-paper px-3 py-2.5 text-left text-[13px] outline-none transition-colors disabled:opacity-60 ${
-          invalid ? "border-accent" : open ? "border-ink" : "border-line hover:border-mute3 focus-visible:border-ink"
-        }`}
+        className={`flex w-full items-center justify-between border-[1.5px] bg-paper text-left outline-none transition-colors disabled:opacity-60 ${
+          size === "compact"
+            ? "min-h-[34px] gap-1.5 px-3 text-[11.5px] font-bold"
+            : "min-h-[42px] gap-2 px-3 py-2.5 text-[13px]"
+        } ${invalid ? "border-accent" : open ? "border-ink" : "border-line hover:border-mute3 focus-visible:border-ink"}`}
       >
         <span className={`min-w-0 truncate ${selected ? "text-ink" : "text-mute"}`}>
           {selected ? selected.label : placeholder}
         </span>
         <ChevronIcon
-          size={15}
+          size={size === "compact" ? 13 : 15}
           aria-hidden
           className={`flex-shrink-0 text-mute transition-transform ${open ? "rotate-180" : ""}`}
         />

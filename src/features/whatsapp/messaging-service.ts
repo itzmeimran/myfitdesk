@@ -94,6 +94,14 @@ type ResolvedTemplatePayload =
       parameterFormat: "positional" | "named";
       positionalValues: string[] | null;
       namedValues: Record<string, string> | null;
+      /** Set when this template's approved definition has an IMAGE header
+       * that must be rendered and uploaded before sending — see
+       * `ManagedTemplateMapping.headerImage` (meta-managed-templates.ts).
+       * `resolveTemplatePayload` only reports which image is needed; it
+       * cannot build one itself (that's async DB/network work, and this
+       * function is deliberately synchronous/pure) — the caller that
+       * actually talks to Meta is responsible for resolving it first. */
+      headerImage?: "payment_receipt";
     }
   | { ok: false; error: string };
 
@@ -150,12 +158,21 @@ export function resolveTemplatePayload(
 
   if (mapping.parameterFormat === "named") {
     const named = input.namedVariables;
-    if (!named) {
-      return { ok: false, error: "This message is missing the values it needs to send." };
-    }
-    const missing = mapping.namedParameters?.filter((name) => !(name in named)) ?? [];
-    if (missing.length > 0) {
-      return { ok: false, error: `This message is missing required values: ${missing.join(", ")}.` };
+    // A template with a `headerImage` marker gets its full named-parameter
+    // set (and its header) built fresh at dispatch time — see
+    // `buildPaymentReceiptSend`/the `resolved.headerImage` branch in
+    // queue.ts — not validated from whatever was known at enqueue time.
+    // `sendAutoPaymentReceipt` only has name/amount/gym on hand when it
+    // enqueues; the rest (plan, period, method, receipt number) is looked
+    // up fresh, same as the sender/credit checks around it already are.
+    if (!mapping.headerImage) {
+      if (!named) {
+        return { ok: false, error: "This message is missing the values it needs to send." };
+      }
+      const missing = mapping.namedParameters?.filter((name) => !(name in named)) ?? [];
+      if (missing.length > 0) {
+        return { ok: false, error: `This message is missing required values: ${missing.join(", ")}.` };
+      }
     }
     return {
       ok: true,
@@ -164,7 +181,8 @@ export function resolveTemplatePayload(
       category: mapping.metaCategory,
       parameterFormat: "named",
       positionalValues: null,
-      namedValues: named,
+      namedValues: named ?? null,
+      headerImage: mapping.headerImage,
     };
   }
 
@@ -176,6 +194,7 @@ export function resolveTemplatePayload(
     parameterFormat: "positional",
     positionalValues: input.variables,
     namedValues: null,
+    headerImage: mapping.headerImage,
   };
 }
 
