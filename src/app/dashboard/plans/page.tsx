@@ -1,5 +1,6 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { listPlans, listPlanGroups, countActiveSubscriptionsByPlan } from "@/features/plans/queries";
 import { PlansBoard } from "@/features/plans/components/PlansBoard";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
@@ -29,11 +30,16 @@ export default async function PlansPage({
     p_organization_id: ctx.organization.id,
     p_gym_id: ctx.currentBranch.gym_id,
   });
-  const [plans, groups, usage] = await Promise.all([
-    listPlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
-    listPlanGroups(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
-    countActiveSubscriptionsByPlan(supabase, ctx.organization.id),
-  ]);
+  const [plans, groups, usage] = await withTransientRetry(
+    supabase,
+    (client) =>
+      Promise.all([
+        listPlans(client, ctx.organization.id, ctx.currentBranch!.gym_id),
+        listPlanGroups(client, ctx.organization.id, ctx.currentBranch!.gym_id),
+        countActiveSubscriptionsByPlan(client, ctx.organization.id),
+      ]),
+    "dashboard/plans",
+  );
   const isOwner = ctx.role === "owner";
 
   return (

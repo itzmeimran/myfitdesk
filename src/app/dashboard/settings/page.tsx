@@ -1,5 +1,6 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import {
   getNotificationPreferences,
   listRecentReminderFailures,
@@ -41,28 +42,37 @@ export default async function SettingsPage() {
   const isOwner = ctx.role === "owner";
 
   const supabase = await createClient();
-  const preferences = await getNotificationPreferences(supabase, ctx.organization.id);
+  const preferences = await withTransientRetry(
+    supabase,
+    (client) => getNotificationPreferences(client, ctx.organization.id),
+    "dashboard/settings: preferences",
+  );
   // Owner-only: reminder_dispatches is readable by the owner alone (0048),
   // and a staff member has no reminder settings to reason about anyway.
   const [reminderFailures, gatewayEvents, whatsappIntegration, whatsappMessages, whatsappSender, whatsappCredits] =
     isOwner
-      ? await Promise.all([
-          listRecentReminderFailures(supabase, ctx.organization.id),
-          listUnresolvedGatewayEvents(supabase, ctx.organization.id),
-          getWhatsAppIntegrationSummary(supabase, ctx.organization.id),
-          listRecentWhatsAppMessages(supabase, ctx.organization.id),
-          // Whether this gym can actually send right now — own WABA or
-          // MyFitDesk's managed fallback — not just the raw integration
-          // status. See connection-status.ts's own doc comment for why the
-          // two disagree for a gym sending through the managed number.
-          resolveWhatsAppSender(supabase, ctx.organization.id).catch(
-            (): Awaited<ReturnType<typeof resolveWhatsAppSender>> => ({
-              mode: "none",
-              reason: "Couldn't resolve the WhatsApp sender.",
-            }),
-          ),
-          getWhatsAppCreditSummary(supabase, ctx.organization.id).catch(() => null),
-        ])
+      ? await withTransientRetry(
+          supabase,
+          (client) =>
+            Promise.all([
+              listRecentReminderFailures(client, ctx.organization.id),
+              listUnresolvedGatewayEvents(client, ctx.organization.id),
+              getWhatsAppIntegrationSummary(client, ctx.organization.id),
+              listRecentWhatsAppMessages(client, ctx.organization.id),
+              // Whether this gym can actually send right now — own WABA or
+              // MyFitDesk's managed fallback — not just the raw integration
+              // status. See connection-status.ts's own doc comment for why the
+              // two disagree for a gym sending through the managed number.
+              resolveWhatsAppSender(client, ctx.organization.id).catch(
+                (): Awaited<ReturnType<typeof resolveWhatsAppSender>> => ({
+                  mode: "none",
+                  reason: "Couldn't resolve the WhatsApp sender.",
+                }),
+              ),
+              getWhatsAppCreditSummary(client, ctx.organization.id).catch(() => null),
+            ]),
+          "dashboard/settings: owner data",
+        )
       : [[], [], null, [], { mode: "none" as const, reason: "" }, null];
   const whatsappStatus = resolveWhatsAppConnectionStatus(whatsappIntegration, whatsappSender);
 

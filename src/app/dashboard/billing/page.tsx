@@ -2,6 +2,7 @@ import Link from "next/link";
 import { PageHeader } from "@/components/PageHeader";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { ExportIcon, SubscriptionIcon } from "@/core/ui/icons";
@@ -299,14 +300,19 @@ export default async function BillingPage({
   }
 
   const supabase = await createClient();
-  const [billingModel, packages, plans, subscription, history, usage] = await Promise.all([
-    getBillingModel(supabase),
-    listActivePackages(supabase),
-    listActivePlans(supabase),
-    getOrganizationSubscription(supabase, ctx.organization.id),
-    listPlatformPayments(supabase, ctx.organization.id),
-    getPlanUsage(supabase, ctx),
-  ]);
+  const [billingModel, packages, plans, subscription, history, usage] = await withTransientRetry(
+    supabase,
+    (client) =>
+      Promise.all([
+        getBillingModel(client),
+        listActivePackages(client),
+        listActivePlans(client),
+        getOrganizationSubscription(client, ctx.organization.id),
+        listPlatformPayments(client, ctx.organization.id),
+        getPlanUsage(client, ctx),
+      ]),
+    "dashboard/billing",
+  );
 
   const access = ctx.billing;
   const configured = isPlatformBillingConfigured();
