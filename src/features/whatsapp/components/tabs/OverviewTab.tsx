@@ -9,6 +9,7 @@ import {
 import { getWhatsAppCreditSummary, getWhatsAppCreditRates, listWhatsAppCreditPackages } from "@/features/whatsapp/credits";
 import { resolveAutoNotificationState } from "@/features/whatsapp/auto-notifications";
 import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
+import { resolveWhatsAppConnectionStatus } from "@/features/whatsapp/connection-status";
 import { computeHealthRows } from "@/features/whatsapp/health";
 import { automationStatusLabel, STATUS_TONE_CLASS, STATUS_DOT_CLASS } from "@/features/whatsapp/status-labels";
 import { WhatsAppCreditsPanel } from "@/features/whatsapp/components/WhatsAppCreditsPanel";
@@ -54,9 +55,11 @@ export async function OverviewTab({ organizationId, timezone }: { organizationId
   // reporting stays accurate for the rare org that already has its own WABA
   // connected from before this UI change — it just isn't something a gym
   // owner can newly opt into from here.
-  const connected = integration?.status === "connected";
-  const usingManagedSender = !connected && sender.mode === "managed";
-  const canSend = connected || usingManagedSender;
+  // The single, authoritative "is WhatsApp connected" answer — see
+  // connection-status.ts's own doc comment for why `sender.mode` (not the
+  // raw `integration.status`) is what every surface in the app must use.
+  const status = resolveWhatsAppConnectionStatus(integration, sender);
+  const canSend = status.canSend;
   const automation = automationStatusLabel(autoState);
   const healthRows = computeHealthRows({
     integration,
@@ -87,10 +90,10 @@ export async function OverviewTab({ organizationId, timezone }: { organizationId
             <span
               aria-hidden
               className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${
-                canSend ? "bg-[#3fc79a]" : integration?.status === "error" ? "bg-accent" : "bg-mute3"
+                canSend ? "bg-positive-on-ink" : integration?.status === "error" ? "bg-accent" : "bg-mute3"
               }`}
             />
-            <span className={canSend ? "text-[#3fc79a]" : integration?.status === "error" ? "text-accent" : "text-mute3"}>
+            <span className={canSend ? "text-positive-on-ink" : integration?.status === "error" ? "text-accent" : "text-mute3"}>
               WhatsApp Connected: {canSend ? "Yes" : "No"}
             </span>
           </span>

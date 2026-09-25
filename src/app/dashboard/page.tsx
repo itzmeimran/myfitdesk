@@ -19,22 +19,27 @@ import { CollectedCard } from "@/features/dashboard/components/CollectedCard";
 import { OverviewAlerts } from "@/features/dashboard/components/OverviewAlerts";
 import { RecentActivity } from "@/features/dashboard/components/RecentActivity";
 import { buildOverviewAlerts, getOverviewAlertData } from "@/features/dashboard/alerts";
+import { buildOverviewActivity } from "@/features/dashboard/activity";
 import { getExpenseMonthSummary, EMPTY_EXPENSE_MONTH } from "@/features/expenses/queries";
 import { listNotifications } from "@/features/notifications/queries";
-import { visibleNotifications } from "@/features/notifications/visibility";
+import { getLeadsPipelineSnapshot, EMPTY_LEADS_PIPELINE } from "@/features/leads/queries";
+import { LeadsPipelineCard } from "@/features/leads/components/LeadsPipelineCard";
+import { WhatsAppCreditsCard } from "@/features/whatsapp/components/WhatsAppCreditsCard";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { SkelBlock, SkelTileGrid, SkelRows } from "@/features/dashboard/components/Skeleton";
 import { displayName } from "@/core/text/display-name";
-import { canSeeFinancialReports } from "@/core/auth/permissions";
+import { canSeeFinancialReports, canHandlePayments } from "@/core/auth/permissions";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { AddPaymentGlobalSheet } from "@/features/payments/components/AddPaymentGlobalSheet";
 import { PlanUsageCompact } from "@/features/billing/components/PlanUsageCompact";
 import { getPlanUsage } from "@/features/billing/plan-usage";
 
 /** How many activity rows Overview shows, and how many it fetches to fill
- * them once role-invisible ones are filtered out. */
+ * them once role-invisible ones are filtered out and narrowed to today (see
+ * buildOverviewActivity) — raised from 15 now that day-filtering can drop
+ * some of what's fetched, so a busy day still has headroom to fill 5 rows. */
 const ACTIVITY_ROWS = 5;
-const ACTIVITY_FETCH_LIMIT = 15;
+const ACTIVITY_FETCH_LIMIT = 30;
 
 function waLink(phone: string, memberName: string): string {
   const digits = phone.replace(/[^0-9]/g, "");
@@ -101,7 +106,11 @@ async function OverviewStats({
   // round trips; adding this many awaits in series would hand all of that
   // back. Each new query also swallows its own errors (see each one's own
   // comment), so nothing added here can take the landing screen down.
-  const [stats, revenue, branchStrip, expiringSoon, lapsed, planUsage, alertData, expenses, activity] =
+  // Leads and inventory are both owner-or-staff (see alerts.ts's own
+  // gating comment) — a trainer session issues neither.
+  const canSeeLeads = canHandlePayments(ctx.role);
+
+  const [stats, revenue, branchStrip, expiringSoon, lapsed, planUsage, alertData, expenses, activity, leadsPipeline] =
     await withTransientRetry(
       supabase,
       (client) =>
@@ -125,11 +134,15 @@ async function OverviewStats({
           showFinancials
             ? getExpenseMonthSummary(client, ctx.organization.id, branchId, monthStartIso)
             : Promise.resolve(EMPTY_EXPENSE_MONTH),
-          // Over-fetched, then filtered by role and sliced below: a trainer
+          // Over-fetched, then filtered by role and merged below: a trainer
           // must not be shown payment notifications (see visibility.ts), and
-          // filtering an exact five would leave them with a short list rather
-          // than the five most recent things they may actually see.
+          // filtering to an exact five before that filter runs would leave
+          // them with a short list rather than the five most recent things
+          // they may actually see.
           listNotifications(client, ctx.organization.id, ctx.userId, branchId, ACTIVITY_FETCH_LIMIT),
+          canSeeLeads
+            ? getLeadsPipelineSnapshot(client, ctx.organization.id, branchId)
+            : Promise.resolve(EMPTY_LEADS_PIPELINE),
         ]),
       "dashboard: OverviewStats",
     );
@@ -145,10 +158,20 @@ async function OverviewStats({
     pendingPaymentsCount: revenue.pendingCount,
   });
 
-  const recentActivity = visibleNotifications(activity, {
-    role: ctx.role,
-    userId: ctx.userId,
-  }).slice(0, ACTIVITY_ROWS);
+  // Runs after the batch above rather than inside it: which payments need
+  // enriching (member/amount/method/status) is only known once `activity`
+  // itself has come back — the same "resolve ids first, then look them up"
+  // shape the Transactions page's own member/subscription lookups already
+  // use.
+  const recentActivity = await buildOverviewActivity(
+    supabase,
+    ctx.organization.id,
+    { role: ctx.role, userId: ctx.userId },
+    branchId,
+    activity,
+    ACTIVITY_ROWS,
+    tz,
+  );
 
   // Every tile is now a real link (section 5A) — Active/Total go to the
   // Members list, pre-filtered where a filter exists; Expiring/Expired
@@ -208,6 +231,28 @@ async function OverviewStats({
           on `totalMembers > 0` would hide exactly the alerts a brand-new gym
           has. It renders nothing when there is nothing wrong. */}
       <OverviewAlerts alerts={alerts} />
+
+      {/* Same reasoning as the alerts strip above: a gym commonly works
+          leads before it has a single member on the roster, so this is not
+          gated on totalMembers either. Renders nothing when the pipeline is
+          empty (nothing "in track" — a gym with everything converted/lost
+          isn't shown an all-zero card). */}
+      {leadsPipeline.active > 0 ? (
+        <LeadsPipelineCard snapshot={leadsPipeline} href={`/dashboard/leads${branchSuffix}`} />
+      ) : null}
+
+      {/* Only once this gym has actually bought WhatsApp credits — see the
+          component's own doc comment. */}
+      {alertData.whatsappPurchasedTotal > 0 ? (
+        <WhatsAppCreditsCard
+          balance={alertData.whatsappCredits}
+          purchasedTotal={alertData.whatsappPurchasedTotal}
+          usedTotal={alertData.whatsappUsedTotal}
+          mode={alertData.whatsappMode}
+          businessName={alertData.whatsappBusinessName}
+          href="/dashboard/whatsapp"
+        />
+      ) : null}
 
       {stats.totalMembers === 0 ? (
         <div className="flex flex-col items-center gap-3 border-[1.5px] border-line px-6 py-14 text-center">

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { EmptyState } from "@/components/EmptyState";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
@@ -18,6 +19,7 @@ import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { NextPageIcon, ExportIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { listStaffDirectory } from "@/features/staff/queries";
+import { MethodFilterSelect, DateRangeFilterSelect } from "@/features/payments/components/PaymentsFilterSelects";
 import { realName } from "@/core/text/display-name";
 import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
@@ -75,8 +77,15 @@ export default async function PaymentsPage({
   const duesOnly = sp.dues === "1";
   const method =
     METHOD_FILTERS.find((m) => m.value !== null && m.value === sp.method)?.value ?? null;
+  // "Today" is the default range, not a choice the page waits for — an
+  // unfiltered Transactions list otherwise loads every payment the branch
+  // has ever taken. `effectiveRange` is what both the dropdown and the
+  // actual query treat as selected; picking "All time" writes `range=all`
+  // explicitly (rather than clearing the param) precisely so it doesn't
+  // fall back to this default on the next load.
+  const effectiveRange = sp.range ?? "today";
   const dateFilter = resolvePaymentDateFilter(
-    { range: sp.range, from: sp.from, to: sp.to },
+    { range: effectiveRange, from: sp.from, to: sp.to },
     ctx.currentBranch.timezone,
     ctx.organization.week_start,
   );
@@ -164,85 +173,20 @@ export default async function PaymentsPage({
 
   const isOwner = ctx.role === "owner";
 
-  // Every filter link on this page goes through here, so changing one
-  // filter never silently drops another (or the page number, which resets
-  // to 1 on purpose — a filter change can move the current page past the
-  // end of the new, smaller result set).
-  function paymentsHref(overrides: {
-    method?: string;
-    range?: string;
-    from?: string;
-    to?: string;
-  }): string {
-    const params = new URLSearchParams();
-    params.set("branch", ctx.currentBranch!.id);
-    if (duesOnly) params.set("dues", "1");
-    if (method) params.set("method", method);
-    if (sp.range) params.set("range", sp.range);
-    if (sp.range === "custom" && sp.from) params.set("from", sp.from);
-    if (sp.range === "custom" && sp.to) params.set("to", sp.to);
-    for (const [key, value] of Object.entries(overrides)) {
-      if (value === undefined) params.delete(key);
-      else params.set(key, value);
-    }
-    return `/dashboard/payments?${params.toString()}`;
-  }
+  // Rendered here (a plain <Select> dropdown, navigating via the URL) but
+  // handed to TransactionsList so it shares one row with that component's
+  // search box, as the design lays it out.
+  const methodFilterRow = <MethodFilterSelect method={method} />;
 
-  // Rendered here (its links are server-side navigations) but handed to
-  // TransactionsList so it shares one row with that component's search box,
-  // as the design lays it out.
-  const methodFilterRow = (
-    <div className="flex w-full flex-shrink-0 overflow-x-auto border-[1.5px] border-line lg:w-auto">
-      {METHOD_FILTERS.map((f) => {
-        const selected = (f.value ?? null) === method;
-        return (
-          <Link
-            key={f.label}
-            href={paymentsHref({ method: f.value ?? undefined })}
-            className={`flex min-h-[42px] flex-1 flex-shrink-0 items-center justify-center px-4 text-[12.5px] transition-colors lg:flex-none lg:px-5 ${
-              selected ? "bg-ink font-bold text-paper" : "text-mute hover:text-ink"
-            }`}
-          >
-            {f.label}
-          </Link>
-        );
-      })}
-    </div>
-  );
-
-  const DATE_QUICK_FILTERS: { preset: "today" | "week" | "month"; label: string }[] = [
-    { preset: "today", label: "Today" },
-    { preset: "week", label: "This week" },
-    { preset: "month", label: "This month" },
-  ];
-  const activePreset = sp.range === "today" || sp.range === "week" || sp.range === "month" ? sp.range : null;
-
-  // One row: quick presets on the left, the custom range on the right —
-  // wraps to stack (presets, then the custom form) on a narrow/mobile
-  // viewport rather than squeezing both onto one unreadable line.
+  // One row: the date-range dropdown on the left, the custom range form on
+  // the right — wraps to stack (dropdown, then the custom form) on a
+  // narrow/mobile viewport rather than squeezing both onto one unreadable
+  // line.
   const dateFilterRow = (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          {DATE_QUICK_FILTERS.map((f) => (
-            <Link
-              key={f.preset}
-              href={paymentsHref({ range: f.preset, from: undefined, to: undefined })}
-              className={`flex min-h-[36px] items-center justify-center border-[1.5px] px-3 text-[11.5px] font-bold transition-colors ${
-                activePreset === f.preset ? "border-ink bg-ink text-paper" : "border-line text-mute hover:border-ink hover:text-ink"
-              }`}
-            >
-              {f.label}
-            </Link>
-          ))}
-          {dateFilter ? (
-            <Link
-              href={paymentsHref({ range: undefined, from: undefined, to: undefined })}
-              className="flex min-h-[36px] items-center justify-center px-2.5 text-[11.5px] font-bold text-accent"
-            >
-              Clear dates
-            </Link>
-          ) : null}
+          <DateRangeFilterSelect range={effectiveRange} isCustom={sp.range === "custom"} />
         </div>
         <form
           action="/dashboard/payments"
@@ -473,26 +417,26 @@ export default async function PaymentsPage({
       {payments.length === 0 ? (
         <>
           {methodFilterRow}
-          <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-          <span className="font-display text-base">
-            {duesOnly
-              ? "Nothing outstanding"
-              : dateFilter
-                ? "No payments in this range"
-                : method
-                  ? "No payments by this method"
-                  : "No payments yet"}
-          </span>
-          <p className="text-[12px] text-mute">
-            {duesOnly
-              ? "Every UPI payment on this branch has been confirmed or rejected."
-              : dateFilter
-                ? `Nothing recorded between ${dateFilter.fromIso} and ${dateFilter.toIso}. Try another range, or clear it.`
-                : method
-                  ? "Try another method, or clear the filter."
-                  : "Record one from a member's page."}
-            </p>
-          </div>
+          <EmptyState
+            title={
+              duesOnly
+                ? "Nothing outstanding"
+                : dateFilter
+                  ? "No payments in this range"
+                  : method
+                    ? "No payments by this method"
+                    : "No payments yet"
+            }
+            body={
+              duesOnly
+                ? "Every UPI payment on this branch has been confirmed or rejected."
+                : dateFilter
+                  ? `Nothing recorded between ${dateFilter.fromIso} and ${dateFilter.toIso}. Try another range, or clear it.`
+                  : method
+                    ? "Try another method, or clear the filter."
+                    : "Record one from a member's page."
+            }
+          />
         </>
       ) : (
         <TransactionsList items={items} filters={methodFilterRow} />

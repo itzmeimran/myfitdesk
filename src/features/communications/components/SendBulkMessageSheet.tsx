@@ -127,6 +127,12 @@ export function SendBulkMessageSheet({
     }
     runIdRef.current = result.runId;
     setProgress({ sent: 0, failed: 0, pending: result.total, total: result.total });
+    if (channel === "whatsapp") {
+      router.refresh();
+      toast.success(`Queued ${result.total} WhatsApp message${result.total === 1 ? "" : "s"}. Delivery continues in the background.`);
+      onClose();
+      return;
+    }
     setStep("sending");
   }
 

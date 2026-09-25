@@ -13,10 +13,10 @@ import { ReportBodySkeleton } from "@/features/financial-reports/components/Repo
  */
 export default function ReportsLoading() {
   return (
-    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8" aria-busy="true">
+    <div className="flex flex-col gap-5 px-4 pt-6 pb-5 md:px-8 md:pt-10 md:pb-8" aria-busy="true">
       {/* Matches ReportTabs' flush, full-bleed dark bar so the swap to real
           tabs isn't a jarring shift. */}
-      <div className="-mx-4 -mt-5 flex items-center gap-8 bg-ink px-8 py-[21px] md:-mx-8 md:-mt-8 md:px-12">
+      <div className="-mx-4 -mt-6 flex items-center justify-center gap-8 self-stretch bg-ink px-8 py-[21px] md:-mx-8 md:-mt-10 md:px-12">
         <SkelBlock className="h-3 w-24" />
         <SkelBlock className="h-3 w-28" />
         <SkelBlock className="h-3 w-24" />

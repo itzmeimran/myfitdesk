@@ -6,6 +6,9 @@ import {
   listUnresolvedGatewayEvents,
 } from "@/features/settings/queries";
 import { getWhatsAppIntegrationSummary, listRecentWhatsAppMessages } from "@/features/whatsapp/queries";
+import { getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
+import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
+import { resolveWhatsAppConnectionStatus } from "@/features/whatsapp/connection-status";
 import { WhatsAppSettingsCard } from "@/features/whatsapp/components/WhatsAppSettingsCard";
 import { GymProfileForm } from "@/features/settings/components/GymProfileForm";
 import { GymLogoUpload } from "@/features/settings/components/GymLogoUpload";
@@ -41,14 +44,27 @@ export default async function SettingsPage() {
   const preferences = await getNotificationPreferences(supabase, ctx.organization.id);
   // Owner-only: reminder_dispatches is readable by the owner alone (0048),
   // and a staff member has no reminder settings to reason about anyway.
-  const [reminderFailures, gatewayEvents, whatsappIntegration, whatsappMessages] = isOwner
-    ? await Promise.all([
-        listRecentReminderFailures(supabase, ctx.organization.id),
-        listUnresolvedGatewayEvents(supabase, ctx.organization.id),
-        getWhatsAppIntegrationSummary(supabase, ctx.organization.id),
-        listRecentWhatsAppMessages(supabase, ctx.organization.id),
-      ])
-    : [[], [], null, []];
+  const [reminderFailures, gatewayEvents, whatsappIntegration, whatsappMessages, whatsappSender, whatsappCredits] =
+    isOwner
+      ? await Promise.all([
+          listRecentReminderFailures(supabase, ctx.organization.id),
+          listUnresolvedGatewayEvents(supabase, ctx.organization.id),
+          getWhatsAppIntegrationSummary(supabase, ctx.organization.id),
+          listRecentWhatsAppMessages(supabase, ctx.organization.id),
+          // Whether this gym can actually send right now — own WABA or
+          // MyFitDesk's managed fallback — not just the raw integration
+          // status. See connection-status.ts's own doc comment for why the
+          // two disagree for a gym sending through the managed number.
+          resolveWhatsAppSender(supabase, ctx.organization.id).catch(
+            (): Awaited<ReturnType<typeof resolveWhatsAppSender>> => ({
+              mode: "none",
+              reason: "Couldn't resolve the WhatsApp sender.",
+            }),
+          ),
+          getWhatsAppCreditSummary(supabase, ctx.organization.id).catch(() => null),
+        ])
+      : [[], [], null, [], { mode: "none" as const, reason: "" }, null];
+  const whatsappStatus = resolveWhatsAppConnectionStatus(whatsappIntegration, whatsappSender);
 
   if (!isOwner) {
     return (
@@ -126,7 +142,12 @@ export default async function SettingsPage() {
         weeklyDigestEnabled={preferences.weeklyDigestEnabled}
         defaultChannel={preferences.defaultChannel}
       />
-      <WhatsAppSettingsCard integration={whatsappIntegration} recentMessages={whatsappMessages} />
+      <WhatsAppSettingsCard
+        integration={whatsappIntegration}
+        recentMessages={whatsappMessages}
+        status={whatsappStatus}
+        purchasedCredits={whatsappCredits?.purchasedTotal ?? 0}
+      />
       <GatewayEventsCard events={gatewayEvents} />
       <ReminderActivityCard
         remindersEnabled={preferences.renewalRemindersEnabled}

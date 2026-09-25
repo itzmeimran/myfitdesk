@@ -40,7 +40,7 @@ export function WhatsAppCreditTransactionsList({ transactions }: { transactions:
             </div>
             <div className="flex flex-shrink-0 flex-col items-end gap-0.5">
               <span
-                className={`text-[13px] font-bold tabular-nums ${isCredit ? "text-[#0a8a6f]" : "text-accent"}`}
+                className={`text-[13px] font-bold tabular-nums ${isCredit ? "text-positive" : "text-accent"}`}
               >
                 {isCredit ? "+" : "−"}
                 {Math.abs(tx.delta).toLocaleString("en-IN")}

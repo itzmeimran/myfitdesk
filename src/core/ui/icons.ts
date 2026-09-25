@@ -121,7 +121,7 @@ export {
   LuTrendingDown as TrendDownIcon,
   LuMinus as TrendFlatIcon,
   LuLightbulb as InsightIcon,
-  LuFileText as PdfIcon,
+  LuFileDown as PdfIcon,
   LuFileSpreadsheet as CsvIcon,
 
   // Status / affordances
@@ -129,4 +129,9 @@ export {
   LuEyeOff as HideIcon,
   LuKeyRound as PasswordIcon,
   LuLoaderCircle as SpinnerIcon,
+  LuClock as PendingIcon,
+  LuCheck as SingleCheckIcon,
+  LuCheckCheck as DoubleCheckIcon,
+  LuCircleAlert as FailedIcon,
+  LuInfo as InfoIcon,
 } from "react-icons/lu";

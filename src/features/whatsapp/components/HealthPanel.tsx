@@ -38,9 +38,9 @@ export function HealthPanel({ rows }: { rows: HealthRow[] }) {
 function toneBorder(tone: StatusTone): string {
   switch (tone) {
     case "ok":
-      return "border-[#0a8a6f]";
+      return "border-positive";
     case "warn":
-      return "border-[#c98a12]";
+      return "border-warning";
     case "bad":
       return "border-accent";
     default:

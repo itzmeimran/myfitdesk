@@ -181,6 +181,32 @@ await test("C: an unrecognized template fails cleanly with no Meta call and no c
   assert.equal(balance.balance, 100, "must not spend a credit on a request that never reached Meta");
 });
 
+await test("C2: a live named Meta template can be delivered through the generic broadcast payload", async () => {
+  const supabase = seed();
+  queueMetaSuccess("wamid.broadcast");
+  const row = {
+    id: "msg-broadcast",
+    ...queuedRow({
+      template_name: "gym_closed",
+      template_key: null,
+      category: "utility",
+      payload: {
+        broadcastTemplate: {
+          name: "gym_closed",
+          language: "en",
+          parameterFormat: "named",
+          namedVariables: { name: "Priya", gym_name: "Iron Yard" },
+        },
+      },
+    }),
+  };
+  seedQueuedMessage(supabase, row);
+  const outcome = await dispatchQueuedWhatsAppMessage(supabase, row);
+  assert.equal(outcome.outcome, "sent");
+  assert.equal(outcome.messageId, "wamid.broadcast");
+  assert.equal(supabase.db.tables.whatsapp_messages.find((m) => m.id === row.id).status, "sent");
+});
+
 // ── D: transient API failure → retry ─────────────────────────────────────────
 
 await test("D: a rate-limit error from Meta is retried with backoff, not failed", async () => {

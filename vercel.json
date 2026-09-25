@@ -14,7 +14,7 @@
     },
     {
       "path": "/api/cron/whatsapp-queue",
-      "schedule": "30 4 * * *"
+      "schedule": "*/5 * * * *"
     },
     {
       "path": "/api/cron/activate-pending-subscriptions",

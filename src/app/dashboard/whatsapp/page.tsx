@@ -56,7 +56,7 @@ export default async function WhatsAppPage({
       ) : tab === "automations" ? (
         <AutomationsTab organizationId={ctx.organization.id} />
       ) : tab === "templates" ? (
-        <TemplatesTab />
+        <TemplatesTab organizationId={ctx.organization.id} />
       ) : (
         <BulkMessagesTab
           organizationId={ctx.organization.id}

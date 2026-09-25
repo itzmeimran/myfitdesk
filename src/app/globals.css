@@ -20,6 +20,26 @@
   --faint: #a9a69b;
   --on-hi: #6b3b10;
   --on-accent: #f7d6c6;
+  /* Semantic "this succeeded" tone — the same green Financial Reports'
+     chart-theme.ts already uses for a succeeded payment (#0a8a6f), promoted
+     to a real token so non-chart UI (status badges, delivered/read
+     treatments) can reference one centralized value instead of a
+     per-component hex. Chart SVGs paint from plain JS strings and are left
+     on their own hex, verified and unaffected. */
+  --positive: #0a8a6f;
+  --on-positive: #eaf6f2;
+  /* Same reasoning as --positive: the amber Financial Reports' chart-theme.ts
+     already uses in its categorical palette (#c98a12), promoted to a token
+     for the "needs attention, not urgent" status tone (WhatsApp health/
+     automation cards) that was hardcoding this hex three separate times. */
+  --warning: #c98a12;
+  --on-warning: #fbf1de;
+  /* --positive, brightened for legibility on a dark (--ink) surface — the
+     WhatsApp Overview tab's connection-status card is the one place in the
+     app that needs a "this succeeded" color sitting directly on --ink
+     rather than --paper/--sand, where --positive's darker green reads too
+     close to the background. */
+  --positive-on-ink: #3fc79a;
 }
 
 @theme inline {
@@ -37,6 +57,11 @@
   --color-faint: var(--faint);
   --color-on-hi: var(--on-hi);
   --color-on-accent: var(--on-accent);
+  --color-positive: var(--positive);
+  --color-on-positive: var(--on-positive);
+  --color-warning: var(--warning);
+  --color-on-warning: var(--on-warning);
+  --color-positive-on-ink: var(--positive-on-ink);
   --font-display: var(--font-archivo-black);
   --font-body: var(--font-space-grotesk);
 }
@@ -156,12 +181,49 @@ body {
   .sheet-slide-up {
     animation: slide-up 0.22s cubic-bezier(0.32, 0.72, 0, 1);
   }
+  /* Unlayered, so it beats Tailwind's `@layer utilities` for any property it
+     names — including `.transition-colors`, which most buttons already
+     carry (BTN_PRIMARY etc.). A plain `transition: transform 0.1s ease-out`
+     shorthand here would silently replace `transition-colors`' own
+     transition-property list with just `transform`, wholesale, which is
+     what made every hover background snap instead of fade: the hover style
+     itself was always applying, just with no transition left to animate it.
+     Listing every property `press-scale` buttons actually animate — instead
+     of only `transform` — keeps the snappy press-down feel (its own
+     shorter duration/easing, matched positionally) while restoring a smooth
+     hover fade for color/background/border. */
   .press-scale {
-    transition: transform 0.1s ease-out;
+    transition-property: transform, background-color, border-color, color, opacity;
+    transition-duration: 0.1s, 150ms, 150ms, 150ms, 150ms;
+    transition-timing-function:
+      ease-out,
+      cubic-bezier(0.4, 0, 0.2, 1),
+      cubic-bezier(0.4, 0, 0.2, 1),
+      cubic-bezier(0.4, 0, 0.2, 1),
+      cubic-bezier(0.4, 0, 0.2, 1);
   }
   .press-scale:active {
     transform: scale(0.97);
   }
+}
+
+/* Tailwind's Preflight resets <button> to `cursor: default`, not `pointer`
+   (deliberate upstream since v3 — a <button> isn't assumed interactive).
+   Every clickable control in this app IS interactive, so restore the
+   pointer cursor once here instead of adding `cursor-pointer` to every
+   button/link-styled-as-button/dropdown-trigger by hand. `:disabled` and
+   `aria-disabled` are excluded so a disabled control still shows the "not
+   clickable" cursor its `disabled:pointer-events-none` already implies. */
+button:not(:disabled):not([aria-disabled="true"]),
+[role="button"]:not([aria-disabled="true"]),
+[role="tab"]:not([aria-disabled="true"]),
+[role="combobox"]:not([aria-disabled="true"]),
+[role="switch"]:not([aria-disabled="true"]),
+label[for],
+input[type="checkbox"]:not(:disabled),
+input[type="radio"]:not(:disabled),
+select:not(:disabled) {
+  cursor: pointer;
 }
 
 /* Global safety net for prefers-reduced-motion — covers every animation/
@@ -205,16 +267,75 @@ input:autofill {
   caret-color: var(--ink);
 }
 
-/* The Operations design's KPI band (components/KpiBand.tsx). An auto-fit
-   track whose minimum column width differs between phone and desktop — a
-   Tailwind arbitrary value cannot carry a custom property through
-   `repeat(auto-fit, minmax(...))` reliably, so the two tracks live here and
-   the component only sets --kpi-min / --kpi-min-md. */
+/* The Operations design's KPI band (components/KpiBand.tsx). A wrapping flex
+   row whose minimum cell width differs between phone and desktop — a
+   Tailwind arbitrary value cannot carry a custom property through a
+   calc()/var() flex-basis reliably, so the two widths live here and the
+   component only sets --kpi-min / --kpi-min-md.
+   This was CSS Grid's `repeat(auto-fit, minmax(...))` before — which fits as
+   many equal-width columns as the container allows, but that track count is
+   fixed for the WHOLE grid, not recomputed per row. Whenever the item count
+   wasn't a multiple of that column count (six KPIs at four columns wide,
+   e.g. Members' Total/Active/Expiring/Expired/Frozen/Revenue), the last row
+   left its remaining columns visually blank — no cell, no border, just
+   empty band — which is what read as an unfinished layout. Flexbox
+   distributes leftover space among the items that actually exist on each
+   wrapped line, so a two-item last row fills the row instead of leaving two
+   phantom columns beside it. */
 .kpi-band {
-  grid-template-columns: repeat(auto-fit, minmax(var(--kpi-min, 150px), 1fr));
+  display: flex;
+  flex-wrap: wrap;
+}
+.kpi-band > * {
+  flex: 1 1 var(--kpi-min, 150px);
+  min-width: var(--kpi-min, 150px);
 }
 @media (min-width: 768px) {
-  .kpi-band {
-    grid-template-columns: repeat(auto-fit, minmax(var(--kpi-min-md, 200px), 1fr));
+  .kpi-band > * {
+    flex-basis: var(--kpi-min-md, 200px);
+    min-width: var(--kpi-min-md, 200px);
+  }
+}
+
+/* Global minimum text size. A lot of secondary/meta text across the app
+   (eyebrows, badges, table meta rows) was set with Tailwind arbitrary
+   `text-[Npx]` utilities below 12px — down to 8px in places — which reads
+   as illegibly small, especially on a phone. Rather than hand-edit the
+   hundreds of call sites using these utilities, override the exact set of
+   sub-12px arbitrary sizes actually used in this codebase, once, here.
+   Unlayered (not wrapped in `@layer utilities`) on purpose: per the CSS
+   cascade-layers spec, unlayered rules always win over anything in
+   Tailwind's own `@layer utilities` regardless of source order, so this
+   can't be silently out-prioritized by a class added later in a component's
+   own className string — same reasoning as `.kpi-band`/`.press-scale`
+   above. 12px is the floor on tablet/desktop; mobile gets bumped a step
+   further to 13px, since 12px reads smaller on a phone than the same
+   physical size on a larger screen. Add a new value here if a future
+   `text-[Npx]` below 12px shows up (`grep -rhoE "text-\[[0-9.]+px\]" src`
+   is how the current list was built). Doesn't reach `global-error.tsx` —
+   that page intentionally has no `<head>`/stylesheet of its own, since it
+   replaces the root layout that loads this file — or inline `style=`
+   font sizes (e.g. `Avatar.tsx`'s initials, which are deliberately
+   proportional to the avatar's own diameter, not body text). */
+.text-\[8px\],
+.text-\[8\.5px\],
+.text-\[9px\],
+.text-\[9\.5px\],
+.text-\[10px\],
+.text-\[10\.5px\],
+.text-\[11px\],
+.text-\[11\.5px\] {
+  font-size: 12px;
+}
+@media (max-width: 767px) {
+  .text-\[8px\],
+  .text-\[8\.5px\],
+  .text-\[9px\],
+  .text-\[9\.5px\],
+  .text-\[10px\],
+  .text-\[10\.5px\],
+  .text-\[11px\],
+  .text-\[11\.5px\] {
+    font-size: 13px;
   }
 }

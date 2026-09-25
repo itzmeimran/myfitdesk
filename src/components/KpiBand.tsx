@@ -15,7 +15,7 @@ export type KpiItem = {
 const TONE_CLASS: Record<KpiTone, string> = {
   default: "",
   accent: "text-accent",
-  positive: "text-[#0a8a6f]",
+  positive: "text-positive",
 };
 
 const CELL = "flex flex-col gap-2.5 border-l-[1.5px] border-t-[1.5px] border-line p-4 md:p-5";
@@ -50,7 +50,7 @@ export function KpiBand({
   return (
     <div className="overflow-hidden border-[1.5px] border-line bg-paper">
       <div
-        className="kpi-band -ml-[1.5px] -mt-[1.5px] grid"
+        className="kpi-band -ml-[1.5px] -mt-[1.5px]"
         style={
           {
             "--kpi-min": minColumn,
@@ -116,7 +116,7 @@ export function KpiStrip({
   return (
     <div className="overflow-hidden border-[1.5px] border-line bg-paper">
       <div
-        className="kpi-band -ml-[1.5px] -mt-[1.5px] grid"
+        className="kpi-band -ml-[1.5px] -mt-[1.5px]"
         style={
           {
             "--kpi-min": minColumn,

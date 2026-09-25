@@ -7,6 +7,9 @@ import { RecurringExpensesList } from "./RecurringExpensesList";
 import { SubmitButton } from "@/components/SubmitButton";
 import { SectionHeading } from "@/components/SectionHeading";
 import { KpiBand } from "@/components/KpiBand";
+import { EmptyState } from "@/components/EmptyState";
+import { BreakdownChart } from "@/features/reports/components/BreakdownChart";
+import type { BreakdownSlice } from "@/features/reports/types";
 import { DeleteIcon, RecurringIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { formatMinor } from "@/core/money/format";
@@ -25,7 +28,6 @@ export function ExpensesBoard({
   recurringExpenses,
   currency,
   isOwner,
-  range,
   monthLabel,
   todayIso,
   staffOptions,
@@ -35,7 +37,6 @@ export function ExpensesBoard({
   recurringExpenses: RecurringExpenseRow[];
   currency: string;
   isOwner: boolean;
-  range: "month" | "all";
   monthLabel: string;
   todayIso: string;
   staffOptions: SearchableSelectOption[];
@@ -43,13 +44,32 @@ export function ExpensesBoard({
 }) {
   const totalMinor = useMemo(() => expenses.reduce((sum, e) => sum + e.total_amount_minor, 0), [expenses]);
   const gstMinor = useMemo(() => expenses.reduce((sum, e) => sum + e.gst_amount_minor, 0), [expenses]);
+  // [category, minor, count] tuples, sorted highest-first — feeds both the
+  // KPI band's "Largest line" figure and categorySlices below, built from
+  // one pass so the two can't disagree about totals.
   const byCategory = useMemo(() => {
-    const map = new Map<string, number>();
+    const map = new Map<string, { minor: number; count: number }>();
     for (const e of expenses) {
-      map.set(e.category, (map.get(e.category) ?? 0) + e.total_amount_minor);
+      const entry = map.get(e.category) ?? { minor: 0, count: 0 };
+      entry.minor += e.total_amount_minor;
+      entry.count += 1;
+      map.set(e.category, entry);
     }
-    return [...map.entries()].sort((a, b) => b[1] - a[1]);
+    return [...map.entries()]
+      .map(([category, { minor, count }]) => [category, minor, count] as const)
+      .sort((a, b) => b[1] - a[1]);
   }, [expenses]);
+  const categorySlices: BreakdownSlice[] = useMemo(
+    () =>
+      byCategory.map(([category, minor, count]) => ({
+        key: category,
+        label: category,
+        amountMinor: minor,
+        count,
+        share: totalMinor > 0 ? minor / totalMinor : 0,
+      })),
+    [byCategory, totalMinor],
+  );
 
   const recurringMonthlyMinor = useMemo(
     () =>
@@ -62,15 +82,11 @@ export function ExpensesBoard({
 
   if (!isOwner) {
     return (
-      <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-        <span className="font-display text-base">Owner-only</span>
-        <p className="text-[12px] text-mute">Expenses are visible to the gym owner only.</p>
-      </div>
+      <EmptyState title="Owner-only" body="Expenses are visible to the gym owner only." />
     );
   }
 
   const [largestName, largestMinor] = byCategory[0] ?? [null, 0];
-  const periodLabel = range === "month" ? monthLabel : "All time";
 
   return (
     <div className="flex flex-col gap-6 md:gap-7">
@@ -79,7 +95,7 @@ export function ExpensesBoard({
         hero={{
           label: "Total expenses",
           value: formatMinor(totalMinor, currency),
-          note: `${periodLabel} · ${byCategory.length} categor${byCategory.length === 1 ? "y" : "ies"}`,
+          note: `${monthLabel} · ${byCategory.length} categor${byCategory.length === 1 ? "y" : "ies"}`,
         }}
         items={[
           {
@@ -103,37 +119,20 @@ export function ExpensesBoard({
         ]}
       />
 
-      {byCategory.length > 0 ? (
-        <section className="flex flex-col gap-3">
-          <SectionHeading label="Where it went" note="Share of total" />
-          <div className="border-[1.5px] border-line bg-paper">
-            {byCategory.map(([category, minor], i) => {
-              const share = totalMinor > 0 ? Math.round((minor / totalMinor) * 100) : 0;
-              const width = largestMinor > 0 ? Math.max(1.5, (minor / largestMinor) * 100) : 0;
-              return (
-                <div key={category} className="flex flex-col gap-2.5 border-b border-line px-4 py-4 md:px-5">
-                  <div className="flex items-baseline gap-3">
-                    <span className="text-[10.5px] font-bold tabular-nums text-mute3">
-                      {String(i + 1).padStart(2, "0")}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-[13px] font-bold">{category}</span>
-                    <span className="text-[11px] tabular-nums text-mute2">{share}%</span>
-                    <span className="min-w-[92px] text-right text-[13px] font-bold tabular-nums">
-                      {formatMinor(minor, currency)}
-                    </span>
-                  </div>
-                  <div className="h-1.5 bg-sand">
-                    <div
-                      className={`h-1.5 ${i === 0 ? "bg-accent" : "bg-ink"}`}
-                      style={{ width: `${width}%` }}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      ) : null}
+      {/* Same interactive donut/bar-and-table primitive Financial Reports'
+          Revenue Report uses for "Where the revenue came from" — hover or
+          tap a slice/row to highlight it, and "View as table" makes every
+          figure reachable without either. Replaces what used to be a plain,
+          static list of progress bars unique to this screen. */}
+      <BreakdownChart
+        eyebrow="Expenses"
+        title="Where it went"
+        description={`Recorded operating expenses for ${monthLabel}, by category.`}
+        slices={categorySlices}
+        currency={currency}
+        totalLabel="Total expenses"
+        emptyMessage="No expenses recorded in this period."
+      />
 
       <section className="flex flex-col gap-3">
         <SectionHeading

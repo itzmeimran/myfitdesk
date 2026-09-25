@@ -36,15 +36,9 @@ export type WhatsAppTemplateKey =
 export type WhatsAppTemplateCategory = "utility" | "marketing" | "authentication";
 
 /**
- * This app has no live sync with Meta's own template-approval state (no
- * polling, no Graph API call to check status) — every template here is
- * assumed already created and approved by a human in the gym's WhatsApp
- * Manager, same assumption the rest of this module has always made
- * silently. Recorded explicitly now so the Templates tab can say so
- * honestly rather than either fabricating a live "Approved" check or
- * showing a stale "Pending" that was never true. If Meta ever rejects or
- * pauses a template, the first sign is a failed send (see errors.ts's
- * 132000/132001/132005/132015 mapping) — there is no earlier warning.
+ * This registry is only the app's fallback/internal contract; it does not
+ * claim approval. Operational screens and campaign starts now fetch the
+ * active WABA's catalogue directly from Meta and use that live status.
  */
 export type WhatsAppTemplateApproval = "assumed_approved";
 

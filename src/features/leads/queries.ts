@@ -184,6 +184,97 @@ export async function findLeadDuplicate(
   return null;
 }
 
+/** How many leads have never been contacted yet — a real, distinct action
+ * item from `countLeadFollowUpsDue` (which only counts a *scheduled*
+ * follow-up date). A lead sitting at `status='new'` has no follow-up date
+ * to trigger that count at all, so without this it could go untouched
+ * indefinitely with nothing on Overview ever flagging it. */
+export async function countNewLeads(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+): Promise<number> {
+  const { count, error } = await supabase
+    .from("leads")
+    .select("id", { count: "exact", head: true })
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .eq("status", "new");
+
+  if (error) return 0;
+  return count ?? 0;
+}
+
+export type LeadsPipelineSnapshot = {
+  new: number;
+  contacted: number;
+  followUp: number;
+  trial: number;
+  converted: number;
+  lost: number;
+  /** new + contacted + follow_up + trial — leads still genuinely "in
+   * track", as opposed to a closed outcome (converted/lost). */
+  active: number;
+  conversionRate: number;
+};
+
+export const EMPTY_LEADS_PIPELINE: LeadsPipelineSnapshot = {
+  new: 0,
+  contacted: 0,
+  followUp: 0,
+  trial: 0,
+  converted: 0,
+  lost: 0,
+  active: 0,
+  conversionRate: 0,
+};
+
+/**
+ * Overview's "Leads pipeline" card — a status-only projection (no name,
+ * phone, source, notes — none of it is needed for a count), so this stays
+ * cheap even for a branch with a large pipeline. Capped at 1000, a generous
+ * margin over `listLeads`'s own 500-row bound for the full board.
+ */
+export async function getLeadsPipelineSnapshot(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+): Promise<LeadsPipelineSnapshot> {
+  const { data, error } = await supabase
+    .from("leads")
+    .select("status")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .limit(1000);
+
+  if (error || !data) return EMPTY_LEADS_PIPELINE;
+
+  const counts: Record<LeadStatus, number> = {
+    new: 0,
+    contacted: 0,
+    follow_up: 0,
+    trial: 0,
+    converted: 0,
+    lost: 0,
+  };
+  for (const row of data) counts[row.status] += 1;
+
+  const active = counts.new + counts.contacted + counts.follow_up + counts.trial;
+  const total = data.length;
+  const conversionRate = total > 0 ? Math.round((counts.converted / total) * 100) : 0;
+
+  return {
+    new: counts.new,
+    contacted: counts.contacted,
+    followUp: counts.follow_up,
+    trial: counts.trial,
+    converted: counts.converted,
+    lost: counts.lost,
+    active,
+    conversionRate,
+  };
+}
+
 export type LeadSummary = {
   total: number;
   byStatus: Record<LeadStatus, number>;

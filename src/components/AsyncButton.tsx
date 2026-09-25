@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import type { IconType } from "@/core/ui/icons";
+import { FOCUS_RING } from "@/core/ui/button-styles";
 import { ButtonLabel } from "./ButtonLabel";
 
 /**
@@ -60,7 +61,7 @@ export function AsyncButton({
       type={type}
       disabled={disabled || pending}
       onClick={() => run()}
-      className={`press-scale inline-flex items-center justify-center ${className} disabled:pointer-events-none disabled:opacity-60`}
+      className={`press-scale inline-flex items-center justify-center ${className} disabled:pointer-events-none disabled:opacity-60 ${FOCUS_RING}`}
     >
       <ButtonLabel icon={icon} pending={pending}>
         {pending ? pendingLabel : children}

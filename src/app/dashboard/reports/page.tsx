@@ -1,3 +1,4 @@
+import { EmptyState } from "@/components/EmptyState";
 import { formatMinor } from "@/core/money/format";
 import { formatShare } from "@/features/reports/format";
 import { todayIsoInTimeZone } from "@/core/membership/status";
@@ -211,7 +212,10 @@ export default async function ReportsPage({
           }))}
         />
       ) : null}
-      <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
+      {/* pt is deliberately larger than pb: the tab bar above is a solid
+        dark strip, and a top padding equal to the bottom one read as the
+        eyebrow/title colliding with it. */}
+      <div className="flex flex-col gap-5 px-4 pt-6 pb-5 md:px-8 md:pt-10 md:pb-8">
         {/* Marks this category "seen" for the signed-in owner once the page
           has actually mounted, clearing its sidebar badge — see the
           tracker's own comment for why not during this server render. */}
@@ -690,17 +694,18 @@ function EmptyPeriod({
   };
 }) {
   return (
-    <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-      <span className="font-display text-base">
-        {report.hasAnyHistory
+    <EmptyState
+      title={
+        report.hasAnyHistory
           ? "No financial transactions were recorded during this period"
-          : "No financial history yet"}
-      </span>
-      <p className="max-w-sm text-[12px] leading-relaxed text-mute">
-        {report.hasAnyHistory
+          : "No financial history yet"
+      }
+      body={
+        report.hasAnyHistory
           ? `Nothing was recorded for ${report.scope.label} in ${report.period.label}. Try a longer period, or check another branch.`
-          : "Once you record your first payment, this page will show revenue trends, comparisons and insights for whichever period you pick."}
-      </p>
-    </div>
+          : "Once you record your first payment, this page will show revenue trends, comparisons and insights for whichever period you pick."
+      }
+      bodyClassName="max-w-sm leading-relaxed"
+    />
   );
 }

@@ -14,7 +14,7 @@ export const WHATSAPP_TABS: { id: WhatsAppTabId; label: string }[] = [
   { id: "history", label: "Message History" },
   { id: "automations", label: "Automations" },
   { id: "templates", label: "Templates" },
-  { id: "bulk", label: "Bulk Messages" },
+  { id: "bulk", label: "Broadcast" },
 ];
 
 const VALID_IDS = new Set(WHATSAPP_TABS.map((t) => t.id));

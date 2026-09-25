@@ -1,17 +1,23 @@
 "use client";
 
-import { PendingLink, useNavigationPending } from "@/components/NavigationPending";
-import { SpinnerIcon } from "@/core/ui/icons";
+import { NavTabs } from "@/components/Tabs";
+import { useNavigationPending } from "@/components/NavigationPending";
 import { findCategory, resolveReport } from "../catalog";
 
 /**
- * The row of reports within the active category.
+ * The row of reports within the active category — full width, every cell an
+ * equal-width centered column, matching WhatsApp's own 5-tab bar. Renders
+ * through the shared `NavTabs` (`@/components/Tabs`), so the two "switch
+ * screens" bars in this app can't visually drift apart again. A category
+ * holds at most 5 reports (see catalog.ts), the same count WhatsApp's fixed
+ * row already proves holds up at phone width via `NavTabs`' own two-line
+ * wrap — no horizontal scroll needed.
  *
  * The underline moves to the clicked tab immediately and it gains a spinner,
  * while `ReportPendingContent` swaps the body for a skeleton — so a click is
  * acknowledged the moment it happens instead of when the server answers.
- * These are still real links (via PendingLink), so cmd/ctrl-click opens a
- * report in a new tab as before.
+ * These are still real links (via PendingLink inside NavTabs), so
+ * cmd/ctrl-click opens a report in a new tab as before.
  */
 export function ReportTabs({
   tabs,
@@ -34,56 +40,43 @@ export function ReportTabs({
   const pendingIsHere = pendingReportId !== null && tabs.some((t) => t.id === pendingReportId);
 
   return (
-    // Full-bleed dark bar sitting flush under the dashboard header: the
-    // negative margins cancel the page container's own padding (px-4 py-5 /
-    // md:px-8 md:py-8) so the strip reaches the same edges the header does,
-    // with no paper gap above it. The active report is a raised block with a
-    // gold rule along its full bottom edge, matching the reference nav.
+    // Full-bleed dark bar sitting flush under the dashboard header. This
+    // component's parent (the `items-center` wrapper in `page.tsx`) carries
+    // no padding of its own, so — unlike WhatsAppTabs, whose parent DOES
+    // pad itself and needs an equal-and-opposite negative margin — no
+    // breakout margin is needed here at all: NavTabs' own `width: auto`
+    // already fills exactly that parent's content width. Adding one back
+    // (as an old `md:-mx-12` once did here) pulls the bar past that edge on
+    // the left only, since a margin moves a box's position but a `width:
+    // auto` box's own size already fills the available space regardless —
+    // see NavTabs' own comment on why margin and padding can't both apply
+    // to the same edge without reintroducing that asymmetry.
     //
-    // `sticky top-0` pins the bar to the top of the dashboard's own scroll
-    // container (`main` in dashboard/layout.tsx — the header itself sits
-    // outside `main` and never scrolls) so the tab row stays put while the
-    // report body scrolls underneath it, instead of scrolling away with the
-    // page. `z-10` keeps it above the report content painting below it.
+    // `-mt-5 md:-mt-8` cancels the page container's own top padding (py-5 /
+    // md:py-8 — see page.tsx) so the strip sits flush under the header with
+    // no paper gap above it.
     //
-    // `w-full` lives on the nav itself, not a wrapping div — this component
-    // is rendered as a direct sibling of the report body (see the caller's
-    // own comment on why), and its parent's flex `align-items: center`
-    // would otherwise shrink an unsized flex child to its content width.
+    // `sticky top-0` (set inside NavTabs) pins the bar to the top of the
+    // dashboard's own scroll container (`main` in dashboard/layout.tsx — the
+    // header itself sits outside `main` and never scrolls) so the tab row
+    // stays put while the report body scrolls underneath it, instead of
+    // scrolling away with the page.
     //
-    // Left-aligned, not centered: a category can hold 5 reports with long
-    // names (e.g. "Refunds & Adjustments"), which overflow a phone-width
-    // screen. `justify-center` on an overflowing flex row clips its start —
-    // scrollLeft can't go negative — so the first tab or two became
-    // permanently unreachable on mobile. Left-aligned + overflow-x-auto is
-    // the standard scrollable-tab-strip shape and has no such dead zone.
-    <nav
-      className="sticky top-0 z-10 flex w-full items-center overflow-x-auto bg-ink px-4 md:-mx-12 md:-mt-8 md:px-8"
-      aria-label="Reports in this category"
-    >
-      {tabs.map((tab) => {
-        const underlined = pendingIsHere ? tab.id === pendingReportId : tab.active;
-        const loading = pendingIsHere && tab.id === pendingReportId && !tab.active;
-        return (
-          <PendingLink
-            key={tab.id}
-            href={tab.href}
-            scroll={false}
-            aria-current={tab.active ? "page" : undefined}
-            className={`flex flex-shrink-0 items-center gap-1 whitespace-nowrap border-b-[3px] px-3 py-2.5 text-[11.5px] font-bold md:gap-1.5 md:border-b-[4px] md:px-4 md:py-4 md:text-[15px] ${
-              underlined
-                ? "border-hi bg-inkline/50 text-paper"
-                : "border-transparent text-mute3 hover:text-paper"
-            }`}
-          >
-            {tab.name}
-            {/* Fixed-width slot so the tab doesn't grow when the spinner appears. */}
-            <span className="inline-flex w-3 justify-center" aria-hidden>
-              {loading ? <SpinnerIcon size={12} className="animate-spin text-paper" /> : null}
-            </span>
-          </PendingLink>
-        );
-      })}
-    </nav>
+    // Rendered as a direct sibling of the report body (see the caller's own
+    // comment on why), not wrapped in its own one-child container — a sticky
+    // element's containing block is its immediate parent's content box, and
+    // wrapping it alone would give that wrapper a height equal to the tab
+    // bar's own height, leaving the sticky element no room to stay stuck.
+    <NavTabs
+      ariaLabel="Reports in this category"
+      className="-mt-5 md:-mt-8"
+      tabs={tabs.map((tab) => ({
+        id: tab.id,
+        label: tab.name,
+        href: tab.href,
+        active: tab.active,
+        pending: pendingIsHere && tab.id === pendingReportId,
+      }))}
+    />
   );
 }

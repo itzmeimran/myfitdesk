@@ -96,12 +96,12 @@ export function ProductDetailView({
             <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
               <span
                 className={`flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.08em] ${
-                  product.status === "active" ? "bg-[#0a8a6f]/12 text-[#0a8a6f]" : "bg-sand text-mute"
+                  product.status === "active" ? "bg-positive/12 text-positive" : "bg-sand text-mute"
                 }`}
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    product.status === "active" ? "bg-[#0a8a6f]" : "bg-mute2"
+                    product.status === "active" ? "bg-positive" : "bg-mute2"
                   }`}
                   aria-hidden
                 />
@@ -209,7 +209,7 @@ export function ProductDetailView({
               <div key={t.id} className="flex items-center gap-3.5 border-b border-line px-4 py-4 md:gap-4 md:px-5">
                 <span
                   className={`flex h-9 w-9 flex-shrink-0 items-center justify-center border-[1.5px] text-[10px] font-bold tabular-nums ${
-                    t.quantity_change > 0 ? "border-[#0a8a6f]/35 text-[#0a8a6f]" : "border-accent/35 text-accent"
+                    t.quantity_change > 0 ? "border-positive/35 text-positive" : "border-accent/35 text-accent"
                   }`}
                 >
                   {t.quantity_change > 0 ? "+" : ""}
@@ -246,7 +246,7 @@ export function ProductDetailView({
                 <span className="flex flex-shrink-0 flex-col items-end gap-1">
                   <span
                     className={`font-display text-[15px] leading-none tabular-nums ${
-                      t.quantity_change > 0 ? "text-[#0a8a6f]" : "text-accent"
+                      t.quantity_change > 0 ? "text-positive" : "text-accent"
                     }`}
                   >
                     {t.quantity_change > 0 ? "+" : ""}

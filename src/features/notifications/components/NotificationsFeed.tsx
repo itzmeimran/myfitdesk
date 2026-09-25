@@ -3,8 +3,10 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { AsyncButton } from "@/components/AsyncButton";
-import { SearchIcon, NotificationsIcon, AddMemberIcon, MembersIcon, PlansIcon, ReceiptIcon, RestoreIcon, BranchesIcon, ImportIcon, NextPageIcon, type IconType } from "@/core/ui/icons";
+import { EmptyState } from "@/components/EmptyState";
+import { SearchIcon, NextPageIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
+import { NOTIFICATION_ICONS, NOTIFICATION_ICON_FALLBACK } from "@/features/notifications/notification-icons";
 import type { NotificationType } from "@/features/notifications/create-notification";
 import { NotificationFilterMenu } from "@/features/notifications/components/NotificationFilterMenu";
 import type { ActivityFilter } from "@/features/notifications/categories";
@@ -12,16 +14,6 @@ import type { ActivityDisplayItem, ActivityPage } from "@/features/notifications
 import type { NotificationCursor } from "@/features/notifications/queries";
 import { markNotificationRead } from "@/features/notifications/actions";
 import { loadMoreNotifications } from "@/app/dashboard/notifications/actions";
-
-const NOTIFICATION_ICONS: Record<NotificationType, IconType> = {
-  member_added: AddMemberIcon,
-  member_transferred: MembersIcon,
-  plan_changed: PlansIcon,
-  payment_received: ReceiptIcon,
-  payment_refunded: RestoreIcon,
-  branch_added: BranchesIcon,
-  csv_import_completed: ImportIcon,
-};
 
 function timeAgo(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime();
@@ -143,10 +135,7 @@ export function NotificationsFeed({
 
   if (entries.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-        <span className="font-display text-base">You&apos;re all caught up</span>
-        <p className="text-[12px] text-mute">No notifications yet.</p>
-      </div>
+      <EmptyState title="You're all caught up" body="No notifications yet." />
     );
   }
 
@@ -167,14 +156,10 @@ export function NotificationsFeed({
       </div>
 
       {groups.length === 0 ? (
-        <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-14 text-center">
-          <span className="font-display text-base">No matches</span>
-          <p className="text-[12px] text-mute">
-            {q
-              ? "No notifications match your search."
-              : "No notifications found for this filter."}
-          </p>
-        </div>
+        <EmptyState
+          title="No matches"
+          body={q ? "No notifications match your search." : "No notifications found for this filter."}
+        />
       ) : (
         groups.map((group) => (
           <section key={group.dayLabel} className="flex flex-col">
@@ -227,7 +212,7 @@ function ActivityRow({
   unread: boolean;
   onOpen: () => void;
 }) {
-  const Icon = NOTIFICATION_ICONS[item.type as NotificationType] ?? NotificationsIcon;
+  const Icon = NOTIFICATION_ICONS[item.type as NotificationType] ?? NOTIFICATION_ICON_FALLBACK;
 
   const content = (
     <>

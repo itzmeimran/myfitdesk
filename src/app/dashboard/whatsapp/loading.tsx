@@ -3,7 +3,13 @@ import { SkelBlock, SkelTileGrid, SkelRows } from "@/features/dashboard/componen
 export default function WhatsAppLoading() {
   return (
     <div className="flex flex-col gap-6 px-4 py-6 md:px-8 md:py-9">
-      <div className="grid w-full grid-cols-5 gap-1 bg-ink p-1 -mx-4 -mt-6 md:-mx-8 md:-mt-9">
+      {/* No `w-full` here, to match NavTabs' own fix (@/components/Tabs) —
+          `w-full` resolves against this div's *padded* parent, while the
+          negative margin only shifts position, so the two together left the
+          skeleton bar short on the right at desktop (and made it snap
+          sideways the moment the real, correctly full-width tab bar took
+          over). `self-stretch` + auto width breaks out symmetrically. */}
+      <div className="grid grid-cols-5 gap-1 self-stretch bg-ink p-1 -mx-4 -mt-6 md:-mx-8 md:-mt-9">
         {[0, 1, 2, 3, 4].map((i) => (
           <SkelBlock key={i} className="h-8 w-full bg-inkline" />
         ))}

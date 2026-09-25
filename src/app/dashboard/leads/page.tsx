@@ -1,7 +1,7 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { listLeads, summarizeLeads } from "@/features/leads/queries";
+import { listLeads, summarizeLeads, type LeadStatus } from "@/features/leads/queries";
 import { LeadsBoard } from "@/features/leads/components/LeadsBoard";
 import { AddLeadSheet } from "@/features/leads/components/AddLeadSheet";
 import { listActivePlans } from "@/features/subscriptions/queries";
@@ -10,12 +10,26 @@ import { realName } from "@/core/text/display-name";
 import { PageHeader } from "@/components/PageHeader";
 import { BTN_PRIMARY } from "@/core/ui/button-styles";
 
+const VALID_STATUS_FILTERS = new Set<string>([
+  "new",
+  "contacted",
+  "follow_up",
+  "trial",
+  "converted",
+  "lost",
+  "due_follow_up",
+]);
+
 export default async function LeadsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ branch?: string }>;
+  searchParams: Promise<{ branch?: string; status?: string }>;
 }) {
-  const ctx = await getSessionContext(resolveBranchParam(await searchParams));
+  const sp = await searchParams;
+  const ctx = await getSessionContext(resolveBranchParam(sp));
+  const initialStatusFilter = (
+    sp.status && VALID_STATUS_FILTERS.has(sp.status) ? sp.status : "all"
+  ) as LeadStatus | "all" | "due_follow_up";
 
   if (!ctx.currentBranch) {
     return <div className="px-4 py-10 text-center text-sm text-mute">No branch to list leads for yet.</div>;
@@ -49,6 +63,7 @@ export default async function LeadsPage({
         staff={staff}
         isOwnerOrStaff={isOwnerOrStaff}
         branchSuffix={branchSuffix}
+        initialStatusFilter={initialStatusFilter}
       />
     </div>
   );

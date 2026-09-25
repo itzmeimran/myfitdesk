@@ -3,6 +3,8 @@
 import { useState, type ReactNode } from "react";
 import { Sheet } from "@/components/Sheet";
 import { AsyncButton } from "@/components/AsyncButton";
+import { ICON_SIZE } from "@/core/ui/icon-size";
+import { whatsappMessageStatusStyle } from "@/core/ui/status-style";
 import type { WhatsAppMessageRow } from "@/features/whatsapp/queries";
 import { STATUS_LABEL, ORIGIN_LABEL, CATEGORY_LABEL } from "@/features/whatsapp/message-labels";
 import { retryWhatsAppMessage } from "@/app/dashboard/whatsapp/retry-actions";
@@ -47,7 +49,7 @@ export function MessageDetailSheet({ message, children, className }: { message: 
             <Row label="Template category" value={CATEGORY_LABEL[message.category]} />
             <Row label="Trigger source" value={ORIGIN_LABEL[message.origin]} />
             <Row label="Sender mode" value={message.senderMode ? SENDER_MODE_LABEL[message.senderMode] : "Not yet recorded"} />
-            <Row label="Status" value={STATUS_LABEL[message.status]} />
+            <StatusRow status={message.status} />
             <div className="grid grid-cols-2 gap-3">
               <Row label="Created" value={formatTimestamp(message.createdAt)} />
               <Row label="Sent" value={formatTimestamp(message.sentAt)} />
@@ -95,7 +97,7 @@ export function MessageDetailSheet({ message, children, className }: { message: 
                 {retryError ? <p className="text-[11.5px] font-medium text-accent">{retryError}</p> : null}
               </div>
             ) : retrySucceeded ? (
-              <p className="text-[11.5px] font-semibold text-[#0a8a6f]">Retried — refresh to see the result.</p>
+              <p className="text-[11.5px] font-semibold text-positive">Retried — refresh to see the result.</p>
             ) : null}
           </div>
         </Sheet>
@@ -109,6 +111,23 @@ function Row({ label, value, mono }: { label: string; value: string; mono?: bool
     <div className="flex flex-col gap-0.5">
       <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">{label}</span>
       <span className={`text-[12.5px] text-ink ${mono ? "font-mono text-[11px]" : ""}`}>{value}</span>
+    </div>
+  );
+}
+
+/** Same badge treatment as the message list row (`whatsappMessageStatusStyle`
+ * — one centralized status system, not a second one for the detail view). */
+function StatusRow({ status }: { status: WhatsAppMessageRow["status"] }) {
+  const { badgeClass, icon: StatusIcon } = whatsappMessageStatusStyle(status);
+  return (
+    <div className="flex flex-col gap-0.5">
+      <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Status</span>
+      <span
+        className={`flex w-fit items-center gap-1 px-2 py-0.5 text-[10.5px] font-bold uppercase tracking-[0.06em] ${badgeClass}`}
+      >
+        <StatusIcon size={ICON_SIZE.badge} aria-hidden />
+        {STATUS_LABEL[status]}
+      </span>
     </div>
   );
 }

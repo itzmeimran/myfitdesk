@@ -60,7 +60,14 @@ async function graphFetch(path: string, init?: RequestInit): Promise<Record<stri
 
   let response: Response;
   try {
-    response = await fetch(`${graphBase()}${path}`, { ...init, signal: controller.signal });
+    response = await fetch(`${graphBase()}${path}`, {
+      ...init,
+      // Meta is the source of truth for approval and template shape. Make
+      // that explicit so framework fetch caching can never turn the live
+      // Templates screen into a stale catalogue.
+      cache: init?.cache ?? "no-store",
+      signal: controller.signal,
+    });
   } catch (err) {
     if (err instanceof Error && err.name === "AbortError") {
       throw new MetaGraphError("WhatsApp didn't respond in time. Try again.");
@@ -185,12 +192,58 @@ export type WhatsAppTemplateComponent = {
 };
 
 export type WhatsAppTemplateMetadata = {
+  id?: string;
   name: string;
   language: string;
   status: string;
+  category?: "AUTHENTICATION" | "MARKETING" | "UTILITY" | string;
   parameterFormat: "named" | "positional";
   components: WhatsAppTemplateComponent[];
 };
+
+function parseTemplateMetadata(row: Record<string, unknown>): WhatsAppTemplateMetadata {
+  const format = String(row.parameter_format ?? "POSITIONAL").toLowerCase();
+  return {
+    id: typeof row.id === "string" ? row.id : undefined,
+    name: String(row.name ?? ""),
+    language: String(row.language ?? ""),
+    status: String(row.status ?? "UNKNOWN"),
+    category: typeof row.category === "string" ? row.category : undefined,
+    parameterFormat: format === "named" ? "named" : "positional",
+    components: Array.isArray(row.components) ? (row.components as WhatsAppTemplateComponent[]) : [],
+  };
+}
+
+/**
+ * Live template catalogue for one WABA. Nothing is cached: the Templates tab
+ * calls this during request-time rendering so an approval, pause or rejection
+ * in WhatsApp Manager is reflected on the next page load/refresh.
+ */
+export async function listWhatsAppTemplates(wabaId: string, accessToken: string): Promise<WhatsAppTemplateMetadata[]> {
+  const rows: WhatsAppTemplateMetadata[] = [];
+  let after: string | null = null;
+
+  for (let page = 0; page < 10; page += 1) {
+    const query = new URLSearchParams({
+      fields: "id,name,status,category,language,parameter_format,components",
+      limit: "100",
+    });
+    if (after) query.set("after", after);
+
+    const json = await graphFetch(`/${wabaId}/message_templates?${query.toString()}`, {
+      headers: authHeader(accessToken),
+    });
+    const pageRows = Array.isArray(json.data) ? (json.data as Array<Record<string, unknown>>) : [];
+    rows.push(...pageRows.map(parseTemplateMetadata).filter((row) => row.name.length > 0));
+
+    const paging = json.paging as { cursors?: { after?: string }; next?: string } | undefined;
+    const nextAfter = paging?.cursors?.after;
+    if (!paging?.next || !nextAfter || nextAfter === after) break;
+    after = nextAfter;
+  }
+
+  return rows;
+}
 
 /**
  * Reads the template definition from the WABA that will actually send it.
@@ -227,14 +280,7 @@ export async function getWhatsAppTemplateMetadata(params: {
     );
   }
 
-  const format = String(row.parameter_format ?? "POSITIONAL").toLowerCase();
-  return {
-    name: String(row.name),
-    language: String(row.language),
-    status: String(row.status),
-    parameterFormat: format === "named" ? "named" : "positional",
-    components: Array.isArray(row.components) ? (row.components as WhatsAppTemplateComponent[]) : [],
-  };
+  return parseTemplateMetadata(row);
 }
 
 export function getTemplateBodyParameterNames(template: WhatsAppTemplateMetadata): string[] {

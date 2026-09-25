@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { EmptyState } from "@/components/EmptyState";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { formatBillingDate } from "@/features/billing/access";
@@ -80,27 +81,19 @@ export default async function OnboardingSubscriptionPage() {
         ) : null}
 
         {!configured ? (
-          <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-10 text-center">
-            <span className="font-display text-base">Online payment isn&apos;t set up yet</span>
-            <p className="text-[12px] text-mute">
-              You can still use your free trial — packages can be bought from Subscription once
-              online payment is configured.
-            </p>
-          </div>
+          <EmptyState
+            padding="sm"
+            title="Online payment isn't set up yet"
+            body="You can still use your free trial — packages can be bought from Subscription once online payment is configured."
+          />
         ) : billingModel === "dynamic" ? (
           plans.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-10 text-center">
-              <span className="font-display text-base">No plans available yet</span>
-              <p className="text-[12px] text-mute">Continue on your free trial for now.</p>
-            </div>
+            <EmptyState padding="sm" title="No plans available yet" body="Continue on your free trial for now." />
           ) : (
             <PlanPicker plans={plans} mode="onboarding" />
           )
         ) : packages.length === 0 ? (
-          <div className="flex flex-col items-center gap-2 border-[1.5px] border-line px-6 py-10 text-center">
-            <span className="font-display text-base">No packages available yet</span>
-            <p className="text-[12px] text-mute">Continue on your free trial for now.</p>
-          </div>
+          <EmptyState padding="sm" title="No packages available yet" body="Continue on your free trial for now." />
         ) : (
           <PackagePicker packages={packages} mode="onboarding" />
         )}

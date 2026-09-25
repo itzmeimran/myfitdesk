@@ -9,7 +9,8 @@ import {
 } from "@/core/membership/status";
 import { isMissingTableError } from "@/core/db/missing-table";
 import { smsTemplateIdFor } from "@/core/sms/config";
-import { getWhatsAppIntegrationSummary } from "@/features/whatsapp/queries";
+import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
+import { findManagedMappingForInternalKey, isManagedTemplateSendable } from "@/features/whatsapp/meta-managed-templates";
 import { DEFAULT_BULK_MESSAGES } from "./templates";
 
 export type BulkCandidate = {
@@ -129,7 +130,7 @@ export async function getBulkMessageTemplates(
 }
 
 export type ChannelAvailability = {
-  whatsapp: boolean;
+  whatsapp: Record<BulkReminderCategory, boolean>;
   sms: Record<BulkReminderCategory, boolean>;
 };
 
@@ -142,9 +143,15 @@ export async function getChannelAvailability(
   supabase: SupabaseClient<Database>,
   organizationId: string,
 ): Promise<ChannelAvailability> {
-  const wa = await getWhatsAppIntegrationSummary(supabase, organizationId);
+  const sender = await resolveWhatsAppSender(supabase, organizationId);
+  const whatsappAvailable = (key: "membership_due" | "membership_expiry" | "membership_expired") =>
+    sender.mode === "own_waba" || (sender.mode === "managed" && isManagedTemplateSendable(findManagedMappingForInternalKey(key)));
   return {
-    whatsapp: wa?.status === "connected",
+    whatsapp: {
+      due: whatsappAvailable("membership_due"),
+      expiring_soon: whatsappAvailable("membership_expiry"),
+      expired: whatsappAvailable("membership_expired"),
+    },
     sms: {
       due: Boolean(smsTemplateIdFor("due")),
       expiring_soon: Boolean(smsTemplateIdFor("expiring_soon")),
@@ -154,6 +161,52 @@ export async function getChannelAvailability(
 }
 
 export type BroadcastMember = { id: string; name: string; phone: string | null };
+
+export type CommunicationGroup = {
+  id: string;
+  name: string;
+  description: string | null;
+  memberCount: number;
+  createdAt: string;
+};
+
+export async function listCommunicationGroups(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+): Promise<CommunicationGroup[]> {
+  const { data: groups, error } = await supabase
+    .from("communication_groups")
+    .select("id, name, description, created_at")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .order("name");
+  if (error) {
+    if (isMissingTableError(error)) return [];
+    throw new Error(`Failed to load communication groups: ${error.message}`);
+  }
+  const ids = (groups ?? []).map((group) => group.id);
+  const counts = new Map<string, number>();
+  if (ids.length > 0) {
+    const { data: memberships, error: membershipError } = await supabase
+      .from("communication_group_members")
+      .select("group_id")
+      .in("group_id", ids);
+    if (membershipError && !isMissingTableError(membershipError)) {
+      throw new Error(`Failed to count communication group members: ${membershipError.message}`);
+    }
+    for (const membership of memberships ?? []) {
+      counts.set(membership.group_id, (counts.get(membership.group_id) ?? 0) + 1);
+    }
+  }
+  return (groups ?? []).map((group) => ({
+    id: group.id,
+    name: group.name,
+    description: group.description,
+    memberCount: counts.get(group.id) ?? 0,
+    createdAt: group.created_at,
+  }));
+}
 
 const MAX_BROADCAST_MEMBERS = 500;
 
@@ -199,7 +252,8 @@ export async function listBranchMembersForBroadcast(
 export type BulkRunRow = {
   id: string;
   channel: "sms" | "whatsapp";
-  category: BulkReminderCategory;
+  category: BulkReminderCategory | "broadcast";
+  templateName: string | null;
   totalRecipients: number;
   sentCount: number;
   failedCount: number;
@@ -220,7 +274,7 @@ export async function listRecentBulkRuns(
   const { data, error } = await supabase
     .from("bulk_communication_runs")
     .select(
-      "id, channel, category, total_recipients, sent_count, failed_count, skipped_no_phone_count, status, created_at, completed_at",
+      "id, channel, category, meta_template_name, total_recipients, sent_count, failed_count, skipped_no_phone_count, status, created_at, completed_at",
     )
     .eq("organization_id", organizationId)
     .order("created_at", { ascending: false })
@@ -235,6 +289,7 @@ export async function listRecentBulkRuns(
     id: r.id,
     channel: r.channel,
     category: r.category,
+    templateName: r.meta_template_name,
     totalRecipients: r.total_recipients,
     sentCount: r.sent_count,
     failedCount: r.failed_count,

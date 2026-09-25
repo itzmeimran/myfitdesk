@@ -3,9 +3,11 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { getInventoryAlertCounts } from "@/features/inventory/queries";
-import { countLeadFollowUpsDue } from "@/features/leads/queries";
+import { countLeadFollowUpsDue, countNewLeads } from "@/features/leads/queries";
 import { getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
 import { getWhatsAppIntegrationSummary } from "@/features/whatsapp/queries";
+import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
+import { resolveWhatsAppConnectionStatus, type WhatsAppConnectionMode } from "@/features/whatsapp/connection-status";
 import { canHandlePayments, canSeeFinancialReports, type Role } from "@/core/auth/permissions";
 
 /**
@@ -50,16 +52,42 @@ export type OverviewAlertData = {
   lowStock: number;
   expiringStock: number;
   leadFollowUps: number;
+  /** Leads sitting at `status='new'` — never yet contacted, and with no
+   * follow-up date of their own to ever surface in `leadFollowUps`. A
+   * distinct action item, not a duplicate of it: a lead can be new (nobody
+   * has called yet) without a follow-up being "due" in the scheduling
+   * sense. */
+  newLeads: number;
+  /** Whether a WhatsApp message can actually be sent right now — the gym's
+   * own connected number, OR MyFitDesk's managed sender as a working
+   * fallback (see `resolveWhatsAppSender`). **Not** the same thing as
+   * `whatsapp_integrations.status === 'connected'`, which only ever answers
+   * the first half — a gym sending through the managed number (which is
+   * exactly what buying credits is for) was showing as "Not connected"
+   * everywhere that used the raw status instead of this. */
   whatsappConnected: boolean;
+  whatsappMode: WhatsAppConnectionMode;
   whatsappCredits: number;
+  /** Full WhatsApp credit picture, for Overview's credits card — not just
+   * the alert strip's own low/exhausted check. Computed by the same
+   * `getWhatsAppCreditSummary` call already made below, so exposing the
+   * other two fields costs nothing extra. */
+  whatsappPurchasedTotal: number;
+  whatsappUsedTotal: number;
+  whatsappBusinessName: string | null;
 };
 
 export const EMPTY_ALERT_DATA: OverviewAlertData = {
   lowStock: 0,
   expiringStock: 0,
   leadFollowUps: 0,
+  newLeads: 0,
   whatsappConnected: false,
+  whatsappMode: "none",
   whatsappCredits: 0,
+  whatsappPurchasedTotal: 0,
+  whatsappUsedTotal: 0,
+  whatsappBusinessName: null,
 };
 
 /** Below this, a gym is close enough to running out that an automated
@@ -90,22 +118,44 @@ export async function getOverviewAlertData(
   const todayIso = todayIsoInTimeZone(timeZone);
   const isOwner = canSeeFinancialReports(role);
 
-  const [inventory, leadFollowUps, whatsapp, credits] = await Promise.all([
+  const [inventory, leadFollowUps, newLeads, whatsapp, credits, sender] = await Promise.all([
     getInventoryAlertCounts(supabase, organizationId, branchId, timeZone),
     countLeadFollowUpsDue(supabase, organizationId, branchId, todayIso),
+    countNewLeads(supabase, organizationId, branchId),
     // The integration is checked, not just the balance: a gym that has never
     // connected WhatsApp has a zero balance permanently and does not want to
     // be told about it on every load for the rest of its life.
     isOwner ? getWhatsAppIntegrationSummary(supabase, organizationId).catch(() => null) : null,
     isOwner ? getWhatsAppCreditSummary(supabase, organizationId).catch(() => null) : null,
+    // The actual "can this gym send right now" answer — see
+    // `resolveWhatsAppConnectionStatus`'s own doc comment for why the raw
+    // integration status alone is not enough.
+    isOwner
+      ? resolveWhatsAppSender(supabase, organizationId).catch(
+          (): Awaited<ReturnType<typeof resolveWhatsAppSender>> => ({
+            mode: "none",
+            reason: "Couldn't resolve the WhatsApp sender.",
+          }),
+        )
+      : null,
   ]);
+
+  const connection = resolveWhatsAppConnectionStatus(
+    whatsapp,
+    sender ?? { mode: "none", reason: "Not checked for this role." },
+  );
 
   return {
     lowStock: inventory.lowStock,
     expiringStock: inventory.expiringSoon,
     leadFollowUps,
-    whatsappConnected: whatsapp?.status === "connected",
+    newLeads,
+    whatsappConnected: connection.canSend,
+    whatsappMode: connection.mode,
     whatsappCredits: credits?.balance ?? 0,
+    whatsappPurchasedTotal: credits?.purchasedTotal ?? 0,
+    whatsappUsedTotal: credits?.usedTotal ?? 0,
+    whatsappBusinessName: whatsapp?.businessName ?? null,
   };
 }
 
@@ -154,7 +204,23 @@ export function buildOverviewAlerts(
     });
   }
 
-  if (isOwner && data.whatsappConnected && data.whatsappCredits === 0) {
+  if (isOwner && !data.whatsappConnected && data.whatsappPurchasedTotal > 0) {
+    // The gym bought credits — it has genuinely engaged with WhatsApp
+    // billing — but nothing can actually send: no WABA of its own connected,
+    // and MyFitDesk's own managed number isn't configured on this
+    // deployment. Saying "Not connected" for this and saying it for a gym
+    // that's never touched WhatsApp at all are two very different problems;
+    // this is the one that costs real, already-spent money, so it is its
+    // own urgent row rather than folded into the generic case below.
+    alerts.push({
+      id: "whatsapp-credits-stranded",
+      tone: "urgent",
+      count: null,
+      label: "WhatsApp credits can't be used yet",
+      detail: `${data.whatsappCredits.toLocaleString("en-IN")} credits purchased, but sending isn't set up — nothing will go out.`,
+      href: "/dashboard/whatsapp",
+    });
+  } else if (isOwner && data.whatsappConnected && data.whatsappCredits === 0) {
     alerts.push({
       id: "whatsapp-credits-empty",
       tone: "urgent",
@@ -203,7 +269,21 @@ export function buildOverviewAlerts(
       count: data.leadFollowUps,
       label: `${plural(data.leadFollowUps, "lead needs", "leads need")} a follow-up`,
       detail: "Due today or overdue.",
-      href: `/dashboard/leads${branchSuffix}`,
+      // `&status=due_follow_up` pre-filters the Leads screen to exactly this
+      // count instead of landing on the full list and leaving the owner to
+      // find which lead(s) it meant — see LeadsBoard's `initialStatusFilter`.
+      href: `/dashboard/leads${branchSuffix}&status=due_follow_up`,
+    });
+  }
+
+  if (data.newLeads > 0) {
+    alerts.push({
+      id: "new-leads",
+      tone: "attention",
+      count: data.newLeads,
+      label: `${plural(data.newLeads, "new lead hasn't", "new leads haven't")} been contacted`,
+      detail: "First contact matters most in the first day or two.",
+      href: `/dashboard/leads${branchSuffix}&status=new`,
     });
   }
 

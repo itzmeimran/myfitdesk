@@ -9,6 +9,8 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
 import { Select } from "@/components/Select";
 import { SectionHeading } from "@/components/SectionHeading";
 import { KpiBand, KpiStrip } from "@/components/KpiBand";
+import { FilterTabs } from "@/components/Tabs";
+import { EmptyState } from "@/components/EmptyState";
 import { PRODUCT_CATEGORIES, productCategoryLabel } from "../categories";
 import { formatMinor } from "@/core/money/format";
 import { AddProductSheet } from "./AddProductSheet";
@@ -211,35 +213,13 @@ export function InventoryBoard({
           />
         </div>
 
-        {/* Tabs: an underline row, scrollable sideways on a phone rather than
-            wrapping into a second line of half-width buttons. */}
-        <div role="tablist" aria-label="Filter products" className="flex gap-1 overflow-x-auto border-b-[1.5px] border-line">
-          {FILTERS.map((f) => {
-            const selected = filter === f.key;
-            return (
-              <button
-                key={f.key}
-                role="tab"
-                type="button"
-                aria-selected={selected}
-                aria-controls={`inventory-panel-${panelId}`}
-                onClick={() => setFilter(f.key)}
-                className={`-mb-[1.5px] flex flex-shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-[12.5px] transition-colors ${
-                  selected ? "border-accent font-bold text-ink" : "border-transparent text-mute hover:text-ink"
-                }`}
-              >
-                {f.label}
-                <span
-                  className={`px-1.5 py-0.5 text-[10px] font-bold ${
-                    selected ? "bg-accent text-paper" : "bg-sand text-mute"
-                  }`}
-                >
-                  {counts[f.key]}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        <FilterTabs
+          ariaLabel="Filter products"
+          panelId={`inventory-panel-${panelId}`}
+          value={filter}
+          onChange={setFilter}
+          items={FILTERS.map((f) => ({ value: f.key, label: f.label, count: counts[f.key] }))}
+        />
 
         {/* Column header — hidden below lg, where the row is only name + qty. */}
         <div
@@ -254,13 +234,23 @@ export function InventoryBoard({
 
         <div id={`inventory-panel-${panelId}`} key={filter + category + query + sort} className="fade-in flex flex-col">
           {visible.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 border-b-[1.5px] border-line px-6 py-14 text-center">
-              <span className="font-display text-base">{products.length === 0 ? "Your inventory is empty" : "No products match this view"}</span>
-              <p className="text-[12px] text-mute">
-                {products.length === 0 ? "Add supplements, drinks, merchandise or other products you sell at your gym." : "Try another filter or clear your search."}
-              </p>
-              {products.length === 0 && isOwner ? <AddProductSheet label="Add your first product" className="mt-2 flex min-h-[42px] items-center justify-center gap-2 bg-hi px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-ink" /> : null}
-            </div>
+            <EmptyState
+              border="bottom"
+              title={products.length === 0 ? "Your inventory is empty" : "No products match this view"}
+              body={
+                products.length === 0
+                  ? "Add supplements, drinks, merchandise or other products you sell at your gym."
+                  : "Try another filter or clear your search."
+              }
+              action={
+                products.length === 0 && isOwner ? (
+                  <AddProductSheet
+                    label="Add your first product"
+                    className="flex min-h-[42px] items-center justify-center gap-2 bg-hi px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-ink"
+                  />
+                ) : undefined
+              }
+            />
           ) : (
             visible.map((p) => {
               const out = p.current_stock === 0;
@@ -313,7 +303,7 @@ export function InventoryBoard({
                   <span className="hidden text-right text-[12.5px] font-bold tabular-nums xl:block">
                     {formatMinor(p.selling_price_minor, p.currency)}
                   </span>
-                  <span className="hidden text-right text-[12px] font-bold tabular-nums text-[#0a8a6f] xl:block">
+                  <span className="hidden text-right text-[12px] font-bold tabular-nums text-positive xl:block">
                     {margin}
                   </span>
                   <span className="flex items-center justify-end gap-3">

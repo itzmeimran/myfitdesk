@@ -2,6 +2,7 @@
 
 import { useFormStatus } from "react-dom";
 import type { IconType } from "@/core/ui/icons";
+import { FOCUS_RING } from "@/core/ui/button-styles";
 import { ButtonLabel } from "./ButtonLabel";
 
 /**
@@ -42,7 +43,7 @@ export function SubmitButton({
       type="submit"
       disabled={pending}
       aria-label={ariaLabel}
-      className={`press-scale inline-flex items-center justify-center ${className} disabled:pointer-events-none disabled:opacity-60`}
+      className={`press-scale inline-flex items-center justify-center ${className} disabled:pointer-events-none disabled:opacity-60 ${FOCUS_RING}`}
     >
       <ButtonLabel icon={icon} pending={pending}>
         {pending ? pendingLabel : children}
