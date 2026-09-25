@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { getProduct, listProductTransactions } from "@/features/inventory/queries";
 import { ProductDetailView } from "@/features/inventory/components/ProductDetailView";
@@ -22,24 +23,34 @@ export default async function ProductDetailPage({
   }
 
   const supabase = await createClient();
-  const [product, transactions] = await Promise.all([
-    getProduct(supabase, ctx.organization.id, ctx.currentBranch.id, productId),
-    listProductTransactions(supabase, ctx.organization.id, ctx.currentBranch.id, productId),
-  ]);
+  const [product, transactions] = await withTransientRetry(
+    supabase,
+    (client) =>
+      Promise.all([
+        getProduct(client, ctx.organization.id, ctx.currentBranch!.id, productId),
+        listProductTransactions(client, ctx.organization.id, ctx.currentBranch!.id, productId),
+      ]),
+    "dashboard/inventory/[productId]",
+  );
 
   if (!product) notFound();
 
-  const [imageUrl, receiptUrls] = await Promise.all([
-    getProductImageUrl(product.image_path),
-    getExpenseReceiptUrls(
-      supabase,
-      ctx.organization.id,
-      transactions.map((transaction) => ({
-        id: String(transaction.id),
-        receipt_path: transaction.detail?.receipt_path ?? null,
-      })),
-    ),
-  ]);
+  const [imageUrl, receiptUrls] = await withTransientRetry(
+    supabase,
+    (client) =>
+      Promise.all([
+        getProductImageUrl(product.image_path),
+        getExpenseReceiptUrls(
+          client,
+          ctx.organization.id,
+          transactions.map((transaction) => ({
+            id: String(transaction.id),
+            receipt_path: transaction.detail?.receipt_path ?? null,
+          })),
+        ),
+      ]),
+    "dashboard/inventory/[productId]: images",
+  );
   const branchSuffix = `?branch=${ctx.currentBranch.id}`;
 
   return (

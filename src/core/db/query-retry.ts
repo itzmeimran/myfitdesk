@@ -63,6 +63,46 @@ export async function withTransientRetry<T>(
   throw lastError;
 }
 
+/**
+ * The mutation-side counterpart to `withTransientRetry`. A Supabase
+ * insert/update/delete never throws for an ordinary database error — it
+ * resolves to `{ data, error }` — so there is nothing to `catch`, and no
+ * risk of Next's per-render `fetch` memoization silently replaying an old
+ * failure (that only applies to GETs; see `server-client.ts`'s own comment).
+ * A fresh client is therefore unnecessary here, unlike the read-side retry.
+ *
+ * Without this, a single transient blip on a write — the same class of
+ * "JWT issued at future" / cold-start hiccup documented in
+ * `retryable-error.ts`, just landing on the INSERT instead of a read —
+ * surfaced immediately as a user-facing failure (or, worse, as an uncaught
+ * throw from a caller that didn't check `.error`), even though the very next
+ * attempt would have gone through. Reported symptom this fixes: "I added a
+ * lead and it said it failed / the page reloaded, but it worked the second
+ * time" — the first attempt hit exactly this kind of blip with nothing to
+ * retry it.
+ */
+export async function retryTransientWrite<T extends { error: { code?: string | null; message?: string | null } | null }>(
+  // `PromiseLike`, not `Promise` — a Supabase query builder (what every
+  // call site here passes: `() => supabase.from(...).update(...)...`) is
+  // thenable but doesn't implement the full `Promise` interface
+  // (`.catch`/`.finally`), so typing this as `() => Promise<T>` would
+  // reject exactly the calls this function exists for.
+  attempt: () => PromiseLike<T>,
+  label: string,
+): Promise<T> {
+  let result = await attempt();
+  for (const wait of JWT_SKEW_RETRY_DELAYS_MS) {
+    if (!isTransientDbError(result.error)) return result;
+    console.warn(`[transient-retry] ${label}: retrying a write after a transient error —`, result.error?.message);
+    await delay(wait);
+    result = await attempt();
+  }
+  if (isTransientDbError(result.error)) {
+    console.error(`[transient-retry] ${label}: write still failing after retries —`, result.error?.message);
+  }
+  return result;
+}
+
 function errorInfo(err: unknown): { code?: string | null; message?: string | null } {
   if (err && typeof err === "object") {
     const code = "code" in err && typeof (err as { code?: unknown }).code === "string"

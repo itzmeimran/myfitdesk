@@ -3,6 +3,7 @@ import { formatMinor } from "@/core/money/format";
 import { formatShare } from "@/features/reports/format";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import {
   loadFinancialReport,
   ReportAccessError,
@@ -160,25 +161,31 @@ export default async function ReportsPage({
       })
     : [];
 
+  const reportSupabase = await createClient();
   const view = isRevenueReport
     ? null
-    : await getReportView(await createClient(), {
-        reportId: activeReport.id,
-        organizationId: ctx.organization.id,
-        branchId: ctx.currentBranch?.id ?? null,
-        branchName: ctx.currentBranch?.name ?? "",
-        branches: ctx.branches
-          .filter((b) => b.status === "active")
-          .map((b) => ({ id: b.id, name: b.name, timezone: b.timezone })),
-        gymId: ctx.currentBranch?.gym_id ?? ctx.branches[0]?.gym_id ?? null,
-        timeZone: report.timeZone,
-        currency: report.currency,
-        period: report.period,
-        todayIso: todayIsoInTimeZone(report.timeZone),
-        report,
-        page,
-        pageSize,
-      });
+    : await withTransientRetry(
+        reportSupabase,
+        (client) =>
+          getReportView(client, {
+            reportId: activeReport.id,
+            organizationId: ctx.organization.id,
+            branchId: ctx.currentBranch?.id ?? null,
+            branchName: ctx.currentBranch?.name ?? "",
+            branches: ctx.branches
+              .filter((b) => b.status === "active")
+              .map((b) => ({ id: b.id, name: b.name, timezone: b.timezone })),
+            gymId: ctx.currentBranch?.gym_id ?? ctx.branches[0]?.gym_id ?? null,
+            timeZone: report.timeZone,
+            currency: report.currency,
+            period: report.period,
+            todayIso: todayIsoInTimeZone(report.timeZone),
+            report,
+            page,
+            pageSize,
+          }),
+        "dashboard/reports: getReportView",
+      );
 
   return (
     <div className="flex flex-col items-center">

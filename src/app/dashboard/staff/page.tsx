@@ -1,5 +1,6 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import {
   listStaffMemberships,
   listStaffDirectory,
@@ -32,11 +33,16 @@ export default async function StaffPage({
   // email and login username and are owner-only at the database now, so a
   // non-owner asking for them would get back only their own row; the page
   // therefore doesn't ask.
-  const [directory, staff, invitations] = await Promise.all([
-    listStaffDirectory(supabase, ctx.organization.id),
-    isOwner ? listStaffMemberships(supabase, ctx.organization.id) : Promise.resolve([]),
-    isOwner ? listPendingInvitations(supabase, ctx.organization.id) : Promise.resolve([]),
-  ]);
+  const [directory, staff, invitations] = await withTransientRetry(
+    supabase,
+    (client) =>
+      Promise.all([
+        listStaffDirectory(client, ctx.organization.id),
+        isOwner ? listStaffMemberships(client, ctx.organization.id) : Promise.resolve([]),
+        isOwner ? listPendingInvitations(client, ctx.organization.id) : Promise.resolve([]),
+      ]),
+    "dashboard/staff",
+  );
 
   // One list to render. An owner gets the contact details; everyone else
   // gets the same people without them, rather than a list of just
