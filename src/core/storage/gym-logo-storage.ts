@@ -44,8 +44,18 @@ import { buildPublicR2Url } from "./r2-object-key";
  * ---------------------------------------------------------------------
  */
 function isR2ActiveForLogos(): boolean {
-  const r2Ready = isR2Configured() && isLegacyGymLogoPublicUrlConfigured();
-  return resolveStorageProvider(r2Ready) === "r2";
+  // A gym logo needs a durable public URL, which the legacy R2 provider
+  // cannot produce at all without R2_LEGACY_PUBLIC_URL_BASE (see
+  // providers/r2-gym-logo-provider.ts) — so this deliberately overrides even
+  // an explicit AVATAR_STORAGE_PROVIDER=r2 (which resolveStorageProvider
+  // otherwise always honors, for member avatars/ID cards, which don't need
+  // this var). Without that override, a deployment that turned R2 on for
+  // avatars but hasn't set up the legacy public bucket/custom domain yet
+  // would have every gym-logo upload hard-fail with "R2_LEGACY_PUBLIC_URL_
+  // BASE isn't set" instead of the graceful Supabase fallback this module's
+  // own doc comment already promises.
+  if (!isLegacyGymLogoPublicUrlConfigured()) return false;
+  return resolveStorageProvider(isR2Configured()) === "r2";
 }
 
 /** Deterministic per-org key, mirroring memberAvatarKey's own reasoning: a
