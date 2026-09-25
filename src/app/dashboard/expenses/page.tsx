@@ -1,6 +1,7 @@
 import { EmptyState } from "@/components/EmptyState";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { listExpenses, listRecurringExpenses } from "@/features/expenses/queries";
 import { ExpensesBoard } from "@/features/expenses/components/ExpensesBoard";
@@ -50,14 +51,19 @@ export default async function ExpensesPage({
   const monthLabel = monthLabelFromIso(monthIso);
 
   const supabase = await createClient();
-  const [expenses, recurringExpenses, staffDirectory] = await Promise.all([
-    listExpenses(supabase, ctx.organization.id, ctx.currentBranch.id, {
-      fromIso: monthStartIso,
-      toIso: monthEndIso,
-    }),
-    listRecurringExpenses(supabase, ctx.organization.id, ctx.currentBranch.id),
-    listStaffDirectory(supabase, ctx.organization.id),
-  ]);
+  const [expenses, recurringExpenses, staffDirectory] = await withTransientRetry(
+    supabase,
+    (client) =>
+      Promise.all([
+        listExpenses(client, ctx.organization.id, ctx.currentBranch!.id, {
+          fromIso: monthStartIso,
+          toIso: monthEndIso,
+        }),
+        listRecurringExpenses(client, ctx.organization.id, ctx.currentBranch!.id),
+        listStaffDirectory(client, ctx.organization.id),
+      ]),
+    "dashboard/expenses",
+  );
   // Stable same-origin links, not signed URLs: the route signs on click, so
   // a page left open past the 10-minute TTL never holds a dead link.
   const receiptUrls: Record<string, string> = {};

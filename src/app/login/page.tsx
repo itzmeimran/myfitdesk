@@ -8,13 +8,19 @@ import { LoginForm } from "./LoginForm";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ authError?: string }>;
+  searchParams: Promise<{ authError?: string; reason?: string }>;
 }) {
-  const { authError } = await searchParams;
+  const { authError, reason } = await searchParams;
 
   const authErrorMessage = authError
     ? "That link didn't work — it may have expired, already been used, or been opened on a different device or browser than where it was requested. If you're signing up, use \"Create an account\" below for a fresh link; if you were invited by your gym, ask your owner to resend the invite."
     : null;
 
-  return <LoginForm authErrorMessage={authErrorMessage} />;
+  // Both proxy.ts and getSessionContext() append this when a request to a
+  // protected route had no valid session at all — a routine timeout/sign-
+  // out-elsewhere condition, not an error, so it gets its own quieter
+  // banner rather than sharing the red "something went wrong" styling.
+  const sessionExpired = !authErrorMessage && reason === "session_expired";
+
+  return <LoginForm authErrorMessage={authErrorMessage} sessionExpired={sessionExpired} />;
 }

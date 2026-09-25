@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { getLead, listLeadActivities } from "@/features/leads/queries";
 import { LeadDetailView } from "@/features/leads/components/LeadDetailView";
@@ -27,15 +28,24 @@ export default async function LeadDetailPage({
   }
 
   const supabase = await createClient();
-  const [lead, plans, staffDirectory] = await Promise.all([
-    getLead(supabase, ctx.organization.id, ctx.currentBranch.id, leadId),
-    listActivePlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
-    listStaffDirectory(supabase, ctx.organization.id),
-  ]);
+  const [lead, plans, staffDirectory] = await withTransientRetry(
+    supabase,
+    (client) =>
+      Promise.all([
+        getLead(client, ctx.organization.id, ctx.currentBranch!.id, leadId),
+        listActivePlans(client, ctx.organization.id, ctx.currentBranch!.gym_id),
+        listStaffDirectory(client, ctx.organization.id),
+      ]),
+    "dashboard/leads/[leadId]",
+  );
 
   if (!lead) notFound();
 
-  const activities = await listLeadActivities(supabase, ctx.organization.id, leadId);
+  const activities = await withTransientRetry(
+    supabase,
+    (client) => listLeadActivities(client, ctx.organization.id, leadId),
+    "dashboard/leads/[leadId]: listLeadActivities",
+  );
   const todayIso = todayIsoInTimeZone(ctx.currentBranch.timezone ?? ctx.organization.default_timezone);
 
   const staff = staffDirectory

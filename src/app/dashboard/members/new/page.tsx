@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { listActivePlans } from "@/features/subscriptions/queries";
 import { listStaffDirectory } from "@/features/staff/queries";
 import { realName } from "@/core/text/display-name";
@@ -34,10 +35,15 @@ export default async function NewMemberPage({
   }
 
   const supabase = await createClient();
-  const [plans, staff] = await Promise.all([
-    listActivePlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
-    listStaffDirectory(supabase, ctx.organization.id),
-  ]);
+  const [plans, staff] = await withTransientRetry(
+    supabase,
+    (client) =>
+      Promise.all([
+        listActivePlans(client, ctx.organization.id, ctx.currentBranch!.gym_id),
+        listStaffDirectory(client, ctx.organization.id),
+      ]),
+    "dashboard/members/new",
+  );
   const trainers = staff
     .filter((s) => s.role === "trainer" && s.branch_id)
     .map((s) => ({

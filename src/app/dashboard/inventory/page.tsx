@@ -1,5 +1,6 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { listProducts, getInventoryDashboardStats, listBranchTransactions } from "@/features/inventory/queries";
 import { InventoryBoard } from "@/features/inventory/components/InventoryBoard";
@@ -23,14 +24,19 @@ export default async function InventoryPage({
 
   const supabase = await createClient();
   const timezone = ctx.currentBranch.timezone;
-  const [products, stats, lastMovement] = await Promise.all([
-    listProducts(supabase, ctx.organization.id, ctx.currentBranch.id, "all"),
-    getInventoryDashboardStats(supabase, ctx.organization.id, ctx.currentBranch.id, timezone),
-    // Just the newest ledger row, for the header's "last movement" line — the
-    // branch-wide stock ledger this reuses is already paginated, so asking for
-    // one row costs one bounded query rather than a new one.
-    listBranchTransactions(supabase, ctx.organization.id, ctx.currentBranch.id, null, 1, 1),
-  ]);
+  const [products, stats, lastMovement] = await withTransientRetry(
+    supabase,
+    (client) =>
+      Promise.all([
+        listProducts(client, ctx.organization.id, ctx.currentBranch!.id, "all"),
+        getInventoryDashboardStats(client, ctx.organization.id, ctx.currentBranch!.id, timezone),
+        // Just the newest ledger row, for the header's "last movement" line — the
+        // branch-wide stock ledger this reuses is already paginated, so asking for
+        // one row costs one bounded query rather than a new one.
+        listBranchTransactions(client, ctx.organization.id, ctx.currentBranch!.id, null, 1, 1),
+      ]),
+    "dashboard/inventory",
+  );
 
   const imageUrls = await getProductImageUrls(products);
   const todayIso = todayIsoInTimeZone(timezone);

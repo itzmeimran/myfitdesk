@@ -28,6 +28,7 @@ export function ConvertLeadSheet({ lead, interestedPlanName }: { lead: LeadRow; 
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<AddMemberOptions | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [convertError, setConvertError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open || options || loadError) return;
@@ -47,12 +48,27 @@ export function ConvertLeadSheet({ lead, interestedPlanName }: { lead: LeadRow; 
   }, [open, options, loadError]);
 
   async function handleCompleted(result: AddMemberResult) {
-    const fd = new FormData();
-    fd.set("leadId", lead.id);
-    fd.set("memberId", result.memberId);
-    await convertLead(fd);
-    setOpen(false);
-    router.refresh();
+    // The member itself already exists at this point (AddMemberForm's own
+    // write already succeeded) — this only links the lead row to it. A
+    // transient failure here must not look like the whole conversion
+    // failed (the member is real either way), and it must not throw
+    // uncaught: this is called imperatively, not bound to a <form action>,
+    // so nothing upstream of this component would catch it.
+    setConvertError(null);
+    try {
+      const fd = new FormData();
+      fd.set("leadId", lead.id);
+      fd.set("memberId", result.memberId);
+      await convertLead(fd);
+      setOpen(false);
+      router.refresh();
+    } catch (err) {
+      setConvertError(
+        err instanceof Error
+          ? `The new member was created, but linking this lead to them failed: ${err.message}`
+          : "The new member was created, but linking this lead to them failed. Try again.",
+      );
+    }
   }
 
   const localPhoneDigits = lead.phone_e164 ? lead.phone_e164.replace(/\D/g, "").slice(-10) : "";
@@ -84,6 +100,12 @@ export function ConvertLeadSheet({ lead, interestedPlanName }: { lead: LeadRow; 
               </p>
             ))}
           </div>
+        ) : null}
+
+        {convertError ? (
+          <p className="mb-3 border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
+            {convertError}
+          </p>
         ) : null}
 
         {loadError ? (
