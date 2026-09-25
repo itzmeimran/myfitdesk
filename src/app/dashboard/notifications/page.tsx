@@ -1,5 +1,6 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { buildActivityPage } from "@/features/notifications/build-activity-page";
 import { getExpiringSoon, getRevenueSummary, EMPTY_REVENUE } from "@/features/dashboard/queries";
 import { canHandlePayments } from "@/core/auth/permissions";
@@ -33,21 +34,26 @@ export default async function NotificationsPage({
   // enforces on the Expiry Watch page itself: never available to a trainer.
   const canSendReminders = ctx.role !== "trainer";
 
-  const [activityPage, expiring, pendingPayments, revenue, unreadCount] = await Promise.all([
-    buildActivityPage(supabase, ctx.organization.id, { role: ctx.role, userId: ctx.userId }, branchId, tz, null),
-    getExpiringSoon(supabase, ctx.organization.id, branchId, tz),
-    canSeePayments
-      ? listPendingConfirmationPayments(supabase, ctx.organization.id, branchId ?? "")
-      : Promise.resolve([]),
-    canSeePayments
-      ? getRevenueSummary(supabase, ctx.organization.id, branchId, tz)
-      : Promise.resolve(EMPTY_REVENUE),
-    // The org-wide count (same one the header bell shows), not just what's
-    // unread on this page's first 20 rows — a "Mark all read" button that
-    // hides itself just because the newest page happens to be all-read
-    // would leave older unread history with no way to clear it.
-    countUnreadNotifications(supabase, ctx.organization.id),
-  ]);
+  const [activityPage, expiring, pendingPayments, revenue, unreadCount] = await withTransientRetry(
+    supabase,
+    (client) =>
+      Promise.all([
+        buildActivityPage(client, ctx.organization.id, { role: ctx.role, userId: ctx.userId }, branchId, tz, null),
+        getExpiringSoon(client, ctx.organization.id, branchId, tz),
+        canSeePayments
+          ? listPendingConfirmationPayments(client, ctx.organization.id, branchId ?? "")
+          : Promise.resolve([]),
+        canSeePayments
+          ? getRevenueSummary(client, ctx.organization.id, branchId, tz)
+          : Promise.resolve(EMPTY_REVENUE),
+        // The org-wide count (same one the header bell shows), not just what's
+        // unread on this page's first 20 rows — a "Mark all read" button that
+        // hides itself just because the newest page happens to be all-read
+        // would leave older unread history with no way to clear it.
+        countUnreadNotifications(client, ctx.organization.id),
+      ]),
+    "dashboard/notifications",
+  );
 
   // Whether the paid "Send" button below could actually succeed right now —
   // same gate Expiry Watch itself uses (features/expiry-watch/page.tsx).
@@ -56,10 +62,15 @@ export default async function NotificationsPage({
   // WhatsApp queries on every load for nothing.
   const canOfferReminders = canSendReminders && expiring.some((m) => m.phone);
   const [automation, utilityRate] = canOfferReminders
-    ? await Promise.all([
-        getExpiryWatchAutomationSummary(supabase, ctx.organization.id),
-        getWhatsAppCreditRate(supabase, "utility"),
-      ])
+    ? await withTransientRetry(
+        supabase,
+        (client) =>
+          Promise.all([
+            getExpiryWatchAutomationSummary(client, ctx.organization.id),
+            getWhatsAppCreditRate(client, "utility"),
+          ]),
+        "dashboard/notifications: automation",
+      )
     : [null, 0];
   const apiSendAvailable = Boolean(automation?.connected) && (automation?.creditBalance ?? 0) >= utilityRate;
 

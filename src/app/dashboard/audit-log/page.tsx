@@ -1,5 +1,6 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { realName } from "@/core/text/display-name";
 import { listAuditLogEntries } from "@/features/audit-log/queries";
@@ -34,10 +35,15 @@ export default async function AuditLogPage({
   }
 
   const supabase = await createClient();
-  const [page, directory] = await Promise.all([
-    listAuditLogEntries(supabase, ctx.organization.id),
-    listStaffDirectory(supabase, ctx.organization.id),
-  ]);
+  const [page, directory] = await withTransientRetry(
+    supabase,
+    (client) =>
+      Promise.all([
+        listAuditLogEntries(client, ctx.organization.id),
+        listStaffDirectory(client, ctx.organization.id),
+      ]),
+    "dashboard/audit-log",
+  );
 
   const actorNames: Record<string, string> = {};
   for (const person of directory) {

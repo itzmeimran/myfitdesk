@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { RECENTLY_EXPIRED_DISPLAY_DAYS, UPCOMING_EXPIRY_WATCH_DAYS } from "@/core/membership/status";
@@ -33,18 +34,23 @@ export default async function ExpiryWatchPage({
   }
 
   const supabase = await createClient();
-  const [{ recentlyExpired, expiringSoon }, automation, utilityRate] = await Promise.all([
-    listExpiryWatchMembers(
-      supabase,
-      ctx.organization.id,
-      ctx.currentBranch.id,
-      ctx.currentBranch.timezone,
-      RECENTLY_EXPIRED_DISPLAY_DAYS,
-      UPCOMING_EXPIRY_WATCH_DAYS,
-    ),
-    getExpiryWatchAutomationSummary(supabase, ctx.organization.id),
-    getWhatsAppCreditRate(supabase, "utility"),
-  ]);
+  const [{ recentlyExpired, expiringSoon }, automation, utilityRate] = await withTransientRetry(
+    supabase,
+    (client) =>
+      Promise.all([
+        listExpiryWatchMembers(
+          client,
+          ctx.organization.id,
+          ctx.currentBranch!.id,
+          ctx.currentBranch!.timezone,
+          RECENTLY_EXPIRED_DISPLAY_DAYS,
+          UPCOMING_EXPIRY_WATCH_DAYS,
+        ),
+        getExpiryWatchAutomationSummary(client, ctx.organization.id),
+        getWhatsAppCreditRate(client, "utility"),
+      ]),
+    "dashboard/expiry-watch",
+  );
 
   // Whether the paid, real-API "Send" button next to each member could
   // actually succeed right now -- distinct from the always-available wa.me

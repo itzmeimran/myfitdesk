@@ -39,10 +39,20 @@ const nextConfig: NextConfig = {
   },
   // Every dashboard navigation is a fresh Server Component fetch today (see
   // CLAUDE.md's performance audit) — this lets the Router Cache reuse a
-  // just-fetched page for a few seconds on back/forward or a repeat click,
-  // instead of always refetching instantly, without adding a client data
-  // library. `revalidatePath` after mutations still forces a fresh fetch
-  // regardless of these windows, so mutated data never goes stale.
+  // just-fetched page for a while on back/forward or a repeat click, instead
+  // of always refetching, without adding a client data library.
+  // `revalidatePath` after a mutation still forces a fresh fetch regardless
+  // of this window, so nothing this session itself just changed can ever
+  // show stale — this only governs "how long before we double-check a
+  // screen nobody here has touched." 20s (the original value) meant almost
+  // any real tab-switching session (open Members, glance at Payments, come
+  // back to Members) landed outside the window and paid a full reload +
+  // loading skeleton on every single revisit — reported directly as
+  // "switching tabs keeps loading, even on revisit." Raised to a couple of
+  // minutes so normal in-session navigation actually feels cached; a
+  // genuinely long-idle tab (or a colleague's change this session has no
+  // Realtime subscription for) still eventually shows fresh data, just not
+  // on every click.
   // WhatsApp moved out of Settings into Operations (2026-09-13). Kept as a
   // real redirect rather than a redirecting page so the query string
   // (?status= on the message-history filter) is carried over for free and
@@ -69,7 +79,7 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     staleTimes: {
-      dynamic: 20,
+      dynamic: 120,
       static: 180,
     },
     // Default is 1MB. replaceMemberAvatar (features/members/actions.ts)

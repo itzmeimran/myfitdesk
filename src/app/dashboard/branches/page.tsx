@@ -1,6 +1,7 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { getBranchStats } from "@/features/dashboard/queries";
 import { CreateBranchSheet } from "@/features/branches/components/CreateBranchSheet";
 import { EditBranchSheet } from "@/features/branches/components/EditBranchSheet";
@@ -21,11 +22,10 @@ export default async function BranchesPage({
   const isOwner = ctx.role === "owner";
 
   const supabase = await createClient();
-  const stats = await getBranchStats(
+  const stats = await withTransientRetry(
     supabase,
-    ctx.organization.id,
-    ctx.branches,
-    canSeeFinancialReports(ctx.role),
+    (client) => getBranchStats(client, ctx.organization.id, ctx.branches, canSeeFinancialReports(ctx.role)),
+    "dashboard/branches",
   );
   const statusById = new Map(ctx.branches.map((b) => [b.id, b.status]));
 

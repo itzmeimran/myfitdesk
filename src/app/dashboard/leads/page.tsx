@@ -1,5 +1,6 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { listLeads, summarizeLeads, type LeadStatus } from "@/features/leads/queries";
 import { LeadsBoard } from "@/features/leads/components/LeadsBoard";
@@ -37,11 +38,16 @@ export default async function LeadsPage({
 
   const isOwnerOrStaff = ctx.role === "owner" || ctx.role === "staff";
   const supabase = await createClient();
-  const [leads, plans, staffDirectory] = await Promise.all([
-    isOwnerOrStaff ? listLeads(supabase, ctx.organization.id, ctx.currentBranch.id) : Promise.resolve([]),
-    listActivePlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
-    listStaffDirectory(supabase, ctx.organization.id),
-  ]);
+  const [leads, plans, staffDirectory] = await withTransientRetry(
+    supabase,
+    (client) =>
+      Promise.all([
+        isOwnerOrStaff ? listLeads(client, ctx.organization.id, ctx.currentBranch!.id) : Promise.resolve([]),
+        listActivePlans(client, ctx.organization.id, ctx.currentBranch!.gym_id),
+        listStaffDirectory(client, ctx.organization.id),
+      ]),
+    "dashboard/leads",
+  );
 
   const staff = staffDirectory
     .filter((s) => (s.role === "owner" || s.role === "staff") && (s.branch_id === null || s.branch_id === ctx.currentBranch!.id))

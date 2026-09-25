@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { getMemberById } from "@/features/members/queries";
 import { getMemberAvatarUrl } from "@/core/storage/avatar-storage";
 import { getMemberIdCardUrl } from "@/core/storage/id-card-storage";
@@ -73,43 +74,51 @@ export default async function MemberDetailPage({
   }
 
   const supabase = await createClient();
-  const member = await getMemberById(supabase, ctx.organization.id, memberId);
+  const member = await withTransientRetry(
+    supabase,
+    (client) => getMemberById(client, ctx.organization.id, memberId),
+    "dashboard/members/[memberId]: getMemberById",
+  );
   if (!member) {
     notFound();
   }
   // avatar_path (a bare, provider-independent object key) is preferred;
   // avatar_url is only a fallback for a legacy row that still holds a full
   // Supabase Storage URL — see core/storage/avatar-storage.ts.
-  const avatarDisplayUrl = await getMemberAvatarUrl(
+  const [avatarDisplayUrl, idCardDisplayUrl] = await withTransientRetry(
     supabase,
-    ctx.organization.id,
-    member.avatar_path ?? member.avatar_url,
-  );
-  const idCardDisplayUrl = await getMemberIdCardUrl(
-    supabase,
-    ctx.organization.id,
-    member.id_card_path ?? member.id_card_url,
+    (client) =>
+      Promise.all([
+        getMemberAvatarUrl(client, ctx.organization.id, member.avatar_path ?? member.avatar_url),
+        getMemberIdCardUrl(client, ctx.organization.id, member.id_card_path ?? member.id_card_url),
+      ]),
+    "dashboard/members/[memberId]: photos",
   );
   const idCardIsPdf = idCardDisplayUrl ? isPdfPath(idCardDisplayUrl) : false;
 
   const [plans, subscriptions, groups, purchases, payments, staff, paymentGateway, paymentContext] =
-    await Promise.all([
-      listActivePlans(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
-      listSubscriptionsForMember(supabase, ctx.organization.id, memberId),
-      // Every group, not just active ones — a term sold under a group that
-      // has since been archived should still show that group's real name
-      // rather than falling back to "General".
-      listPlanGroups(supabase, ctx.organization.id, ctx.currentBranch.gym_id),
-      listMemberProductPurchases(supabase, ctx.organization.id, memberId),
-      listPaymentsForMember(supabase, ctx.organization.id, memberId),
-      listStaffDirectory(supabase, ctx.organization.id),
-      getPaymentGatewayIntegrationSummary(supabase, ctx.organization.id),
-      // Where this member's next term belongs, what each of their terms still
-      // owes, and which plans can be sold — resolved once, server-side, and
-      // handed to every payment/renewal control on this page so they can't
-      // disagree about any of it.
-      getMemberPaymentContext(supabase, ctx, memberId),
-    ]);
+    await withTransientRetry(
+      supabase,
+      (client) =>
+        Promise.all([
+          listActivePlans(client, ctx.organization.id, ctx.currentBranch!.gym_id),
+          listSubscriptionsForMember(client, ctx.organization.id, memberId),
+          // Every group, not just active ones — a term sold under a group that
+          // has since been archived should still show that group's real name
+          // rather than falling back to "General".
+          listPlanGroups(client, ctx.organization.id, ctx.currentBranch!.gym_id),
+          listMemberProductPurchases(client, ctx.organization.id, memberId),
+          listPaymentsForMember(client, ctx.organization.id, memberId),
+          listStaffDirectory(client, ctx.organization.id),
+          getPaymentGatewayIntegrationSummary(client, ctx.organization.id),
+          // Where this member's next term belongs, what each of their terms still
+          // owes, and which plans can be sold — resolved once, server-side, and
+          // handed to every payment/renewal control on this page so they can't
+          // disagree about any of it.
+          getMemberPaymentContext(client, ctx, memberId),
+        ]),
+      "dashboard/members/[memberId]: main batch",
+    );
   const groupNamesById = new Map(groups.map((g) => [g.id, g.name]));
   const branchNamesById = new Map(ctx.branches.map((b) => [b.id, b.name]));
   const staffNamesById = new Map(
@@ -233,10 +242,15 @@ export default async function MemberDetailPage({
   // Server-resolved, exactly as on the Payments screen: whether this gym has
   // automatic WhatsApp receipts available at all, and what happened to each
   // of these payments' own receipt.
-  const [autoWhatsApp, autoReceiptStatuses] = await Promise.all([
-    resolveAutoNotificationState(supabase, ctx.organization.id),
-    listAutoReceiptStatuses(supabase, ctx.organization.id, payments.map((p) => p.id)),
-  ]);
+  const [autoWhatsApp, autoReceiptStatuses] = await withTransientRetry(
+    supabase,
+    (client) =>
+      Promise.all([
+        resolveAutoNotificationState(client, ctx.organization.id),
+        listAutoReceiptStatuses(client, ctx.organization.id, payments.map((p) => p.id)),
+      ]),
+    "dashboard/members/[memberId]: auto-notifications",
+  );
   const paymentEntries: PaymentHistoryEntry[] = payments.map((p) => {
     const coveringSub = p.subscription_id ? subscriptions.find((s) => s.id === p.subscription_id) : null;
     const paymentDay = paymentDateLabel(p.paid_at, branchTimeZone, true);

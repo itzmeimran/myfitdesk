@@ -2,6 +2,7 @@ import "server-only";
 import { getSessionContext, type SessionContext } from "@/core/auth/get-session-context";
 import { canSeeFinancialReports } from "@/core/auth/permissions";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { PERIOD_KINDS, resolvePeriod, type PeriodKind, type WeekStart } from "./period";
 import { getFinancialReport } from "./queries";
 import type { FinancialReport } from "./types";
@@ -96,17 +97,22 @@ export async function loadFinancialReport(params: ReportParams): Promise<ReportR
   });
 
   const supabase = await createClient();
-  const report = await getFinancialReport(supabase, {
-    organizationId: ctx.organization.id,
-    gymName: ctx.organization.name,
-    currency: ctx.organization.default_currency,
-    timeZone,
-    weekStart: (ctx.organization.week_start ?? "Monday") as WeekStart,
-    period,
-    branches,
-    scopeLabel: scope === "all" ? "All branches" : (selected?.name ?? "No branch"),
-    isAllBranches: scope === "all",
-  });
+  const report = await withTransientRetry(
+    supabase,
+    (client) =>
+      getFinancialReport(client, {
+        organizationId: ctx.organization.id,
+        gymName: ctx.organization.name,
+        currency: ctx.organization.default_currency,
+        timeZone,
+        weekStart: (ctx.organization.week_start ?? "Monday") as WeekStart,
+        period,
+        branches,
+        scopeLabel: scope === "all" ? "All branches" : (selected?.name ?? "No branch"),
+        isAllBranches: scope === "all",
+      }),
+    "reports: getFinancialReport",
+  );
 
   return {
     ctx,

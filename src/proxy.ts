@@ -80,6 +80,11 @@ export async function proxy(request: NextRequest) {
   if (!user && isProtectedRoute) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
+    // A genuinely missing/expired session (as opposed to the transient
+    // AuthRetryableFetchError case just retried above) landing someone back
+    // on /login with zero explanation reads as "the app randomly kicked me
+    // out" — this is the actual reason, so the login screen can say so.
+    url.searchParams.set("reason", "session_expired");
     return NextResponse.redirect(url);
   }
 

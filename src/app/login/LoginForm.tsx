@@ -101,7 +101,13 @@ function UnverifiedEmailNotice({ email }: { email: string }) {
  * (a subscription/billing hold) is enforced after a session exists, inside
  * the dashboard itself, not at sign-in.
  */
-export function LoginForm({ authErrorMessage }: { authErrorMessage: string | null }) {
+export function LoginForm({
+  authErrorMessage,
+  sessionExpired = false,
+}: {
+  authErrorMessage: string | null;
+  sessionExpired?: boolean;
+}) {
   const [state, formAction, pending] = useActionState(signIn, initialState);
   const [capsLockOn, setCapsLockOn] = useState(false);
 
@@ -140,6 +146,14 @@ export function LoginForm({ authErrorMessage }: { authErrorMessage: string | nul
               className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent"
             >
               {authErrorMessage}
+            </p>
+          ) : sessionExpired ? (
+            // Not styled as an error (no accent/red) — this is an expected,
+            // routine condition (the session timed out, or was signed out
+            // from another device), not something to alarm someone with.
+            <p role="status" className="border-[1.5px] border-ink bg-sand px-3 py-2 text-[12px] font-medium text-ink">
+              Your session ended, so you were signed out. Sign in again to pick up where you left off — nothing
+              you were working on was lost.
             </p>
           ) : null}
 

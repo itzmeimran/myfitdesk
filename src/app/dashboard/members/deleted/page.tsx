@@ -2,6 +2,7 @@ import Link from "next/link";
 import { EmptyState } from "@/components/EmptyState";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { withTransientRetry } from "@/core/db/query-retry";
 import { listDeletedMembers } from "@/features/members/queries";
 import { restoreMember } from "@/features/members/actions";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
@@ -24,7 +25,11 @@ export default async function DeletedMembersPage({
   }
 
   const supabase = await createClient();
-  const deleted = await listDeletedMembers(supabase, ctx.organization.id, ctx.currentBranch.id);
+  const deleted = await withTransientRetry(
+    supabase,
+    (client) => listDeletedMembers(client, ctx.organization.id, ctx.currentBranch!.id),
+    "dashboard/members/deleted",
+  );
   const branchSuffix = `?branch=${ctx.currentBranch.id}`;
 
   return (

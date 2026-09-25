@@ -3,6 +3,8 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
+import { Select } from "@/components/Select";
+import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import type { BroadcastMember, CommunicationGroup } from "@/features/communications/queries";
 import type { LiveWhatsAppTemplate } from "@/features/whatsapp/live-templates";
 import {
@@ -12,6 +14,17 @@ import {
   startGroupWhatsAppBroadcast,
   scheduleGroupWhatsAppBroadcast,
 } from "@/features/communications/broadcast-actions";
+import { drainWhatsAppQueueNow } from "@/app/dashboard/whatsapp/retry-actions";
+
+/** A named Meta template parameter whose value is a calendar date (e.g.
+ * "closed_date", "open_date", "start_date") gets a real date picker instead
+ * of a free-text field — a typed date like "26 september" is exactly the
+ * kind of inconsistent, ambiguous value a member-facing WhatsApp message
+ * should never carry. Positional (unnamed, {{1}}/{{2}}/…) parameters have no
+ * name to detect this from, so they stay free text. */
+function isDateParameterName(name: string): boolean {
+  return /date/i.test(name);
+}
 
 const AUTO_PARAMETERS = new Set([
   "name",
@@ -49,6 +62,10 @@ export function BroadcastGroupsPanel({
   const [values, setValues] = useState<Record<string, string>>({});
   const [sendMode, setSendMode] = useState<"now" | "schedule">("now");
   const [scheduledAtLocal, setScheduledAtLocal] = useState("");
+  // ISO ("YYYY-MM-DD") values backing the calendar inputs for date-shaped
+  // parameters — kept separate from `values`, which holds the formatted
+  // "27 Sep 2026" text actually sent to Meta as the template variable.
+  const [dateDrafts, setDateDrafts] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<{
     groupName: string;
     eligible: number;
@@ -103,7 +120,16 @@ export function BroadcastGroupsPanel({
         values,
       });
       if (!result.ok) return toast.error(result.error);
-      toast.success(result.message);
+      // Send this batch right away rather than leaving it queued for the
+      // once-daily cron — that's what let the run sit 'running' for hours
+      // and block the next broadcast on bulk_communication_runs_one_active.
+      const drain = await drainWhatsAppQueueNow();
+      if (drain.ok && drain.summary.sent > 0) {
+        toast.success(`${result.message} Sent ${drain.summary.sent} so far.`);
+      } else {
+        toast.success(result.message);
+      }
+      setPreview(null);
       router.refresh();
     });
   }
@@ -216,10 +242,13 @@ export function BroadcastGroupsPanel({
         </div>
         <label className="flex flex-col gap-1">
           <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">Audience</span>
-          <select value={groupId} onChange={(event) => { setGroupId(event.target.value); setPreview(null); }} className="min-h-[42px] border-[1.5px] border-line bg-paper px-3 text-[12px]">
-            <option value="">Select a saved audience</option>
-            {groups.map((group) => <option key={group.id} value={group.id}>{group.name} · {group.memberCount}</option>)}
-          </select>
+          <Select
+            value={groupId}
+            onChange={(next) => { setGroupId(next); setPreview(null); }}
+            options={groups.map((group) => ({ value: group.id, label: `${group.name} · ${group.memberCount}` }))}
+            placeholder="Select a saved audience"
+            aria-label="Audience"
+          />
         </label>
         {templateError ? (
           <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[11px] text-accent">
@@ -232,18 +261,16 @@ export function BroadcastGroupsPanel({
         ) : null}
         <label className="flex flex-col gap-1">
           <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">Approved Meta template</span>
-          <select
+          <Select
             value={templateIdentity}
-            onChange={(event) => { setTemplateIdentity(event.target.value); setValues({}); setPreview(null); }}
-            className="min-h-[42px] border-[1.5px] border-line bg-paper px-3 text-[12px]"
-          >
-            <option value="">Select a template</option>
-            {templates.map((template) => (
-              <option key={`${template.name}:${template.language}`} value={JSON.stringify([template.name, template.language])}>
-                {template.name} · {template.language} · {template.category}
-              </option>
-            ))}
-          </select>
+            onChange={(next) => { setTemplateIdentity(next); setValues({}); setDateDrafts({}); setPreview(null); }}
+            options={templates.map((template) => ({
+              value: JSON.stringify([template.name, template.language]),
+              label: `${template.name} · ${template.language} · ${template.category}`,
+            }))}
+            placeholder="Select a template"
+            aria-label="Approved Meta template"
+          />
         </label>
 
         {selectedTemplate ? (
@@ -252,18 +279,35 @@ export function BroadcastGroupsPanel({
           </div>
         ) : null}
 
-        {editableParameters.map((parameter) => (
-          <label key={parameter} className="flex flex-col gap-1">
-            <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">
-              {selectedTemplate?.parameterFormat === "named" ? parameter.replaceAll("_", " ") : `Variable {{${parameter}}}`}
-            </span>
-            <input
-              value={values[parameter] ?? ""}
-              onChange={(event) => { setValues((current) => ({ ...current, [parameter]: event.target.value })); setPreview(null); }}
-              className="min-h-[40px] border-[1.5px] border-line bg-paper px-3 text-[11.5px] outline-none focus:border-ink"
-            />
-          </label>
-        ))}
+        {editableParameters.map((parameter) => {
+          const isDateField = selectedTemplate?.parameterFormat === "named" && isDateParameterName(parameter);
+          return (
+            <label key={parameter} className="flex flex-col gap-1">
+              <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">
+                {selectedTemplate?.parameterFormat === "named" ? parameter.replaceAll("_", " ") : `Variable {{${parameter}}}`}
+              </span>
+              {isDateField ? (
+                <input
+                  type="date"
+                  value={dateDrafts[parameter] ?? ""}
+                  onChange={(event) => {
+                    const iso = event.target.value;
+                    setDateDrafts((current) => ({ ...current, [parameter]: iso }));
+                    setValues((current) => ({ ...current, [parameter]: iso ? formatIsoDateForDisplay(iso) : "" }));
+                    setPreview(null);
+                  }}
+                  className="min-h-[40px] border-[1.5px] border-line bg-paper px-3 text-[11.5px] outline-none focus:border-ink"
+                />
+              ) : (
+                <input
+                  value={values[parameter] ?? ""}
+                  onChange={(event) => { setValues((current) => ({ ...current, [parameter]: event.target.value })); setPreview(null); }}
+                  className="min-h-[40px] border-[1.5px] border-line bg-paper px-3 text-[11.5px] outline-none focus:border-ink"
+                />
+              )}
+            </label>
+          );
+        })}
 
         <div className="flex gap-1.5 border-[1.5px] border-line p-1">
           <button

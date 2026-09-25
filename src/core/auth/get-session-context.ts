@@ -97,7 +97,12 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
     if (claimsError) {
       console.error("[auth] getClaims() failed, redirecting to /login —", claimsError.message);
     }
-    redirect("/login");
+    // Same reasoning as proxy.ts's own redirect — this is normally a
+    // fallback (the proxy already catches an expired/missing session
+    // before a Server Component or Action gets this far), but a Server
+    // Action invoked directly can reach here first, so the login screen
+    // needs the same "why am I here" context either way.
+    redirect("/login?reason=session_expired");
   }
 
   // Two queries, issued together rather than one after another.
