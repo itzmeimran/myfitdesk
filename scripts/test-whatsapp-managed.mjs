@@ -182,7 +182,7 @@ await test("4: every managed template is approved, and the two production mappin
   const receipt = findManagedMappingForInternalKey("payment_success");
   assert.equal(receipt.metaTemplateName, "membership_payment_receipt");
   assert.equal(receipt.headerImage, "payment_receipt");
-  assert.equal(receipt.namedParameters.length, 9);
+  assert.equal(receipt.namedParameters.length, 10);
 });
 
 await test("5: every mapping without a real internal key is genuinely unsendable, and none invents named parameters", async () => {

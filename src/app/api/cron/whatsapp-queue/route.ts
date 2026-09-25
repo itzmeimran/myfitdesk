@@ -10,18 +10,11 @@ import { recordQueueDrain } from "@/features/whatsapp/observability";
  * /api/cron/whatsapp-reminders (which also drains a bounded amount right
  * after enqueuing) so a backlog larger than one run's
  * WHATSAPP_QUEUE_MAX_BATCHES_PER_RUN can be worked down without waiting for
- * tomorrow's daily discovery run.
+ * the next daily reminder-discovery run.
  *
- * This project's two existing crons (reminders, recurring-expenses) both
- * run once daily in vercel.json, which is the safe assumption for a Vercel
- * Hobby-plan deployment (cron frequency there is capped at once/day). If
- * this deployment is on a plan that allows more frequent schedules, add an
- * entry here at whatever interval fits the expected send volume (e.g. every
- * 5-15 minutes) — this route is intentionally idempotent and safe to call
- * as often as wanted: an empty queue is a fast no-op, and concurrent calls
- * can never double-process the same row (see claimWhatsAppQueueBatch).
- * Until then, calling it by hand (same Bearer CRON_SECRET as every other
- * cron route) is the way to force a backlog through sooner.
+ * vercel.json invokes this worker every five minutes. The route is
+ * intentionally idempotent: an empty queue is a fast no-op, and concurrent
+ * calls cannot double-process the same row (see claimWhatsAppQueueBatch).
  */
 
 const DEFAULT_BATCH_SIZE = 20;

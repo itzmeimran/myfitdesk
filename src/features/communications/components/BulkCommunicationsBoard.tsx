@@ -8,7 +8,6 @@ import { BULK_CATEGORIES, BULK_CATEGORY_LABELS, BULK_CATEGORY_HINTS } from "@/fe
 import type { BulkCategoryCounts, ChannelAvailability, BulkMessageTemplates, BulkRunRow } from "@/features/communications/queries";
 import { SendBulkMessageSheet } from "./SendBulkMessageSheet";
 import { TemplatesEditor } from "./TemplatesEditor";
-import { MessageTemplateLibrary } from "./MessageTemplateLibrary";
 
 export function BulkCommunicationsBoard({
   counts,
@@ -44,8 +43,6 @@ export function BulkCommunicationsBoard({
 
       <TemplatesEditor templates={templates} />
 
-      <MessageTemplateLibrary gymName={gymName} />
-
       <RecentRunsList runs={recentRuns} />
 
       {openCategory ? (
@@ -57,7 +54,7 @@ export function BulkCommunicationsBoard({
           total={counts[openCategory].total}
           eligible={counts[openCategory].eligible}
           availability={{
-            whatsapp: availability.whatsapp,
+            whatsapp: availability.whatsapp[openCategory],
             sms: availability.sms[openCategory],
           }}
           messageTemplate={templates[openCategory]}
@@ -131,7 +128,7 @@ function RecentRunsList({ runs }: { runs: BulkRunRow[] }) {
               <Icon size={ICON_SIZE.nav} className="flex-shrink-0 text-mute" aria-hidden />
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="text-[12.5px] font-bold">
-                  {BULK_CATEGORY_LABELS[run.category]} · {run.channel === "whatsapp" ? "WhatsApp" : "SMS"}
+                  {run.category === "broadcast" ? (run.templateName ?? "Broadcast") : BULK_CATEGORY_LABELS[run.category]} · {run.channel === "whatsapp" ? "WhatsApp" : "SMS"}
                 </span>
                 <span className="text-[10.5px] text-mute">
                   {new Date(run.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}

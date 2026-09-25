@@ -192,7 +192,16 @@ export async function sendAutoPaymentReceipt(
       max_attempts: 5,
       payload: { variables: [memberName, formatMinor(payment.amount_minor, payment.currency), params.gymName] },
     };
-    const dispatched = await dispatchQueuedWhatsAppMessage(supabase, row);
+    // A receipt is time-sensitive: the member is usually still at the desk.
+    // Make a small bounded set of inline attempts before handing it to the
+    // durable queue. Credits remain idempotent because every attempt reuses
+    // the same whatsapp_messages id. A rate-limit outcome is not spun on —
+    // the frequent queue worker is the correct recovery path for that.
+    let dispatched = await dispatchQueuedWhatsAppMessage(supabase, row);
+    for (let retry = 1; retry <= 2 && dispatched.outcome === "retrying"; retry += 1) {
+      await new Promise((resolve) => setTimeout(resolve, retry * 750));
+      dispatched = await dispatchQueuedWhatsAppMessage(supabase, { ...row, attempts: retry });
+    }
 
     if (dispatched.outcome === "sent") return { outcome: "sent", messageId: dispatched.messageId };
     if (dispatched.outcome === "skipped") return { outcome: "skipped", reason: "no_credits" };

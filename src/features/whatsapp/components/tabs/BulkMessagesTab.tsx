@@ -5,10 +5,14 @@ import {
   getBulkMessageTemplates,
   getChannelAvailability,
   listRecentBulkRuns,
+  listCommunicationGroups,
+  listBranchMembersForBroadcast,
   type BulkCategoryCounts,
   type BulkMessageTemplates,
   type ChannelAvailability,
   type BulkRunRow,
+  type CommunicationGroup,
+  type BroadcastMember,
 } from "@/features/communications/queries";
 import { getWhatsAppCreditSummary, getWhatsAppCreditRate } from "@/features/whatsapp/credits";
 import { WHATSAPP_TEMPLATES } from "@/features/whatsapp/templates";
@@ -16,6 +20,8 @@ import { BulkCommunicationsBoard } from "@/features/communications/components/Bu
 import type { BulkReminderCategory } from "@/core/membership/status";
 import { WarningIcon } from "@/core/ui/icons";
 import { EmptyState } from "@/components/EmptyState";
+import { getLiveWhatsAppTemplateCatalog, type LiveWhatsAppTemplate } from "@/features/whatsapp/live-templates";
+import { BroadcastGroupsPanel } from "@/features/communications/components/BroadcastGroupsPanel";
 
 type BulkMessagesData = {
   counts: Record<BulkReminderCategory, BulkCategoryCounts>;
@@ -23,6 +29,10 @@ type BulkMessagesData = {
   availability: ChannelAvailability;
   recentRuns: BulkRunRow[];
   whatsappCredits: { balance: number; rate: number };
+  groups: CommunicationGroup[];
+  broadcastMembers: BroadcastMember[];
+  broadcastTemplates: LiveWhatsAppTemplate[];
+  broadcastTemplateError: string | null;
 };
 
 type LoadResult = { ok: true; data: BulkMessagesData } | { ok: false; error: string };
@@ -41,11 +51,14 @@ async function loadBulkMessagesData(
 ): Promise<LoadResult> {
   try {
     const supabase = await createClient();
-    const [candidatesByCategory, templates, availability, recentRuns] = await Promise.all([
+    const [candidatesByCategory, templates, availability, recentRuns, groups, memberAudience, liveCatalog] = await Promise.all([
       listBulkReminderCandidates(supabase, organizationId, branchId, branchTimezone, gracePeriodDays),
       getBulkMessageTemplates(supabase, organizationId),
       getChannelAvailability(supabase, organizationId),
       listRecentBulkRuns(supabase, organizationId),
+      listCommunicationGroups(supabase, organizationId, branchId),
+      listBranchMembersForBroadcast(supabase, organizationId, branchId),
+      getLiveWhatsAppTemplateCatalog(supabase, organizationId),
     ]);
 
     const counts = Object.fromEntries(
@@ -62,7 +75,19 @@ async function loadBulkMessagesData(
 
     return {
       ok: true,
-      data: { counts, templates, availability, recentRuns, whatsappCredits: { balance, rate: utilityRate } },
+      data: {
+        counts,
+        templates,
+        availability,
+        recentRuns,
+        whatsappCredits: { balance, rate: utilityRate },
+        groups,
+        broadcastMembers: memberAudience.members,
+        broadcastTemplates: liveCatalog.ok
+          ? liveCatalog.templates.filter((template) => template.status === "APPROVED" && template.sendableByMyFitDesk)
+          : [],
+        broadcastTemplateError: liveCatalog.ok ? null : liveCatalog.error,
+      },
     };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "Something went wrong loading this screen." };
@@ -119,7 +144,7 @@ export async function BulkMessagesTab({
     );
   }
 
-  const { counts, templates, availability, recentRuns, whatsappCredits } = result.data;
+  const { counts, templates, availability, recentRuns, whatsappCredits, groups, broadcastMembers, broadcastTemplates, broadcastTemplateError } = result.data;
 
   return (
     <div className="flex flex-col gap-5">
@@ -136,6 +161,18 @@ export async function BulkMessagesTab({
         branchName={branchName}
         whatsappCredits={whatsappCredits}
       />
+      <div className="flex flex-col gap-3 border-t-[1.5px] border-line pt-5">
+        <h2 className="font-display text-[18px]">Audience broadcasts</h2>
+        <p className="text-[11.5px] text-mute">
+          Save a member group, choose an approved live Meta template, and queue one private message per eligible member.
+        </p>
+        <BroadcastGroupsPanel
+          groups={groups}
+          members={broadcastMembers}
+          templates={broadcastTemplates}
+          templateError={broadcastTemplateError}
+        />
+      </div>
     </div>
   );
 }

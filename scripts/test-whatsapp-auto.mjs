@@ -745,7 +745,7 @@ await test("P11: a receipt row is created already claimed, so the queue worker c
   // After a transient failure it is legitimately back in the queue; what
   // matters is that it was never insertable as 'queued' while the caller was
   // still about to dispatch it inline.
-  assert.equal(row.attempts, 1, "the inline attempt is recorded, so a later claim is attempt 2, not a duplicate first");
+  assert.equal(row.attempts, 3, "all three bounded inline attempts are recorded before the durable queue takes over");
 });
 
 // ════════════════════════════════════════════════════════════════════════════

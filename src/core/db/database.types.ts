@@ -762,8 +762,15 @@ export type Database = {
           branch_id: string;
           initiated_by: string;
           channel: "sms" | "whatsapp";
-          category: "due" | "expiring_soon" | "expired";
+          category: "due" | "expiring_soon" | "expired" | "broadcast";
           message_template: string;
+          audience_type: "status" | "group";
+          group_id: string | null;
+          meta_template_name: string | null;
+          template_language: string | null;
+          template_category: "utility" | "marketing" | "authentication" | null;
+          template_parameter_format: "named" | "positional" | null;
+          template_parameters: Record<string, unknown> | null;
           total_recipients: number;
           sent_count: number;
           failed_count: number;
@@ -778,8 +785,15 @@ export type Database = {
           branch_id: string;
           initiated_by: string;
           channel: "sms" | "whatsapp";
-          category: "due" | "expiring_soon" | "expired";
+          category: "due" | "expiring_soon" | "expired" | "broadcast";
           message_template: string;
+          audience_type?: "status" | "group";
+          group_id?: string | null;
+          meta_template_name?: string | null;
+          template_language?: string | null;
+          template_category?: "utility" | "marketing" | "authentication" | null;
+          template_parameter_format?: "named" | "positional" | null;
+          template_parameters?: Record<string, unknown> | null;
           total_recipients?: number;
           sent_count?: number;
           failed_count?: number;
@@ -799,7 +813,7 @@ export type Database = {
           subscription_id: string | null;
           member_name: string;
           phone_e164: string;
-          status: "pending" | "sending" | "sent" | "failed";
+          status: "pending" | "sending" | "sent" | "failed" | "skipped";
           error_message: string | null;
           provider_message_id: string | null;
           attempted_at: string | null;
@@ -817,13 +831,51 @@ export type Database = {
           subscription_id?: string | null;
           member_name: string;
           phone_e164: string;
-          status?: "pending" | "sending" | "sent" | "failed";
+          status?: "pending" | "sending" | "sent" | "failed" | "skipped";
           error_message?: string | null;
           provider_message_id?: string | null;
           attempted_at?: string | null;
           claimed_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["bulk_communication_recipients"]["Insert"]>;
+        Relationships: [];
+      };
+      communication_groups: {
+        Row: {
+          id: string;
+          organization_id: string;
+          branch_id: string;
+          name: string;
+          description: string | null;
+          created_by: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          branch_id: string;
+          name: string;
+          description?: string | null;
+          created_by: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["communication_groups"]["Insert"]>;
+        Relationships: [];
+      };
+      communication_group_members: {
+        Row: {
+          group_id: string;
+          organization_id: string;
+          member_id: string;
+          added_at: string;
+        };
+        Insert: {
+          group_id: string;
+          organization_id: string;
+          member_id: string;
+          added_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["communication_group_members"]["Insert"]>;
         Relationships: [];
       };
       notification_preferences: {
@@ -1003,6 +1055,8 @@ export type Database = {
            * from template_name (the literal Meta template name, which can
            * differ by sender_mode). Null for a pre-0075 row. */
           template_key: string | null;
+          bulk_run_id: string | null;
+          bulk_recipient_id: string | null;
         };
         Insert: {
           id?: string;
@@ -1034,6 +1088,8 @@ export type Database = {
           failed_at?: string | null;
           sender_mode?: "own_waba" | "managed" | null;
           template_key?: string | null;
+          bulk_run_id?: string | null;
+          bulk_recipient_id?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["whatsapp_messages"]["Insert"]>;
         Relationships: [];
@@ -2157,6 +2213,13 @@ export type Database = {
           p_recipient_ids: string[];
         };
         Returns: number;
+      };
+      /** migration 0084 — recomputes one bulk run's aggregate counters from
+       * its recipient rows. Used by the WhatsApp queue worker after each
+       * terminal recipient outcome so campaign progress is server-owned. */
+      refresh_bulk_communication_run: {
+        Args: { p_run_id: string };
+        Returns: undefined;
       };
       claim_whatsapp_queue_batch: {
         Args: {

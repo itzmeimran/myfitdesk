@@ -32,7 +32,7 @@ import { recordManagedWebhookSubscriptionOutcome } from "@/features/whatsapp/obs
  * now" and never fall through to attempting a call anyway.
  */
 export type ResolvedWhatsAppSender =
-  | { mode: "own_waba"; phoneNumberId: string; accessToken: string }
+  | { mode: "own_waba"; phoneNumberId: string; accessToken: string; wabaId?: string | null }
   | { mode: "managed"; phoneNumberId: string; accessToken: string; wabaId: string | null }
   | { mode: "none"; reason: string };
 
@@ -105,7 +105,7 @@ export async function resolveWhatsAppSender(
 ): Promise<ResolvedWhatsAppSender> {
   const { data: integration, error } = await supabase
     .from("whatsapp_integrations")
-    .select("status, phone_number_id")
+    .select("status, phone_number_id, waba_id")
     .eq("organization_id", organizationId)
     .maybeSingle();
 
@@ -117,7 +117,12 @@ export async function resolveWhatsAppSender(
     try {
       const secret = await loadWhatsAppSecret(supabase, organizationId);
       const { accessToken } = await resolveSendCredentials(secret);
-      return { mode: "own_waba", phoneNumberId: integration.phone_number_id, accessToken };
+      return {
+        mode: "own_waba",
+        phoneNumberId: integration.phone_number_id,
+        accessToken,
+        wabaId: integration.waba_id,
+      };
     } catch (err) {
       // A row marked 'connected' with no actually-usable credential is a
       // corrupted state, not "no sender at all" — fall through to the

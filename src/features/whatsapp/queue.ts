@@ -64,7 +64,37 @@ export type QueuedMessageRow = {
   attempts: number;
   max_attempts: number;
   payload: Record<string, unknown> | null;
+  bulk_run_id?: string | null;
+  bulk_recipient_id?: string | null;
 };
+
+type BroadcastTemplatePayload = {
+  name: string;
+  language: string;
+  parameterFormat: "named" | "positional";
+  namedVariables?: Record<string, string>;
+  positionalValues?: string[];
+};
+
+function readBroadcastTemplatePayload(payload: Record<string, unknown> | null): BroadcastTemplatePayload | null {
+  const raw = payload?.broadcastTemplate;
+  if (!raw || typeof raw !== "object") return null;
+  const value = raw as Record<string, unknown>;
+  if (typeof value.name !== "string" || typeof value.language !== "string") return null;
+  if (value.parameterFormat !== "named" && value.parameterFormat !== "positional") return null;
+  return {
+    name: value.name,
+    language: value.language,
+    parameterFormat: value.parameterFormat,
+    namedVariables:
+      value.namedVariables && typeof value.namedVariables === "object"
+        ? (value.namedVariables as Record<string, string>)
+        : undefined,
+    positionalValues: Array.isArray(value.positionalValues)
+      ? value.positionalValues.filter((entry): entry is string => typeof entry === "string")
+      : undefined,
+  };
+}
 
 /**
  * Claims up to `batchSize` currently-due rows for processing, via the
@@ -127,7 +157,7 @@ export type DispatchOutcome =
   | { outcome: "sent"; messageId: string }
   | { outcome: "retrying"; nextAttemptAt: string }
   | { outcome: "failed"; error: string }
-  | { outcome: "skipped"; error: string }
+  | { outcome: "skipped"; error: string; insufficientCredits: boolean }
   | { outcome: "rate_limited" };
 
 /**
@@ -149,14 +179,47 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
   // the next) picks it back up exactly as it was.
   if (!(await checkRateLimit(`whatsapp:send:${row.organization_id}`, 30, 60 * 1000))) {
     await supabase.from("whatsapp_messages").update({ status: "queued" }).eq("id", row.id);
+    if (row.bulk_recipient_id) {
+      await supabase.from("bulk_communication_recipients").update({ status: "pending", claimed_at: null }).eq("id", row.bulk_recipient_id);
+    }
     return { outcome: "rate_limited" };
   }
+
+  if (row.bulk_recipient_id) {
+    await supabase
+      .from("bulk_communication_recipients")
+      .update({ status: "sending", claimed_at: nowIso })
+      .eq("id", row.bulk_recipient_id);
+  }
+
+  const finishBulkRecipient = async (
+    status: "sent" | "failed" | "skipped" | "pending",
+    errorMessage: string | null = null,
+    providerMessageId: string | null = null,
+  ) => {
+    if (!row.bulk_recipient_id) return;
+    await supabase
+      .from("bulk_communication_recipients")
+      .update({
+        status,
+        error_message: errorMessage,
+        provider_message_id: providerMessageId,
+        attempted_at: status === "pending" ? null : new Date().toISOString(),
+        claimed_at: null,
+      })
+      .eq("id", row.bulk_recipient_id);
+    if (row.bulk_run_id && status !== "pending") {
+      const { error } = await supabase.rpc("refresh_bulk_communication_run", { p_run_id: row.bulk_run_id });
+      if (error) console.error("Failed to refresh WhatsApp broadcast progress", error.message);
+    }
+  };
 
   const fail = async (error: string, errorCode: string | null = null): Promise<DispatchOutcome> => {
     await supabase
       .from("whatsapp_messages")
       .update({ status: "failed", failed_at: nowIso, attempts: attemptNumber, error_code: errorCode, error_message: error })
       .eq("id", row.id);
+    await finishBulkRecipient("failed", error);
     return { outcome: "failed", error };
   };
 
@@ -168,12 +231,13 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
    * rescue that reminder (the unique indexes in migration 0069 exclude
    * status='skipped' precisely so it can be legitimately re-created).
    */
-  const skip = async (error: string): Promise<DispatchOutcome> => {
+  const skip = async (error: string, insufficientCredits = false): Promise<DispatchOutcome> => {
     await supabase
       .from("whatsapp_messages")
       .update({ status: "skipped", failed_at: nowIso, error_message: error, next_attempt_at: null })
       .eq("id", row.id);
-    return { outcome: "skipped", error };
+    await finishBulkRecipient("skipped", error);
+    return { outcome: "skipped", error, insufficientCredits };
   };
 
   const retry = async (error: string, errorCode: string | null): Promise<DispatchOutcome> => {
@@ -182,6 +246,7 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
       .from("whatsapp_messages")
       .update({ status: "queued", attempts: attemptNumber, next_attempt_at: nextAttemptAt, error_code: errorCode, error_message: error })
       .eq("id", row.id);
+    await finishBulkRecipient("pending");
     return { outcome: "retrying", nextAttemptAt };
   };
 
@@ -233,10 +298,11 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
   // "membership_expiry_reminder"), which WHATSAPP_TEMPLATES has no entry
   // for at all. Rows written before 0075 fall back to the old
   // name-matching lookup.
+  const broadcastTemplate = readBroadcastTemplatePayload(row.payload);
   const templateKey =
     (row.template_key as WhatsAppTemplateKey | null) ??
     (Object.keys(WHATSAPP_TEMPLATES) as WhatsAppTemplateKey[]).find((key) => WHATSAPP_TEMPLATES[key].name === row.template_name);
-  if (!templateKey) return fail(`Unknown WhatsApp template "${row.template_name}".`);
+  if (!templateKey && !broadcastTemplate) return fail(`Unknown WhatsApp template "${row.template_name}".`);
 
   const rawVariables = row.payload && Array.isArray((row.payload as { variables?: unknown }).variables)
     ? ((row.payload as { variables: unknown[] }).variables as string[])
@@ -246,11 +312,22 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
       ? ((row.payload as { namedVariables: Record<string, string> }).namedVariables ?? undefined)
       : undefined;
 
-  const resolved = resolveTemplatePayload(templateKey, sender, {
-    variables: rawVariables,
-    namedVariables: rawNamedVariables,
-    category: row.category,
-  });
+  const resolved = broadcastTemplate
+    ? {
+        ok: true as const,
+        metaTemplateName: broadcastTemplate.name,
+        metaLanguage: broadcastTemplate.language,
+        category: row.category,
+        parameterFormat: broadcastTemplate.parameterFormat,
+        positionalValues: broadcastTemplate.positionalValues ?? null,
+        namedValues: broadcastTemplate.namedVariables ?? null,
+        headerImage: undefined,
+      }
+    : resolveTemplatePayload(templateKey as WhatsAppTemplateKey, sender, {
+        variables: rawVariables,
+        namedVariables: rawNamedVariables,
+        category: row.category,
+      });
   if (!resolved.ok) {
     // A managed mapping that isn't approved yet is the same shape as
     // "never attempted, never charged" as insufficient credits — retrying
@@ -343,7 +420,7 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
     // happens first so a configuration mismatch never costs the gym.
     if (row.attempts === 0) {
       const credit = await consumeWhatsAppCredits(supabase, row.organization_id, row.id, resolved.category);
-      if (!credit.ok) return credit.insufficientCredits ? skip(credit.error) : fail(credit.error);
+      if (!credit.ok) return credit.insufficientCredits ? skip(credit.error, true) : fail(credit.error);
     }
 
     // The one template with an IMAGE header: build the receipt card and
@@ -387,7 +464,7 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
         parameterFormat = "named";
       } else if (liveTemplate) {
         const expectedCount = getTemplateBodyParameterCount(liveTemplate);
-        const configuredOrder = findManagedMappingForInternalKey(templateKey)?.namedParameters ?? [];
+        const configuredOrder = findManagedMappingForInternalKey(templateKey as WhatsAppTemplateKey)?.namedParameters ?? [];
         if (configuredOrder.length < expectedCount) {
           throw new MetaGraphError(
             `The approved receipt template expects ${expectedCount} body variables, but only ${configuredOrder.length} are configured.`,
@@ -437,6 +514,8 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
         sender_mode: sender.mode,
       })
       .eq("id", row.id);
+
+    await finishBulkRecipient("sent", null, result.metaMessageId);
 
     return { outcome: "sent", messageId: result.metaMessageId };
   } catch (err) {
@@ -511,7 +590,7 @@ export async function drainWhatsAppQueue(
       else if (outcome.outcome === "retrying") summary.retrying += 1;
       else if (outcome.outcome === "skipped") {
         summary.skipped += 1;
-        creditExhausted.add(row.organization_id);
+        if (outcome.insufficientCredits) creditExhausted.add(row.organization_id);
       } else if (outcome.outcome === "rate_limited") {
         summary.rateLimited += 1;
         rateLimitedInBatch += 1;

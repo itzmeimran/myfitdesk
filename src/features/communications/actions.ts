@@ -13,6 +13,8 @@ import { smsTemplateIdFor } from "@/core/sms/config";
 import { sendTemplateSms } from "@/core/sms/msg91";
 import { sendWhatsAppMessage } from "@/features/whatsapp/messaging-service";
 import { WHATSAPP_TEMPLATES, type WhatsAppTemplateKey } from "@/features/whatsapp/templates";
+import { getLiveWhatsAppTemplateCatalog, type LiveWhatsAppTemplate } from "@/features/whatsapp/live-templates";
+import { findManagedMappingForInternalKey } from "@/features/whatsapp/meta-managed-templates";
 import { getWhatsAppCreditRate, getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
 import {
   listBulkReminderCandidates,
@@ -97,6 +99,25 @@ export async function startBulkCommunication(input: {
 
   const supabase = await createClient();
 
+  const whatsappTemplateKey: WhatsAppTemplateKey =
+    category === "due" ? "membership_due" : category === "expired" ? "membership_expired" : "membership_expiry";
+  let liveWhatsAppTemplate: LiveWhatsAppTemplate | null = null;
+
+  if (channel === "whatsapp") {
+    const catalog = await getLiveWhatsAppTemplateCatalog(supabase, ctx.organization.id);
+    if (!catalog.ok) return { ok: false, error: catalog.error };
+    const metaName =
+      catalog.senderMode === "managed"
+        ? findManagedMappingForInternalKey(whatsappTemplateKey)?.metaTemplateName
+        : WHATSAPP_TEMPLATES[whatsappTemplateKey].name;
+    liveWhatsAppTemplate = catalog.templates.find(
+      (template) => template.name === metaName && template.status === "APPROVED" && template.sendableByMyFitDesk,
+    ) ?? null;
+    if (!liveWhatsAppTemplate) {
+      return { ok: false, error: `The ${BULK_CATEGORY_LABELS[category]} WhatsApp template is not approved and sendable on the active Meta account.` };
+    }
+  }
+
   if (channel === "sms" && !smsTemplateIdFor(category)) {
     return { ok: false, error: `SMS isn't configured for ${BULK_CATEGORY_LABELS[category].toLowerCase()} yet.` };
   }
@@ -137,11 +158,9 @@ export async function startBulkCommunication(input: {
   // refusal, but a client that skipped straight to this action would still
   // be refused here.
   if (channel === "whatsapp") {
-    const templateKey: WhatsAppTemplateKey =
-      category === "due" ? "membership_due" : category === "expired" ? "membership_expired" : "membership_expiry";
     const [{ balance }, rate] = await Promise.all([
       getWhatsAppCreditSummary(supabase, ctx.organization.id),
-      getWhatsAppCreditRate(supabase, WHATSAPP_TEMPLATES[templateKey].category),
+      getWhatsAppCreditRate(supabase, liveWhatsAppTemplate!.category),
     ]);
     const required = eligible.length * rate;
     if (required > balance) {
@@ -162,7 +181,11 @@ export async function startBulkCommunication(input: {
       initiated_by: ctx.userId,
       channel,
       category,
-      message_template: templates[category],
+      message_template: channel === "whatsapp" ? liveWhatsAppTemplate!.body || liveWhatsAppTemplate!.name : templates[category],
+      meta_template_name: liveWhatsAppTemplate?.name ?? null,
+      template_language: liveWhatsAppTemplate?.language ?? null,
+      template_category: liveWhatsAppTemplate?.category ?? null,
+      template_parameter_format: liveWhatsAppTemplate?.parameterFormat ?? null,
       total_recipients: eligible.length,
       skipped_no_phone_count: skippedNoPhone,
     })
@@ -188,15 +211,65 @@ export async function startBulkCommunication(input: {
     phone_e164: c.phone,
   }));
 
-  const { error: recipientsError } = await supabase.from("bulk_communication_recipients").insert(recipientRows);
-  if (recipientsError) {
+  const { data: createdRecipients, error: recipientsError } = await supabase
+    .from("bulk_communication_recipients")
+    .insert(recipientRows)
+    .select("id, member_id");
+  if (recipientsError || !createdRecipients) {
     // Don't leave an empty, permanently-'running' row sitting under the
     // unique index and blocking every future attempt at this category.
     await supabase.from("bulk_communication_runs").delete().eq("id", run.id);
-    return { ok: false, error: `Couldn't queue recipients: ${recipientsError.message}` };
+    return { ok: false, error: `Couldn't queue recipients: ${recipientsError?.message ?? "unknown error"}` };
+  }
+
+  if (channel === "whatsapp") {
+    const candidateByMember = new Map(eligible.map((candidate) => [candidate.memberId, candidate]));
+    const messageRows = createdRecipients.map((recipient) => {
+      const candidate = candidateByMember.get(recipient.member_id)!;
+      const variables =
+        whatsappTemplateKey === "membership_due"
+          ? [candidate.name, ctx.organization.name]
+          : [candidate.name, ctx.organization.name, candidate.endDate ? formatIsoDateForDisplay(candidate.endDate) : ""];
+      const namedVariables =
+        whatsappTemplateKey === "membership_expiry"
+          ? {
+              name: candidate.name,
+              plan_name: candidate.planName ?? "Membership",
+              gym_name: ctx.organization.name,
+              date: candidate.endDate ? formatIsoDateForDisplay(candidate.endDate) : "",
+              contact_gym_name: ctx.organization.name,
+            }
+          : undefined;
+      return {
+        organization_id: ctx.organization.id,
+        member_id: candidate.memberId,
+        subscription_id: candidate.subscriptionId,
+        phone_number_e164: candidate.phone,
+        template_name: WHATSAPP_TEMPLATES[whatsappTemplateKey].name,
+        template_key: whatsappTemplateKey,
+        message_type: "template" as const,
+        status: "queued" as const,
+        category: liveWhatsAppTemplate!.category,
+        origin: "bulk" as const,
+        bulk_run_id: run.id,
+        bulk_recipient_id: recipient.id,
+        payload: { variables, namedVariables },
+        max_attempts: 5,
+      };
+    });
+    const { error: queueError } = await supabase.from("whatsapp_messages").insert(messageRows);
+    if (queueError) {
+      await supabase
+        .from("bulk_communication_recipients")
+        .update({ status: "failed", error_message: queueError.message, attempted_at: new Date().toISOString() })
+        .eq("run_id", run.id);
+      await supabase.rpc("refresh_bulk_communication_run", { p_run_id: run.id });
+      return { ok: false, error: `Couldn't enqueue the WhatsApp campaign: ${queueError.message}` };
+    }
   }
 
   revalidatePath("/dashboard/communications");
+  revalidatePath("/dashboard/whatsapp");
   return { ok: true, runId: run.id, total: eligible.length, skippedNoPhone };
 }
 
@@ -221,12 +294,9 @@ const RATE_LIMIT: Record<Channel, { limit: number; windowMs: number }> = {
 };
 
 /**
- * Processes one small chunk of a run's still-pending recipients and reports
- * progress. Not a background job — this app has no queue/worker
- * infrastructure (see CLAUDE.md) — instead the client polls this
- * repeatedly (see BulkSendPanel) until `done`, which is what keeps a run of
- * any size from ever risking a single request timing out and also gives
- * req 6's "show sending progress" its data.
+ * Processes one small SMS chunk and reports progress. WhatsApp runs are
+ * only summarized here: their delivery is owned by whatsapp_messages and
+ * the background queue worker, so closing the browser cannot stop them.
  *
  * The claim itself (`status = 'pending' -> 'sending'` in one UPDATE) is what
  * makes a duplicate/concurrent call for the same run safe: only rows still
@@ -251,6 +321,13 @@ export async function processBulkCommunicationBatch(runId: string): Promise<Bulk
     .maybeSingle();
   if (runError) return { error: runError.message };
   if (!run) return { error: "This bulk send couldn't be found." };
+
+  // General broadcasts are owned by the durable WhatsApp queue worker.
+  // This legacy polling action remains the SMS/status-reminder worker only;
+  // narrowing here also protects the category-specific template code below.
+  if (run.category === "broadcast" || run.channel === "whatsapp") {
+    return summarize(supabase, run);
+  }
 
   if (run.status !== "running") {
     return summarize(supabase, run);
@@ -323,6 +400,7 @@ export async function processBulkCommunicationBatch(runId: string): Promise<Bulk
   }
 
   revalidatePath("/dashboard/communications");
+  revalidatePath("/dashboard/whatsapp");
   return summarize(supabase, run);
 }
 
