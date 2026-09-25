@@ -3,6 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
+import { Select } from "@/components/Select";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import type { BroadcastMember, CommunicationGroup } from "@/features/communications/queries";
 import type { LiveWhatsAppTemplate } from "@/features/whatsapp/live-templates";
@@ -217,10 +218,13 @@ export function BroadcastGroupsPanel({
         </div>
         <label className="flex flex-col gap-1">
           <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">Audience</span>
-          <select value={groupId} onChange={(event) => { setGroupId(event.target.value); setPreview(null); }} className="min-h-[42px] border-[1.5px] border-line bg-paper px-3 text-[12px]">
-            <option value="">Select a saved audience</option>
-            {groups.map((group) => <option key={group.id} value={group.id}>{group.name} · {group.memberCount}</option>)}
-          </select>
+          <Select
+            value={groupId}
+            onChange={(next) => { setGroupId(next); setPreview(null); }}
+            options={groups.map((group) => ({ value: group.id, label: `${group.name} · ${group.memberCount}` }))}
+            placeholder="Select a saved audience"
+            aria-label="Audience"
+          />
         </label>
         {templateError ? (
           <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[11px] text-accent">
@@ -233,18 +237,16 @@ export function BroadcastGroupsPanel({
         ) : null}
         <label className="flex flex-col gap-1">
           <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">Approved Meta template</span>
-          <select
+          <Select
             value={templateIdentity}
-            onChange={(event) => { setTemplateIdentity(event.target.value); setValues({}); setDateDrafts({}); setPreview(null); }}
-            className="min-h-[42px] border-[1.5px] border-line bg-paper px-3 text-[12px]"
-          >
-            <option value="">Select a template</option>
-            {templates.map((template) => (
-              <option key={`${template.name}:${template.language}`} value={JSON.stringify([template.name, template.language])}>
-                {template.name} · {template.language} · {template.category}
-              </option>
-            ))}
-          </select>
+            onChange={(next) => { setTemplateIdentity(next); setValues({}); setDateDrafts({}); setPreview(null); }}
+            options={templates.map((template) => ({
+              value: JSON.stringify([template.name, template.language]),
+              label: `${template.name} · ${template.language} · ${template.category}`,
+            }))}
+            placeholder="Select a template"
+            aria-label="Approved Meta template"
+          />
         </label>
 
         {selectedTemplate ? (
