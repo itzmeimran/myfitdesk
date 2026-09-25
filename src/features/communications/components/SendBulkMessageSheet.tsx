@@ -11,6 +11,7 @@ import type { BulkReminderCategory } from "@/core/membership/status";
 import { startBulkCommunication, processBulkCommunicationBatch } from "@/features/communications/actions";
 import { renderBulkMessage } from "@/features/communications/templates";
 import { WHATSAPP_TEMPLATES } from "@/features/whatsapp/templates";
+import { drainWhatsAppQueueNow } from "@/app/dashboard/whatsapp/retry-actions";
 
 type Channel = "sms" | "whatsapp";
 
@@ -128,8 +129,19 @@ export function SendBulkMessageSheet({
     runIdRef.current = result.runId;
     setProgress({ sent: 0, failed: 0, pending: result.total, total: result.total });
     if (channel === "whatsapp") {
+      // Send this batch right away rather than leaving it queued for the
+      // once-daily cron — otherwise the run sits 'running' for hours and
+      // blocks the next same-category WhatsApp send on
+      // bulk_communication_runs_one_active.
+      const drain = await drainWhatsAppQueueNow();
       router.refresh();
-      toast.success(`Queued ${result.total} WhatsApp message${result.total === 1 ? "" : "s"}. Delivery continues in the background.`);
+      toast.success(
+        drain.ok && drain.summary.sent >= result.total
+          ? `Sent to all ${result.total} member${result.total === 1 ? "" : "s"}.`
+          : drain.ok && drain.summary.sent > 0
+            ? `Queued ${result.total} WhatsApp message${result.total === 1 ? "" : "s"}. ${drain.summary.sent} sent so far — the rest continue automatically.`
+            : `Queued ${result.total} WhatsApp message${result.total === 1 ? "" : "s"}. Delivery continues in the background.`,
+      );
       onClose();
       return;
     }

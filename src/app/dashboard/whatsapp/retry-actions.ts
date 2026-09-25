@@ -5,7 +5,7 @@ import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createServiceClient } from "@/core/db/service-client";
 import { checkRateLimit } from "@/core/rate-limit";
-import { dispatchQueuedWhatsAppMessage, type QueuedMessageRow } from "@/features/whatsapp/queue";
+import { dispatchQueuedWhatsAppMessage, drainWhatsAppQueue, type DrainQueueSummary, type QueuedMessageRow } from "@/features/whatsapp/queue";
 
 /**
  * "Retry now" for one stuck/failed WhatsApp message, from the Message
@@ -109,4 +109,44 @@ export async function retryWhatsAppMessage(messageId: string): Promise<RetryWhat
   if (outcome.outcome === "sent" || outcome.outcome === "retrying") return { error: null };
   if (outcome.outcome === "rate_limited") return { error: "WhatsApp is sending too fast right now. Try again in a minute." };
   return { error: outcome.error };
+}
+
+export type DrainWhatsAppQueueResult = { ok: true; summary: DrainQueueSummary } | { ok: false; error: string };
+
+/**
+ * Drains a bounded slice of the WhatsApp send queue right now, instead of
+ * waiting for /api/cron/whatsapp-queue (Vercel Cron runs that once daily on
+ * this deployment — see vercel.json). A bulk reminder or broadcast used to
+ * only INSERT its whatsapp_messages rows and rely entirely on that daily
+ * cron to ever dispatch them, which left the owning bulk_communication_runs
+ * row sitting 'running' for up to 24 hours after every send — and while it
+ * sat 'running', bulk_communication_runs_one_active (migration 0059)
+ * refused every subsequent broadcast/reminder for that same org/branch/
+ * category/channel with a raw duplicate-key error. Calling this right after
+ * queuing (see BroadcastGroupsPanel.tsx and SendBulkMessageSheet.tsx) sends
+ * a normal-sized batch immediately and lets the run actually complete.
+ *
+ * Lives outside features/** for the same reason retryWhatsAppMessage does:
+ * claim_whatsapp_queue_batch (migration 0063) is service_role-execute-only —
+ * `authenticated` has no grant at all — so draining needs the service
+ * client. Bounded to at most 200 messages (10 batches of 20) so this stays
+ * inside an interactive request's own time budget; anything left over is
+ * picked up by the next call here, or by the daily cron.
+ */
+export async function drainWhatsAppQueueNow(): Promise<DrainWhatsAppQueueResult> {
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") return { ok: false, error: "Only an owner can process the WhatsApp queue." };
+  if (!(await checkRateLimit(`whatsapp:drain:${ctx.organization.id}`, 10, 60_000))) {
+    return { ok: false, error: "Too many requests. Wait a moment and try again." };
+  }
+
+  const service = createServiceClient();
+  try {
+    const summary = await drainWhatsAppQueue(service, { batchSize: 20, maxBatches: 10 });
+    revalidatePath("/dashboard/whatsapp");
+    revalidatePath("/dashboard/communications");
+    return { ok: true, summary };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Couldn't process the WhatsApp queue." };
+  }
 }

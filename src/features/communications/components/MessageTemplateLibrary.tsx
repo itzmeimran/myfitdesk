@@ -2,6 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { Sheet } from "@/components/Sheet";
+import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import {
   CopyIcon,
   ConfirmIcon,
@@ -25,6 +26,14 @@ import {
 } from "../template-library";
 
 const fieldClass = "border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink";
+
+/** A free-text placeholder whose key names a calendar date (e.g. "date",
+ * "close_date", "open_date" — see template-library.ts) gets a real date
+ * picker instead of a text field, so a message never carries an ambiguous,
+ * inconsistently-typed date like "26 september". */
+function isDatePlaceholder(key: string): boolean {
+  return /date/i.test(key);
+}
 
 type Recipient = { id: string; name: string; phone: string | null };
 
@@ -118,6 +127,10 @@ function TemplateComposerSheet({
   const [memberName, setMemberName] = useState("");
   const [gym, setGym] = useState(gymName);
   const [values, setValues] = useState<Record<string, string>>({});
+  // ISO ("YYYY-MM-DD") values backing the calendar inputs for date-shaped
+  // placeholders — `values` itself holds the formatted "27 Sep 2026" text
+  // that actually appears in the rendered message.
+  const [dateDrafts, setDateDrafts] = useState<Record<string, string>>({});
   const [copied, setCopied] = useState(false);
 
   // "Multiple members" audience state.
@@ -228,15 +241,30 @@ function TemplateComposerSheet({
 
         {template.placeholders.length > 0 ? (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {template.placeholders.map((key) => (
-              <input
-                key={key}
-                value={values[key] ?? ""}
-                onChange={(e) => setValues((prev) => ({ ...prev, [key]: e.target.value }))}
-                placeholder={placeholderLabel(key)}
-                className={fieldClass}
-              />
-            ))}
+            {template.placeholders.map((key) =>
+              isDatePlaceholder(key) ? (
+                <input
+                  key={key}
+                  type="date"
+                  value={dateDrafts[key] ?? ""}
+                  onChange={(e) => {
+                    const iso = e.target.value;
+                    setDateDrafts((prev) => ({ ...prev, [key]: iso }));
+                    setValues((prev) => ({ ...prev, [key]: iso ? formatIsoDateForDisplay(iso) : "" }));
+                  }}
+                  aria-label={placeholderLabel(key)}
+                  className={fieldClass}
+                />
+              ) : (
+                <input
+                  key={key}
+                  value={values[key] ?? ""}
+                  onChange={(e) => setValues((prev) => ({ ...prev, [key]: e.target.value }))}
+                  placeholder={placeholderLabel(key)}
+                  className={fieldClass}
+                />
+              ),
+            )}
           </div>
         ) : null}
 

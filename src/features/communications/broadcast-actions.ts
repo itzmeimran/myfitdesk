@@ -249,14 +249,33 @@ export async function startGroupWhatsAppBroadcast(input: {
   if (!(await checkRateLimit(`whatsapp:broadcast:${ctx.organization.id}`, 3, 60_000))) {
     return { ok: false, error: "Too many broadcasts were started recently. Wait a minute and try again." };
   }
+  const currentBranch = ctx.currentBranch;
 
+  // Never let an unexpected error escape uncaught from a Server Action — an
+  // uncaught throw here surfaces to the caller as a rejected promise inside
+  // startTransition, which React can treat as a render-time error and trip
+  // the nearest error boundary (dashboard/error.tsx's "Reconnecting…"
+  // auto-retry) instead of the plain toast a failed broadcast should show.
+  try {
+    return await runGroupWhatsAppBroadcast(parsed.data, ctx, currentBranch);
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Couldn't create the broadcast." };
+  }
+}
+
+async function runGroupWhatsAppBroadcast(
+  parsedData: z.infer<typeof startBroadcastSchema>,
+  ctx: Awaited<ReturnType<typeof getSessionContext>>,
+  currentBranch: NonNullable<Awaited<ReturnType<typeof getSessionContext>>["currentBranch"]>,
+): Promise<BroadcastActionResult> {
+  const parsed = { data: parsedData };
   const supabase = await createClient();
   const { data: group, error: groupError } = await supabase
     .from("communication_groups")
     .select("id, name, branch_id")
     .eq("id", parsed.data.groupId)
     .eq("organization_id", ctx.organization.id)
-    .eq("branch_id", ctx.currentBranch.id)
+    .eq("branch_id", currentBranch.id)
     .maybeSingle();
   if (groupError || !group) return { ok: false, error: "This communication group couldn't be found." };
 
@@ -284,7 +303,7 @@ export async function startGroupWhatsAppBroadcast(input: {
     .from("members")
     .select("id, first_name, last_name, phone_e164, whatsapp_opt_out")
     .eq("organization_id", ctx.organization.id)
-    .eq("branch_id", ctx.currentBranch.id)
+    .eq("branch_id", currentBranch.id)
     .is("deleted_at", null)
     .in("id", memberIds);
   if (membersError) return { ok: false, error: `Couldn't load recipients: ${membersError.message}` };
@@ -307,21 +326,32 @@ export async function startGroupWhatsAppBroadcast(input: {
     };
   }
 
-  // Validate the supplied variables once before writing any campaign rows.
-  const sample = eligible[0];
-  const sampleName = `${sample.first_name} ${sample.last_name ?? ""}`.trim() || "Member";
-  const validation = buildBroadcastVariables(template, parsed.data.values, {
-    memberName: sampleName,
-    gymName: ctx.organization.name,
-    branchName: ctx.currentBranch.name,
-  });
-  if ("error" in validation) return { ok: false, error: validation.error };
+  // Validate EVERY recipient's variables up front, before writing anything.
+  // The previous version only checked a sample member and re-derived each
+  // real recipient's variables later, inside the messageRows .map() below,
+  // throwing uncaught on the first member that failed — by then the run and
+  // recipient rows already existed in the database with no whatsapp_messages
+  // ever queued for them, leaving an empty campaign permanently stuck
+  // 'running' with nothing left to ever complete it. That stuck row is what
+  // then made every subsequent broadcast for this org/branch/category/
+  // channel fail on bulk_communication_runs_one_active.
+  const memberVariables = new Map<string, { namedVariables?: Record<string, string>; positionalValues?: string[] }>();
+  for (const member of eligible) {
+    const memberName = `${member.first_name} ${member.last_name ?? ""}`.trim() || "Member";
+    const validation = buildBroadcastVariables(template, parsed.data.values, {
+      memberName,
+      gymName: ctx.organization.name,
+      branchName: currentBranch.name,
+    });
+    if ("error" in validation) return { ok: false, error: validation.error };
+    memberVariables.set(member.id, validation);
+  }
 
   const { data: run, error: runError } = await supabase
     .from("bulk_communication_runs")
     .insert({
       organization_id: ctx.organization.id,
-      branch_id: ctx.currentBranch.id,
+      branch_id: currentBranch.id,
       initiated_by: ctx.userId,
       channel: "whatsapp",
       category: "broadcast",
@@ -338,7 +368,19 @@ export async function startGroupWhatsAppBroadcast(input: {
     })
     .select("id")
     .single();
-  if (runError || !run) return { ok: false, error: `Couldn't create the broadcast: ${runError?.message ?? "unknown error"}` };
+  if (runError || !run) {
+    // bulk_communication_runs_one_active (migration 0059) is what actually
+    // blocks a second concurrent broadcast for this org/branch/category/
+    // channel — surface it as the reason it is, never the raw Postgres
+    // constraint-violation text.
+    if (runError?.code === "23505") {
+      return {
+        ok: false,
+        error: "A WhatsApp broadcast is already in progress for this branch. Wait for it to finish (check Message History), then try again.",
+      };
+    }
+    return { ok: false, error: `Couldn't create the broadcast: ${runError?.message ?? "unknown error"}` };
+  }
 
   const { data: recipientRows, error: recipientError } = await supabase
     .from("bulk_communication_recipients")
@@ -360,13 +402,7 @@ export async function startGroupWhatsAppBroadcast(input: {
   const memberById = new Map(eligible.map((member) => [member.id, member]));
   const messageRows = recipientRows.map((recipient) => {
     const member = memberById.get(recipient.member_id)!;
-    const memberName = `${member.first_name} ${member.last_name ?? ""}`.trim() || "Member";
-    const variables = buildBroadcastVariables(template, parsed.data.values, {
-      memberName,
-      gymName: ctx.organization.name,
-      branchName: ctx.currentBranch!.name,
-    });
-    if ("error" in variables) throw new Error(variables.error);
+    const variables = memberVariables.get(recipient.member_id)!;
     return {
       organization_id: ctx.organization.id,
       member_id: member.id,
