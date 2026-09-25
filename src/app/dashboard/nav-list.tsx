@@ -56,9 +56,30 @@ export function NavList({
   const labelClass = compact ? "hidden flex-1 truncate lg:inline" : "flex-1 truncate";
   const rowJustify = compact ? "justify-center lg:justify-start" : "";
 
+  const items = navItemsForRole(role);
+  const activeGroupKey =
+    items.find(
+      (item) =>
+        item.children && item.children.some((c) => isNavHrefActive(c.href, pathname, searchParams, c.isDefault)),
+    )?.key ?? null;
+
+  // Exactly one group open at a time: holding a single key (not a per-group
+  // boolean) makes mutual exclusion automatic — expanding one group is the
+  // same act as collapsing whichever other one held that key before. Same
+  // adjust-during-render idiom `PeriodSelector` uses: auto-opens (and so
+  // auto-closes any previously-open sibling) the moment a different group
+  // becomes the active one, but a manual toggle afterwards sticks until
+  // navigation changes which group is active again.
+  const [expandedKey, setExpandedKey] = useState<string | null>(activeGroupKey);
+  const [trackedActiveGroupKey, setTrackedActiveGroupKey] = useState(activeGroupKey);
+  if (activeGroupKey !== trackedActiveGroupKey) {
+    setTrackedActiveGroupKey(activeGroupKey);
+    if (activeGroupKey) setExpandedKey(activeGroupKey);
+  }
+
   return (
     <>
-      {navItemsForRole(role).map((item) =>
+      {items.map((item) =>
         item.children ? (
           <NavGroup
             key={item.key}
@@ -73,6 +94,8 @@ export function NavList({
             compact={compact}
             labelClass={labelClass}
             rowJustify={rowJustify}
+            expanded={expandedKey === item.key}
+            onToggle={() => setExpandedKey((prev) => (prev === item.key ? null : item.key))}
           />
         ) : (
           <PendingLink
@@ -129,6 +152,8 @@ function NavGroup({
   compact,
   labelClass,
   rowJustify,
+  expanded,
+  onToggle,
 }: {
   item: NavItem & { children: NavChild[] };
   pathname: string;
@@ -141,6 +166,11 @@ function NavGroup({
   compact: boolean;
   labelClass: string;
   rowJustify: string;
+  /** Whether this specific group is the one open right now — owned by
+   * `NavList`, not this component, so opening one group can close another
+   * (see NavList's own `expandedKey` comment). */
+  expanded: boolean;
+  onToggle: () => void;
 }) {
   const active = item.children.some((c) => isNavHrefActive(c.href, pathname, searchParams, c.isDefault));
 
@@ -152,23 +182,11 @@ function NavGroup({
     ? item.children.reduce((sum, c) => sum + (c.reportCategoryId ? reportBadges[c.reportCategoryId] ?? 0 : 0), 0)
     : item.badge;
 
-  // Adjust-during-render (the same pattern PeriodSelector uses): opens
-  // automatically the first time the group becomes active, but a manual
-  // collapse afterwards sticks — the parent layout doesn't remount on
-  // navigation, so plain `useState(active)` would only capture the first
-  // render's value.
-  const [trackedActive, setTrackedActive] = useState(active);
-  const [expanded, setExpanded] = useState(active);
-  if (active !== trackedActive) {
-    setTrackedActive(active);
-    if (active) setExpanded(true);
-  }
-
   return (
     <div className="flex flex-col">
       <button
         type="button"
-        onClick={() => setExpanded((e) => !e)}
+        onClick={onToggle}
         aria-expanded={expanded}
         title={item.label}
         aria-label={item.label}

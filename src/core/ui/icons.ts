@@ -121,7 +121,7 @@ export {
   LuTrendingDown as TrendDownIcon,
   LuMinus as TrendFlatIcon,
   LuLightbulb as InsightIcon,
-  LuFileText as PdfIcon,
+  LuFileDown as PdfIcon,
   LuFileSpreadsheet as CsvIcon,
 
   // Status / affordances

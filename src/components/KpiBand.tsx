@@ -50,7 +50,7 @@ export function KpiBand({
   return (
     <div className="overflow-hidden border-[1.5px] border-line bg-paper">
       <div
-        className="kpi-band -ml-[1.5px] -mt-[1.5px] grid"
+        className="kpi-band -ml-[1.5px] -mt-[1.5px]"
         style={
           {
             "--kpi-min": minColumn,
@@ -116,7 +116,7 @@ export function KpiStrip({
   return (
     <div className="overflow-hidden border-[1.5px] border-line bg-paper">
       <div
-        className="kpi-band -ml-[1.5px] -mt-[1.5px] grid"
+        className="kpi-band -ml-[1.5px] -mt-[1.5px]"
         style={
           {
             "--kpi-min": minColumn,

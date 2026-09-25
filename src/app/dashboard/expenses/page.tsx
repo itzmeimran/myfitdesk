@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { EmptyState } from "@/components/EmptyState";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
@@ -6,16 +5,18 @@ import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { listExpenses, listRecurringExpenses } from "@/features/expenses/queries";
 import { ExpensesBoard } from "@/features/expenses/components/ExpensesBoard";
 import { AddExpenseSheet } from "@/features/expenses/components/AddExpenseSheet";
+import { MonthNav } from "@/components/MonthNav";
 import { PageHeader } from "@/components/PageHeader";
 import { BTN_PRIMARY } from "@/core/ui/button-styles";
 import { todayIsoInTimeZone } from "@/core/membership/status";
+import { isValidMonthIso, clampMonthIso, lastDayOfMonthIso, monthLabelFromIso } from "@/core/dates/month";
 import { listStaffDirectory } from "@/features/staff/queries";
 import { realName } from "@/core/text/display-name";
 
 export default async function ExpensesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ branch?: string; range?: string }>;
+  searchParams: Promise<{ branch?: string; month?: string }>;
 }) {
   const params = await searchParams;
   const ctx = await getSessionContext(resolveBranchParam(params));
@@ -35,17 +36,25 @@ export default async function ExpensesPage({
 
   const timezone = ctx.currentBranch.timezone;
   const todayIso = todayIsoInTimeZone(timezone);
-  const monthStartIso = `${todayIso.slice(0, 7)}-01`;
-  const range: "month" | "all" = params.range === "all" ? "all" : "month";
+  const currentMonthIso = todayIso.slice(0, 7);
+  // A hand-edited `?month=` can name a month that hasn't happened yet, or
+  // isn't a real month at all — clamp/fall back rather than trust it, same
+  // "degrade to a sensible default" rule every other filter param here
+  // already follows.
+  const monthIso = clampMonthIso(isValidMonthIso(params.month) ? params.month : currentMonthIso, currentMonthIso);
+  const monthStartIso = `${monthIso}-01`;
+  // The current month's own range stops at today, not the 30th/31st — a
+  // gym hasn't recorded next week's expenses yet, so showing an empty tail
+  // of the month would just look like missing data.
+  const monthEndIso = monthIso === currentMonthIso ? todayIso : lastDayOfMonthIso(monthIso);
+  const monthLabel = monthLabelFromIso(monthIso);
 
   const supabase = await createClient();
   const [expenses, recurringExpenses, staffDirectory] = await Promise.all([
-    listExpenses(
-      supabase,
-      ctx.organization.id,
-      ctx.currentBranch.id,
-      range === "month" ? { fromIso: monthStartIso, toIso: todayIso } : null,
-    ),
+    listExpenses(supabase, ctx.organization.id, ctx.currentBranch.id, {
+      fromIso: monthStartIso,
+      toIso: monthEndIso,
+    }),
     listRecurringExpenses(supabase, ctx.organization.id, ctx.currentBranch.id),
     listStaffDirectory(supabase, ctx.organization.id),
   ]);
@@ -69,18 +78,11 @@ export default async function ExpensesPage({
     }))
     .sort((a, b) => a.label.localeCompare(b.label));
 
-  const monthLabel = new Date(`${monthStartIso}T00:00:00Z`).toLocaleDateString("en-IN", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });
   const base = `?branch=${ctx.currentBranch.id}`;
 
   const activeRecurring = recurringExpenses.filter((r) => r.active).length;
   const summary = [
-    `${expenses.length} ${expenses.length === 1 ? "entry" : "entries"} ${
-      range === "month" ? "this month" : "recorded"
-    }`,
+    `${expenses.length} ${expenses.length === 1 ? "entry" : "entries"} in ${monthLabel}`,
     `${activeRecurring} recurring charge${activeRecurring === 1 ? "" : "s"} active`,
   ].join(" · ");
 
@@ -93,27 +95,7 @@ export default async function ExpensesPage({
         actions={
           <>
             <AddExpenseSheet label="Record expense" className={BTN_PRIMARY} staffOptions={staffOptions} />
-            {/* The period switch lives in the URL, so it is a pair of real
-                links — linkable and back-button-able like every other filter
-                in this app. */}
-            <div className="flex w-full border-[1.5px] border-line sm:w-auto">
-              <Link
-                href={`${base}&range=month`}
-                className={`flex min-h-[44px] flex-1 items-center justify-center px-4 text-[12.5px] transition-colors sm:flex-none sm:px-5 ${
-                  range === "month" ? "bg-ink font-bold text-paper" : "text-mute hover:text-ink"
-                }`}
-              >
-                {monthLabel}
-              </Link>
-              <Link
-                href={`${base}&range=all`}
-                className={`flex min-h-[44px] flex-1 items-center justify-center px-4 text-[12.5px] transition-colors sm:flex-none sm:px-5 ${
-                  range === "all" ? "bg-ink font-bold text-paper" : "text-mute hover:text-ink"
-                }`}
-              >
-                All time
-              </Link>
-            </div>
+            <MonthNav monthIso={monthIso} maxMonthIso={currentMonthIso} hrefBase={base} ariaLabel="Expenses month" />
           </>
         }
       />
@@ -122,7 +104,6 @@ export default async function ExpensesPage({
         recurringExpenses={recurringExpenses}
         currency={ctx.organization.default_currency}
         isOwner
-        range={range}
         monthLabel={monthLabel}
         todayIso={todayIso}
         staffOptions={staffOptions}

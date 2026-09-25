@@ -4,8 +4,9 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { AsyncButton } from "@/components/AsyncButton";
 import { EmptyState } from "@/components/EmptyState";
-import { SearchIcon, NotificationsIcon, AddMemberIcon, MembersIcon, PlansIcon, ReceiptIcon, RestoreIcon, BranchesIcon, ImportIcon, NextPageIcon, type IconType } from "@/core/ui/icons";
+import { SearchIcon, NextPageIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
+import { NOTIFICATION_ICONS, NOTIFICATION_ICON_FALLBACK } from "@/features/notifications/notification-icons";
 import type { NotificationType } from "@/features/notifications/create-notification";
 import { NotificationFilterMenu } from "@/features/notifications/components/NotificationFilterMenu";
 import type { ActivityFilter } from "@/features/notifications/categories";
@@ -13,16 +14,6 @@ import type { ActivityDisplayItem, ActivityPage } from "@/features/notifications
 import type { NotificationCursor } from "@/features/notifications/queries";
 import { markNotificationRead } from "@/features/notifications/actions";
 import { loadMoreNotifications } from "@/app/dashboard/notifications/actions";
-
-const NOTIFICATION_ICONS: Record<NotificationType, IconType> = {
-  member_added: AddMemberIcon,
-  member_transferred: MembersIcon,
-  plan_changed: PlansIcon,
-  payment_received: ReceiptIcon,
-  payment_refunded: RestoreIcon,
-  branch_added: BranchesIcon,
-  csv_import_completed: ImportIcon,
-};
 
 function timeAgo(iso: string): string {
   const diffMs = Date.now() - new Date(iso).getTime();
@@ -221,7 +212,7 @@ function ActivityRow({
   unread: boolean;
   onOpen: () => void;
 }) {
-  const Icon = NOTIFICATION_ICONS[item.type as NotificationType] ?? NotificationsIcon;
+  const Icon = NOTIFICATION_ICONS[item.type as NotificationType] ?? NOTIFICATION_ICON_FALLBACK;
 
   const content = (
     <>

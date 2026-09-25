@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { WhatsAppIntegrationSummary, WhatsAppMessageRow } from "@/features/whatsapp/queries";
+import type { WhatsAppConnectionStatus } from "@/features/whatsapp/connection-status";
 
 const STATUS_LABEL: Record<WhatsAppMessageRow["status"], string> = {
   queued: "Queued",
@@ -17,40 +18,73 @@ const STATUS_LABEL: Record<WhatsAppMessageRow["status"], string> = {
 /**
  * Settings → Communication → WhatsApp: a read-only summary that points at
  * Operations → WhatsApp (/dashboard/whatsapp), which is where WhatsApp lives
- * as of 2026-09-13. Connecting, disconnecting, testing, credits and reminder
- * settings are all on that page and deliberately *not* duplicated here —
- * two copies of the same connect flow in two nav locations is how the two
- * drift apart.
+ * as of 2026-09-13. Credits, reminder settings, message history and health
+ * are all on that page and deliberately *not* duplicated here.
+ *
+ * **`status` is `resolveWhatsAppConnectionStatus`'s own three-way answer,
+ * not a raw `integration.status` check.** This card used to say "Not
+ * connected yet — connect your gym's own WhatsApp Business number" for any
+ * gym sending through MyFitDesk's managed number (the whole point of buying
+ * credits), which is both wrong (messages genuinely send) and stale (the
+ * WhatsApp module's own product decision no longer offers a "connect your
+ * own number" flow from its UI at all — see OverviewTab.tsx's comment).
  *
  * Owner-only, matching the rest of this page (dashboard/settings/page.tsx
  * returns early for non-owners before this even renders). Never shown here:
- * access tokens — the props come from getWhatsAppIntegrationSummary(), which
- * doesn't select that column at all.
+ * access tokens — the props come from getWhatsAppIntegrationSummary(),
+ * which doesn't select that column at all.
  */
 export function WhatsAppSettingsCard({
   integration,
   recentMessages,
+  status,
+  purchasedCredits,
 }: {
   integration: WhatsAppIntegrationSummary;
   recentMessages: WhatsAppMessageRow[];
+  status: WhatsAppConnectionStatus;
+  /** Total credits ever bought (`whatsapp_credit_balances.purchased_total`).
+   * A gym that's never touched WhatsApp seeing "Not connected" is expected;
+   * a gym that has real money in unusable credits seeing the exact same
+   * grey, low-key message is not — see WhatsAppCreditsCard's own doc
+   * comment for the same distinction on Overview. */
+  purchasedCredits: number;
 }) {
-  const connected = integration?.status === "connected";
+  const stranded = !status.canSend && purchasedCredits > 0;
+  const errorState = status.mode === "none" && integration?.status === "error";
+  const urgent = stranded || errorState;
 
   return (
-    <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
+    <div className={`flex flex-col gap-3 border-[1.5px] p-4 ${stranded ? "border-accent bg-accent/8" : "border-line"}`}>
       <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
         Communication — WhatsApp Business
       </span>
 
-      {connected ? (
+      <div className="flex items-center gap-2">
+        <span
+          aria-hidden
+          className={`h-2 w-2 flex-shrink-0 rounded-full ${
+            status.canSend ? "bg-positive" : urgent ? "bg-accent" : "bg-mute3"
+          }`}
+        />
+        <span className={`text-[13px] font-bold ${status.canSend ? "text-positive" : urgent ? "text-accent" : ""}`}>
+          {stranded ? "Credits can't be used" : status.label}
+        </span>
+      </div>
+      <p className={`text-[12.5px] leading-relaxed ${stranded ? "font-medium text-accent" : "text-mute"}`}>
+        {stranded
+          ? `${purchasedCredits.toLocaleString("en-IN")} credits purchased, but sending isn't set up on this deployment — nothing will go out until it is.`
+          : status.detail}
+      </p>
+
+      {status.mode === "own_waba" ? (
         <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 text-[12.5px]">
-          <Field label="Status" value="Connected" />
-          <Field label="Phone number" value={integration.phoneNumberE164 ?? "—"} />
-          <Field label="Business name" value={integration.businessName ?? "—"} />
+          <Field label="Phone number" value={integration?.phoneNumberE164 ?? "—"} />
+          <Field label="Business name" value={integration?.businessName ?? "—"} />
           <Field
             label="Connected"
             value={
-              integration.connectedAt
+              integration?.connectedAt
                 ? new Date(integration.connectedAt).toLocaleDateString("en-GB", {
                     day: "numeric",
                     month: "short",
@@ -60,22 +94,9 @@ export function WhatsAppSettingsCard({
             }
           />
         </div>
-      ) : (
-        <>
-          {integration?.status === "error" && integration.lastError ? (
-            <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
-              {integration.lastError}
-            </p>
-          ) : (
-            <p className="text-[12.5px] leading-relaxed text-mute">
-              Not connected yet. Connect your gym&apos;s own WhatsApp Business number to send
-              membership updates, payment notifications and renewal reminders to your members.
-            </p>
-          )}
-        </>
-      )}
+      ) : null}
 
-      {connected && recentMessages.length > 0 ? (
+      {status.canSend && recentMessages.length > 0 ? (
         <div className="flex flex-col gap-1.5 border-t-[1.5px] border-line pt-3">
           <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Recent messages</span>
           {recentMessages.map((m) => (
@@ -92,7 +113,11 @@ export function WhatsAppSettingsCard({
         href="/dashboard/whatsapp"
         className="press-scale border-[1.5px] border-ink py-2.5 text-center text-[12px] font-bold uppercase tracking-[0.1em] text-ink hover:bg-ink hover:text-paper"
       >
-        {connected ? "Manage WhatsApp — credits, reminders, messages →" : "Set up WhatsApp →"}
+        {status.canSend
+          ? "Manage WhatsApp — credits, reminders, messages →"
+          : stranded
+            ? "Fix WhatsApp sending →"
+            : "Set up WhatsApp →"}
       </Link>
     </div>
   );

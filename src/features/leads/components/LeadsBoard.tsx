@@ -1,27 +1,35 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import type { LeadRow, LeadStatus, LeadSummary } from "../queries";
 import { LEAD_STATUS_LABEL, LEAD_SOURCE_LABEL } from "../labels";
+import { isFollowUpDue } from "../follow-up";
 import { KpiBand } from "@/components/KpiBand";
 import { SectionHeading } from "@/components/SectionHeading";
 import { Select } from "@/components/Select";
-import { FilterTabs } from "@/components/Tabs";
 import { EmptyState } from "@/components/EmptyState";
 import { statusPillClass } from "@/core/ui/status-style";
 import { formatIsoDateForDisplay, todayIsoDate } from "@/core/dates/add-days";
 import { SearchIcon, NextIcon, WarningIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
-const STATUS_FILTERS: { key: LeadStatus | "all"; label: string }[] = [
-  { key: "all", label: "All" },
-  { key: "new", label: LEAD_STATUS_LABEL.new },
-  { key: "contacted", label: LEAD_STATUS_LABEL.contacted },
-  { key: "follow_up", label: LEAD_STATUS_LABEL.follow_up },
-  { key: "trial", label: LEAD_STATUS_LABEL.trial },
-  { key: "converted", label: LEAD_STATUS_LABEL.converted },
-  { key: "lost", label: LEAD_STATUS_LABEL.lost },
+/** A pseudo-status, not a real `leads.status` value — "due a follow-up"
+ * spans several real statuses (new/contacted/follow_up/trial), so it can't
+ * be one more entry alongside them in the status column; it lives in the
+ * same dropdown anyway since that's where a filter belongs, not as a
+ * second control. */
+const DUE_FOLLOW_UP = "due_follow_up" as const;
+
+const STATUS_OPTIONS: { value: LeadStatus | "all" | typeof DUE_FOLLOW_UP; label: string }[] = [
+  { value: "all", label: "All statuses" },
+  { value: DUE_FOLLOW_UP, label: "Due a follow-up" },
+  { value: "new", label: LEAD_STATUS_LABEL.new },
+  { value: "contacted", label: LEAD_STATUS_LABEL.contacted },
+  { value: "follow_up", label: LEAD_STATUS_LABEL.follow_up },
+  { value: "trial", label: LEAD_STATUS_LABEL.trial },
+  { value: "converted", label: LEAD_STATUS_LABEL.converted },
+  { value: "lost", label: LEAD_STATUS_LABEL.lost },
 ];
 
 const SOURCE_OPTIONS = [
@@ -45,24 +53,33 @@ export function LeadsBoard({
   staff,
   isOwnerOrStaff,
   branchSuffix,
+  /** Seeds the status filter from `?status=` (see `/dashboard/leads/page.tsx`)
+   * — Overview's lead alerts used to land here with nothing pre-filtered,
+   * leaving the owner to hunt through every lead for the one(s) an alert
+   * actually meant. This is what closes that gap: the same click now opens
+   * the list already narrowed to exactly what the alert counted. */
+  initialStatusFilter = "all",
 }: {
   leads: LeadRow[];
   summary: LeadSummary;
   staff: { id: string; name: string }[];
   isOwnerOrStaff: boolean;
   branchSuffix: string;
+  initialStatusFilter?: LeadStatus | "all" | typeof DUE_FOLLOW_UP;
 }) {
-  const [statusFilter, setStatusFilter] = useState<LeadStatus | "all">("all");
+  const [statusFilter, setStatusFilter] = useState<LeadStatus | "all" | typeof DUE_FOLLOW_UP>(
+    initialStatusFilter,
+  );
   const [sourceFilter, setSourceFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
-  const panelId = useId();
   const todayIso = todayIsoDate();
 
   const staffNameById = useMemo(() => new Map(staff.map((s) => [s.id, s.name])), [staff]);
 
   const visible = useMemo(() => {
     let list = leads;
-    if (statusFilter !== "all") list = list.filter((l) => l.status === statusFilter);
+    if (statusFilter === DUE_FOLLOW_UP) list = list.filter((l) => isFollowUpDue(l, todayIso));
+    else if (statusFilter !== "all") list = list.filter((l) => l.status === statusFilter);
     if (sourceFilter !== "all") list = list.filter((l) => l.source === sourceFilter);
     const trimmed = query.trim().toLowerCase();
     if (trimmed) {
@@ -71,7 +88,7 @@ export function LeadsBoard({
       );
     }
     return list;
-  }, [leads, statusFilter, sourceFilter, query]);
+  }, [leads, statusFilter, sourceFilter, query, todayIso]);
 
   if (!isOwnerOrStaff) {
     return (
@@ -88,6 +105,9 @@ export function LeadsBoard({
     }
     if (sourceFilter !== "all") {
       return { title: `No leads found from ${LEAD_SOURCE_LABEL[sourceFilter as LeadRow["source"]] ?? sourceFilter}.`, body: null };
+    }
+    if (statusFilter === DUE_FOLLOW_UP) {
+      return { title: "Nothing due for a follow-up right now.", body: null };
     }
     if (statusFilter !== "all") {
       return { title: "No leads in this stage.", body: null };
@@ -139,6 +159,13 @@ export function LeadsBoard({
           />
         </label>
         <Select
+          options={STATUS_OPTIONS}
+          value={statusFilter}
+          onChange={(v) => setStatusFilter(v as LeadStatus | "all" | typeof DUE_FOLLOW_UP)}
+          className="sm:w-[160px] sm:flex-shrink-0"
+          aria-label="Filter by status"
+        />
+        <Select
           options={SOURCE_OPTIONS}
           value={sourceFilter}
           onChange={setSourceFilter}
@@ -147,19 +174,7 @@ export function LeadsBoard({
         />
       </div>
 
-      <FilterTabs
-        ariaLabel="Filter leads by status"
-        panelId={`leads-panel-${panelId}`}
-        value={statusFilter}
-        onChange={setStatusFilter}
-        items={STATUS_FILTERS.map((f) => ({
-          value: f.key,
-          label: f.label,
-          count: f.key === "all" ? summary.total : summary.byStatus[f.key],
-        }))}
-      />
-
-      <div id={`leads-panel-${panelId}`} key={statusFilter + sourceFilter + query} className="fade-in flex flex-col gap-2.5">
+      <div key={statusFilter + sourceFilter + query} className="fade-in flex flex-col gap-2.5">
         {visible.length === 0 ? (
           <EmptyState title={emptyState.title} body={emptyState.body ?? undefined} />
         ) : (

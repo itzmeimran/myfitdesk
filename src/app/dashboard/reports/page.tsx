@@ -212,7 +212,10 @@ export default async function ReportsPage({
           }))}
         />
       ) : null}
-      <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
+      {/* pt is deliberately larger than pb: the tab bar above is a solid
+        dark strip, and a top padding equal to the bottom one read as the
+        eyebrow/title colliding with it. */}
+      <div className="flex flex-col gap-5 px-4 pt-6 pb-5 md:px-8 md:pt-10 md:pb-8">
         {/* Marks this category "seen" for the signed-in owner once the page
           has actually mounted, clearing its sidebar badge — see the
           tracker's own comment for why not during this server render. */}
