@@ -10,6 +10,7 @@ import {
   deleteCommunicationGroup,
   previewGroupWhatsAppBroadcast,
   startGroupWhatsAppBroadcast,
+  scheduleGroupWhatsAppBroadcast,
 } from "@/features/communications/broadcast-actions";
 
 const AUTO_PARAMETERS = new Set([
@@ -46,6 +47,8 @@ export function BroadcastGroupsPanel({
     templates[0] ? JSON.stringify([templates[0].name, templates[0].language]) : "",
   );
   const [values, setValues] = useState<Record<string, string>>({});
+  const [sendMode, setSendMode] = useState<"now" | "schedule">("now");
+  const [scheduledAtLocal, setScheduledAtLocal] = useState("");
   const [preview, setPreview] = useState<{
     groupName: string;
     eligible: number;
@@ -101,6 +104,27 @@ export function BroadcastGroupsPanel({
       });
       if (!result.ok) return toast.error(result.error);
       toast.success(result.message);
+      router.refresh();
+    });
+  }
+
+  function scheduleBroadcast() {
+    if (!selectedTemplate || !scheduledAtLocal) return;
+    const scheduledAt = new Date(scheduledAtLocal);
+    if (Number.isNaN(scheduledAt.getTime())) return toast.error("Pick a valid date and time.");
+    startTransition(async () => {
+      const result = await scheduleGroupWhatsAppBroadcast({
+        groupId,
+        templateName: selectedTemplate.name,
+        language: selectedTemplate.language,
+        values,
+        scheduledAt: scheduledAt.toISOString(),
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      });
+      if (!result.ok) return toast.error(result.error);
+      toast.success(result.message);
+      setPreview(null);
+      setScheduledAtLocal("");
       router.refresh();
     });
   }
@@ -241,16 +265,71 @@ export function BroadcastGroupsPanel({
           </label>
         ))}
 
+        <div className="flex gap-1.5 border-[1.5px] border-line p-1">
+          <button
+            type="button"
+            onClick={() => setSendMode("now")}
+            className={`min-h-[36px] flex-1 text-[11px] font-bold ${sendMode === "now" ? "bg-ink text-paper" : "text-mute"}`}
+          >
+            Send now
+          </button>
+          <button
+            type="button"
+            onClick={() => setSendMode("schedule")}
+            className={`min-h-[36px] flex-1 text-[11px] font-bold ${sendMode === "schedule" ? "bg-ink text-paper" : "text-mute"}`}
+          >
+            Schedule for later
+          </button>
+        </div>
+
+        {sendMode === "schedule" ? (
+          <label className="flex flex-col gap-1">
+            <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">
+              Send at ({Intl.DateTimeFormat().resolvedOptions().timeZone})
+            </span>
+            <input
+              type="datetime-local"
+              value={scheduledAtLocal}
+              onChange={(event) => setScheduledAtLocal(event.target.value)}
+              className="min-h-[42px] border-[1.5px] border-line bg-paper px-3 text-[12px] outline-none focus:border-ink"
+            />
+          </label>
+        ) : null}
+
         {preview ? (
           <div className="flex flex-col gap-1.5 border-[1.5px] border-line p-3 text-[11px]">
             <div className="flex justify-between"><span className="text-mute">Eligible recipients</span><strong>{preview.eligible}</strong></div>
             <div className="flex justify-between"><span className="text-mute">Skipped / ineligible</span><strong>{preview.skipped}</strong></div>
-            <div className="flex justify-between"><span className="text-mute">Cost</span><strong>{preview.requiredCredits.toLocaleString("en-IN")} credits</strong></div>
-            <div className="flex justify-between"><span className="text-mute">Available</span><strong>{preview.availableCredits.toLocaleString("en-IN")} credits</strong></div>
+            <div className="flex justify-between"><span className="text-mute">Cost{sendMode === "schedule" ? " (estimate)" : ""}</span><strong>{preview.requiredCredits.toLocaleString("en-IN")} credits</strong></div>
+            <div className="flex justify-between"><span className="text-mute">Available now</span><strong>{preview.availableCredits.toLocaleString("en-IN")} credits</strong></div>
+            {sendMode === "schedule" ? (
+              <p className="text-[10px] text-mute">Recipients, opt-outs and credits are rechecked again at the scheduled time — this is a snapshot, not a reservation.</p>
+            ) : null}
           </div>
         ) : null}
 
-        {preview ? (
+        {sendMode === "schedule" ? (
+          <>
+            {!preview ? (
+              <button
+                type="button"
+                disabled={pending || !groupId || !selectedTemplate || editableParameters.some((key) => !values[key]?.trim())}
+                onClick={reviewBroadcast}
+                className="min-h-[42px] border-[1.5px] border-ink px-3 text-[12px] font-bold text-ink disabled:opacity-40"
+              >
+                {pending ? "Checking…" : "Preview current estimate (optional)"}
+              </button>
+            ) : null}
+            <button
+              type="button"
+              disabled={pending || !groupId || !selectedTemplate || !scheduledAtLocal || editableParameters.some((key) => !values[key]?.trim())}
+              onClick={scheduleBroadcast}
+              className="min-h-[44px] bg-hi px-3 text-[12px] font-bold text-ink disabled:opacity-40"
+            >
+              {pending ? "Scheduling…" : "Schedule campaign"}
+            </button>
+          </>
+        ) : preview ? (
           preview.requiredCredits <= preview.availableCredits ? (
             <button type="button" disabled={pending} onClick={sendBroadcast} className="min-h-[44px] bg-hi px-3 text-[12px] font-bold text-ink disabled:opacity-40">
               {pending ? "Queueing…" : `Queue ${preview.eligible} private messages`}
@@ -271,7 +350,8 @@ export function BroadcastGroupsPanel({
           </button>
         )}
         <p className="text-[10px] leading-relaxed text-mute">
-          MyFitDesk rechecks the template&apos;s live Meta status, member consent, phone numbers and full credit balance before creating the campaign.
+          MyFitDesk rechecks the template&apos;s live Meta status, member consent, phone numbers and full credit balance
+          {sendMode === "schedule" ? " at the scheduled time" : " before creating the campaign"}.
         </p>
       </section>
     </div>

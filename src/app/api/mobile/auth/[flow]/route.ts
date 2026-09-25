@@ -32,7 +32,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ flo
 
   try {
     if (flow === "signup") {
-      for (const key of ["firstName", "lastName", "gymName", "phone", "email", "password", "confirmPassword"] as const) {
+      for (const key of ["firstName", "lastName", "phone", "email", "password", "confirmPassword", "termsAccepted"] as const) {
         form.append(key, stringField(body, key));
       }
       return response(await signUpForGym({ error: null, needsEmailConfirmation: false, email: null }, form));

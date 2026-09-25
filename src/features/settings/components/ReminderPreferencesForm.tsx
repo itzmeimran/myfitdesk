@@ -14,12 +14,10 @@ const initialState: UpdateReminderPreferencesState = { error: null };
 export function ReminderPreferencesForm({
   renewalRemindersEnabled,
   paymentRemindersEnabled,
-  weeklyDigestEnabled,
   defaultChannel,
 }: {
   renewalRemindersEnabled: boolean;
   paymentRemindersEnabled: boolean;
-  weeklyDigestEnabled: boolean;
   /** Channel picker and the payment-due toggle are hidden — see the
    * comments below. Kept in the prop signature so the caller (and the DB
    * row/columns it reads) doesn't need to change; just unused here. */
@@ -27,7 +25,6 @@ export function ReminderPreferencesForm({
 }) {
   const [state, formAction, pending] = useActionState(updateReminderPreferences, initialState);
   const [renewal, setRenewal] = useState(renewalRemindersEnabled);
-  const [weeklyDigest, setWeeklyDigest] = useState(weeklyDigestEnabled);
 
   return (
     <form action={formAction} className="flex flex-col gap-3 border-[1.5px] border-line p-4">
@@ -41,8 +38,7 @@ export function ReminderPreferencesForm({
       </span>
       <p className="text-[11.5px] leading-relaxed text-mute">
         Renewal reminders email the member directly when their membership is about to expire, and
-        again if it lapses — checked once a day. The weekly digest emails you a summary of the last
-        seven days. Both need an email address on file.
+        again if it lapses — checked once a day. Needs an email address on file.
       </p>
 
       <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
@@ -64,15 +60,6 @@ export function ReminderPreferencesForm({
         nothing is lost when a due-date concept exists; put the toggle back
         then.
       */}
-
-      <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
-        <Toggle
-          name="weeklyDigestEnabled"
-          checked={weeklyDigest}
-          onChange={setWeeklyDigest}
-          label="Weekly owner digest"
-        />
-      </div>
 
       {/*
         Default Reminder Channel (WhatsApp/SMS) is temporarily hidden — SMS

@@ -9,14 +9,6 @@
       "schedule": "30 3 * * *"
     },
     {
-      "path": "/api/cron/whatsapp-reminders",
-      "schedule": "0 4 * * *"
-    },
-    {
-      "path": "/api/cron/whatsapp-queue",
-      "schedule": "30 4 * * *"
-    },
-    {
       "path": "/api/cron/activate-pending-subscriptions",
       "schedule": "0 5 * * *"
     }

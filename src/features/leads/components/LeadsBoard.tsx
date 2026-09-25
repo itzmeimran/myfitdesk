@@ -6,9 +6,10 @@ import type { LeadRow, LeadStatus, LeadSummary } from "../queries";
 import { LEAD_STATUS_LABEL, LEAD_SOURCE_LABEL } from "../labels";
 import { isFollowUpDue } from "../follow-up";
 import { KpiBand } from "@/components/KpiBand";
-import { SectionHeading } from "@/components/SectionHeading";
 import { Select } from "@/components/Select";
 import { EmptyState } from "@/components/EmptyState";
+import { BreakdownChart } from "@/features/reports/components/BreakdownChart";
+import type { BreakdownSlice } from "@/features/reports/types";
 import { statusPillClass } from "@/core/ui/status-style";
 import { formatIsoDateForDisplay, todayIsoDate } from "@/core/dates/add-days";
 import { SearchIcon, NextIcon, WarningIcon } from "@/core/ui/icons";
@@ -76,6 +77,23 @@ export function LeadsBoard({
 
   const staffNameById = useMemo(() => new Map(staff.map((s) => [s.id, s.name])), [staff]);
 
+  // A boxed grid (one card per source) doesn't scale — a gym with 10 lead
+  // sources would mean 10 cards to scan by eye. The same interactive
+  // donut/bar-and-table primitive Financial Reports and Expenses already
+  // use for "where did this come from" scales to any source count instead:
+  // 3+ sources draw as a ring, fewer fall back to bars, and every source is
+  // still reachable via "View as table" regardless of how many there are.
+  const sourceSlices: BreakdownSlice[] = useMemo(() => {
+    const totalLeads = summary.bySource.reduce((sum, s) => sum + s.total, 0);
+    return summary.bySource.map((s) => ({
+      key: s.source,
+      label: LEAD_SOURCE_LABEL[s.source] ?? s.source,
+      amountMinor: s.total,
+      count: s.converted,
+      share: totalLeads > 0 ? s.total / totalLeads : 0,
+    }));
+  }, [summary.bySource]);
+
   const visible = useMemo(() => {
     let list = leads;
     if (statusFilter === DUE_FOLLOW_UP) list = list.filter((l) => isFollowUpDue(l, todayIso));
@@ -128,24 +146,19 @@ export function LeadsBoard({
       />
 
       {summary.bySource.length > 0 ? (
-        <div className="flex flex-col gap-2.5">
-          <SectionHeading label="Source performance" />
-          <div className={`grid grid-cols-1 gap-2.5 ${summary.bySource.length > 1 ? "sm:grid-cols-2" : ""}`}>
-            {summary.bySource.map((s, i) => (
-              <div key={s.source} className="flex items-center justify-between gap-3 border-[1.5px] border-line p-3">
-                <span className="min-w-0 truncate text-[12.5px] font-bold">
-                  {LEAD_SOURCE_LABEL[s.source] ?? s.source}
-                </span>
-                <span className="flex flex-shrink-0 items-baseline gap-2 text-[11px] text-mute">
-                  <span>
-                    {s.total} lead{s.total === 1 ? "" : "s"} → {s.converted} converted
-                  </span>
-                  <span className={`font-bold ${i % 2 === 1 ? "text-accent" : "text-ink"}`}>{s.conversionRate}%</span>
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
+        <BreakdownChart
+          eyebrow="Leads"
+          title="Source performance"
+          description="Where leads are coming from, and how many of each have converted."
+          slices={sourceSlices}
+          formatValue={(v) => `${v} lead${v === 1 ? "" : "s"}`}
+          totalLabel="Total leads"
+          emptyMessage="No leads recorded yet."
+          categoryColumnLabel="Source"
+          valueColumnLabel="Leads"
+          countColumnLabel="Converted"
+          countNoun="converted lead"
+        />
       ) : null}
 
       <div className="flex flex-col gap-2.5 sm:flex-row">

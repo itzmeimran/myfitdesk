@@ -7,7 +7,7 @@ import {
   todayIsoInTimeZone,
   type BulkReminderCategory,
 } from "@/core/membership/status";
-import { isMissingTableError } from "@/core/db/missing-table";
+import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
 import { smsTemplateIdFor } from "@/core/sms/config";
 import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
 import { findManagedMappingForInternalKey, isManagedTemplateSendable } from "@/features/whatsapp/meta-managed-templates";
@@ -249,6 +249,16 @@ export async function listBranchMembersForBroadcast(
   return { members, truncated: members.length >= MAX_BROADCAST_MEMBERS };
 }
 
+export type BulkRunStatus =
+  | "draft"
+  | "scheduled"
+  | "queuing"
+  | "running"
+  | "completed"
+  | "partially_failed"
+  | "failed"
+  | "cancelled";
+
 export type BulkRunRow = {
   id: string;
   channel: "sms" | "whatsapp";
@@ -258,14 +268,22 @@ export type BulkRunRow = {
   sentCount: number;
   failedCount: number;
   skippedNoPhoneCount: number;
-  status: "running" | "completed" | "failed";
+  status: BulkRunStatus;
   createdAt: string;
   completedAt: string | null;
+  /** migration 0085 — null for every run created before scheduling existed
+   * (they were all "send now"), and for a "send now" run created since. */
+  scheduledAt: string | null;
+  timezone: string;
+  creditsRequired: number | null;
+  creditsConsumed: number;
+  errorMessage: string | null;
 };
 
-/** Recent sends for this org, newest first — the visible half of the audit
- * trail (req 8); the full per-recipient detail lives in
- * bulk_communication_recipients for anyone who needs to dig further via SQL. */
+/** Recent sends AND scheduled campaigns for this org, newest-scheduled/
+ * newest-created first — the visible half of the audit trail (req 8); the
+ * full per-recipient detail lives in bulk_communication_recipients for
+ * anyone who needs to dig further via SQL. */
 export async function listRecentBulkRuns(
   supabase: SupabaseClient<Database>,
   organizationId: string,
@@ -274,14 +292,14 @@ export async function listRecentBulkRuns(
   const { data, error } = await supabase
     .from("bulk_communication_runs")
     .select(
-      "id, channel, category, meta_template_name, total_recipients, sent_count, failed_count, skipped_no_phone_count, status, created_at, completed_at",
+      "id, channel, category, meta_template_name, total_recipients, sent_count, failed_count, skipped_no_phone_count, status, created_at, completed_at, scheduled_at, timezone, credits_required, credits_consumed, error_message",
     )
     .eq("organization_id", organizationId)
     .order("created_at", { ascending: false })
     .limit(limit);
 
   if (error) {
-    if (isMissingTableError(error)) return [];
+    if (isMissingTableError(error) || isMissingColumnError(error)) return [];
     throw new Error(`Failed to load recent sends: ${error.message}`);
   }
 
@@ -294,8 +312,13 @@ export async function listRecentBulkRuns(
     sentCount: r.sent_count,
     failedCount: r.failed_count,
     skippedNoPhoneCount: r.skipped_no_phone_count,
-    status: r.status,
+    status: r.status as BulkRunStatus,
     createdAt: r.created_at,
     completedAt: r.completed_at,
+    scheduledAt: r.scheduled_at ?? null,
+    timezone: r.timezone ?? "Asia/Kolkata",
+    creditsRequired: r.credits_required ?? null,
+    creditsConsumed: r.credits_consumed ?? 0,
+    errorMessage: r.error_message ?? null,
   }));
 }

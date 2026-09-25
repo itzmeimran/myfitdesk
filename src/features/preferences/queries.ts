@@ -6,7 +6,6 @@ import { isMissingTableError } from "@/core/db/missing-table";
 export type UserPreferences = {
   bellShowExpiring: boolean;
   bellShowPendingPayments: boolean;
-  weeklyDigestOptIn: boolean;
   showPlanUsageWidget: boolean;
   /** Masks the money figures on Overview's Collected card for this viewer
    * (migration 0070). Presentation only — it hides numbers this person is
@@ -17,7 +16,6 @@ export type UserPreferences = {
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   bellShowExpiring: true,
   bellShowPendingPayments: true,
-  weeklyDigestOptIn: true,
   showPlanUsageWidget: true,
   hideFinancialAmounts: false,
 };
@@ -55,7 +53,6 @@ export async function getUserPreferences(
   return {
     bellShowExpiring: data.bell_show_expiring,
     bellShowPendingPayments: data.bell_show_pending_payments,
-    weeklyDigestOptIn: data.weekly_digest_opt_in,
     showPlanUsageWidget: data.show_plan_usage_widget,
     // Migration 0070 may not be applied yet. `select("*")` simply omits the
     // column rather than failing, so the row is otherwise usable — fall back

@@ -5500,6 +5500,130 @@ admin-assigned package (the migration-`1014` work above) went through the pendin
   package appears under "Upcoming plan" with the right start date, and confirm "Activate Now" both
   works and correctly forfeits the remaining trial when clicked.
 
+### Scheduled WhatsApp broadcast campaigns, tenant-fair queue, and every WhatsApp cron moved off Vercel onto Supabase pg_cron (migration `0085`)
+
+The ask: schedule a bulk WhatsApp campaign for a future date/time (today 7pm, tomorrow 8:30am, a
+specific date), with a single platform-level scheduler (never one cron job per gym), fair
+processing across tenants (a 5,000-recipient gym must not starve a 20-recipient gym), and — because
+Vercel Hobby cron cannot run any single entry more than once a day — the WhatsApp crons move to
+Supabase's own `pg_cron`. Audited the existing integration first rather than building any of this
+fresh: `whatsapp_messages` was already the one durable send queue for every origin (reminders,
+receipts, bulk reminders, "send now" broadcasts), `bulk_communication_runs`/`_recipients` was
+already the campaign ledger, and `claim_whatsapp_queue_batch`/`claim_bulk_communication_recipients`
+already did atomic `FOR UPDATE SKIP LOCKED` claiming. **No new tables were created** — this closes
+three real gaps found in that audit, all inside migration `0085`:
+
+1. **No way to schedule at all.** `bulk_communication_runs` gains `scheduled_at`/`timezone` and
+   `scheduled`/`queuing`/`cancelled`/`partially_failed` states (join the existing `running`/
+   `completed`/`failed`/`draft`). `claim_due_broadcast_campaigns(p_limit)` — SECURITY DEFINER,
+   service-role only — is the ONE global scheduler's only job: an atomic `scheduled → queuing`
+   `UPDATE ... FOR UPDATE SKIP LOCKED`, so two overlapping cron ticks can never claim the same
+   campaign twice. It touches no recipient row and sends nothing — that's `expandClaimedBroadcastCampaign`
+   (`src/features/communications/campaign-scheduler.ts`), called from the new
+   `/api/cron/whatsapp-campaigns` route, which re-checks everything fresh at the claimed moment
+   (live Meta template approval, group membership, phone/opt-out, credit balance) rather than
+   trusting anything from schedule time — **scheduling reserves nothing**, per the explicit
+   instruction. Insufficient credit at that moment fails the campaign outright with a stated reason
+   rather than retrying every minute forever. `cancel_broadcast_campaign(p_run_id)` (owner or
+   service-role) cancels a still-`scheduled` campaign outright, or — for `queuing`/`running` — marks
+   only the still-pending recipients/queue rows `skipped`, never touching what's already sent.
+2. **`claim_whatsapp_queue_batch` (0063) was strictly FIFO across every tenant.** A campaign
+   enqueued first fully drained, batch after batch, before a second tenant's rows were even
+   considered — exactly the "Gym B waits for Gym A's 5,000" problem this request called out.
+   Rewritten (same signature, same callers, same stale-lock recovery) to lock a bounded wider
+   candidate pool, rank each tenant's own rows by age, then take the lowest rank across ALL tenants
+   first — every tenant's 1st-oldest row, then every tenant's 2nd-oldest, and so on. **Measured
+   live** (rollback-scoped, against real orgs): org A given a 50-row head start, org B only 2 rows,
+   org C 5 rows — a batch of 10 came back 4/2/4, i.e. org B's entire backlog was included in the
+   very first batch rather than waiting behind org A's 50. A tenant with no competition still gets a
+   full batch — this is round-robin only where there's contention to resolve, never a per-tenant cap
+   that wastes capacity when only one gym has anything queued.
+3. **A real pre-existing bug, found auditing this, unrelated to scheduling**:
+   `bulk_communication_runs_one_active` was one partial unique index on `(organization_id,
+   branch_id, category, channel) where status='running'` — for `category='broadcast'` that ignores
+   *which group* the broadcast targets, so two different saved audiences on the same branch could
+   never send at the same time; the second `startGroupWhatsAppBroadcast` failed with 23505 even
+   though it targeted a completely different set of members. Split into the original rule (unchanged,
+   for due/expiring_soon/expired — still exactly one active send per category+channel, which is what
+   stops a double-click resending the same status bucket) and a new
+   `bulk_communication_runs_one_active_broadcast` scoped to `(organization_id, branch_id, channel,
+   group_id)` — a broadcast's uniqueness is now the audience it targets, not the whole branch.
+
+**All WhatsApp cron moved off Vercel onto Supabase pg_cron**, per explicit instruction mid-session
+("the cron jobs are getting handled by vercel which are supposed to move to supabase") — `vercel.json`
+no longer has `whatsapp-reminders`/`whatsapp-queue` entries at all. Three `cron.schedule` jobs now
+live in Postgres itself (migration `0085`), calling this app's existing routes via `pg_net.http_post`
+with the same `CRON_SECRET` bearer auth every cron route already required:
+`process-whatsapp-scheduled-campaigns` (every minute → `/api/cron/whatsapp-campaigns`, new),
+`drain-whatsapp-queue` (every minute → the existing `/api/cron/whatsapp-queue` — this alone is what
+actually fixes the "Vercel Hobby can't run more than once/day" limit this project had already hit and
+worked around by de-scheduling to once/day), and `discover-whatsapp-reminders` (unchanged 04:00 daily
+cadence → the existing `/api/cron/whatsapp-reminders` — only the scheduler moved, not the frequency,
+since "who's N days from expiring" is a once-a-day question). A fourth housekeeping job,
+`prune-cron-job-run-details` (daily), stops `cron.job_run_details` growing unbounded now that two jobs
+run every minute. **`pg_net` was not previously enabled** on this project — `create extension if not
+exists pg_net` is part of `0085`.
+
+**MANUAL STEP — not done by the migration, and nothing will actually send without it.** `0085`
+originally read the bearer token and base URL from two Postgres GUCs set via `alter database postgres
+set ...`. **That failed on the live project** — `ERROR: 42501: permission denied to set parameter
+"app.settings.cron_secret"` — because the `postgres` role you get in the Supabase SQL Editor does not
+own the `postgres` database (Supabase's own `supabase_admin` role does), and only the owner/a
+superuser can set a database-level default. **Migration `0086` fixes this** by pointing all three jobs
+at Supabase Vault instead (`supabase_vault`, already installed on this project — confirmed via
+`list_extensions`), Supabase's own documented mechanism for handing a `pg_cron` job a secret. Run once,
+by the owner, in the Supabase SQL Editor (never committed to git):
+```sql
+select vault.create_secret('<the exact value of Vercel''s CRON_SECRET env var>', 'cron_secret');
+select vault.create_secret('https://myfitdesk.vercel.app', 'myfitdesk_base_url');
+```
+Until `'cron_secret'` exists in Vault, all three jobs still fire every minute/daily on schedule but
+their HTTP calls carry a blank bearer token, so the routes correctly answer 401 and do nothing —
+inert, not a security gap. To rotate the value later, don't re-run `create_secret` with the same name
+(it errors on a duplicate) — use `select vault.update_secret(id, '<new value>') from vault.secrets
+where name = 'cron_secret';` instead.
+
+**UI**: `BroadcastGroupsPanel.tsx` (the existing "Send a broadcast" composer, `/dashboard/whatsapp` →
+Bulk Messages → Audience broadcasts) gained a Send now / Schedule for later toggle and a
+`datetime-local` picker (browser's own local timezone, sent as a UTC instant;
+`Intl.DateTimeFormat().resolvedOptions().timeZone` is stored alongside purely for display). The
+existing recent-runs list (`BulkCommunicationsBoard.tsx`) now shows every new status
+(Scheduled/Preparing…/Partially failed/Cancelled), the scheduled date+timezone and estimated credit
+cost for a not-yet-sent campaign, the failure reason inline for a failed one, and a Cancel button on
+anything still `scheduled`/`queuing`/`running`. `refresh_bulk_communication_run` (0084) was extended
+to produce `partially_failed` (a mixed sent/failed outcome — it previously only ever wrote
+`completed`) and to **never resurrect a campaign already in a terminal state** — before this, a
+stray in-flight send finishing after a cancellation would silently flip `cancelled` back to
+`completed`, since the function recomputed unconditionally.
+
+**Shared, not duplicated**: the per-member template-variable resolution (`buildBroadcastVariables`)
+that used to live privately inside `broadcast-actions.ts`'s "send now" path is now
+`src/features/communications/broadcast-template.ts`, imported by both the immediate action (unchanged
+behavior, zero risk to the working path) and the new scheduler expansion — so a scheduled broadcast
+can never compute a member's template variables differently than an identical "send now" broadcast
+would.
+
+**Verified**: `tsc`, `eslint` (0 errors) and `next build` all clean, `/api/cron/whatsapp-campaigns`
+in the build's route list. Every migration guarantee was measured against the **live** project inside
+`begin...rollback` blocks (this session had real Supabase MCP access) rather than assumed: the fair
+claim's 4/2/4 split above; `claim_due_broadcast_campaigns` claims a due row exactly once — an
+immediate second call returns zero; `cancel_broadcast_campaign` on a `running` campaign with one
+`sent` and one `pending` recipient leaves the sent one exactly as `sent`, flips the pending one and
+its `whatsapp_messages` row to `skipped`, and the run to `cancelled`; `has_function_privilege`
+confirms `anon`=false/`authenticated`=false/`service_role`=true on the three new claim/release
+functions (both-revokes, per this project's own recorded trap) and `authenticated`=true on
+`cancel_broadcast_campaign` (owner-callable); all four `cron.job` rows show `active=true` with the
+schedules above.
+
+**Not verified**: no real HTTP round trip through `/api/cron/whatsapp-campaigns` (no dev/prod server
+was running in this session to curl against with a real `CRON_SECRET`), so `expandClaimedBroadcastCampaign`'s
+own live-Meta-template lookup and the full claim→expand→queue→drain→send chain end to end is
+type-checked, RPC-verified against live Postgres, and production-built but unclicked. The two GUCs
+above are also unset on the live project — until the owner runs that `alter database` pair, the two
+per-minute cron jobs are firing but doing nothing (harmlessly). Schedule a real test broadcast (a
+saved audience of one test member) a couple of minutes out, set the GUCs, and watch it move
+`scheduled → queuing → running → completed` to close this out.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

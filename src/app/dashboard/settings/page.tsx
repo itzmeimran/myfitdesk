@@ -50,7 +50,7 @@ export default async function SettingsPage() {
           listRecentReminderFailures(supabase, ctx.organization.id),
           listUnresolvedGatewayEvents(supabase, ctx.organization.id),
           getWhatsAppIntegrationSummary(supabase, ctx.organization.id),
-          listRecentWhatsAppMessages(supabase, ctx.organization.id),
+          listRecentWhatsAppMessages(supabase, ctx.organization.id, ctx.organization.default_timezone),
           // Whether this gym can actually send right now — own WABA or
           // MyFitDesk's managed fallback — not just the raw integration
           // status. See connection-status.ts's own doc comment for why the
@@ -84,7 +84,6 @@ export default async function SettingsPage() {
         <PreferencesForm
           bellShowExpiring={ctx.preferences.bellShowExpiring}
           bellShowPendingPayments={ctx.preferences.bellShowPendingPayments}
-          weeklyDigestOptIn={ctx.preferences.weeklyDigestOptIn}
           showPlanUsageWidget={ctx.preferences.showPlanUsageWidget}
           hideFinancialAmounts={ctx.preferences.hideFinancialAmounts}
           canSeePendingPayments={canHandlePayments(ctx.role)}
@@ -127,7 +126,10 @@ export default async function SettingsPage() {
         timezone={org.default_timezone}
         currency={org.default_currency}
         contactPhone={org.contact_phone}
-        contactEmail={org.contact_email}
+        // Always the owner's own account email, never the org's
+        // independently-editable `contact_email` column — see
+        // GymProfileForm's own comment on why this field is now read-only.
+        contactEmail={ctx.email}
         opensAt={org.opens_at}
         closesAt={org.closes_at}
         address={org.address_line}
@@ -139,7 +141,6 @@ export default async function SettingsPage() {
       <ReminderPreferencesForm
         renewalRemindersEnabled={preferences.renewalRemindersEnabled}
         paymentRemindersEnabled={preferences.paymentRemindersEnabled}
-        weeklyDigestEnabled={preferences.weeklyDigestEnabled}
         defaultChannel={preferences.defaultChannel}
       />
       <WhatsAppSettingsCard
@@ -161,7 +162,6 @@ export default async function SettingsPage() {
       <PreferencesForm
         bellShowExpiring={ctx.preferences.bellShowExpiring}
         bellShowPendingPayments={ctx.preferences.bellShowPendingPayments}
-        weeklyDigestOptIn={ctx.preferences.weeklyDigestOptIn}
         showPlanUsageWidget={ctx.preferences.showPlanUsageWidget}
         hideFinancialAmounts={ctx.preferences.hideFinancialAmounts}
         canSeePendingPayments={canHandlePayments(ctx.role)}

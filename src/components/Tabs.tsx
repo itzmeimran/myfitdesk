@@ -98,7 +98,13 @@ export function NavTabs({
                 names), and none wraps past 2 lines at these cell widths,
                 so an unclamped wrap reaches the same visual result without
                 depending on a display mode this environment mishandles. */}
-            <span className={`w-full transition-opacity ${loading ? "opacity-55" : "opacity-100"}`}>
+            {/* `break-words`: a single-word label ("Automations") that
+                doesn't fit a narrow cell has no space to wrap at, so
+                normal word-wrap rules leave it overflowing straight into
+                the neighbouring cell instead of onto a second line —
+                `overflow-wrap: break-word` gives it permission to break
+                mid-word as the fallback when that's the only way it fits. */}
+            <span className={`block w-full break-words transition-opacity ${loading ? "opacity-55" : "opacity-100"}`}>
               {tab.label}
             </span>
           </PendingLink>

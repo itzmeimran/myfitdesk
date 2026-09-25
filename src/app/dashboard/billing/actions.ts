@@ -351,7 +351,11 @@ export async function activatePendingPackageNow(): Promise<ActivatePendingPackag
   }
 
   revalidatePath("/dashboard/billing");
-  revalidatePath("/dashboard");
+  // The header's subscription pill and the read-only banner both live in
+  // dashboard/layout.tsx, not this page — a plain "/dashboard" (type
+  // "page") revalidation doesn't reach them, so the chrome kept showing
+  // the old trial state after the page below it had already updated.
+  revalidatePath("/dashboard", "layout");
 
   const pendingPackage = subscription.pending_package as unknown as { name: string } | null;
   return { error: null, packageName: pendingPackage?.name ?? "Plan" };
@@ -444,7 +448,10 @@ export async function verifyPackagePayment(input: {
   if (result.outcome === "not_found") return { error: "Payment not found." };
 
   revalidatePath("/dashboard/billing");
-  revalidatePath("/dashboard");
+  // Same reasoning as activatePendingPackageNow above — a successful
+  // purchase changes ctx.billing, which the layout's own pill/banner read
+  // directly, not just the billing page.
+  revalidatePath("/dashboard", "layout");
 
   return result.outcome === "settled"
     ? { error: null, invoiceNumber: result.invoiceNumber, periodEnd: result.periodEnd, scheduled: result.scheduled }

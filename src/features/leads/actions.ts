@@ -6,7 +6,7 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
 import { toE164 } from "@/core/phone/normalize";
-import { emailField, labelField, lineField } from "@/core/validation/limits";
+import { emailField, labelField, lineField, phoneField } from "@/core/validation/limits";
 import { findLeadDuplicate, type LeadDuplicateMatch } from "./queries";
 import { logLeadActivity } from "./log-activity";
 import { LEAD_STATUS_LABEL, LOST_REASONS, lostReasonLabel, type LostReasonValue } from "./labels";
@@ -28,31 +28,29 @@ function requireOwnerOrStaff(role: string): string | null {
   return role === "owner" || role === "staff" ? null : "Only an owner or staff member can manage leads.";
 }
 
-const leadSchema = z
-  .object({
-    name: labelField("Name this lead."),
-    phone: lineField(24).optional(),
-    email: z.union([emailField(), z.literal("")]).optional(),
-    age: z.coerce.number().int().min(1).max(119).nullish(),
-    gender: z.enum(["male", "female", "other"]).nullish(),
-    source: z.enum(LEAD_SOURCES),
-    interestedPlanId: z.string().uuid().nullish(),
-    interestedService: lineField(120).optional(),
-    assignedStaffId: z.string().uuid().nullish(),
-    expectedJoiningDate: z.string().nullish(),
-    followUpDate: z.string().nullish(),
-    notes: lineField(500).optional(),
-    referredByMemberId: z.string().uuid().nullish(),
-    referredByName: lineField(120).optional(),
-  })
-  // Phase 7: a lead needs at least one usable contact method. Neither field
-  // is forced individually — only the combination of both being empty is
-  // rejected, checked here rather than as a DB constraint so existing rows
-  // (created before this rule existed) never need a backfill to stay valid.
-  .refine((data) => Boolean(data.phone?.trim()) || Boolean(data.email?.trim()), {
-    message: "Add a mobile number or email address so you can contact this lead.",
-    path: ["phone"],
-  });
+// A lead can't be followed up on at all without a way to reach them, and
+// email is easy to mistype/abandon (no OTP-style verification anywhere in
+// this flow) while a mobile number is how every actual follow-up in this
+// app happens (call/WhatsApp/SMS reminders). Mobile is therefore mandatory;
+// email stays optional on top of it. This is form-level only, not a DB
+// constraint — existing rows created before this rule existed keep
+// whatever phone/email they already have, no backfill needed.
+const leadSchema = z.object({
+  name: labelField("Name this lead."),
+  phone: phoneField("Enter a mobile number — a lead can't be followed up without one."),
+  email: z.union([emailField(), z.literal("")]).optional(),
+  age: z.coerce.number().int().min(1).max(119).nullish(),
+  gender: z.enum(["male", "female", "other"]).nullish(),
+  source: z.enum(LEAD_SOURCES),
+  interestedPlanId: z.string().uuid().nullish(),
+  interestedService: lineField(120).optional(),
+  assignedStaffId: z.string().uuid().nullish(),
+  expectedJoiningDate: z.string().nullish(),
+  followUpDate: z.string().nullish(),
+  notes: lineField(500).optional(),
+  referredByMemberId: z.string().uuid().nullish(),
+  referredByName: lineField(120).optional(),
+});
 
 export type LeadDuplicateWarning = LeadDuplicateMatch;
 export type LeadFormState = { error: string | null; duplicate?: LeadDuplicateWarning | null };
@@ -60,7 +58,7 @@ export type LeadFormState = { error: string | null; duplicate?: LeadDuplicateWar
 export async function createLead(_prev: LeadFormState, formData: FormData): Promise<LeadFormState> {
   const parsed = leadSchema.safeParse({
     name: formData.get("name"),
-    phone: formData.get("phone") || undefined,
+    phone: formData.get("phone"),
     email: formData.get("email") || "",
     age: formData.get("age") || null,
     gender: formData.get("gender") || null,
@@ -79,11 +77,10 @@ export async function createLead(_prev: LeadFormState, formData: FormData): Prom
     return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
   }
 
-  let phoneE164: string | null = null;
-  if (parsed.data.phone?.trim()) {
-    phoneE164 = toE164(parsed.data.phone.trim());
-    if (!phoneE164) return { error: "That doesn't look like a valid mobile number." };
-  }
+  // Mandatory (leadSchema's `phoneField` already refused an empty value),
+  // so this is a format check, not a presence check.
+  const phoneE164 = toE164(parsed.data.phone.trim());
+  if (!phoneE164) return { error: "That doesn't look like a valid mobile number." };
   const email = parsed.data.email?.trim() || null;
 
   const ctx = await getSessionContext();
@@ -152,7 +149,7 @@ export async function updateLead(_prev: LeadFormState, formData: FormData): Prom
   const parsed = updateLeadSchema.safeParse({
     leadId: formData.get("leadId"),
     name: formData.get("name"),
-    phone: formData.get("phone") || undefined,
+    phone: formData.get("phone"),
     email: formData.get("email") || "",
     age: formData.get("age") || null,
     gender: formData.get("gender") || null,
@@ -171,11 +168,10 @@ export async function updateLead(_prev: LeadFormState, formData: FormData): Prom
     return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
   }
 
-  let phoneE164: string | null = null;
-  if (parsed.data.phone?.trim()) {
-    phoneE164 = toE164(parsed.data.phone.trim());
-    if (!phoneE164) return { error: "That doesn't look like a valid mobile number." };
-  }
+  // Mandatory (leadSchema's `phoneField` already refused an empty value),
+  // so this is a format check, not a presence check.
+  const phoneE164 = toE164(parsed.data.phone.trim());
+  if (!phoneE164) return { error: "That doesn't look like a valid mobile number." };
   const email = parsed.data.email?.trim() || null;
 
   const ctx = await getSessionContext();

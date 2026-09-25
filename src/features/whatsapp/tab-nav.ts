@@ -11,7 +11,7 @@ export type WhatsAppTabId = "overview" | "history" | "automations" | "templates"
 
 export const WHATSAPP_TABS: { id: WhatsAppTabId; label: string }[] = [
   { id: "overview", label: "Overview" },
-  { id: "history", label: "Message History" },
+  { id: "history", label: "History" },
   { id: "automations", label: "Automations" },
   { id: "templates", label: "Templates" },
   { id: "bulk", label: "Broadcast" },

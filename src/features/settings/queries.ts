@@ -6,7 +6,6 @@ import { isMissingTableError } from "@/core/db/missing-table";
 export type NotificationPreferences = {
   renewalRemindersEnabled: boolean;
   paymentRemindersEnabled: boolean;
-  weeklyDigestEnabled: boolean;
   defaultChannel: "WhatsApp" | "SMS";
   /** When the reminders cron last got as far as this organization
    * (migration 0048). Null means it has never run for this gym — which,
@@ -18,7 +17,6 @@ export type NotificationPreferences = {
 const DEFAULT_PREFERENCES: NotificationPreferences = {
   renewalRemindersEnabled: false,
   paymentRemindersEnabled: false,
-  weeklyDigestEnabled: false,
   defaultChannel: "WhatsApp",
   remindersLastRunAt: null,
 };
@@ -52,7 +50,6 @@ export async function getNotificationPreferences(
   return {
     renewalRemindersEnabled: data.renewal_reminders_enabled,
     paymentRemindersEnabled: data.payment_reminders_enabled,
-    weeklyDigestEnabled: data.weekly_digest_enabled,
     defaultChannel: data.default_channel,
     // Pre-0048 deployments have no such column; PostgREST simply omits it
     // from the row rather than erroring on a `select *`.

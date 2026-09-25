@@ -2,6 +2,8 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { isMissingTableError, isMissingColumnError } from "@/core/db/missing-table";
+import { startOfZonedDayUtcIso } from "@/core/dates/timezone";
+import { addDaysIso, todayIsoInTimeZone } from "@/core/membership/status";
 
 export type WhatsAppIntegrationSummary = {
   status: "connected" | "disconnected" | "error";
@@ -120,6 +122,12 @@ export type WhatsAppMessageFilters = {
    * billing boundary). */
   from?: string;
   to?: string;
+  /** Precise `created_at` instant bounds (inclusive start, exclusive end),
+   * as full ISO timestamps — unlike `from`/`to` above, these are exact, so
+   * `listRecentWhatsAppMessages` uses them to bound "today" in the gym's own
+   * timezone rather than UTC midnight. */
+  fromInstant?: string;
+  toInstant?: string;
 };
 
 const MESSAGE_COLUMNS =
@@ -156,6 +164,8 @@ export async function listWhatsAppMessages(
   if (f.templateName) query = query.eq("template_name", f.templateName);
   if (f.from) query = query.gte("created_at", `${f.from}T00:00:00.000Z`);
   if (f.to) query = query.lte("created_at", `${f.to}T23:59:59.999Z`);
+  if (f.fromInstant) query = query.gte("created_at", f.fromInstant);
+  if (f.toInstant) query = query.lt("created_at", f.toInstant);
 
   const { data, error } = await query;
   if (error) {
@@ -196,15 +206,22 @@ export async function listWhatsAppMessages(
   }));
 }
 
-/** The compact Settings-page card's "recent messages" list — a thin call
- * into listWhatsAppMessages (below) with the "all statuses" filter and a
- * smaller limit, so the query logic exists in exactly one place. */
+/** The compact Settings-page card's "recent messages" list — today's
+ * messages only (in the gym's own timezone), newest first, capped at 10.
+ * A gym that hasn't sent anything today gets an empty list rather than
+ * yesterday's (or last week's) messages resurfacing here — the point of
+ * this card is "what's happening right now", not a history browser (that's
+ * /dashboard/whatsapp's own Message History tab). */
 export async function listRecentWhatsAppMessages(
   supabase: SupabaseClient<Database>,
   organizationId: string,
-  limit = 8,
+  timeZone: string,
+  limit = 10,
 ): Promise<WhatsAppMessageRow[]> {
-  return listWhatsAppMessages(supabase, organizationId, "all", limit);
+  const todayStr = todayIsoInTimeZone(timeZone);
+  const fromInstant = startOfZonedDayUtcIso(todayStr, timeZone);
+  const toInstant = startOfZonedDayUtcIso(addDaysIso(todayStr, 1), timeZone);
+  return listWhatsAppMessages(supabase, organizationId, { status: "all", fromInstant, toInstant }, limit);
 }
 
 export type WhatsAppPlatformStatus = {
