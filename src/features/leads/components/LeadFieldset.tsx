@@ -96,11 +96,21 @@ export function LeadFieldset({
     <>
       <div className="flex flex-col gap-2.5">
         <input name="name" placeholder="Name *" defaultValue={defaults?.name} required className={fieldClass} />
-        <div className="grid grid-cols-2 gap-2.5">
-          <PhoneInputIN name="phone" defaultValue={defaults?.phone} />
+        {/* Stacked below `sm` (a real phone viewport, not this Sheet's own
+            capped width — Tailwind breakpoints read the viewport, so this
+            still pairs up on a desktop even though the Sheet itself never
+            gets close to 640px): the phone widget alone already needs
+            ~120px for "+91" + 10 digits, and an email address is often
+            longer than a half-width mobile column can show while typing —
+            halving both into one row is what made this pair the field that
+            overflowed on a phone. */}
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <PhoneInputIN name="phone" defaultValue={defaults?.phone} required />
           <input name="email" type="email" placeholder="Email" defaultValue={defaults?.email} className={fieldClass} />
         </div>
-        <p className="text-[10.5px] text-mute">Add a mobile number or email — at least one is needed to contact this lead.</p>
+        <p className="text-[10.5px] text-mute">
+          A mobile number is required — it&apos;s how this lead gets followed up. Email is optional, on top of it.
+        </p>
 
         <Select
           name="source"
@@ -126,7 +136,7 @@ export function LeadFieldset({
       <div className="flex flex-col gap-2.5 border-t-[1.5px] border-line pt-3">
         <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute2">More detail (optional)</span>
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <input name="age" type="number" min="1" max="119" placeholder="Age" defaultValue={defaults?.age} className={fieldClass} />
           <Select
             name="gender"
@@ -137,7 +147,7 @@ export function LeadFieldset({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <Select
             name="interestedPlanId"
             options={plans.map((p) => ({ value: p.id, label: p.name }))}
@@ -161,7 +171,7 @@ export function LeadFieldset({
           aria-label="Assigned to"
         />
 
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           <DateField name="expectedJoiningDate" label="Expected joining" defaultValue={defaults?.expectedJoiningDate} />
           <DateField name="followUpDate" label="Follow-up date" defaultValue={defaults?.followUpDate} />
         </div>

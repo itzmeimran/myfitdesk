@@ -775,9 +775,19 @@ export type Database = {
           sent_count: number;
           failed_count: number;
           skipped_no_phone_count: number;
-          status: "running" | "completed" | "failed";
+          status: "draft" | "scheduled" | "queuing" | "running" | "completed" | "partially_failed" | "failed" | "cancelled";
           created_at: string;
           completed_at: string | null;
+          /** migration 0085 — null for an immediate ("send now") run. */
+          scheduled_at: string | null;
+          timezone: string;
+          credits_required: number | null;
+          credits_consumed: number;
+          queued_count: number;
+          claimed_at: string | null;
+          cancelled_at: string | null;
+          cancelled_by: string | null;
+          error_message: string | null;
         };
         Insert: {
           id?: string;
@@ -798,8 +808,17 @@ export type Database = {
           sent_count?: number;
           failed_count?: number;
           skipped_no_phone_count?: number;
-          status?: "running" | "completed" | "failed";
+          status?: "draft" | "scheduled" | "queuing" | "running" | "completed" | "partially_failed" | "failed" | "cancelled";
           completed_at?: string | null;
+          scheduled_at?: string | null;
+          timezone?: string;
+          credits_required?: number | null;
+          credits_consumed?: number;
+          queued_count?: number;
+          claimed_at?: string | null;
+          cancelled_at?: string | null;
+          cancelled_by?: string | null;
+          error_message?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["bulk_communication_runs"]["Insert"]>;
         Relationships: [];
@@ -2227,6 +2246,29 @@ export type Database = {
           p_stale_lock_minutes?: number;
         };
         Returns: Database["public"]["Tables"]["whatsapp_messages"]["Row"][];
+      };
+      /** migration 0085 — service_role only. Atomically claims due scheduled
+       * broadcast campaigns (status 'scheduled' -> 'queuing') with FOR UPDATE
+       * SKIP LOCKED, so two overlapping scheduler ticks can never claim the
+       * same campaign twice. */
+      claim_due_broadcast_campaigns: {
+        Args: { p_limit?: number };
+        Returns: Database["public"]["Tables"]["bulk_communication_runs"]["Row"][];
+      };
+      /** migration 0085 — service_role only. Puts a 'queuing' campaign the
+       * scheduler could not expand (yet) back to 'scheduled' for a later
+       * retry, e.g. a same-audience 'running' conflict. */
+      release_broadcast_campaign_claim: {
+        Args: { p_run_id: string; p_retry_at?: string | null };
+        Returns: undefined;
+      };
+      /** migration 0085 — owner or service_role. Cancels a 'scheduled',
+       * 'queuing' or 'running' campaign: still-pending recipients and queued
+       * whatsapp_messages rows are marked 'skipped'; anything already sent is
+       * left untouched. */
+      cancel_broadcast_campaign: {
+        Args: { p_run_id: string };
+        Returns: Database["public"]["Tables"]["bulk_communication_runs"]["Row"];
       };
       /** migration 0039 — true when the call may proceed, false when the key
        * is over its limit for the current window. service_role only. */

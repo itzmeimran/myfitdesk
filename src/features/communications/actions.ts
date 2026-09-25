@@ -550,7 +550,7 @@ async function summarize(
   supabase: Awaited<ReturnType<typeof createClient>>,
   run: {
     id: string;
-    status: "running" | "completed" | "failed";
+    status: "draft" | "scheduled" | "queuing" | "running" | "completed" | "partially_failed" | "failed" | "cancelled";
     total_recipients: number;
     skipped_no_phone_count: number;
   },

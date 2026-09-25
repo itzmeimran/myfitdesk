@@ -9,7 +9,6 @@ import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-tab
 const updateUserPreferencesSchema = z.object({
   bellShowExpiring: z.coerce.boolean(),
   bellShowPendingPayments: z.coerce.boolean(),
-  weeklyDigestOptIn: z.coerce.boolean(),
   showPlanUsageWidget: z.coerce.boolean(),
   hideFinancialAmounts: z.coerce.boolean(),
 });
@@ -45,7 +44,6 @@ export async function updateUserPreferences(
   const parsed = updateUserPreferencesSchema.safeParse({
     bellShowExpiring: formData.get("bellShowExpiring") === "on",
     bellShowPendingPayments: formData.get("bellShowPendingPayments") === "on",
-    weeklyDigestOptIn: formData.get("weeklyDigestOptIn") === "on",
     showPlanUsageWidget: formData.get("showPlanUsageWidget") === "on",
     hideFinancialAmounts: formData.get("hideFinancialAmounts") === "on",
   });
@@ -61,7 +59,6 @@ export async function updateUserPreferences(
     user_id: ctx.userId,
     bell_show_expiring: parsed.data.bellShowExpiring,
     bell_show_pending_payments: parsed.data.bellShowPendingPayments,
-    weekly_digest_opt_in: parsed.data.weeklyDigestOptIn,
     show_plan_usage_widget: parsed.data.showPlanUsageWidget,
   };
 

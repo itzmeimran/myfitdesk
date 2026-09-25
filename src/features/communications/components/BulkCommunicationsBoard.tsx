@@ -1,11 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { SendIcon, WhatsAppIcon, SmsIcon, WarningIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
+import { useToast } from "@/components/Toast";
 import type { BulkReminderCategory } from "@/core/membership/status";
 import { BULK_CATEGORIES, BULK_CATEGORY_LABELS, BULK_CATEGORY_HINTS } from "@/features/communications/templates";
 import type { BulkCategoryCounts, ChannelAvailability, BulkMessageTemplates, BulkRunRow } from "@/features/communications/queries";
+import { cancelBroadcastCampaign } from "@/features/communications/broadcast-actions";
 import { SendBulkMessageSheet } from "./SendBulkMessageSheet";
 import { TemplatesEditor } from "./TemplatesEditor";
 
@@ -103,12 +106,23 @@ function CategoryCard({
 }
 
 const STATUS_LABEL: Record<BulkRunRow["status"], string> = {
+  draft: "Draft",
+  scheduled: "Scheduled",
+  queuing: "Preparing…",
   running: "Sending…",
   completed: "Completed",
+  partially_failed: "Partially failed",
   failed: "Failed",
+  cancelled: "Cancelled",
 };
 
+const CANCELLABLE_STATUSES: BulkRunRow["status"][] = ["scheduled", "queuing", "running"];
+
 function RecentRunsList({ runs }: { runs: BulkRunRow[] }) {
+  const router = useRouter();
+  const toast = useToast();
+  const [pending, startTransition] = useTransition();
+
   if (runs.length === 0) {
     return (
       <div className="border-[1.5px] border-line px-4 py-8 text-center text-[12px] text-mute">
@@ -117,29 +131,63 @@ function RecentRunsList({ runs }: { runs: BulkRunRow[] }) {
     );
   }
 
+  function cancel(runId: string) {
+    startTransition(async () => {
+      const result = await cancelBroadcastCampaign(runId);
+      if (!result.ok) return toast.error(result.error);
+      toast.success(result.message);
+      router.refresh();
+    });
+  }
+
   return (
     <div className="flex flex-col gap-1.5">
-      <h2 className="font-display text-[15px]">Recent sends</h2>
+      <h2 className="font-display text-[15px]">Recent sends &amp; scheduled campaigns</h2>
       <div className="flex flex-col gap-1.5">
         {runs.map((run) => {
           const Icon = run.channel === "whatsapp" ? WhatsAppIcon : SmsIcon;
+          const isCancellable = CANCELLABLE_STATUSES.includes(run.status);
           return (
-            <div key={run.id} className="flex items-center gap-3 border-[1.5px] border-line px-3.5 py-2.5">
+            <div key={run.id} className="flex flex-col gap-2 border-[1.5px] border-line px-3.5 py-2.5 sm:flex-row sm:items-center sm:gap-3">
               <Icon size={ICON_SIZE.nav} className="flex-shrink-0 text-mute" aria-hidden />
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="text-[12.5px] font-bold">
                   {run.category === "broadcast" ? (run.templateName ?? "Broadcast") : BULK_CATEGORY_LABELS[run.category]} · {run.channel === "whatsapp" ? "WhatsApp" : "SMS"}
                 </span>
                 <span className="text-[10.5px] text-mute">
-                  {new Date(run.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
+                  {run.status === "scheduled" && run.scheduledAt
+                    ? `Scheduled for ${new Date(run.scheduledAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })} (${run.timezone})`
+                    : new Date(run.createdAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}
                 </span>
+                {run.status === "failed" && run.errorMessage ? (
+                  <span className="text-[10px] text-accent">{run.errorMessage}</span>
+                ) : null}
               </div>
               <div className="flex flex-shrink-0 items-center gap-2 text-right text-[11px]">
-                <span className="text-ink">
-                  {run.sentCount}/{run.totalRecipients} sent
-                </span>
-                {run.failedCount > 0 ? <span className="text-accent">{run.failedCount} failed</span> : null}
+                {run.status === "scheduled" ? (
+                  <span className="text-ink">
+                    {run.totalRecipients} recipient{run.totalRecipients === 1 ? "" : "s"}
+                    {run.creditsRequired ? ` · ~${run.creditsRequired.toLocaleString("en-IN")} credits` : ""}
+                  </span>
+                ) : (
+                  <>
+                    <span className="text-ink">
+                      {run.sentCount}/{run.totalRecipients} sent
+                    </span>
+                    {run.failedCount > 0 ? <span className="text-accent">{run.failedCount} failed</span> : null}
+                  </>
+                )}
                 <span className="text-mute">{STATUS_LABEL[run.status]}</span>
+                {isCancellable ? (
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => cancel(run.id)}
+                    className="press-scale border-[1.5px] border-ink px-2 py-1 text-[10px] font-bold text-ink disabled:opacity-40"
+                  >
+                    Cancel
+                  </button>
+                ) : null}
               </div>
             </div>
           );

@@ -26,7 +26,6 @@ const initialState: UpdateUserPreferencesState = { error: null };
 export function PreferencesForm({
   bellShowExpiring,
   bellShowPendingPayments,
-  weeklyDigestOptIn,
   showPlanUsageWidget,
   hideFinancialAmounts,
   canSeePendingPayments,
@@ -35,7 +34,6 @@ export function PreferencesForm({
 }: {
   bellShowExpiring: boolean;
   bellShowPendingPayments: boolean;
-  weeklyDigestOptIn: boolean;
   showPlanUsageWidget: boolean;
   hideFinancialAmounts: boolean;
   /** Trainers have no payment access at all (payments_select RLS) — showing
@@ -52,7 +50,6 @@ export function PreferencesForm({
   const [state, formAction, pending] = useActionState(updateUserPreferences, initialState);
   const [expiring, setExpiring] = useState(bellShowExpiring);
   const [pendingPayments, setPendingPayments] = useState(bellShowPendingPayments);
-  const [digest, setDigest] = useState(weeklyDigestOptIn);
   const [planUsage, setPlanUsage] = useState(showPlanUsageWidget);
   const [hideAmounts, setHideAmounts] = useState(hideFinancialAmounts);
 
@@ -100,16 +97,6 @@ export function PreferencesForm({
           />
         </div>
       ) : null}
-
-      <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
-        <Toggle
-          name="weeklyDigestOptIn"
-          checked={digest}
-          onChange={setDigest}
-          label="Receive the weekly owner digest"
-          hint="Only sent when this gym's weekly digest is switched on above, and only to owners."
-        />
-      </div>
 
       {canSeePlanUsage ? (
         <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">

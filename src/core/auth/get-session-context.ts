@@ -226,7 +226,6 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
     ? {
         bellShowExpiring: preferencesResult.data.bell_show_expiring,
         bellShowPendingPayments: preferencesResult.data.bell_show_pending_payments,
-        weeklyDigestOptIn: preferencesResult.data.weekly_digest_opt_in,
         showPlanUsageWidget: preferencesResult.data.show_plan_usage_widget,
         // Migration 0070 — absent from the row on a deployment that hasn't
         // applied it, which `select("*")` returns as undefined rather than

@@ -150,17 +150,25 @@ export function GymProfileForm({
       </label>
 
       <label className="flex flex-col gap-1.5">
-        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-          Email
-          <RequiredMark />
-        </span>
+        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Email</span>
+        {/* Always the signed-in owner's own account (sign-in) email, never
+            a separately-typed business address — read-only, not merely
+            disabled: a `disabled` input is excluded from form submission
+            entirely, which would fail `contactEmail`'s required-field
+            validation on every save of any *other* field on this form.
+            `readOnly` keeps it in the submitted FormData (so every save
+            re-confirms `organizations.contact_email` stays this account's
+            email) while blocking any edit. */}
         <input
           type="email"
           name="contactEmail"
-          defaultValue={contactEmail ?? ""}
+          value={contactEmail ?? ""}
+          readOnly
           required
-          className={inputClass(!!errors.contactEmail)}
+          aria-readonly="true"
+          className={`${inputClass(!!errors.contactEmail)} cursor-not-allowed text-mute2`}
         />
+        <span className="text-[10px] text-mute">The email you signed in with — this can&apos;t be changed here.</span>
         {errors.contactEmail ? (
           <span className="text-[10px] font-semibold text-accent">{errors.contactEmail}</span>
         ) : null}

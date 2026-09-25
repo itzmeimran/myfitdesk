@@ -256,7 +256,6 @@ export async function removeGymLogo(): Promise<{ error: string | null }> {
 const updateReminderPreferencesSchema = z.object({
   renewalRemindersEnabled: z.coerce.boolean(),
   paymentRemindersEnabled: z.coerce.boolean(),
-  weeklyDigestEnabled: z.coerce.boolean(),
   defaultChannel: z.enum(["WhatsApp", "SMS"]),
 });
 
@@ -269,7 +268,6 @@ export async function updateReminderPreferences(
   const parsed = updateReminderPreferencesSchema.safeParse({
     renewalRemindersEnabled: formData.get("renewalRemindersEnabled") === "on",
     paymentRemindersEnabled: formData.get("paymentRemindersEnabled") === "on",
-    weeklyDigestEnabled: formData.get("weeklyDigestEnabled") === "on",
     defaultChannel: formData.get("defaultChannel"),
   });
 
@@ -288,7 +286,6 @@ export async function updateReminderPreferences(
       organization_id: ctx.organization.id,
       renewal_reminders_enabled: parsed.data.renewalRemindersEnabled,
       payment_reminders_enabled: parsed.data.paymentRemindersEnabled,
-      weekly_digest_enabled: parsed.data.weeklyDigestEnabled,
       default_channel: parsed.data.defaultChannel,
     },
     { onConflict: "organization_id" },

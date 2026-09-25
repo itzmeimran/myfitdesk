@@ -28,22 +28,47 @@ export function BreakdownChart({
   description,
   slices,
   currency,
+  formatValue,
   totalLabel,
   emptyMessage,
   footnote,
+  categoryColumnLabel = "Category",
+  valueColumnLabel = "Amount",
+  countColumnLabel = "Payments",
+  countNoun = "payment",
 }: {
   eyebrow: string;
   title: string;
   description?: string;
   slices: BreakdownSlice[];
-  currency: string;
+  /** Required unless `formatValue` is given — every existing (money) caller
+   * keeps passing this and gets the same `formatMinor` output as before. */
+  currency?: string;
+  /** How to render a slice's `amountMinor` for display — despite the field
+   * name (unchanged, so `BreakdownSlice` stays the one shared shape every
+   * report breakdown already uses), it's just "the number this slice's
+   * share is computed from," not necessarily money. Defaults to
+   * `formatMinor(value, currency)` for the existing revenue/expense
+   * callers; a non-money caller (e.g. lead counts) passes its own
+   * formatter and can omit `currency` entirely. */
+  formatValue?: (value: number) => string;
   totalLabel: string;
   emptyMessage: string;
   footnote?: string;
+  /** Table-view column headers — default to the money-breakdown wording
+   * every existing caller already expects; a non-money caller overrides
+   * whichever of these no longer fit (e.g. "Source"/"Leads"/"Converted"). */
+  categoryColumnLabel?: string;
+  valueColumnLabel?: string;
+  countColumnLabel?: string;
+  /** Singular noun for a slice's `count` in its aria-label, e.g. "payment"
+   * (→ "3 payments") or "converted lead" (→ "1 converted lead"). */
+  countNoun?: string;
 }) {
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const total = slices.reduce((sum, s) => sum + s.amountMinor, 0);
   const asDonut = slices.length >= 3 && total > 0;
+  const format = formatValue ?? ((v: number) => formatMinor(v, currency ?? "INR"));
 
   return (
     <ChartCard
@@ -51,11 +76,11 @@ export function BreakdownChart({
       title={title}
       description={description}
       footnote={footnote}
-      tableCaption={`${title} — amount and share for each category`}
-      tableHead={["Category", "Amount", "Share", "Payments"]}
+      tableCaption={`${title} — ${valueColumnLabel.toLowerCase()} and share for each ${categoryColumnLabel.toLowerCase()}`}
+      tableHead={[categoryColumnLabel, valueColumnLabel, "Share", countColumnLabel]}
       tableRows={slices.map((s) => [
         s.label,
-        formatMinor(s.amountMinor, currency),
+        format(s.amountMinor),
         formatShare(s.share),
         s.count,
       ])}
@@ -68,7 +93,7 @@ export function BreakdownChart({
             <Donut
               slices={slices}
               total={total}
-              currency={currency}
+              formatValue={format}
               totalLabel={totalLabel}
               activeKey={activeKey}
               onActiveKey={setActiveKey}
@@ -89,9 +114,9 @@ export function BreakdownChart({
                     onBlur={() => setActiveKey(null)}
                     onClick={() => setActiveKey(activeKey === slice.key ? null : slice.key)}
                     aria-pressed={activeKey === slice.key}
-                    aria-label={`${slice.label}: ${formatMinor(slice.amountMinor, currency)}, ${formatShare(
+                    aria-label={`${slice.label}: ${format(slice.amountMinor)}, ${formatShare(
                       slice.share,
-                    )} of ${totalLabel.toLowerCase()}, ${slice.count} payment${slice.count === 1 ? "" : "s"}`}
+                    )} of ${totalLabel.toLowerCase()}, ${slice.count} ${countNoun}${slice.count === 1 ? "" : "s"}`}
                     className={`flex w-full flex-col gap-1.5 text-left outline-offset-2 transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink ${
                       dimmed ? "opacity-45" : "opacity-100"
                     }`}
@@ -107,7 +132,7 @@ export function BreakdownChart({
                       </span>
                       <span className="flex flex-shrink-0 items-baseline gap-2">
                         <span className="text-[12px] font-bold tabular-nums">
-                          {formatMinor(slice.amountMinor, currency)}
+                          {format(slice.amountMinor)}
                         </span>
                         <span className="text-[10.5px] tabular-nums text-mute">
                           {formatShare(slice.share)}
@@ -147,14 +172,14 @@ const GAP_DEGREES = 1.6;
 function Donut({
   slices,
   total,
-  currency,
+  formatValue,
   totalLabel,
   activeKey,
   onActiveKey,
 }: {
   slices: BreakdownSlice[];
   total: number;
-  currency: string;
+  formatValue: (value: number) => string;
   totalLabel: string;
   activeKey: string | null;
   onActiveKey: (key: string | null) => void;
@@ -185,7 +210,7 @@ function Donut({
         width={DONUT_SIZE}
         height={DONUT_SIZE}
         role="img"
-        aria-label={`${totalLabel}: ${formatMinor(total, currency)} split across ${
+        aria-label={`${totalLabel}: ${formatValue(total)} split across ${
           slices.length
         } categories. The list beside this ring gives each amount and share.`}
       >
@@ -227,7 +252,7 @@ function Donut({
           {active ? active.label : totalLabel}
         </span>
         <span className="font-display text-[15px] tracking-[-0.025em]">
-          {formatMinor(active ? active.amountMinor : total, currency)}
+          {formatValue(active ? active.amountMinor : total)}
         </span>
         {active ? (
           <span className="text-[10px] tabular-nums text-mute">{formatShare(active.share)}</span>
