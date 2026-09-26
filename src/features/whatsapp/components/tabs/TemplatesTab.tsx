@@ -2,6 +2,7 @@ import { createClient } from "@/core/db/server-client";
 import { getWhatsAppCreditRates } from "@/features/whatsapp/credits";
 import { getLiveWhatsAppTemplateCatalog } from "@/features/whatsapp/live-templates";
 import { SectionHeading } from "@/components/SectionHeading";
+import { formatIst } from "@/features/whatsapp/cron-schedule";
 
 const STATUS_CLASS: Record<string, string> = {
   APPROVED: "border-[#0a8a6f] text-[#0a8a6f]",
@@ -38,10 +39,7 @@ export async function TemplatesTab({ organizationId }: { organizationId: string 
   }
 
   const approved = catalog.templates.filter((template) => template.status === "APPROVED").length;
-  const fetchedLabel = new Date(catalog.fetchedAt).toLocaleString("en-IN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
+  const fetchedLabel = formatIst(catalog.fetchedAt);
 
   return (
     <div className="flex flex-col gap-4">
