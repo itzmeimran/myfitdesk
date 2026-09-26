@@ -262,8 +262,11 @@ const header = `-- =============================================================
 -- Run in the Supabase SQL Editor. Strictly READ-ONLY.
 -- ===========================================================================
 
-with checks(ord, migration, ok, detail) as (
-  values
+-- TWO independent statements follow, each with its OWN copy of the "checks"
+-- CTE -- a WITH clause only scopes to the single statement it is attached
+-- to, so a CTE defined in one semicolon-terminated statement is NOT visible
+-- to the next one. Paste the whole file and Run once; both result sets
+-- appear.
 `;
 
 const valueLines = rows
@@ -273,8 +276,10 @@ const valueLines = rows
   })
   .join(",\n");
 
+const checksCte = `with checks(ord, migration, ok, detail) as (\n  values\n${valueLines}\n)`;
+
 const footer = `
-)
+${checksCte}
 select migration,
        case when ok is null then '?  MANUAL' when ok then 'PASS' else '*** MISSING ***' end as result,
        detail
@@ -284,6 +289,7 @@ select migration,
 -- Per-migration summary: a migration is "LANDED" only if every one of its
 -- extracted landmarks is present; "MISSING SOMETHING" if at least one isn't;
 -- "MANUAL" if this script found nothing it could check automatically.
+${checksCte}
 select migration,
        case
          when bool_and(ok) filter (where ok is not null) is null and count(*) filter (where ok is null) = count(*)
