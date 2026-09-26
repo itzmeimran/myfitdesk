@@ -10,6 +10,7 @@ import { ButtonLabel } from "@/components/ButtonLabel";
 import { RequiredMark } from "@/components/RequiredMark";
 import { PasswordField } from "@/components/PasswordField";
 import { SignInIcon, RefreshIcon, WarningIcon } from "@/core/ui/icons";
+import { WhatsAppLoginPanel } from "./WhatsAppLoginPanel";
 
 const initialState: SignInState = { error: null };
 const initialResendState: ResendConfirmationState = { error: null, resent: false };
@@ -110,6 +111,7 @@ export function LoginForm({
 }) {
   const [state, formAction, pending] = useActionState(signIn, initialState);
   const [capsLockOn, setCapsLockOn] = useState(false);
+  const [whatsAppMode, setWhatsAppMode] = useState(false);
 
   const handleCapsLock = (event: React.KeyboardEvent<HTMLInputElement>) => {
     setCapsLockOn(event.getModifierState?.("CapsLock") ?? false);
@@ -134,7 +136,9 @@ export function LoginForm({
           </p>
         </div>
 
-        <form
+        {whatsAppMode ? (
+          <WhatsAppLoginPanel onUseEmail={() => setWhatsAppMode(false)} />
+        ) : <form
           action={formAction}
           aria-busy={pending}
           className="flex flex-col gap-4 p-6 sm:p-7"
@@ -234,6 +238,20 @@ export function LoginForm({
             </ButtonLabel>
           </button>
 
+          <div className="flex items-center gap-3" aria-hidden>
+            <span className="h-px flex-1 bg-line" />
+            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">or</span>
+            <span className="h-px flex-1 bg-line" />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setWhatsAppMode(true)}
+            className="flex w-full items-center justify-center border-[1.5px] border-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-sand active:scale-[0.98]"
+          >
+            Continue with WhatsApp
+          </button>
+
           <p className="text-center text-[11px] font-medium text-mute">
             New gym?{" "}
             <Link
@@ -253,7 +271,7 @@ export function LoginForm({
               Contact support
             </a>
           </p>
-        </form>
+        </form>}
       </div>
     </div>
   );

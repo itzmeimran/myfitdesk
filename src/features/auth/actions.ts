@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { z } from "zod";
 import { createClient } from "@/core/db/server-client";
 import { isBareUsername, usernameToSyntheticEmail } from "@/core/auth/staff-login";
@@ -84,6 +85,7 @@ export async function signIn(_prev: SignInState, formData: FormData): Promise<Si
 export async function signOut() {
   const supabase = await createClient();
   await supabase.auth.signOut();
+  (await cookies()).delete("myfitdesk-workspace");
   redirect("/login");
 }
 

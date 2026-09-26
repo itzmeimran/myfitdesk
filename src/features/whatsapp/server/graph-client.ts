@@ -433,6 +433,45 @@ export async function sendNamedTemplateMessage(params: {
   return { metaMessageId };
 }
 
+/** Authentication templates require the same code in the BODY and the
+ * Copy Code URL button component. Keeping this Cloud API shape here avoids
+ * teaching auth routes about Meta payload details. */
+export async function sendAuthenticationTemplateMessage(params: {
+  phoneNumberId: string;
+  accessToken: string;
+  to: string;
+  templateName: string;
+  languageCode: string;
+  code: string;
+}): Promise<{ metaMessageId: string }> {
+  const json = await graphFetch(`/${params.phoneNumberId}/messages`, {
+    method: "POST",
+    headers: { ...authHeader(params.accessToken), "Content-Type": "application/json" },
+    body: JSON.stringify({
+      messaging_product: "whatsapp",
+      to: params.to,
+      type: "template",
+      template: {
+        name: params.templateName,
+        language: { code: params.languageCode },
+        components: [
+          { type: "body", parameters: [{ type: "text", text: params.code }] },
+          {
+            type: "button",
+            sub_type: "url",
+            index: "0",
+            parameters: [{ type: "text", text: params.code }],
+          },
+        ],
+      },
+    }),
+  });
+
+  const metaMessageId = (json.messages as Array<{ id?: string }> | undefined)?.[0]?.id;
+  if (!metaMessageId) throw new MetaGraphError("Meta accepted the request but returned no message id.");
+  return { metaMessageId };
+}
+
 /**
  * Uploads a binary (here, always the rendered receipt PNG) to Meta's Media
  * API and returns its media id — the id a template's IMAGE header

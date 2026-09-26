@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { createClient } from "@/core/db/server-client";
 import { isMissingTableError } from "@/core/db/missing-table";
@@ -45,9 +46,9 @@ export type SessionContext = {
  * falls back to the first branch, so a stale/forged id can't smuggle in scope
  * the RLS-scoped query above didn't already return.
  *
- * Single-org assumption for now (the demo seeds exactly one). Once a user
- * can belong to multiple organizations, this becomes an org picker plus a
- * scope resolved from the URL rather than "take the first one".
+ * Multi-organization identities are resolved by an httpOnly workspace
+ * cookie. A user with more than one valid membership and no current choice
+ * is sent to /select-workspace instead of silently taking an arbitrary gym.
  *
  * Wrapped in React's `cache()` below: within one request/render pass (e.g.
  * `dashboard/layout.tsx` and a `dashboard/**\/page.tsx` both resolving the
@@ -142,14 +143,7 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
         .from("staff_memberships")
         .select("*, organization:organizations(*)")
         .eq("user_id", userId)
-        // Ordered, not just limited (audit M-17). The single-org assumption
-        // below means this returns one row today, but an unordered .limit(1)
-        // is not a choice — it is whatever Postgres hands back, so the day a
-        // user does hold two memberships they would flip between
-        // organizations from one request to the next. Oldest wins, which is
-        // at least stable and explicable.
-        .order("created_at", { ascending: true })
-        .limit(1),
+        .order("created_at", { ascending: true }),
       client.from("branches").select("*").order("created_at", { ascending: true }),
       client
         .from("organization_subscriptions")
@@ -158,9 +152,8 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
         // unqualified `platform_packages(...)` embed is now ambiguous and
         // PostgREST refuses it outright).
         .select(
-          "status, current_period_end, grace_days, platform_packages!organization_subscriptions_package_id_fkey(max_branches, max_members, max_staff)",
-        )
-        .limit(1),
+          "organization_id, status, current_period_end, grace_days, platform_packages!organization_subscriptions_package_id_fkey(max_branches, max_members, max_staff)",
+        ),
       client.from("user_preferences").select("*").eq("user_id", userId).maybeSingle(),
     ]);
 
@@ -194,12 +187,28 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
   }
   const [membershipResult, branchesResult, subscriptionResult, preferencesResult] = results;
 
+  const { data: memberships, error: membershipsError } = membershipResult;
+  if (membershipsError) throw new Error(`Failed to load staff membership: ${membershipsError.message}`);
+  if (!memberships?.length) redirect("/onboarding/finish");
+
+  const availableMemberships = memberships.filter((row) => row.access_status === "active");
+  if (availableMemberships.length === 0) redirect("/access-disabled");
+  const selectedOrganizationId = (await cookies()).get("myfitdesk-workspace")?.value;
+  const membership = selectedOrganizationId
+    ? availableMemberships.find((row) => row.organization_id === selectedOrganizationId)
+    : availableMemberships.length === 1
+      ? availableMemberships[0]
+      : null;
+  if (!membership) redirect("/select-workspace");
+
   // Billing must never be the reason the whole app fails to load. A missing
   // table (migration 0028 not applied) or any read error degrades to full
   // access — resolveBillingAccess(null) is deliberately permissive, since
   // locking every gym out of its own dashboard is a far worse failure than
   // a gym briefly getting access it hasn't paid for.
-  const rawSubscriptionRow = subscriptionResult.data?.[0] as
+  const rawSubscriptionRow = subscriptionResult.data?.find(
+    (row) => row.organization_id === membership.organization_id,
+  ) as
     | (SubscriptionRow & {
         platform_packages: { max_branches: number | null; max_members: number | null; max_staff: number | null } | null;
       })
@@ -233,20 +242,6 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
         hideFinancialAmounts: preferencesResult.data.hide_financial_amounts ?? false,
       }
     : DEFAULT_USER_PREFERENCES;
-
-  const { data: memberships, error: membershipsError } = membershipResult;
-
-  if (membershipsError) {
-    throw new Error(`Failed to load staff membership: ${membershipsError.message}`);
-  }
-
-  const membership = memberships?.[0];
-  if (!membership) {
-    // Signed in but not part of any gym yet — mid-signup (see /onboarding),
-    // an unaccepted invite, or a seed/admin gap. /onboarding/finish sorts
-    // out which of those it is and what to show.
-    redirect("/onboarding/finish");
-  }
 
   if (membership.must_change_password) {
     // Owner-provisioned login (dashboard/staff/actions.ts, createStaffLogin)

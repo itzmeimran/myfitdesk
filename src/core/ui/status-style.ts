@@ -66,6 +66,7 @@ export function statusPillClass(status: string): string {
     case "refunded":
     case "archived":
     case "revoked":
+    case "disabled":
     case "no_plan":
       return "bg-sand text-mute";
     default:

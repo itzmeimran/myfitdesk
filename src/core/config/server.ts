@@ -36,6 +36,10 @@ const serverEnvSchema = z.object({
   // User and the managed WABA, so one token may already cover both). Set
   // this explicitly only if the managed WABA needs a distinct token.
   WHATSAPP_MANAGED_ACCESS_TOKEN: z.string().min(1).optional(),
+  // HMAC pepper for short-lived WhatsApp login codes. Keep independent of
+  // Supabase/Meta credentials so a database-only leak cannot brute-force a
+  // six-digit hash offline. Generate with `openssl rand -base64 32`.
+  AUTH_OTP_PEPPER: z.string().min(32).optional(),
   // 32 bytes, base64-encoded (e.g. `openssl rand -base64 32`). Only
   // required when WHATSAPP_SYSTEM_USER_TOKEN is unset, since that's the
   // only case where a per-gym access token is ever written to the database.
@@ -178,6 +182,7 @@ const parsed = serverEnvSchema.safeParse({
   WHATSAPP_MANAGED_WABA_ID: process.env.WHATSAPP_MANAGED_WABA_ID,
   WHATSAPP_MANAGED_PHONE_NUMBER_ID: process.env.WHATSAPP_MANAGED_PHONE_NUMBER_ID,
   WHATSAPP_MANAGED_ACCESS_TOKEN: process.env.WHATSAPP_MANAGED_ACCESS_TOKEN,
+  AUTH_OTP_PEPPER: process.env.AUTH_OTP_PEPPER,
   WHATSAPP_TOKEN_ENCRYPTION_KEY: process.env.WHATSAPP_TOKEN_ENCRYPTION_KEY,
   SECRET_ENCRYPTION_KEY: process.env.SECRET_ENCRYPTION_KEY,
   RESEND_SMTP_HOST: process.env.RESEND_SMTP_HOST,
@@ -232,6 +237,7 @@ export const serverEnv = {
   WHATSAPP_MANAGED_WABA_ID: parsed.data.WHATSAPP_MANAGED_WABA_ID,
   WHATSAPP_MANAGED_PHONE_NUMBER_ID: parsed.data.WHATSAPP_MANAGED_PHONE_NUMBER_ID,
   WHATSAPP_MANAGED_ACCESS_TOKEN: parsed.data.WHATSAPP_MANAGED_ACCESS_TOKEN,
+  AUTH_OTP_PEPPER: parsed.data.AUTH_OTP_PEPPER,
   WHATSAPP_TOKEN_ENCRYPTION_KEY: parsed.data.WHATSAPP_TOKEN_ENCRYPTION_KEY,
   SECRET_ENCRYPTION_KEY: parsed.data.SECRET_ENCRYPTION_KEY,
   RESEND_SMTP_HOST: parsed.data.RESEND_SMTP_HOST,

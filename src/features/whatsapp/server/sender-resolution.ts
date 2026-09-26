@@ -92,11 +92,11 @@ export function isManagedSenderConfigured(): boolean {
   return Boolean(phoneNumberId && accessToken);
 }
 
-function managedSenderCredentials(): { phoneNumberId: string; accessToken: string; wabaId: string | null } | null {
+export function resolveManagedWhatsAppSender(): Extract<ResolvedWhatsAppSender, { mode: "managed" }> | null {
   const phoneNumberId = serverEnv.WHATSAPP_MANAGED_PHONE_NUMBER_ID;
   const accessToken = serverEnv.WHATSAPP_MANAGED_ACCESS_TOKEN ?? serverEnv.WHATSAPP_SYSTEM_USER_TOKEN;
   if (!phoneNumberId || !accessToken) return null;
-  return { phoneNumberId, accessToken, wabaId: serverEnv.WHATSAPP_MANAGED_WABA_ID ?? null };
+  return { mode: "managed", phoneNumberId, accessToken, wabaId: serverEnv.WHATSAPP_MANAGED_WABA_ID ?? null };
 }
 
 export async function resolveWhatsAppSender(
@@ -131,17 +131,17 @@ export async function resolveWhatsAppSender(
       // caller still learns about it: 'own_waba' never silently succeeds
       // with a bad token, since this can never return that mode here.
       const message = err instanceof Error ? err.message : "Couldn't resolve WhatsApp credentials.";
-      const managedFallback = managedSenderCredentials();
+      const managedFallback = resolveManagedWhatsAppSender();
       if (managedFallback) {
-        return { mode: "managed", ...managedFallback };
+        return managedFallback;
       }
       return { mode: "none", reason: `This gym's WhatsApp connection is misconfigured: ${message}` };
     }
   }
 
-  const managed = managedSenderCredentials();
+  const managed = resolveManagedWhatsAppSender();
   if (managed) {
-    return { mode: "managed", ...managed };
+    return managed;
   }
 
   return {

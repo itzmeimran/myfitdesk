@@ -8,15 +8,15 @@ import {
   type StaffMembershipRow,
 } from "@/features/staff/queries";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { InviteStaffForm } from "./InviteStaffForm";
-import { CreateStaffLoginForm } from "./CreateStaffLoginForm";
-import { revokeInvitation, removeStaffMember } from "./actions";
+import { revokeInvitation, resendTeamInvitation, setTeamAccessStatus } from "./actions";
 import { EditStaffMemberSheet } from "./EditStaffMemberSheet";
 import { ResetStaffLoginPasswordSheet } from "./ResetStaffLoginPasswordSheet";
+import { AddTeamMemberSheet } from "./AddTeamMemberSheet";
 import { SubmitButton } from "@/components/SubmitButton";
-import { RemoveMemberIcon, RejectIcon } from "@/core/ui/icons";
+import { RefreshIcon, RejectIcon, SendIcon } from "@/core/ui/icons";
 import { displayName, realName } from "@/core/text/display-name";
 import { statusPillClass } from "@/core/ui/status-style";
+import { formatE164ForDisplay } from "@/core/phone/normalize";
 
 export default async function StaffPage({
   searchParams,
@@ -57,6 +57,8 @@ export default async function StaffPage({
         branch_id: s.branch_id,
         email: s.email as string | null,
         username: s.username as string | null,
+        phone_e164: s.phone_e164,
+        access_status: s.access_status,
       }))
     : directory.map((s) => ({
         id: s.id,
@@ -67,6 +69,8 @@ export default async function StaffPage({
         branch_id: s.branch_id,
         email: null as string | null,
         username: null as string | null,
+        phone_e164: null as string | null,
+        access_status: "active" as const,
       }));
 
   const branchName = (branchId: string | null) =>
@@ -74,6 +78,10 @@ export default async function StaffPage({
 
   const roleCounts = { owner: 0, staff: 0, trainer: 0 } as Record<string, number>;
   for (const s of directory) roleCounts[s.role] = (roleCounts[s.role] ?? 0) + 1;
+  const accessCounts = people.reduce(
+    (counts, person) => ({ ...counts, [person.access_status]: counts[person.access_status] + 1 }),
+    { active: 0, invite_pending: 0, disabled: 0 },
+  );
 
   const ROLE_INFO = [
     {
@@ -98,11 +106,25 @@ export default async function StaffPage({
 
   return (
     <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
-      <div className="flex flex-col gap-1">
-        <h1 className="font-display text-2xl tracking-[-0.025em]">Roles</h1>
-        <p className="text-[11.5px] leading-relaxed text-mute">
-          Roles decide what each person sees. Access is granted per branch.
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-1">
+          <h1 className="font-display text-2xl tracking-[-0.025em]">Team Access</h1>
+          <p className="text-[11.5px] leading-relaxed text-mute">Who can access this gym, what they can do, and where.</p>
+        </div>
+        {isOwner ? <AddTeamMemberSheet branches={ctx.branches.filter((branch) => branch.status === "active")} /> : null}
+      </div>
+
+      <div className="grid grid-cols-3 border-[1.5px] border-line">
+        {[
+          ["Active", accessCounts.active],
+          ["Pending", accessCounts.invite_pending],
+          ["Disabled", accessCounts.disabled],
+        ].map(([label, count], index) => (
+          <div key={String(label)} className={`flex flex-col gap-1 px-3 py-3 ${index ? "border-l border-line" : ""}`}>
+            <span className="font-display text-xl">{count}</span>
+            <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">{label}</span>
+          </div>
+        ))}
       </div>
 
       <div className="flex flex-col gap-3 md:grid md:grid-cols-3">
@@ -126,13 +148,6 @@ export default async function StaffPage({
         ))}
       </div>
 
-      {isOwner ? (
-        <div className="flex flex-col gap-3 md:grid md:grid-cols-2">
-          <InviteStaffForm branches={ctx.branches.filter((b) => b.status === "active")} />
-          <CreateStaffLoginForm branches={ctx.branches.filter((b) => b.status === "active")} />
-        </div>
-      ) : null}
-
       <div className="flex flex-col">
         <span className="mb-2 text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
           {people.length} {people.length === 1 ? "person" : "people"}
@@ -154,11 +169,15 @@ export default async function StaffPage({
                   <span className="truncate text-[13px] font-bold">{name}</span>
                   <span className="truncate text-[10.5px] text-mute">
                     {branchName(s.branch_id)}
-                    {s.username ? ` · @${s.username}` : s.email && name !== s.email ? ` · ${s.email}` : ""}
+                    {s.phone_e164 ? ` · ${formatE164ForDisplay(s.phone_e164)}` : ""}
+                    {s.email && !s.email.endsWith("@staff.myfitdesk.internal") && name !== s.email ? ` · ${s.email}` : ""}
                   </span>
                 </div>
                 <span className="flex-shrink-0 bg-sand px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
                   {s.role}
+                </span>
+                <span className={`flex-shrink-0 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(s.access_status === "invite_pending" ? "pending" : s.access_status)}`}>
+                  {s.access_status === "invite_pending" ? "Pending" : s.access_status}
                 </span>
                 {isOwner && s.user_id !== ctx.userId ? (
                   <div className="flex flex-shrink-0 flex-wrap items-center justify-end gap-2">
@@ -174,14 +193,23 @@ export default async function StaffPage({
                       branches={ctx.branches.filter((b) => b.status === "active" || b.id === s.branch_id)}
                     />
                     {s.username ? <ResetStaffLoginPasswordSheet membershipId={s.id} name={name} /> : null}
-                    <form action={removeStaffMember}>
+                    {s.access_status === "invite_pending" ? (
+                      <form action={resendTeamInvitation}>
+                        <input type="hidden" name="membershipId" value={s.id} />
+                        <SubmitButton icon={SendIcon} pendingLabel="Sending…" className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-ink hover:text-ink">
+                          Resend WhatsApp Invite
+                        </SubmitButton>
+                      </form>
+                    ) : null}
+                    <form action={setTeamAccessStatus}>
                       <input type="hidden" name="membershipId" value={s.id} />
+                      <input type="hidden" name="status" value={s.access_status === "disabled" ? "active" : "disabled"} />
                       <SubmitButton
-                        icon={RemoveMemberIcon}
-                        pendingLabel="Removing…"
+                        icon={s.access_status === "disabled" ? RefreshIcon : RejectIcon}
+                        pendingLabel="Updating…"
                         className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
                       >
-                        Remove
+                        {s.access_status === "disabled" ? "Reactivate" : "Disable"}
                       </SubmitButton>
                     </form>
                   </div>

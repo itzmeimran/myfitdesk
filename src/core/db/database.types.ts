@@ -123,6 +123,10 @@ export type Database = {
           username: string | null;
           must_change_password: boolean;
           deletion_requested_at: string | null;
+          access_status: "invite_pending" | "active" | "disabled";
+          invited_at: string | null;
+          invitation_message_id: string | null;
+          activated_at: string | null;
           created_at: string;
         };
         Insert: {
@@ -138,8 +142,38 @@ export type Database = {
           username?: string | null;
           must_change_password?: boolean;
           deletion_requested_at?: string | null;
+          access_status?: "invite_pending" | "active" | "disabled";
+          invited_at?: string | null;
+          invitation_message_id?: string | null;
+          activated_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["staff_memberships"]["Insert"]>;
+        Relationships: [];
+      };
+      auth_otp_codes: {
+        Row: {
+          id: string;
+          user_id: string;
+          phone_number: string;
+          otp_hash: string;
+          expires_at: string;
+          attempt_count: number;
+          max_attempts: number;
+          consumed_at: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          user_id: string;
+          phone_number: string;
+          otp_hash: string;
+          expires_at: string;
+          attempt_count?: number;
+          max_attempts?: number;
+          consumed_at?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["auth_otp_codes"]["Insert"]>;
         Relationships: [];
       };
       staff_invitations: {
@@ -2279,6 +2313,20 @@ export type Database = {
           p_window_ms: number;
         };
         Returns: boolean;
+      };
+      issue_auth_otp: {
+        Args: {
+          p_user_id: string;
+          p_phone_number: string;
+          p_otp_hash: string;
+          p_expires_at: string;
+          p_max_attempts?: number;
+        };
+        Returns: string;
+      };
+      record_auth_otp_failure: {
+        Args: { p_id: string };
+        Returns: number | null;
       };
       prune_rate_limits: {
         Args: Record<PropertyKey, never>;

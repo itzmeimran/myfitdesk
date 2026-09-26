@@ -15,6 +15,9 @@ import { isEmailConfigured } from "@/features/email/transporter";
 import { sendSystemEmail } from "@/features/email/system-email";
 import { inviteEmail, gymContactInfoFromOrg } from "@/features/email/templates";
 import { MAX, emailField, lineField, nameField } from "@/core/validation/limits";
+import { phoneField } from "@/core/validation/limits";
+import { toE164 } from "@/core/phone/normalize";
+import { sendMemberInvitation } from "@/features/whatsapp/system-messaging";
 
 // This file lives outside src/features/** on purpose: sending an invite
 // needs supabase.auth.admin.inviteUserByEmail, which needs the service-role
@@ -165,6 +168,227 @@ export async function inviteStaff(
   // Plan Usage panel/widget needs a fresh count too.
   revalidatePath("/dashboard/billing");
   return { error: null };
+}
+
+const addTeamMemberSchema = z.object({
+  firstName: nameField("Enter their first name."),
+  lastName: lineField(MAX.name).nullish(),
+  phone: phoneField("Enter their mobile number."),
+  email: z.union([emailField().toLowerCase(), z.literal("")]).optional(),
+  role: z.enum(["owner", "staff", "trainer"]),
+  branchId: z.string().uuid().nullish().or(z.literal("")),
+});
+
+export type AddTeamMemberState = {
+  error: string | null;
+  warning?: string | null;
+  created?: boolean;
+};
+
+async function findAuthUserByEmail(email: string) {
+  const service = createServiceClient();
+  for (let page = 1; page <= 10; page += 1) {
+    const { data, error } = await service.auth.admin.listUsers({ page, perPage: 100 });
+    if (error) return null;
+    const match = data.users.find((user) => user.email?.toLowerCase() === email.toLowerCase());
+    if (match) return match;
+    if (data.users.length < 100) break;
+  }
+  return null;
+}
+
+/** Primary WhatsApp-first team creation. The membership is committed before
+ * delivery is attempted, so a Meta outage never loses the access record. */
+export async function addTeamMember(
+  _prev: AddTeamMemberState,
+  formData: FormData,
+): Promise<AddTeamMemberState> {
+  const parsed = addTeamMemberSchema.safeParse({
+    firstName: formData.get("firstName"),
+    lastName: formData.get("lastName"),
+    phone: formData.get("phone"),
+    email: formData.get("email") ?? "",
+    role: formData.get("role"),
+    branchId: formData.get("branchId"),
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+
+  const phone = toE164(parsed.data.phone);
+  if (!phone) return { error: "Enter a valid mobile number." };
+
+  const ctx = await getSessionContext();
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+  if (ctx.role !== "owner") return { error: "Only an owner can add team members." };
+
+  const branchId = parsed.data.role === "owner" ? null : parsed.data.branchId || null;
+  if (parsed.data.role !== "owner" && !branchId) return { error: "Pick a branch for this person." };
+  if (branchId && !ctx.branches.some((branch) => branch.id === branchId && branch.status === "active")) {
+    return { error: "That branch doesn't belong to this organization, or has been archived." };
+  }
+
+  const supabase = await createClient();
+  if (parsed.data.role !== "owner") {
+    const limitError = await planLimitError(supabase, ctx, "staff");
+    if (limitError) return { error: limitError };
+  }
+
+  const service = createServiceClient();
+  const { data: phoneRows, error: phoneLookupError } = await service
+    .from("staff_memberships")
+    .select("user_id, organization_id, email")
+    .eq("phone_e164", phone);
+  if (phoneLookupError) return { error: "Couldn't check that mobile number right now." };
+  if (phoneRows?.some((row) => row.organization_id === ctx.organization.id)) {
+    return { error: "That mobile number already has access to this gym." };
+  }
+
+  let userId: string | null = phoneRows?.[0]?.user_id ?? null;
+  let authEmail: string | null = phoneRows?.[0]?.email ?? null;
+  let createdAuthUser = false;
+  const submittedEmail = parsed.data.email?.trim().toLowerCase() || null;
+
+  if (!userId && submittedEmail) {
+    const { data: emailMembership } = await service
+      .from("staff_memberships")
+      .select("user_id, email")
+      .ilike("email", submittedEmail)
+      .limit(1)
+      .maybeSingle();
+    userId = emailMembership?.user_id ?? null;
+    authEmail = emailMembership?.email ?? null;
+  }
+
+  if (!userId) {
+    authEmail = submittedEmail ?? `whatsapp.${phone.replace(/\D/g, "")}@staff.myfitdesk.internal`;
+    const existingAuthUser = await findAuthUserByEmail(authEmail);
+    if (existingAuthUser) {
+      userId = existingAuthUser.id;
+    } else {
+      const { data: created, error: createError } = await service.auth.admin.createUser({
+        email: authEmail,
+        email_confirm: true,
+        user_metadata: {
+          first_name: parsed.data.firstName,
+          last_name: parsed.data.lastName?.trim() || null,
+        },
+      });
+      if (createError || !created.user) {
+        return { error: "Couldn't create this team member's login right now." };
+      }
+      userId = created.user.id;
+      createdAuthUser = true;
+    }
+  }
+
+  const { data: membership, error: membershipError } = await supabase
+    .from("staff_memberships")
+    .insert({
+      organization_id: ctx.organization.id,
+      user_id: userId,
+      branch_id: branchId,
+      role: parsed.data.role,
+      email: submittedEmail ?? authEmail ?? `whatsapp.${phone.replace(/\D/g, "")}@staff.myfitdesk.internal`,
+      first_name: parsed.data.firstName,
+      last_name: parsed.data.lastName?.trim() || null,
+      phone_e164: phone,
+      access_status: "invite_pending",
+      must_change_password: false,
+    })
+    .select("id")
+    .single();
+
+  if (membershipError || !membership) {
+    if (createdAuthUser) await service.auth.admin.deleteUser(userId);
+    if (membershipError?.code === "23505") return { error: "That person already has access to this gym." };
+    return { error: `Couldn't create this team member: ${membershipError?.message ?? "unknown error"}` };
+  }
+
+  const branchName = branchId ? ctx.branches.find((branch) => branch.id === branchId)?.name ?? "Assigned branch" : "All branches";
+  try {
+    const sent = await sendMemberInvitation({
+      to: phone,
+      memberName: [parsed.data.firstName, parsed.data.lastName].filter(Boolean).join(" "),
+      gymName: ctx.organization.name,
+      role: parsed.data.role[0].toUpperCase() + parsed.data.role.slice(1),
+      branchName,
+    });
+    await supabase
+      .from("staff_memberships")
+      .update({ invited_at: new Date().toISOString(), invitation_message_id: sent.metaMessageId })
+      .eq("id", membership.id)
+      .eq("organization_id", ctx.organization.id);
+  } catch {
+    revalidatePath("/dashboard/staff");
+    revalidatePath("/dashboard/billing");
+    return {
+      error: null,
+      warning: "Team member created, but the WhatsApp invitation could not be sent.",
+      created: true,
+    };
+  }
+
+  revalidatePath("/dashboard/staff");
+  revalidatePath("/dashboard/billing");
+  return { error: null, warning: null, created: true };
+}
+
+export async function resendTeamInvitation(formData: FormData): Promise<void> {
+  const membershipId = z.string().uuid().parse(formData.get("membershipId"));
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") throw new Error("Only an owner can resend invitations.");
+  const supabase = await createClient();
+  const { data: member } = await supabase
+    .from("staff_memberships")
+    .select("id, first_name, last_name, phone_e164, role, branch_id, access_status")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", membershipId)
+    .maybeSingle();
+  if (!member?.phone_e164 || member.access_status !== "invite_pending") throw new Error("This invitation can't be resent.");
+
+  const sent = await sendMemberInvitation({
+    to: member.phone_e164,
+    memberName: [member.first_name, member.last_name].filter(Boolean).join(" ") || "Team member",
+    gymName: ctx.organization.name,
+    role: member.role[0].toUpperCase() + member.role.slice(1),
+    branchName: member.branch_id
+      ? ctx.branches.find((branch) => branch.id === member.branch_id)?.name ?? "Assigned branch"
+      : "All branches",
+  });
+  const { error } = await supabase
+    .from("staff_memberships")
+    .update({ invited_at: new Date().toISOString(), invitation_message_id: sent.metaMessageId })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", member.id);
+  if (error) throw new Error("The invite was sent, but its delivery record couldn't be saved.");
+  revalidatePath("/dashboard/staff");
+}
+
+export async function setTeamAccessStatus(formData: FormData): Promise<void> {
+  const parsed = z.object({
+    membershipId: z.string().uuid(),
+    status: z.enum(["active", "disabled"]),
+  }).parse({ membershipId: formData.get("membershipId"), status: formData.get("status") });
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") throw new Error("Only an owner can change team access.");
+  const supabase = await createClient();
+  const { data: target } = await supabase
+    .from("staff_memberships")
+    .select("user_id, role")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", parsed.membershipId)
+    .maybeSingle();
+  if (!target) throw new Error("Couldn't find this person.");
+  if (target.user_id === ctx.userId) throw new Error("You can't disable your own access.");
+  if (target.role === "owner" && parsed.status === "disabled") {
+    const { count } = await supabase.from("staff_memberships").select("id", { count: "exact", head: true })
+      .eq("organization_id", ctx.organization.id).eq("role", "owner").eq("access_status", "active").neq("id", parsed.membershipId);
+    if (!count) throw new Error("Can't disable the only active owner.");
+  }
+  const { error } = await supabase.from("staff_memberships").update({ access_status: parsed.status })
+    .eq("organization_id", ctx.organization.id).eq("id", parsed.membershipId);
+  if (error) throw new Error(`Couldn't update this access: ${error.message}`);
+  revalidatePath("/dashboard/staff");
 }
 
 export async function revokeInvitation(formData: FormData): Promise<void> {

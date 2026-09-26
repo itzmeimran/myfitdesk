@@ -35,6 +35,14 @@ export type WhatsAppTemplateKey =
  */
 export type WhatsAppTemplateCategory = "utility" | "marketing" | "authentication";
 
+/** MyFitDesk-owned system templates. These always use the managed sender,
+ * never a gym's Embedded Signup sender, and are intentionally separate from
+ * the member-notification registry below. */
+export const WHATSAPP_SYSTEM_TEMPLATES = {
+  MEMBER_INVITATION: "member_invitation",
+  LOGIN_OTP: "login_otp",
+} as const;
+
 /**
  * This registry is only the app's fallback/internal contract; it does not
  * claim approval. Operational screens and campaign starts now fetch the
