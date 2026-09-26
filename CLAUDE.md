@@ -5674,6 +5674,67 @@ per-minute cron jobs are firing but doing nothing (harmlessly). Schedule a real 
 saved audience of one test member) a couple of minutes out, set the GUCs, and watch it move
 `scheduled → queuing → running → completed` to close this out.
 
+**Correction, 2026-09-26 — the two GUCs above don't exist; the working mechanism is Vault, already
+covered under "Scheduled WhatsApp broadcast campaigns... " → migration `0086`.** Re-read while
+diagnosing the timing bug below: `vault.decrypted_secrets` already has both `cron_secret` and
+`myfitdesk_base_url`, and `cron.job`'s stored commands already read from Vault, not from any GUC —
+the "two GUCs above are unset" note two paragraphs up describes migration `0085`'s original design,
+superseded by `0086` before this was ever live. Nothing to do here; just don't go looking for GUCs
+that were never the final mechanism.
+
+### WhatsApp automation timing fixed — cron was firing 5.5 hours later than displayed, and the display itself ignored the server's own UTC clock (migration `0088`)
+
+Reported: the Automations tab showed "Next scan" as "26 Sep, 4:00 am", and at 7:00 am IST that scan
+still hadn't run. Two independent, compounding bugs — confirmed directly against the live project,
+not guessed:
+
+1. **The live `discover-whatsapp-reminders` pg_cron job really was scheduled for 9:30am IST, not
+   4:00am.** Its schedule string was `'0 4 * * *'` — 4:00 in whatever timezone `cron.timezone`
+   resolves to, which on this managed Postgres is **`GMT`**, confirmed via `show cron.timezone`. So
+   the job's real next fire was 4:00 UTC = 9:30am IST — at 7:03am IST on 2026-09-26,
+   `cron.job_run_details` for that job was genuinely empty, because it wasn't due for another 2.5
+   hours. **`cron.timezone` cannot be changed here**: `alter database postgres set cron.timezone =
+   'Asia/Kolkata'` was tried directly and fails with `55P02: parameter "cron.timezone" cannot be
+   changed without restarting the server` (it's `PGC_POSTMASTER`, and a full-instance restart isn't
+   something available on this project). So the fix has to be the schedule string itself, written as
+   its UTC-equivalent: `'30 22 * * *'` (22:30 UTC = 4:00am IST the next calendar day in UTC terms,
+   but every single day at 4am IST). `prune-cron-job-run-details` got the same conversion for
+   consistency (`'0 3 * * *'` → `'30 21 * * *'`) — no user ever sees it, but "make sure all the
+   timings are in IST" applies project-wide, not just to the one job with a visible clock on it.
+   Applied live via `cron.schedule(...)` (same job name — pg_cron updates in place) and committed as
+   `supabase/migrations/0088_whatsapp_cron_ist_schedule.sql`.
+2. **The Automations/Templates tabs' own display of that time was a second, independent bug.**
+   `AutomationsTab.tsx`'s `formatDateTime` and `TemplatesTab.tsx`'s `fetchedLabel` both called
+   `toLocaleString("en-IN", { dateStyle, timeStyle })` with **no `timeZone`** — both are Server
+   Components, and without an explicit `timeZone`, `toLocaleString` uses the *server's own runtime
+   clock* (UTC on Vercel), not the viewer's. `"en-IN"` only controls locale formatting conventions
+   (date order, comma placement), not which timezone the clock reads in. So even a correctly-UTC
+   cron time was being displayed as if that UTC clock reading were already IST — this is the exact
+   mechanism that turned "9:30am IST" into an on-screen "4:00 am" with no conversion at all. Fixed by
+   a new shared `formatIst()` in `src/features/whatsapp/cron-schedule.ts` (explicit
+   `timeZone: "Asia/Kolkata"`), used by both call sites — every server-rendered WhatsApp automation
+   timestamp goes through this now, not a bare `toLocaleString`.
+   `WHATSAPP_REMINDERS_CRON_UTC` (which the tab uses to compute "Next scan" independent of a live DB
+   read) was updated from `{ hour: 4, minute: 0 }` to `{ hour: 22, minute: 30 }` to match the
+   corrected schedule — it's a literal UTC hour/minute, documented as such, precisely so it can never
+   silently drift from the pg_cron string again.
+- **Verified live, not just read**: `cron.job` now shows `discover-whatsapp-reminders` at
+  `'30 22 * * *'` and `prune-cron-job-run-details` at `'30 21 * * *'`. Rather than leave a full day's
+  gap before the corrected 4am-IST slot first fires (tonight, since today's old 9:30am-IST slot
+  hadn't happened yet and today's *new* 4am-IST slot had already passed before the fix landed), the
+  discovery route was invoked once by hand through the same `net.http_get`/Vault-secret plumbing
+  `cron.job` itself uses — real 200, real payload (`{"expiring":{...},"expired":{...},"drain":{...},
+  "organizations":1,"errors":[]}`), and `whatsapp_integrations.last_reminder_scan_at` updated to the
+  real invocation instant, confirming the whole discover→queue→drain pipeline (already proven working
+  end-to-end by the per-minute jobs' own `net._http_response` history — real 200s, real JSON, the
+  entire time) is genuinely healthy; the "Next scan" line will now correctly read tomorrow 4:00am IST
+  until then. `tsc`/`eslint` clean on all three changed TS files.
+- **Not verified**: no signed-in browser pass — the corrected "Next scan"/"Last scan" wording on the
+  Automations tab and the "synced" timestamp on the Templates tab are type-checked and
+  production-built but unclicked. Worth a look after the next deploy: open `/dashboard/whatsapp` →
+  Automations and confirm both timestamps read a plausible IST time rather than one that looks
+  ~5.5 hours off from the clock on the wall.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

@@ -6,14 +6,14 @@ import { resolveAutoNotificationState } from "@/features/whatsapp/auto-notificat
 import { automationStatusLabel, STATUS_TONE_CLASS, STATUS_DOT_CLASS, type StatusTone } from "@/features/whatsapp/status-labels";
 import { WHATSAPP_TEMPLATES } from "@/features/whatsapp/templates";
 import { findManagedMappingForInternalKey } from "@/features/whatsapp/meta-managed-templates";
-import { nextDailyCronRunIso, WHATSAPP_REMINDERS_CRON_UTC } from "@/features/whatsapp/cron-schedule";
+import { nextDailyCronRunIso, WHATSAPP_REMINDERS_CRON_UTC, formatIst } from "@/features/whatsapp/cron-schedule";
 import { SectionHeading } from "@/components/SectionHeading";
 import { WhatsAppReminderSettingsForm } from "@/features/whatsapp/components/WhatsAppReminderSettingsForm";
 import { ExpiredReminderToggle } from "@/features/expiry-watch/components/ExpiredReminderToggle";
 
 function formatDateTime(iso: string | null): string {
   if (!iso) return "Never yet";
-  return new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+  return formatIst(iso);
 }
 
 /**
