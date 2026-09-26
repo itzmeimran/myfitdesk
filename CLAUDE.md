@@ -164,6 +164,18 @@ pushed to `origin/main` on GitHub (`itzmeimran/myfitdesk`).
   `src/core/db/service-client.ts` and by an ESLint rule blocking `features/**` from importing it
   (see `eslint.config.mjs`). Never put this in a `NEXT_PUBLIC_*` var or client component.
 
+**Correction, 2026-09-26 — there are actually TWO Supabase projects, not one.** Everything above
+describes `pgedlnxuuelmtpmbkdwm`, which is **dev**. The real production database is a **separate**
+project, `clbphruocsqsmklmrloq` ("Prod") — never documented in this file until now, and confirmed
+directly (`mcp__supabase__get_project_url`) to be what a Supabase MCP session's tools were actually
+bound to on this date. Every "applied to the live project" claim throughout this file's history is
+about whichever project that session's MCP tools happened to be pointed at — **check
+`get_project_url` (or equivalent) at the start of any session touching live Supabase state; never
+assume dev vs Prod from this section alone.** Dev has also been observed *behind* Prod on
+migrations (confirmed live: `0085`'s `bulk_communication_runs.credits_consumed` exists on Prod,
+missing on dev) — the two schemas cannot be assumed to match at any point in time. See
+`supabase-two-projects` in this machine's Claude memory for the full note.
+
 `.env.example` (committed) documents these three plus the two optional `SEED_DEMO_EMAIL`/
 `SEED_DEMO_PASSWORD` overrides for `scripts/seed-demo.mjs`, with placeholder values — copy it to
 `.env.local` and fill in the real ones. `.gitignore` blanket-ignores `.env*`, so it carries an
