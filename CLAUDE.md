@@ -5289,6 +5289,56 @@ database state with the repo's migration files. The WhatsApp send paths that `00
 still need a connected number (Meta App ID + v4 Configuration ID) before anything actually sends; see
 the WhatsApp sections above for what that needs.
 
+**Correction, 2026-09-26 — this section's claim that `0072` was applied was wrong.** A live check
+(`information_schema.columns`, `pg_proc`) on 2026-09-26 found `bulk_communication_recipients.claimed_at`
+and both `claim_bulk_communication_recipients`/`release_bulk_communication_claims` **absent** from the
+live database, and `list_migrations` doesn't carry `0072` either — only a `0001`–`0012` baseline
+timestamped `20260917`, which reads as a schema snapshot taken that same day, evidently before (or
+without) this section's own `apply_migration` call landing in it. Whatever happened between this
+session's `apply_migration` call and the baseline snapshot, the practical lesson is: **an "applied via
+MCP, verified with `has_function_privilege`" note in this file is not proof against a later session's
+own direct check** — a project reset, a branch that didn't merge, or a baseline re-squash can all
+silently undo it. Re-apply-and-verify directly (`information_schema`/`pg_proc`, not `list_migrations`
+alone) before trusting a stale "applied" claim, exactly as this section's own opening paragraph already
+argued for every prior session's notes. See the dedicated section below for what this actually broke in
+production and how it was fixed.
+
+### Broadcast runs permanently stuck "running" — `0072` re-applied for real; two live runs repaired (2026-09-26)
+
+Reported: the first WhatsApp broadcast (to one saved group) sent and worked; the very next broadcast —
+to any group — failed with "A WhatsApp broadcast is already in progress for this branch." The group-
+scoped unique index from migration `0085` (`bulk_communication_runs_one_active_broadcast`, scoped to
+`(organization_id, branch_id, channel, group_id)`) was present and correct; the actual cause was the
+`0072` gap described in the correction just above.
+
+- **What was actually happening**: `dispatchQueuedWhatsAppMessage`'s `finishBulkRecipient`
+  (`src/features/whatsapp/queue.ts`) writes `bulk_communication_recipients.claimed_at` on every
+  status transition, and neither that call nor the earlier "claim" update checks its own error. With
+  the column missing, every one of those UPDATEs failed silently — the WhatsApp sends themselves went
+  through fine (confirmed against real `whatsapp_messages` rows: `status` `delivered`/`read`,
+  `sent_at` set, real `meta_message_id`s), but `bulk_communication_recipients.status` never left
+  `'pending'`. `refresh_bulk_communication_run` (which only recomputes from that table) therefore kept
+  seeing outstanding recipients forever and never moved either run past `status = 'running'` — which
+  is exactly what the group-scoped unique index then correctly refused a second send against.
+  **Two real runs were stuck this way** (`5ef1c94c…` — 4/4 sent, `d112901d…` — 3/3 sent), one from
+  2026-09-25 and one from 2026-09-26; both had fully delivered, they just never got marked so.
+- **Fix**: re-ran `0072_bulk_communication_claim`'s exact SQL via `apply_migration` (idempotent —
+  `add column if not exists`, `create or replace function`) and this time verified directly against
+  live `information_schema.columns`/`pg_proc` and `has_function_privilege` rather than trusting the
+  apply call's success alone: the column and both functions exist, `anon` is refused execute on both
+  functions, `authenticated` is allowed — both revokes landed.
+- **Repaired the two stuck runs** by hand, since nothing will ever re-dispatch a message that's
+  already `delivered`/`read` (there's nothing left `queued` to retry): joined each `bulk_communication_
+  recipients` row to its `whatsapp_messages` row on `bulk_recipient_id`, set `status='sent'` with the
+  real `attempted_at`/`provider_message_id`, then applied `refresh_bulk_communication_run`'s own
+  counting logic to finalize both runs as `completed`. Confirmed zero rows remain `status='running'`
+  in `bulk_communication_runs` afterward.
+- **Not done**: no code change — the app code was already correct and already expected `claimed_at`
+  to exist; the gap was purely that the column/functions were never actually live. No browser
+  click-through of a third broadcast to confirm two different groups can now run concurrently and a
+  same-group repeat waits — reasoned from the (now genuinely applied) migration and the cleared
+  `running` state, not clicked through.
+
 ### Gym Owner Onboarding — small cross-repo change for the admin_myfitdesk repo's new feature (2026-09-18)
 
 The **admin_myfitdesk** repo (separate app, same Supabase project — see that repo's own CLAUDE.md
