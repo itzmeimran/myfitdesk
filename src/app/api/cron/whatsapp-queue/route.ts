@@ -12,9 +12,10 @@ import { recordQueueDrain } from "@/features/whatsapp/observability";
  * WHATSAPP_QUEUE_MAX_BATCHES_PER_RUN can be worked down without waiting for
  * the next daily reminder-discovery run.
  *
- * vercel.json invokes this worker every five minutes. The route is
- * intentionally idempotent: an empty queue is a fast no-op, and concurrent
- * calls cannot double-process the same row (see claimWhatsAppQueueBatch).
+ * Supabase pg_cron invokes this worker every minute (migration 0085). The
+ * route is intentionally idempotent: an empty queue is a fast no-op, and
+ * concurrent calls cannot double-process the same row (see
+ * claimWhatsAppQueueBatch).
  */
 
 const DEFAULT_BATCH_SIZE = 20;

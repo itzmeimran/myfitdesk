@@ -135,6 +135,7 @@ export async function sendAutoPaymentReceipt(
   supabase: SupabaseClient<Database>,
   params: { organizationId: string; gymName: string; paymentId: string },
 ): Promise<AutoReceiptOutcome> {
+  let claimedMessageId: string | null = null;
   try {
     const state = await resolveAutoNotificationState(supabase, params.organizationId);
     if (!state.enabled) return { outcome: "skipped", reason: state.reason };
@@ -174,6 +175,7 @@ export async function sendAutoPaymentReceipt(
 
     if (enqueued.outcome === "duplicate") return { outcome: "duplicate" };
     if (enqueued.outcome === "error") return { outcome: "failed", error: enqueued.error };
+    claimedMessageId = enqueued.messageId;
 
     // Dispatch inline so a receipt arrives while the member is still standing
     // at the desk, rather than whenever the queue cron next runs. The row is
@@ -210,7 +212,30 @@ export async function sendAutoPaymentReceipt(
     if (dispatched.outcome === "failed") return { outcome: "failed", error: dispatched.error };
     return { outcome: "queued" };
   } catch (err) {
-    // Never let a WhatsApp problem escape into a payment path.
-    return { outcome: "failed", error: err instanceof Error ? err.message : "Couldn't send the WhatsApp receipt." };
+    // Never let a WhatsApp problem escape into a payment path. If the row
+    // was already claimed for this inline attempt, release it immediately
+    // so the per-minute worker can retry it on its very next tick. Without
+    // this, an unexpected preflight exception left the row in `processing`
+    // until stale-lock recovery, which used to account for the observed
+    // ~16-minute receipt delay.
+    const error = err instanceof Error ? err.message : "Couldn't send the WhatsApp receipt.";
+    if (claimedMessageId) {
+      const { error: releaseError } = await supabase
+        .from("whatsapp_messages")
+        .update({
+          status: "queued",
+          locked_at: null,
+          next_attempt_at: new Date().toISOString(),
+          error_message: error,
+        })
+        .eq("id", claimedMessageId)
+        .eq("status", "processing");
+      if (releaseError) {
+        console.error("Couldn't release an interrupted WhatsApp receipt for retry", releaseError.message);
+      } else {
+        return { outcome: "queued" };
+      }
+    }
+    return { outcome: "failed", error };
   }
 }

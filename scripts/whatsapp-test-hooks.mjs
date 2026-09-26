@@ -16,6 +16,9 @@ import { registerHooks } from "node:module";
 const STUBS = {
   "stub:rate-limit": `
     export async function checkRateLimit() {
+      if (globalThis.__testRateLimitAllow === "throw") {
+        throw new Error("rate-limit preflight failed (simulated)");
+      }
       return globalThis.__testRateLimitAllow !== false;
     }
   `,

@@ -340,6 +340,31 @@ await test("G2: claiming respects the batch size, not the whole queue", async ()
   assert.equal(stillQueued.length, 25);
 });
 
+await test("G3: abandoned sends are recovered after two minutes, not fifteen", async () => {
+  const supabase = seed();
+  supabase.db.tables.whatsapp_messages = [
+    {
+      id: "q-stale-immediate",
+      organization_id: ORG,
+      status: "processing",
+      locked_at: new Date(Date.now() - 3 * 60 * 1000).toISOString(),
+      template_name: "membership_expiry",
+      category: "utility",
+      attempts: 0,
+      max_attempts: 5,
+      member_id: MEMBER,
+      phone_number_e164: "+919876543210",
+      payload: { variables: [] },
+    },
+  ];
+
+  const claimed = await claimWhatsAppQueueBatch(supabase, 10);
+
+  assert.deepEqual(claimed.map((row) => row.id), ["q-stale-immediate"]);
+  const claimCall = supabase.db.log.find((entry) => entry.op === "rpc" && entry.name === "claim_whatsapp_queue_batch");
+  assert.equal(claimCall.args.p_stale_lock_minutes, 2);
+});
+
 // ── H: insufficient credits ──────────────────────────────────────────────────
 
 await test("H: sending with zero credits is SKIPPED (not failed), spends nothing, and frees its dedupe key", async () => {

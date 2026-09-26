@@ -497,23 +497,17 @@ export async function uploadWhatsAppMedia(
   form.append("messaging_product", "whatsapp");
   form.append("file", new Blob([new Uint8Array(file)], { type: mimeType }), "receipt.png");
 
-  const response = await fetch(`${graphBase()}/${phoneNumberId}/media`, {
+  // Keep media uploads under the same timeout/error handling as every
+  // other Graph request. This used to call fetch() directly with no
+  // timeout, so a stalled receipt-image upload could outlive the
+  // serverless invocation. The process was then killed before the queue
+  // row could be put back, leaving it in `processing` until stale-lock
+  // recovery ran much later.
+  const json = await graphFetch(`/${phoneNumberId}/media`, {
     method: "POST",
     headers: authHeader(accessToken),
     body: form,
   });
-  const json = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  const error = json.error as
-    | { message?: string; code?: number; error_subcode?: number; error_data?: { details?: string } }
-    | undefined;
-  if (!response.ok || error) {
-    throw new MetaGraphError(
-      error?.message ?? `Meta media upload failed (HTTP ${response.status}).`,
-      error?.code,
-      error?.error_subcode,
-      error?.error_data?.details,
-    );
-  }
   const mediaId = json.id as string | undefined;
   if (!mediaId) {
     throw new MetaGraphError("Meta accepted the media upload but returned no media id.");
