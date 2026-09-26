@@ -119,6 +119,44 @@ export async function updateGymProfile(
   }
 
   const supabase = await createClient();
+  // The owner's registration phone is also their WhatsApp sign-in identity.
+  // Keep it aligned with the contact number they manage on this form. Scope
+  // the row by the authenticated user as well as the organization so a
+  // co-owner editing the gym profile never changes another owner's login.
+  // An empty contact number does not remove an existing login method.
+  const { data: ownerMembership, error: ownerMembershipError } = await supabase
+    .from("staff_memberships")
+    .select("id, phone_e164")
+    .eq("organization_id", ctx.organization.id)
+    .eq("user_id", ctx.userId)
+    .eq("role", "owner")
+    .maybeSingle();
+
+  if (ownerMembershipError || !ownerMembership) {
+    return { fieldErrors: {}, formError: "Couldn't load the owner's WhatsApp login number." };
+  }
+
+  const shouldSyncOwnerPhone = Boolean(contactPhoneE164 && ownerMembership.phone_e164 !== contactPhoneE164);
+  if (shouldSyncOwnerPhone) {
+    const { error: ownerPhoneError } = await supabase
+      .from("staff_memberships")
+      .update({ phone_e164: contactPhoneE164 })
+      .eq("id", ownerMembership.id)
+      .eq("organization_id", ctx.organization.id)
+      .eq("user_id", ctx.userId);
+
+    if (ownerPhoneError) {
+      const isIdentityConflict =
+        ownerPhoneError.code === "23505" || ownerPhoneError.message.includes("already linked to another login");
+      return isIdentityConflict
+        ? {
+            fieldErrors: { contactPhone: "This mobile number is already linked to another login." },
+            formError: null,
+          }
+        : { fieldErrors: {}, formError: `Couldn't update the WhatsApp login number: ${ownerPhoneError.message}` };
+    }
+  }
+
   // Gym identity fields (name/address/city/state/country/postal code) are
   // locked once set (organizations_lock_identity_fields, the DB trigger)
   // and GymProfileForm never renders a submittable input for an
@@ -143,6 +181,21 @@ export async function updateGymProfile(
   const { error } = await supabase.from("organizations").update(update).eq("id", ctx.organization.id);
 
   if (error) {
+    // Avoid changing the owner's login when the gym profile itself could not
+    // be saved (for example, if a locked identity field was submitted).
+    if (shouldSyncOwnerPhone) {
+      const { error: rollbackError } = await supabase
+        .from("staff_memberships")
+        .update({ phone_e164: ownerMembership.phone_e164 })
+        .eq("id", ownerMembership.id)
+        .eq("organization_id", ctx.organization.id)
+        .eq("user_id", ctx.userId);
+      if (rollbackError) {
+        console.error("[settings] Failed to restore owner login number after profile update failure", {
+          code: rollbackError.code || "unknown",
+        });
+      }
+    }
     return { fieldErrors: {}, formError: `Couldn't save these details: ${error.message}` };
   }
 
