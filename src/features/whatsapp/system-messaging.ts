@@ -10,6 +10,7 @@ import {
   sendAuthenticationTemplateMessage,
   sendNamedTemplateMessage,
   sendTemplateMessage,
+  type WhatsAppTemplateMetadata,
 } from "@/features/whatsapp/server/graph-client";
 import { WHATSAPP_SYSTEM_TEMPLATES } from "@/features/whatsapp/templates";
 
@@ -19,6 +20,56 @@ type InvitationValues = {
   role: string;
   branchName: string;
 };
+
+// Login is a latency-sensitive path. The approved authentication template's
+// language/category rarely changes, while reading it from Meta on every click
+// adds a full Graph round trip before the message can even be submitted. Keep
+// a short server-instance cache; Meta's send endpoint remains authoritative
+// and will reject a template that is paused or removed during this window.
+const LOGIN_OTP_TEMPLATE_CACHE_MS = 10 * 60 * 1000;
+let loginOtpTemplateCache:
+  | { wabaId: string; expiresAt: number; template: WhatsAppTemplateMetadata }
+  | undefined;
+let loginOtpTemplateRequest:
+  | { wabaId: string; promise: Promise<WhatsAppTemplateMetadata> }
+  | undefined;
+
+async function getLoginOtpTemplate(sender: ReturnType<typeof requireManagedSender>) {
+  if (
+    loginOtpTemplateCache?.wabaId === sender.wabaId &&
+    loginOtpTemplateCache.expiresAt > Date.now()
+  ) {
+    return loginOtpTemplateCache.template;
+  }
+
+  if (loginOtpTemplateRequest?.wabaId === sender.wabaId) {
+    return loginOtpTemplateRequest.promise;
+  }
+
+  const promise = getWhatsAppTemplateMetadata({
+    wabaId: sender.wabaId,
+    accessToken: sender.accessToken,
+    templateName: WHATSAPP_SYSTEM_TEMPLATES.LOGIN_OTP,
+    preferredLanguage: "en",
+  }).then((template) => {
+    if (String(template.category).toUpperCase() !== "AUTHENTICATION") {
+      throw new Error("The approved login_otp template is not an authentication template.");
+    }
+    loginOtpTemplateCache = {
+      wabaId: sender.wabaId,
+      expiresAt: Date.now() + LOGIN_OTP_TEMPLATE_CACHE_MS,
+      template,
+    };
+    return template;
+  });
+
+  loginOtpTemplateRequest = { wabaId: sender.wabaId, promise };
+  try {
+    return await promise;
+  } finally {
+    if (loginOtpTemplateRequest?.promise === promise) loginOtpTemplateRequest = undefined;
+  }
+}
 
 function requireManagedSender(): {
   mode: "managed";
@@ -106,16 +157,11 @@ export async function sendMemberInvitation(input: InvitationValues & { to: strin
 
 export async function sendLoginOtp(input: { to: string; code: string }) {
   const sender = requireManagedSender();
-  await ensureManagedWebhookSubscription(sender);
-  const template = await getWhatsAppTemplateMetadata({
-    wabaId: sender.wabaId,
-    accessToken: sender.accessToken,
-    templateName: WHATSAPP_SYSTEM_TEMPLATES.LOGIN_OTP,
-    preferredLanguage: "en",
-  });
-  if (String(template.category).toUpperCase() !== "AUTHENTICATION") {
-    throw new Error("The approved login_otp template is not an authentication template.");
-  }
+  // Webhook subscription is observability setup, not a prerequisite for an
+  // outbound authentication message. Keeping it out of this critical path
+  // removes another Meta round trip (and up to a 20-second timeout) from a
+  // user's click. Other managed-send/setup paths still verify it normally.
+  const template = await getLoginOtpTemplate(sender);
   return sendAuthenticationTemplateMessage({
     phoneNumberId: sender.phoneNumberId,
     accessToken: sender.accessToken,

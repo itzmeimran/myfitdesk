@@ -50,11 +50,14 @@ const {
   getTemplateBodyParameterNames,
   templateHasImageHeader,
 } = await import("@/features/whatsapp/server/graph-client");
+const { sendLoginOtp } = await import("@/features/whatsapp/system-messaging");
 
 // ── A programmable fake for graph.facebook.com ─────────────────────────────
 
 const metaQueue = [];
 let lastMetaRequest = null;
+let metaRequestHistory = [];
+let subscriptionRequestCount = 0;
 
 function queueMetaSuccess(id = "wamid.test") {
   queueMetaJson({ messages: [{ id }] });
@@ -69,9 +72,11 @@ globalThis.fetch = async (url, init) => {
   // Treat that idempotent Meta operation separately so it does not consume
   // the queued response or replace the captured request for the actual send.
   if (String(url).endsWith("/subscribed_apps")) {
+    subscriptionRequestCount += 1;
     return { ok: true, status: 200, json: async () => ({ success: true }) };
   }
   lastMetaRequest = { url, body: init?.body ? JSON.parse(init.body) : null, headers: init?.headers };
+  metaRequestHistory.push(lastMetaRequest);
   if (metaQueue.length > 0) return metaQueue.shift();
   throw new Error("test error: no Meta response queued for this call");
 };
@@ -107,6 +112,8 @@ const failures = [];
 async function test(name, fn) {
   metaQueue.length = 0;
   lastMetaRequest = null;
+  metaRequestHistory = [];
+  subscriptionRequestCount = 0;
   globalThis.__testRateLimitAllow = true;
   try {
     await fn();
@@ -271,6 +278,39 @@ await test("5c: managed receipt lookup selects the approved live language and fo
   assert.match(lastMetaRequest.url, /name=membership_payment_receipt/);
   assert.match(lastMetaRequest.url, /fields=[^&]*category/);
   assert.equal(lastMetaRequest.headers.Authorization, "Bearer managed-token-1");
+});
+
+await test("5d: login OTP skips webhook setup and caches its validated template", async () => {
+  queueMetaJson({
+    data: [
+      {
+        name: "login_otp",
+        language: "en_US",
+        status: "APPROVED",
+        category: "AUTHENTICATION",
+        parameter_format: "POSITIONAL",
+        components: [],
+      },
+    ],
+  });
+  queueMetaSuccess("wamid.otp-first");
+
+  await sendLoginOtp({ to: "+919876543210", code: "123456" });
+
+  assert.equal(subscriptionRequestCount, 0, "OTP delivery must not wait for webhook subscription");
+  assert.equal(metaRequestHistory.length, 2, "cold path should do one template lookup and one send");
+  assert.match(metaRequestHistory[0].url, /message_templates/);
+  assert.match(metaRequestHistory[1].url, /managed-phone-1\/messages$/);
+  assert.equal(metaRequestHistory[1].body.template.language.code, "en_US");
+  assert.equal(metaRequestHistory[1].body.template.components[0].parameters[0].text, "123456");
+
+  metaRequestHistory = [];
+  queueMetaSuccess("wamid.otp-cached");
+  await sendLoginOtp({ to: "+919876543210", code: "654321" });
+
+  assert.equal(metaRequestHistory.length, 1, "warm path should submit directly to Meta");
+  assert.match(metaRequestHistory[0].url, /managed-phone-1\/messages$/);
+  assert.equal(metaRequestHistory[0].body.template.components[0].parameters[0].text, "654321");
 });
 
 await test("6: gym_timing_change is classified MARKETING, not utility", async () => {
