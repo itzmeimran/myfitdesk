@@ -748,6 +748,24 @@ await test("P11: a receipt row is created already claimed, so the queue worker c
   assert.equal(row.attempts, 3, "all three bounded inline attempts are recorded before the durable queue takes over");
 });
 
+await test("P12: an unexpected inline failure releases the receipt for the next worker tick", async () => {
+  const supabase = seed({ credits: 10 });
+  seedPayment(supabase);
+  globalThis.__testRateLimitAllow = "throw";
+
+  const outcome = await sendAutoPaymentReceipt(supabase, {
+    organizationId: ORG,
+    gymName: "Iron Yard",
+    paymentId: "pay-1",
+  });
+
+  assert.equal(outcome.outcome, "queued");
+  const row = supabase.db.tables.whatsapp_messages.find((message) => message.origin === "auto_receipt");
+  assert.equal(row.status, "queued");
+  assert.equal(row.locked_at, null);
+  assert.ok(new Date(row.next_attempt_at).getTime() <= Date.now());
+});
+
 // ════════════════════════════════════════════════════════════════════════════
 // 9. The post-expiry message (0073) — one shot, RECENTLY_EXPIRED_DAYS after
 //    end_date, independent of the ladder above.

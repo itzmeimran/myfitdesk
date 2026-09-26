@@ -1,7 +1,7 @@
 /**
  * Pure "when does this daily cron next run" helper for the Automations tab's
  * reminder-discovery "Next scan" line. Queue delivery is a separate
- * five-minute worker and deliberately is not represented by this helper.
+ * per-minute worker and deliberately is not represented by this helper.
  *
  * `hourUtc`/`minuteUtc` are literal UTC clock values — they must match the
  * pg_cron schedule string exactly (`cron.timezone` on this managed Postgres

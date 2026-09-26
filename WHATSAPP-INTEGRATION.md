@@ -132,10 +132,10 @@ read-only queries against the live Supabase project. No code was changed by the 
    this.**
 4. **Credits can be added for free** by any owner (`addWhatsAppCredits`, up to 100,000 per call).
    Still open — it needs a pricing decision, not a code fix.
-5. **Stuck `processing` rows — fixed.** `locked_at` was written and never read. The claim now
-   re-claims any row locked longer than 15 minutes (deliberately generous, so a genuinely in-flight
-   send is never double-sent). Verified live: a row locked 40 minutes ago came back, one locked 1
-   minute ago did not.
+5. **Stuck `processing` rows — fixed.** `locked_at` was written and never read. The worker now
+   re-claims any row locked longer than 2 minutes. Every Meta request is bounded to 20 seconds, so
+   that remains above the longest healthy multi-step send without turning a killed immediate send
+   into a roughly 16-minute member-facing delay.
 6. **Reminders reached members who already renewed — fixed.** Terms chain rather than overlap, so a
    renewal is a *later* row and matching on `end_date` alone cannot see it.
    `findMembersWithLaterTerm` (`src/features/subscriptions/renewed-members.ts`) is now the one

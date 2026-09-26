@@ -41,6 +41,14 @@ import { findManagedMappingForInternalKey } from "@/features/whatsapp/meta-manag
 
 type Client = SupabaseClient<Database>;
 
+// Every Graph request is bounded to 20 seconds (graph-client.ts). Even the
+// receipt path's multi-step template lookup + media upload + send therefore
+// finishes comfortably inside two minutes in a healthy invocation. A lock
+// older than this is abandoned, not genuinely in flight. Keeping the old
+// 15-minute default here was the reason a killed immediate send surfaced to
+// members roughly 16 minutes late (15-minute lease + the next worker tick).
+const QUEUE_STALE_LOCK_MINUTES = 2;
+
 export type QueuedMessageRow = {
   id: string;
   organization_id: string;
@@ -115,7 +123,10 @@ function readBroadcastTemplatePayload(payload: Record<string, unknown> | null): 
  * rows abandoned in 'processing' by an earlier crashed run.
  */
 export async function claimWhatsAppQueueBatch(supabase: Client, batchSize: number): Promise<QueuedMessageRow[]> {
-  const { data, error } = await supabase.rpc("claim_whatsapp_queue_batch", { p_batch_size: batchSize });
+  const { data, error } = await supabase.rpc("claim_whatsapp_queue_batch", {
+    p_batch_size: batchSize,
+    p_stale_lock_minutes: QUEUE_STALE_LOCK_MINUTES,
+  });
 
   if (error) {
     // A deployment that hasn't applied 0063 yet has no queue worker rather
@@ -733,8 +744,10 @@ export async function enqueueAutoReceipt(
       // row inline on the same request; a queue cron running at that exact
       // moment would otherwise be free to claim it too and send it twice.
       // If the caller then dies mid-send, locked_at ages out and
-      // claim_whatsapp_queue_batch's stale-lock sweep recovers it — which is
-      // the behaviour we want, just not within the first 15 minutes.
+      // claim_whatsapp_queue_batch's stale-lock sweep recovers it. The
+      // worker uses a two-minute lease: safely longer than bounded Graph
+      // requests, without turning an invocation failure into a 16-minute
+      // member-facing delay.
       status: "processing",
       locked_at: new Date().toISOString(),
       category: templateDef.category,
