@@ -7,6 +7,7 @@ import { createClient } from "@/core/db/server-client";
 import { isMissingTableError } from "@/core/db/missing-table";
 import { JWT_SKEW_RETRY_DELAYS_MS, delay } from "@/core/db/clock-skew";
 import { isTransientDbError } from "@/core/db/retryable-error";
+import { hasActiveMembershipAccess } from "@/core/auth/membership-access";
 import { resolveBillingAccess, type BillingAccess, type SubscriptionRow } from "@/features/billing/access";
 import { DEFAULT_USER_PREFERENCES, type UserPreferences } from "@/features/preferences/queries";
 import type { Database } from "@/core/db/database.types";
@@ -191,7 +192,13 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
   if (membershipsError) throw new Error(`Failed to load staff membership: ${membershipsError.message}`);
   if (!memberships?.length) redirect("/onboarding/finish");
 
-  const availableMemberships = memberships.filter((row) => row.access_status === "active");
+  // A deployment can reach the app before migration 0089 reaches its
+  // Supabase project. On that legacy schema select("*") succeeds but the
+  // access_status property is absent; treating undefined as disabled locked
+  // every pre-existing owner out of both dev and production. The helper
+  // keeps that pre-0089 state compatible while still rejecting explicit
+  // invite_pending/disabled rows once the column exists.
+  const availableMemberships = memberships.filter(hasActiveMembershipAccess);
   if (availableMemberships.length === 0) redirect("/access-disabled");
   const selectedOrganizationId = (await cookies()).get("myfitdesk-workspace")?.value;
   const membership = selectedOrganizationId
