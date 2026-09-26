@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { pickCurrentTerm, daysBetweenIso, todayIsoInTimeZone } from "@/core/membership/status";
+import { deriveMemberStatus, pickCurrentTerm, daysBetweenIso, todayIsoInTimeZone } from "@/core/membership/status";
 import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
 import { getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
 import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
@@ -70,7 +70,7 @@ export async function listExpiryWatchMembers(
 
   const { data: subs, error: subsError } = await supabase
     .from("member_subscriptions")
-    .select("id, member_id, plan_name_snapshot, start_date, end_date, status")
+    .select("id, member_id, plan_name_snapshot, start_date, end_date, status, group_id")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .is("deleted_at", null)
@@ -94,7 +94,12 @@ export async function listExpiryWatchMembers(
     // A frozen term is paused, never expiring or expired, whatever its
     // end_date reads. A cancelled term never reaches here — pickCurrentTerm
     // only ever returns active/frozen/expired rows.
-    if (current && (current.status === "active" || current.status === "expired")) {
+    const status = deriveMemberStatus(terms, todayIso);
+    if (
+      current &&
+      ((current.status === "active" && status === "Expiring") ||
+        (current.status === "expired" && status === "Expired"))
+    ) {
       currentTermsByMember.set(m.id, current);
     }
   }

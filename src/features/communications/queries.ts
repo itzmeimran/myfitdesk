@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import {
   pickCurrentTerm,
+  deriveMemberStatus,
   deriveBulkReminderCategory,
   todayIsoInTimeZone,
   type BulkReminderCategory,
@@ -56,7 +57,7 @@ export async function listBulkReminderCandidates(
 
   const { data: subs, error: subsError } = await supabase
     .from("member_subscriptions")
-    .select("id, member_id, plan_name_snapshot, start_date, end_date, status")
+    .select("id, member_id, plan_name_snapshot, start_date, end_date, status, group_id")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .is("deleted_at", null)
@@ -76,6 +77,10 @@ export async function listBulkReminderCandidates(
   for (const m of members) {
     const terms = termsByMember.get(m.id) ?? [];
     const current = pickCurrentTerm(terms, todayIso);
+    // A paid continuation means the old row is historical, even though it
+    // is still the term in use today. Do not put that member back into an
+    // expiry-message batch after they have renewed.
+    if (deriveMemberStatus(terms, todayIso, gracePeriodDays) === "Active") continue;
     const category = deriveBulkReminderCategory(current, todayIso, gracePeriodDays);
     if (!category) continue;
     result[category].push({

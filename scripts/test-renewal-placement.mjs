@@ -17,7 +17,11 @@ import {
   chainableTerms,
   termEndDate,
 } from "@/core/membership/renewal";
-import { todayIsoInTimeZone } from "@/core/membership/status";
+import {
+  deriveMemberStatus,
+  membershipCoverageEndDate,
+  todayIsoInTimeZone,
+} from "@/core/membership/status";
 
 let passed = 0;
 const failures = [];
@@ -184,6 +188,39 @@ test("a requested start date is ignored while chaining", () => {
   // matter what the caller asks for.
   const placement = resolveRenewalPlacement(terms, "2026-09-07", "2026-09-03");
   assert.equal(placement.startDate, "2026-10-01");
+});
+
+// ── Status after renewal ──────────────────────────────────────────────────
+
+test("a paid continuation clears the current term's expiring status", () => {
+  const terms = [
+    { ...term("live", "2026-09-01", "2026-09-27"), group_id: "main" },
+    { ...term("renewal", "2026-09-28", "2026-10-27"), group_id: "main" },
+  ];
+  assert.equal(deriveMemberStatus(terms, "2026-09-26"), "Active");
+  assert.equal(membershipCoverageEndDate(terms, "2026-09-26"), "2026-10-27");
+});
+
+test("an unrenewed term ending tomorrow remains expiring", () => {
+  const terms = [{ ...term("live", "2026-09-01", "2026-09-27"), group_id: "main" }];
+  assert.equal(deriveMemberStatus(terms, "2026-09-26"), "Expiring");
+});
+
+test("a future booking with a gap does not hide the current expiry", () => {
+  const terms = [
+    { ...term("live", "2026-09-01", "2026-09-27"), group_id: "main" },
+    { ...term("later", "2026-10-05", "2026-11-03"), group_id: "main" },
+  ];
+  assert.equal(deriveMemberStatus(terms, "2026-09-26"), "Expiring");
+  assert.equal(membershipCoverageEndDate(terms, "2026-09-26"), "2026-09-27");
+});
+
+test("a booking in another plan group does not clear this membership's expiry", () => {
+  const terms = [
+    { ...term("live", "2026-09-01", "2026-09-27"), group_id: "main" },
+    { ...term("zumba", "2026-09-28", "2026-10-27"), group_id: "zumba" },
+  ];
+  assert.equal(deriveMemberStatus(terms, "2026-09-26"), "Expiring");
 });
 
 // ── Term arithmetic ───────────────────────────────────────────────────────

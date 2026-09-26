@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { deriveMemberStatus, pickCurrentTerm } from "@/core/membership/status";
+import { deriveMemberStatus, membershipCoverageEndDate, pickCurrentTerm } from "@/core/membership/status";
 import { quoteOrFilterValue } from "@/core/db/or-filter";
 import { getMemberAvatarUrl } from "@/core/storage/avatar-storage";
 
@@ -133,7 +133,7 @@ export async function listMembersWithStatus(
 
   const { data: subs, error: subsError } = await supabase
     .from("member_subscriptions")
-    .select("id, member_id, plan_name_snapshot, start_date, end_date, status")
+    .select("id, member_id, plan_name_snapshot, start_date, end_date, status, group_id")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .is("deleted_at", null)
@@ -156,7 +156,7 @@ export async function listMembersWithStatus(
   // behind an older cancelled row with a later end_date.
   const termsByMember = new Map<
     string,
-    { id: string; plan_name_snapshot: string; start_date: string; end_date: string; status: string }[]
+    { id: string; plan_name_snapshot: string; start_date: string; end_date: string; status: string; group_id: string }[]
   >();
   for (const s of subs ?? []) {
     const list = termsByMember.get(s.member_id);
@@ -176,6 +176,7 @@ export async function listMembersWithStatus(
       const terms = termsByMember.get(m.id) ?? [];
       const sub = pickCurrentTerm(terms, todayIso);
       const status = deriveMemberStatus(terms, todayIso, gracePeriodDays);
+      const coverageEnd = membershipCoverageEndDate(terms, todayIso);
       return {
         id: m.id,
         memberCode: m.member_code,
@@ -184,7 +185,10 @@ export async function listMembersWithStatus(
         phone: m.phone_e164,
         status,
         planName: sub?.plan_name_snapshot ?? null,
-        endsOn: sub?.end_date ?? null,
+        // Once a paid renewal is chained on, this is the member's real next
+        // expiry — showing "Active" beside the old term's tomorrow-date
+        // would be internally contradictory.
+        endsOn: coverageEnd ?? sub?.end_date ?? null,
         joinedOn: m.joined_on,
         avatarUrl: await getMemberAvatarUrl(supabase, organizationId, m.avatar_path ?? m.avatar_url),
         subscriptionId: sub?.id ?? null,

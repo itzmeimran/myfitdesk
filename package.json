@@ -11,7 +11,7 @@
     "templates:auth-email": "node --experimental-strip-types scripts/generate-auth-email-templates.mjs",
     "check:migrations": "node scripts/gen-migration-check.mjs supabase/migrations > supabase/apply/check_migrations_landed.sql",
     "migrate:avatars-r2": "node --env-file=.env.local scripts/migrate-avatars-to-r2.mjs",
-    "test:renewal": "node --import ./scripts/ts-alias-hook.mjs scripts/test-renewal-placement.mjs",
+    "test:renewal": "node --import ./scripts/test-server-hooks.mjs scripts/test-renewal-placement.mjs",
     "test:payment-flow": "node --import ./scripts/test-server-hooks.mjs scripts/test-payment-renewal-flow.mjs",
     "test:billing-status": "node --import ./scripts/ts-alias-hook.mjs scripts/test-billing-status.mjs",
     "test:whatsapp": "node --import ./scripts/test-server-hooks.mjs --import ./scripts/whatsapp-test-hooks.mjs scripts/test-whatsapp-queue.mjs",

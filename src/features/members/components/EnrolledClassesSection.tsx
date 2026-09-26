@@ -1,5 +1,5 @@
 import { formatMinor } from "@/core/money/format";
-import { deriveMembershipStatus, pickCurrentTerm } from "@/core/membership/status";
+import { deriveMemberStatus, pickCurrentTerm } from "@/core/membership/status";
 import { statusPillClass } from "@/core/ui/status-style";
 import type { SubscriptionRow } from "@/features/subscriptions/queries";
 
@@ -46,6 +46,7 @@ export function EnrolledClassesSection({
     .map(([groupId, terms]) => ({
       groupId,
       groupName: groupNames.get(groupId) ?? "General",
+      terms,
       current: pickCurrentTerm(terms, todayIso),
     }))
     // A group with nothing live/booked/lapsed to show (shouldn't really
@@ -61,9 +62,9 @@ export function EnrolledClassesSection({
         Enrolled classes
       </span>
       <div className="flex flex-col gap-2">
-        {entries.map(({ groupId, groupName, current }) => {
+        {entries.map(({ groupId, groupName, terms, current }) => {
           const sub = current!;
-          const status = deriveMembershipStatus(sub, todayIso, gracePeriodDays);
+          const status = deriveMemberStatus(terms, todayIso, gracePeriodDays);
           return (
             <div key={groupId} className="flex flex-col gap-1.5 border-[1.5px] border-line p-3.5">
               <div className="flex items-start justify-between gap-2.5">
