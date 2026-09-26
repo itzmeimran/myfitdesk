@@ -19,8 +19,10 @@ function rateKey(value: string): string {
 }
 
 function otpHash(phone: string, otp: string): string {
-  const pepper = serverEnv.AUTH_OTP_PEPPER;
-  if (!pepper) throw new Error("AUTH_OTP_PEPPER is not configured.");
+  // A dedicated pepper is recommended, but deployments that already have
+  // the required Supabase service secret must not silently lose OTP login
+  // just because the optional override has not been added yet.
+  const pepper = serverEnv.AUTH_OTP_PEPPER ?? serverEnv.SUPABASE_SECRET_KEY;
   return createHmac("sha256", pepper).update(`${phone}:${otp}`).digest("hex");
 }
 
@@ -64,9 +66,13 @@ export async function issueWhatsAppOtp(phone: string, clientAddress: string): Pr
 
   try {
     await sendLoginOtp({ to: phone, code: otp });
-  } catch {
+  } catch (cause) {
     // Enumeration-safe response. Consume the unsent code so it can never be
     // accepted if delivery failed after the database write.
+    // Never include the phone or OTP in this log.
+    console.error("[auth] WhatsApp OTP delivery failed", {
+      errorType: cause instanceof Error ? cause.name : "UnknownError",
+    });
     await service
       .from("auth_otp_codes")
       .update({ consumed_at: new Date().toISOString() })

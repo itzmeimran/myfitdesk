@@ -249,6 +249,7 @@ await test("5c: managed receipt lookup selects the approved live language and fo
         name: "membership_payment_receipt",
         language: "en_US",
         status: "APPROVED",
+        category: "UTILITY",
         parameter_format: "NAMED",
         components: [{ type: "HEADER", format: "IMAGE" }, { type: "BODY", text: "Hi {{name}}" }],
       },
@@ -263,10 +264,12 @@ await test("5c: managed receipt lookup selects the approved live language and fo
   });
 
   assert.equal(template.language, "en_US");
+  assert.equal(template.category, "UTILITY");
   assert.equal(template.parameterFormat, "named");
   assert.equal(templateHasImageHeader(template), true);
   assert.match(lastMetaRequest.url, /managed-waba-1\/message_templates/);
   assert.match(lastMetaRequest.url, /name=membership_payment_receipt/);
+  assert.match(lastMetaRequest.url, /fields=[^&]*category/);
   assert.equal(lastMetaRequest.headers.Authorization, "Bearer managed-token-1");
 });
 

@@ -88,6 +88,11 @@ export async function completeGymSignup(
   if (!gymContactPhone) {
     return { error: "Enter a valid contact phone number for the gym." };
   }
+  // Gym contact phone is required while the separate owner phone is
+  // optional. When they are the same real-world number (the common case),
+  // use the required value as the owner's WhatsApp login identifier rather
+  // than leaving the owner membership without any phone login at all.
+  ownerPhone ??= gymContactPhone;
 
   const { country, state, city, postalCode, address } = parsed.data;
   const states = GEO[country];

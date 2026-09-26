@@ -257,7 +257,10 @@ export async function getWhatsAppTemplateMetadata(params: {
   preferredLanguage?: string;
 }): Promise<WhatsAppTemplateMetadata> {
   const query = new URLSearchParams({
-    fields: "name,status,language,parameter_format,components",
+    // category is required by the OTP sender's fail-closed AUTHENTICATION
+    // check. Omitting it made every otherwise-valid login_otp lookup parse
+    // with category=undefined and abort before the send call.
+    fields: "name,status,category,language,parameter_format,components",
     name: params.templateName,
     limit: "100",
   });

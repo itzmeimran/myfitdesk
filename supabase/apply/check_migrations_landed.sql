@@ -477,7 +477,8 @@ with checks(ord, migration, ok, detail) as (
     (431, '0089_team_access_whatsapp_otp', (exists (select 1 from information_schema.columns where table_schema in ('public','app') and table_name = 'staff_memberships' and column_name = 'invited_at')), 'column staff_memberships.invited_at'),
     (432, '0089_team_access_whatsapp_otp', (exists (select 1 from information_schema.columns where table_schema in ('public','app') and table_name = 'staff_memberships' and column_name = 'invitation_message_id')), 'column staff_memberships.invitation_message_id'),
     (433, '0089_team_access_whatsapp_otp', (exists (select 1 from information_schema.columns where table_schema in ('public','app') and table_name = 'staff_memberships' and column_name = 'activated_at')), 'column staff_memberships.activated_at'),
-    (434, '0089_team_access_whatsapp_otp', (exists (select 1 from information_schema.table_constraints where table_schema in ('public','app') and table_name = 'staff_memberships' and constraint_name = 'staff_memberships_access_status_check')), 'constraint staff_memberships_access_status_check on staff_memberships')
+    (434, '0089_team_access_whatsapp_otp', (exists (select 1 from information_schema.table_constraints where table_schema in ('public','app') and table_name = 'staff_memberships' and constraint_name = 'staff_memberships_access_status_check')), 'constraint staff_memberships_access_status_check on staff_memberships'),
+    (435, '0090_owner_whatsapp_login_phone', null::boolean, 'NO AUTOMATIC CHECK — inspect this file by hand')
 )
 select migration,
        case when ok is null then '?  MANUAL' when ok then 'PASS' else '*** MISSING ***' end as result,
@@ -923,7 +924,8 @@ with checks(ord, migration, ok, detail) as (
     (431, '0089_team_access_whatsapp_otp', (exists (select 1 from information_schema.columns where table_schema in ('public','app') and table_name = 'staff_memberships' and column_name = 'invited_at')), 'column staff_memberships.invited_at'),
     (432, '0089_team_access_whatsapp_otp', (exists (select 1 from information_schema.columns where table_schema in ('public','app') and table_name = 'staff_memberships' and column_name = 'invitation_message_id')), 'column staff_memberships.invitation_message_id'),
     (433, '0089_team_access_whatsapp_otp', (exists (select 1 from information_schema.columns where table_schema in ('public','app') and table_name = 'staff_memberships' and column_name = 'activated_at')), 'column staff_memberships.activated_at'),
-    (434, '0089_team_access_whatsapp_otp', (exists (select 1 from information_schema.table_constraints where table_schema in ('public','app') and table_name = 'staff_memberships' and constraint_name = 'staff_memberships_access_status_check')), 'constraint staff_memberships_access_status_check on staff_memberships')
+    (434, '0089_team_access_whatsapp_otp', (exists (select 1 from information_schema.table_constraints where table_schema in ('public','app') and table_name = 'staff_memberships' and constraint_name = 'staff_memberships_access_status_check')), 'constraint staff_memberships_access_status_check on staff_memberships'),
+    (435, '0090_owner_whatsapp_login_phone', null::boolean, 'NO AUTOMATIC CHECK — inspect this file by hand')
 )
 select migration,
        case
