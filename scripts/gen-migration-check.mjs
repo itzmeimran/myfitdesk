@@ -303,4 +303,4 @@ select migration,
  order by min(ord);
 `;
 
-process.stdout.write(header + valueLines + footer);
+process.stdout.write(header + footer);

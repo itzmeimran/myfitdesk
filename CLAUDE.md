@@ -171,10 +171,23 @@ directly (`mcp__supabase__get_project_url`) to be what a Supabase MCP session's 
 bound to on this date. Every "applied to the live project" claim throughout this file's history is
 about whichever project that session's MCP tools happened to be pointed at — **check
 `get_project_url` (or equivalent) at the start of any session touching live Supabase state; never
-assume dev vs Prod from this section alone.** Dev has also been observed *behind* Prod on
-migrations (confirmed live: `0085`'s `bulk_communication_runs.credits_consumed` exists on Prod,
-missing on dev) — the two schemas cannot be assumed to match at any point in time. See
-`supabase-two-projects` in this machine's Claude memory for the full note.
+assume dev vs Prod from this section alone.** Dev was also observed *behind* Prod on migrations
+on 2026-09-26 (`0085`'s `bulk_communication_runs.credits_consumed` existed on Prod, missing on
+dev) — the two schemas cannot be assumed to match at any point in time; check each independently
+before running a script written against one of them on the other. See `supabase-two-projects` in
+this machine's Claude memory for the full note.
+
+**Correction, 2026-09-26 (later the same day) — that drift is gone; dev and prod are back in
+sync.** `npm run check:migrations` regenerates `supabase/apply/check_migrations_landed.sql`
+(paste-ready SQL, built from the migration files themselves via
+`scripts/gen-migration-check.mjs` — no DB access needed to generate it). Pasting that script into
+both projects' SQL Editors produced byte-identical results for all 88 migrations (`0001`–`0088`),
+including `0085` LANDED with 29/29 landmarks confirmed on **both**. (`0016_notifications`'s
+"missing" flag on both is an expected false positive the script's own header documents — `0045`
+deliberately drops the `notifications_update` policy `0016` created.) Something — most likely the
+owner, applying it via the SQL Editor — closed the gap between the two checks. The lesson stands
+even though the specific gap didn't: **re-check both projects independently before trusting a
+same-day note about which one is ahead** — don't assume a documented drift is still there.
 
 `.env.example` (committed) documents these three plus the two optional `SEED_DEMO_EMAIL`/
 `SEED_DEMO_PASSWORD` overrides for `scripts/seed-demo.mjs`, with placeholder values — copy it to
