@@ -32,7 +32,10 @@ function safeHashMatch(expected: string, actual: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-export async function issueWhatsAppOtp(phone: string, clientAddress: string): Promise<"accepted" | "rate_limited"> {
+export async function issueWhatsAppOtp(
+  phone: string,
+  clientAddress: string,
+): Promise<"accepted" | "rate_limited" | "unavailable"> {
   const phoneKey = rateKey(phone);
   const ipKey = rateKey(clientAddress || "unknown");
   const limits = await Promise.all([
@@ -43,13 +46,20 @@ export async function issueWhatsAppOtp(phone: string, clientAddress: string): Pr
   if (limits.some((allowed) => !allowed)) return "rate_limited";
 
   const service = createServiceClient();
-  const { data: memberships } = await service
+  const { data: memberships, error: membershipError } = await service
     .from("staff_memberships")
     .select("user_id")
     .eq("phone_e164", phone)
     .in("access_status", ["invite_pending", "active"])
     .is("deletion_requested_at", null)
     .limit(2);
+
+  if (membershipError) {
+    // Most importantly, this makes an unapplied 0089 migration visible to
+    // the UI instead of pretending a code was sent. Do not log the phone.
+    console.error("[auth] WhatsApp OTP access lookup failed", { code: membershipError.code || "unknown" });
+    return "unavailable";
+  }
 
   const userIds = [...new Set((memberships ?? []).map((row) => row.user_id))];
   if (userIds.length !== 1) return "accepted";

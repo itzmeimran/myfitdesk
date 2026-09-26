@@ -15,5 +15,11 @@ export async function POST(request: Request) {
   if (outcome === "rate_limited") {
     return NextResponse.json({ error: "Please wait before requesting another code." }, { status: 429 });
   }
+  if (outcome === "unavailable") {
+    return NextResponse.json(
+      { error: "WhatsApp login is temporarily unavailable. Use email login or try again shortly." },
+      { status: 503 },
+    );
+  }
   return NextResponse.json({ ok: true, message: OTP_REQUEST_ACCEPTED });
 }
