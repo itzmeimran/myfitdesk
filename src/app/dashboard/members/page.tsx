@@ -279,25 +279,28 @@ export default async function MembersPage({
                 key={m.id}
                 className="group flex items-center gap-1 border-b border-line transition-colors hover:bg-sand/40"
               >
-                <Link href={`/dashboard/members/${m.id}${branchSuffix}`} className="flex min-w-0 flex-1 items-center gap-3 py-3">
+                <Link
+                  href={`/dashboard/members/${m.id}${branchSuffix}`}
+                  className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-3 sm:flex"
+                >
                   <Avatar url={m.avatarUrl} name={m.name} size={36} />
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="truncate text-[13px] font-bold">
                       <Highlight text={m.name} query={sp.q ?? ""} />
                     </span>
-                    <span className="text-[10.5px] text-mute">
+                    <span className="truncate text-[10.5px] text-mute">
                       <Highlight text={m.memberCode} query={sp.q ?? ""} /> · {m.planName ?? "No plan"} ·{" "}
                       {m.phone ? <Highlight text={m.phone} query={sp.q ?? ""} /> : "no phone"}
                     </span>
                   </div>
-                  <div className="flex flex-shrink-0 flex-col items-end gap-1">
+                  <div className="col-start-2 flex min-w-0 items-center gap-1.5 sm:ml-auto sm:flex-shrink-0 sm:flex-col sm:items-end sm:gap-1">
                     <span
                       className={`px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(m.status)}`}
                     >
                       {m.status}
                     </span>
                     {m.endsOn ? (
-                      <span className="text-[10px] text-mute">
+                      <span className="whitespace-nowrap text-[10px] text-mute">
                         {m.status === "Expired" ? "ended" : "ends"}{" "}
                         {new Date(m.endsOn).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
                       </span>

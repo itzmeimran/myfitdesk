@@ -85,6 +85,9 @@ export type TermLike = {
   status: string;
   start_date?: string | null;
   end_date: string;
+  /** Renewals only extend coverage inside the same plan group. Optional so
+   * older/pure callers that pre-date plan groups keep member-wide behavior. */
+  group_id?: string | null;
 };
 
 /** A term the member holds *right now* — started on or before today, not
@@ -200,7 +203,62 @@ export function deriveMemberStatus(
   todayIso: string,
   gracePeriodDays = 0,
 ): MembershipStatus {
-  return deriveMembershipStatus(pickCurrentTerm(subs, todayIso), todayIso, gracePeriodDays);
+  const current = pickCurrentTerm(subs, todayIso);
+  if (!current) return "No plan";
+
+  const coverageEnd = membershipCoverageEndDate(subs, todayIso);
+  return deriveMembershipStatus(
+    coverageEnd && coverageEnd > current.end_date
+      ? { ...current, end_date: coverageEnd }
+      : current,
+    todayIso,
+    gracePeriodDays,
+  );
+}
+
+/**
+ * The last continuously-paid day belonging to the term in use today.
+ *
+ * A renewal is stored as a separate future row beginning the day after the
+ * current row ends. Looking only at the current row therefore says
+ * "Expiring" even after the member has paid. Walk the contiguous chain in
+ * the same plan group and use its final end date for the display status.
+ * A deliberately scheduled gap, or a future term in another group, does not
+ * hide a real expiry.
+ */
+export function membershipCoverageEndDate(subs: TermLike[], todayIso: string): string | null {
+  const current = pickCurrentTerm(subs, todayIso);
+  if (!current) return null;
+
+  const currentIsLive =
+    (LIVE_TERM_STATUSES as readonly string[]).includes(current.status) &&
+    (!current.start_date || current.start_date <= todayIso) &&
+    current.end_date >= todayIso;
+  if (!currentIsLive || current.status === "frozen") return current.end_date;
+
+  const groupAware = current.group_id != null;
+  let coverageEnd = current.end_date;
+
+  // Each pass consumes one link in the renewal chain. Terms cannot overlap
+  // inside a group, but choosing the furthest end is defensive against bad
+  // legacy data and guarantees progress.
+  for (;;) {
+    const nextStart = addDaysIso(coverageEnd, 1);
+    const next = subs
+      .filter(
+        (term) =>
+          term !== current &&
+          (LIVE_TERM_STATUSES as readonly string[]).includes(term.status) &&
+          term.start_date === nextStart &&
+          (!groupAware || term.group_id === current.group_id) &&
+          term.end_date > coverageEnd,
+      )
+      .reduce<TermLike | null>((best, term) => (!best || term.end_date > best.end_date ? term : best), null);
+    if (!next) break;
+    coverageEnd = next.end_date;
+  }
+
+  return coverageEnd;
 }
 
 /** The three buckets bulk renewal reminders (src/features/communications)

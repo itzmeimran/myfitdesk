@@ -188,7 +188,7 @@ export async function confirmPayment(formData: FormData): Promise<void> {
 
   const { data: payment } = await supabase
     .from("payments")
-    .select("branch_id, status, amount_minor, currency")
+    .select("branch_id, member_id, status, amount_minor, currency")
     .eq("organization_id", ctx.organization.id)
     .eq("id", paymentId)
     .maybeSingle();
@@ -254,6 +254,7 @@ export async function confirmPayment(formData: FormData): Promise<void> {
 
   revalidatePath("/dashboard/payments");
   if (materialised.outcome === "created") {
+    if (payment.member_id) revalidatePath(`/dashboard/members/${payment.member_id}`);
     revalidatePath("/dashboard/members");
     revalidatePath("/dashboard");
   }

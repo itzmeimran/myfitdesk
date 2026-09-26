@@ -35,7 +35,8 @@ import { formatMinor } from "@/core/money/format";
 import { formatE164ForDisplay } from "@/core/phone/normalize";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import {
-  deriveMembershipStatus,
+  deriveMemberStatus,
+  membershipCoverageEndDate,
   pickCurrentTerm,
   todayIsoInTimeZone,
   daysBetweenIso,
@@ -169,11 +170,8 @@ export default async function MemberDetailPage({
   // it's a byline, not a record.
   const joinedFullLabel = formatIsoDate(member.joined_on, true);
 
-  const membershipStatus = deriveMembershipStatus(
-    currentSub,
-    todayIso,
-    ctx.organization.grace_period_days,
-  );
+  const membershipStatus = deriveMemberStatus(subscriptions, todayIso, ctx.organization.grace_period_days);
+  const coverageEnd = membershipCoverageEndDate(subscriptions, todayIso);
   // Mirrors the members_update RLS policy (owner + staff, not trainer) — see
   // CLAUDE.md's roles decision on why trainers stay read-only on members.
   const canManageMember = ctx.role !== "trainer";
@@ -189,6 +187,9 @@ export default async function MemberDetailPage({
   // can act on without doing date math themselves.
   const periodNote = currentSub
     ? (() => {
+        if (coverageEnd && coverageEnd > currentSub.end_date) {
+          return `Renewed · active through ${formatIsoDate(coverageEnd, true)}`;
+        }
         if (membershipStatus === "Expired") {
           const daysAgo = daysBetweenIso(currentSub.end_date, todayIso);
           return `Expired · ${daysAgo <= 1 ? "1 day ago" : `${daysAgo} days ago`}`;
@@ -310,6 +311,7 @@ export default async function MemberDetailPage({
       <RealtimeRefresher
         subscriptions={[
           { table: "payments", filter: `member_id=eq.${member.id}` },
+          { table: "member_subscriptions", filter: `member_id=eq.${member.id}` },
           { table: "members", filter: `id=eq.${member.id}` },
         ]}
       />
@@ -321,30 +323,18 @@ export default async function MemberDetailPage({
         All members
       </Link>
 
-      <div className="relative flex flex-col gap-4 bg-ink p-4 text-paper md:p-5">
-        {/* Absolutely positioned, independent of the name/actions flex flow
-            below — that flow wraps on narrow screens, and with the status
-            badge inside it, a single-item wrapped line was left-aligned by
-            `justify-between` instead of pinned to the right. Anchoring it to
-            the card's own corner keeps it top-right at every width. Always
-            rendered (not just when a membership exists) so the "More" menu —
-            Edit/View ID/Freeze/Delete — stays reachable even for a member
-            with no membership at all. */}
-        <div className="absolute right-3 top-3 flex flex-wrap items-center justify-end gap-1.5 md:right-4 md:top-4">
-          {currentSub ? (
-            <>
-              <span
-                className={`w-fit px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(membershipStatus)}`}
-              >
-                {membershipStatus}
-              </span>
-              {balanceDueForCurrentTermMinor > 0 ? (
-                <span className="w-fit bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
-                  {formatMinor(balanceDueForCurrentTermMinor, currentSub.currency)} due
-                </span>
-              ) : null}
-            </>
-          ) : null}
+      <div className="flex flex-col gap-4 bg-ink p-4 text-paper md:p-5">
+        <div className="flex min-w-0 items-start gap-3">
+          <Avatar url={avatarDisplayUrl} name={memberName} size={56} />
+          <div className="flex min-w-0 flex-1 flex-col gap-1 pt-0.5">
+            <h1 className="truncate font-display text-[22px] leading-tight tracking-[-0.02em] text-paper md:text-[26px]">
+              {memberName}
+            </h1>
+            <span className="truncate text-[11.5px] text-paper/65">
+              {member.member_code} · member since {joinedLabel}
+              {member.gender ? ` · ${member.gender === "male" ? "Male" : "Female"}` : ""}
+            </span>
+          </div>
           <MemberDetailMenu
             memberId={member.id}
             memberName={memberName}
@@ -367,18 +357,20 @@ export default async function MemberDetailPage({
           />
         </div>
 
-        <div className="flex min-w-0 items-center gap-3 pr-24 md:pr-32">
-          <Avatar url={avatarDisplayUrl} name={memberName} size={56} />
-          <div className="flex min-w-0 flex-col gap-1">
-            <h1 className="truncate font-display text-[22px] leading-tight tracking-[-0.02em] text-paper md:text-[26px]">
-              {memberName}
-            </h1>
-            <span className="truncate text-[11.5px] text-paper/65">
-              {member.member_code} · member since {joinedLabel}
-              {member.gender ? ` · ${member.gender === "male" ? "Male" : "Female"}` : ""}
+        {currentSub ? (
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span
+              className={`w-fit max-w-full px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(membershipStatus)}`}
+            >
+              {membershipStatus}
             </span>
+            {balanceDueForCurrentTermMinor > 0 ? (
+              <span className="w-fit max-w-full truncate bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
+                {formatMinor(balanceDueForCurrentTermMinor, currentSub.currency)} due
+              </span>
+            ) : null}
           </div>
-        </div>
+        ) : null}
 
         {member.phone_e164 ? (
           <div className="flex flex-wrap justify-end gap-2">

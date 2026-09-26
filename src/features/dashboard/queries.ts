@@ -6,6 +6,7 @@ import {
   addDaysIso,
   COUNTABLE_TERM_STATUSES,
   daysBetweenIso,
+  deriveMemberStatus,
   EXPIRING_SOON_DAYS,
   LIVE_TERM_STATUSES,
   todayIsoInTimeZone,
@@ -38,10 +39,11 @@ import {
 /** Subscription rows joined to a non-deleted member. Selecting the embed
  * with `!inner` turns it into an inner join, so a row whose member is
  * soft-deleted never comes back at all. */
-const MEMBER_SCOPED_SELECT = "member_id, start_date, end_date, status, members!inner(deleted_at)";
+const MEMBER_SCOPED_SELECT = "member_id, group_id, start_date, end_date, status, members!inner(deleted_at)";
 
 type ScopedTermRow = {
   member_id: string;
+  group_id: string;
   start_date: string;
   end_date: string;
   status: string;
@@ -94,27 +96,36 @@ export type MembershipTally = {
  * being counted in both.
  */
 export function tallyMembership(terms: ScopedTermRow[], todayIso: string): MembershipTally {
-  const cutoff = addDaysIso(todayIso, EXPIRING_SOON_DAYS);
-  const live = new Set<string>();
-  const expiringSet = new Set<string>();
-  const lapsed = new Set<string>();
-
-  for (const t of terms) {
-    const isLiveStatus = (LIVE_TERM_STATUSES as readonly string[]).includes(t.status);
-    if (isLiveStatus && t.start_date <= todayIso && t.end_date >= todayIso) {
-      live.add(t.member_id);
-      if (t.end_date <= cutoff) expiringSet.add(t.member_id);
-    } else if (t.status === "expired" || (isLiveStatus && t.end_date < todayIso)) {
-      lapsed.add(t.member_id);
-    }
+  const byMember = new Map<string, ScopedTermRow[]>();
+  for (const term of terms) {
+    const list = byMember.get(term.member_id);
+    if (list) list.push(term);
+    else byMember.set(term.member_id, [term]);
   }
 
+  let activeMembers = 0;
+  let expiringMembers = 0;
   let expiredMembers = 0;
-  for (const id of lapsed) if (!live.has(id)) expiredMembers += 1;
+
+  for (const memberTerms of byMember.values()) {
+    const byGroup = new Map<string, ScopedTermRow[]>();
+    for (const term of memberTerms) {
+      const list = byGroup.get(term.group_id);
+      if (list) list.push(term);
+      else byGroup.set(term.group_id, [term]);
+    }
+    const statuses = [...byGroup.values()].map((groupTerms) =>
+      deriveMemberStatus(groupTerms, todayIso),
+    );
+    const hasLive = statuses.some((status) => status === "Active" || status === "Expiring" || status === "Frozen");
+    if (hasLive) activeMembers += 1;
+    if (statuses.includes("Expiring")) expiringMembers += 1;
+    if (!hasLive && statuses.includes("Expired")) expiredMembers += 1;
+  }
 
   return {
-    activeMembers: live.size,
-    expiringMembers: [...expiringSet].filter((id) => live.has(id)).length,
+    activeMembers,
+    expiringMembers,
     expiredMembers,
   };
 }
@@ -419,34 +430,62 @@ export async function getExpiringSoon(
 
   const { data: subs, error } = await supabase
     .from("member_subscriptions")
-    .select("id, member_id, end_date, plan_name_snapshot, members!inner(deleted_at)")
+    .select("id, member_id, group_id, start_date, end_date, status, plan_name_snapshot, members!inner(deleted_at)")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
-    .in("status", [...LIVE_TERM_STATUSES])
+    .eq("status", "active")
     .is("deleted_at", null)
     .is("members.deleted_at", null)
     .lte("start_date", todayStr)
     .gte("end_date", todayStr)
     .lte("end_date", in7DaysStr)
-    .order("end_date", { ascending: true })
-    .limit(limit);
+    .order("end_date", { ascending: true });
 
   if (error) throw new Error(`Failed to load expiring memberships: ${error.message}`);
   if (!subs || subs.length === 0) return [];
+
+  // The row ending this week remains in history after a renewal. Load the
+  // rest of each candidate's same-group timeline and ask the shared status
+  // resolver whether that expiry is still real. Applying `limit` before
+  // this filter could return an empty card while later, genuinely-expiring
+  // members were hidden behind already-renewed rows.
+  const { data: candidateTerms, error: candidateTermsError } = await supabase
+    .from("member_subscriptions")
+    .select("member_id, group_id, start_date, end_date, status")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .is("deleted_at", null)
+    .in(
+      "member_id",
+      [...new Set(subs.map((s) => s.member_id))],
+    );
+  if (candidateTermsError) throw new Error(`Failed to load expiring memberships: ${candidateTermsError.message}`);
+
+  const termsByTrack = new Map<string, NonNullable<typeof candidateTerms>>();
+  for (const term of candidateTerms ?? []) {
+    const key = `${term.member_id}:${term.group_id}`;
+    const list = termsByTrack.get(key);
+    if (list) list.push(term);
+    else termsByTrack.set(key, [term]);
+  }
+  const genuinelyExpiring = subs
+    .filter((sub) => deriveMemberStatus(termsByTrack.get(`${sub.member_id}:${sub.group_id}`) ?? [], todayStr) === "Expiring")
+    .slice(0, limit);
+  if (genuinelyExpiring.length === 0) return [];
 
   const { data: members, error: membersError } = await supabase
     .from("members")
     .select("id, first_name, last_name, phone_e164")
     .in(
       "id",
-      subs.map((s) => s.member_id),
+      genuinelyExpiring.map((s) => s.member_id),
     );
 
   if (membersError) throw new Error(`Failed to load expiring memberships: ${membersError.message}`);
 
   const byId = new Map((members ?? []).map((m) => [m.id, m]));
 
-  return subs.map((s) => {
+  return genuinelyExpiring.map((s) => {
     const m = byId.get(s.member_id);
     return {
       subscriptionId: s.id,
