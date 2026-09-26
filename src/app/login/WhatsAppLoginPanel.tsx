@@ -89,7 +89,7 @@ export function WhatsAppLoginPanel({ onUseEmail }: { onUseEmail: () => void }) {
         <p className="text-[11.5px] leading-relaxed text-mute">
           {step === "phone"
             ? "Use the mobile number your gym registered for your team access."
-            : `We sent a 6-digit code to ${formatE164ForDisplay(phone).replace(/(\d{2})\s\d{4}/, "$1 ••••")}.`}
+            : `If this number has MyFitDesk access, a 6-digit code was sent to ${formatE164ForDisplay(phone).replace(/(\d{2})\s\d{4}/, "$1 ••••")}.`}
         </p>
       </div>
 
