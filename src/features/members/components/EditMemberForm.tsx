@@ -42,6 +42,12 @@ export function EditMemberForm({
 
   return (
     <form action={formAction} className="flex flex-col gap-3">
+      {/* TEMPORARY DEBUG — remove once the empty-fields report is diagnosed.
+          Shows exactly what this component received as props, so a
+          screenshot tells us whether the data is wrong or the rendering is. */}
+      <pre className="whitespace-pre-wrap break-all border-2 border-dashed border-accent bg-accent/10 p-2 text-[10px] text-accent">
+        DEBUG props: {JSON.stringify({ memberId, firstName, lastName, phone, email, gender })}
+      </pre>
       <input type="hidden" name="memberId" value={memberId} />
 
       <label className="flex flex-col gap-1.5">
