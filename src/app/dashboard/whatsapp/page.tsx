@@ -52,7 +52,11 @@ export default async function WhatsAppPage({
       {tab === "overview" ? (
         <OverviewTab organizationId={ctx.organization.id} timezone={ctx.organization.default_timezone} />
       ) : tab === "history" ? (
-        <MessageHistoryTab organizationId={ctx.organization.id} params={params} />
+        <MessageHistoryTab
+          organizationId={ctx.organization.id}
+          timeZone={ctx.organization.default_timezone}
+          params={params}
+        />
       ) : tab === "automations" ? (
         <AutomationsTab organizationId={ctx.organization.id} />
       ) : tab === "templates" ? (

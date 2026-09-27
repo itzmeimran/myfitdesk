@@ -1,61 +1,82 @@
 import { createClient } from "@/core/db/server-client";
-import { listWhatsAppMessages, type WhatsAppMessageFilters, type WhatsAppMessageStatusFilter } from "@/features/whatsapp/queries";
+import { startOfZonedDayUtcIso } from "@/core/dates/timezone";
+import { addDaysIso, todayIsoInTimeZone } from "@/core/membership/status";
+import {
+  listWhatsAppMessagePage,
+  type WhatsAppMessageStatusFilter,
+} from "@/features/whatsapp/queries";
 import { MessageHistoryFilters } from "./MessageHistoryFilters";
 import { MessageHistoryList } from "./MessageHistoryList";
 
-const VALID_STATUSES: WhatsAppMessageStatusFilter[] = ["all", "sent", "delivered", "read", "failed", "queued", "skipped"];
-const VALID_CATEGORIES = ["utility", "marketing", "authentication"] as const;
-const VALID_ORIGINS = ["single", "bulk", "cron_reminder", "auto_receipt", "webhook_inbound"] as const;
+const PAGE_SIZE = 25;
+const VALID_STATUSES: WhatsAppMessageStatusFilter[] = [
+  "all",
+  "queued",
+  "processing",
+  "sent",
+  "delivered",
+  "read",
+  "failed",
+  "skipped",
+];
 
 export type MessageHistorySearchParams = {
   status?: string;
-  category?: string;
-  origin?: string;
-  template?: string;
-  from?: string;
-  to?: string;
+  date?: string;
+  page?: string;
 };
 
-/** The real audit trail (spec section 3) — filterable, searchable, with a
- * per-message detail drawer. Fetches up to 200 rows matching the server-side
- * filters (status/category/origin/template/date range); the search box in
- * MessageHistoryList narrows within that page client-side. */
-export async function MessageHistoryTab({ organizationId, params }: { organizationId: string; params: MessageHistorySearchParams }) {
+function isIsoDate(value: string | undefined): value is string {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  return new Date(`${value}T00:00:00.000Z`).toISOString().slice(0, 10) === value;
+}
+
+/**
+ * A deliberately small daily audit view: one date, one optional status,
+ * newest first, and 25 database-paginated rows. This keeps the operational
+ * question ("what happened today?") fast without loading the full message
+ * history or exposing a wall of low-value filter dropdowns.
+ */
+export async function MessageHistoryTab({
+  organizationId,
+  timeZone,
+  params,
+}: {
+  organizationId: string;
+  timeZone: string;
+  params: MessageHistorySearchParams;
+}) {
+  const today = todayIsoInTimeZone(timeZone);
+  const date = isIsoDate(params.date) ? params.date : today;
   const status: WhatsAppMessageStatusFilter = VALID_STATUSES.includes(params.status as WhatsAppMessageStatusFilter)
     ? (params.status as WhatsAppMessageStatusFilter)
     : "all";
-  const category = VALID_CATEGORIES.includes(params.category as (typeof VALID_CATEGORIES)[number])
-    ? (params.category as (typeof VALID_CATEGORIES)[number])
-    : undefined;
-  const origin = VALID_ORIGINS.includes(params.origin as (typeof VALID_ORIGINS)[number])
-    ? (params.origin as (typeof VALID_ORIGINS)[number])
-    : undefined;
-
-  const filters: WhatsAppMessageFilters = {
-    status,
-    category,
-    origin,
-    templateName: params.template || undefined,
-    from: params.from || undefined,
-    to: params.to || undefined,
-  };
+  const requestedPage = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
 
   const supabase = await createClient();
-  const messages = await listWhatsAppMessages(supabase, organizationId, filters, 200);
+  const result = await listWhatsAppMessagePage(
+    supabase,
+    organizationId,
+    {
+      status,
+      fromInstant: startOfZonedDayUtcIso(date, timeZone),
+      toInstant: startOfZonedDayUtcIso(addDaysIso(date, 1), timeZone),
+    },
+    requestedPage,
+    PAGE_SIZE,
+  );
 
   return (
-    <div className="flex flex-col gap-4">
-      <MessageHistoryFilters
-        initial={{
-          status,
-          category: category ?? "all",
-          origin: origin ?? "all",
-          template: params.template ?? "all",
-          from: params.from ?? "",
-          to: params.to ?? "",
-        }}
+    <div className="flex flex-col gap-3.5">
+      <MessageHistoryFilters date={date} status={status} today={today} />
+      <MessageHistoryList
+        date={date}
+        messages={result.messages}
+        page={result.page}
+        pageSize={result.pageSize}
+        timeZone={timeZone}
+        total={result.total}
       />
-      <MessageHistoryList messages={messages} />
     </div>
   );
 }

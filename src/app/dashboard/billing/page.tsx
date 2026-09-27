@@ -185,19 +185,24 @@ function BillingHistory({
 }) {
   return (
     <section className="border-2 border-ink bg-paper" aria-labelledby="billing-history-title">
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line px-4 py-3.5 sm:px-5">
+      <div className="flex items-start justify-between gap-4 border-b border-line px-4 py-3.5 sm:px-5">
         <div>
           <h2 id="billing-history-title" className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">
             Billing history
           </h2>
-          <p className="mt-1 text-[11.5px] text-mute">View and download your invoices.</p>
+          <p className="mt-1 text-[11.5px] text-mute">
+            <span className="sm:hidden">
+              {history.length.toLocaleString("en-IN")} {history.length === 1 ? "payment" : "payments"}
+            </span>
+            <span className="hidden sm:inline">View and download your invoices.</span>
+          </p>
         </div>
-        <dl className="flex gap-5 text-right">
+        <dl className="flex shrink-0 gap-5 text-right">
           <div>
             <dt className="text-[9.5px] font-bold uppercase tracking-[0.1em] text-mute">Total paid</dt>
             <dd className="mt-0.5 text-[12.5px] font-bold text-ink">{formatMinor(totalPaidMinor, totalPaidCurrency)}</dd>
           </div>
-          <div>
+          <div className="hidden sm:block">
             <dt className="text-[9.5px] font-bold uppercase tracking-[0.1em] text-mute">Invoices</dt>
             <dd className="mt-0.5 text-[12.5px] font-bold text-ink">{paidInvoices.toLocaleString("en-IN")}</dd>
           </div>
@@ -252,7 +257,7 @@ function BillingHistory({
                     </span>
                   </div>
 
-                  <div className="flex flex-col gap-3 px-4 py-4 md:hidden">
+                  <div className="px-4 py-3.5 md:hidden">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <p className="text-[13px] font-bold text-ink">{entry.packageName ?? "MyFitDesk plan"}</p>
@@ -260,20 +265,20 @@ function BillingHistory({
                           {formatDate(entry.paidAt ?? entry.createdAt, timeZone)}
                           {entry.invoiceNumber ? ` · ${entry.invoiceNumber}` : ""}
                         </p>
-                        {servicePeriod ? <p className="mt-0.5 text-[11px] text-mute">{servicePeriod}</p> : null}
+                        {servicePeriod ? <p className="mt-0.5 text-[10.5px] text-mute">Coverage · {servicePeriod}</p> : null}
                         {fundsUpcoming ? (
                           <p className="mt-1 text-[10.5px] font-bold uppercase tracking-[0.06em] text-accent">
                             Starts {formatDate(entry.periodStart, timeZone)}
                           </p>
                         ) : null}
                       </div>
-                      <span className="shrink-0 text-[13px] font-bold tabular-nums">{formatMinor(entry.amountMinor, entry.currency)}</span>
-                    </div>
-                    <div className="flex items-center justify-between gap-3">
                       <StatusBadge label={status.label} tone={status.tone} />
+                    </div>
+                    <div className="mt-3 flex min-h-7 items-center justify-between gap-3 border-t border-line pt-2.5">
+                      <span className="text-[14px] font-bold tabular-nums text-ink">{formatMinor(entry.amountMinor, entry.currency)}</span>
                       {entry.invoiceNumber && entry.status === "succeeded" ? (
-                        <a href={invoiceHref} className="inline-flex min-h-10 items-center gap-1.5 border-[1.5px] border-ink px-3 text-[11.5px] font-bold text-ink">
-                          <ExportIcon size={14} aria-hidden /> Download invoice
+                        <a href={invoiceHref} className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-ink underline decoration-line underline-offset-4 hover:decoration-ink">
+                          <ExportIcon size={13} aria-hidden /> Invoice
                         </a>
                       ) : null}
                     </div>

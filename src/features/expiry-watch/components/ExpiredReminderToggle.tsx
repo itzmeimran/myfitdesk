@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { Toggle } from "@/components/Toggle";
 import { setExpiredReminderEnabled } from "@/features/expiry-watch/actions";
-import { RECENTLY_EXPIRED_DAYS } from "@/core/membership/status";
 
 /** Instant, no submit button — same fire-and-forget shape as the Overview
  * money-mask toggle (`CollectedCard.tsx` / `setHideFinancialAmounts`): the
@@ -34,7 +33,6 @@ export function ExpiredReminderToggle({
           });
         }}
         label="Message expired members automatically"
-        hint={`One WhatsApp message, ${RECENTLY_EXPIRED_DAYS} days after a membership expires. Costs 1 credit.`}
       />
       {error ? <p className="text-[11px] font-medium text-accent">{error}</p> : null}
     </div>
