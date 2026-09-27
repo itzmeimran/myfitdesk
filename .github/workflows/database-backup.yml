@@ -13,9 +13,8 @@ on:
           - production
 
   schedule:
-    # Automatic PROD backup every hour.
+    # Automatic PROD backup every hour at minute 17.
     # GitHub cron uses UTC.
-    # Running at minute 17 avoids the busiest top-of-hour period.
     - cron: "17 * * * *"
 
 jobs:
@@ -35,10 +34,19 @@ jobs:
 
     steps:
 
+      # -------------------------------------------------------
+      # PostgreSQL version
+      # -------------------------------------------------------
+
       - name: Check PostgreSQL 17
         shell: bash
         run: |
           docker run --rm postgres:17 pg_dump --version
+
+
+      # -------------------------------------------------------
+      # Decide DEV / PROD and manual / hourly
+      # -------------------------------------------------------
 
       - name: Select database and backup type
         shell: bash
@@ -49,7 +57,7 @@ jobs:
             echo "BACKUP_ENV=production" >> "$GITHUB_ENV"
             echo "BACKUP_TYPE=hourly" >> "$GITHUB_ENV"
 
-            echo "Automatic hourly PROD backup selected."
+            echo "Automatic PROD hourly backup selected."
 
           else
 
@@ -67,6 +75,11 @@ jobs:
 
           fi
 
+
+      # -------------------------------------------------------
+      # Prepare filename and R2 path
+      # -------------------------------------------------------
+
       - name: Prepare backup information
         shell: bash
         run: |
@@ -80,6 +93,11 @@ jobs:
           echo "BACKUP_FILE=$FILE_NAME" >> "$GITHUB_ENV"
 
           echo "BACKUP_PATH=${BACKUP_ENV}/${BACKUP_TYPE}/${YEAR}/${MONTH}/${DAY}/${FILE_NAME}" >> "$GITHUB_ENV"
+
+
+      # -------------------------------------------------------
+      # Create pg_dump
+      # -------------------------------------------------------
 
       - name: Create PostgreSQL backup
         shell: bash
@@ -95,6 +113,11 @@ jobs:
               --no-acl \
               -f "/backup/$BACKUP_FILE"'
 
+
+      # -------------------------------------------------------
+      # Verify dump exists
+      # -------------------------------------------------------
+
       - name: Verify backup file exists
         shell: bash
         run: |
@@ -105,6 +128,11 @@ jobs:
 
           echo "Backup file created successfully."
 
+
+      # -------------------------------------------------------
+      # File size
+      # -------------------------------------------------------
+
       - name: Show backup size
         shell: bash
         run: |
@@ -114,15 +142,30 @@ jobs:
           echo "Backup file: $BACKUP_FILE"
           echo "Backup size: $SIZE_MB MB"
 
+
+      # -------------------------------------------------------
+      # SHA-256
+      # -------------------------------------------------------
+
       - name: Calculate SHA-256 checksum
         shell: bash
         run: |
           sha256sum "$BACKUP_FILE" | tee "${BACKUP_FILE}.sha256"
 
+
+      # -------------------------------------------------------
+      # Check AWS CLI
+      # -------------------------------------------------------
+
       - name: Check AWS CLI
         shell: bash
         run: |
           aws --version
+
+
+      # -------------------------------------------------------
+      # Upload primary backup
+      # -------------------------------------------------------
 
       - name: Upload backup to Cloudflare R2
         shell: bash
@@ -134,6 +177,96 @@ jobs:
           aws s3 cp "${BACKUP_FILE}.sha256" \
             "s3://${R2_BUCKET}/${BACKUP_PATH}.sha256" \
             --endpoint-url "$R2_ENDPOINT"
+
+
+      # -------------------------------------------------------
+      # Daily retention copy
+      #
+      # The scheduled run at 00:17 UTC becomes the daily backup.
+      # -------------------------------------------------------
+
+      - name: Create daily retention copy
+        if: github.event_name == 'schedule'
+        shell: bash
+        run: |
+          HOUR=$(date -u +"%H")
+
+          if [ "$HOUR" != "00" ]; then
+            echo "Not the daily retention hour. Skipping."
+            exit 0
+          fi
+
+          YEAR=$(date -u +"%Y")
+          MONTH=$(date -u +"%m")
+          DATE=$(date -u +"%Y-%m-%d")
+
+          DAILY_FILE="production-daily-${DATE}.dump"
+          DAILY_PATH="production/daily/${YEAR}/${MONTH}/${DAILY_FILE}"
+
+          echo "Creating daily retention point."
+
+          aws s3 cp "$BACKUP_FILE" \
+            "s3://${R2_BUCKET}/${DAILY_PATH}" \
+            --endpoint-url "$R2_ENDPOINT"
+
+          HASH=$(sha256sum "$BACKUP_FILE" | awk '{print $1}')
+
+          echo "$HASH  $DAILY_FILE" > "${DAILY_FILE}.sha256"
+
+          aws s3 cp "${DAILY_FILE}.sha256" \
+            "s3://${R2_BUCKET}/${DAILY_PATH}.sha256" \
+            --endpoint-url "$R2_ENDPOINT"
+
+          echo "Daily backup created:"
+          echo "$DAILY_PATH"
+
+
+      # -------------------------------------------------------
+      # Monthly retention copy
+      #
+      # The 00:17 UTC backup on the 1st of each month
+      # becomes the monthly backup.
+      # -------------------------------------------------------
+
+      - name: Create monthly retention copy
+        if: github.event_name == 'schedule'
+        shell: bash
+        run: |
+          HOUR=$(date -u +"%H")
+          DAY=$(date -u +"%d")
+
+          if [ "$HOUR" != "00" ] || [ "$DAY" != "01" ]; then
+            echo "Not the monthly retention time. Skipping."
+            exit 0
+          fi
+
+          YEAR=$(date -u +"%Y")
+          MONTH=$(date -u +"%m")
+
+          MONTHLY_FILE="production-monthly-${YEAR}-${MONTH}.dump"
+          MONTHLY_PATH="production/monthly/${YEAR}/${MONTHLY_FILE}"
+
+          echo "Creating monthly retention point."
+
+          aws s3 cp "$BACKUP_FILE" \
+            "s3://${R2_BUCKET}/${MONTHLY_PATH}" \
+            --endpoint-url "$R2_ENDPOINT"
+
+          HASH=$(sha256sum "$BACKUP_FILE" | awk '{print $1}')
+
+          echo "$HASH  $MONTHLY_FILE" > "${MONTHLY_FILE}.sha256"
+
+          aws s3 cp "${MONTHLY_FILE}.sha256" \
+            "s3://${R2_BUCKET}/${MONTHLY_PATH}.sha256" \
+            --endpoint-url "$R2_ENDPOINT"
+
+          echo "Monthly backup created:"
+          echo "$MONTHLY_PATH"
+
+
+      # -------------------------------------------------------
+      # Complete
+      # -------------------------------------------------------
 
       - name: Backup completed
         shell: bash
