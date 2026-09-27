@@ -13,6 +13,42 @@ import { realName } from "@/core/text/display-name";
 
 export type MemberSearchResult = { id: string; name: string; phone: string | null; memberCode: string };
 
+/** Backs the "Recently joined" list shown before anything is typed — same
+ * shape as a search result, plus the date joined so the row can say when. */
+export type RecentMemberResult = MemberSearchResult & { joinedOn: string };
+
+/**
+ * The last few members added to this branch — shown under the search box the
+ * moment the sheet opens, before anyone types anything, so the common case
+ * (a member who just walked up and just joined) doesn't need to be searched
+ * for at all. Newest first, capped small since this is a shortcut list, not
+ * the full Members screen.
+ */
+export async function listRecentlyJoinedMembersForPayment(): Promise<RecentMemberResult[]> {
+  const ctx = await getSessionContext();
+  if (!ctx.currentBranch) return [];
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("members")
+    .select("id, member_code, first_name, last_name, phone_e164, joined_on")
+    .eq("organization_id", ctx.organization.id)
+    .eq("branch_id", ctx.currentBranch.id)
+    .is("deleted_at", null)
+    .order("created_at", { ascending: false })
+    .limit(6);
+
+  if (error) throw new Error(`Couldn't load recently joined members: ${error.message}`);
+
+  return (data ?? []).map((m) => ({
+    id: m.id,
+    memberCode: m.member_code,
+    name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
+    phone: m.phone_e164,
+    joinedOn: m.joined_on,
+  }));
+}
+
 /** Backs the global "Add payment" flow's member-search step (and, reused as
  *-is, the inventory sale form's optional "Purchased by" picker) — same
  * name/phone/member-code ilike search MembersFilterBar already uses, capped

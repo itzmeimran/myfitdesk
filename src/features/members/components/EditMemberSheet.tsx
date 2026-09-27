@@ -66,28 +66,38 @@ export function EditMemberSheet({
       ) : null}
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Member" title="Edit member">
-        <div className="flex flex-col gap-3.5">
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
-              Profile picture
-            </span>
-            <MemberAvatarUpload memberId={memberId} name={fullName || "?"} avatarUrl={avatarUrl} />
+        {/* Keyed on the member being edited, not just left to remount
+            whenever the sheet opens — belt-and-suspenders against any
+            uncontrolled `defaultValue` field (name/phone/email below,
+            PhoneInputIN's own lazily-initialized digits) ever showing a
+            stale or blank value if this tree is ever reused across two
+            different members without a full unmount in between. Forcing a
+            fresh instance per `memberId` makes every field's initial value
+            unconditionally correct for whoever is actually being edited. */}
+        <div key={memberId} className="contents">
+          <div className="flex flex-col gap-3.5">
+            <div className="flex flex-col gap-1.5">
+              <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
+                Profile picture
+              </span>
+              <MemberAvatarUpload memberId={memberId} name={fullName || "?"} avatarUrl={avatarUrl} />
+            </div>
+            <div className="flex flex-col gap-1.5 border-t border-line pt-3.5">
+              <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">ID card</span>
+              <MemberIdCardUpload memberId={memberId} idCardUrl={idCardUrl ?? null} />
+            </div>
           </div>
-          <div className="flex flex-col gap-1.5 border-t border-line pt-3.5">
-            <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">ID card</span>
-            <MemberIdCardUpload memberId={memberId} idCardUrl={idCardUrl ?? null} />
-          </div>
+          <EditMemberForm
+            memberId={memberId}
+            firstName={firstName}
+            lastName={lastName}
+            phone={phone}
+            email={email}
+            gender={gender}
+            whatsappOptOut={whatsappOptOut}
+            onSuccess={() => setOpen(false)}
+          />
         </div>
-        <EditMemberForm
-          memberId={memberId}
-          firstName={firstName}
-          lastName={lastName}
-          phone={phone}
-          email={email}
-          gender={gender}
-          whatsappOptOut={whatsappOptOut}
-          onSuccess={() => setOpen(false)}
-        />
       </Sheet>
     </>
   );

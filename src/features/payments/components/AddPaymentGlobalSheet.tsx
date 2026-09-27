@@ -1,8 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/Sheet";
+import { SectionHeading } from "@/components/SectionHeading";
 import { AddIcon, SearchIcon, NextPageIcon, RefreshIcon, AddMemberIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { ButtonLabel } from "@/components/ButtonLabel";
@@ -12,10 +13,23 @@ import {
   searchMembersForPayment,
   getMemberPaymentContextForPayment,
   getAddMemberOptions,
+  listRecentlyJoinedMembersForPayment,
   type MemberSearchResult,
+  type RecentMemberResult,
   type AddMemberOptions,
 } from "@/features/payments/global-payment-actions";
 import type { MemberPaymentContext } from "@/features/payments/payment-context";
+
+/** `joined_on` is a date-only column — pin `timeZone: "UTC"` so formatting
+ * can't shift the day depending on the browser's own local offset, same
+ * convention the member detail page's own `formatIsoDate` follows. */
+function formatJoinedOn(isoDate: string): string {
+  return new Date(isoDate).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    timeZone: "UTC",
+  });
+}
 
 /** A search query that is really a phone number — digits, possibly with the
  * spacing/punctuation people actually type. Reduced to the bare local
@@ -65,7 +79,21 @@ export function AddPaymentGlobalSheet({
   const [addMemberOptions, setAddMemberOptions] = useState<AddMemberOptions | null>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [loadingWizard, setLoadingWizard] = useState(false);
+  const [recentMembers, setRecentMembers] = useState<RecentMemberResult[]>([]);
+  const [loadingRecent, setLoadingRecent] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Loaded once per open, right away — a name/phone to search for isn't
+  // always at hand, but "who just walked in" almost always is, so this list
+  // is what fills the sheet before anyone types a single character.
+  useEffect(() => {
+    if (!open || selected) return;
+    setLoadingRecent(true);
+    void listRecentlyJoinedMembersForPayment().then((rows) => {
+      setRecentMembers(rows);
+      setLoadingRecent(false);
+    });
+  }, [open, selected]);
 
   function handleQueryChange(value: string) {
     setQuery(value);
@@ -209,9 +237,10 @@ export function AddPaymentGlobalSheet({
         onClose={close}
         eyebrow="Payment"
         title={selected ? selected.name : "Add payment"}
+        maxHeightClassName="max-h-[92%]"
       >
         {!selected ? (
-          <div className="flex flex-col gap-3">
+          <div className="flex min-h-[62vh] flex-col gap-3">
             <label className="flex items-center gap-2.5 border-[1.5px] border-line px-3">
               <SearchIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute" aria-hidden />
               <input
@@ -260,7 +289,38 @@ export function AddPaymentGlobalSheet({
                   </ButtonLabel>
                 </button>
               </div>
-            ) : null}
+            ) : (
+              <div className="flex flex-1 flex-col gap-2.5">
+                <SectionHeading label="Recently joined" />
+                {loadingRecent ? (
+                  <p className="py-6 text-center text-[12px] text-mute">Loading…</p>
+                ) : recentMembers.length > 0 ? (
+                  <div className="flex flex-col">
+                    {recentMembers.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => void pickMember(m)}
+                        className="flex items-center gap-2.5 border-b border-line py-2.5 text-left transition-colors last:border-b-0 hover:bg-sand/40"
+                      >
+                        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <span className="truncate text-[13px] font-bold">{m.name}</span>
+                          <span className="text-[10.5px] text-mute">{m.phone ?? "no phone"}</span>
+                        </span>
+                        <span className="flex-shrink-0 text-[10px] font-bold uppercase tracking-[0.08em] text-mute3">
+                          Joined {formatJoinedOn(m.joinedOn)}
+                        </span>
+                        <NextPageIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute3" aria-hidden />
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="py-6 text-center text-[12px] text-mute">
+                    No members on this branch yet — search above or add one.
+                  </p>
+                )}
+              </div>
+            )}
 
             {contextError ? (
               <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
