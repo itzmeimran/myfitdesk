@@ -1,0 +1,95 @@
+name: Database Backup
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Database to back up"
+        required: true
+        default: "development"
+        type: choice
+        options:
+          - development
+          - production
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+
+    env:
+      PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+      DEV_DATABASE_URL: ${{ secrets.DEV_DATABASE_URL }}
+
+      AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+
+      R2_ENDPOINT: ${{ secrets.BACKUP_R2_ENDPOINT }}
+      R2_BUCKET: ${{ secrets.BACKUP_R2_BUCKET }}
+
+    steps:
+      - name: Install PostgreSQL tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+
+      - name: Select database
+        shell: bash
+        run: |
+          if [ "${{ inputs.environment }}" = "production" ]; then
+            echo "DATABASE_URL=$PROD_DATABASE_URL" >> "$GITHUB_ENV"
+            echo "BACKUP_ENV=production" >> "$GITHUB_ENV"
+          else
+            echo "DATABASE_URL=$DEV_DATABASE_URL" >> "$GITHUB_ENV"
+            echo "BACKUP_ENV=development" >> "$GITHUB_ENV"
+          fi
+
+      - name: Create PostgreSQL backup
+        shell: bash
+        run: |
+          TIMESTAMP=$(date -u +"%Y-%m-%d-%H-%M-%S")
+          YEAR=$(date -u +"%Y")
+          MONTH=$(date -u +"%m")
+          DAY=$(date -u +"%d")
+
+          FILE_NAME="${BACKUP_ENV}-manual-${TIMESTAMP}.dump"
+
+          pg_dump "$DATABASE_URL" \
+            --format=custom \
+            --no-owner \
+            --no-acl \
+            -f "$FILE_NAME"
+
+          echo "BACKUP_FILE=$FILE_NAME" >> "$GITHUB_ENV"
+          echo "BACKUP_PATH=${BACKUP_ENV}/manual/${YEAR}/${MONTH}/${DAY}/${FILE_NAME}" >> "$GITHUB_ENV"
+
+      - name: Show backup size
+        shell: bash
+        run: |
+          SIZE_BYTES=$(stat -c%s "$BACKUP_FILE")
+          SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $SIZE_BYTES/1024/1024}")
+
+          echo "Backup file: $BACKUP_FILE"
+          echo "Backup size: $SIZE_MB MB"
+
+      - name: Calculate SHA-256 checksum
+        shell: bash
+        run: |
+          sha256sum "$BACKUP_FILE" | tee "${BACKUP_FILE}.sha256"
+
+      - name: Upload backup to Cloudflare R2
+        shell: bash
+        run: |
+          aws s3 cp "$BACKUP_FILE" \
+            "s3://${R2_BUCKET}/${BACKUP_PATH}" \
+            --endpoint-url "$R2_ENDPOINT"
+
+          aws s3 cp "${BACKUP_FILE}.sha256" \
+            "s3://${R2_BUCKET}/${BACKUP_PATH}.sha256" \
+            --endpoint-url "$R2_ENDPOINT"
+
+      - name: Backup completed
+        run: |
+          echo "Database backup completed successfully."
+          echo "Environment: $BACKUP_ENV"
+          echo "R2 path: $BACKUP_PATH"
