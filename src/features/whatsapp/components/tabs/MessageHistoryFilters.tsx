@@ -1,117 +1,73 @@
 "use client";
 
-import { useState } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { DatePicker } from "@/components/DatePicker";
 import { Select } from "@/components/Select";
 import { useNavigationPending } from "@/components/NavigationPending";
-import { RefreshIcon } from "@/core/ui/icons";
-import { WHATSAPP_TEMPLATES } from "@/features/whatsapp/templates";
-import { STATUS_FILTER_OPTIONS, ORIGIN_FILTER_OPTIONS, CATEGORY_FILTER_OPTIONS } from "@/features/whatsapp/message-labels";
-
-export type MessageHistoryFilterValues = {
-  status: string;
-  category: string;
-  origin: string;
-  template: string;
-  from: string;
-  to: string;
-};
-
-const TEMPLATE_OPTIONS = [
-  { value: "all", label: "Any template" },
-  ...Object.entries(WHATSAPP_TEMPLATES).map(([key, def]) => ({ value: key, label: def.name })),
-];
+import { STATUS_FILTER_OPTIONS } from "@/features/whatsapp/message-labels";
+import type { WhatsAppMessageStatusFilter } from "@/features/whatsapp/queries";
 
 /**
- * Date range / status / template / category / trigger — spec section 11's
- * filter row. Controlled locally and applied on demand (an "Apply" click,
- * not on every keystroke) so five filter changes cost one navigation, not
- * five — each one is a real server-side query filter (see
- * listWhatsAppMessages), never a client-side illusion over one fetched page.
+ * The History page intentionally has only the two controls needed during
+ * day-to-day support: one calendar day and one delivery status. A change is
+ * applied immediately and resets pagination, keeping this a small toolbar
+ * instead of the previous six-control filter form.
  */
-export function MessageHistoryFilters({ initial }: { initial: MessageHistoryFilterValues }) {
-  const { navigate, pending } = useNavigationPending();
-  const [draft, setDraft] = useState(initial);
+export function MessageHistoryFilters({
+  date,
+  status,
+  today,
+}: {
+  date: string;
+  status: WhatsAppMessageStatusFilter;
+  today: string;
+}) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const { navigate, pendingHref } = useNavigationPending();
 
-  function apply() {
-    const params = new URLSearchParams({ tab: "history" });
-    if (draft.status !== "all") params.set("status", draft.status);
-    if (draft.category !== "all") params.set("category", draft.category);
-    if (draft.origin !== "all") params.set("origin", draft.origin);
-    if (draft.template !== "all") params.set("template", draft.template);
-    if (draft.from) params.set("from", draft.from);
-    if (draft.to) params.set("to", draft.to);
-    navigate(`/dashboard/whatsapp?${params.toString()}`, { scroll: false });
+  function hrefFor(next: { date?: string; status?: string }) {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("tab", "history");
+    params.delete("page");
+
+    const nextDate = next.date ?? date;
+    const nextStatus = next.status ?? status;
+    params.set("date", nextDate);
+    if (nextStatus === "all") params.delete("status");
+    else params.set("status", nextStatus);
+
+    return `${pathname}?${params.toString()}`;
   }
 
-  function reset() {
-    const cleared: MessageHistoryFilterValues = { status: "all", category: "all", origin: "all", template: "all", from: "", to: "" };
-    setDraft(cleared);
-    navigate("/dashboard/whatsapp?tab=history", { scroll: false });
-  }
-
-  const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
+  const busy = pendingHref !== null && pendingHref.split("?")[0] === pathname;
 
   return (
-    <div className="flex flex-col gap-2.5 border-[1.5px] border-line p-3.5">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+    <div className="flex flex-col gap-3 border-[1.5px] border-line bg-paper p-3 sm:flex-row sm:items-end sm:justify-between sm:p-3.5">
+      <div className="flex min-w-0 flex-col gap-1">
+        <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-mute">Message history</span>
+        <p className="text-[12px] text-mute">Newest messages for one day, 25 at a time.</p>
+      </div>
+
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(130px,0.8fr)] gap-2 sm:flex sm:flex-shrink-0">
+        <DatePicker
+          ariaLabel="History date"
+          className="sm:w-[172px]"
+          disabled={busy}
+          max={today}
+          today={today}
+          value={date}
+          onChange={(nextDate) => navigate(hrefFor({ date: nextDate }), { scroll: false })}
+        />
         <Select
           aria-label="Status"
+          className="min-w-0 sm:w-[154px]"
+          disabled={busy}
           options={STATUS_FILTER_OPTIONS}
-          value={draft.status}
-          onChange={(v) => setDraft((d) => ({ ...d, status: v }))}
+          size="compact"
+          value={status}
+          onChange={(value) => navigate(hrefFor({ status: value }), { scroll: false })}
         />
-        <Select
-          aria-label="Category"
-          options={CATEGORY_FILTER_OPTIONS}
-          value={draft.category}
-          onChange={(v) => setDraft((d) => ({ ...d, category: v }))}
-        />
-        <Select
-          aria-label="Trigger"
-          options={ORIGIN_FILTER_OPTIONS}
-          value={draft.origin}
-          onChange={(v) => setDraft((d) => ({ ...d, origin: v }))}
-        />
-        <Select
-          aria-label="Template"
-          options={TEMPLATE_OPTIONS}
-          value={draft.template}
-          onChange={(v) => setDraft((d) => ({ ...d, template: v }))}
-        />
-        <div className="col-span-2 flex items-center gap-1.5 sm:col-span-1">
-          <input
-            type="date"
-            aria-label="From date"
-            value={draft.from}
-            onChange={(e) => setDraft((d) => ({ ...d, from: e.target.value }))}
-            className="min-w-0 flex-1 border-[1.5px] border-line bg-paper px-2 py-2 text-[11.5px] outline-none focus:border-ink"
-          />
-          <input
-            type="date"
-            aria-label="To date"
-            value={draft.to}
-            onChange={(e) => setDraft((d) => ({ ...d, to: e.target.value }))}
-            className="min-w-0 flex-1 border-[1.5px] border-line bg-paper px-2 py-2 text-[11.5px] outline-none focus:border-ink"
-          />
-        </div>
-      </div>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={apply}
-          disabled={pending || !dirty}
-          className="press-scale flex-1 border-[1.5px] border-ink bg-ink py-2 text-[11.5px] font-bold text-paper disabled:pointer-events-none disabled:opacity-40 sm:flex-none sm:px-5"
-        >
-          {pending ? "Applying…" : "Apply filters"}
-        </button>
-        <button
-          type="button"
-          onClick={reset}
-          className="press-scale flex items-center gap-1.5 border-[1.5px] border-line px-3 py-2 text-[11.5px] font-bold text-mute hover:border-ink hover:text-ink"
-        >
-          <RefreshIcon size={13} aria-hidden />
-          Reset
-        </button>
       </div>
     </div>
   );

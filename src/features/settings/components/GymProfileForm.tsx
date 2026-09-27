@@ -146,7 +146,9 @@ export function GymProfileForm({
         />
         {errors.contactPhone ? (
           <span className="text-[10px] font-semibold text-accent">{errors.contactPhone}</span>
-        ) : null}
+        ) : (
+          <span className="text-[10px] text-mute">Also used for your WhatsApp owner login.</span>
+        )}
       </label>
 
       <label className="flex flex-col gap-1.5">

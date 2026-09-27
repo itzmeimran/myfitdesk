@@ -6,6 +6,7 @@ import { realName } from "@/core/text/display-name";
 import { listAuditLogEntries } from "@/features/audit-log/queries";
 import { listStaffDirectory } from "@/features/staff/queries";
 import { AuditLogList } from "@/features/audit-log/components/AuditLogList";
+import { PageHeader } from "@/components/PageHeader";
 
 /**
  * The owner-facing half of audit finding H-9: the trail migration 0042
@@ -52,12 +53,12 @@ export default async function AuditLogPage({
   }
 
   return (
-    <div className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-8">
-      <h1 className="font-display text-xl tracking-[-0.02em]">Activity</h1>
-      <p className="text-[12px] leading-relaxed text-mute">
-        Every membership sold, payment recorded, plan edited and staff change in this
-        organization — who did it and when.
-      </p>
+    <div className="flex flex-col gap-6 px-4 py-6 md:gap-7 md:px-8 md:py-9">
+      <PageHeader
+        eyebrow="Administration"
+        title="Activity log"
+        subtitle="Review important changes across payments, memberships, plans and your team. Open any event to see exactly what changed."
+      />
       <AuditLogList initialEntries={page.entries} initialCursor={page.nextCursor} actorNames={actorNames} />
     </div>
   );

@@ -108,7 +108,15 @@ export type WhatsAppMessageRow = {
   senderMode: "own_waba" | "managed" | null;
 };
 
-export type WhatsAppMessageStatusFilter = "all" | "sent" | "delivered" | "read" | "failed" | "queued" | "skipped";
+export type WhatsAppMessageStatusFilter =
+  | "all"
+  | "queued"
+  | "processing"
+  | "sent"
+  | "delivered"
+  | "read"
+  | "failed"
+  | "skipped";
 
 export type WhatsAppMessageFilters = {
   status?: WhatsAppMessageStatusFilter;
@@ -128,6 +136,13 @@ export type WhatsAppMessageFilters = {
    * timezone rather than UTC midnight. */
   fromInstant?: string;
   toInstant?: string;
+};
+
+export type PaginatedWhatsAppMessages = {
+  messages: WhatsAppMessageRow[];
+  total: number;
+  page: number;
+  pageSize: number;
 };
 
 const MESSAGE_COLUMNS =
@@ -204,6 +219,95 @@ export async function listWhatsAppMessages(
     nextAttemptAt: r.next_attempt_at,
     senderMode: r.sender_mode ?? null,
   }));
+}
+
+/**
+ * One honest, database-paginated page for Message History. The History UI
+ * always supplies one local-calendar-day range, so it never downloads an
+ * arbitrary slice of the entire audit trail and calls that a page. Count,
+ * status filtering and pagination all happen in the same RLS-scoped query.
+ */
+export async function listWhatsAppMessagePage(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  filters: WhatsAppMessageFilters,
+  page = 1,
+  pageSize = 25,
+): Promise<PaginatedWhatsAppMessages> {
+  const safePage = Math.max(1, Math.floor(page));
+  const safePageSize = Math.max(1, Math.floor(pageSize));
+  const from = (safePage - 1) * safePageSize;
+  const to = from + safePageSize - 1;
+
+  let query = supabase
+    .from("whatsapp_messages")
+    .select(MESSAGE_COLUMNS, { count: "exact" })
+    .eq("organization_id", organizationId)
+    .eq("direction", "outbound");
+
+  if (filters.status && filters.status !== "all") query = query.eq("status", filters.status);
+  if (filters.category) query = query.eq("category", filters.category);
+  if (filters.origin) query = query.eq("origin", filters.origin);
+  if (filters.templateName) query = query.eq("template_name", filters.templateName);
+  if (filters.from) query = query.gte("created_at", `${filters.from}T00:00:00.000Z`);
+  if (filters.to) query = query.lte("created_at", `${filters.to}T23:59:59.999Z`);
+  if (filters.fromInstant) query = query.gte("created_at", filters.fromInstant);
+  if (filters.toInstant) query = query.lt("created_at", filters.toInstant);
+
+  const { data, error, count } = await query
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(from, to);
+
+  if (error) {
+    if (isMissingTableError(error) || isMissingColumnError(error)) {
+      return { messages: [], total: 0, page: 1, pageSize: safePageSize };
+    }
+    throw new Error(`Failed to load WhatsApp message history: ${error.message}`);
+  }
+
+  const total = count ?? 0;
+  const lastPage = Math.max(1, Math.ceil(total / safePageSize));
+  if (safePage > lastPage) {
+    return listWhatsAppMessagePage(supabase, organizationId, filters, lastPage, safePageSize);
+  }
+
+  const rows = data ?? [];
+  const memberIds = [...new Set(rows.map((row) => row.member_id).filter((id): id is string => Boolean(id)))];
+  const namesById = new Map<string, string>();
+  if (memberIds.length > 0) {
+    const { data: members } = await supabase.from("members").select("id, first_name, last_name").in("id", memberIds);
+    for (const member of members ?? []) {
+      namesById.set(member.id, [member.first_name, member.last_name].filter(Boolean).join(" "));
+    }
+  }
+
+  return {
+    messages: rows.map((row) => ({
+      id: row.id,
+      memberName: row.member_id ? (namesById.get(row.member_id) ?? null) : null,
+      phoneNumberE164: row.phone_number_e164,
+      templateName: row.template_name,
+      category: row.category ?? "utility",
+      status: row.status,
+      origin: row.origin ?? "single",
+      createdAt: row.created_at,
+      sentAt: row.sent_at,
+      deliveredAt: row.delivered_at,
+      readAt: row.read_at,
+      creditsUsed: row.credits_used ?? 0,
+      errorCode: row.error_code,
+      errorMessage: row.error_message,
+      metaMessageId: row.meta_message_id,
+      attempts: row.attempts ?? 0,
+      maxAttempts: row.max_attempts ?? 0,
+      nextAttemptAt: row.next_attempt_at,
+      senderMode: row.sender_mode ?? null,
+    })),
+    total,
+    page: safePage,
+    pageSize: safePageSize,
+  };
 }
 
 /** The compact Settings-page card's "recent messages" list — today's

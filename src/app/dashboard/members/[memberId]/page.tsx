@@ -335,41 +335,39 @@ export default async function MemberDetailPage({
               {member.gender ? ` · ${member.gender === "male" ? "Male" : "Female"}` : ""}
             </span>
           </div>
-          <MemberDetailMenu
-            memberId={member.id}
-            memberName={memberName}
-            firstName={member.first_name}
-            lastName={member.last_name}
-            phone={member.phone_e164}
-            email={member.email}
-            gender={member.gender}
-            whatsappOptOut={member.whatsapp_opt_out ?? false}
-            avatarUrl={avatarDisplayUrl}
-            idCardUrl={idCardDisplayUrl}
-            idCardDisplayUrl={idCardDisplayUrl}
-            idCardIsPdf={idCardIsPdf}
-            branchId={ctx.currentBranch.id}
-            canManageMember={canManageMember}
-            currentSubscriptionId={currentSub?.id ?? null}
-            currentSubscriptionStatus={currentSub?.status ?? null}
-            isExpired={membershipStatus === "Expired"}
-            defaultOpenEdit={sp.edit === "1"}
-          />
-        </div>
-
-        {currentSub ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <div className="flex shrink-0 flex-col items-end">
             <span
-              className={`w-fit max-w-full px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(membershipStatus)}`}
+              className={`inline-flex min-h-7 items-center whitespace-nowrap px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ring-1 ring-inset ring-paper/20 ${statusPillClass(membershipStatus)}`}
             >
               {membershipStatus}
             </span>
-            {balanceDueForCurrentTermMinor > 0 ? (
-              <span className="w-fit max-w-full truncate bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
-                {formatMinor(balanceDueForCurrentTermMinor, currentSub.currency)} due
-              </span>
-            ) : null}
+            <MemberDetailMenu
+              memberId={member.id}
+              memberName={memberName}
+              firstName={member.first_name}
+              lastName={member.last_name}
+              phone={member.phone_e164}
+              email={member.email}
+              gender={member.gender}
+              whatsappOptOut={member.whatsapp_opt_out ?? false}
+              avatarUrl={avatarDisplayUrl}
+              idCardUrl={idCardDisplayUrl}
+              idCardDisplayUrl={idCardDisplayUrl}
+              idCardIsPdf={idCardIsPdf}
+              branchId={ctx.currentBranch.id}
+              canManageMember={canManageMember}
+              currentSubscriptionId={currentSub?.id ?? null}
+              currentSubscriptionStatus={currentSub?.status ?? null}
+              isExpired={membershipStatus === "Expired"}
+              defaultOpenEdit={sp.edit === "1"}
+            />
           </div>
+        </div>
+
+        {currentSub && balanceDueForCurrentTermMinor > 0 ? (
+          <span className="w-fit max-w-full truncate bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
+            {formatMinor(balanceDueForCurrentTermMinor, currentSub.currency)} due
+          </span>
         ) : null}
 
         {member.phone_e164 ? (

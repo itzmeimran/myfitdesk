@@ -1,0 +1,202 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { CalendarIcon, NextPageIcon, PrevPageIcon } from "@/core/ui/icons";
+import { ICON_SIZE } from "@/core/ui/icon-size";
+
+const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+
+/**
+ * A compact single-day picker drawn entirely with the app's Clay & Rust
+ * tokens. Native date inputs hand their popup to the operating system, so
+ * their calendar cannot match the rest of the product; this component keeps
+ * the trigger, month navigation, day grid and focus states in one visual
+ * language while retaining real buttons and date semantics for assistive
+ * technology.
+ */
+export function DatePicker({
+  value,
+  onChange,
+  max,
+  today,
+  disabled = false,
+  ariaLabel = "Choose date",
+  className = "",
+}: {
+  value: string;
+  onChange: (date: string) => void;
+  max?: string;
+  today?: string;
+  disabled?: boolean;
+  ariaLabel?: string;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [viewMonth, setViewMonth] = useState(value.slice(0, 7));
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  function toggle() {
+    setOpen((current) => {
+      if (!current) setViewMonth(value.slice(0, 7));
+      return !current;
+    });
+  }
+
+  const monthCells = buildMonthCells(viewMonth);
+  const nextMonth = shiftMonth(viewMonth, 1);
+  const nextDisabled = Boolean(max && nextMonth > max.slice(0, 7));
+
+  return (
+    <div ref={wrapRef} className={`relative min-w-0 ${className}`}>
+      <button
+        type="button"
+        disabled={disabled}
+        aria-label={`${ariaLabel}: ${formatFullDate(value)}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={toggle}
+        className="flex min-h-[36px] w-full min-w-0 items-center gap-2 border-[1.5px] border-line bg-paper px-2.5 text-left transition-colors hover:border-ink focus-visible:border-ink focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+      >
+        <CalendarIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute" aria-hidden />
+        <span className="min-w-0 flex-1 truncate text-[11.5px] font-semibold text-ink">{formatTriggerDate(value)}</span>
+      </button>
+
+      {open ? (
+        <div
+          role="dialog"
+          aria-label="Choose a history date"
+          className="fade-in absolute left-0 top-[calc(100%+6px)] z-30 w-[min(304px,calc(100vw-32px))] border-[1.5px] border-ink bg-paper p-3 shadow-[0_12px_34px_rgba(20,14,10,0.2)]"
+        >
+          <div className="mb-2.5 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => setViewMonth(shiftMonth(viewMonth, -1))}
+              aria-label="Previous month"
+              className="press-scale flex h-8 w-8 items-center justify-center border-[1.5px] border-line text-mute hover:border-ink hover:text-ink"
+            >
+              <PrevPageIcon size={ICON_SIZE.button} aria-hidden />
+            </button>
+            <span className="font-display text-[14px] tracking-[-0.02em]">{formatMonth(viewMonth)}</span>
+            <button
+              type="button"
+              disabled={nextDisabled}
+              onClick={() => setViewMonth(nextMonth)}
+              aria-label="Next month"
+              className="press-scale flex h-8 w-8 items-center justify-center border-[1.5px] border-line text-mute hover:border-ink hover:text-ink disabled:pointer-events-none disabled:opacity-30"
+            >
+              <NextPageIcon size={ICON_SIZE.button} aria-hidden />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-7 border-b border-line pb-1.5" aria-hidden>
+            {WEEKDAYS.map((day) => (
+              <span key={day} className="text-center text-[8.5px] font-bold uppercase tracking-[0.08em] text-mute2">
+                {day}
+              </span>
+            ))}
+          </div>
+
+          <div className="mt-1.5 grid grid-cols-7 gap-0.5" role="grid">
+            {monthCells.map((cell, index) => {
+              if (!cell) return <span key={`blank-${index}`} aria-hidden className="h-8" />;
+              const isSelected = cell === value;
+              const isToday = cell === today;
+              const isDisabled = Boolean(max && cell > max);
+              return (
+                <button
+                  key={cell}
+                  type="button"
+                  role="gridcell"
+                  disabled={isDisabled}
+                  aria-label={formatFullDate(cell)}
+                  aria-selected={isSelected}
+                  aria-current={isToday ? "date" : undefined}
+                  onClick={() => {
+                    onChange(cell);
+                    setOpen(false);
+                  }}
+                  className={`flex h-8 items-center justify-center text-[11px] font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink ${
+                    isSelected
+                      ? "bg-ink text-paper"
+                      : isToday
+                        ? "border-[1.5px] border-accent text-accent hover:bg-accent/8"
+                        : "text-ink hover:bg-sand"
+                  } disabled:pointer-events-none disabled:text-mute3/35`}
+                >
+                  {Number(cell.slice(-2))}
+                </button>
+              );
+            })}
+          </div>
+
+          {today ? (
+            <div className="mt-2.5 flex items-center justify-between border-t border-line pt-2.5">
+              <span className="text-[9.5px] text-mute">Dates use your gym timezone</span>
+              <button
+                type="button"
+                disabled={value === today}
+                onClick={() => {
+                  onChange(today);
+                  setOpen(false);
+                }}
+                className="text-[10.5px] font-bold text-accent hover:underline disabled:pointer-events-none disabled:text-mute3"
+              >
+                Today
+              </button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function buildMonthCells(monthIso: string): Array<string | null> {
+  const [year, month] = monthIso.split("-").map(Number);
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const mondayFirstOffset = (new Date(Date.UTC(year, month - 1, 1)).getUTCDay() + 6) % 7;
+  const cells: Array<string | null> = Array.from({ length: mondayFirstOffset }, () => null);
+  for (let day = 1; day <= days; day += 1) {
+    cells.push(`${monthIso}-${String(day).padStart(2, "0")}`);
+  }
+  while (cells.length % 7 !== 0) cells.push(null);
+  return cells;
+}
+
+function shiftMonth(monthIso: string, amount: number): string {
+  const [year, month] = monthIso.split("-").map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1 + amount, 1));
+  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+function formatMonth(monthIso: string): string {
+  return new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" }).format(
+    new Date(`${monthIso}-01T12:00:00.000Z`),
+  );
+}
+
+function formatTriggerDate(dateIso: string): string {
+  return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }).format(
+    new Date(`${dateIso}T12:00:00.000Z`),
+  );
+}
+
+function formatFullDate(dateIso: string): string {
+  return new Intl.DateTimeFormat("en-IN", { dateStyle: "long" }).format(new Date(`${dateIso}T12:00:00.000Z`));
+}

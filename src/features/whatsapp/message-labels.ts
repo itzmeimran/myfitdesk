@@ -33,6 +33,7 @@ export const CATEGORY_LABEL: Record<WhatsAppMessageRow["category"], string> = {
 export const STATUS_FILTER_OPTIONS: { value: WhatsAppMessageRow["status"] | "all"; label: string }[] = [
   { value: "all", label: "All statuses" },
   { value: "queued", label: "Queued" },
+  { value: "processing", label: "Sending" },
   { value: "sent", label: "Sent" },
   { value: "delivered", label: "Delivered" },
   { value: "read", label: "Read" },

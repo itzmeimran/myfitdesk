@@ -9,7 +9,7 @@ import { BrandLockup } from "@/core/brand/BrandLockup";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { RequiredMark } from "@/components/RequiredMark";
 import { PasswordField } from "@/components/PasswordField";
-import { SignInIcon, RefreshIcon, WarningIcon } from "@/core/ui/icons";
+import { SignInIcon, RefreshIcon, WarningIcon, WhatsAppIcon } from "@/core/ui/icons";
 import { WhatsAppLoginPanel } from "./WhatsAppLoginPanel";
 
 const initialState: SignInState = { error: null };
@@ -132,7 +132,7 @@ export function LoginForm({
             Run your floor.
           </h1>
           <p className="max-w-[300px] text-[12.5px] leading-relaxed text-mute3">
-            Sign in to check members, dues and payments.
+            <strong>Everything behind a successful gym, in one place.</strong>
           </p>
         </div>
 
@@ -249,7 +249,7 @@ export function LoginForm({
             onClick={() => setWhatsAppMode(true)}
             className="flex w-full items-center justify-center border-[1.5px] border-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-sand active:scale-[0.98]"
           >
-            Continue with WhatsApp
+            <ButtonLabel icon={WhatsAppIcon}>Continue with WhatsApp</ButtonLabel>
           </button>
 
           <p className="text-center text-[11px] font-medium text-mute">
