@@ -74,11 +74,11 @@ export function PlanPicker({
     // (the one-package/many-terms model derives it that way — see the
     // admin app's `terms.ts`), so it's already the right "regular total" to
     // compare against without hunting for a separate monthly cycle. A term
-    // longer than a month shows its discounted per-month price instead of
-    // the lump sum, with the real total and the rupee saving spelled out —
-    // so for that case the plain strike-through/"% OFF" pill (which would
-    // otherwise compare a monthly figure against a whole-term total) is
-    // left off in favor of `billedLabel`/`savingsLabel` below.
+    // longer than a month shows the real total plus its per-month breakdown
+    // and a rupee/percent savings badge instead — so for that case the
+    // plain strike-through/"% OFF" pill (which would otherwise compare a
+    // one-month figure against a whole-term total) is left off in favor of
+    // `termBreakdownLabel`/`savingsBadge` below.
     const months = cycle.durationDays > 0 ? Math.round(cycle.durationDays / 30) : 1;
     const isMonthlyTerm = months <= 1;
     const pricing = derivePriceDisplay({
@@ -86,7 +86,6 @@ export function PlanPicker({
       regularTotalMinor: cycle.priceMinor,
       durationDays: cycle.durationDays,
       currency: cycle.currency,
-      billedPeriodNoun: periodNoun(cycle.billingPeriod),
       fallbackPeriodLabel: periodNoun(cycle.billingPeriod),
     });
 
@@ -105,8 +104,8 @@ export function PlanPicker({
             : null,
         periodLabel: pricing.periodLabel,
         durationDays: cycle.durationDays,
-        billedLabel: pricing.billedLabel,
-        savingsLabel: pricing.savingsLabel,
+        termBreakdownLabel: pricing.termBreakdownLabel,
+        savingsBadge: pricing.savingsBadge,
         features: plan.features,
         isCurrent,
         isUpcoming,

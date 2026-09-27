@@ -23,29 +23,27 @@ export type PricingCardData = {
   key: string;
   name: string;
   description: string | null;
-  /** Already formatted for display, so this component never touches money maths.
-   * For a term longer than a month this is the DISCOUNTED PER-MONTH price
-   * (see `derivePriceDisplay`) — never the lump-sum total, which is what
-   * `billedLabel` states in words instead. */
+  /** Already formatted for display — always the actual amount billed for the
+   * whole term (never a per-month conversion), so the big number on the card
+   * always matches what checkout actually charges. */
   priceLabel: string;
-  /** The pre-discount price, struck through, when an offer applies to the
-   * price shown "as is" (never set together with `billedLabel` — a struck
-   * total next to a per-month figure would compare two different things). */
+  /** The pre-discount price, struck through, when an offer applies. */
   strikePriceLabel?: string | null;
   /** e.g. "25% OFF" — rendered beside the struck price. */
   offerLabel?: string | null;
-  /** "month" once converted to a per-month figure, otherwise "year" / an
-   * admin-defined cycle label. */
+  /** "month", "year", or an admin-defined cycle label — only shown (as
+   * "per {periodLabel}") for a one-month term; a longer term shows
+   * `termBreakdownLabel` instead. */
   periodLabel: string;
   durationDays: number;
-  /** What's actually billed for the full term, e.g. "Billed ₹6,499 every
-   * year" — only set once `priceLabel` has been converted to a per-month
-   * figure, so the real total is never hidden behind the monthly number. */
-  billedLabel?: string | null;
-  /** How much cheaper this term is than paying the monthly rate for the same
-   * number of months, in rupees — e.g. "Save ₹1,289". Never shown unless the
-   * saving is real and positive. */
-  savingsLabel?: string | null;
+  /** "₹521.13 x 3 Month" — the discounted per-month rate times the number of
+   * months, shown under the big total for any term longer than a month. */
+  termBreakdownLabel?: string | null;
+  /** The two-section savings pill under the breakdown line — rupee savings
+   * per month, and the percentage that represents — shown only when the
+   * saving is real and positive. Never set for a one-month term: there's
+   * nothing to compare it against. */
+  savingsBadge?: { perMonthLabel: string; percentLabel: string } | null;
   features: string[];
   isCurrent: boolean;
   isUpcoming?: boolean;
@@ -57,15 +55,19 @@ export type PricingCardData = {
 };
 
 /**
- * Converts a term's total price into what the card actually shows: the
- * regular per-period price as-is for a one-month term (nothing to convert),
- * or — for anything longer — the discounted price PER MONTH, with the real
- * total and the rupee saving spelled out underneath.
+ * Works out what the price block under a card's name actually shows.
+ *
+ * A one-month term just shows its own price with no further breakdown —
+ * there's nothing to compare it against. Anything longer shows the real
+ * billed total as the big number, "₹<monthly rate> x <N> Month" underneath
+ * (the discounted per-month rate this term works out to), and — only when
+ * `regularTotalMinor` shows a real, positive saving — a two-part badge with
+ * the rupee saving per month and the percentage it represents.
  *
  * `regularTotalMinor` is the pre-discount total for the whole term (what the
  * same number of months would cost at the regular monthly rate) — pass
  * `null` when there's no monthly rate to compare against (e.g. a term whose
- * plan has no monthly cycle at all), which simply suppresses the saving.
+ * plan has no monthly cycle at all), which simply suppresses the badge.
  *
  * Both callers key "is this longer than a month" off `durationDays`, not the
  * billing-period label — a dynamic plan's label is admin-typed free text
@@ -78,35 +80,43 @@ export function derivePriceDisplay({
   regularTotalMinor,
   durationDays,
   currency,
-  billedPeriodNoun,
   fallbackPeriodLabel,
 }: {
   effectiveTotalMinor: number;
   regularTotalMinor: number | null;
   durationDays: number;
   currency: string;
-  /** Noun used in "Billed ₹X every {noun}" — e.g. "year", "quarter". */
-  billedPeriodNoun: string;
-  /** Shown as-is when there's nothing to convert (a one-month term). */
+  /** Shown as "per {this}" when there's nothing to convert (a one-month term). */
   fallbackPeriodLabel: string;
-}): { priceLabel: string; periodLabel: string; billedLabel: string | null; savingsLabel: string | null } {
+}): {
+  priceLabel: string;
+  periodLabel: string;
+  termBreakdownLabel: string | null;
+  savingsBadge: { perMonthLabel: string; percentLabel: string } | null;
+} {
+  const priceLabel = formatMinor(effectiveTotalMinor, currency);
   const months = durationDays > 0 ? Math.round(durationDays / 30) : 1;
   if (months <= 1) {
-    return {
-      priceLabel: formatMinor(effectiveTotalMinor, currency),
-      periodLabel: fallbackPeriodLabel,
-      billedLabel: null,
-      savingsLabel: null,
-    };
+    return { priceLabel, periodLabel: fallbackPeriodLabel, termBreakdownLabel: null, savingsBadge: null };
   }
+
   const monthlyEquivalentMinor = Math.round(effectiveTotalMinor / months);
-  const savingsMinor = regularTotalMinor != null ? regularTotalMinor - effectiveTotalMinor : 0;
-  return {
-    priceLabel: formatMinor(monthlyEquivalentMinor, currency),
-    periodLabel: "month",
-    billedLabel: `Billed ${formatMinor(effectiveTotalMinor, currency)} every ${billedPeriodNoun}`,
-    savingsLabel: savingsMinor > 0 ? `Save ${formatMinor(savingsMinor, currency)}` : null,
-  };
+  const termBreakdownLabel = `${formatMinor(monthlyEquivalentMinor, currency)} x ${months} Month`;
+
+  let savingsBadge: { perMonthLabel: string; percentLabel: string } | null = null;
+  if (regularTotalMinor != null) {
+    const totalSavingsMinor = regularTotalMinor - effectiveTotalMinor;
+    if (totalSavingsMinor > 0) {
+      const perMonthSavingsMinor = Math.round(totalSavingsMinor / months);
+      const percent = Math.round((totalSavingsMinor / regularTotalMinor) * 100);
+      savingsBadge = {
+        perMonthLabel: `Save ${formatMinor(perMonthSavingsMinor, currency)}/mo`,
+        percentLabel: `${percent}% OFF`,
+      };
+    }
+  }
+
+  return { priceLabel, periodLabel: fallbackPeriodLabel, termBreakdownLabel, savingsBadge };
 }
 
 /**
@@ -268,25 +278,32 @@ export function PricingCard({ data }: { data: PricingCardData }) {
           <span className="font-display text-[26px] leading-[1.1] break-words tabular-nums lg:text-[30px]">
             {data.priceLabel}
           </span>
-          <span className={`text-[11.5px] ${f ? "text-paper/70" : "text-mute"}`}>
-            {/* A converted per-month price already says so in `billedLabel`
-                below — repeating the real term's day count next to "per
-                month" would read as a contradiction (e.g. "per month · 365
-                days"). */}
-            per {data.periodLabel}
-            {data.billedLabel ? null : ` · ${data.durationDays} days`}
-          </span>
-          {data.billedLabel ? (
-            <span className={`text-[11.5px] ${f ? "text-paper/60" : "text-mute2"}`}>{data.billedLabel}</span>
-          ) : null}
-          {data.savingsLabel ? (
-            <span
-              className={`w-fit px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] ${
-                f ? "bg-paper/15 text-paper" : "bg-hi text-on-hi"
+          {data.termBreakdownLabel ? (
+            <span className={`text-[11.5px] ${f ? "text-paper/70" : "text-mute"}`}>
+              {data.termBreakdownLabel}
+            </span>
+          ) : (
+            <span className={`text-[11.5px] ${f ? "text-paper/70" : "text-mute"}`}>
+              per {data.periodLabel} · {data.durationDays} days
+            </span>
+          )}
+          {data.savingsBadge ? (
+            <div
+              className={`mt-0.5 inline-flex w-fit overflow-hidden border-[1.5px] ${
+                f ? "border-paper/40" : "border-ink"
               }`}
             >
-              {data.savingsLabel}
-            </span>
+              <span className="bg-hi px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.06em] text-on-hi">
+                {data.savingsBadge.perMonthLabel}
+              </span>
+              <span
+                className={`border-l-[1.5px] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.06em] ${
+                  f ? "border-paper/40 bg-ink text-paper" : "border-ink bg-ink text-paper"
+                }`}
+              >
+                {data.savingsBadge.percentLabel}
+              </span>
+            </div>
           ) : null}
         </div>
 

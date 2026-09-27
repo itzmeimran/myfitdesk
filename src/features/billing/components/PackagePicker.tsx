@@ -136,7 +136,6 @@ export function PackagePicker({
       regularTotalMinor,
       durationDays: p.durationDays,
       currency: p.currency,
-      billedPeriodNoun: p.billingPeriod === "yearly" ? "year" : "month",
       fallbackPeriodLabel: p.billingPeriod === "yearly" ? "year" : "month",
     });
 
@@ -148,8 +147,8 @@ export function PackagePicker({
         priceLabel: pricing.priceLabel,
         periodLabel: pricing.periodLabel,
         durationDays: p.durationDays,
-        billedLabel: pricing.billedLabel,
-        savingsLabel: pricing.savingsLabel,
+        termBreakdownLabel: pricing.termBreakdownLabel,
+        savingsBadge: pricing.savingsBadge,
         features: p.features,
         isCurrent,
         isUpcoming,
