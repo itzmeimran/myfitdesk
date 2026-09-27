@@ -100,8 +100,10 @@ export function derivePriceDisplay({
     return { priceLabel, periodLabel: fallbackPeriodLabel, termBreakdownLabel: null, savingsBadge: null };
   }
 
+  // This branch only runs once `months > 1` (see the guard above), so the
+  // plural is never wrong here.
   const monthlyEquivalentMinor = Math.round(effectiveTotalMinor / months);
-  const termBreakdownLabel = `${formatMinor(monthlyEquivalentMinor, currency)} x ${months} Month`;
+  const termBreakdownLabel = `${formatMinor(monthlyEquivalentMinor, currency)} × ${months} months`;
 
   let savingsBadge: { perMonthLabel: string; percentLabel: string } | null = null;
   if (regularTotalMinor != null) {
@@ -111,7 +113,7 @@ export function derivePriceDisplay({
       const percent = Math.round((totalSavingsMinor / regularTotalMinor) * 100);
       savingsBadge = {
         perMonthLabel: `Save ${formatMinor(perMonthSavingsMinor, currency)}/mo`,
-        percentLabel: `${percent}% OFF`,
+        percentLabel: `${percent}% off`,
       };
     }
   }
@@ -219,9 +221,16 @@ export function PricingCard({ data }: { data: PricingCardData }) {
       // Padding steps up only at `lg`, not `md`: the md range is where the
       // dashboard sidebar (240px) appears and the content column is at its
       // narrowest, so a card there needs its padding tight, not generous.
-      className={`relative flex h-full flex-col gap-4 border-[1.5px] p-5 transition lg:p-6 ${
+      //
+      // The featured card gets a thicker border and a near-black top-to-
+      // bottom gradient (--ink2 into --ink — both already tokens, no new
+      // color) rather than a flat fill: a hairline-thin highlight at the
+      // top is what reads as "considered" on a dark card instead of just
+      // "colored in", without introducing the shadow/radius this app's own
+      // sharp-cornered identity deliberately has none of.
+      className={`relative flex h-full flex-col gap-5 border-[1.5px] p-6 transition lg:p-7 ${
         f
-          ? "border-ink bg-ink text-paper"
+          ? "border-2 border-ink bg-[linear-gradient(180deg,var(--ink2),var(--ink)_65%)] text-paper"
           : data.isCurrent
             ? "border-ink bg-paper"
             : "border-line bg-paper hover:border-ink"
@@ -229,9 +238,9 @@ export function PricingCard({ data }: { data: PricingCardData }) {
     >
       {/* Featured accent rail. Absolute, so a featured and a plain card in the
           same row still line up row-for-row. */}
-      {f ? <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-hi" /> : null}
+      {f ? <span aria-hidden className="absolute inset-x-0 top-0 h-[3px] bg-hi" /> : null}
 
-      <header className="flex flex-col gap-2.5">
+      <header className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5">
           <h3
             className={`text-[12px] font-bold uppercase tracking-[0.13em] ${f ? "text-paper" : "text-mute"}`}
@@ -272,33 +281,40 @@ export function PricingCard({ data }: { data: PricingCardData }) {
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-1">
+        {/* A hairline separates identity (name, tags) from the price data
+            below it — the same "structure encodes information" device the
+            rest of this app already leans on, not decoration. */}
+        <div
+          className={`flex flex-col gap-1.5 border-t pt-3 ${f ? "border-paper/15" : "border-line"}`}
+        >
           {/* `break-words` + a step-down at the tightest column width: a long
               amount (₹1,29,999.00) in a 3-up column must wrap, never clip. */}
-          <span className="font-display text-[26px] leading-[1.1] break-words tabular-nums lg:text-[30px]">
+          <span className="font-display text-[32px] leading-[1.05] tracking-tight break-words tabular-nums lg:text-[38px]">
             {data.priceLabel}
           </span>
           {data.termBreakdownLabel ? (
-            <span className={`text-[11.5px] ${f ? "text-paper/70" : "text-mute"}`}>
+            <span className={`text-[11.5px] ${f ? "text-paper/65" : "text-mute"}`}>
               {data.termBreakdownLabel}
             </span>
           ) : (
-            <span className={`text-[11.5px] ${f ? "text-paper/70" : "text-mute"}`}>
+            <span className={`text-[11.5px] ${f ? "text-paper/65" : "text-mute"}`}>
               per {data.periodLabel} · {data.durationDays} days
             </span>
           )}
           {data.savingsBadge ? (
             <div
-              className={`mt-0.5 inline-flex w-fit overflow-hidden border-[1.5px] ${
-                f ? "border-paper/40" : "border-ink"
+              className={`mt-1 inline-flex w-fit items-stretch divide-x text-[10.5px] font-bold ${
+                f
+                  ? "divide-positive-on-ink/25 border-[1.5px] border-positive-on-ink/35 bg-positive-on-ink/10"
+                  : "divide-positive/25 border-[1.5px] border-positive/30 bg-positive/10"
               }`}
             >
-              <span className="bg-hi px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.06em] text-on-hi">
+              <span className={`flex items-center px-2 py-1 ${f ? "text-positive-on-ink" : "text-positive"}`}>
                 {data.savingsBadge.perMonthLabel}
               </span>
               <span
-                className={`border-l-[1.5px] px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.06em] ${
-                  f ? "border-paper/40 bg-ink text-paper" : "border-ink bg-ink text-paper"
+                className={`flex items-center px-2 py-1 ${
+                  f ? "bg-positive-on-ink text-ink" : "bg-positive text-on-positive"
                 }`}
               >
                 {data.savingsBadge.percentLabel}
@@ -316,7 +332,7 @@ export function PricingCard({ data }: { data: PricingCardData }) {
 
       {/* `flex-1` on the feature list is what bottom-aligns every card's CTA
           across a row, however many features each one lists. */}
-      <ul className="flex flex-1 flex-col gap-1.5 text-[12px]">
+      <ul className="flex flex-1 flex-col gap-2 text-[12px]">
         {data.features.map((feature) => (
           <li key={feature} className="flex items-start gap-2 leading-snug">
             <span aria-hidden className={`mt-[3px] shrink-0 ${f ? "text-hi" : "text-accent"}`}>
