@@ -5,6 +5,7 @@ import { formatMinor } from "@/core/money/format";
 import type { PlanWithCycles } from "@/features/billing/queries";
 import { PlanCheckoutButton } from "@/features/billing/components/PlanCheckoutButton";
 import {
+  derivePriceDisplay,
   featuredIndexFor,
   PeriodToggle,
   periodNoun,
@@ -67,26 +68,45 @@ export function PlanPicker({
     const isUpcoming = upcomingPackageId != null && upcomingPackageId === cycle.id;
     const isFeatured = index === featuredIndex;
     const offer = cycle.offer;
+    const effectiveTotalMinor = offer ? offer.effectivePriceMinor : cycle.priceMinor;
+
+    // A cycle's own `priceMinor` IS the regular monthly rate times its term
+    // (the one-package/many-terms model derives it that way — see the
+    // admin app's `terms.ts`), so it's already the right "regular total" to
+    // compare against without hunting for a separate monthly cycle. A term
+    // longer than a month shows its discounted per-month price instead of
+    // the lump sum, with the real total and the rupee saving spelled out —
+    // so for that case the plain strike-through/"% OFF" pill (which would
+    // otherwise compare a monthly figure against a whole-term total) is
+    // left off in favor of `billedLabel`/`savingsLabel` below.
+    const months = cycle.durationDays > 0 ? Math.round(cycle.durationDays / 30) : 1;
+    const isMonthlyTerm = months <= 1;
+    const pricing = derivePriceDisplay({
+      effectiveTotalMinor,
+      regularTotalMinor: cycle.priceMinor,
+      durationDays: cycle.durationDays,
+      currency: cycle.currency,
+      billedPeriodNoun: periodNoun(cycle.billingPeriod),
+      fallbackPeriodLabel: periodNoun(cycle.billingPeriod),
+    });
 
     return [
       {
         key: plan.id,
         name: plan.name,
         description: plan.description,
-        priceLabel: formatMinor(offer ? offer.effectivePriceMinor : cycle.priceMinor, cycle.currency),
-        strikePriceLabel: offer ? formatMinor(cycle.priceMinor, cycle.currency) : null,
-        offerLabel: offer
-          ? offer.discountType === "percent"
-            ? `${offer.discountValue}% OFF`
-            : `${formatMinor(offer.discountValue, cycle.currency)} OFF`
-          : null,
-        periodLabel: periodNoun(cycle.billingPeriod),
+        priceLabel: pricing.priceLabel,
+        strikePriceLabel: isMonthlyTerm && offer ? formatMinor(cycle.priceMinor, cycle.currency) : null,
+        offerLabel:
+          isMonthlyTerm && offer
+            ? offer.discountType === "percent"
+              ? `${offer.discountValue}% OFF`
+              : `${formatMinor(offer.discountValue, cycle.currency)} OFF`
+            : null,
+        periodLabel: pricing.periodLabel,
         durationDays: cycle.durationDays,
-        limits: [
-          { label: "Branches", value: cycle.maxBranches },
-          { label: "Members", value: cycle.maxMembers },
-          { label: "Staff logins", value: cycle.maxStaff },
-        ],
+        billedLabel: pricing.billedLabel,
+        savingsLabel: pricing.savingsLabel,
         features: plan.features,
         isCurrent,
         isUpcoming,

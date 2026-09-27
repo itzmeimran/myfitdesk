@@ -5,6 +5,7 @@ import { formatMinor } from "@/core/money/format";
 import type { PlatformPackage } from "@/features/billing/queries";
 import { BillingCheckoutButton } from "@/features/billing/components/BillingCheckoutButton";
 import {
+  derivePriceDisplay,
   featuredIndexFor,
   PeriodToggle,
   PricingGrid,
@@ -121,19 +122,34 @@ export function PackagePicker({
     const isCurrent = currentPackageId != null && currentPackageId === p.id;
     const isUpcoming = upcomingPackageId != null && upcomingPackageId === p.id;
     const isFeatured = index === featuredIndex;
+
+    // The regular reference rate is this tier's own monthly price — a yearly
+    // tier's price is set independently by an admin, not derived from it, so
+    // the saving has to be measured against the tier's actual monthly price,
+    // not assumed. No monthly variant published for this tier -> nothing to
+    // compare against, and no saving is shown rather than a guessed one.
+    const monthsInTerm = p.durationDays > 0 ? Math.round(p.durationDays / 30) : 1;
+    const regularTotalMinor =
+      tier.monthly && p.billingPeriod !== "monthly" ? tier.monthly.priceMinor * monthsInTerm : null;
+    const pricing = derivePriceDisplay({
+      effectiveTotalMinor: p.priceMinor,
+      regularTotalMinor,
+      durationDays: p.durationDays,
+      currency: p.currency,
+      billedPeriodNoun: p.billingPeriod === "yearly" ? "year" : "month",
+      fallbackPeriodLabel: p.billingPeriod === "yearly" ? "year" : "month",
+    });
+
     return [
       {
         key: tierKeyOf(p.code),
         name: p.name,
         description: p.description,
-        priceLabel: formatMinor(p.priceMinor, p.currency),
-        periodLabel: p.billingPeriod === "yearly" ? "year" : "month",
+        priceLabel: pricing.priceLabel,
+        periodLabel: pricing.periodLabel,
         durationDays: p.durationDays,
-        limits: [
-          { label: "Branches", value: p.maxBranches },
-          { label: "Members", value: p.maxMembers },
-          { label: "Staff logins", value: p.maxStaff },
-        ],
+        billedLabel: pricing.billedLabel,
+        savingsLabel: pricing.savingsLabel,
         features: p.features,
         isCurrent,
         isUpcoming,

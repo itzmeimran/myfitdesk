@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { formatMinor } from "@/core/money/format";
 
 /**
  * The shared pricing-card system behind both subscription pickers —
@@ -17,27 +18,34 @@ import type { ReactNode } from "react";
  * three were active. See `pricingGridClass`.
  */
 
-export type PricingLimit = {
-  label: string;
-  /** `null` means unlimited — never a fabricated cap. */
-  value: number | null;
-};
-
 export type PricingCardData = {
   /** React key + the card's identity across a period toggle. */
   key: string;
   name: string;
   description: string | null;
-  /** Already formatted for display, so this component never touches money maths. */
+  /** Already formatted for display, so this component never touches money maths.
+   * For a term longer than a month this is the DISCOUNTED PER-MONTH price
+   * (see `derivePriceDisplay`) — never the lump-sum total, which is what
+   * `billedLabel` states in words instead. */
   priceLabel: string;
-  /** The pre-discount price, struck through, when an offer applies. */
+  /** The pre-discount price, struck through, when an offer applies to the
+   * price shown "as is" (never set together with `billedLabel` — a struck
+   * total next to a per-month figure would compare two different things). */
   strikePriceLabel?: string | null;
   /** e.g. "25% OFF" — rendered beside the struck price. */
   offerLabel?: string | null;
-  /** "month", "year", or an admin-defined cycle label. */
+  /** "month" once converted to a per-month figure, otherwise "year" / an
+   * admin-defined cycle label. */
   periodLabel: string;
   durationDays: number;
-  limits: PricingLimit[];
+  /** What's actually billed for the full term, e.g. "Billed ₹6,499 every
+   * year" — only set once `priceLabel` has been converted to a per-month
+   * figure, so the real total is never hidden behind the monthly number. */
+  billedLabel?: string | null;
+  /** How much cheaper this term is than paying the monthly rate for the same
+   * number of months, in rupees — e.g. "Save ₹1,289". Never shown unless the
+   * saving is real and positive. */
+  savingsLabel?: string | null;
   features: string[];
   isCurrent: boolean;
   isUpcoming?: boolean;
@@ -47,6 +55,59 @@ export type PricingCardData = {
    * boundary is what broke this page once already — see PackagePicker). */
   action: ReactNode;
 };
+
+/**
+ * Converts a term's total price into what the card actually shows: the
+ * regular per-period price as-is for a one-month term (nothing to convert),
+ * or — for anything longer — the discounted price PER MONTH, with the real
+ * total and the rupee saving spelled out underneath.
+ *
+ * `regularTotalMinor` is the pre-discount total for the whole term (what the
+ * same number of months would cost at the regular monthly rate) — pass
+ * `null` when there's no monthly rate to compare against (e.g. a term whose
+ * plan has no monthly cycle at all), which simply suppresses the saving.
+ *
+ * Both callers key "is this longer than a month" off `durationDays`, not the
+ * billing-period label — a dynamic plan's label is admin-typed free text
+ * (see PlanPicker), while `durationDays` is what every other piece of period
+ * math in this app already keys off (30/90/180/365 — see admin's own
+ * `terms.ts`).
+ */
+export function derivePriceDisplay({
+  effectiveTotalMinor,
+  regularTotalMinor,
+  durationDays,
+  currency,
+  billedPeriodNoun,
+  fallbackPeriodLabel,
+}: {
+  effectiveTotalMinor: number;
+  regularTotalMinor: number | null;
+  durationDays: number;
+  currency: string;
+  /** Noun used in "Billed ₹X every {noun}" — e.g. "year", "quarter". */
+  billedPeriodNoun: string;
+  /** Shown as-is when there's nothing to convert (a one-month term). */
+  fallbackPeriodLabel: string;
+}): { priceLabel: string; periodLabel: string; billedLabel: string | null; savingsLabel: string | null } {
+  const months = durationDays > 0 ? Math.round(durationDays / 30) : 1;
+  if (months <= 1) {
+    return {
+      priceLabel: formatMinor(effectiveTotalMinor, currency),
+      periodLabel: fallbackPeriodLabel,
+      billedLabel: null,
+      savingsLabel: null,
+    };
+  }
+  const monthlyEquivalentMinor = Math.round(effectiveTotalMinor / months);
+  const savingsMinor = regularTotalMinor != null ? regularTotalMinor - effectiveTotalMinor : 0;
+  return {
+    priceLabel: formatMinor(monthlyEquivalentMinor, currency),
+    periodLabel: "month",
+    billedLabel: `Billed ${formatMinor(effectiveTotalMinor, currency)} every ${billedPeriodNoun}`,
+    savingsLabel: savingsMinor > 0 ? `Save ${formatMinor(savingsMinor, currency)}` : null,
+  };
+}
 
 /**
  * Column count as a function of how many packages are actually on offer.
@@ -208,8 +269,25 @@ export function PricingCard({ data }: { data: PricingCardData }) {
             {data.priceLabel}
           </span>
           <span className={`text-[11.5px] ${f ? "text-paper/70" : "text-mute"}`}>
-            per {data.periodLabel} · {data.durationDays} days
+            {/* A converted per-month price already says so in `billedLabel`
+                below — repeating the real term's day count next to "per
+                month" would read as a contradiction (e.g. "per month · 365
+                days"). */}
+            per {data.periodLabel}
+            {data.billedLabel ? null : ` · ${data.durationDays} days`}
           </span>
+          {data.billedLabel ? (
+            <span className={`text-[11.5px] ${f ? "text-paper/60" : "text-mute2"}`}>{data.billedLabel}</span>
+          ) : null}
+          {data.savingsLabel ? (
+            <span
+              className={`w-fit px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] ${
+                f ? "bg-paper/15 text-paper" : "bg-hi text-on-hi"
+              }`}
+            >
+              {data.savingsLabel}
+            </span>
+          ) : null}
         </div>
 
         {data.description ? (
@@ -218,24 +296,6 @@ export function PricingCard({ data }: { data: PricingCardData }) {
           </p>
         ) : null}
       </header>
-
-      {data.limits.length > 0 ? (
-        <ul className={`flex flex-col border-t-[1.5px] text-[12.5px] ${f ? "border-paper/25" : "border-line"}`}>
-          {data.limits.map((limit) => (
-            <li
-              key={limit.label}
-              className={`flex items-center justify-between gap-2 border-b-[1.5px] py-2.5 ${
-                f ? "border-paper/25" : "border-line"
-              }`}
-            >
-              <span className={f ? "text-paper/70" : "text-mute"}>{limit.label}</span>
-              <span className="font-bold tabular-nums">
-                {limit.value === null ? "Unlimited" : limit.value}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
 
       {/* `flex-1` on the feature list is what bottom-aligns every card's CTA
           across a row, however many features each one lists. */}
