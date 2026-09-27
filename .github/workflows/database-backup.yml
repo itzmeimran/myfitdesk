@@ -35,7 +35,7 @@ jobs:
     steps:
 
       # -------------------------------------------------------
-      # PostgreSQL version
+      # 1. Verify PostgreSQL version
       # -------------------------------------------------------
 
       - name: Check PostgreSQL 17
@@ -45,7 +45,10 @@ jobs:
 
 
       # -------------------------------------------------------
-      # Decide DEV / PROD and manual / hourly
+      # 2. Select database
+      #
+      # Scheduled job = PROD hourly backup
+      # Manual job = user chooses DEV or PROD
       # -------------------------------------------------------
 
       - name: Select database and backup type
@@ -77,7 +80,7 @@ jobs:
 
 
       # -------------------------------------------------------
-      # Prepare filename and R2 path
+      # 3. Prepare filename and R2 path
       # -------------------------------------------------------
 
       - name: Prepare backup information
@@ -96,7 +99,7 @@ jobs:
 
 
       # -------------------------------------------------------
-      # Create pg_dump
+      # 4. Create PostgreSQL dump
       # -------------------------------------------------------
 
       - name: Create PostgreSQL backup
@@ -115,7 +118,7 @@ jobs:
 
 
       # -------------------------------------------------------
-      # Verify dump exists
+      # 5. Verify dump exists
       # -------------------------------------------------------
 
       - name: Verify backup file exists
@@ -130,31 +133,35 @@ jobs:
 
 
       # -------------------------------------------------------
-      # File size
+      # 6. Show backup size
       # -------------------------------------------------------
 
       - name: Show backup size
         shell: bash
         run: |
           SIZE_BYTES=$(stat -c%s "$BACKUP_FILE")
-          SIZE_MB=$(awk "BEGIN {printf \"%.2f\", $SIZE_BYTES/1024/1024}")
+
+          SIZE_MB=$(awk "BEGIN {
+            printf \"%.2f\", $SIZE_BYTES/1024/1024
+          }")
 
           echo "Backup file: $BACKUP_FILE"
           echo "Backup size: $SIZE_MB MB"
 
 
       # -------------------------------------------------------
-      # SHA-256
+      # 7. Create SHA-256 checksum
       # -------------------------------------------------------
 
       - name: Calculate SHA-256 checksum
         shell: bash
         run: |
-          sha256sum "$BACKUP_FILE" | tee "${BACKUP_FILE}.sha256"
+          sha256sum "$BACKUP_FILE" \
+            | tee "${BACKUP_FILE}.sha256"
 
 
       # -------------------------------------------------------
-      # Check AWS CLI
+      # 8. Verify AWS CLI
       # -------------------------------------------------------
 
       - name: Check AWS CLI
@@ -164,7 +171,7 @@ jobs:
 
 
       # -------------------------------------------------------
-      # Upload primary backup
+      # 9. Upload primary backup to R2
       # -------------------------------------------------------
 
       - name: Upload backup to Cloudflare R2
@@ -180,9 +187,10 @@ jobs:
 
 
       # -------------------------------------------------------
-      # Daily retention copy
+      # 10. Daily retention point
       #
-      # The scheduled run at 00:17 UTC becomes the daily backup.
+      # Scheduled 00:17 UTC backup becomes daily backup.
+      # No new pg_dump is created.
       # -------------------------------------------------------
 
       - name: Create daily retention copy
@@ -192,7 +200,8 @@ jobs:
           HOUR=$(date -u +"%H")
 
           if [ "$HOUR" != "00" ]; then
-            echo "Not the daily retention hour. Skipping."
+            echo "Not the daily retention hour."
+            echo "Skipping daily retention copy."
             exit 0
           fi
 
@@ -201,6 +210,7 @@ jobs:
           DATE=$(date -u +"%Y-%m-%d")
 
           DAILY_FILE="production-daily-${DATE}.dump"
+
           DAILY_PATH="production/daily/${YEAR}/${MONTH}/${DAILY_FILE}"
 
           echo "Creating daily retention point."
@@ -211,21 +221,21 @@ jobs:
 
           HASH=$(sha256sum "$BACKUP_FILE" | awk '{print $1}')
 
-          echo "$HASH  $DAILY_FILE" > "${DAILY_FILE}.sha256"
+          echo "$HASH  $DAILY_FILE" \
+            > "${DAILY_FILE}.sha256"
 
           aws s3 cp "${DAILY_FILE}.sha256" \
             "s3://${R2_BUCKET}/${DAILY_PATH}.sha256" \
             --endpoint-url "$R2_ENDPOINT"
 
-          echo "Daily backup created:"
+          echo "Daily retention backup created:"
           echo "$DAILY_PATH"
 
 
       # -------------------------------------------------------
-      # Monthly retention copy
+      # 11. Monthly retention point
       #
-      # The 00:17 UTC backup on the 1st of each month
-      # becomes the monthly backup.
+      # 00:17 UTC backup on day 1 becomes monthly backup.
       # -------------------------------------------------------
 
       - name: Create monthly retention copy
@@ -236,7 +246,8 @@ jobs:
           DAY=$(date -u +"%d")
 
           if [ "$HOUR" != "00" ] || [ "$DAY" != "01" ]; then
-            echo "Not the monthly retention time. Skipping."
+            echo "Not the monthly retention time."
+            echo "Skipping monthly retention copy."
             exit 0
           fi
 
@@ -244,6 +255,7 @@ jobs:
           MONTH=$(date -u +"%m")
 
           MONTHLY_FILE="production-monthly-${YEAR}-${MONTH}.dump"
+
           MONTHLY_PATH="production/monthly/${YEAR}/${MONTHLY_FILE}"
 
           echo "Creating monthly retention point."
@@ -254,24 +266,110 @@ jobs:
 
           HASH=$(sha256sum "$BACKUP_FILE" | awk '{print $1}')
 
-          echo "$HASH  $MONTHLY_FILE" > "${MONTHLY_FILE}.sha256"
+          echo "$HASH  $MONTHLY_FILE" \
+            > "${MONTHLY_FILE}.sha256"
 
           aws s3 cp "${MONTHLY_FILE}.sha256" \
             "s3://${R2_BUCKET}/${MONTHLY_PATH}.sha256" \
             --endpoint-url "$R2_ENDPOINT"
 
-          echo "Monthly backup created:"
+          echo "Monthly retention backup created:"
           echo "$MONTHLY_PATH"
 
 
       # -------------------------------------------------------
-      # Complete
+      # 12. Retention cleanup DRY RUN
+      #
+      # Nothing is deleted yet.
+      #
+      # Hourly  -> 48 hours
+      # Daily   -> 30 days
+      # Monthly -> 12 months
+      #
+      # Manual / pre_restore / pre_migration are untouched.
+      # -------------------------------------------------------
+
+      - name: Retention cleanup dry run
+        if: github.event_name == 'schedule'
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y jq
+
+          cleanup_dry_run() {
+
+            PREFIX="$1"
+            CUTOFF="$2"
+
+            echo ""
+            echo "----------------------------------------"
+            echo "Checking retention for:"
+            echo "$PREFIX"
+            echo "----------------------------------------"
+
+            aws s3api list-objects-v2 \
+              --bucket "$R2_BUCKET" \
+              --prefix "$PREFIX" \
+              --endpoint-url "$R2_ENDPOINT" \
+              --output json \
+              > objects.json
+
+            jq -r \
+              '.Contents[]? | [.Key, .LastModified] | @tsv' \
+              objects.json |
+            while IFS=$'\t' read -r KEY LAST_MODIFIED
+            do
+
+              OBJECT_TIME=$(date -u \
+                -d "$LAST_MODIFIED" +%s)
+
+              if [ "$OBJECT_TIME" -lt "$CUTOFF" ]; then
+
+                echo "WOULD DELETE:"
+                echo "$KEY"
+
+              fi
+
+            done
+          }
+
+          HOURLY_CUTOFF=$(date -u \
+            -d "48 hours ago" +%s)
+
+          DAILY_CUTOFF=$(date -u \
+            -d "30 days ago" +%s)
+
+          MONTHLY_CUTOFF=$(date -u \
+            -d "12 months ago" +%s)
+
+          cleanup_dry_run \
+            "production/hourly/" \
+            "$HOURLY_CUTOFF"
+
+          cleanup_dry_run \
+            "production/daily/" \
+            "$DAILY_CUTOFF"
+
+          cleanup_dry_run \
+            "production/monthly/" \
+            "$MONTHLY_CUTOFF"
+
+          echo ""
+          echo "Retention dry run completed."
+          echo "NO FILES WERE DELETED."
+
+
+      # -------------------------------------------------------
+      # 13. Complete
       # -------------------------------------------------------
 
       - name: Backup completed
         shell: bash
         run: |
+          echo "========================================"
           echo "Database backup completed successfully."
+          echo "========================================"
+
           echo "Environment: $BACKUP_ENV"
           echo "Backup type: $BACKUP_TYPE"
           echo "Backup file: $BACKUP_FILE"
