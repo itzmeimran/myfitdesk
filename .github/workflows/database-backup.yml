@@ -12,6 +12,12 @@ on:
           - development
           - production
 
+  schedule:
+    # Automatic PROD backup every hour.
+    # GitHub cron uses UTC.
+    # Running at minute 17 avoids the busiest top-of-hour period.
+    - cron: "17 * * * *"
+
 jobs:
   backup:
     runs-on: ubuntu-latest
@@ -28,35 +34,40 @@ jobs:
       R2_BUCKET: ${{ secrets.BACKUP_R2_BUCKET }}
 
     steps:
-      - name: Install PostgreSQL 17 tools
+
+      - name: Check PostgreSQL 17
         shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y curl ca-certificates gnupg lsb-release
+          docker run --rm postgres:17 pg_dump --version
 
-          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
-            | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
-
-          echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
-            | sudo tee /etc/apt/sources.list.d/pgdg.list
-
-          sudo apt-get update
-          sudo apt-get install -y postgresql-client-17
-
-          /usr/lib/postgresql/17/bin/pg_dump --version
-
-      - name: Select database
+      - name: Select database and backup type
         shell: bash
         run: |
-          if [ "${{ inputs.environment }}" = "production" ]; then
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+
             echo "DATABASE_URL=$PROD_DATABASE_URL" >> "$GITHUB_ENV"
             echo "BACKUP_ENV=production" >> "$GITHUB_ENV"
+            echo "BACKUP_TYPE=hourly" >> "$GITHUB_ENV"
+
+            echo "Automatic hourly PROD backup selected."
+
           else
-            echo "DATABASE_URL=$DEV_DATABASE_URL" >> "$GITHUB_ENV"
-            echo "BACKUP_ENV=development" >> "$GITHUB_ENV"
+
+            if [ "${{ inputs.environment }}" = "production" ]; then
+              echo "DATABASE_URL=$PROD_DATABASE_URL" >> "$GITHUB_ENV"
+              echo "BACKUP_ENV=production" >> "$GITHUB_ENV"
+            else
+              echo "DATABASE_URL=$DEV_DATABASE_URL" >> "$GITHUB_ENV"
+              echo "BACKUP_ENV=development" >> "$GITHUB_ENV"
+            fi
+
+            echo "BACKUP_TYPE=manual" >> "$GITHUB_ENV"
+
+            echo "Manual backup selected."
+
           fi
 
-      - name: Create PostgreSQL backup
+      - name: Prepare backup information
         shell: bash
         run: |
           TIMESTAMP=$(date -u +"%Y-%m-%d-%H-%M-%S")
@@ -64,16 +75,35 @@ jobs:
           MONTH=$(date -u +"%m")
           DAY=$(date -u +"%d")
 
-          FILE_NAME="${BACKUP_ENV}-manual-${TIMESTAMP}.dump"
-
-          /usr/lib/postgresql/17/bin/pg_dump "$DATABASE_URL" \
-            --format=custom \
-            --no-owner \
-            --no-acl \
-            -f "$FILE_NAME"
+          FILE_NAME="${BACKUP_ENV}-${BACKUP_TYPE}-${TIMESTAMP}.dump"
 
           echo "BACKUP_FILE=$FILE_NAME" >> "$GITHUB_ENV"
-          echo "BACKUP_PATH=${BACKUP_ENV}/manual/${YEAR}/${MONTH}/${DAY}/${FILE_NAME}" >> "$GITHUB_ENV"
+
+          echo "BACKUP_PATH=${BACKUP_ENV}/${BACKUP_TYPE}/${YEAR}/${MONTH}/${DAY}/${FILE_NAME}" >> "$GITHUB_ENV"
+
+      - name: Create PostgreSQL backup
+        shell: bash
+        run: |
+          docker run --rm \
+            -e DATABASE_URL \
+            -e BACKUP_FILE \
+            -v "$PWD:/backup" \
+            postgres:17 \
+            sh -c 'pg_dump "$DATABASE_URL" \
+              --format=custom \
+              --no-owner \
+              --no-acl \
+              -f "/backup/$BACKUP_FILE"'
+
+      - name: Verify backup file exists
+        shell: bash
+        run: |
+          if [ ! -f "$BACKUP_FILE" ]; then
+            echo "Backup file was not created."
+            exit 1
+          fi
+
+          echo "Backup file created successfully."
 
       - name: Show backup size
         shell: bash
@@ -88,6 +118,11 @@ jobs:
         shell: bash
         run: |
           sha256sum "$BACKUP_FILE" | tee "${BACKUP_FILE}.sha256"
+
+      - name: Check AWS CLI
+        shell: bash
+        run: |
+          aws --version
 
       - name: Upload backup to Cloudflare R2
         shell: bash
@@ -105,5 +140,6 @@ jobs:
         run: |
           echo "Database backup completed successfully."
           echo "Environment: $BACKUP_ENV"
+          echo "Backup type: $BACKUP_TYPE"
           echo "Backup file: $BACKUP_FILE"
           echo "R2 path: $BACKUP_PATH"
