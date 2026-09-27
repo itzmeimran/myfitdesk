@@ -1,10 +1,10 @@
-name: Database Backup
+name: Database Backup & Disaster Recovery
 
 on:
   workflow_dispatch:
     inputs:
       environment:
-        description: "Database to back up"
+        description: "Environment"
         required: true
         default: "development"
         type: choice
@@ -12,365 +12,195 @@ on:
           - development
           - production
 
+      backup_type:
+        description: "Backup type"
+        required: true
+        default: "manual"
+        type: choice
+        options:
+          - manual
+          - scheduled
+          - pre_migration
+
+      backup_request_id:
+        description: "Optional queued backup request ID"
+        required: false
+        type: string
+
   schedule:
-    # Automatic PROD backup every hour at minute 17.
-    # GitHub cron uses UTC.
+    # Production backup worker every hour.
     - cron: "17 * * * *"
 
 jobs:
-  backup:
+  disaster-recovery:
     runs-on: ubuntu-latest
 
-    env:
-      PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
-      DEV_DATABASE_URL: ${{ secrets.DEV_DATABASE_URL }}
-
-      AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
-      AWS_DEFAULT_REGION: auto
-
-      R2_ENDPOINT: ${{ secrets.BACKUP_R2_ENDPOINT }}
-      R2_BUCKET: ${{ secrets.BACKUP_R2_BUCKET }}
-
     steps:
+      # -------------------------------------------------------
+      # Repository
+      # -------------------------------------------------------
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
 
       # -------------------------------------------------------
-      # 1. Verify PostgreSQL version
+      # Node
       # -------------------------------------------------------
 
-      - name: Check PostgreSQL 17
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+
+      # -------------------------------------------------------
+      # Install application dependencies
+      # -------------------------------------------------------
+
+      - name: Install dependencies
+        run: npm ci
+
+
+      # -------------------------------------------------------
+      # PostgreSQL 17 tools
+      #
+      # Worker requires:
+      # pg_dump
+      # pg_restore
+      # psql
+      # -------------------------------------------------------
+
+      - name: Install PostgreSQL 17 client
         shell: bash
         run: |
-          docker run --rm postgres:17 pg_dump --version
+          sudo apt-get update
+          sudo apt-get install -y curl ca-certificates gnupg lsb-release
+
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            | sudo gpg --dearmor -o /usr/share/keyrings/postgresql.gpg
+
+          echo "deb [signed-by=/usr/share/keyrings/postgresql.gpg] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list
+
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-17
+
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
 
 
       # -------------------------------------------------------
-      # 2. Select database
-      #
-      # Scheduled job = PROD hourly backup
-      # Manual job = user chooses DEV or PROD
+      # Verify PostgreSQL tools
       # -------------------------------------------------------
 
-      - name: Select database and backup type
+      - name: Verify PostgreSQL tools
         shell: bash
+        run: |
+          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+
+          pg_dump --version
+          pg_restore --version
+          psql --version
+
+
+      # -------------------------------------------------------
+      # Select environment
+      #
+      # Scheduled runs always use PROD.
+      # Manual runs use selected DEV/PROD.
+      # -------------------------------------------------------
+
+      - name: Configure environment
+        shell: bash
+        env:
+          DEV_DATABASE_URL: ${{ secrets.DEV_DATABASE_URL }}
+          PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+
+          DEV_DATABASE_IDENTIFIER: ${{ secrets.DEV_DATABASE_IDENTIFIER }}
+          PROD_DATABASE_IDENTIFIER: ${{ secrets.PROD_DATABASE_IDENTIFIER }}
+
         run: |
           if [ "${{ github.event_name }}" = "schedule" ]; then
 
-            echo "DATABASE_URL=$PROD_DATABASE_URL" >> "$GITHUB_ENV"
-            echo "BACKUP_ENV=production" >> "$GITHUB_ENV"
-            echo "BACKUP_TYPE=hourly" >> "$GITHUB_ENV"
+            echo "DR_ENVIRONMENT=production" >> "$GITHUB_ENV"
+            echo "SUPABASE_DB_URL=$PROD_DATABASE_URL" >> "$GITHUB_ENV"
+            echo "DATABASE_IDENTIFIER=$PROD_DATABASE_IDENTIFIER" >> "$GITHUB_ENV"
+            echo "BACKUP_TYPE=scheduled" >> "$GITHUB_ENV"
 
-            echo "Automatic PROD hourly backup selected."
+            echo "Scheduled production backup selected."
 
           else
 
             if [ "${{ inputs.environment }}" = "production" ]; then
-              echo "DATABASE_URL=$PROD_DATABASE_URL" >> "$GITHUB_ENV"
-              echo "BACKUP_ENV=production" >> "$GITHUB_ENV"
+
+              echo "DR_ENVIRONMENT=production" >> "$GITHUB_ENV"
+              echo "SUPABASE_DB_URL=$PROD_DATABASE_URL" >> "$GITHUB_ENV"
+              echo "DATABASE_IDENTIFIER=$PROD_DATABASE_IDENTIFIER" >> "$GITHUB_ENV"
+
             else
-              echo "DATABASE_URL=$DEV_DATABASE_URL" >> "$GITHUB_ENV"
-              echo "BACKUP_ENV=development" >> "$GITHUB_ENV"
+
+              echo "DR_ENVIRONMENT=development" >> "$GITHUB_ENV"
+              echo "SUPABASE_DB_URL=$DEV_DATABASE_URL" >> "$GITHUB_ENV"
+              echo "DATABASE_IDENTIFIER=$DEV_DATABASE_IDENTIFIER" >> "$GITHUB_ENV"
+
             fi
 
-            echo "BACKUP_TYPE=manual" >> "$GITHUB_ENV"
-
-            echo "Manual backup selected."
+            echo "BACKUP_TYPE=${{ inputs.backup_type }}" >> "$GITHUB_ENV"
 
           fi
 
 
       # -------------------------------------------------------
-      # 3. Prepare filename and R2 path
+      # Optional queued backup request
       # -------------------------------------------------------
 
-      - name: Prepare backup information
+      - name: Configure backup request
+        if: github.event_name == 'workflow_dispatch' && inputs.backup_request_id != ''
         shell: bash
         run: |
-          TIMESTAMP=$(date -u +"%Y-%m-%d-%H-%M-%S")
-          YEAR=$(date -u +"%Y")
-          MONTH=$(date -u +"%m")
-          DAY=$(date -u +"%d")
-
-          FILE_NAME="${BACKUP_ENV}-${BACKUP_TYPE}-${TIMESTAMP}.dump"
-
-          echo "BACKUP_FILE=$FILE_NAME" >> "$GITHUB_ENV"
-
-          echo "BACKUP_PATH=${BACKUP_ENV}/${BACKUP_TYPE}/${YEAR}/${MONTH}/${DAY}/${FILE_NAME}" >> "$GITHUB_ENV"
+          echo "BACKUP_REQUEST_ID=${{ inputs.backup_request_id }}" >> "$GITHUB_ENV"
 
 
       # -------------------------------------------------------
-      # 4. Create PostgreSQL dump
+      # R2 configuration
       # -------------------------------------------------------
 
-      - name: Create PostgreSQL backup
+      - name: Configure R2
+        shell: bash
+        env:
+          R2_BUCKET: ${{ secrets.BACKUP_R2_BUCKET }}
+          R2_ENDPOINT: ${{ secrets.BACKUP_R2_ENDPOINT }}
+          R2_ACCOUNT_ID: ${{ secrets.BACKUP_R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+          R2_SECRET_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+
+        run: |
+          echo "BACKUP_R2_BUCKET=$R2_BUCKET" >> "$GITHUB_ENV"
+          echo "BACKUP_R2_ENDPOINT=$R2_ENDPOINT" >> "$GITHUB_ENV"
+          echo "BACKUP_R2_ACCOUNT_ID=$R2_ACCOUNT_ID" >> "$GITHUB_ENV"
+          echo "BACKUP_R2_ACCESS_KEY_ID=$R2_ACCESS_KEY" >> "$GITHUB_ENV"
+          echo "BACKUP_R2_SECRET_ACCESS_KEY=$R2_SECRET_KEY" >> "$GITHUB_ENV"
+
+
+      # -------------------------------------------------------
+      # Run existing disaster recovery worker
+      # -------------------------------------------------------
+
+      - name: Run disaster recovery worker
         shell: bash
         run: |
-          docker run --rm \
-            -e DATABASE_URL \
-            -e BACKUP_FILE \
-            -v "$PWD:/backup" \
-            postgres:17 \
-            sh -c 'pg_dump "$DATABASE_URL" \
-              --format=custom \
-              --no-owner \
-              --no-acl \
-              -f "/backup/$BACKUP_FILE"'
+          export PATH="/usr/lib/postgresql/17/bin:$PATH"
+
+          node scripts/disaster-recovery-worker.mjs backup
 
 
       # -------------------------------------------------------
-      # 5. Verify dump exists
+      # Complete
       # -------------------------------------------------------
 
-      - name: Verify backup file exists
-        shell: bash
+      - name: Worker completed
         run: |
-          if [ ! -f "$BACKUP_FILE" ]; then
-            echo "Backup file was not created."
-            exit 1
-          fi
-
-          echo "Backup file created successfully."
-
-
-      # -------------------------------------------------------
-      # 6. Show backup size
-      # -------------------------------------------------------
-
-      - name: Show backup size
-        shell: bash
-        run: |
-          SIZE_BYTES=$(stat -c%s "$BACKUP_FILE")
-
-          SIZE_MB=$(awk "BEGIN {
-            printf \"%.2f\", $SIZE_BYTES/1024/1024
-          }")
-
-          echo "Backup file: $BACKUP_FILE"
-          echo "Backup size: $SIZE_MB MB"
-
-
-      # -------------------------------------------------------
-      # 7. Create SHA-256 checksum
-      # -------------------------------------------------------
-
-      - name: Calculate SHA-256 checksum
-        shell: bash
-        run: |
-          sha256sum "$BACKUP_FILE" \
-            | tee "${BACKUP_FILE}.sha256"
-
-
-      # -------------------------------------------------------
-      # 8. Verify AWS CLI
-      # -------------------------------------------------------
-
-      - name: Check AWS CLI
-        shell: bash
-        run: |
-          aws --version
-
-
-      # -------------------------------------------------------
-      # 9. Upload primary backup to R2
-      # -------------------------------------------------------
-
-      - name: Upload backup to Cloudflare R2
-        shell: bash
-        run: |
-          aws s3 cp "$BACKUP_FILE" \
-            "s3://${R2_BUCKET}/${BACKUP_PATH}" \
-            --endpoint-url "$R2_ENDPOINT"
-
-          aws s3 cp "${BACKUP_FILE}.sha256" \
-            "s3://${R2_BUCKET}/${BACKUP_PATH}.sha256" \
-            --endpoint-url "$R2_ENDPOINT"
-
-
-      # -------------------------------------------------------
-      # 10. Daily retention point
-      #
-      # Scheduled 00:17 UTC backup becomes daily backup.
-      # No new pg_dump is created.
-      # -------------------------------------------------------
-
-      - name: Create daily retention copy
-        if: github.event_name == 'schedule'
-        shell: bash
-        run: |
-          HOUR=$(date -u +"%H")
-
-          if [ "$HOUR" != "00" ]; then
-            echo "Not the daily retention hour."
-            echo "Skipping daily retention copy."
-            exit 0
-          fi
-
-          YEAR=$(date -u +"%Y")
-          MONTH=$(date -u +"%m")
-          DATE=$(date -u +"%Y-%m-%d")
-
-          DAILY_FILE="production-daily-${DATE}.dump"
-
-          DAILY_PATH="production/daily/${YEAR}/${MONTH}/${DAILY_FILE}"
-
-          echo "Creating daily retention point."
-
-          aws s3 cp "$BACKUP_FILE" \
-            "s3://${R2_BUCKET}/${DAILY_PATH}" \
-            --endpoint-url "$R2_ENDPOINT"
-
-          HASH=$(sha256sum "$BACKUP_FILE" | awk '{print $1}')
-
-          echo "$HASH  $DAILY_FILE" \
-            > "${DAILY_FILE}.sha256"
-
-          aws s3 cp "${DAILY_FILE}.sha256" \
-            "s3://${R2_BUCKET}/${DAILY_PATH}.sha256" \
-            --endpoint-url "$R2_ENDPOINT"
-
-          echo "Daily retention backup created:"
-          echo "$DAILY_PATH"
-
-
-      # -------------------------------------------------------
-      # 11. Monthly retention point
-      #
-      # 00:17 UTC backup on day 1 becomes monthly backup.
-      # -------------------------------------------------------
-
-      - name: Create monthly retention copy
-        if: github.event_name == 'schedule'
-        shell: bash
-        run: |
-          HOUR=$(date -u +"%H")
-          DAY=$(date -u +"%d")
-
-          if [ "$HOUR" != "00" ] || [ "$DAY" != "01" ]; then
-            echo "Not the monthly retention time."
-            echo "Skipping monthly retention copy."
-            exit 0
-          fi
-
-          YEAR=$(date -u +"%Y")
-          MONTH=$(date -u +"%m")
-
-          MONTHLY_FILE="production-monthly-${YEAR}-${MONTH}.dump"
-
-          MONTHLY_PATH="production/monthly/${YEAR}/${MONTHLY_FILE}"
-
-          echo "Creating monthly retention point."
-
-          aws s3 cp "$BACKUP_FILE" \
-            "s3://${R2_BUCKET}/${MONTHLY_PATH}" \
-            --endpoint-url "$R2_ENDPOINT"
-
-          HASH=$(sha256sum "$BACKUP_FILE" | awk '{print $1}')
-
-          echo "$HASH  $MONTHLY_FILE" \
-            > "${MONTHLY_FILE}.sha256"
-
-          aws s3 cp "${MONTHLY_FILE}.sha256" \
-            "s3://${R2_BUCKET}/${MONTHLY_PATH}.sha256" \
-            --endpoint-url "$R2_ENDPOINT"
-
-          echo "Monthly retention backup created:"
-          echo "$MONTHLY_PATH"
-
-
-      # -------------------------------------------------------
-      # 12. Retention cleanup DRY RUN
-      #
-      # Nothing is deleted yet.
-      #
-      # Hourly  -> 48 hours
-      # Daily   -> 30 days
-      # Monthly -> 12 months
-      #
-      # Manual / pre_restore / pre_migration are untouched.
-      # -------------------------------------------------------
-
-      - name: Retention cleanup dry run
-        if: github.event_name == 'schedule'
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y jq
-
-          cleanup_dry_run() {
-
-            PREFIX="$1"
-            CUTOFF="$2"
-
-            echo ""
-            echo "----------------------------------------"
-            echo "Checking retention for:"
-            echo "$PREFIX"
-            echo "----------------------------------------"
-
-            aws s3api list-objects-v2 \
-              --bucket "$R2_BUCKET" \
-              --prefix "$PREFIX" \
-              --endpoint-url "$R2_ENDPOINT" \
-              --output json \
-              > objects.json
-
-            jq -r \
-              '.Contents[]? | [.Key, .LastModified] | @tsv' \
-              objects.json |
-            while IFS=$'\t' read -r KEY LAST_MODIFIED
-            do
-
-              OBJECT_TIME=$(date -u \
-                -d "$LAST_MODIFIED" +%s)
-
-              if [ "$OBJECT_TIME" -lt "$CUTOFF" ]; then
-
-                echo "WOULD DELETE:"
-                echo "$KEY"
-
-              fi
-
-            done
-          }
-
-          HOURLY_CUTOFF=$(date -u \
-            -d "48 hours ago" +%s)
-
-          DAILY_CUTOFF=$(date -u \
-            -d "30 days ago" +%s)
-
-          MONTHLY_CUTOFF=$(date -u \
-            -d "12 months ago" +%s)
-
-          cleanup_dry_run \
-            "production/hourly/" \
-            "$HOURLY_CUTOFF"
-
-          cleanup_dry_run \
-            "production/daily/" \
-            "$DAILY_CUTOFF"
-
-          cleanup_dry_run \
-            "production/monthly/" \
-            "$MONTHLY_CUTOFF"
-
-          echo ""
-          echo "Retention dry run completed."
-          echo "NO FILES WERE DELETED."
-
-
-      # -------------------------------------------------------
-      # 13. Complete
-      # -------------------------------------------------------
-
-      - name: Backup completed
-        shell: bash
-        run: |
-          echo "========================================"
-          echo "Database backup completed successfully."
-          echo "========================================"
-
-          echo "Environment: $BACKUP_ENV"
+          echo "Disaster recovery worker completed successfully."
+          echo "Environment: $DR_ENVIRONMENT"
           echo "Backup type: $BACKUP_TYPE"
-          echo "Backup file: $BACKUP_FILE"
-          echo "R2 path: $BACKUP_PATH"
