@@ -1,0 +1,392 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "@/core/db/database.types";
+import { toE164 } from "@/core/phone/normalize";
+import { zonedDayIso } from "@/core/dates/timezone";
+import {
+  getTemplateBodyParameterCount,
+  getTemplateBodyParameterNames,
+  getWhatsAppTemplateMetadataAnyStatus,
+  MetaGraphError,
+  sendNamedTemplateMessage,
+  sendTemplateMessage,
+  type WhatsAppTemplateMetadata,
+} from "@/features/whatsapp/server/graph-client";
+import {
+  ensureManagedWebhookSubscription,
+  resolveManagedWhatsAppSender,
+} from "@/features/whatsapp/server/sender-resolution";
+import type { WhatsAppMessageCategory } from "@/features/whatsapp/credits";
+import { buildDailyBrief } from "./daily-brief";
+import { isOwnerNotificationType, OWNER_NOTIFICATION_TEMPLATES, type OwnerNotificationType } from "./config";
+import { calendarDayDifference, localDateParts, ownerDisplayName } from "./rules";
+
+type Client = SupabaseClient<Database>;
+
+export type OwnerNotificationQueueRow = {
+  id: string;
+  organization_id: string;
+  recipient_user_id?: string | null;
+  phone_number_e164: string;
+  notification_type?: string | null;
+  template_name: string | null;
+  payload: Record<string, unknown> | null;
+  deep_link?: string | null;
+  web_fallback_url?: string | null;
+};
+
+export type OwnerNotificationSkipCode =
+  | "NO_OWNER_PHONE"
+  | "INVALID_OWNER_PHONE"
+  | "NO_WHATSAPP_CREDITS"
+  | "TEMPLATE_NOT_APPROVED"
+  | "TEMPLATE_REJECTED"
+  | "TEMPLATE_DISABLED"
+  | "TEMPLATE_PAUSED"
+  | "TEMPLATE_NOT_FOUND"
+  | "TEMPLATE_PARAMETER_MISMATCH"
+  | "INSUFFICIENT_CONFIGURATION"
+  | "SUBSCRIPTION_RENEWED"
+  | "OWNER_ACTIVE"
+  | "CREDITS_RECHARGED"
+  | "ACCOUNT_INELIGIBLE";
+
+export class OwnerNotificationSkipError extends Error {
+  constructor(
+    public readonly reason: OwnerNotificationSkipCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "OwnerNotificationSkipError";
+  }
+}
+
+function stringValue(payload: Record<string, unknown>, key: string): string | null {
+  const value = payload[key];
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
+
+function numberValue(payload: Record<string, unknown>, key: string): number | null {
+  const value = payload[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function categoryFromMeta(template: WhatsAppTemplateMetadata): WhatsAppMessageCategory {
+  const category = String(template.category ?? "").toLowerCase();
+  if (category === "utility" || category === "marketing" || category === "authentication") return category;
+  throw new OwnerNotificationSkipError(
+    "INSUFFICIENT_CONFIGURATION",
+    `Meta returned an unsupported category for ${template.name}.`,
+  );
+}
+
+function templateStatusReason(status: string): OwnerNotificationSkipCode {
+  switch (status.toUpperCase()) {
+    case "REJECTED":
+      return "TEMPLATE_REJECTED";
+    case "DISABLED":
+      return "TEMPLATE_DISABLED";
+    case "PAUSED":
+      return "TEMPLATE_PAUSED";
+    default:
+      return "TEMPLATE_NOT_APPROVED";
+  }
+}
+
+function urlButtonParameter(template: WhatsAppTemplateMetadata, link: string | null | undefined): string | undefined {
+  if (!link) return undefined;
+  const buttonsComponent = template.components.find(
+    (component) => String(component.type ?? "").toUpperCase() === "BUTTONS",
+  );
+  const urlButton = buttonsComponent?.buttons?.find(
+    (button) => String(button.type ?? "").toUpperCase() === "URL" && typeof button.url === "string",
+  );
+  const configuredUrl = typeof urlButton?.url === "string" ? urlButton.url : null;
+  if (!configuredUrl || !configuredUrl.includes("{{1}}")) return undefined;
+  const prefix = configuredUrl.split("{{1}}")[0];
+  if (!link.startsWith(prefix)) {
+    throw new OwnerNotificationSkipError(
+      "INSUFFICIENT_CONFIGURATION",
+      `The dynamic URL button prefix on ${template.name} does not match MYFITDESK_APP_BASE_URL.`,
+    );
+  }
+  return link.slice(prefix.length);
+}
+
+const POSITIONAL_ORDER: Record<OwnerNotificationType, readonly string[]> = {
+  daily_breif: ["owner_name", "gym_name", "summary_date", "yesterday_summary", "today_summary"],
+  subscription_expiry_reminder: ["owner_name", "gym_name", "plan_name", "expiry_date", "status"],
+  owner_inactivity_reminder: ["owner_name", "gym_name", "inactive_days"],
+  whatsapp_credits_low: ["owner_name", "gym_name", "credits_balance", "threshold_status"],
+};
+
+function bindTemplateValues(
+  type: OwnerNotificationType,
+  template: WhatsAppTemplateMetadata,
+  values: Record<string, string>,
+): { named: Record<string, string> | null; positional: string[] | null } {
+  if (template.parameterFormat === "named") {
+    const names = getTemplateBodyParameterNames(template);
+    const missing = names.filter((name) => !(name in values));
+    if (missing.length > 0) {
+      throw new OwnerNotificationSkipError(
+        "TEMPLATE_PARAMETER_MISMATCH",
+        `The approved ${template.name} template uses unsupported named parameters: ${missing.join(", ")}.`,
+      );
+    }
+    return { named: Object.fromEntries(names.map((name) => [name, values[name]])), positional: null };
+  }
+
+  const expected = getTemplateBodyParameterCount(template);
+  const order = POSITIONAL_ORDER[type];
+  if (expected > order.length) {
+    throw new OwnerNotificationSkipError(
+      "TEMPLATE_PARAMETER_MISMATCH",
+      `The approved ${template.name} template expects ${expected} values; ${order.length} are configured.`,
+    );
+  }
+  return { named: null, positional: order.slice(0, expected).map((name) => values[name] ?? "—") };
+}
+
+async function buildValues(
+  supabase: Client,
+  row: OwnerNotificationQueueRow,
+  type: OwnerNotificationType,
+  owner: { first_name: string | null; last_name: string | null },
+  gymName: string,
+): Promise<Record<string, string>> {
+  const payload = row.payload ?? {};
+  const simulation = payload.simulation === true && process.env.NODE_ENV !== "production";
+  const common = {
+    owner_name: ownerDisplayName(owner),
+    gym_name: gymName,
+    deep_link: row.deep_link ?? "",
+    web_fallback_url: row.web_fallback_url ?? row.deep_link ?? "",
+    action_url: row.deep_link ?? "",
+  };
+
+  if (type === "daily_breif") {
+    const localDate = stringValue(payload, "localDate");
+    const timeZone = stringValue(payload, "timeZone");
+    if (!localDate || !timeZone) {
+      throw new OwnerNotificationSkipError("INSUFFICIENT_CONFIGURATION", "The daily brief job has no local date/timezone.");
+    }
+    const { data: balance } = await supabase
+      .from("whatsapp_credit_balances")
+      .select("balance")
+      .eq("organization_id", row.organization_id)
+      .maybeSingle();
+    if ((!balance || balance.balance <= 0) && !simulation) {
+      throw new OwnerNotificationSkipError("NO_WHATSAPP_CREDITS", "Daily brief requires a positive WhatsApp balance.");
+    }
+    const brief = await buildDailyBrief(supabase, { organizationId: row.organization_id, localDate, timeZone });
+    return {
+      ...common,
+      summary_date: brief.summaryDate,
+      yesterday_summary: brief.yesterdaySummary,
+      today_summary: brief.todaySummary,
+    };
+  }
+
+  if (type === "subscription_expiry_reminder") {
+    const expectedPeriodEnd = stringValue(payload, "expectedPeriodEnd");
+    const { data: subscription, error } = await supabase
+      .from("organization_subscriptions")
+      .select(
+        "status, current_period_end, package_id, platform_packages!organization_subscriptions_package_id_fkey(name)",
+      )
+      .eq("organization_id", row.organization_id)
+      .maybeSingle();
+    if (error || !subscription) {
+      throw new OwnerNotificationSkipError("ACCOUNT_INELIGIBLE", "The MyFitDesk subscription is unavailable.");
+    }
+    if (!expectedPeriodEnd || subscription.current_period_end !== expectedPeriodEnd) {
+      throw new OwnerNotificationSkipError("SUBSCRIPTION_RENEWED", "The subscription period changed after this reminder was queued.");
+    }
+    const packageRow = subscription.platform_packages as unknown as { name: string } | null;
+    const status = stringValue(payload, "status") ?? "Subscription expiring";
+    const expiryDate = stringValue(payload, "expiryDate") ?? zonedDayIso(subscription.current_period_end, stringValue(payload, "timeZone") ?? "Asia/Kolkata");
+    return {
+      ...common,
+      plan_name: packageRow?.name ?? stringValue(payload, "planName") ?? "MyFitDesk",
+      expiry_date: expiryDate,
+      countdown: status,
+      status,
+      countdown_status: status,
+    };
+  }
+
+  if (type === "owner_inactivity_reminder") {
+    const expectedCycle = stringValue(payload, "cycleStartedAt");
+    const milestone = numberValue(payload, "milestone");
+    const timeZone = stringValue(payload, "timeZone") ?? "Asia/Kolkata";
+    const [{ data: activity }, { data: subscription }] = await Promise.all([
+      supabase
+        .from("owner_activity_state")
+        .select("last_active_at, inactivity_cycle_started_at")
+        .eq("organization_id", row.organization_id)
+        .eq("owner_user_id", row.recipient_user_id ?? "")
+        .maybeSingle(),
+      supabase
+        .from("organization_subscriptions")
+        .select("current_period_end")
+        .eq("organization_id", row.organization_id)
+        .maybeSingle(),
+    ]);
+    if (!subscription || zonedDayIso(subscription.current_period_end, timeZone) < localDateParts(new Date(), timeZone).date) {
+      throw new OwnerNotificationSkipError("ACCOUNT_INELIGIBLE", "Expired accounts do not receive inactivity reminders.");
+    }
+    if ((!activity || !expectedCycle || activity.inactivity_cycle_started_at !== expectedCycle) && !simulation) {
+      throw new OwnerNotificationSkipError("OWNER_ACTIVE", "The owner became active after this reminder was queued.");
+    }
+    const inactiveDays = activity
+      ? calendarDayDifference(zonedDayIso(activity.last_active_at, timeZone), localDateParts(new Date(), timeZone).date)
+      : milestone ?? 0;
+    if (!milestone || (inactiveDays < milestone && !simulation)) {
+      throw new OwnerNotificationSkipError("OWNER_ACTIVE", "The owner is no longer inactive for this milestone.");
+    }
+    return {
+      ...common,
+      inactive_days: String(inactiveDays),
+      inactivity_days: String(inactiveDays),
+      milestone: `${milestone} days`,
+    };
+  }
+
+  const threshold = numberValue(payload, "threshold");
+  const expectedCycle = numberValue(payload, "creditCycle");
+  const { data: balance } = await supabase
+    .from("whatsapp_credit_balances")
+    .select("balance, purchased_total")
+    .eq("organization_id", row.organization_id)
+    .maybeSingle();
+  if (!balance || threshold === null || expectedCycle === null) {
+    throw new OwnerNotificationSkipError("ACCOUNT_INELIGIBLE", "The WhatsApp credit wallet is unavailable.");
+  }
+  if ((balance.purchased_total !== expectedCycle || balance.balance > threshold) && !simulation) {
+    throw new OwnerNotificationSkipError("CREDITS_RECHARGED", "The WhatsApp credit balance was recharged after this alert was queued.");
+  }
+  const thresholdStatus = threshold === 0 ? "No credits remaining — automated WhatsApp notifications may stop" : `Balance is at or below ${threshold} credits`;
+  return {
+    ...common,
+    credits_balance: String(balance.balance),
+    credit_balance: String(balance.balance),
+    balance: String(balance.balance),
+    threshold: String(threshold),
+    threshold_status: thresholdStatus,
+    status: thresholdStatus,
+  };
+}
+
+export async function dispatchOwnerNotificationToMeta(
+  supabase: Client,
+  row: OwnerNotificationQueueRow,
+): Promise<{ metaMessageId: string; category: WhatsAppMessageCategory; templateName: string }> {
+  if (!isOwnerNotificationType(row.notification_type)) {
+    throw new OwnerNotificationSkipError("INSUFFICIENT_CONFIGURATION", "Unknown owner notification type.");
+  }
+  const type = row.notification_type;
+  const config = OWNER_NOTIFICATION_TEMPLATES[type];
+  const sender = resolveManagedWhatsAppSender();
+  if (!sender || !sender.wabaId) {
+    throw new OwnerNotificationSkipError(
+      "INSUFFICIENT_CONFIGURATION",
+      "MyFitDesk's managed WhatsApp sender or WABA ID is not configured.",
+    );
+  }
+
+  const { data: owner, error: ownerError } = await supabase
+    .from("staff_memberships")
+    .select("first_name, last_name, phone_e164, access_status, deletion_requested_at")
+    .eq("organization_id", row.organization_id)
+    .eq("user_id", row.recipient_user_id ?? "")
+    .eq("role", "owner")
+    .maybeSingle();
+  if (ownerError || !owner || owner.access_status !== "active" || owner.deletion_requested_at) {
+    throw new OwnerNotificationSkipError("ACCOUNT_INELIGIBLE", "The primary owner is no longer eligible for notifications.");
+  }
+  if (!owner.phone_e164) throw new OwnerNotificationSkipError("NO_OWNER_PHONE", "The primary owner has no phone number.");
+  const phone = toE164(owner.phone_e164);
+  if (!phone) throw new OwnerNotificationSkipError("INVALID_OWNER_PHONE", "The primary owner's phone number is invalid.");
+
+  const { data: organization } = await supabase
+    .from("organizations")
+    .select("name, deletion_requested_at")
+    .eq("id", row.organization_id)
+    .maybeSingle();
+  if (!organization || organization.deletion_requested_at) {
+    throw new OwnerNotificationSkipError("ACCOUNT_INELIGIBLE", "The gym is deactivated.");
+  }
+
+  let template: WhatsAppTemplateMetadata;
+  try {
+    template = await getWhatsAppTemplateMetadataAnyStatus({
+      wabaId: sender.wabaId,
+      accessToken: sender.accessToken,
+      templateName: config.templateName,
+      preferredLanguage: config.fallbackLanguage,
+    });
+  } catch (error) {
+    if (!(error instanceof MetaGraphError) || error.code !== 132001) throw error;
+    throw new OwnerNotificationSkipError(
+      "TEMPLATE_NOT_FOUND",
+      error instanceof Error ? error.message : `Template ${config.templateName} was not found.`,
+    );
+  }
+  const category = categoryFromMeta(template);
+  const { error: metadataError } = await supabase
+    .from("whatsapp_messages")
+    .update({ category, template_name: template.name })
+    .eq("id", row.id)
+    .eq("organization_id", row.organization_id);
+  if (metadataError) {
+    throw new Error(`Couldn't persist live Meta template metadata: ${metadataError.message}`);
+  }
+  if (template.status.toUpperCase() !== "APPROVED") {
+    throw new OwnerNotificationSkipError(
+      templateStatusReason(template.status),
+      `Template ${template.name} is ${template.status.toUpperCase()}.`,
+    );
+  }
+
+  // A stale webhook subscription must be visible to operators, but it must
+  // not suppress an otherwise valid owner alert. Meta can still accept the
+  // message and its ID remains in history while the subscription repair is
+  // retried by later sends.
+  try {
+    await ensureManagedWebhookSubscription(sender, supabase);
+  } catch (error) {
+    console.warn("[owner-whatsapp] managed webhook subscription check failed", {
+      organizationId: row.organization_id,
+      messageId: row.id,
+      error: error instanceof Error ? error.message : "Unknown webhook subscription error",
+    });
+  }
+  const values = await buildValues(supabase, row, type, owner, organization.name);
+  const bound = bindTemplateValues(type, template, values);
+  const buttonParameter = urlButtonParameter(template, row.deep_link);
+  const result =
+    template.parameterFormat === "named" && bound.named
+      ? await sendNamedTemplateMessage({
+          phoneNumberId: sender.phoneNumberId,
+          accessToken: sender.accessToken,
+          to: phone,
+          templateName: template.name,
+          languageCode: template.language,
+          namedParameters: bound.named,
+          urlButtonParameter: buttonParameter,
+          bizOpaqueCallbackData: row.id,
+        })
+      : await sendTemplateMessage({
+          phoneNumberId: sender.phoneNumberId,
+          accessToken: sender.accessToken,
+          to: phone,
+          templateName: template.name,
+          languageCode: template.language,
+          bodyParameters: bound.positional ?? [],
+          urlButtonParameter: buttonParameter,
+          bizOpaqueCallbackData: row.id,
+        });
+
+  return { metaMessageId: result.metaMessageId, category, templateName: template.name };
+}

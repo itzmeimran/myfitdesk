@@ -17,6 +17,7 @@ import { ReportBadgesProvider } from "@/features/financial-reports/components/Re
 import { DashboardChrome } from "./dashboard-chrome";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { BOTTOM_TABS } from "./nav-items";
+import { OwnerActivityTracker } from "@/features/owner-notifications/components/OwnerActivityTracker";
 
 // Mirrors DashboardChrome's fixed bottom bar exactly (minus active-tab
 // highlighting, which needs the client-side pathname/searchParams hook).
@@ -84,6 +85,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <ToastProvider>
+    {ctx.role === "owner" ? <OwnerActivityTracker organizationId={ctx.organization.id} /> : null}
     <UnreadNotificationsProvider
       organizationId={ctx.organization.id}
       userId={ctx.userId}

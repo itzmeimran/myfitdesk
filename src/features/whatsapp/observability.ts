@@ -61,6 +61,18 @@ export async function recordQueueDrain(supabase: Client, drain: DrainQueueSummar
   });
 }
 
+export async function recordOwnerNotificationScan(
+  supabase: Client,
+  queued: number,
+  skipped: number,
+): Promise<void> {
+  await upsertPlatformStatus(supabase, {
+    last_owner_notification_scan_at: new Date().toISOString(),
+    last_owner_notification_queued: queued,
+    last_owner_notification_skipped: skipped,
+  });
+}
+
 /**
  * Persists the outcome of the one Graph call (`POST /{waba_id}/subscribed_apps`)
  * that decides whether Meta will ever send this app a delivery-status

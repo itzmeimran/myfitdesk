@@ -6,6 +6,7 @@ import { z } from "zod";
 import { createClient } from "@/core/db/server-client";
 import { isBareUsername, usernameToSyntheticEmail } from "@/core/auth/staff-login";
 import { MAX, passwordField } from "@/core/validation/limits";
+import { safeDashboardReturnTo } from "@/core/auth/return-to";
 
 const signInSchema = z.object({
   // A username or an email address — resolved to one or the other below.
@@ -29,6 +30,7 @@ export type SignInState = {
 };
 
 export async function signIn(_prev: SignInState, formData: FormData): Promise<SignInState> {
+  const returnTo = safeDashboardReturnTo(formData.get("returnTo"));
   const parsed = signInSchema.safeParse({
     email: formData.get("email"),
     password: formData.get("password"),
@@ -79,7 +81,7 @@ export async function signIn(_prev: SignInState, formData: FormData): Promise<Si
     return { error: "Couldn't reach the server. Check your connection and try again.", email: identifier };
   }
 
-  redirect("/dashboard");
+  redirect(returnTo);
 }
 
 export async function signOut() {

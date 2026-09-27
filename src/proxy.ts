@@ -4,6 +4,7 @@ import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { publicEnv } from "@/core/config/public";
 import { PERF_REQUEST_ID_HEADER, PERF_ROUTE_HEADER } from "@/core/perf/headers";
 import { JWT_SKEW_RETRY_DELAYS_MS, delay } from "@/core/db/clock-skew";
+import { safeDashboardReturnTo } from "@/core/auth/return-to";
 
 // Refreshes the Supabase session cookie and redirects unauthenticated
 // requests away from protected routes. This is a UX optimisation, not the
@@ -78,19 +79,24 @@ export async function proxy(request: NextRequest) {
   const isProtectedRoute = request.nextUrl.pathname.startsWith("/dashboard");
 
   if (!user && isProtectedRoute) {
+    const returnTo = `${request.nextUrl.pathname}${request.nextUrl.search}`;
     const url = request.nextUrl.clone();
     url.pathname = "/login";
+    url.search = "";
     // A genuinely missing/expired session (as opposed to the transient
     // AuthRetryableFetchError case just retried above) landing someone back
     // on /login with zero explanation reads as "the app randomly kicked me
     // out" — this is the actual reason, so the login screen can say so.
     url.searchParams.set("reason", "session_expired");
+    url.searchParams.set("returnTo", safeDashboardReturnTo(returnTo));
     return NextResponse.redirect(url);
   }
 
   if (user && isAuthRoute) {
     const url = request.nextUrl.clone();
-    url.pathname = "/dashboard";
+    const returnTo = safeDashboardReturnTo(request.nextUrl.searchParams.get("returnTo"));
+    url.pathname = new URL(returnTo, request.nextUrl.origin).pathname;
+    url.search = new URL(returnTo, request.nextUrl.origin).search;
     return NextResponse.redirect(url);
   }
 

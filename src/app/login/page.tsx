@@ -8,9 +8,9 @@ import { LoginForm } from "./LoginForm";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ authError?: string; reason?: string }>;
+  searchParams: Promise<{ authError?: string; reason?: string; returnTo?: string }>;
 }) {
-  const { authError, reason } = await searchParams;
+  const { authError, reason, returnTo } = await searchParams;
 
   const authErrorMessage = authError
     ? "That link didn't work — it may have expired, already been used, or been opened on a different device or browser than where it was requested. If you're signing up, use \"Create an account\" below for a fresh link; if you were invited by your gym, ask your owner to resend the invite."
@@ -22,5 +22,5 @@ export default async function LoginPage({
   // banner rather than sharing the red "something went wrong" styling.
   const sessionExpired = !authErrorMessage && reason === "session_expired";
 
-  return <LoginForm authErrorMessage={authErrorMessage} sessionExpired={sessionExpired} />;
+  return <LoginForm authErrorMessage={authErrorMessage} sessionExpired={sessionExpired} returnTo={returnTo} />;
 }

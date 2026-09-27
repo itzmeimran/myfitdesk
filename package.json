@@ -17,10 +17,11 @@
     "test:whatsapp": "node --import ./scripts/test-server-hooks.mjs --import ./scripts/whatsapp-test-hooks.mjs scripts/test-whatsapp-queue.mjs",
     "test:whatsapp-auto": "node --import ./scripts/test-server-hooks.mjs --import ./scripts/whatsapp-test-hooks.mjs scripts/test-whatsapp-auto.mjs",
     "test:whatsapp-managed": "node --import ./scripts/test-server-hooks.mjs --import ./scripts/whatsapp-test-hooks.mjs scripts/test-whatsapp-managed.mjs",
+    "test:whatsapp-owner": "node --import ./scripts/test-server-hooks.mjs scripts/test-owner-whatsapp-automations.mjs",
     "test:overview-alerts": "node --import ./scripts/test-server-hooks.mjs scripts/test-overview-alerts.mjs",
     "test:r2-storage": "node --import ./scripts/test-server-hooks.mjs scripts/test-r2-storage.mjs",
     "test:membership-access": "node --experimental-strip-types scripts/test-membership-access.mjs",
-    "test": "npm run test:membership-access && npm run test:renewal && npm run test:payment-flow && npm run test:billing-status && npm run test:whatsapp && npm run test:whatsapp-auto && npm run test:whatsapp-managed && npm run test:overview-alerts && npm run test:r2-storage"
+    "test": "npm run test:membership-access && npm run test:renewal && npm run test:payment-flow && npm run test:billing-status && npm run test:whatsapp && npm run test:whatsapp-auto && npm run test:whatsapp-managed && npm run test:whatsapp-owner && npm run test:overview-alerts && npm run test:r2-storage"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1127.0",

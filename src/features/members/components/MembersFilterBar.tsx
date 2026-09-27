@@ -119,14 +119,14 @@ export function MembersFilterBar({
           </button>
         ) : null}
       </label>
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-1.5 sm:flex sm:w-auto sm:flex-wrap">
         <Select
           options={STATUS_OPTIONS}
           value={currentStatus}
           onChange={(value) => pushParams({ status: value === DEFAULT_STATUS ? null : value })}
           aria-label="Membership status"
           size="compact"
-          className="w-[126px] flex-shrink-0"
+          className="min-w-0 sm:w-[126px] sm:flex-shrink-0"
         />
         <MembersAdvancedFilters planOptions={planOptions} showPaymentFilter={showPaymentFilter} />
         <MembersSortMenu />

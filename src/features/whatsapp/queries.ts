@@ -89,7 +89,9 @@ export type WhatsAppMessageRow = {
   templateName: string | null;
   category: "utility" | "marketing" | "authentication";
   status: "queued" | "processing" | "sent" | "delivered" | "read" | "failed" | "skipped";
-  origin: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "webhook_inbound";
+  origin: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "owner_notification" | "webhook_inbound";
+  recipientRole: string | null;
+  notificationType: string | null;
   createdAt: string;
   sentAt: string | null;
   deliveredAt: string | null;
@@ -146,7 +148,7 @@ export type PaginatedWhatsAppMessages = {
 };
 
 const MESSAGE_COLUMNS =
-  "id, member_id, phone_number_e164, template_name, category, status, created_at, sent_at, delivered_at, read_at, origin, credits_used, error_code, error_message, meta_message_id, attempts, max_attempts, next_attempt_at, sender_mode";
+  "id, member_id, phone_number_e164, template_name, category, status, created_at, sent_at, delivered_at, read_at, origin, recipient_role, notification_type, credits_used, error_code, error_message, meta_message_id, attempts, max_attempts, next_attempt_at, sender_mode";
 
 /**
  * Admin dashboard's message list — filterable by status/category/origin/
@@ -200,12 +202,14 @@ export async function listWhatsAppMessages(
 
   return rows.map((r) => ({
     id: r.id,
-    memberName: r.member_id ? (namesById.get(r.member_id) ?? null) : null,
+    memberName: r.member_id ? (namesById.get(r.member_id) ?? null) : r.recipient_role === "owner" ? "Gym owner" : null,
     phoneNumberE164: r.phone_number_e164,
     templateName: r.template_name,
     category: r.category ?? "utility",
     status: r.status,
     origin: r.origin ?? "single",
+    recipientRole: r.recipient_role ?? null,
+    notificationType: r.notification_type ?? null,
     createdAt: r.created_at,
     sentAt: r.sent_at,
     deliveredAt: r.delivered_at,
@@ -285,12 +289,14 @@ export async function listWhatsAppMessagePage(
   return {
     messages: rows.map((row) => ({
       id: row.id,
-      memberName: row.member_id ? (namesById.get(row.member_id) ?? null) : null,
+      memberName: row.member_id ? (namesById.get(row.member_id) ?? null) : row.recipient_role === "owner" ? "Gym owner" : null,
       phoneNumberE164: row.phone_number_e164,
       templateName: row.template_name,
       category: row.category ?? "utility",
       status: row.status,
       origin: row.origin ?? "single",
+      recipientRole: row.recipient_role ?? null,
+      notificationType: row.notification_type ?? null,
       createdAt: row.created_at,
       sentAt: row.sent_at,
       deliveredAt: row.delivered_at,

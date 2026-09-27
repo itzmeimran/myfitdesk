@@ -41,6 +41,7 @@ export type WhatsAppStatusEvent = {
   errorCode: string | null;
   errorMessage: string | null;
   timestamp: string;
+  callbackData: string | null;
 };
 
 export type WhatsAppInboundEvent = {
@@ -108,6 +109,7 @@ export function parseWhatsAppWebhookPayload(body: unknown): ParsedWebhookPayload
             errorCode: firstError && "code" in firstError ? String(firstError.code) : null,
             errorMessage: firstError && typeof firstError.title === "string" ? firstError.title : null,
             timestamp: metaTimestampToIso(raw.timestamp),
+            callbackData: typeof raw.biz_opaque_callback_data === "string" ? raw.biz_opaque_callback_data : null,
           });
         }
       }

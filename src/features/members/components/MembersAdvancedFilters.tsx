@@ -6,7 +6,7 @@ import { Select } from "@/components/Select";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
 const DATE_INPUT_CLASS =
-  "min-h-[36px] w-full border-[1.5px] border-line bg-paper px-2 text-[12px] focus:border-ink focus:outline-none";
+  "min-h-[36px] w-full min-w-0 border-[1.5px] border-line bg-paper px-2 text-[12px] focus:border-ink focus:outline-none";
 const FIELD_LABEL_CLASS = "text-[9.5px] font-bold uppercase tracking-[0.1em] text-mute";
 const SUBFIELD_LABEL_CLASS = "text-[9px] font-bold uppercase tracking-[0.1em] text-mute";
 
@@ -119,13 +119,13 @@ export function MembersAdvancedFilters({
   ];
 
   return (
-    <div className="relative" ref={popoverRef}>
+    <div className="relative min-w-0" ref={popoverRef}>
       <button
         type="button"
         onClick={() => (open ? setOpen(false) : openPanel())}
         aria-expanded={open}
         aria-haspopup="dialog"
-        className={`flex min-h-[34px] items-center gap-2 border-[1.5px] px-3 text-[11.5px] font-bold transition-colors ${
+        className={`flex min-h-[34px] w-full items-center justify-center gap-2 border-[1.5px] px-3 text-[11.5px] font-bold transition-colors sm:w-auto ${
           activeCount > 0 ? "border-ink bg-sand/50 text-ink" : "border-line text-ink hover:border-mute3"
         }`}
       >
@@ -149,7 +149,7 @@ export function MembersAdvancedFilters({
           <div className="flex flex-col gap-1">
             <span className={FIELD_LABEL_CLASS}>Expiry date range</span>
             <div className="flex items-end gap-2">
-              <label className="flex flex-1 flex-col gap-1">
+              <label className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className={SUBFIELD_LABEL_CLASS}>From</span>
                 <input
                   type="date"
@@ -158,7 +158,7 @@ export function MembersAdvancedFilters({
                   className={DATE_INPUT_CLASS}
                 />
               </label>
-              <label className="flex flex-1 flex-col gap-1">
+              <label className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className={SUBFIELD_LABEL_CLASS}>To</span>
                 <input
                   type="date"
@@ -173,7 +173,7 @@ export function MembersAdvancedFilters({
           <div className="flex flex-col gap-1">
             <span className={FIELD_LABEL_CLASS}>Joining date range</span>
             <div className="flex items-end gap-2">
-              <label className="flex flex-1 flex-col gap-1">
+              <label className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className={SUBFIELD_LABEL_CLASS}>From</span>
                 <input
                   type="date"
@@ -182,7 +182,7 @@ export function MembersAdvancedFilters({
                   className={DATE_INPUT_CLASS}
                 />
               </label>
-              <label className="flex flex-1 flex-col gap-1">
+              <label className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className={SUBFIELD_LABEL_CLASS}>To</span>
                 <input
                   type="date"

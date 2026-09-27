@@ -21,6 +21,10 @@ import { ensureManagedWebhookSubscription, resolveWhatsAppSender } from "@/featu
 import { resolveTemplatePayload } from "@/features/whatsapp/messaging-service";
 import { buildPaymentReceiptSend } from "@/features/whatsapp/payment-receipt-image";
 import { findManagedMappingForInternalKey } from "@/features/whatsapp/meta-managed-templates";
+import {
+  dispatchOwnerNotificationToMeta,
+  OwnerNotificationSkipError,
+} from "@/features/owner-notifications/dispatch";
 
 /**
  * The retryable half of WhatsApp sending — used only by the automated
@@ -74,6 +78,13 @@ export type QueuedMessageRow = {
   payload: Record<string, unknown> | null;
   bulk_run_id?: string | null;
   bulk_recipient_id?: string | null;
+  origin?: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "owner_notification" | "webhook_inbound";
+  recipient_user_id?: string | null;
+  notification_type?: string | null;
+  scheduled_for?: string | null;
+  idempotency_key?: string | null;
+  deep_link?: string | null;
+  web_fallback_url?: string | null;
 };
 
 type BroadcastTemplatePayload = {
@@ -242,17 +253,17 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
    * rescue that reminder (the unique indexes in migration 0069 exclude
    * status='skipped' precisely so it can be legitimately re-created).
    */
-  const skip = async (error: string, insufficientCredits = false): Promise<DispatchOutcome> => {
+  const skip = async (error: string, insufficientCredits = false, errorCode: string | null = null): Promise<DispatchOutcome> => {
     await supabase
       .from("whatsapp_messages")
-      .update({ status: "skipped", failed_at: nowIso, error_message: error, next_attempt_at: null })
+      .update({ status: "skipped", failed_at: nowIso, error_code: errorCode, error_message: error, next_attempt_at: null, locked_at: null })
       .eq("id", row.id);
     await finishBulkRecipient("skipped", error);
     return { outcome: "skipped", error, insufficientCredits };
   };
 
-  const retry = async (error: string, errorCode: string | null): Promise<DispatchOutcome> => {
-    const nextAttemptAt = new Date(Date.now() + computeBackoffMs(attemptNumber)).toISOString();
+  const retry = async (error: string, errorCode: string | null, delayMs = computeBackoffMs(attemptNumber)): Promise<DispatchOutcome> => {
+    const nextAttemptAt = new Date(Date.now() + delayMs).toISOString();
     await supabase
       .from("whatsapp_messages")
       .update({ status: "queued", attempts: attemptNumber, next_attempt_at: nextAttemptAt, error_code: errorCode, error_message: error })
@@ -260,6 +271,74 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
     await finishBulkRecipient("pending");
     return { outcome: "retrying", nextAttemptAt };
   };
+
+  // Owner notifications are MyFitDesk platform-to-customer messages. They
+  // intentionally bypass the gym's own WABA and the member-message credit
+  // deduction, while still sharing this queue/history/retry/webhook
+  // lifecycle. Daily brief eligibility (positive balance) is re-checked by
+  // the owner dispatcher, but no 5/12-credit customer charge is consumed.
+  if (row.origin === "owner_notification") {
+    try {
+      const result = await dispatchOwnerNotificationToMeta(supabase, row);
+      await supabase
+        .from("whatsapp_messages")
+        .update({
+          meta_message_id: result.metaMessageId,
+          attempts: attemptNumber,
+          credits_used: 0,
+          category: result.category,
+          template_name: result.templateName,
+          sender_mode: "managed",
+          next_attempt_at: null,
+          locked_at: null,
+        })
+        .eq("id", row.id);
+      // A very fast webhook can move the row to delivered/read before this
+      // response write lands. Persist send metadata unconditionally above,
+      // then advance to sent only from a pre-send state so we never walk a
+      // callback backwards.
+      await supabase
+        .from("whatsapp_messages")
+        .update({ status: "sent", sent_at: nowIso })
+        .eq("id", row.id)
+        .in("status", ["queued", "processing"]);
+      console.info("[owner-whatsapp] notification sent", {
+        organizationId: row.organization_id,
+        notificationType: row.notification_type,
+        messageId: row.id,
+      });
+      return { outcome: "sent", messageId: result.metaMessageId };
+    } catch (error) {
+      if (error instanceof OwnerNotificationSkipError) {
+        console.info("[owner-whatsapp] notification skipped", {
+          organizationId: row.organization_id,
+          notificationType: row.notification_type,
+          messageId: row.id,
+          reason: error.reason,
+        });
+        return skip(error.message, false, error.reason);
+      }
+      const code = error instanceof MetaGraphError ? error.code : undefined;
+      const message = error instanceof MetaGraphError
+        ? describeMetaError(code, error.message)
+        : "Couldn't send this owner WhatsApp notification.";
+      const codeString = code === undefined ? null : String(code);
+      console.error("[owner-whatsapp] notification send failed", {
+        organizationId: row.organization_id,
+        notificationType: row.notification_type,
+        messageId: row.id,
+        errorCode: codeString,
+        retryable: isTransientMetaError(code),
+      });
+      if (attemptNumber < row.max_attempts && isTransientMetaError(code)) {
+        // A timeout/network exception is ambiguous: Meta may have accepted
+        // the message even though its response was lost. Give the signed
+        // callback-data webhook time to reconcile the row before retrying.
+        return retry(message, codeString, code === undefined ? 5 * 60 * 1000 : computeBackoffMs(attemptNumber));
+      }
+      return fail(message, codeString);
+    }
+  }
 
   // Re-checked at dispatch time, not just at enqueue: a member can opt out
   // of WhatsApp between the day this reminder was queued and the moment it

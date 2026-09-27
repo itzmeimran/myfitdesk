@@ -1037,6 +1037,46 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["whatsapp_integrations"]["Insert"]>;
         Relationships: [];
       };
+      owner_whatsapp_automation_settings: {
+        Row: {
+          organization_id: string;
+          daily_brief_enabled: boolean;
+          daily_brief_time: string;
+          inactivity_alerts_enabled: boolean;
+          low_credit_alerts_enabled: boolean;
+          low_credit_thresholds: number[];
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          organization_id: string;
+          daily_brief_enabled?: boolean;
+          daily_brief_time?: string;
+          inactivity_alerts_enabled?: boolean;
+          low_credit_alerts_enabled?: boolean;
+          low_credit_thresholds?: number[];
+        };
+        Update: Partial<Database["public"]["Tables"]["owner_whatsapp_automation_settings"]["Insert"]>;
+        Relationships: [];
+      };
+      owner_activity_state: {
+        Row: {
+          organization_id: string;
+          owner_user_id: string;
+          last_active_at: string;
+          inactivity_cycle_started_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          organization_id: string;
+          owner_user_id: string;
+          last_active_at?: string;
+          inactivity_cycle_started_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["owner_activity_state"]["Insert"]>;
+        Relationships: [];
+      };
       /** migration 0076 — one row, platform-wide (id is always 'singleton').
        * Readable by any signed-in user (no tenant data); written only by the
        * cron routes' service-role client. */
@@ -1053,6 +1093,9 @@ export type Database = {
           // migration 0082
           managed_webhook_subscribed_at: string | null;
           managed_webhook_subscription_error: string | null;
+          last_owner_notification_scan_at: string | null;
+          last_owner_notification_queued: number | null;
+          last_owner_notification_skipped: number | null;
           updated_at: string;
         };
         Insert: {
@@ -1066,6 +1109,9 @@ export type Database = {
           last_queue_drain_batches?: number | null;
           managed_webhook_subscribed_at?: string | null;
           managed_webhook_subscription_error?: string | null;
+          last_owner_notification_scan_at?: string | null;
+          last_owner_notification_queued?: number | null;
+          last_owner_notification_skipped?: number | null;
           updated_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["whatsapp_platform_status"]["Insert"]>;
@@ -1095,7 +1141,7 @@ export type Database = {
           category: "utility" | "marketing" | "authentication";
           credits_used: number;
           payload: Record<string, unknown> | null;
-          origin: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "webhook_inbound";
+          origin: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "owner_notification" | "webhook_inbound";
           reminder_due_date: string | null;
           reminder_offset_days: number | null;
           subscription_id: string | null;
@@ -1110,6 +1156,13 @@ export type Database = {
           template_key: string | null;
           bulk_run_id: string | null;
           bulk_recipient_id: string | null;
+          recipient_user_id: string | null;
+          recipient_role: "owner" | "staff" | "trainer" | null;
+          notification_type: string | null;
+          scheduled_for: string | null;
+          idempotency_key: string | null;
+          deep_link: string | null;
+          web_fallback_url: string | null;
         };
         Insert: {
           id?: string;
@@ -1133,7 +1186,7 @@ export type Database = {
           category?: "utility" | "marketing" | "authentication";
           credits_used?: number;
           payload?: Record<string, unknown> | null;
-          origin?: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "webhook_inbound";
+          origin?: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "owner_notification" | "webhook_inbound";
           reminder_due_date?: string | null;
           reminder_offset_days?: number | null;
           subscription_id?: string | null;
@@ -1143,6 +1196,13 @@ export type Database = {
           template_key?: string | null;
           bulk_run_id?: string | null;
           bulk_recipient_id?: string | null;
+          recipient_user_id?: string | null;
+          recipient_role?: "owner" | "staff" | "trainer" | null;
+          notification_type?: string | null;
+          scheduled_for?: string | null;
+          idempotency_key?: string | null;
+          deep_link?: string | null;
+          web_fallback_url?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["whatsapp_messages"]["Insert"]>;
         Relationships: [];
@@ -2082,6 +2142,14 @@ export type Database = {
       };
       unread_notification_count: {
         Args: { p_org: string };
+        Returns: number;
+      };
+      touch_owner_activity: {
+        Args: { p_organization_id: string };
+        Returns: string;
+      };
+      enqueue_owner_whatsapp_notifications: {
+        Args: { p_jobs: Record<string, unknown>[] };
         Returns: number;
       };
       /** migration 0061 — one row per Financial Reports category, each

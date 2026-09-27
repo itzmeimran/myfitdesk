@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { formatE164ForDisplay } from "@/core/phone/normalize";
+import { safeDashboardReturnTo } from "@/core/auth/return-to";
 
 const FIELD =
-  "w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink placeholder:text-mute3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent";
+  "w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink placeholder:text-mute3 focus-visible:border-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent";
 
-export function WhatsAppLoginPanel({ onUseEmail }: { onUseEmail: () => void }) {
+export function WhatsAppLoginPanel({ onUseEmail, returnTo }: { onUseEmail: () => void; returnTo?: string }) {
+  const router = useRouter();
   const [step, setStep] = useState<"phone" | "otp">("phone");
   const [localPhone, setLocalPhone] = useState("");
   const [digits, setDigits] = useState(["", "", "", "", "", ""]);
@@ -57,7 +60,8 @@ export function WhatsAppLoginPanel({ onUseEmail }: { onUseEmail: () => void }) {
       });
       const body = (await response.json()) as { error?: string };
       if (!response.ok) throw new Error(body.error ?? "That code couldn't be verified.");
-      window.location.assign("/dashboard");
+      router.replace(safeDashboardReturnTo(returnTo));
+      router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "That code couldn't be verified.");
       setDigits(["", "", "", "", "", ""]);
@@ -137,7 +141,7 @@ export function WhatsAppLoginPanel({ onUseEmail }: { onUseEmail: () => void }) {
                 onKeyDown={(event) => {
                   if (event.key === "Backspace" && !digits[index] && index > 0) refs.current[index - 1]?.focus();
                 }}
-                className="aspect-square min-w-0 border-[1.5px] border-ink bg-paper text-center text-lg font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+                className="aspect-square min-w-0 border-[1.5px] border-ink bg-paper text-center text-lg font-bold focus-visible:border-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
                 disabled={pending}
               />
             ))}

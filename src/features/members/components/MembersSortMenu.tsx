@@ -39,7 +39,7 @@ export function MembersSortMenu() {
       onChange={pick}
       aria-label="Sort by"
       size="compact"
-      className="w-[150px] flex-shrink-0"
+      className="col-span-2 min-w-0 sm:col-span-1 sm:w-[150px] sm:flex-shrink-0"
     />
   );
 }

@@ -1,0 +1,365 @@
+/**
+ * Pure edge-matrix coverage for the Gym Owner WhatsApp automation.
+ * Database constraints/RLS are verified separately by the Supabase reset;
+ * existing WhatsApp suites cover queue retries and webhook state changes.
+ */
+process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://test.supabase.co";
+process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??= "sb_publishable_test";
+process.env.SUPABASE_SECRET_KEY ??= "sb_secret_test";
+process.env.WHATSAPP_MANAGED_WABA_ID ??= "managed-waba-test";
+process.env.WHATSAPP_MANAGED_PHONE_NUMBER_ID ??= "managed-phone-test";
+process.env.WHATSAPP_MANAGED_ACCESS_TOKEN ??= "managed-token-test";
+
+import assert from "node:assert/strict";
+import { createFakeSupabase } from "./lib/fake-supabase.mjs";
+
+const {
+  calendarDayDifference,
+  currentCreditThreshold,
+  currentInactivityMilestone,
+  isWithinDeliveryWindow,
+  localDateParts,
+  ownerNotificationKeys,
+  subscriptionReminderStage,
+  subscriptionReminderStatus,
+} = await import("@/features/owner-notifications/rules");
+const { buildTodaySummary, buildYesterdaySummary } = await import("@/features/owner-notifications/daily-brief");
+const { dispatchOwnerNotificationToMeta, OwnerNotificationSkipError } = await import("@/features/owner-notifications/dispatch");
+const { parseWhatsAppWebhookPayload } = await import("@/features/whatsapp/server/webhook");
+
+function test(name, fn) {
+  try {
+    fn();
+    console.log(`  ✓ ${name}`);
+  } catch (error) {
+    console.error(`  ✗ ${name}`);
+    throw error;
+  }
+}
+
+async function asyncTest(name, fn) {
+  try {
+    await fn();
+    console.log(`  ✓ ${name}`);
+  } catch (error) {
+    console.error(`  ✗ ${name}`);
+    throw error;
+  }
+}
+
+console.log("\nGym Owner WhatsApp automation");
+
+test("daily brief includes non-zero business metrics", () => {
+  const text = buildYesterdaySummary({
+    collectionsMinor: 125000,
+    paymentsReceived: 3,
+    newMembers: 2,
+    renewals: 1,
+    productSalesMinor: 15000,
+    expensesMinor: 40000,
+    newLeads: 4,
+    leadsConverted: 1,
+  });
+  assert.match(text, /Collections/);
+  assert.match(text, /Payments received: 3/);
+  assert.match(text, /Membership renewals: 1/);
+  assert.match(text, /Leads converted: 1/);
+});
+
+test("zero-activity yesterday uses the exact fallback", () => {
+  assert.equal(
+    buildYesterdaySummary({
+      collectionsMinor: 0,
+      paymentsReceived: 0,
+      newMembers: 0,
+      renewals: 0,
+      productSalesMinor: 0,
+      expensesMinor: 0,
+      newLeads: 0,
+      leadsConverted: 0,
+    }),
+    "No major activity recorded yesterday.",
+  );
+});
+
+test("no action today uses the exact fallback", () => {
+  assert.equal(
+    buildTodaySummary({ expiring: [], expiredCount: 0, leadFollowUps: 0, lowInventory: 0 }),
+    "✅ No important actions require your attention today.",
+  );
+});
+
+test("one expiring member includes safe phone and plan fallbacks", () => {
+  const text = buildTodaySummary({
+    expiring: [{ name: "Asha", phone: null, plan: null }],
+    expiredCount: 0,
+    leadFollowUps: 0,
+    lowInventory: 0,
+  });
+  assert.match(text, /Memberships expiring today: 1/);
+  assert.match(text, /Asha — Phone unavailable — Plan unavailable/);
+});
+
+test("more than five expiring members are capped with a remaining count", () => {
+  const expiring = Array.from({ length: 8 }, (_, index) => ({
+    name: `Member ${index + 1}`,
+    phone: null,
+    plan: "Monthly",
+  }));
+  const text = buildTodaySummary({ expiring, expiredCount: 2, leadFollowUps: 3, lowInventory: 1 });
+  assert.match(text, /\+3 more members/);
+  assert.doesNotMatch(text, /Member 6/);
+  assert.match(text, /Members already expired: 2/);
+  assert.match(text, /Lead follow-ups due: 3/);
+  assert.match(text, /Low inventory alerts: 1/);
+});
+
+test("timezone calculation crosses UTC midnight correctly", () => {
+  const instant = new Date("2026-09-27T20:00:00.000Z");
+  assert.deepEqual(localDateParts(instant, "Asia/Kolkata"), { date: "2026-09-28", minutes: 90 });
+  assert.deepEqual(localDateParts(instant, "America/New_York"), { date: "2026-09-27", minutes: 960 });
+  assert.equal(isWithinDeliveryWindow(new Date("2026-09-27T02:45:00.000Z"), "Asia/Kolkata", "08:00:00"), true);
+  assert.equal(isWithinDeliveryWindow(new Date("2026-09-27T01:45:00.000Z"), "Asia/Kolkata", "08:00:00"), false);
+});
+
+test("subscription reminders occur only at 3, 2, 1 and 0 local days", () => {
+  assert.deepEqual([4, 3, 2, 1, 0, -1].map(subscriptionReminderStage), [null, "3_days", "2_days", "1_day", "expiry_day", null]);
+  assert.equal(subscriptionReminderStatus("1_day"), "1 day remaining");
+  assert.equal(subscriptionReminderStatus("expiry_day"), "Expires today");
+  assert.equal(calendarDayDifference("2026-09-27", "2026-09-30"), 3);
+});
+
+test("credit alerts choose one most-urgent band and recharge changes the cycle key", () => {
+  const thresholds = [100, 50, 20, 0];
+  assert.equal(currentCreditThreshold(101, thresholds), null);
+  assert.equal(currentCreditThreshold(100, thresholds), 100);
+  assert.equal(currentCreditThreshold(49, thresholds), 50);
+  assert.equal(currentCreditThreshold(19, thresholds), 20);
+  assert.equal(currentCreditThreshold(0, thresholds), 0);
+  assert.notEqual(
+    ownerNotificationKeys.lowCredits("org-a", 500, 50),
+    ownerNotificationKeys.lowCredits("org-a", 700, 50),
+  );
+});
+
+test("inactivity selects one reached milestone and a new activity cycle gets a new key", () => {
+  assert.equal(currentInactivityMilestone(2), null);
+  assert.equal(currentInactivityMilestone(3), 3);
+  assert.equal(currentInactivityMilestone(8), 7);
+  assert.equal(currentInactivityMilestone(30), 14);
+  assert.notEqual(
+    ownerNotificationKeys.inactivity("org-a", "owner-a", "cycle-1", 3),
+    ownerNotificationKeys.inactivity("org-a", "owner-a", "cycle-2", 3),
+  );
+});
+
+test("idempotency keys are stable for retries and tenant-isolated", () => {
+  const first = ownerNotificationKeys.dailyBrief("org-a", "2026-09-27");
+  assert.equal(first, ownerNotificationKeys.dailyBrief("org-a", "2026-09-27"));
+  assert.notEqual(first, ownerNotificationKeys.dailyBrief("org-b", "2026-09-27"));
+  assert.notEqual(first, ownerNotificationKeys.dailyBrief("org-a", "2026-09-28"));
+  assert.notEqual(
+    ownerNotificationKeys.subscriptionExpiry("org-a", "2026-09-30", "3_days"),
+    ownerNotificationKeys.subscriptionExpiry("org-a", "2026-09-30", "2_days"),
+  );
+});
+
+let liveTemplateStatus = "APPROVED";
+let liveTemplateCategory = "UTILITY";
+let sentMessageCount = 0;
+let lastSendRequestBody = null;
+globalThis.fetch = async (url, init = {}) => {
+  const href = String(url);
+  if (href.includes("/message_templates?")) {
+    const name = new URL(href).searchParams.get("name");
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({
+        data: [{
+          name,
+          status: liveTemplateStatus,
+          category: liveTemplateCategory,
+          language: "en",
+          parameter_format: "POSITIONAL",
+          components: [{ type: "BODY", text: "Owner update" }],
+        }],
+      }),
+    };
+  }
+  if (href.includes("/subscribed_apps")) {
+    return { ok: true, status: 200, json: async () => ({ success: true }) };
+  }
+  if (href.includes("/messages") && init.method === "POST") {
+    sentMessageCount += 1;
+    lastSendRequestBody = JSON.parse(String(init.body));
+    return { ok: true, status: 200, json: async () => ({ messages: [{ id: `wamid.owner-${sentMessageCount}` }] }) };
+  }
+  throw new Error(`Unexpected Graph request: ${href}`);
+};
+
+function dispatchSeed(overrides = {}) {
+  return createFakeSupabase({
+    organizations: [{ id: "org-a", name: "Iron Yard", deletion_requested_at: null }],
+    staff_memberships: [{
+      organization_id: "org-a",
+      user_id: "owner-a",
+      role: "owner",
+      first_name: "Asha",
+      last_name: "Patel",
+      phone_e164: "+919876543210",
+      access_status: "active",
+      deletion_requested_at: null,
+    }],
+    organization_subscriptions: [{
+      organization_id: "org-a",
+      status: "active",
+      current_period_end: "2026-09-30T18:29:59.000Z",
+      package_id: "plan-a",
+      platform_packages: { name: "Growth" },
+    }],
+    owner_activity_state: [{
+      organization_id: "org-a",
+      owner_user_id: "owner-a",
+      last_active_at: "2026-09-20T00:00:00.000Z",
+      inactivity_cycle_started_at: "cycle-a",
+    }],
+    whatsapp_credit_balances: [{ organization_id: "org-a", balance: 19, purchased_total: 500, used_total: 481 }],
+    whatsapp_messages: [{ id: "message-a", organization_id: "org-a", category: "utility" }],
+    whatsapp_platform_status: [],
+    ...overrides,
+  });
+}
+
+function queuedRow(type, payload, overrides = {}) {
+  return {
+    id: "message-a",
+    organization_id: "org-a",
+    recipient_user_id: "owner-a",
+    phone_number_e164: "+919876543210",
+    notification_type: type,
+    template_name: type,
+    payload,
+    deep_link: "https://app.myfitdesk.com/dashboard",
+    web_fallback_url: "https://app.myfitdesk.com/dashboard",
+    ...overrides,
+  };
+}
+
+async function expectSkip(reason, work) {
+  await assert.rejects(work, (error) => error instanceof OwnerNotificationSkipError && error.reason === reason);
+}
+
+await asyncTest("pending and rejected templates are explicit permanent skips", async () => {
+  liveTemplateStatus = "PENDING";
+  await expectSkip("TEMPLATE_NOT_APPROVED", () => dispatchOwnerNotificationToMeta(
+    dispatchSeed(),
+    queuedRow("subscription_expiry_reminder", { expectedPeriodEnd: "2026-09-30T18:29:59.000Z" }),
+  ));
+  liveTemplateStatus = "REJECTED";
+  await expectSkip("TEMPLATE_REJECTED", () => dispatchOwnerNotificationToMeta(
+    dispatchSeed(),
+    queuedRow("subscription_expiry_reminder", { expectedPeriodEnd: "2026-09-30T18:29:59.000Z" }),
+  ));
+});
+
+await asyncTest("invalid owner phone is rejected before any Meta send", async () => {
+  liveTemplateStatus = "APPROVED";
+  const supabase = dispatchSeed();
+  supabase.db.tables.staff_memberships[0].phone_e164 = "not-a-phone";
+  const before = sentMessageCount;
+  await expectSkip("INVALID_OWNER_PHONE", () => dispatchOwnerNotificationToMeta(
+    supabase,
+    queuedRow("subscription_expiry_reminder", { expectedPeriodEnd: "2026-09-30T18:29:59.000Z" }),
+  ));
+  assert.equal(sentMessageCount, before);
+});
+
+await asyncTest("subscription date changes suppress the already queued stage", async () => {
+  liveTemplateStatus = "APPROVED";
+  await expectSkip("SUBSCRIPTION_RENEWED", () => dispatchOwnerNotificationToMeta(
+    dispatchSeed(),
+    queuedRow("subscription_expiry_reminder", {
+      expectedPeriodEnd: "2026-09-29T18:29:59.000Z",
+      expiryDate: "2026-09-30",
+      status: "1 day remaining",
+    }),
+  ));
+});
+
+await asyncTest("recharge suppresses an old credit-cycle alert", async () => {
+  liveTemplateStatus = "APPROVED";
+  await expectSkip("CREDITS_RECHARGED", () => dispatchOwnerNotificationToMeta(
+    dispatchSeed(),
+    queuedRow("whatsapp_credits_low", { threshold: 20, creditCycle: 400 }),
+  ));
+});
+
+await asyncTest("expired subscriptions suppress inactivity reminders", async () => {
+  liveTemplateStatus = "APPROVED";
+  const supabase = dispatchSeed();
+  supabase.db.tables.organization_subscriptions[0].current_period_end = "2020-01-01T00:00:00.000Z";
+  await expectSkip("ACCOUNT_INELIGIBLE", () => dispatchOwnerNotificationToMeta(
+    supabase,
+    queuedRow("owner_inactivity_reminder", { cycleStartedAt: "cycle-a", milestone: 7, timeZone: "Asia/Kolkata" }),
+  ));
+});
+
+await asyncTest("recipient lookup cannot cross tenant boundaries", async () => {
+  liveTemplateStatus = "APPROVED";
+  const supabase = dispatchSeed();
+  supabase.db.tables.staff_memberships.push({
+    organization_id: "org-b",
+    user_id: "owner-b",
+    role: "owner",
+    first_name: "Other",
+    last_name: "Owner",
+    phone_e164: "+919999999999",
+    access_status: "active",
+    deletion_requested_at: null,
+  });
+  await expectSkip("ACCOUNT_INELIGIBLE", () => dispatchOwnerNotificationToMeta(
+    supabase,
+    queuedRow("subscription_expiry_reminder", { expectedPeriodEnd: "2026-09-30T18:29:59.000Z" }, { recipient_user_id: "owner-b" }),
+  ));
+});
+
+await asyncTest("approved Meta category is recorded live and owner sends use zero customer-credit logic", async () => {
+  liveTemplateStatus = "APPROVED";
+  liveTemplateCategory = "MARKETING";
+  const supabase = dispatchSeed();
+  const result = await dispatchOwnerNotificationToMeta(
+    supabase,
+    queuedRow("subscription_expiry_reminder", {
+      expectedPeriodEnd: "2026-09-30T18:29:59.000Z",
+      expiryDate: "2026-10-01",
+      status: "3 days remaining",
+    }),
+  );
+  assert.equal(result.category, "marketing");
+  assert.match(result.metaMessageId, /^wamid\.owner-/);
+  assert.equal(supabase.db.tables.whatsapp_messages[0].category, "marketing");
+  assert.equal((supabase.db.tables.whatsapp_credit_transactions ?? []).length, 0);
+  assert.equal(lastSendRequestBody.biz_opaque_callback_data, "message-a");
+});
+
+test("signed status payloads retain opaque queue-row reconciliation data", () => {
+  const { statuses } = parseWhatsAppWebhookPayload({
+    entry: [{
+      changes: [{
+        value: {
+          metadata: { phone_number_id: "managed-phone-test" },
+          statuses: [{
+            id: "wamid.owner-callback",
+            status: "delivered",
+            timestamp: "1790524800",
+            biz_opaque_callback_data: "8b31e8da-dd56-4dbc-989d-dd68ad20e276",
+          }],
+        },
+      }],
+    }],
+  });
+  assert.equal(statuses[0].callbackData, "8b31e8da-dd56-4dbc-989d-dd68ad20e276");
+});
+
+console.log("\nAll owner automation edge-matrix checks passed.\n");

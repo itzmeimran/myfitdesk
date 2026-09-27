@@ -46,6 +46,8 @@ export function MessageDetailSheet({ message, children, className }: { message: 
             <Row label="Recipient" value={message.memberName ?? "—"} />
             <Row label="Phone number" value={message.phoneNumberE164} mono />
             <Row label="Template" value={message.templateName ?? "—"} />
+            {message.notificationType ? <Row label="Notification type" value={message.notificationType.replaceAll("_", " ")} /> : null}
+            {message.recipientRole ? <Row label="Recipient role" value={message.recipientRole} /> : null}
             <Row label="Template category" value={CATEGORY_LABEL[message.category]} />
             <Row label="Trigger source" value={ORIGIN_LABEL[message.origin]} />
             <Row label="Sender mode" value={message.senderMode ? SENDER_MODE_LABEL[message.senderMode] : "Not yet recorded"} />

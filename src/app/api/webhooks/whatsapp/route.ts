@@ -94,7 +94,7 @@ export async function POST(request: NextRequest) {
   const { data: statusMessages, error: statusLookupError } = statusMessageIds.length
     ? await supabase
         .from("whatsapp_messages")
-        .select("organization_id, meta_message_id")
+        .select("id, organization_id, meta_message_id")
         .in("meta_message_id", statusMessageIds)
     : { data: [], error: null };
   if (statusLookupError) {
@@ -103,6 +103,37 @@ export async function POST(request: NextRequest) {
   const orgIdByMetaMessageId = new Map(
     (statusMessages ?? []).flatMap((row) => (row.meta_message_id ? [[row.meta_message_id, row.organization_id] as const] : [])),
   );
+  const rowIdByMetaMessageId = new Map(
+    (statusMessages ?? []).flatMap((row) => (row.meta_message_id ? [[row.meta_message_id, row.id] as const] : [])),
+  );
+
+  // Owner sends put the durable queue-row UUID in Meta's opaque callback
+  // field. This closes the worker-crash gap: if Meta accepted the message
+  // but the process died before saving its returned message ID, the signed
+  // webhook can still attach that ID and advance the exact row rather than
+  // leaving it to be retried as an apparently unsent job.
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const callbackRowIds = [
+    ...new Set(statuses.map((status) => status.callbackData).filter((value): value is string => Boolean(value && UUID.test(value)))),
+  ];
+  const { data: callbackRows, error: callbackLookupError } = callbackRowIds.length
+    ? await supabase
+        .from("whatsapp_messages")
+        .select("id, organization_id")
+        .eq("origin", "owner_notification")
+        .in("id", callbackRowIds)
+    : { data: [], error: null };
+  if (callbackLookupError) {
+    console.error("Failed to resolve owner WhatsApp callback rows", callbackLookupError.message);
+  }
+  const callbackRowById = new Map((callbackRows ?? []).map((row) => [row.id, row]));
+  for (const status of statuses) {
+    if (!status.callbackData) continue;
+    const row = callbackRowById.get(status.callbackData);
+    if (!row) continue;
+    orgIdByMetaMessageId.set(status.metaMessageId, row.organization_id);
+    rowIdByMetaMessageId.set(status.metaMessageId, row.id);
+  }
 
   // Best-effort "last webhook received" stamp for the Health section. The
   // message-id lookup adds managed-sender organizations; phone-number lookup
@@ -136,6 +167,8 @@ export async function POST(request: NextRequest) {
     // otherwise walk the message backwards and make the history lie about
     // what the member actually did.
     const update: WhatsAppMessageUpdate = {};
+    const targetRowId = rowIdByMetaMessageId.get(status.metaMessageId);
+    if (targetRowId) update.meta_message_id = status.metaMessageId;
     if (status.status === "sent") update.sent_at = status.timestamp;
     if (status.status === "delivered") update.delivered_at = status.timestamp;
     if (status.status === "read") update.read_at = status.timestamp;
@@ -151,10 +184,10 @@ export async function POST(request: NextRequest) {
     const forward = supabase
       .from("whatsapp_messages")
       .update({ ...update, status: status.status })
-      .eq("organization_id", organizationId)
-      .eq("meta_message_id", status.metaMessageId);
+      .eq("organization_id", organizationId);
+    const targetedForward = targetRowId ? forward.eq("id", targetRowId) : forward.eq("meta_message_id", status.metaMessageId);
 
-    const { data: advanced, error } = await (overwritable ? forward.in("status", overwritable) : forward).select("id");
+    const { data: advanced, error } = await (overwritable ? targetedForward.in("status", overwritable) : targetedForward).select("id");
 
     if (error) {
       console.error(
@@ -173,7 +206,7 @@ export async function POST(request: NextRequest) {
         .from("whatsapp_messages")
         .update(update)
         .eq("organization_id", organizationId)
-        .eq("meta_message_id", status.metaMessageId);
+        .eq(targetRowId ? "id" : "meta_message_id", targetRowId ?? status.metaMessageId);
       if (stampError) {
         console.error(
           `Failed to record WhatsApp ${status.status} timestamp for message ${status.metaMessageId}`,

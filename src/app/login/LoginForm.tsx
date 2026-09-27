@@ -25,7 +25,7 @@ const RESEND_COOLDOWN_SECONDS = 30;
 // (that's what `:focus-visible` exists for), so nothing needs to suppress
 // it here.
 const FIELD_CLASS =
-  "w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink transition-colors placeholder:text-mute3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60";
+  "w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink transition-colors placeholder:text-mute3 focus-visible:border-transparent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-60";
 
 /**
  * Shown in place of the generic error banner when signIn() reports
@@ -105,9 +105,11 @@ function UnverifiedEmailNotice({ email }: { email: string }) {
 export function LoginForm({
   authErrorMessage,
   sessionExpired = false,
+  returnTo,
 }: {
   authErrorMessage: string | null;
   sessionExpired?: boolean;
+  returnTo?: string;
 }) {
   const [state, formAction, pending] = useActionState(signIn, initialState);
   const [capsLockOn, setCapsLockOn] = useState(false);
@@ -137,13 +139,14 @@ export function LoginForm({
         </div>
 
         {whatsAppMode ? (
-          <WhatsAppLoginPanel onUseEmail={() => setWhatsAppMode(false)} />
+          <WhatsAppLoginPanel onUseEmail={() => setWhatsAppMode(false)} returnTo={returnTo} />
         ) : <form
           action={formAction}
           aria-busy={pending}
           className="flex flex-col gap-4 p-6 sm:p-7"
           autoComplete="on"
         >
+          <input type="hidden" name="returnTo" value={returnTo ?? "/dashboard"} />
           {authErrorMessage ? (
             <p
               role="alert"

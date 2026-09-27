@@ -10,6 +10,9 @@ import { nextDailyCronRunIso, WHATSAPP_REMINDERS_CRON_UTC, formatIst } from "@/f
 import { SectionHeading } from "@/components/SectionHeading";
 import { WhatsAppReminderSettingsForm } from "@/features/whatsapp/components/WhatsAppReminderSettingsForm";
 import { ExpiredReminderToggle } from "@/features/expiry-watch/components/ExpiredReminderToggle";
+import { OwnerAutomationSettingsForm } from "@/features/owner-notifications/components/OwnerAutomationSettingsForm";
+import { DevelopmentTriggers } from "@/features/owner-notifications/components/DevelopmentTriggers";
+import { OWNER_NOTIFICATION_TEMPLATES, type OwnerNotificationType } from "@/features/owner-notifications/config";
 
 function formatDateTime(iso: string | null): string {
   if (!iso) return "Never yet";
@@ -18,9 +21,9 @@ function formatDateTime(iso: string | null): string {
 
 /**
  * Every automated WhatsApp flow this app actually has, one card each (spec
- * section 4) — nothing invented for a flow that isn't built. There are
- * exactly three today: the before-expiry ladder, the post-expiry notice, and
- * the payment receipt; anything else (birthday wishes, etc.) is explicitly
+ * section 4) — nothing invented for a flow that isn't built. Owner-assistant
+ * flows live beside the member expiry and receipt automations; anything else
+ * (birthday wishes, etc.) is explicitly
  * marked "Not built yet" rather than left silently absent, which would read
  * as "I forgot this" rather than "this doesn't exist".
  */
@@ -36,10 +39,30 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
       ]),
     "dashboard/whatsapp/automations",
   );
-  const [failedCount, lastReceiptAt] = await Promise.all([
+  const [failedCount, lastReceiptAt, ownerSettingsResult, ownerHistoryResult] = await Promise.all([
     countReminderFailuresSince(supabase, organizationId, integration?.lastReminderScanAt ?? null),
     getLastAutoReceiptAt(supabase, organizationId),
+    supabase
+      .from("owner_whatsapp_automation_settings")
+      .select("daily_brief_enabled, daily_brief_time, inactivity_alerts_enabled, low_credit_alerts_enabled")
+      .eq("organization_id", organizationId)
+      .maybeSingle(),
+    supabase
+      .from("whatsapp_messages")
+      .select("notification_type, status, created_at, error_code")
+      .eq("organization_id", organizationId)
+      .eq("origin", "owner_notification")
+      .order("created_at", { ascending: false })
+      .limit(50),
   ]);
+  const ownerSettings = ownerSettingsResult.data;
+  const latestOwnerNotification = new Map<OwnerNotificationType, { status: string; createdAt: string; errorCode: string | null }>();
+  for (const row of ownerHistoryResult.data ?? []) {
+    const type = row.notification_type as OwnerNotificationType | null;
+    if (type && !latestOwnerNotification.has(type)) {
+      latestOwnerNotification.set(type, { status: row.status, createdAt: row.created_at, errorCode: row.error_code });
+    }
+  }
 
   const automation = automationStatusLabel(autoState);
   const ladderTemplate = WHATSAPP_TEMPLATES.membership_expiry;
@@ -63,6 +86,43 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
 
   return (
     <div className="flex flex-col gap-6">
+      <OwnerAutomationSettingsForm
+        dailyBriefEnabled={ownerSettings?.daily_brief_enabled ?? true}
+        dailyBriefTime={ownerSettings?.daily_brief_time ?? "08:00:00"}
+        inactivityAlertsEnabled={ownerSettings?.inactivity_alerts_enabled ?? true}
+        lowCreditAlertsEnabled={ownerSettings?.low_credit_alerts_enabled ?? true}
+      />
+
+      <div className="flex flex-col gap-3.5">
+        <SectionHeading label="Gym Owner Assistant" />
+        <OwnerFlowCard
+          type="daily_breif"
+          active={ownerSettings?.daily_brief_enabled ?? true}
+          description="A timezone-aware morning summary of yesterday's activity and today's actions. Requires a positive WhatsApp balance, but deducts no customer credits."
+          latest={latestOwnerNotification.get("daily_breif")}
+        />
+        <OwnerFlowCard
+          type="subscription_expiry_reminder"
+          active
+          description="System-critical MyFitDesk subscription reminders at 3, 2, 1 and 0 days. Renewal is re-checked immediately before send."
+          latest={latestOwnerNotification.get("subscription_expiry_reminder")}
+        />
+        <OwnerFlowCard
+          type="owner_inactivity_reminder"
+          active={ownerSettings?.inactivity_alerts_enabled ?? true}
+          description="One reminder at 3, 7 and 14 inactive days, resetting after the owner returns to the dashboard."
+          latest={latestOwnerNotification.get("owner_inactivity_reminder")}
+        />
+        <OwnerFlowCard
+          type="whatsapp_credits_low"
+          active={ownerSettings?.low_credit_alerts_enabled ?? true}
+          description="One alert per 100, 50, 20 and 0-credit band. Purchasing credits starts a new threshold cycle."
+          latest={latestOwnerNotification.get("whatsapp_credits_low")}
+        />
+      </div>
+
+      {process.env.NODE_ENV !== "production" ? <DevelopmentTriggers /> : null}
+
       <WhatsAppReminderSettingsForm
         autoNotifications={integration?.autoNotificationsEnabled ?? false}
         enabled={integration?.expiryReminderEnabled ?? false}
@@ -134,6 +194,39 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
           Not available yet — shown here so it&apos;s clear these are planned ideas, not automations that are
           silently failing.
         </p>
+      </div>
+    </div>
+  );
+}
+
+function OwnerFlowCard({
+  type,
+  active,
+  description,
+  latest,
+}: {
+  type: OwnerNotificationType;
+  active: boolean;
+  description: string;
+  latest?: { status: string; createdAt: string; errorCode: string | null };
+}) {
+  const template = OWNER_NOTIFICATION_TEMPLATES[type];
+  return (
+    <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className={`flex items-center gap-2 text-[12px] font-bold ${active ? "text-positive" : "text-mute"}`}>
+          <span aria-hidden className={`h-2 w-2 ${active ? "bg-positive" : "bg-mute3"}`} />
+          {active ? "Active" : "Off"}
+        </span>
+        <span className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-mute">0 customer credits</span>
+      </div>
+      <p className="text-[12px] leading-relaxed text-mute">{description}</p>
+      <div className="grid grid-cols-2 gap-3 text-[11.5px] sm:grid-cols-3">
+        <Field label="Template" value={template.templateName} mono />
+        <Field label="Category" value="Read live from Meta" />
+        <Field label="Last queued" value={latest ? formatDateTime(latest.createdAt) : "Never yet"} />
+        <Field label="Last state" value={latest?.status ?? "—"} />
+        {latest?.errorCode ? <Field label="Skip / error" value={latest.errorCode} tone="warn" /> : null}
       </div>
     </div>
   );

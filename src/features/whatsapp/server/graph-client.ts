@@ -256,6 +256,33 @@ export async function getWhatsAppTemplateMetadata(params: {
   templateName: string;
   preferredLanguage?: string;
 }): Promise<WhatsAppTemplateMetadata> {
+  const template = await getWhatsAppTemplateMetadataAnyStatus({ ...params, approvedOnly: true });
+  if (template.status.toUpperCase() !== "APPROVED") {
+    throw new MetaGraphError(
+      `The WhatsApp template "${params.templateName}" is ${template.status.toUpperCase()}, not APPROVED.`,
+      132001,
+    );
+  }
+  return template;
+}
+
+/**
+ * Live metadata for a template even when it is pending, rejected, paused or
+ * disabled. Owner automations use this before enqueue dispatch so an
+ * unavailable template becomes an explicit, diagnosable skip rather than a
+ * blind send attempt. Category also comes from this live definition; this is
+ * especially important for subscription_expiry_reminder, which Meta may
+ * classify as MARKETING.
+ */
+export async function getWhatsAppTemplateMetadataAnyStatus(params: {
+  wabaId: string;
+  accessToken: string;
+  templateName: string;
+  preferredLanguage?: string;
+  /** Internal compatibility switch used by the existing approved-only
+   * sender so a pending preferred language cannot hide an approved variant. */
+  approvedOnly?: boolean;
+}): Promise<WhatsAppTemplateMetadata> {
   const query = new URLSearchParams({
     // category is required by the OTP sender's fail-closed AUTHENTICATION
     // check. Omitting it made every otherwise-valid login_otp lookup parse
@@ -269,7 +296,9 @@ export async function getWhatsAppTemplateMetadata(params: {
   });
   const rows = Array.isArray(json.data) ? (json.data as Array<Record<string, unknown>>) : [];
   const matching = rows.filter(
-    (row) => row.name === params.templateName && String(row.status ?? "").toUpperCase() === "APPROVED",
+    (row) =>
+      row.name === params.templateName &&
+      (!params.approvedOnly || String(row.status ?? "").toUpperCase() === "APPROVED"),
   );
   const row =
     matching.find((candidate) => candidate.language === params.preferredLanguage) ??
@@ -278,7 +307,7 @@ export async function getWhatsAppTemplateMetadata(params: {
 
   if (!row) {
     throw new MetaGraphError(
-      `The approved WhatsApp template "${params.templateName}" was not found on the configured managed WABA.`,
+      `The WhatsApp template "${params.templateName}" was not found on the configured managed WABA.`,
       132001,
     );
   }
@@ -337,6 +366,13 @@ export async function sendTemplateMessage(params: {
   languageCode: string;
   bodyParameters: string[];
   headerImageId?: string;
+  /** Dynamic URL-button suffix for button index 0. Omit for templates whose
+   * HTTPS URL is fully static in WhatsApp Manager. */
+  urlButtonParameter?: string;
+  /** Returned unchanged in Meta status webhooks. Owner queue rows use their
+   * durable row ID so a webhook can reconcile a send even if the worker
+   * exits after Meta accepts it but before the response is persisted. */
+  bizOpaqueCallbackData?: string;
 }): Promise<{ metaMessageId: string }> {
   const components: Record<string, unknown>[] = [];
   if (params.headerImageId) {
@@ -344,6 +380,14 @@ export async function sendTemplateMessage(params: {
   }
   if (params.bodyParameters.length) {
     components.push({ type: "body", parameters: params.bodyParameters.map((text) => ({ type: "text", text })) });
+  }
+  if (params.urlButtonParameter !== undefined) {
+    components.push({
+      type: "button",
+      sub_type: "url",
+      index: "0",
+      parameters: [{ type: "text", text: params.urlButtonParameter }],
+    });
   }
 
   const json = await graphFetch(`/${params.phoneNumberId}/messages`, {
@@ -353,6 +397,7 @@ export async function sendTemplateMessage(params: {
       messaging_product: "whatsapp",
       to: params.to,
       type: "template",
+      ...(params.bizOpaqueCallbackData ? { biz_opaque_callback_data: params.bizOpaqueCallbackData } : {}),
       template: {
         name: params.templateName,
         language: { code: params.languageCode },
@@ -396,6 +441,8 @@ export async function sendNamedTemplateMessage(params: {
    * `ManagedTemplateMapping.headerImage` in meta-managed-templates.ts).
    * Omitted for every other named-parameter template. */
   headerImageId?: string;
+  urlButtonParameter?: string;
+  bizOpaqueCallbackData?: string;
 }): Promise<{ metaMessageId: string }> {
   const components: Record<string, unknown>[] = [];
   if (params.headerImageId) {
@@ -412,6 +459,14 @@ export async function sendNamedTemplateMessage(params: {
       text,
     })),
   });
+  if (params.urlButtonParameter !== undefined) {
+    components.push({
+      type: "button",
+      sub_type: "url",
+      index: "0",
+      parameters: [{ type: "text", text: params.urlButtonParameter }],
+    });
+  }
 
   const json = await graphFetch(`/${params.phoneNumberId}/messages`, {
     method: "POST",
@@ -420,6 +475,7 @@ export async function sendNamedTemplateMessage(params: {
       messaging_product: "whatsapp",
       to: params.to,
       type: "template",
+      ...(params.bizOpaqueCallbackData ? { biz_opaque_callback_data: params.bizOpaqueCallbackData } : {}),
       template: {
         name: params.templateName,
         language: { code: params.languageCode },

@@ -73,6 +73,14 @@ const serverEnvSchema = z.object({
   // them still behaves safely.
   WHATSAPP_QUEUE_BATCH_SIZE: z.coerce.number().int().positive().max(200).optional(),
   WHATSAPP_QUEUE_MAX_BATCHES_PER_RUN: z.coerce.number().int().positive().max(200).optional(),
+  // Canonical HTTPS origin used in Meta template buttons. Because the same
+  // URL must remain a valid browser fallback and may also be claimed by
+  // Android App Links / iOS Universal Links, custom schemes are rejected.
+  MYFITDESK_APP_BASE_URL: z
+    .string()
+    .url()
+    .refine((value) => new URL(value).protocol === "https:", "Must use HTTPS")
+    .optional(),
   // MyFitDesk's OWN Razorpay account — used to bill gym owners for their
   // SaaS package (features/billing/). This is the production path for that
   // flow, not a fallback.
@@ -194,6 +202,7 @@ const parsed = serverEnvSchema.safeParse({
   CRON_SECRET: process.env.CRON_SECRET,
   WHATSAPP_QUEUE_BATCH_SIZE: process.env.WHATSAPP_QUEUE_BATCH_SIZE,
   WHATSAPP_QUEUE_MAX_BATCHES_PER_RUN: process.env.WHATSAPP_QUEUE_MAX_BATCHES_PER_RUN,
+  MYFITDESK_APP_BASE_URL: process.env.MYFITDESK_APP_BASE_URL,
   RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID,
   RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET,
   RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET,
@@ -249,6 +258,7 @@ export const serverEnv = {
   CRON_SECRET: parsed.data.CRON_SECRET,
   WHATSAPP_QUEUE_BATCH_SIZE: parsed.data.WHATSAPP_QUEUE_BATCH_SIZE,
   WHATSAPP_QUEUE_MAX_BATCHES_PER_RUN: parsed.data.WHATSAPP_QUEUE_MAX_BATCHES_PER_RUN,
+  MYFITDESK_APP_BASE_URL: parsed.data.MYFITDESK_APP_BASE_URL,
   RAZORPAY_KEY_ID: parsed.data.RAZORPAY_KEY_ID,
   RAZORPAY_KEY_SECRET: parsed.data.RAZORPAY_KEY_SECRET,
   RAZORPAY_WEBHOOK_SECRET: parsed.data.RAZORPAY_WEBHOOK_SECRET,

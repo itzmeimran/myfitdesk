@@ -26,6 +26,7 @@ import {
   CardIcon,
   CancelIcon,
   MembersIcon,
+  WhatsAppIcon,
 } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
@@ -64,6 +65,12 @@ const inputClass =
 
 function fieldClass(invalid: boolean): string {
   return `${inputClass} ${invalid ? "border-accent" : "border-line"}`;
+}
+
+function welcomeWhatsAppUrl(firstName: string, localPhone: string): string {
+  const digits = localPhone.replace(/\D/g, "").slice(-10);
+  const text = `Hi ${firstName}, welcome! We'll share your plan and payment details shortly.`;
+  return `https://wa.me/91${digits}?text=${encodeURIComponent(text)}`;
 }
 
 function Section({
@@ -177,6 +184,7 @@ export function AddMemberForm({
   const [fullName, setFullName] = useState(prefillName);
   const [phone, setPhone] = useState(prefillPhone);
   const [email, setEmail] = useState(prefillEmail);
+  const [sendWelcome, setSendWelcome] = useState(false);
   const [gender, setGender] = useState<"male" | "female" | null>(prefillGender);
   const [branchId, setBranchId] = useState(defaultBranchId);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
@@ -190,6 +198,8 @@ export function AddMemberForm({
 
   const [memberId, setMemberId] = useState<string | null>(null);
   const [doneName, setDoneName] = useState("");
+  const [welcomeUrl, setWelcomeUrl] = useState<string | null>(null);
+  const welcomeOpenedRef = useRef(false);
 
   const [planId, setPlanId] = useState(() => (plans.some((p) => p.id === prefillPlanId) ? prefillPlanId : ""));
   const [startDate, setStartDate] = useState(todayIsoDate());
@@ -298,6 +308,7 @@ export function AddMemberForm({
     setFullName("");
     setPhone("");
     setEmail("");
+    setSendWelcome(false);
     setGender(null);
     setBranchId(defaultBranchId);
     setAvatarFile(null);
@@ -307,6 +318,8 @@ export function AddMemberForm({
     setIdCardName(null);
     setMemberId(null);
     setDoneName("");
+    setWelcomeUrl(null);
+    welcomeOpenedRef.current = false;
     setPlanId("");
     setStartDate(todayIsoDate());
     setTrainerId("");
@@ -342,6 +355,18 @@ export function AddMemberForm({
 
     setError(null);
     setInvalidField(null);
+    // Mobile browsers only allow a new tab to be created directly inside
+    // the user's submit gesture. Reserve it before the first await, then
+    // navigate it only after the member really exists. The success screen
+    // also renders the same URL as a normal link in case a popup blocker
+    // still refuses this window.
+    const shouldOpenWelcome = sendWelcome && !memberId && !welcomeOpenedRef.current;
+    const welcomeWindow = shouldOpenWelcome ? window.open("", "_blank") : null;
+    if (welcomeWindow) {
+      welcomeWindow.opener = null;
+      welcomeWindow.document.title = "Opening WhatsApp…";
+      welcomeWindow.document.body.textContent = "Saving the member before opening WhatsApp…";
+    }
     setPending(true);
     try {
       // Step 1 of the old wizard. Skipped on a retry after a later failure —
@@ -360,12 +385,21 @@ export function AddMemberForm({
         if (gender) fd.set("gender", gender);
         const result = await createMember({ error: null }, fd);
         if (result.error || !result.memberId) {
+          welcomeWindow?.close();
           setError(result.error ?? "Couldn't add this member.");
           return;
         }
         createdId = result.memberId;
         setMemberId(createdId);
         setDoneName(trimmedName);
+
+        if (shouldOpenWelcome) {
+          const firstName = trimmedName.split(/\s+/)[0] ?? trimmedName;
+          const url = welcomeWhatsAppUrl(firstName, phone);
+          setWelcomeUrl(url);
+          welcomeOpenedRef.current = true;
+          if (welcomeWindow && !welcomeWindow.closed) welcomeWindow.location.replace(url);
+        }
 
         // Uploaded only now that a real member id exists (replaceMemberAvatar
         // needs one, for both the storage path and the ownership check). The
@@ -427,6 +461,7 @@ export function AddMemberForm({
         paymentRecorded: paid,
       });
     } catch {
+      if (!welcomeOpenedRef.current) welcomeWindow?.close();
       setError(
         memberId
           ? "Couldn't record the membership/payment — check your connection and try again."
@@ -463,6 +498,17 @@ export function AddMemberForm({
               : "Member added — sell them a membership any time from their profile."}
           </p>
           <div className="mt-2 flex w-full flex-col gap-2">
+            {welcomeUrl ? (
+              <a
+                href={welcomeUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="press-scale flex items-center justify-center gap-2 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
+              >
+                <WhatsAppIcon size={ICON_SIZE.button} aria-hidden />
+                Open welcome message
+              </a>
+            ) : null}
             {memberId ? (
               <Link
                 href={`/dashboard/members/${memberId}${branchSuffix}`}
@@ -622,6 +668,14 @@ export function AddMemberForm({
           className={fieldClass(false)}
         />
       </label>
+      <div className="border-t border-line pt-3">
+        <Toggle
+          checked={sendWelcome}
+          onChange={setSendWelcome}
+          label="Send welcome message"
+          hint="Opens WhatsApp after the member is saved"
+        />
+      </div>
     </Section>
   );
 

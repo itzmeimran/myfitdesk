@@ -191,35 +191,35 @@ export default async function PaymentsPage({
         <form
           action="/dashboard/payments"
           method="GET"
-          className="flex flex-wrap items-center gap-2"
+          className="grid w-full min-w-0 grid-cols-1 gap-2 sm:w-auto sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
         >
           <input type="hidden" name="branch" value={ctx.currentBranch.id} />
           {duesOnly ? <input type="hidden" name="dues" value="1" /> : null}
           {method ? <input type="hidden" name="method" value={method} /> : null}
           <input type="hidden" name="range" value="custom" />
-          <label className="flex items-center gap-1.5 text-[11px] text-mute">
+          <label className="flex min-w-0 flex-col gap-1 text-[11px] text-mute">
             From
             <input
               type="date"
               name="from"
               defaultValue={sp.range === "custom" ? sp.from : undefined}
               max={sp.range === "custom" ? sp.to : undefined}
-              className="min-h-[36px] border-[1.5px] border-line bg-paper px-2 text-[12px] outline-none focus:border-ink"
+              className="min-h-[36px] w-full min-w-0 border-[1.5px] border-line bg-paper px-2 text-[12px] outline-none focus:border-ink"
             />
           </label>
-          <label className="flex items-center gap-1.5 text-[11px] text-mute">
+          <label className="flex min-w-0 flex-col gap-1 text-[11px] text-mute">
             To
             <input
               type="date"
               name="to"
               defaultValue={sp.range === "custom" ? sp.to : undefined}
               min={sp.range === "custom" ? sp.from : undefined}
-              className="min-h-[36px] border-[1.5px] border-line bg-paper px-2 text-[12px] outline-none focus:border-ink"
+              className="min-h-[36px] w-full min-w-0 border-[1.5px] border-line bg-paper px-2 text-[12px] outline-none focus:border-ink"
             />
           </label>
           <button
             type="submit"
-            className="flex min-h-[36px] items-center justify-center border-[1.5px] border-ink bg-ink px-3.5 text-[11.5px] font-bold text-paper transition-colors hover:bg-paper hover:text-ink"
+            className="flex min-h-[36px] w-full items-center justify-center border-[1.5px] border-ink bg-ink px-3.5 text-[11.5px] font-bold text-paper transition-colors hover:bg-paper hover:text-ink sm:w-auto"
           >
             Apply
           </button>
