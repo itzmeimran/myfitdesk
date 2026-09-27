@@ -44,7 +44,7 @@ export function PhoneInputIN({
    * person has touched it (e.g. re-rendering a form after a failed submit). */
   error,
   prefixClassName = "flex flex-shrink-0 items-center border-[1.5px] border-r-0 border-line bg-sand px-3 text-[13px] font-bold text-mute2",
-  inputClassName = "min-w-0 flex-1 border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink",
+  inputClassName = "min-w-0 flex-1 border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] text-ink outline-none focus:border-ink",
 }: {
   name: string;
   value?: string;

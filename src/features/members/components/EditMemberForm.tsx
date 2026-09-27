@@ -84,7 +84,7 @@ export function EditMemberForm({
           onChange={(e) => setFirstNameValue(e.target.value)}
           autoComplete="given-name"
           required
-          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
+          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] text-ink outline-none focus:border-ink"
         />
       </label>
       <label className="flex flex-col gap-1.5">
@@ -96,7 +96,7 @@ export function EditMemberForm({
           value={lastNameValue}
           onChange={(e) => setLastNameValue(e.target.value)}
           autoComplete="family-name"
-          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
+          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] text-ink outline-none focus:border-ink"
         />
       </label>
       <label className="flex flex-col gap-1.5">
@@ -116,7 +116,7 @@ export function EditMemberForm({
           onChange={(e) => setEmailValue(e.target.value)}
           autoComplete="email"
           placeholder="for receipts"
-          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
+          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] text-ink outline-none focus:border-ink"
         />
       </label>
       <div className="flex flex-col gap-1.5">
