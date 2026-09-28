@@ -94,12 +94,19 @@ export async function listExpiryWatchMembers(
     // A frozen term is paused, never expiring or expired, whatever its
     // end_date reads. A cancelled term never reaches here — pickCurrentTerm
     // only ever returns active/frozen/expired rows.
+    //
+    // This used to also require current.status === "expired" for the
+    // Expired branch — but nothing in this app ever flips a row's stored
+    // `status` from "active" to "expired" (see deriveMembershipStatus's own
+    // doc comment in core/membership/status.ts); a genuinely lapsed term's
+    // DB status is still "active", only its *derived* status reads
+    // "Expired". That extra check was therefore never true for any real
+    // member, which silently emptied "Recently expired" on this page while
+    // the Overview tile (built on isLapsedTerm, which already accounts for
+    // this) kept counting them correctly — exactly the Overview/Expiry
+    // Watch mismatch this was reported as.
     const status = deriveMemberStatus(terms, todayIso);
-    if (
-      current &&
-      ((current.status === "active" && status === "Expiring") ||
-        (current.status === "expired" && status === "Expired"))
-    ) {
+    if (current && (status === "Expiring" || status === "Expired")) {
       currentTermsByMember.set(m.id, current);
     }
   }
