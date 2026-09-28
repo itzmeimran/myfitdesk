@@ -39,10 +39,11 @@ set payload = coalesce(wm.payload, '{}'::jsonb) || jsonb_build_object(
   )
 )
 from public.member_subscriptions ms
-join public.members m on m.id = ms.member_id
-join public.organizations o on o.id = wm.organization_id
+join public.members m on m.id = ms.member_id,
+public.organizations o
 where wm.template_name = 'membership_expiry'
   and wm.subscription_id = ms.id
+  and o.id = wm.organization_id
   and wm.status in ('failed', 'skipped')
   and (wm.payload -> 'namedVariables') is null;
 
@@ -59,10 +60,11 @@ set payload = coalesce(wm.payload, '{}'::jsonb) || jsonb_build_object(
   )
 )
 from public.member_subscriptions ms
-join public.members m on m.id = ms.member_id
-join public.organizations o on o.id = wm.organization_id
+join public.members m on m.id = ms.member_id,
+public.organizations o
 where wm.template_name = 'membership_expired'
   and wm.subscription_id = ms.id
+  and o.id = wm.organization_id
   and wm.status in ('failed', 'skipped')
   and (wm.payload -> 'namedVariables') is null;
 
