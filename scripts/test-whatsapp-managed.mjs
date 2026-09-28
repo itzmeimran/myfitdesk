@@ -174,17 +174,13 @@ await test("3: neither WABA connected nor managed configured -> mode 'none'", as
 
 // ── Meta template mapping layer ─────────────────────────────────────────────
 
-await test("4: every managed template is approved except the pending expired-notice, and the three production mappings have internal keys", async () => {
-  // 16 of 17 are confirmed approved by the gym owner — status no longer
+await test("4: every managed template is approved, and the three production mappings have internal keys", async () => {
+  // All 17 are confirmed approved by the gym owner — status no longer
   // discriminates "has real evidence of its variable shape" from "doesn't"
   // (internalKey does that now, see test 5). membership_expiry_reminder,
   // membership_payment_receipt and membership_expired are the three
-  // mappings with confirmed internal counterparts and parameter names;
-  // membership_expired is `pending` until Meta approval is confirmed
-  // (see test 7).
-  const pending = MANAGED_TEMPLATE_CATALOG.filter((m) => m.status === "pending");
-  assert.deepEqual(pending.map((m) => m.metaTemplateName), ["membership_expired"]);
-  assert.equal(MANAGED_TEMPLATE_CATALOG.filter((m) => m.status === "approved").length, MANAGED_TEMPLATE_CATALOG.length - 1);
+  // mappings with confirmed internal counterparts and parameter names.
+  assert.equal(MANAGED_TEMPLATE_CATALOG.every((m) => m.status === "approved"), true);
   const withInternalKey = MANAGED_TEMPLATE_CATALOG.filter((m) => m.internalKey !== null);
   assert.equal(withInternalKey.length, 3);
   const expiry = findManagedMappingForInternalKey("membership_expiry");
@@ -206,9 +202,8 @@ await test("5: every mapping without a real internal key is genuinely unsendable
   // this app's WhatsAppTemplateKey values maps to them (internalKey: null).
   // Marking them approved was a display-only change; this asserts the real
   // send path still can't reach them and nothing invented a parameter shape
-  // this app has no evidence for. (Unchanged at 15 despite the new
-  // membership_expired entry — that one HAS an internalKey, so it
-  // never fell into this bucket; see test 7.)
+  // this app has no evidence for. membership_expired is excluded from this
+  // bucket (it has a real internalKey — see test 7), regardless of status.
   const withoutInternalKey = MANAGED_TEMPLATE_CATALOG.filter((m) => m.internalKey === null);
   assert.equal(withoutInternalKey.length, 15);
   for (const mapping of withoutInternalKey) {
@@ -218,9 +213,7 @@ await test("5: every mapping without a real internal key is genuinely unsendable
   // No WhatsAppTemplateKey in this app resolves to any of these 15 — the
   // structural guarantee that keeps "approved" from being reachable by an
   // actual send: findManagedMappingForInternalKey only ever returns a
-  // mapping whose internalKey is non-null. membership_expired is
-  // deliberately excluded from this list now (see test 7) — it DOES resolve,
-  // just not to a sendable mapping yet.
+  // mapping whose internalKey is non-null.
   for (const key of ["welcome_member", "membership_renewal", "membership_due", "payment_reminder"]) {
     const found = findManagedMappingForInternalKey(key);
     assert.equal(found, null, key);
@@ -329,17 +322,12 @@ await test("6: gym_timing_change is classified MARKETING, not utility", async ()
   assert.equal(mapping.metaCategory, "marketing");
 });
 
-await test("7: membership_due has no managed-WABA mapping at all; membership_expired has one but it's not sendable until approved", async () => {
+await test("7: membership_due has no managed-WABA mapping at all; membership_expired is approved and sendable", async () => {
   assert.equal(findManagedMappingForInternalKey("membership_due"), null);
   const expired = findManagedMappingForInternalKey("membership_expired");
   assert.notEqual(expired, null);
-  assert.equal(expired.status, "pending");
-  // The whole point of shipping this as "pending": a send attempt must
-  // still be refused (with a clear "waiting for approval" error, not
-  // "unavailable") until the status is flipped to "approved" by hand once
-  // Meta approval is confirmed — never inferred from the template merely
-  // existing in this catalog.
-  assert.equal(isManagedTemplateSendable(expired), false);
+  assert.equal(expired.status, "approved");
+  assert.equal(isManagedTemplateSendable(expired), true);
 });
 
 // ── resolveTemplatePayload (pure) ───────────────────────────────────────────
