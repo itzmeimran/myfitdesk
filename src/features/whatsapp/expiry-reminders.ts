@@ -262,7 +262,7 @@ export async function enqueueExpiredRemindersForOrganization(
 
   const { data: subs, error: subsError } = await supabase
     .from("member_subscriptions")
-    .select("id, member_id, group_id, end_date")
+    .select("id, member_id, group_id, end_date, plan_name_snapshot")
     .eq("organization_id", org.id)
     .eq("status", "active")
     .is("deleted_at", null)
@@ -314,6 +314,7 @@ export async function enqueueExpiredRemindersForOrganization(
     }
 
     const memberName = [member.first_name, member.last_name].filter(Boolean).join(" ") || "there";
+    const formattedDate = formatIsoDateForDisplay(sub.end_date);
     const outcome = await enqueueWhatsAppReminder(supabase, {
       organizationId: org.id,
       memberId: sub.member_id,
@@ -322,7 +323,24 @@ export async function enqueueExpiredRemindersForOrganization(
       reminderDueDate: sub.end_date,
       offsetDays: -RECENTLY_EXPIRED_DAYS,
       templateKey: "membership_expired",
-      variables: [memberName, org.name, formatIsoDateForDisplay(sub.end_date)],
+      // Positional — used verbatim by a gym's own connected WABA (whatever
+      // it named its own "membership expired"-purposed template).
+      variables: [memberName, org.name, formattedDate],
+      // Named — used if this org's sender resolves to MyFitDesk's managed
+      // WABA. This call previously only supplied `variables` above, which is
+      // exactly why every managed-sender expired-notice failed: the managed
+      // template registry (meta-managed-templates.ts) speaks named
+      // parameters, and resolveTemplatePayload refuses a named-format
+      // mapping with no namedVariables at all rather than guess an order.
+      // Same 5-key shape as the before-expiry ladder's own call just above,
+      // matching the approved membership_expired_notice template.
+      namedVariables: {
+        name: memberName,
+        plan_name: sub.plan_name_snapshot,
+        gym_name: org.name,
+        date: formattedDate,
+        contact_gym_name: org.name,
+      },
     });
 
     if (outcome === "queued") {
