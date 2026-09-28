@@ -8,12 +8,13 @@ import {
   type StaffMembershipRow,
 } from "@/features/staff/queries";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { revokeInvitation, resendTeamInvitation, setTeamAccessStatus } from "./actions";
+import { revokeInvitation, setTeamAccessStatus } from "./actions";
 import { EditStaffMemberSheet } from "./EditStaffMemberSheet";
 import { ResetStaffLoginPasswordSheet } from "./ResetStaffLoginPasswordSheet";
 import { AddTeamMemberSheet } from "./AddTeamMemberSheet";
+import { ResendTeamInvitationForm } from "./ResendTeamInvitationForm";
 import { SubmitButton } from "@/components/SubmitButton";
-import { RefreshIcon, RejectIcon, SendIcon } from "@/core/ui/icons";
+import { RefreshIcon, RejectIcon } from "@/core/ui/icons";
 import { displayName, realName } from "@/core/text/display-name";
 import { statusPillClass } from "@/core/ui/status-style";
 import { formatE164ForDisplay } from "@/core/phone/normalize";
@@ -194,12 +195,7 @@ export default async function StaffPage({
                     />
                     {s.username ? <ResetStaffLoginPasswordSheet membershipId={s.id} name={name} /> : null}
                     {s.access_status === "invite_pending" ? (
-                      <form action={resendTeamInvitation}>
-                        <input type="hidden" name="membershipId" value={s.id} />
-                        <SubmitButton icon={SendIcon} pendingLabel="Sending…" className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-ink hover:text-ink">
-                          Resend WhatsApp Invite
-                        </SubmitButton>
-                      </form>
+                      <ResendTeamInvitationForm membershipId={s.id} />
                     ) : null}
                     <form action={setTeamAccessStatus}>
                       <input type="hidden" name="membershipId" value={s.id} />

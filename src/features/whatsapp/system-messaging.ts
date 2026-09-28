@@ -7,12 +7,14 @@ import {
   getTemplateBodyParameterNames,
   getTemplateBodyParameterCount,
   getWhatsAppTemplateMetadata,
+  MetaGraphError,
   sendAuthenticationTemplateMessage,
   sendNamedTemplateMessage,
   sendTemplateMessage,
   type WhatsAppTemplateMetadata,
 } from "@/features/whatsapp/server/graph-client";
 import { WHATSAPP_SYSTEM_TEMPLATES } from "@/features/whatsapp/templates";
+import { describeMetaError } from "@/features/whatsapp/errors";
 
 type InvitationValues = {
   memberName: string;
@@ -112,9 +114,37 @@ function memberInvitationNamedValues(names: string[], values: InvitationValues):
   return Object.fromEntries(names.map((name) => [name, aliases[name]]));
 }
 
+/** A safe, actionable message for the owner-facing create/resend UI. */
+export function describeMemberInvitationError(error: unknown): string {
+  if (error instanceof MetaGraphError) {
+    return describeMetaError(error.code);
+  }
+  if (error instanceof Error) {
+    if (error.message.includes("managed WhatsApp sender is not fully configured")) {
+      return "MyFitDesk's WhatsApp sender isn't fully configured yet. Contact support before retrying.";
+    }
+    if (error.message.includes("member_invitation template")) {
+      return "The WhatsApp invitation template isn't configured correctly. Contact support before retrying.";
+    }
+  }
+  return "WhatsApp couldn't send this invitation right now. Try again shortly.";
+}
+
 export async function sendMemberInvitation(input: InvitationValues & { to: string }) {
   const sender = requireManagedSender();
-  await ensureManagedWebhookSubscription(sender);
+  // Webhook subscription lets us observe delivery receipts, but it is not a
+  // prerequisite for Meta to accept an outbound message. The regular managed
+  // send path already treats this as best-effort; invitations must do the
+  // same, otherwise a webhook permission/configuration issue blocks both the
+  // initial invite and every resend even when the messages endpoint works.
+  try {
+    await ensureManagedWebhookSubscription(sender);
+  } catch (error) {
+    console.error(
+      "Failed to subscribe the managed WhatsApp WABA before sending a team invitation",
+      error instanceof Error ? error.message : error,
+    );
+  }
   const template = await getWhatsAppTemplateMetadata({
     wabaId: sender.wabaId,
     accessToken: sender.accessToken,

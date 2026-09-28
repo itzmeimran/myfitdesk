@@ -50,7 +50,7 @@ const {
   getTemplateBodyParameterNames,
   templateHasImageHeader,
 } = await import("@/features/whatsapp/server/graph-client");
-const { sendLoginOtp } = await import("@/features/whatsapp/system-messaging");
+const { sendLoginOtp, sendMemberInvitation } = await import("@/features/whatsapp/system-messaging");
 
 // ── A programmable fake for graph.facebook.com ─────────────────────────────
 
@@ -58,6 +58,7 @@ const metaQueue = [];
 let lastMetaRequest = null;
 let metaRequestHistory = [];
 let subscriptionRequestCount = 0;
+let failSubscription = false;
 
 function queueMetaSuccess(id = "wamid.test") {
   queueMetaJson({ messages: [{ id }] });
@@ -73,6 +74,13 @@ globalThis.fetch = async (url, init) => {
   // the queued response or replace the captured request for the actual send.
   if (String(url).endsWith("/subscribed_apps")) {
     subscriptionRequestCount += 1;
+    if (failSubscription) {
+      return {
+        ok: false,
+        status: 403,
+        json: async () => ({ error: { message: "Missing webhook permission", code: 200 } }),
+      };
+    }
     return { ok: true, status: 200, json: async () => ({ success: true }) };
   }
   lastMetaRequest = { url, body: init?.body ? JSON.parse(init.body) : null, headers: init?.headers };
@@ -114,6 +122,7 @@ async function test(name, fn) {
   lastMetaRequest = null;
   metaRequestHistory = [];
   subscriptionRequestCount = 0;
+  failSubscription = false;
   globalThis.__testRateLimitAllow = true;
   try {
     await fn();
@@ -315,6 +324,62 @@ await test("5d: login OTP skips webhook setup and caches its validated template"
   assert.equal(metaRequestHistory.length, 1, "warm path should submit directly to Meta");
   assert.match(metaRequestHistory[0].url, /managed-phone-1\/messages$/);
   assert.equal(metaRequestHistory[0].body.template.components[0].parameters[0].text, "654321");
+});
+
+await test("5e: team invitation still sends when webhook subscription setup fails", async () => {
+  const savedWabaId = serverEnv.WHATSAPP_MANAGED_WABA_ID;
+  serverEnv.WHATSAPP_MANAGED_WABA_ID = "managed-waba-invitation-test";
+  failSubscription = true;
+  queueMetaJson({
+    data: [
+      {
+        name: "member_invitation",
+        language: "en_US",
+        status: "APPROVED",
+        category: "UTILITY",
+        parameter_format: "NAMED",
+        components: [
+          {
+            type: "BODY",
+            text: "Hi {{member_name}}, {{gym_name}} invited you as {{role}} at {{branch_name}}.",
+          },
+        ],
+      },
+    ],
+  });
+  queueMetaSuccess("wamid.invitation");
+
+  const originalConsoleError = console.error;
+  console.error = () => {};
+  try {
+    const sent = await sendMemberInvitation({
+      to: "+919876543210",
+      memberName: "Priya Shah",
+      gymName: "Northside Gym",
+      role: "Trainer",
+      branchName: "Main Branch",
+    });
+
+    assert.equal(sent.metaMessageId, "wamid.invitation");
+    assert.equal(subscriptionRequestCount, 1);
+    assert.equal(metaRequestHistory.length, 2, "template lookup and message send should continue after setup failure");
+    assert.match(metaRequestHistory[1].url, /managed-phone-1\/messages$/);
+    assert.deepEqual(
+      metaRequestHistory[1].body.template.components[0].parameters.map((parameter) => [
+        parameter.parameter_name,
+        parameter.text,
+      ]),
+      [
+        ["member_name", "Priya Shah"],
+        ["gym_name", "Northside Gym"],
+        ["role", "Trainer"],
+        ["branch_name", "Main Branch"],
+      ],
+    );
+  } finally {
+    console.error = originalConsoleError;
+    serverEnv.WHATSAPP_MANAGED_WABA_ID = savedWabaId;
+  }
 });
 
 await test("6: gym_timing_change is classified MARKETING, not utility", async () => {
