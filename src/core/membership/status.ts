@@ -9,14 +9,16 @@ export const EXPIRING_SOON_DAYS = 7;
  * of `EXPIRING_SOON_DAYS`/the org's own grace period — this is a fixed,
  * short "did this person actually fall through the cracks" window, not a
  * billing/grace concept, and deliberately short so the message still reads
- * as timely.
+ * as timely. Owner decision, 2026-09-28: 1 day after expiry, not 2 — the
+ * whole point of the before-expiry ladder + this message is to reach a
+ * member while it's still fresh.
  *
  * This used to also be the *display* window for "recently expired" lists
  * (the Expiry Watch page, the Overview tiles) — split out into
  * `RECENTLY_EXPIRED_DISPLAY_DAYS` below because those two purposes want
- * different numbers: a message two days late is fine, a list of expired
- * members that forgets everyone who lapsed more than two days ago is not. */
-export const RECENTLY_EXPIRED_DAYS = 2;
+ * different numbers: a message a day late is fine, a list of expired
+ * members that forgets everyone who lapsed more than a day ago is not. */
+export const RECENTLY_EXPIRED_DAYS = 1;
 
 /** How many days back the app looks when *showing* a list or count of
  * expired/lapsed members — the Overview "Expired" tile, the "Lapsed

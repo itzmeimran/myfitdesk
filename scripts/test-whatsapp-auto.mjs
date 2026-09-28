@@ -787,8 +787,8 @@ await test("EXP1: a membership that lapsed the configured number of days ago get
   assert.equal(msg.status, "queued");
 });
 
-await test("EXP2: not yet at the window — lapsed only 1 day ago — gets nothing", async () => {
-  const supabase = build([{ id: "m1", daysOut: -1 }]);
+await test("EXP2: not yet at the window — expired today, 0 days ago — gets nothing", async () => {
+  const supabase = build([{ id: "m1", daysOut: 0 }]);
   const summary = await enqueueExpiredRemindersForOrganization(supabase, ORG_ROW);
   assert.equal(summary.queued, 0);
   assert.equal(expiredFor(supabase).length, 0);
