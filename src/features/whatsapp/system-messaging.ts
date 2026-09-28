@@ -19,6 +19,7 @@ import { describeMetaError } from "@/features/whatsapp/errors";
 type InvitationValues = {
   memberName: string;
   gymName: string;
+  inviterName: string;
   role: string;
   branchName: string;
 };
@@ -97,8 +98,12 @@ function memberInvitationNamedValues(names: string[], values: InvitationValues):
     team_member_name: values.memberName,
     staff_name: values.memberName,
     gym_name: values.gymName,
-    inviter_name: values.gymName,
-    gym_inviter_name: values.gymName,
+    // The production template calls the person who added the member
+    // `invitee_name`, even though that person is grammatically the inviter.
+    // Support both spellings and send the authenticated owner's name.
+    invitee_name: values.inviterName,
+    inviter_name: values.inviterName,
+    gym_inviter_name: values.inviterName,
     organization_name: values.gymName,
     business_name: values.gymName,
     role: values.role,

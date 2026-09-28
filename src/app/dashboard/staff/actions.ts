@@ -313,6 +313,7 @@ export async function addTeamMember(
       to: phone,
       memberName: [parsed.data.firstName, parsed.data.lastName].filter(Boolean).join(" "),
       gymName: ctx.organization.name,
+      inviterName: displayName({ firstName: ctx.firstName, lastName: ctx.lastName, email: ctx.email }),
       role: parsed.data.role[0].toUpperCase() + parsed.data.role.slice(1),
       branchName,
     });
@@ -373,6 +374,7 @@ export async function resendTeamInvitation(
       to: member.phone_e164,
       memberName: [member.first_name, member.last_name].filter(Boolean).join(" ") || "Team member",
       gymName: ctx.organization.name,
+      inviterName: displayName({ firstName: ctx.firstName, lastName: ctx.lastName, email: ctx.email }),
       role: member.role[0].toUpperCase() + member.role.slice(1),
       branchName: member.branch_id
         ? ctx.branches.find((branch) => branch.id === member.branch_id)?.name ?? "Assigned branch"
