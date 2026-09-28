@@ -127,6 +127,31 @@ export const MANAGED_TEMPLATE_CATALOG: readonly ManagedTemplateMapping[] = [
     description: "Payment receipt with the full receipt card as its header image — approved.",
   },
   {
+    // Submitted to Meta but not yet confirmed approved — status is
+    // deliberately "pending" until that's confirmed, which is what keeps
+    // isManagedTemplateSendable() refusing to send it (a clear "waiting for
+    // Meta's approval" error) rather than attempting a send against a
+    // template that might still be rejected. Flip to "approved" once
+    // confirmed live in WhatsApp Manager — nothing else needs to change,
+    // since expiry-reminders.ts already builds exactly this named-variable
+    // shape (note: this template's date variable is `expired_on`, not
+    // `date` — that's this template's own name for it, independent of the
+    // before-expiry reminder's `date` above).
+    // Same literal name as templates.ts's own WHATSAPP_TEMPLATES.membership_expired
+    // (that one's a gym's-own-WABA fallback name, this one's the real Meta
+    // template on MyFitDesk's managed WABA) — coincidental, not a conflict,
+    // since the two are looked up through entirely separate maps and never
+    // cross-referenced by name.
+    metaTemplateName: "membership_expired",
+    metaCategory: "utility",
+    metaLanguage: "en",
+    status: "pending",
+    parameterFormat: "named",
+    namedParameters: ["name", "plan_name", "gym_name", "expired_on", "contact_gym_name"],
+    internalKey: "membership_expired",
+    description: "Membership expired notice — submitted, awaiting Meta approval.",
+  },
+  {
     metaTemplateName: "new_facility_equipment_alert",
     metaCategory: "marketing",
     metaLanguage: "en",

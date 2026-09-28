@@ -332,13 +332,17 @@ export async function enqueueExpiredRemindersForOrganization(
       // template registry (meta-managed-templates.ts) speaks named
       // parameters, and resolveTemplatePayload refuses a named-format
       // mapping with no namedVariables at all rather than guess an order.
-      // Same 5-key shape as the before-expiry ladder's own call just above,
-      // matching the approved membership_expired_notice template.
+      // Same 5-variable shape as the before-expiry ladder's own call just
+      // above, matching the "membership_expired" managed template exactly as
+      // created in Meta — note its date variable is named `expired_on`, not
+      // `date` (the before-expiry ladder's own template really does use
+      // `date` — the two are independent templates and don't have to agree
+      // on a variable's name, only this file has to know which is which).
       namedVariables: {
         name: memberName,
         plan_name: sub.plan_name_snapshot,
         gym_name: org.name,
-        date: formattedDate,
+        expired_on: formattedDate,
         contact_gym_name: org.name,
       },
     });
