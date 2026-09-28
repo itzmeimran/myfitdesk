@@ -118,7 +118,11 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Operations",
     icon: OperationsIcon,
     children: [
-      { href: "/dashboard/payments", label: "Payments", icon: PaymentsIcon },
+      // Owner+staff, matching payments_select (0025) — a trainer has zero
+      // payment access at all (trainer-roles audit #4), so the link is
+      // hidden the same way every other owner/staff-only screen already is
+      // rather than leading to a page RLS quietly empties out.
+      { href: "/dashboard/payments", label: "Payments", icon: PaymentsIcon, roles: ["owner", "staff"] },
       // Owner+staff, matching members_select — a tighter, per-member view of
       // exactly who is about to lapse or just did, with a one-tap manual
       // WhatsApp link plus the automated-message toggle (owner-only within

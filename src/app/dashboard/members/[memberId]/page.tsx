@@ -15,7 +15,7 @@ import { getProductImageUrls } from "@/core/storage/product-image-storage";
 import { listPaymentsForMember } from "@/features/payments/queries";
 import { listStaffDirectory } from "@/features/staff/queries";
 import { realName } from "@/core/text/display-name";
-import { canSeeFinancialReports } from "@/core/auth/permissions";
+import { canSeeFinancialReports, canHandlePayments } from "@/core/auth/permissions";
 import { methodLabel } from "@/features/payments/method-label";
 import { paymentDateLabel, differsByDay } from "@/features/payments/format-payment-date";
 import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
@@ -97,6 +97,15 @@ export default async function MemberDetailPage({
   );
   const idCardIsPdf = idCardDisplayUrl ? isPdfPath(idCardDisplayUrl) : false;
 
+  // P0.2/trainer-roles audit: a trainer has zero payment access — no read,
+  // no write, no aggregate (payments_select RLS, migration 0025). Resolving
+  // this once, before the batch below, is what lets the payment-context
+  // fetch itself be skipped for a trainer rather than run and then hidden —
+  // getMemberPaymentContext calls subscription_paid_minor, and even with
+  // that RPC now correctly gated (see migration 0093), there is no reason
+  // for a trainer's render to ask for payment data at all.
+  const canSeePayments = canHandlePayments(ctx.role);
+
   const [plans, subscriptions, groups, purchases, payments, staff, paymentGateway, paymentContext] =
     await withTransientRetry(
       supabase,
@@ -109,14 +118,19 @@ export default async function MemberDetailPage({
           // rather than falling back to "General".
           listPlanGroups(client, ctx.organization.id, ctx.currentBranch!.gym_id),
           listMemberProductPurchases(client, ctx.organization.id, memberId),
-          listPaymentsForMember(client, ctx.organization.id, memberId),
+          // RLS already returns nothing for a trainer here (payments_select),
+          // but skip the round trip outright rather than fetch-and-discard.
+          canSeePayments
+            ? listPaymentsForMember(client, ctx.organization.id, memberId)
+            : Promise.resolve([]),
           listStaffDirectory(client, ctx.organization.id),
           getPaymentGatewayIntegrationSummary(client, ctx.organization.id),
           // Where this member's next term belongs, what each of their terms still
           // owes, and which plans can be sold — resolved once, server-side, and
           // handed to every payment/renewal control on this page so they can't
-          // disagree about any of it.
-          getMemberPaymentContext(client, ctx, memberId),
+          // disagree about any of it. Trainer never sees the controls this
+          // feeds (see canSeePayments below), so it never needs to be asked.
+          canSeePayments ? getMemberPaymentContext(client, ctx, memberId) : Promise.resolve(null),
         ]),
       "dashboard/members/[memberId]: main batch",
     );
@@ -364,7 +378,12 @@ export default async function MemberDetailPage({
           </div>
         </div>
 
-        {currentSub && balanceDueForCurrentTermMinor > 0 ? (
+        {/* trainer-roles audit #2: a trainer gets no payment data at all
+            (payments_select RLS, migration 0025) — this figure is derived
+            from `payments` rows a trainer's session never receives, so it
+            must not render for them the way canSeeFinancialReports already
+            gates lifetime value further down this page. */}
+        {canSeePayments && currentSub && balanceDueForCurrentTermMinor > 0 ? (
           <span className="w-fit max-w-full truncate bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
             {formatMinor(balanceDueForCurrentTermMinor, currentSub.currency)} due
           </span>
@@ -394,14 +413,18 @@ export default async function MemberDetailPage({
         {currentSub ? (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <Detail label="Plan" value={currentSub.plan_name_snapshot} />
-            <Detail
-              label={balanceDueForCurrentTermMinor > 0 ? "Amount paid (partial)" : "Amount paid"}
-              value={
-                balanceDueForCurrentTermMinor > 0
-                  ? `${formatMinor(amountPaidForCurrentTermMinor, currentSub.currency)} of ${formatMinor(currentSub.agreed_price_minor, currentSub.currency)}`
-                  : formatMinor(amountPaidForCurrentTermMinor, currentSub.currency)
-              }
-            />
+            {/* trainer-roles audit #2: same gate as the "due" badge above —
+                a trainer never has payment data to show here. */}
+            {canSeePayments ? (
+              <Detail
+                label={balanceDueForCurrentTermMinor > 0 ? "Amount paid (partial)" : "Amount paid"}
+                value={
+                  balanceDueForCurrentTermMinor > 0
+                    ? `${formatMinor(amountPaidForCurrentTermMinor, currentSub.currency)} of ${formatMinor(currentSub.agreed_price_minor, currentSub.currency)}`
+                    : formatMinor(amountPaidForCurrentTermMinor, currentSub.currency)
+                }
+              />
+            ) : null}
             <Detail label="Membership period" value={periodLabel ?? "—"} sub={periodNote} wrap />
             {stateCard ? <Detail label={stateCard.label} value={stateCard.value} /> : null}
           </div>

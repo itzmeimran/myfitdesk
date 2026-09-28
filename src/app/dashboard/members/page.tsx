@@ -209,14 +209,21 @@ export default async function MembersPage({
         title="Members"
         actions={
           <>
-            {ctx.role !== "trainer" ? <ImportMembersSheet branchId={ctx.currentBranch.id} /> : null}
-            <Link
-              href={`/dashboard/members/new${branchSuffix}`}
-              className={BTN_PRIMARY}
-            >
-              <AddMemberIcon size={ICON_SIZE.button} aria-hidden />
-              Add member
-            </Link>
+            {/* trainer-roles audit #5: canManageMembers already existed for
+                this exact purpose (it already gates Import and the per-row
+                controls below) but was never applied to this button — a
+                trainer saw a working-looking "Add member" CTA that would
+                fail at members_insert RLS the moment it was submitted. */}
+            {canManageMembers ? <ImportMembersSheet branchId={ctx.currentBranch.id} /> : null}
+            {canManageMembers ? (
+              <Link
+                href={`/dashboard/members/new${branchSuffix}`}
+                className={BTN_PRIMARY}
+              >
+                <AddMemberIcon size={ICON_SIZE.button} aria-hidden />
+                Add member
+              </Link>
+            ) : null}
           </>
         }
       />

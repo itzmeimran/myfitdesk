@@ -20,6 +20,7 @@ import { PAYMENT_TARGETS, RENEWAL_MODES } from "@/features/payments/payment-targ
 import { createNotification } from "@/features/notifications/create-notification";
 import { materialiseRenewalIntent } from "@/features/subscriptions/renewal-intent";
 import { formatMinor, toMinorUnits } from "@/core/money/format";
+import { canHandlePayments } from "@/core/auth/permissions";
 import { MAX, lineField, moneyInputField } from "@/core/validation/limits";
 import { todayIsoInTimeZone, daysBetweenIso, LIVE_TERM_STATUSES } from "@/core/membership/status";
 
@@ -112,6 +113,13 @@ export async function recordMemberPayment(
   }
 
   const ctx = await getSessionContext();
+  // Mirrors the payments_insert RLS policy (is_owner_or_staff) — a trainer
+  // has zero payment access (trainer-roles audit #6). Every other write in
+  // this file (confirm/reject/refund) already re-checks its own role;
+  // recording a payment was the one path relying on RLS alone.
+  if (!canHandlePayments(ctx.role)) {
+    return { error: "Only an owner or staff member can record a payment." };
+  }
   // A lapsed MyFitDesk package puts the gym in read-only (see
   // core/auth/billing-guard.ts). Checked here, not just in the UI.
   const billingError = billingWriteError(ctx);

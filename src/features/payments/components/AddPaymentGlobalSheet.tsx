@@ -53,12 +53,23 @@ function asLocalPhoneDigits(query: string): string {
  * them, in the real Add-member wizard (embedded, not forked), seeded with
  * whatever was typed. A payment is never recorded against a member who
  * doesn't exist.
+ *
+ * `role` is required, not optional, on purpose (trainer-roles audit #3): a
+ * trainer has zero payment access (payments_select RLS, migration 0025), and
+ * this used to be the caller's job to remember — the desktop Overview button
+ * checked `role !== "trainer"` before rendering this component at all, but
+ * the mobile bottom-tab-bar and the Payments-page trigger both forgot to.
+ * Gating here instead means every current and future call site gets it for
+ * free; there is no "just render it" path left to fall into.
  */
 export function AddPaymentGlobalSheet({
+  role,
   label = "Add payment",
   className = "flex-shrink-0 border-none bg-ink px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.1em] text-hi",
   stacked = false,
 }: {
+  /** The signed-in session's role. Renders nothing at all for "trainer". */
+  role: string;
   label?: string;
   className?: string;
   /** Renders the trigger as icon-over-label instead of icon-beside-label —
@@ -150,6 +161,11 @@ export function AddPaymentGlobalSheet({
   const trimmedQuery = query.trim();
   const prefillPhone = asLocalPhoneDigits(trimmedQuery);
   const prefillName = prefillPhone ? "" : trimmedQuery;
+
+  // After every hook, so the Rules of Hooks hold regardless of role — a
+  // trainer simply gets no trigger button at all, on every surface this
+  // component is used from.
+  if (role === "trainer") return null;
 
   return (
     <>

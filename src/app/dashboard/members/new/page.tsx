@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { EmptyState } from "@/components/EmptyState";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
@@ -30,6 +31,18 @@ export default async function NewMemberPage({
     return (
       <div className="px-4 py-10 text-center text-sm text-mute">
         No branch to add a member to yet.
+      </div>
+    );
+  }
+
+  // trainer-roles audit #5: the "Add member" button that links here is now
+  // hidden for trainer on the Members list, but the route itself had no gate
+  // of its own — reachable directly by URL, matching every other
+  // owner/staff-only page's own convention (see expenses/page.tsx).
+  if (ctx.role === "trainer") {
+    return (
+      <div className="px-4 py-10">
+        <EmptyState title="Owner or staff only" body="Only an owner or staff member can add a member." />
       </div>
     );
   }

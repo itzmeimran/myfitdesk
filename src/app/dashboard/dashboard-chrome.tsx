@@ -51,6 +51,13 @@ export function DashboardChrome({
   const branchParam = searchParams.get("branch");
   const { pendingHref } = useNavigationPending();
   const pendingPath = pendingHref ? pendingHref.split("?")[0] : null;
+  // trainer-roles audit #3: AddPaymentGlobalSheet already refuses to render
+  // anything for a trainer, but leaving the tab in the grid would still
+  // reserve its column — filtering it out here (and dropping to a 4-column
+  // grid) is what keeps the remaining tabs evenly spaced instead of bunched
+  // to one side with an empty slot.
+  const visibleBottomTabs =
+    role === "trainer" ? BOTTOM_TABS.filter((tab) => tab.kind !== "new-payment") : BOTTOM_TABS;
 
   return (
     <>
@@ -63,8 +70,12 @@ export function DashboardChrome({
         <MenuIcon size={20} aria-hidden />
       </button>
 
-      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-5 border-t-[1.5px] border-ink bg-paper md:hidden">
-        {BOTTOM_TABS.map((tab) =>
+      <nav
+        className={`fixed inset-x-0 bottom-0 z-20 grid border-t-[1.5px] border-ink bg-paper md:hidden ${
+          visibleBottomTabs.length === 5 ? "grid-cols-5" : "grid-cols-4"
+        }`}
+      >
+        {visibleBottomTabs.map((tab) =>
           tab.kind === "link" ? (
             <PendingLink
               key={tab.href}
@@ -88,6 +99,7 @@ export function DashboardChrome({
           ) : (
             <AddPaymentGlobalSheet
               key="new-payment"
+              role={role}
               label={tab.label}
               stacked
               className="min-h-[62px] border-none bg-transparent text-mute"

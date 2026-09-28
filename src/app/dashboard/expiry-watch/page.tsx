@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { EmptyState } from "@/components/EmptyState";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
@@ -31,6 +32,18 @@ export default async function ExpiryWatchPage({
 
   if (!ctx.currentBranch) {
     return <div className="px-4 py-10 text-center text-sm text-mute">No branch to show expiry alerts for yet.</div>;
+  }
+
+  // trainer-roles audit #7: the nav link is already hidden for trainer
+  // (roles: ["owner", "staff"] in nav-items.ts) and sendExpiryWatchReminder
+  // already refuses them server-side — this is the direct-URL case, for
+  // consistency with every other role-restricted page in this app.
+  if (ctx.role === "trainer") {
+    return (
+      <div className="px-4 py-10">
+        <EmptyState title="Owner or staff only" body="Expiry Watch is visible to an owner or staff member only." />
+      </div>
+    );
   }
 
   const supabase = await createClient();

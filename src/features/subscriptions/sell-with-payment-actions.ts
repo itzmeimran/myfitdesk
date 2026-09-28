@@ -82,6 +82,14 @@ export async function sellMembershipWithPayment(
   }
 
   const ctx = await getSessionContext();
+  // Mirrors subscriptions_insert/payments_insert RLS (both is_owner_or_staff)
+  // — this combines sellMembershipCore and recordPaymentCore, and a trainer
+  // may write to neither (trainer-roles audit #6). members/actions.ts and
+  // subscriptions/actions.ts already check this explicitly for every other
+  // write; this combined action relied on RLS alone.
+  if (ctx.role === "trainer") {
+    return { error: "Only an owner or staff member can sell a membership or record a payment." };
+  }
   const supabase = await createClient();
 
   const sellResult = await sellMembershipCore(supabase, ctx, {

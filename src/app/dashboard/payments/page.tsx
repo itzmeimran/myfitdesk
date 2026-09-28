@@ -66,6 +66,18 @@ export default async function PaymentsPage({
     );
   }
 
+  // trainer-roles audit #4: payments_select (0025) already returns nothing
+  // for a trainer, and the nav link is hidden — this is the direct-URL case,
+  // matching the pattern Leads already uses for a role it shouldn't query
+  // for at all, rather than running every query below just to render empty.
+  if (ctx.role === "trainer") {
+    return (
+      <div className="px-4 py-10 text-center text-sm text-mute">
+        You do not have access to payments.
+      </div>
+    );
+  }
+
   const pageSize = PAGE_SIZES.includes(Number(sp.pageSize)) ? Number(sp.pageSize) : 25;
   const page = Math.max(1, Number(sp.page) || 1);
   // "Chase dues" (P3.3): a dedicated view of only what's still awaiting
@@ -343,7 +355,7 @@ export default async function PaymentsPage({
         subtitle={periodSummary}
         actions={
           <>
-            <AddPaymentGlobalSheet label="Add payment" className={BTN_PRIMARY} />
+            <AddPaymentGlobalSheet role={ctx.role} label="Add payment" className={BTN_PRIMARY} />
             {/* The one export this screen genuinely has: Financial Reports'
                 own Transaction Ledger CSV, which is the same payments plus
                 refunds and expenses. Owner-only, like that report itself. */}
