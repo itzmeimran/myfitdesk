@@ -18,6 +18,8 @@ import { MAX, emailField, lineField, nameField } from "@/core/validation/limits"
 import { phoneField } from "@/core/validation/limits";
 import { toE164 } from "@/core/phone/normalize";
 import { sendMemberInvitation } from "@/features/whatsapp/system-messaging";
+import { MetaGraphError } from "@/features/whatsapp/server/graph-client";
+import { describeMetaError } from "@/features/whatsapp/errors";
 
 // This file lives outside src/features/** on purpose: sending an invite
 // needs supabase.auth.admin.inviteUserByEmail, which needs the service-role
@@ -170,6 +172,15 @@ export async function inviteStaff(
   return { error: null };
 }
 
+/** Turns a thrown send error into a plain-language reason safe to show an
+ * owner (never a raw Meta payload/stack trace) — reused by both places a
+ * WhatsApp invitation send is attempted. */
+function describeInvitationSendFailure(err: unknown): string {
+  if (err instanceof MetaGraphError) return describeMetaError(err.code, err.message);
+  if (err instanceof Error) return err.message;
+  return "Unknown error.";
+}
+
 const addTeamMemberSchema = z.object({
   firstName: nameField("Enter their first name."),
   lastName: lineField(MAX.name).nullish(),
@@ -318,12 +329,18 @@ export async function addTeamMember(
       .update({ invited_at: new Date().toISOString(), invitation_message_id: sent.metaMessageId })
       .eq("id", membership.id)
       .eq("organization_id", ctx.organization.id);
-  } catch {
+  } catch (err) {
+    const reason = describeInvitationSendFailure(err);
+    console.error("[staff-invite] WhatsApp invitation send failed", {
+      organizationId: ctx.organization.id,
+      membershipId: membership.id,
+      reason,
+    });
     revalidatePath("/dashboard/staff");
     revalidatePath("/dashboard/billing");
     return {
       error: null,
-      warning: "Team member created, but the WhatsApp invitation could not be sent.",
+      warning: `Team member created, but the WhatsApp invitation could not be sent: ${reason}`,
       created: true,
     };
   }
@@ -346,15 +363,26 @@ export async function resendTeamInvitation(formData: FormData): Promise<void> {
     .maybeSingle();
   if (!member?.phone_e164 || member.access_status !== "invite_pending") throw new Error("This invitation can't be resent.");
 
-  const sent = await sendMemberInvitation({
-    to: member.phone_e164,
-    memberName: [member.first_name, member.last_name].filter(Boolean).join(" ") || "Team member",
-    gymName: ctx.organization.name,
-    role: member.role[0].toUpperCase() + member.role.slice(1),
-    branchName: member.branch_id
-      ? ctx.branches.find((branch) => branch.id === member.branch_id)?.name ?? "Assigned branch"
-      : "All branches",
-  });
+  let sent: Awaited<ReturnType<typeof sendMemberInvitation>>;
+  try {
+    sent = await sendMemberInvitation({
+      to: member.phone_e164,
+      memberName: [member.first_name, member.last_name].filter(Boolean).join(" ") || "Team member",
+      gymName: ctx.organization.name,
+      role: member.role[0].toUpperCase() + member.role.slice(1),
+      branchName: member.branch_id
+        ? ctx.branches.find((branch) => branch.id === member.branch_id)?.name ?? "Assigned branch"
+        : "All branches",
+    });
+  } catch (err) {
+    const reason = describeInvitationSendFailure(err);
+    console.error("[staff-invite] WhatsApp resend failed", {
+      organizationId: ctx.organization.id,
+      membershipId: member.id,
+      reason,
+    });
+    throw new Error(`Couldn't resend the WhatsApp invitation: ${reason}`);
+  }
   const { error } = await supabase
     .from("staff_memberships")
     .update({ invited_at: new Date().toISOString(), invitation_message_id: sent.metaMessageId })
