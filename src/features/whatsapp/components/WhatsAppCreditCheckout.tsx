@@ -173,40 +173,57 @@ export function WhatsAppCreditCheckout({ packages }: { packages: WhatsAppCreditP
         }
       />
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="flex flex-col gap-1">
+        <h3 className="font-display text-[18px] leading-tight text-ink">Choose a credit pack</h3>
+        <p className="text-[11.5px] leading-relaxed text-mute">
+          Select the pack that matches your messaging volume. Payment is handled securely by Razorpay.
+        </p>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-3">
         {packages.map((pkg, i) => {
           // The highest-priced package is the best per-credit deal in this
           // catalogue's shape (more credits, lower cost-per-credit) — flagged
           // rather than hand-picked so a third tier slots in correctly.
           const isBestValue = packages.length > 1 && i === packages.length - 1;
           return (
-            <div
+            <article
               key={pkg.id}
-              className={`relative flex flex-col gap-3 border-[1.5px] p-4 transition-colors ${
-                isBestValue ? "border-ink" : "border-line hover:border-mute3"
+              className={`relative flex min-h-[190px] flex-col border-[1.5px] p-4 transition-[border-color,background-color] ${
+                isBestValue ? "border-ink bg-hi/8" : "border-line bg-paper hover:border-mute3"
               }`}
             >
-              {isBestValue ? (
-                <span className="absolute -top-[1.5px] right-0 bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.08em] text-ink">
-                  Best value
-                </span>
-              ) : null}
-              <span className="text-[9px] font-bold uppercase tracking-[0.13em] text-mute2">{pkg.name}</span>
-              <span className="font-display text-[24px] leading-none tabular-nums">
-                {formatMinor(pkg.priceMinor, pkg.currency)}
-              </span>
-              <span className="text-[12.5px] font-bold text-mute">
-                {pkg.credits.toLocaleString("en-IN")} credits
-              </span>
+              <div className="flex min-h-6 items-start justify-between gap-2">
+                <span className="text-[9px] font-bold uppercase tracking-[0.13em] text-mute2">Credit pack</span>
+                {isBestValue ? (
+                  <span className="bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.08em] text-ink">
+                    Best value
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="mt-3 flex flex-col gap-2">
+                <h4 className="font-display text-[27px] leading-none tabular-nums text-ink">
+                  {pkg.credits.toLocaleString("en-IN")} <span className="text-[15px]">credits</span>
+                </h4>
+                <div className="flex items-baseline justify-between gap-2 border-t border-line pt-2.5">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-mute">Price</span>
+                  <span className="font-display text-[21px] leading-none tabular-nums text-ink">
+                    {formatMinor(pkg.priceMinor, pkg.currency)}
+                  </span>
+                </div>
+              </div>
+
               <button
                 type="button"
                 disabled={pending}
                 onClick={() => void handleBuy(pkg)}
-                className="press-scale mt-1 flex min-h-[42px] w-full items-center justify-center gap-2 bg-accent text-[12.5px] font-bold text-on-accent transition-colors hover:bg-ink disabled:pointer-events-none disabled:opacity-60"
+                aria-label={`Buy ${pkg.credits.toLocaleString("en-IN")} WhatsApp credits for ${formatMinor(pkg.priceMinor, pkg.currency)}`}
+                className="press-scale mt-auto flex min-h-[42px] w-full items-center justify-center gap-2 bg-accent text-[12.5px] font-bold text-on-accent transition-colors hover:bg-ink disabled:pointer-events-none disabled:opacity-60"
               >
-                {pending && buyingId === pkg.id ? "Opening checkout…" : "Buy"}
+                {pending && buyingId === pkg.id ? "Opening checkout…" : "Buy now"}
               </button>
-            </div>
+            </article>
           );
         })}
       </div>

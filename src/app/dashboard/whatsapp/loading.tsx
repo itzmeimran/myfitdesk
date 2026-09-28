@@ -1,4 +1,5 @@
 import { SkelBlock, SkelTileGrid, SkelRows } from "@/features/dashboard/components/Skeleton";
+import { WHATSAPP_TABS } from "@/features/whatsapp/tab-nav";
 
 export default function WhatsAppLoading() {
   return (
@@ -9,9 +10,9 @@ export default function WhatsAppLoading() {
           skeleton bar short on the right at desktop (and made it snap
           sideways the moment the real, correctly full-width tab bar took
           over). `self-stretch` + auto width breaks out symmetrically. */}
-      <div className="grid grid-cols-5 gap-1 self-stretch bg-ink p-1 -mx-4 -mt-6 md:-mx-8 md:-mt-9">
-        {[0, 1, 2, 3, 4].map((i) => (
-          <SkelBlock key={i} className="h-8 w-full bg-inkline" />
+      <div className="grid grid-cols-4 gap-1 self-stretch bg-ink p-1 -mx-4 -mt-6 md:-mx-8 md:-mt-9">
+        {WHATSAPP_TABS.map((tab) => (
+          <SkelBlock key={tab.id} className="h-8 w-full bg-inkline" />
         ))}
       </div>
       <div className="flex flex-col gap-2">

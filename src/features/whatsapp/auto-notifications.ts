@@ -194,16 +194,15 @@ export async function sendAutoPaymentReceipt(
       max_attempts: 5,
       payload: { variables: [memberName, formatMinor(payment.amount_minor, payment.currency), params.gymName] },
     };
-    // A receipt is time-sensitive: the member is usually still at the desk.
-    // Make a small bounded set of inline attempts before handing it to the
-    // durable queue. Credits remain idempotent because every attempt reuses
-    // the same whatsapp_messages id. A rate-limit outcome is not spun on —
-    // the frequent queue worker is the correct recovery path for that.
-    let dispatched = await dispatchQueuedWhatsAppMessage(supabase, row);
-    for (let retry = 1; retry <= 2 && dispatched.outcome === "retrying"; retry += 1) {
-      await new Promise((resolve) => setTimeout(resolve, retry * 750));
-      dispatched = await dispatchQueuedWhatsAppMessage(supabase, { ...row, attempts: retry });
-    }
+    // A receipt is time-sensitive: dispatch it once inline while the member
+    // is still at the desk. A transient failure is handed to the durable
+    // queue instead of being retried inside this request. The failure may be
+    // ambiguous (Meta accepted the message but our response was lost), and
+    // an immediate retry in that case is exactly how one receipt becomes two.
+    // dispatchQueuedWhatsAppMessage includes this row id in Meta's signed
+    // callback data, so the webhook can reconcile an accepted first attempt
+    // before the queue considers another send.
+    const dispatched = await dispatchQueuedWhatsAppMessage(supabase, row);
 
     if (dispatched.outcome === "sent") return { outcome: "sent", messageId: dispatched.messageId };
     if (dispatched.outcome === "skipped") return { outcome: "skipped", reason: "no_credits" };

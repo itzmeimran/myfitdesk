@@ -35,13 +35,15 @@ const { RECENTLY_EXPIRED_DAYS } = await import("@/core/membership/status");
 const metaQueue = [];
 let metaAutoSucceed = false;
 let metaCallCount = 0;
+let lastMetaRequestBody = null;
 
 function queueMetaError(code, message, status = 400) {
   metaQueue.push({ ok: false, status, json: async () => ({ error: { code, message } }) });
 }
 
-globalThis.fetch = async () => {
+globalThis.fetch = async (_url, init) => {
   metaCallCount += 1;
+  if (typeof init?.body === "string") lastMetaRequestBody = JSON.parse(init.body);
   if (metaQueue.length > 0) {
     const next = metaQueue.shift();
     if (next.throwNetworkError) throw new Error("fetch failed (simulated network error)");
@@ -159,6 +161,7 @@ async function test(name, fn) {
   metaQueue.length = 0;
   metaAutoSucceed = false;
   metaCallCount = 0;
+  lastMetaRequestBody = null;
   globalThis.__testRateLimitAllow = true;
   try {
     await fn();
@@ -638,6 +641,7 @@ await test("P1: a succeeded payment sends one receipt and spends one credit", as
   assert.equal(rows.length, 1);
   assert.equal(rows[0].payment_id, "pay-1");
   assert.equal(rows[0].status, "sent");
+  assert.equal(lastMetaRequestBody.biz_opaque_callback_data, rows[0].id);
   assert.equal(supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG).balance, 9);
 });
 
@@ -742,19 +746,24 @@ await test("P10: a transient Meta failure leaves the row queued for the cron to 
   assert.equal(outcome.outcome, "queued");
   const row = supabase.db.tables.whatsapp_messages.find((m) => m.origin === "auto_receipt");
   assert.equal(row.status, "queued");
+  assert.equal(row.attempts, 1, "the payment request is never re-sent inline");
+  assert.equal(metaCallCount, 1, "one receipt attempt means one Meta send request");
   assert.ok(row.next_attempt_at, "backoff is set, so the queue worker picks it up later");
 });
 
-await test("P11: a receipt row is created already claimed, so the queue worker can't double-send it", async () => {
+await test("P11: an ambiguous network failure is not retried before webhook reconciliation", async () => {
   const supabase = seed({ credits: 10 });
   seedPayment(supabase);
-  queueMetaError(4, "Application request limit reached.", 429);
+  metaQueue.push({ throwNetworkError: true });
   await sendAutoPaymentReceipt(supabase, { organizationId: ORG, gymName: "Iron Yard", paymentId: "pay-1" });
   const row = supabase.db.tables.whatsapp_messages.find((m) => m.origin === "auto_receipt");
-  // After a transient failure it is legitimately back in the queue; what
-  // matters is that it was never insertable as 'queued' while the caller was
-  // still about to dispatch it inline.
-  assert.equal(row.attempts, 3, "all three bounded inline attempts are recorded before the durable queue takes over");
+  assert.equal(row.status, "queued");
+  assert.equal(row.attempts, 1);
+  assert.equal(metaCallCount, 1, "an ambiguous first response must not cause an immediate second send");
+  assert.ok(
+    new Date(row.next_attempt_at).getTime() >= Date.now() + 4 * 60 * 1000,
+    "the signed callback gets time to reconcile an accepted send before retry",
+  );
 });
 
 await test("P12: an unexpected inline failure releases the receipt for the next worker tick", async () => {

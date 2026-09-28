@@ -10,8 +10,8 @@ import { TemplatesTab } from "@/features/whatsapp/components/tabs/TemplatesTab";
 import { BulkMessagesTab } from "@/features/whatsapp/components/tabs/BulkMessagesTab";
 
 /**
- * The WhatsApp module — Overview / Message History / Automations / Templates
- * / Bulk Messages, one tab-based screen replacing what used to be a single
+ * The WhatsApp module — Overview / Message History / Automations / Bulk
+ * Messages, one tab-based screen replacing what used to be a single
  * long scroll (2026-09 redesign). `/dashboard/communications` redirects here
  * with `?tab=bulk` (see next.config.ts) — same route-move pattern this app
  * already used once for `/dashboard/settings/whatsapp` → `/dashboard/whatsapp`.
@@ -46,7 +46,7 @@ export default async function WhatsAppPage({
       <PageHeader
         eyebrow="Operations"
         title="WhatsApp Business"
-        subtitle="Connection, credits, automations, templates and bulk messaging in one place."
+        subtitle="Connection, credits, automations and member messaging in one place."
       />
 
       {tab === "overview" ? (

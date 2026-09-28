@@ -45,13 +45,14 @@ import {
 
 type Client = SupabaseClient<Database>;
 
-// Every Graph request is bounded to 20 seconds (graph-client.ts). Even the
-// receipt path's multi-step template lookup + media upload + send therefore
-// finishes comfortably inside two minutes in a healthy invocation. A lock
-// older than this is abandoned, not genuinely in flight. Keeping the old
-// 15-minute default here was the reason a killed immediate send surfaced to
-// members roughly 16 minutes late (15-minute lease + the next worker tick).
-const QUEUE_STALE_LOCK_MINUTES = 2;
+// A Graph request is bounded to 20 seconds (graph-client.ts), but the lease
+// also covers an inherently ambiguous external-API case: Meta can accept a
+// send even when the process loses the response or dies before persisting the
+// returned message id. Every queued send now includes its row id as signed
+// callback data, giving the webhook time to reconcile that accepted send
+// before stale-lock recovery is allowed to send it again. Explicit failures
+// release/requeue themselves and do not wait out this lease.
+const QUEUE_STALE_LOCK_MINUTES = 15;
 
 export type QueuedMessageRow = {
   id: string;
@@ -272,6 +273,63 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
     return { outcome: "retrying", nextAttemptAt };
   };
 
+  /**
+   * Persist a send Meta has accepted without ever walking a faster webhook
+   * backwards (delivered/read -> sent). The callback carries row.id, so even
+   * if this write fails completely the signed webhook can still attach the
+   * provider id to the exact durable row during the stale-lock grace period.
+   */
+  const recordAcceptedSend = async (input: {
+    metaMessageId: string;
+    creditsUsed: number;
+    category: QueuedMessageRow["category"];
+    templateName: string;
+    senderMode: "own_waba" | "managed";
+  }): Promise<void> => {
+    const accepted = {
+      meta_message_id: input.metaMessageId,
+      sent_at: nowIso,
+      attempts: attemptNumber,
+      credits_used: input.creditsUsed,
+      category: input.category,
+      template_name: input.templateName,
+      sender_mode: input.senderMode,
+      next_attempt_at: null,
+      locked_at: null,
+    };
+    const { data: advanced, error: advanceError } = await supabase
+      .from("whatsapp_messages")
+      .update({ ...accepted, status: "sent" })
+      .eq("id", row.id)
+      .in("status", ["queued", "processing"])
+      .select("id")
+      .maybeSingle();
+
+    if (advanceError) {
+      console.error("Failed to record an accepted WhatsApp send", {
+        messageId: row.id,
+        metaMessageId: input.metaMessageId,
+        error: advanceError.message,
+      });
+      return;
+    }
+    if (advanced) return;
+
+    // The signed callback can beat the Graph response and already move the
+    // row to delivered/read. Persist the remaining send metadata only.
+    const { error: metadataError } = await supabase
+      .from("whatsapp_messages")
+      .update(accepted)
+      .eq("id", row.id);
+    if (metadataError) {
+      console.error("Failed to attach WhatsApp send metadata after webhook reconciliation", {
+        messageId: row.id,
+        metaMessageId: input.metaMessageId,
+        error: metadataError.message,
+      });
+    }
+  };
+
   // Owner notifications are MyFitDesk platform-to-customer messages. They
   // intentionally bypass the gym's own WABA and the member-message credit
   // deduction, while still sharing this queue/history/retry/webhook
@@ -280,28 +338,13 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
   if (row.origin === "owner_notification") {
     try {
       const result = await dispatchOwnerNotificationToMeta(supabase, row);
-      await supabase
-        .from("whatsapp_messages")
-        .update({
-          meta_message_id: result.metaMessageId,
-          attempts: attemptNumber,
-          credits_used: 0,
-          category: result.category,
-          template_name: result.templateName,
-          sender_mode: "managed",
-          next_attempt_at: null,
-          locked_at: null,
-        })
-        .eq("id", row.id);
-      // A very fast webhook can move the row to delivered/read before this
-      // response write lands. Persist send metadata unconditionally above,
-      // then advance to sent only from a pre-send state so we never walk a
-      // callback backwards.
-      await supabase
-        .from("whatsapp_messages")
-        .update({ status: "sent", sent_at: nowIso })
-        .eq("id", row.id)
-        .in("status", ["queued", "processing"]);
+      await recordAcceptedSend({
+        metaMessageId: result.metaMessageId,
+        creditsUsed: 0,
+        category: result.category,
+        templateName: result.templateName,
+        senderMode: "managed",
+      });
       console.info("[owner-whatsapp] notification sent", {
         organizationId: row.organization_id,
         notificationType: row.notification_type,
@@ -577,6 +620,7 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
             languageCode,
             namedParameters: namedValues,
             headerImageId,
+            bizOpaqueCallbackData: row.id,
           })
         : await sendTemplateMessage({
             phoneNumberId: sender.phoneNumberId,
@@ -586,24 +630,19 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
             languageCode,
             bodyParameters: positionalValues ?? [],
             headerImageId,
+            bizOpaqueCallbackData: row.id,
           });
 
     const rate = await getWhatsAppCreditRate(supabase, resolved.category);
-    await supabase
-      .from("whatsapp_messages")
-      .update({
-        status: "sent",
-        meta_message_id: result.metaMessageId,
-        sent_at: nowIso,
-        attempts: attemptNumber,
-        credits_used: rate,
-        next_attempt_at: null,
-        // Reflects what was ACTUALLY sent, which can differ from what was
-        // recorded at enqueue time if sender mode changed in between.
-        template_name: resolved.metaTemplateName,
-        sender_mode: sender.mode,
-      })
-      .eq("id", row.id);
+    await recordAcceptedSend({
+      metaMessageId: result.metaMessageId,
+      creditsUsed: rate,
+      category: resolved.category,
+      // Reflects what was ACTUALLY sent, which can differ from what was
+      // recorded at enqueue time if sender mode changed in between.
+      templateName: resolved.metaTemplateName,
+      senderMode: sender.mode,
+    });
 
     await finishBulkRecipient("sent", null, result.metaMessageId);
 
@@ -624,7 +663,11 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
     }
 
     if (attemptNumber < row.max_attempts && isTransientMetaError(code)) {
-      return retry(message, codeStr);
+      // No Meta error code means the request failed ambiguously: it may have
+      // been accepted while its response was lost. The row id in opaque
+      // callback data lets the signed webhook settle that attempt; wait long
+      // enough for it before allowing another external send.
+      return retry(message, codeStr, code === undefined ? 5 * 60 * 1000 : computeBackoffMs(attemptNumber));
     }
     return fail(message, codeStr);
   }
