@@ -136,14 +136,27 @@ export const MANAGED_TEMPLATE_CATALOG: readonly ManagedTemplateMapping[] = [
     // template on MyFitDesk's managed WABA) — coincidental, not a conflict,
     // since the two are looked up through entirely separate maps and never
     // cross-referenced by name.
+    //
+    // Meta's own final classification is MARKETING, not utility — confirmed
+    // directly from WhatsApp Manager's Templates list, the same "trust
+    // Meta's own review over what a name/purpose suggests" call already made
+    // for `gym_timing_change` below. A renewal nudge with a call to action
+    // ("renew now") reads as promotional content to Meta's automated
+    // reviewer even though it's a lifecycle notice, not a discount/offer —
+    // this determines what Meta actually bills the conversation as and what
+    // this app's own credit ledger (whatsapp_credit_rates) charges per send,
+    // and marketing messages are also the category a recipient can opt out
+    // of independently of utility/service messages. Do not change this back
+    // to "utility" without re-confirming the template's live category in
+    // WhatsApp Manager first.
     metaTemplateName: "membership_expired",
-    metaCategory: "utility",
+    metaCategory: "marketing",
     metaLanguage: "en",
     status: "approved",
     parameterFormat: "named",
     namedParameters: ["name", "plan_name", "gym_name", "expired_on", "contact_gym_name"],
     internalKey: "membership_expired",
-    description: "Membership expired notice — approved, sends today.",
+    description: "Membership expired notice — approved, sends today. Meta classifies this MARKETING, not utility.",
   },
   {
     metaTemplateName: "new_facility_equipment_alert",

@@ -114,15 +114,19 @@ export async function sendExpiryWatchReminder(
     recipientPhoneE164: member.phone_e164,
     template: kind === "expired" ? "membership_expired" : "membership_expiry",
     variables: [name, ctx.organization.name, dateLabel],
-    // Only "expiring" (membership_expiry) has a known, approved mapping on
-    // MyFitDesk's managed WABA — membership_expiry_reminder, see
-    // meta-managed-templates.ts. Ignored entirely for OWN_WABA sending, and
-    // for the "expired" kind, which has no managed mapping yet (a managed
-    // send for it is refused as pending, not guessed at).
+    // Both "expiring" and "expired" now have a known, approved mapping on
+    // MyFitDesk's managed WABA (membership_expiry_reminder /
+    // membership_expired — see meta-managed-templates.ts). Ignored entirely
+    // for OWN_WABA sending. Note the two templates name their date variable
+    // differently ("date" vs "expired_on") — this stale comment used to say
+    // the "expired" mapping didn't exist yet, which is why this branch was
+    // still sending `undefined` for it and every managed-sender manual send
+    // here failed with "This message is missing the values it needs to
+    // send."
     namedVariables:
       kind === "expiring"
         ? { name, plan_name: subscription.plan_name_snapshot, gym_name: ctx.organization.name, date: dateLabel, contact_gym_name: ctx.organization.name }
-        : undefined,
+        : { name, plan_name: subscription.plan_name_snapshot, gym_name: ctx.organization.name, expired_on: dateLabel, contact_gym_name: ctx.organization.name },
     category: "utility",
     origin: "single",
     subscriptionId,
