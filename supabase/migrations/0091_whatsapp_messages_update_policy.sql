@@ -27,6 +27,7 @@
 -- Same predicate as the existing insert/select policies (organization
 -- membership + owner-or-staff), so this grants nothing an owner/staff
 -- session couldn't already do by inserting the row in the first place.
+drop policy if exists whatsapp_messages_update on public.whatsapp_messages;
 create policy whatsapp_messages_update on public.whatsapp_messages for update to authenticated
   using (
     organization_id = any (app.current_user_org_ids())
