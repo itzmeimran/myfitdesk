@@ -61,9 +61,10 @@ export function WhatsAppReminderSettingsForm({
           Membership expiry reminders
         </span>
         <p className="text-[11.5px] leading-relaxed text-mute">
-          Message a member each of the last few days before their membership expires — 3 days
-          before, 2 days before, then the day before. Nothing is sent on or after the expiry date,
-          and renewing stops the reminders immediately.
+          Message a member each of the last few days before their membership expires, through the
+          expiry day itself — 3 days before, 2 days before, the day before, then expiry day. Nothing
+          is sent after the expiry date (that&rsquo;s the separate &ldquo;expired member&rdquo;
+          message below), and renewing stops the reminders immediately.
         </p>
 
         <div className="flex items-center justify-between gap-3">
@@ -90,7 +91,7 @@ export function WhatsAppReminderSettingsForm({
             className="w-24 border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink disabled:opacity-50"
           />
           <span className="text-[10.5px] text-mute">
-            One message per day from here down to the day before expiry.
+            One message per day from here through the expiry day itself.
           </span>
         </label>
       </div>

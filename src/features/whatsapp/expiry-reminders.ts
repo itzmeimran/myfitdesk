@@ -57,20 +57,38 @@ type ReminderSubscription = {
 
 /**
  * The rungs of the ladder, furthest-out first: `reminderDays` = 3 gives
- * [3, 2, 1] — "expires in 3 days", then 2, then the day before.
+ * [3, 2, 1, 0] — "expires in 3 days", then 2, then the day before, then the
+ * expiry day itself.
  *
- * 0 is deliberately absent. On the expiry date the membership already reads
- * Expired under this app's own status logic (deriveMembershipStatus), and the
- * spec is explicit that reminding stops there; and negative offsets can never
- * arise, so a lapsed membership is structurally unreachable from here rather
- * than filtered out afterwards.
+ * 0 IS included (owner decision, 2026-09-28 — it used to stop one day short).
+ * On the expiry date the membership still reads "Expiring" under this app's
+ * own status logic (deriveMembershipStatus only flips to "Expired" the day
+ * AFTER end_date, once the grace period — 0 days by default — has actually
+ * passed), so sending the same before-expiry template that day ("expires on
+ * {{date}}", with date = today) is still accurate, not a lie. Negative
+ * offsets can never arise here — a lapsed membership is handled by the
+ * separate post-expiry message (RECENTLY_EXPIRED_DAYS,
+ * enqueueExpiredRemindersForOrganization below), never by this ladder.
+ *
+ * REQUIRES MIGRATION 0092 to be applied FIRST (relaxes whatsapp_messages'
+ * reminder_offset_days CHECK constraint, which used to refuse 0 outright).
+ * Deploy order matters here: if this code goes live before 0092 lands, the
+ * first member whose due date lands on offset 0 that day throws (the insert
+ * fails its CHECK constraint), and enqueueExpiryRemindersForOrganization's
+ * loop (see `else { throw ... }` below) aborts THAT ORGANIZATION's remaining
+ * members for THAT day's run — not other orgs (the cron route wraps each
+ * org in its own try/catch), and not permanently (every member is
+ * re-evaluated fresh the next day, so a rung missed to this only costs one
+ * day, not the rest of the ladder). Still: apply 0092 before or immediately
+ * after this deploys, not "eventually".
  *
  * Ordered high to low so that when a credit budget truncates the run it is
- * the least urgent messages that are dropped, not tomorrow's last chance.
+ * the least urgent messages that are dropped, not the expiry day's last
+ * chance.
  */
 export function reminderOffsets(reminderDays: number): number[] {
   const offsets: number[] = [];
-  for (let d = Math.max(1, Math.trunc(reminderDays)); d >= 1; d -= 1) offsets.push(d);
+  for (let d = Math.max(1, Math.trunc(reminderDays)); d >= 0; d -= 1) offsets.push(d);
   return offsets;
 }
 

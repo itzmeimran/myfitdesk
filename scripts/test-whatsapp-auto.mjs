@@ -172,11 +172,11 @@ async function test(name, fn) {
 // 1. The ladder
 // ════════════════════════════════════════════════════════════════════════════
 
-await test("L1: the ladder is 3, 2, 1 — furthest out first, never 0", () => {
-  assert.deepEqual(reminderOffsets(3), [3, 2, 1]);
-  assert.deepEqual(reminderOffsets(1), [1]);
-  assert.deepEqual(reminderOffsets(5), [5, 4, 3, 2, 1]);
-  assert.ok(!reminderOffsets(3).includes(0), "the expiry date itself is never a reminder day");
+await test("L1: the ladder is 3, 2, 1, 0 — furthest out first, through the expiry day itself", () => {
+  assert.deepEqual(reminderOffsets(3), [3, 2, 1, 0]);
+  assert.deepEqual(reminderOffsets(1), [1, 0]);
+  assert.deepEqual(reminderOffsets(5), [5, 4, 3, 2, 1, 0]);
+  assert.ok(reminderOffsets(3).includes(0), "the expiry date itself is now the ladder's last rung");
 });
 
 await test("L2: a membership 3 days out is reminded, with the right offset and due date", async () => {
@@ -190,43 +190,46 @@ await test("L2: a membership 3 days out is reminded, with the right offset and d
   assert.equal(msg.status, "queued");
 });
 
-await test("L3: across three consecutive days the same membership gets exactly three messages", async () => {
+await test("L3: across four consecutive days (through the expiry day) the same membership gets exactly four messages", async () => {
   // The expiry date is FIXED; what moves is the calendar. That is the shape
-  // that matters — all three rungs share one reminder_due_date, so only the
+  // that matters — all four rungs share one reminder_due_date, so only the
   // offset distinguishes them, which is precisely what migration 0069 added
   // to the dedupe key.
   const supabase = build([{ id: "m1", daysOut: 3 }]);
   const expiry = plusDays(TODAY, 3);
 
-  for (const today of [TODAY, plusDays(TODAY, 1), plusDays(TODAY, 2)]) {
+  for (const today of [TODAY, plusDays(TODAY, 1), plusDays(TODAY, 2), plusDays(TODAY, 3)]) {
     await enqueueExpiryRemindersForOrganization(supabase, ORG_ROW, 3, today);
   }
 
   const sent = remindersFor(supabase);
-  assert.equal(sent.length, 3, "one message per rung, three in total");
-  assert.deepEqual(sent.map((m) => m.reminder_offset_days).sort(), [1, 2, 3]);
+  assert.equal(sent.length, 4, "one message per rung, four in total — including the expiry day itself");
+  assert.deepEqual(sent.map((m) => m.reminder_offset_days).sort(), [0, 1, 2, 3]);
   assert.ok(sent.every((m) => m.reminder_due_date === expiry), "every rung is about the same expiry date");
 });
 
 await test("L3b: re-running each day of the ladder never re-sends a rung already sent", async () => {
   const supabase = build([{ id: "m1", daysOut: 3 }]);
   // Two runs per day — a duplicate cron, or a retry after a timeout.
-  for (const today of [TODAY, TODAY, plusDays(TODAY, 1), plusDays(TODAY, 1), plusDays(TODAY, 2), plusDays(TODAY, 2)]) {
+  for (const today of [
+    TODAY, TODAY,
+    plusDays(TODAY, 1), plusDays(TODAY, 1),
+    plusDays(TODAY, 2), plusDays(TODAY, 2),
+    plusDays(TODAY, 3), plusDays(TODAY, 3),
+  ]) {
     await enqueueExpiryRemindersForOrganization(supabase, ORG_ROW, 3, today);
   }
-  assert.equal(remindersFor(supabase).length, 3, "six runs, three messages");
+  assert.equal(remindersFor(supabase).length, 4, "eight runs, four messages");
 });
 
-await test("L3c: a run on the expiry day itself adds nothing to a completed ladder", async () => {
+await test("L3c: a run after the expiry day adds nothing to a completed ladder", async () => {
   const supabase = build([{ id: "m1", daysOut: 3 }]);
-  for (const today of [TODAY, plusDays(TODAY, 1), plusDays(TODAY, 2)]) {
+  for (const today of [TODAY, plusDays(TODAY, 1), plusDays(TODAY, 2), plusDays(TODAY, 3)]) {
     await enqueueExpiryRemindersForOrganization(supabase, ORG_ROW, 3, today);
   }
-  const onExpiry = await enqueueExpiryRemindersForOrganization(supabase, ORG_ROW, 3, plusDays(TODAY, 3));
   const afterExpiry = await enqueueExpiryRemindersForOrganization(supabase, ORG_ROW, 3, plusDays(TODAY, 4));
-  assert.equal(onExpiry.queued, 0);
   assert.equal(afterExpiry.queued, 0);
-  assert.equal(remindersFor(supabase).length, 3);
+  assert.equal(remindersFor(supabase).length, 4);
 });
 
 await test("L3d: a missed day is NOT replayed — the next rung covers it, one message per day", async () => {
@@ -238,14 +241,20 @@ await test("L3d: a missed day is NOT replayed — the next rung covers it, one m
   assert.equal(remindersFor(supabase)[0].reminder_offset_days, 2, "picks up at the current rung, never backfills");
 });
 
-await test("L4: a membership expiring today or already expired gets nothing", async () => {
+await test("L4: a membership expiring today gets the ladder's last rung (offset 0); already-expired gets nothing from this ladder", async () => {
   const today = build([{ id: "m1", daysOut: 0 }]);
-  assert.equal((await enqueueExpiryRemindersForOrganization(today, ORG_ROW, 3)).queued, 0);
-  assert.equal(remindersFor(today).length, 0, "no reminder on the expiry date itself");
+  const summary = await enqueueExpiryRemindersForOrganization(today, ORG_ROW, 3);
+  assert.equal(summary.queued, 1, "the expiry date itself is now the ladder's last rung");
+  const [msg] = remindersFor(today);
+  assert.equal(msg.reminder_offset_days, 0);
+  assert.equal(msg.reminder_due_date, TODAY);
 
+  // Already-lapsed memberships are never this ladder's job — that is
+  // enqueueExpiredRemindersForOrganization's (offset is always negative,
+  // see section 9 below).
   const past = build([{ id: "m2", daysOut: -5 }]);
   assert.equal((await enqueueExpiryRemindersForOrganization(past, ORG_ROW, 3)).queued, 0);
-  assert.equal(remindersFor(past).length, 0, "no reminder after expiry, ever");
+  assert.equal(remindersFor(past).length, 0, "no reminder from this ladder after expiry, ever");
 });
 
 await test("L5: a membership outside the window (4+ days out) is not reminded yet", async () => {
