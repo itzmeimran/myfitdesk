@@ -514,7 +514,12 @@ export function ReceiptSheet({
             <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
               WhatsApp receipt
             </span>
-            <span className="text-[12px] font-semibold">{AUTO_RECEIPT_LABEL[currentStatus ?? "pending"]}</span>
+            <span className="text-[12px] font-semibold">
+              {AUTO_RECEIPT_LABEL[currentStatus ?? "pending"]}
+              {currentStatus === "sent" || currentStatus === "delivered" || currentStatus === "read"
+                ? ` to ${memberName.split(" ")[0]}`
+                : ""}
+            </span>
           </div>
         ) : null}
 
@@ -524,8 +529,8 @@ export function ReceiptSheet({
               // Automatic sending is on but this one didn't land, so the
               // manual path comes back rather than leaving a dead end.
               <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[11.5px] font-medium text-accent">
-                The automatic WhatsApp receipt didn&apos;t go out
-                {currentStatus === "skipped" ?" — you may be out of WhatsApp credits." : "."} Share it
+                Payment recorded successfully. The receipt could not be sent automatically via WhatsApp
+                {currentStatus === "skipped" ? " — you may be out of WhatsApp credits." : "."} Share it
                 manually below.
               </p>
             ) : null}
@@ -539,9 +544,10 @@ export function ReceiptSheet({
                 {sharePending ? "Preparing receipt…" : "Share via WhatsApp"}
               </ButtonLabel>
             </button>
-            {memberPhone && (!showAutomaticStatus || autoReceiptFailed) ? (
-              // Hidden while the automatic WhatsApp receipt is handling this
-              // member, so the gym doesn't send them a second copy by hand.
+            {memberPhone ? (
+              // Always available: this is a user-initiated WhatsApp share, not a
+              // Cloud API message, so it costs no credits and never touches the
+              // automatic-receipt row. Automatic delivery is a separate feature.
               <button
                 type="button"
                 disabled={sendPending}
