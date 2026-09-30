@@ -128,6 +128,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
               firstName={ctx.firstName}
               lastName={ctx.lastName}
               role={ctx.role}
+              canRecordPayments={ctx.paymentPermissions.canRecord}
               unreadNotifications={unreadNotifications}
             />
           </Suspense>

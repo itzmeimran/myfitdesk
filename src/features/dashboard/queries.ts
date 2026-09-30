@@ -39,7 +39,7 @@ import {
 /** Subscription rows joined to a non-deleted member. Selecting the embed
  * with `!inner` turns it into an inner join, so a row whose member is
  * soft-deleted never comes back at all. */
-const MEMBER_SCOPED_SELECT = "member_id, group_id, start_date, end_date, status, members!inner(deleted_at)";
+const MEMBER_SCOPED_SELECT = "member_id, group_id, start_date, end_date, status, members!inner(deleted_at,status)";
 
 type ScopedTermRow = {
   member_id: string;
@@ -69,6 +69,7 @@ async function fetchScopedTerms(
       .in("status", [...COUNTABLE_TERM_STATUSES])
       .is("deleted_at", null)
       .is("members.deleted_at", null)
+      .eq("members.status", "active")
       .range(from, from + PAGE - 1);
 
     if (error) throw new Error(`Failed to load memberships: ${error.message}`);
@@ -174,7 +175,8 @@ export async function getOverviewStats(
       .select("id", { count: "exact", head: true })
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .is("deleted_at", null),
+      .is("deleted_at", null)
+      .eq("status", "active"),
     fetchScopedTerms(supabase, organizationId, [branchId]),
   ]);
 
@@ -267,10 +269,12 @@ export async function getRevenueSummary(
       .gte("refunded_at", monthStart),
     supabase
       .from("payments")
-      .select("amount_minor, currency")
+      .select("amount_minor, currency, members!inner(status, deleted_at)")
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
-      .eq("status", "pending_confirmation"),
+      .eq("status", "pending_confirmation")
+      .eq("members.status", "active")
+      .is("members.deleted_at", null),
   ]);
 
   if (collected.error) throw new Error(`Failed to load revenue: ${collected.error.message}`);
@@ -430,12 +434,13 @@ export async function getExpiringSoon(
 
   const { data: subs, error } = await supabase
     .from("member_subscriptions")
-    .select("id, member_id, group_id, start_date, end_date, status, plan_name_snapshot, members!inner(deleted_at)")
+    .select("id, member_id, group_id, start_date, end_date, status, plan_name_snapshot, members!inner(deleted_at,status)")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .eq("status", "active")
     .is("deleted_at", null)
     .is("members.deleted_at", null)
+    .eq("members.status", "active")
     .lte("start_date", todayStr)
     .gte("end_date", todayStr)
     .lte("end_date", in7DaysStr)
@@ -476,6 +481,8 @@ export async function getExpiringSoon(
   const { data: members, error: membersError } = await supabase
     .from("members")
     .select("id, first_name, last_name, phone_e164")
+    .eq("status", "active")
+    .is("deleted_at", null)
     .in(
       "id",
       genuinelyExpiring.map((s) => s.member_id),

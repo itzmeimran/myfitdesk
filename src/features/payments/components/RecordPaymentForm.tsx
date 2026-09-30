@@ -31,6 +31,7 @@ const METHODS = [
   { value: "card", label: "Card" },
   { value: "bank_transfer", label: "Bank transfer" },
   { value: "cheque", label: "Cheque" },
+  { value: "other", label: "Other offline" },
 ] as const;
 
 const CUSTOM_PLAN = "__custom__";
@@ -114,6 +115,7 @@ export function RecordPaymentForm({
   const [renewalMode, setRenewalMode] = useState<"chain" | "now">("chain");
   const [method, setMethod] = useState<(typeof METHODS)[number]["value"]>("cash");
   const [paidAtDate, setPaidAtDate] = useState(today);
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
   /** Null until the user types an amount of their own — see the derivation
    * below. */
   const [amountOverride, setAmountOverride] = useState<string | null>(null);
@@ -142,15 +144,10 @@ export function RecordPaymentForm({
   const membershipTotalMinor = membershipPriceMinor + gstAmountMinor;
 
   const chaining = context.renewal.basis === "extend";
-  /** UPI lands as `pending_confirmation`, so its membership is created only
-   * when the money is confirmed. Cancelling a live term for a transfer that
-   * has not arrived is exactly what that deferral exists to prevent, so the
-   * server refuses it — say so here rather than letting the submit fail. */
-  const deferredMethod = method === "upi";
   // A backdated payment starts a *fresh* term on the day the money actually
   // arrived. It never moves an extension, which is pinned to the end of
   // whatever the member already owns — the same rule the server applies.
-  const effectiveMode = deferredMethod ? "chain" : renewalMode;
+  const effectiveMode = renewalMode;
   const renewStart =
     effectiveMode === "now" ? paidAtDate : chaining ? context.renewal.startDate : paidAtDate;
   const renewDuration = isCustom
@@ -158,7 +155,9 @@ export function RecordPaymentForm({
       ? customDaysNumber
       : null
     : selectedPlan?.durationDays ?? null;
-  const renewEnd = renewDuration ? termEndDate(renewStart, renewDuration) : null;
+  const renewEnd = renewDuration
+    ? termEndDate(renewStart, renewDuration, chaining ? context.renewal.anchorEndDate : null)
+    : null;
 
   // The amount follows whatever the target implies — the outstanding
   // balance, or the package price — until the user types their own figure,
@@ -214,6 +213,7 @@ export function RecordPaymentForm({
       setPaidAtDate(today);
       setRenewalMode("chain");
       setMethod("cash");
+      setIdempotencyKey(crypto.randomUUID());
       onSuccess?.();
     }
     wasPending.current = pending;
@@ -255,6 +255,7 @@ export function RecordPaymentForm({
     <form ref={formRef} action={formAction} onSubmit={handleFormSubmit} className="flex flex-col gap-3.5">
       <input type="hidden" name="memberId" value={context.memberId} />
       <input type="hidden" name="target" value={target} />
+      <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
 
       {/* ── Member ─────────────────────────────────────────────────────── */}
       <div className="flex items-center justify-between gap-2.5 border-[1.5px] border-line px-3 py-2.5">
@@ -418,12 +419,6 @@ export function RecordPaymentForm({
             ) : (
               <span className="text-[12px] text-mute">Pick a package to see the dates.</span>
             )}
-            {deferredMethod ? (
-              <span className="text-[11px] leading-relaxed text-mute">
-                Created when the UPI transfer is confirmed — not before. Rejecting it creates
-                nothing.
-              </span>
-            ) : null}
             {effectiveMode === "chain" && chaining && context.renewal.anchorEndDate ? (
               <span className="text-[11px] leading-relaxed text-mute">
                 Starts the day after {formatIsoDateForDisplay(context.renewal.anchorEndDate)}, so
@@ -451,18 +446,13 @@ export function RecordPaymentForm({
                   type="radio"
                   name="renewalModeChoice"
                   checked={effectiveMode === "now"}
-                  disabled={deferredMethod}
                   onChange={() => setRenewalMode("now")}
-                  className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--accent)] disabled:opacity-50"
+                  className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--accent)]"
                 />
                 <span className="flex flex-col gap-0.5">
-                  <span className={`text-[12px] font-medium ${deferredMethod ? "text-mute" : "text-ink"}`}>
-                    Switch now
-                  </span>
+                  <span className="text-[12px] font-medium text-ink">Switch now</span>
                   <span className="text-[11px] leading-relaxed text-mute">
-                    {deferredMethod
-                      ? "Not available for UPI — the membership is only created once the transfer is confirmed, so the current one can't be cancelled up front."
-                      : "Cancels what is left of the current membership. Nothing is refunded or prorated."}
+                    Cancels what is left of the current membership. Nothing is refunded or prorated.
                   </span>
                 </span>
               </label>

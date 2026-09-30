@@ -7,6 +7,7 @@ import { createClient } from "@/core/db/server-client";
 import { sellMembershipCore } from "@/features/subscriptions/sell-membership-core";
 import { recordPaymentCore, PAYMENT_METHODS } from "@/features/payments/record-payment-core";
 import { MAX, RANGE, lineField, moneyInputField } from "@/core/validation/limits";
+import { canRecordPayments } from "@/core/auth/permissions";
 
 const sellWithPaymentSchema = z
   .object({
@@ -21,6 +22,7 @@ const sellWithPaymentSchema = z
     // Null/omitted when the member picked "Pay later" in the wizard.
     paymentMethod: z.enum(PAYMENT_METHODS).nullish(),
     paymentReference: lineField(MAX.line).nullish(),
+    paymentIdempotencyKey: z.string().uuid(),
   })
   .superRefine((val, ctx) => {
     if (!val.planId) {
@@ -75,6 +77,7 @@ export async function sellMembershipWithPayment(
     trainerId: formData.get("trainerId"),
     paymentMethod: formData.get("paymentMethod"),
     paymentReference: formData.get("paymentReference"),
+    paymentIdempotencyKey: formData.get("paymentIdempotencyKey"),
   });
 
   if (!parsed.success) {
@@ -82,6 +85,17 @@ export async function sellMembershipWithPayment(
   }
 
   const ctx = await getSessionContext();
+  // Mirrors subscriptions_insert/payments_insert RLS (both is_owner_or_staff)
+  // — this combines sellMembershipCore and recordPaymentCore, and a trainer
+  // may write to neither (trainer-roles audit #6). members/actions.ts and
+  // subscriptions/actions.ts already check this explicitly for every other
+  // write; this combined action relied on RLS alone.
+  if (ctx.role === "trainer") {
+    return { error: "Only an owner or staff member can sell a membership or record a payment." };
+  }
+  if (parsed.data.paymentMethod && !canRecordPayments(ctx)) {
+    return { error: "You don't have permission to record payments." };
+  }
   const supabase = await createClient();
 
   const sellResult = await sellMembershipCore(supabase, ctx, {
@@ -130,6 +144,7 @@ export async function sellMembershipWithPayment(
       // wizard's single "Done" step from needing a confirmation branch it has
       // no UI for.
       confirmDuplicate: true,
+      idempotencyKey: parsed.data.paymentIdempotencyKey,
     });
 
     if (paymentResult.error) {

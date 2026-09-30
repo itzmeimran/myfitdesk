@@ -14,12 +14,18 @@ export function EditStaffMemberSheet({
   name,
   role,
   branchId,
+  canRecordPayments,
+  canEditPayments,
+  canVoidPayments,
   branches,
 }: {
   membershipId: string;
   name: string;
   role: "owner" | "staff" | "trainer";
   branchId: string | null;
+  canRecordPayments: boolean;
+  canEditPayments: boolean;
+  canVoidPayments: boolean;
   branches: Branch[];
 }) {
   const [open, setOpen] = useState(false);
@@ -40,6 +46,9 @@ export function EditStaffMemberSheet({
           membershipId={membershipId}
           defaultRole={role}
           defaultBranchId={branchId}
+          defaultCanRecordPayments={canRecordPayments}
+          defaultCanEditPayments={canEditPayments}
+          defaultCanVoidPayments={canVoidPayments}
           branches={branches}
           onSuccess={() => setOpen(false)}
         />

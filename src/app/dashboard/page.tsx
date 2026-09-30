@@ -522,12 +522,15 @@ export default async function OverviewPage({
           <h1 className="font-display text-2xl tracking-[-0.025em]">{greeting}</h1>
           <p className="text-xs text-mute">{today}</p>
         </div>
-        {ctx.role !== "trainer" ? (
-          <AddPaymentGlobalSheet
-            label="New Payment"
-            className="flex-shrink-0 border-none bg-ink px-3 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-hi"
-          />
-        ) : null}
+        {/* AddPaymentGlobalSheet gates itself on role now (trainer-roles
+            audit #3) — this used to be the one call site that remembered
+            to check first; kept here as the prop it now always needs, not
+            as a second copy of the check. */}
+        <AddPaymentGlobalSheet
+          canRecord={ctx.paymentPermissions.canRecord}
+          label="New Payment"
+          className="flex-shrink-0 border-none bg-ink px-3 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-hi"
+        />
       </div>
 
       <Suspense key={branchId} fallback={<OverviewStatsSkeleton />}>

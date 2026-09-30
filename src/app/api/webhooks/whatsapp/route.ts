@@ -107,11 +107,11 @@ export async function POST(request: NextRequest) {
     (statusMessages ?? []).flatMap((row) => (row.meta_message_id ? [[row.meta_message_id, row.id] as const] : [])),
   );
 
-  // Owner sends put the durable queue-row UUID in Meta's opaque callback
-  // field. This closes the worker-crash gap: if Meta accepted the message
-  // but the process died before saving its returned message ID, the signed
-  // webhook can still attach that ID and advance the exact row rather than
-  // leaving it to be retried as an apparently unsent job.
+  // Every durable queue send puts its row UUID in Meta's opaque callback
+  // field. This closes the worker-crash/response-loss gap: if Meta accepted
+  // the message but the process died before saving its returned message ID,
+  // the signed webhook can still attach that ID and advance the exact row
+  // rather than leaving it to be retried as an apparently unsent job.
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const callbackRowIds = [
     ...new Set(statuses.map((status) => status.callbackData).filter((value): value is string => Boolean(value && UUID.test(value)))),
@@ -120,11 +120,11 @@ export async function POST(request: NextRequest) {
     ? await supabase
         .from("whatsapp_messages")
         .select("id, organization_id")
-        .eq("origin", "owner_notification")
+        .eq("direction", "outbound")
         .in("id", callbackRowIds)
     : { data: [], error: null };
   if (callbackLookupError) {
-    console.error("Failed to resolve owner WhatsApp callback rows", callbackLookupError.message);
+    console.error("Failed to resolve WhatsApp callback rows", callbackLookupError.message);
   }
   const callbackRowById = new Map((callbackRows ?? []).map((row) => [row.id, row]));
   for (const status of statuses) {

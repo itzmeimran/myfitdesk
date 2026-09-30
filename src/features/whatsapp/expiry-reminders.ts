@@ -173,6 +173,7 @@ export async function enqueueExpiryRemindersForOrganization(
   const { data: members, error: membersError } = await supabase
     .from("members")
     .select("id, first_name, last_name, phone_e164, whatsapp_opt_out")
+    .eq("status", "active")
     .in("id", memberIds)
     // A deleted/archived member is never messaged. Their subscription rows
     // survive deletion by design (P0.4), so this filter is what keeps them
@@ -305,6 +306,7 @@ export async function enqueueExpiredRemindersForOrganization(
   const { data: members, error: membersError } = await supabase
     .from("members")
     .select("id, first_name, last_name, phone_e164, whatsapp_opt_out")
+    .eq("status", "active")
     .in("id", memberIds)
     // A deleted/archived member is never messaged, same as the ladder.
     .is("deleted_at", null);

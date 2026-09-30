@@ -146,11 +146,9 @@ export default async function MembersPage({
     (a, b) => a.localeCompare(b),
   );
 
-  // The Status dropdown defaults to "Active" — no `?status=` in the URL
-  // means Active, not every member. "All members" is the explicit override
-  // that writes `status=All` and clears the filter entirely.
-  const statusFilter =
-    sp.status === "All" ? null : sp.status && STATUSES.includes(sp.status) ? sp.status : "Active";
+  // The Status dropdown defaults to "All members" — no `?status=` in the URL
+  // means no status filter. Picking a status writes it explicitly.
+  const statusFilter = sp.status && STATUSES.includes(sp.status) ? sp.status : null;
   const planFilter = sp.plan?.trim() || null;
   const expiryFrom = sp.expiryFrom?.trim() || null;
   const expiryTo = sp.expiryTo?.trim() || null;
@@ -171,11 +169,11 @@ export default async function MembersPage({
   if (payFilter) filtered = filtered.filter((m) => dueMemberIds.has(m.id));
   filtered = sortMembers(filtered, sortKey, todayIso);
 
-  // "Active" is the default status, not a choice the user made — only an
-  // explicit non-default status counts toward "there's something to clear".
+  // "All" is the default status, not a choice the user made — only an
+  // explicit status counts toward "there's something to clear".
   const hasActiveFilters = Boolean(
     sp.q ||
-      (sp.status && sp.status !== "Active") ||
+      (sp.status && sp.status !== "All") ||
       planFilter ||
       expiryFrom ||
       expiryTo ||
@@ -209,14 +207,21 @@ export default async function MembersPage({
         title="Members"
         actions={
           <>
-            {ctx.role !== "trainer" ? <ImportMembersSheet branchId={ctx.currentBranch.id} /> : null}
-            <Link
-              href={`/dashboard/members/new${branchSuffix}`}
-              className={BTN_PRIMARY}
-            >
-              <AddMemberIcon size={ICON_SIZE.button} aria-hidden />
-              Add member
-            </Link>
+            {/* trainer-roles audit #5: canManageMembers already existed for
+                this exact purpose (it already gates Import and the per-row
+                controls below) but was never applied to this button — a
+                trainer saw a working-looking "Add member" CTA that would
+                fail at members_insert RLS the moment it was submitted. */}
+            {canManageMembers ? <ImportMembersSheet branchId={ctx.currentBranch.id} /> : null}
+            {canManageMembers ? (
+              <Link
+                href={`/dashboard/members/new${branchSuffix}`}
+                className={BTN_PRIMARY}
+              >
+                <AddMemberIcon size={ICON_SIZE.button} aria-hidden />
+                Add member
+              </Link>
+            ) : null}
           </>
         }
       />
@@ -327,7 +332,7 @@ export default async function MembersPage({
         href={`/dashboard/members/deleted${branchSuffix}`}
         className={`${BTN_SECONDARY_SM} self-start`}
       >
-        Deleted members ({deletedCount})
+        Archived members ({deletedCount})
       </Link>
     </div>
   );

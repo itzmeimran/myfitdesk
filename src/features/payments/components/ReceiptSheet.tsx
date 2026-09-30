@@ -10,6 +10,7 @@ import {
   PaymentLinkIcon,
   RejectIcon,
   ConfirmIcon,
+  ExportIcon,
 } from "@/core/ui/icons";
 import { useToast } from "@/components/Toast";
 import { sendPaymentLink } from "@/features/payment-gateway/actions";
@@ -19,6 +20,7 @@ import { buildReceiptMessage } from "@/features/payments/receipt-message";
 import { renderReceiptPng } from "@/features/payments/receipt-image";
 import { ReceiptPreview } from "@/features/payments/components/ReceiptPreview";
 import { RefundPaymentPanel } from "@/features/payments/components/RefundPaymentPanel";
+import { PaymentManagementPanel } from "@/features/payments/components/PaymentManagementPanel";
 
 /** Triggers a browser download of a generated file — the universal
  * fallback whenever the Web Share API isn't available or doesn't support
@@ -62,6 +64,8 @@ const AUTO_RECEIPT_LABEL: Record<string, string> = {
   sent: "Sent on WhatsApp",
   delivered: "Delivered on WhatsApp",
   read: "Read on WhatsApp",
+  failed: "Automatic WhatsApp receipt failed",
+  skipped: "Automatic WhatsApp receipt skipped",
 };
 
 /** Wraps a transaction/payment row so tapping it opens a receipt sheet with
@@ -70,35 +74,31 @@ const AUTO_RECEIPT_LABEL: Record<string, string> = {
  * every payment (branch_id/recorded_by), the last three only once a
  * connected payment gateway actually collected the money (payments.provider
  * /provider_metadata/invoice_number — see migration 0009); none of them
- * are ever shown for an offline cash/manually-confirmed-UPI payment, since
+ * are ever shown for an offline manually recorded payment, since
  * that data genuinely doesn't exist for those. Mode always shows the real
  * method (e.g. "UPI"), not a generic "Awaiting" — this app only ever puts
- * UPI payments into pending_confirmation, so the real method is more
- * informative than restating the Status row.
+ * gateway or legacy rows can be pending while manual UPI is immediately
+ * recorded as succeeded, just like cash and card.
  *
  * ReceiptPreview renders the whole receipt document (the design imported
  * from the Claude Design project "Payment receipt redesign"), so this sheet
  * no longer repeats those same fields as a separate label/value list
- * underneath it — it contributes only the actions below. "Share receipt"/
- * "Send receipt to member" generate a real branded receipt image client-side
+ * underneath it — it contributes only the actions below. "Share via WhatsApp"/
+ * "WhatsApp Member" generate a real branded receipt image client-side
  * (receipt-image.ts, plain Canvas 2D — no new dependency, no server round
  * trip) instead of a plain-text-only message.
  *
- * "Share receipt" prefers the Web Share API when this browser can actually
+ * "Share via WhatsApp" prefers the Web Share API when this browser can actually
  * hand it a file — letting the visitor pick WhatsApp (or anything else)
  * from their own OS share sheet — falling back to downloading the PNG
- * otherwise. "Send receipt to member" is deliberately NOT the same
- * behaviour: the whole point of that button is to open *this specific
- * member's* WhatsApp chat, and the OS share sheet has no way to pre-select
- * a contact within WhatsApp — sharing there always lands on WhatsApp's own
- * "choose a contact" screen, which reads as "it just opened the WhatsApp
- * app" and defeats the button's purpose. So it always downloads the PNG
- * (for the owner to attach by hand) and opens a `wa.me/<digits>` deep link
- * with a short prefilled message — that member's number is baked into the
- * URL itself, which is the only mechanism that can target a specific chat.
+ * otherwise. "WhatsApp Member" also uses native file sharing when available,
+ * restoring the receipt PNG attachment. Browsers cannot both attach a local
+ * file and preselect a WhatsApp contact, so its desktop fallback downloads
+ * the PNG and opens the registered member's `wa.me/<digits>` chat with clear
+ * instructions to attach that downloaded image.
  *
- * canConfirm + confirmAction/rejectAction let an owner resolve a pending UPI
- * payment manually. gatewayConnected additionally offers a real "Send
+ * canConfirm + confirmAction/rejectAction let an owner resolve a legacy or
+ * gateway pending payment. gatewayConnected additionally offers a real "Send
  * payment link" action (src/features/payment-gateway/) that creates an
  * actual Razorpay Payment Link and only the gateway's own verified webhook
  * — never this button — ever marks the payment succeeded. */
@@ -112,6 +112,7 @@ export function ReceiptSheet({
   method,
   status,
   reference,
+  note,
   paidAt,
   createdAt,
   timeZone,
@@ -129,6 +130,10 @@ export function ReceiptSheet({
   rejectAction,
   canRefund,
   refundAction,
+  canEdit,
+  canVoid,
+  editedAt,
+  voidReason,
   gymName,
   gymLogoUrl,
   gymContactPhone,
@@ -154,8 +159,9 @@ export function ReceiptSheet({
    * available — connected number + Auto Notifications on + credit to spend,
    * resolved SERVER-side by resolveAutoNotificationState on the page that
    * renders this sheet, never guessed at in the browser. Purely presentational:
-   * it decides whether the manual share actions are worth showing, and the
-   * backend decides independently (and again) whether to actually send. */
+   * it controls the separate automatic-delivery status; manual share actions
+   * remain available regardless. The backend independently decides whether
+   * to actually send. */
   autoWhatsAppReceipts?: boolean;
   /** This payment's own automatic-receipt row status, when one exists. */
   autoReceiptStatus?: "queued" | "processing" | "sent" | "delivered" | "read" | "failed" | "skipped" | null;
@@ -164,8 +170,9 @@ export function ReceiptSheet({
   amountMinor: number;
   currency: string;
   method: string;
-  status: "pending_confirmation" | "succeeded" | "cancelled" | "refunded";
+  status: "pending_confirmation" | "succeeded" | "cancelled" | "refunded" | "voided";
   reference: string | null;
+  note?: string | null;
   paidAt: string;
   /** payments.created_at — when this row was actually entered, distinct
    * from paidAt (see receipt-data.ts). Optional so every existing call site
@@ -188,6 +195,10 @@ export function ReceiptSheet({
   rejectAction?: (formData: FormData) => void | Promise<void>;
   canRefund?: boolean;
   refundAction?: (formData: FormData) => void | Promise<void>;
+  canEdit?: boolean;
+  canVoid?: boolean;
+  editedAt?: string | null;
+  voidReason?: string | null;
   /** Gym profile fields for the branded receipt (name, contact, address) —
    * see receipt-data.ts. Falls back to "MyFitDesk" if the caller doesn't
    * have the org loaded (should always be provided in practice; every real
@@ -223,6 +234,7 @@ export function ReceiptSheet({
   const [open, setOpen] = useState(() => Boolean(autoOpen));
   const [sharePending, setSharePending] = useState(false);
   const [sendPending, setSendPending] = useState(false);
+  const [downloadPending, setDownloadPending] = useState(false);
   const [linkPending, setLinkPending] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [linkUrl, setLinkUrl] = useState<string | null>(paymentLinkUrl ?? null);
@@ -232,8 +244,9 @@ export function ReceiptSheet({
   // else — a pending or refunded payment, a member with no phone on file —
   // keeps the manual actions, because nothing automatic will ever fire for it.
   const autoReceiptFailed = autoReceiptStatus === "failed" || autoReceiptStatus === "skipped";
-  const handledAutomatically =
-    Boolean(autoWhatsAppReceipts) && status === "succeeded" && Boolean(memberPhone) && !autoReceiptFailed;
+  const showAutomaticStatus =
+    Boolean(autoReceiptStatus) ||
+    (Boolean(autoWhatsAppReceipts) && status === "succeeded" && Boolean(memberPhone));
 
   const data: ReceiptData = useMemo(
     () =>
@@ -351,22 +364,46 @@ export function ReceiptSheet({
     }
     setSendPending(true);
     try {
-      // Deliberately not navigator.share() here (unlike "Share receipt"
-      // above) — the OS share sheet has no way to pre-target a WhatsApp
-      // contact, so sharing through it always lands on WhatsApp's own
-      // "choose a contact" screen instead of this member's chat, which is
-      // exactly what this button exists to avoid. A wa.me/<digits> link is
-      // the only mechanism that can open a specific chat directly.
       const file = await prepareReceiptFile();
+      const waText = buildReceiptMessage(data, { attached: true });
+      if (canShareFile(file)) {
+        try {
+          // Browsers cannot combine a file attachment with a wa.me URL.
+          // The native share sheet is the only credit-free path that hands
+          // the real PNG to WhatsApp; the user selects the member's chat.
+          await navigator.share({ files: [file], title: `Receipt for ${memberName}`, text: waText });
+          toast.success("Receipt image shared.");
+          return;
+        } catch (err) {
+          if (isUserCancelled(err)) return;
+          // Restore the pre-regression fallback: if the browser advertises
+          // file sharing but WhatsApp/the OS rejects it, download the PNG
+          // and open the member's chat instead of dropping the image.
+        }
+      }
+      // Desktop/file-share fallback: keep the specific member targeting,
+      // but be explicit that wa.me cannot attach a local file automatically.
       downloadFile(file);
-      const waText = buildReceiptMessage(data, { attached: false });
       const digits = memberPhone.replace(/[^0-9]/g, "");
-      window.open(`https://wa.me/${digits}?text=${encodeURIComponent(waText)}`, "_blank", "noopener,noreferrer");
-      toast.success("Receipt downloaded — attach it in the WhatsApp chat that just opened.");
+      window.open(`https://wa.me/${digits}?text=${encodeURIComponent(buildReceiptMessage(data, { attached: false }))}`, "_blank", "noopener,noreferrer");
+      toast.success("Receipt image downloaded — attach it in the member's WhatsApp chat.");
     } catch {
       toast.error("Unable to generate receipt. Please try again.");
     } finally {
       setSendPending(false);
+    }
+  }
+
+  async function handleDownload() {
+    if (downloadPending) return;
+    setDownloadPending(true);
+    try {
+      downloadFile(await prepareReceiptFile());
+      toast.success("Receipt downloaded.");
+    } catch {
+      toast.error("Unable to generate receipt. Please try again.");
+    } finally {
+      setDownloadPending(false);
     }
   }
 
@@ -401,29 +438,40 @@ export function ReceiptSheet({
         onClose={() => setOpen(false)}
         eyebrow={
           status === "succeeded"
-            ? "Payment received"
+            ? "Payment recorded"
             : status === "pending_confirmation"
               ? "Payment pending"
               : status === "refunded"
                 ? "Payment refunded"
+                : status === "voided"
+                  ? "Payment voided"
                 : "Payment cancelled"
         }
         title="Receipt"
       >
         <ReceiptPreview data={data} />
 
-        {handledAutomatically ? (
-          // The backend already owns this receipt, so offering a manual share
-          // beside it invites the member being sent the same receipt twice
-          // (spec edge case 28). What replaces the buttons is the delivery
-          // status, so the gym can still see what happened.
+        {editedAt || (status === "voided" && voidReason) ? (
+          <div className="flex flex-col gap-1 border-[1.5px] border-line bg-sand/40 px-3 py-2.5 text-[11.5px] text-mute">
+            {editedAt ? <span className="font-semibold text-ink">Edited · retained in audit history</span> : null}
+            {status === "voided" && voidReason ? (
+              <span>
+                <strong className="text-ink">Void reason:</strong> {voidReason}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
+        {showAutomaticStatus ? (
           <div className="flex flex-col gap-1 border-[1.5px] border-line bg-sand/40 px-3 py-2.5">
             <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
               WhatsApp receipt
             </span>
             <span className="text-[12px] font-semibold">{AUTO_RECEIPT_LABEL[autoReceiptStatus ?? "pending"]}</span>
           </div>
-        ) : (
+        ) : null}
+
+        {status !== "voided" ? (
           <div className="flex flex-col gap-2">
             {autoReceiptFailed ? (
               // Automatic sending is on but this one didn't land, so the
@@ -441,7 +489,7 @@ export function ReceiptSheet({
               className="press-scale flex items-center justify-center border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink disabled:pointer-events-none disabled:opacity-60"
             >
               <ButtonLabel icon={ShareIcon} pending={sharePending}>
-                {sharePending ? "Preparing receipt…" : "Share receipt"}
+                {sharePending ? "Preparing receipt…" : "Share via WhatsApp"}
               </ButtonLabel>
             </button>
             {memberPhone ? (
@@ -452,11 +500,25 @@ export function ReceiptSheet({
                 className="press-scale flex items-center justify-center py-1 text-center text-[11.5px] font-bold text-accent underline underline-offset-2 disabled:pointer-events-none disabled:opacity-60"
               >
                 <ButtonLabel icon={SendIcon} pending={sendPending}>
-                  {sendPending ? "Preparing receipt…" : "Send receipt to member"}
+                  {sendPending ? "Preparing receipt…" : "WhatsApp Member"}
                 </ButtonLabel>
               </button>
             ) : null}
+            <button
+              type="button"
+              disabled={downloadPending}
+              onClick={handleDownload}
+              className="press-scale flex items-center justify-center py-1 text-center text-[11.5px] font-bold text-mute underline underline-offset-2 disabled:pointer-events-none disabled:opacity-60"
+            >
+              <ButtonLabel icon={ExportIcon} pending={downloadPending}>
+                {downloadPending ? "Preparing receipt…" : "Download Receipt"}
+              </ButtonLabel>
+            </button>
           </div>
+        ) : (
+          <p className="border-[1.5px] border-line bg-sand/40 px-3 py-2 text-[11.5px] text-mute">
+            This payment was voided and is retained for audit only. It is not a valid receipt.
+          </p>
         )}
 
         {status === "pending_confirmation" && gatewayConnected && paymentId && canConfirm ? (
@@ -518,6 +580,20 @@ export function ReceiptSheet({
 
         {canRefund && status === "succeeded" && paymentId && refundAction ? (
           <RefundPaymentPanel paymentId={paymentId} refundAction={refundAction} />
+        ) : null}
+
+        {status === "succeeded" && provider === null && paymentId ? (
+          <PaymentManagementPanel
+            paymentId={paymentId}
+            amountMinor={amountMinor}
+            method={method}
+            paidAt={paidAt}
+            timeZone={timeZone}
+            reference={reference}
+            note={note}
+            canEdit={Boolean(canEdit)}
+            canVoid={Boolean(canVoid)}
+          />
         ) : null}
       </Sheet>
     </>

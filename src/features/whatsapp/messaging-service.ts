@@ -74,7 +74,7 @@ export type SendWhatsAppMessageResult = { ok: true; messageId: string } | { ok: 
 async function memberHasWhatsAppConsent(supabase: Client, organizationId: string, memberId: string): Promise<boolean> {
   const { data, error } = await supabase
     .from("members")
-    .select("whatsapp_opt_out")
+    .select("whatsapp_opt_out, status, deleted_at")
     .eq("organization_id", organizationId)
     .eq("id", memberId)
     .maybeSingle();
@@ -86,7 +86,7 @@ async function memberHasWhatsAppConsent(supabase: Client, organizationId: string
     return false;
   }
   if (!data) return false;
-  return data.whatsapp_opt_out !== true;
+  return data.deleted_at === null && data.status === "active" && data.whatsapp_opt_out !== true;
 }
 
 type ResolvedTemplatePayload =

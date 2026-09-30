@@ -66,6 +66,18 @@ export default async function PaymentsPage({
     );
   }
 
+  // trainer-roles audit #4: payments_select (0025) already returns nothing
+  // for a trainer, and the nav link is hidden — this is the direct-URL case,
+  // matching the pattern Leads already uses for a role it shouldn't query
+  // for at all, rather than running every query below just to render empty.
+  if (ctx.role === "trainer") {
+    return (
+      <div className="px-4 py-10 text-center text-sm text-mute">
+        You do not have access to payments.
+      </div>
+    );
+  }
+
   const pageSize = PAGE_SIZES.includes(Number(sp.pageSize)) ? Number(sp.pageSize) : 25;
   const page = Math.max(1, Number(sp.page) || 1);
   // "Chase dues" (P3.3): a dedicated view of only what's still awaiting
@@ -243,7 +255,7 @@ export default async function PaymentsPage({
     const dateSegment = differsByDay(p.paid_at, p.created_at, tz)
       ? `${paymentDay} (recorded ${paymentDateLabel(p.created_at, tz)})`
       : paymentDay;
-    const subtitle = `${title} · ${dateSegment}`;
+    const subtitle = `${title} · ${dateSegment}${p.edited_at ? " · Edited" : ""}${p.status === "voided" ? " · Voided" : ""}`;
 
     return {
       id: p.id,
@@ -262,6 +274,9 @@ export default async function PaymentsPage({
           method={p.method}
           status={p.status}
           reference={p.reference}
+          note={p.note}
+          editedAt={p.edited_at}
+          voidReason={p.void_reason}
           paidAt={p.paid_at}
           createdAt={p.created_at}
           timeZone={tz}
@@ -283,6 +298,8 @@ export default async function PaymentsPage({
           rejectAction={cancelPendingPayment}
           canRefund={isOwner}
           refundAction={refundPayment}
+          canEdit={ctx.paymentPermissions.canEdit}
+          canVoid={ctx.paymentPermissions.canVoid}
           gymName={ctx.organization.name}
           gymLogoUrl={ctx.organization.logo_url}
           gymContactPhone={ctx.organization.contact_phone}
@@ -306,7 +323,7 @@ export default async function PaymentsPage({
             </span>
           </span>
           <span className="hidden w-fit border-[1.5px] border-line px-2 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] text-mute lg:block">
-            {isPending ? "Awaiting" : methodLabel(p.method)}
+            {p.status === "voided" ? "Voided" : isPending ? "Awaiting" : methodLabel(p.method)}
           </span>
           <span className="flex flex-shrink-0 items-center justify-end gap-3.5">
             <span className="flex flex-col items-end gap-0.5">
@@ -343,7 +360,7 @@ export default async function PaymentsPage({
         subtitle={periodSummary}
         actions={
           <>
-            <AddPaymentGlobalSheet label="Add payment" className={BTN_PRIMARY} />
+            <AddPaymentGlobalSheet canRecord={ctx.paymentPermissions.canRecord} label="Add payment" className={BTN_PRIMARY} />
             {/* The one export this screen genuinely has: Financial Reports'
                 own Transaction Ledger CSV, which is the same payments plus
                 refunds and expenses. Owner-only, like that report itself. */}

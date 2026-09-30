@@ -166,6 +166,7 @@ export async function previewGroupWhatsAppBroadcast(input: {
   const { data: members, error: membersError } = await supabase
     .from("members")
     .select("first_name, last_name, phone_e164, whatsapp_opt_out")
+    .eq("status", "active")
     .eq("organization_id", ctx.organization.id)
     .eq("branch_id", ctx.currentBranch.id)
     .is("deleted_at", null)
@@ -265,6 +266,7 @@ async function runGroupWhatsAppBroadcast(
   const { data: members, error: membersError } = await supabase
     .from("members")
     .select("id, first_name, last_name, phone_e164, whatsapp_opt_out")
+    .eq("status", "active")
     .eq("organization_id", ctx.organization.id)
     .eq("branch_id", currentBranch.id)
     .is("deleted_at", null)

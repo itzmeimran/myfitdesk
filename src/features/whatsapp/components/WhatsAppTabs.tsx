@@ -5,7 +5,7 @@ import { useNavigationPending } from "@/components/NavigationPending";
 import { WHATSAPP_TABS, resolveWhatsAppTab, type WhatsAppTabId } from "../tab-nav";
 
 /**
- * The module's 5-tab bar — full width, every cell an equal-width centered
+ * The module's owner-facing tab bar — full width, every cell an equal-width centered
  * column, dark strip + gold underline. Renders through the shared `NavTabs`
  * (`@/components/Tabs`), the same primitive Financial Reports' `ReportTabs`
  * uses, so the two "switch screens" bars in this app can't visually drift

@@ -8,7 +8,8 @@ import {
   sellMembershipWithPayment,
   type SellMembershipWithPaymentState,
 } from "@/features/subscriptions/sell-with-payment-actions";
-import { addDaysToIsoDate, todayIsoDate } from "@/core/dates/add-days";
+import { todayIsoDate } from "@/core/dates/add-days";
+import { termEndDate } from "@/core/membership/renewal";
 import { formatMinor, toMinorUnits } from "@/core/money/format";
 import type { PlanRow } from "@/features/subscriptions/queries";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
@@ -208,6 +209,7 @@ export function AddMemberForm({
   const [joiningFeeRupees, setJoiningFeeRupees] = useState("");
 
   const [method, setMethod] = useState<(typeof METHODS)[number]["value"]>("cash");
+  const [paymentIdempotencyKey] = useState(() => crypto.randomUUID());
 
   const [done, setDone] = useState<null | { subscriptionId: string | null; paid: boolean }>(null);
 
@@ -218,7 +220,7 @@ export function AddMemberForm({
 
   const selectedPlan = plans.find((p) => p.id === planId) ?? null;
   const previewEnd = selectedPlan
-    ? addDaysToIsoDate(startDate, selectedPlan.duration_days - 1)
+    ? termEndDate(startDate, selectedPlan.duration_days)
     : null;
   const branchTrainers = trainers.filter((t) => t.branchId === branchId);
 
@@ -441,6 +443,7 @@ export function AddMemberForm({
       fd.set("planId", selectedPlan.id);
       fd.set("startDate", startDate);
       fd.set("priceRupees", (selectedPlan.list_price_minor / 100).toFixed(2));
+      fd.set("paymentIdempotencyKey", paymentIdempotencyKey);
       if (trainerId) fd.set("trainerId", trainerId);
       if (method !== "pay_later") {
         fd.set("paymentMethod", method);

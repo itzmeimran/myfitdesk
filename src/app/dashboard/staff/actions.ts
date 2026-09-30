@@ -313,6 +313,7 @@ export async function addTeamMember(
       to: phone,
       memberName: [parsed.data.firstName, parsed.data.lastName].filter(Boolean).join(" "),
       gymName: ctx.organization.name,
+      inviterName: displayName({ firstName: ctx.firstName, lastName: ctx.lastName, email: ctx.email }),
       role: parsed.data.role[0].toUpperCase() + parsed.data.role.slice(1),
       branchName,
     });
@@ -373,6 +374,7 @@ export async function resendTeamInvitation(
       to: member.phone_e164,
       memberName: [member.first_name, member.last_name].filter(Boolean).join(" ") || "Team member",
       gymName: ctx.organization.name,
+      inviterName: displayName({ firstName: ctx.firstName, lastName: ctx.lastName, email: ctx.email }),
       role: member.role[0].toUpperCase() + member.role.slice(1),
       branchName: member.branch_id
         ? ctx.branches.find((branch) => branch.id === member.branch_id)?.name ?? "Assigned branch"
@@ -660,6 +662,9 @@ const updateStaffMemberSchema = z.object({
   // .nullish(): the branchId <select> only renders for role="staff"/"trainer",
   // same FormData.get()-returns-null-not-undefined reasoning as inviteStaff.
   branchId: z.string().uuid().nullish().or(z.literal("")),
+  canRecordPayments: z.boolean(),
+  canEditPayments: z.boolean(),
+  canVoidPayments: z.boolean(),
 });
 
 export type UpdateStaffMemberState = { error: string | null; ok?: boolean };
@@ -680,6 +685,9 @@ export async function updateStaffMember(
     membershipId: formData.get("membershipId"),
     role: formData.get("role"),
     branchId: formData.get("branchId"),
+    canRecordPayments: formData.get("canRecordPayments") === "1",
+    canEditPayments: formData.get("canEditPayments") === "1",
+    canVoidPayments: formData.get("canVoidPayments") === "1",
   });
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
@@ -735,7 +743,13 @@ export async function updateStaffMember(
 
   const { error } = await supabase
     .from("staff_memberships")
-    .update({ role: parsed.data.role, branch_id: branchId })
+    .update({
+      role: parsed.data.role,
+      branch_id: branchId,
+      can_record_payments: parsed.data.role === "staff" && parsed.data.canRecordPayments,
+      can_edit_payments: parsed.data.role === "staff" && parsed.data.canEditPayments,
+      can_void_payments: parsed.data.role === "staff" && parsed.data.canVoidPayments,
+    })
     .eq("organization_id", ctx.organization.id)
     .eq("id", parsed.data.membershipId);
 

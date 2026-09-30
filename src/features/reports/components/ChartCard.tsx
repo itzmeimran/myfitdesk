@@ -46,7 +46,7 @@ export function ChartCard({
           <h2 className="font-display text-[15px] tracking-[-0.02em]">{title}</h2>
           {description ? <p className="text-[11px] leading-relaxed text-mute">{description}</p> : null}
         </div>
-        {controls ? <div className="flex flex-shrink-0 items-center gap-1.5">{controls}</div> : null}
+        {controls ? <div className="flex flex-wrap items-center gap-1.5">{controls}</div> : null}
       </div>
 
       {children}

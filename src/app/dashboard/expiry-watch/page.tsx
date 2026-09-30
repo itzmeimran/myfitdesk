@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { EmptyState } from "@/components/EmptyState";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
@@ -31,6 +32,18 @@ export default async function ExpiryWatchPage({
 
   if (!ctx.currentBranch) {
     return <div className="px-4 py-10 text-center text-sm text-mute">No branch to show expiry alerts for yet.</div>;
+  }
+
+  // trainer-roles audit #7: the nav link is already hidden for trainer
+  // (roles: ["owner", "staff"] in nav-items.ts) and sendExpiryWatchReminder
+  // already refuses them server-side — this is the direct-URL case, for
+  // consistency with every other role-restricted page in this app.
+  if (ctx.role === "trainer") {
+    return (
+      <div className="px-4 py-10">
+        <EmptyState title="Owner or staff only" body="Expiry Watch is visible to an owner or staff member only." />
+      </div>
+    );
   }
 
   const supabase = await createClient();
@@ -78,6 +91,7 @@ export default async function ExpiryWatchPage({
         gymName={ctx.organization.name}
         kind="expired"
         apiSendAvailable={apiSendAvailable}
+        branchId={ctx.currentBranch.id}
       />
 
       <Section
@@ -87,6 +101,7 @@ export default async function ExpiryWatchPage({
         gymName={ctx.organization.name}
         kind="expiring"
         apiSendAvailable={apiSendAvailable}
+        branchId={ctx.currentBranch.id}
       />
     </div>
   );
@@ -160,6 +175,7 @@ function Section({
   gymName,
   kind,
   apiSendAvailable,
+  branchId,
 }: {
   title: string;
   emptyText: string;
@@ -167,6 +183,7 @@ function Section({
   gymName: string;
   kind: "expired" | "expiring";
   apiSendAvailable: boolean;
+  branchId: string;
 }) {
   return (
     <div className="flex flex-col gap-2">
@@ -180,7 +197,14 @@ function Section({
       ) : (
         <div className="flex flex-col divide-y-[1.5px] divide-line border-[1.5px] border-line">
           {members.map((m) => (
-            <MemberRow key={m.memberId} member={m} gymName={gymName} kind={kind} apiSendAvailable={apiSendAvailable} />
+            <MemberRow
+              key={m.memberId}
+              member={m}
+              gymName={gymName}
+              kind={kind}
+              apiSendAvailable={apiSendAvailable}
+              branchId={branchId}
+            />
           ))}
         </div>
       )}
@@ -193,11 +217,13 @@ function MemberRow({
   gymName,
   kind,
   apiSendAvailable,
+  branchId,
 }: {
   member: ExpiryWatchMember;
   gymName: string;
   kind: "expired" | "expiring";
   apiSendAvailable: boolean;
+  branchId: string;
 }) {
   const endDateLabel = formatIsoDateForDisplay(member.endDate);
   const message =
@@ -206,13 +232,21 @@ function MemberRow({
       : buildExpiringMessage(member.name || "there", gymName, endDateLabel, member.daysFromToday);
 
   return (
-    <div className="flex items-center justify-between gap-3 px-3 py-3">
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="truncate text-[13px] font-bold">{member.name || "Unnamed member"}</span>
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-3">
+      {/* The name block opens the member's profile — a lapsed member is
+          usually a renewal waiting to happen, and this is where you start it. */}
+      <Link
+        href={`/dashboard/members/${member.memberId}?branch=${branchId}`}
+        aria-label={`Open ${member.name || "member"}'s profile`}
+        className="group flex min-w-0 flex-1 basis-40 flex-col gap-0.5 transition-colors hover:text-accent"
+      >
+        <span className="truncate text-[13px] font-bold group-hover:underline group-hover:underline-offset-2">
+          {member.name || "Unnamed member"}
+        </span>
         <span className="text-[11px] text-mute">
           {member.planName ?? "No plan"} · {endDateLabel} · {relativeDayLabel(member.daysFromToday)}
         </span>
-      </div>
+      </Link>
 
       {member.phone ? (
         <span className="flex flex-shrink-0 items-center gap-1.5">

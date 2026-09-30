@@ -116,6 +116,9 @@ export type Database = {
           user_id: string;
           branch_id: string | null;
           role: "owner" | "staff" | "trainer";
+          can_record_payments: boolean;
+          can_edit_payments: boolean;
+          can_void_payments: boolean;
           email: string;
           first_name: string | null;
           last_name: string | null;
@@ -135,6 +138,9 @@ export type Database = {
           user_id: string;
           branch_id?: string | null;
           role: "owner" | "staff" | "trainer";
+          can_record_payments?: boolean;
+          can_edit_payments?: boolean;
+          can_void_payments?: boolean;
           email: string;
           first_name?: string | null;
           last_name?: string | null;
@@ -657,15 +663,24 @@ export type Database = {
           subscription_id: string | null;
           amount_minor: number;
           currency: string;
-          method: "cash" | "upi" | "card" | "bank_transfer" | "cheque";
-          status: "pending_confirmation" | "succeeded" | "cancelled" | "refunded";
+          method: "cash" | "upi" | "card" | "bank_transfer" | "cheque" | "other";
+          status: "pending_confirmation" | "succeeded" | "cancelled" | "refunded" | "voided";
           reference: string | null;
+          note: string | null;
+          idempotency_key: string | null;
+          duplicate_override: boolean;
           paid_at: string;
           recorded_by: string | null;
           confirmed_by: string | null;
           confirmed_at: string | null;
           refunded_by: string | null;
           refunded_at: string | null;
+          edit_reason: string | null;
+          edited_by: string | null;
+          edited_at: string | null;
+          void_reason: string | null;
+          voided_by: string | null;
+          voided_at: string | null;
           /** migration 0051 — audit M-2. Set only by cancelPendingPayment;
            * confirmed_by/confirmed_at are reserved for an actual confirm. */
           rejected_by: string | null;
@@ -707,15 +722,24 @@ export type Database = {
           subscription_id?: string | null;
           amount_minor: number;
           currency?: string;
-          method: "cash" | "upi" | "card" | "bank_transfer" | "cheque";
-          status?: "pending_confirmation" | "succeeded" | "cancelled" | "refunded";
+          method: "cash" | "upi" | "card" | "bank_transfer" | "cheque" | "other";
+          status?: "pending_confirmation" | "succeeded" | "cancelled" | "refunded" | "voided";
           reference?: string | null;
+          note?: string | null;
+          idempotency_key?: string | null;
+          duplicate_override?: boolean;
           paid_at?: string;
           recorded_by?: string | null;
           confirmed_by?: string | null;
           confirmed_at?: string | null;
           refunded_by?: string | null;
           refunded_at?: string | null;
+          edit_reason?: string | null;
+          edited_by?: string | null;
+          edited_at?: string | null;
+          void_reason?: string | null;
+          voided_by?: string | null;
+          voided_at?: string | null;
           rejected_by?: string | null;
           rejected_at?: string | null;
           provider?: "razorpay" | "phonepe" | null;
@@ -1588,6 +1612,7 @@ export type Database = {
           id: number;
           organization_id: string;
           actor_id: string | null;
+          actor_role: string | null;
           action: "INSERT" | "UPDATE" | "DELETE";
           table_name: string;
           record_id: string | null;
@@ -1600,6 +1625,7 @@ export type Database = {
           id?: number;
           organization_id: string;
           actor_id?: string | null;
+          actor_role?: string | null;
           action: "INSERT" | "UPDATE" | "DELETE";
           table_name: string;
           record_id?: string | null;
@@ -2410,6 +2436,22 @@ export type Database = {
           p_window_minutes?: number;
         };
         Returns: boolean;
+      };
+      edit_recorded_payment: {
+        Args: {
+          p_payment_id: string;
+          p_amount_minor: number;
+          p_method: string;
+          p_paid_at: string;
+          p_reference: string | null;
+          p_note: string | null;
+          p_reason: string;
+        };
+        Returns: Database["public"]["Tables"]["payments"]["Row"];
+      };
+      void_recorded_payment: {
+        Args: { p_payment_id: string; p_reason: string };
+        Returns: Database["public"]["Tables"]["payments"]["Row"];
       };
       /** migration 0043 — how much succeeded money is attached to one
        * subscription. This aggregate remains the accounting source of truth;

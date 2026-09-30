@@ -2,7 +2,7 @@ import type { ReceiptData } from "@/features/payments/receipt-data";
 
 /**
  * Builds the short, professional WhatsApp message that accompanies a
- * receipt — shared by "Share receipt" and "Send receipt to member" so both
+ * receipt — shared by "Share via WhatsApp" and "WhatsApp Member" so both
  * stay in sync. Deliberately concise: this is the chat message, not the
  * receipt itself (see receipt-image.ts for the actual branded receipt) —
  * it doesn't repeat every field, matching the "keep it short" brief.
@@ -19,6 +19,8 @@ export function buildReceiptMessage(data: ReceiptData, opts?: { attached?: boole
     lines.push(`Your payment of ${payment.amountLabel} to ${gym.name} is awaiting confirmation.`);
   } else if (payment.status === "refunded") {
     lines.push(`Your payment of ${payment.amountLabel} to ${gym.name} has been refunded.`);
+  } else if (payment.status === "voided") {
+    lines.push(`This ${payment.amountLabel} payment record at ${gym.name} was voided.`);
   } else {
     lines.push(`Your payment of ${payment.amountLabel} to ${gym.name} was cancelled.`);
   }

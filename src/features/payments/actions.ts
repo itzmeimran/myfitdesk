@@ -20,8 +20,10 @@ import { PAYMENT_TARGETS, RENEWAL_MODES } from "@/features/payments/payment-targ
 import { createNotification } from "@/features/notifications/create-notification";
 import { materialiseRenewalIntent } from "@/features/subscriptions/renewal-intent";
 import { formatMinor, toMinorUnits } from "@/core/money/format";
+import { canEditPayments, canRecordPayments, canVoidPayments } from "@/core/auth/permissions";
 import { MAX, lineField, moneyInputField } from "@/core/validation/limits";
 import { todayIsoInTimeZone, daysBetweenIso, LIVE_TERM_STATUSES } from "@/core/membership/status";
+import { resolvePaidAtInstant } from "@/features/payments/paid-at";
 
 const recordMemberPaymentSchema = z.object({
   memberId: z.string().uuid(),
@@ -44,6 +46,7 @@ const recordMemberPaymentSchema = z.object({
   method: z.enum(PAYMENT_METHODS),
   reference: lineField(MAX.line).nullish(),
   paidAtDate: z.string().trim().nullish(),
+  idempotencyKey: z.string().uuid(),
   // Set only when the form's displayed amount is exactly the selected
   // plan's price + GST, untouched by the person at the desk (see
   // RecordPaymentForm) — so base + gst always sums to amountRupees exactly.
@@ -75,7 +78,7 @@ export type RecordMemberPaymentState = {
  *   - `renew`   — money that buys another term. The term is placed by the
  *     server (after the member's last owned day, so nothing already paid
  *     for is destroyed), created immediately for money that has landed, and
- *     parked as an intent on the payment row for a pending UPI transfer.
+ *     created immediately for every manually recorded method.
  *   - `none`    — a payment tied to no membership. Still available, never
  *     the default when the member has a membership.
  */
@@ -97,6 +100,7 @@ export async function recordMemberPayment(
     method: formData.get("method"),
     reference: formData.get("reference"),
     paidAtDate: formData.get("paidAtDate"),
+    idempotencyKey: formData.get("idempotencyKey"),
     gstBaseRupees: formData.get("gstBaseRupees"),
     gstPercent: formData.get("gstPercent"),
     gstAmountRupees: formData.get("gstAmountRupees"),
@@ -112,6 +116,13 @@ export async function recordMemberPayment(
   }
 
   const ctx = await getSessionContext();
+  // Mirrors the payments_insert RLS policy (is_owner_or_staff) — a trainer
+  // has zero payment access (trainer-roles audit #6). Every other write in
+  // this file (confirm/reject/refund) already re-checks its own role;
+  // recording a payment was the one path relying on RLS alone.
+  if (!canRecordPayments(ctx)) {
+    return { error: "You don't have permission to record payments." };
+  }
   // A lapsed MyFitDesk package puts the gym in read-only (see
   // core/auth/billing-guard.ts). Checked here, not just in the UI.
   const billingError = billingWriteError(ctx);
@@ -155,6 +166,7 @@ export async function recordMemberPayment(
     reference: data.reference ?? null,
     paidAtDate: data.paidAtDate ?? null,
     confirmDuplicate: formData.get("confirmDuplicate") === "1",
+    idempotencyKey: data.idempotencyKey,
     renewalIntent,
     gstBreakdown,
   });
@@ -173,6 +185,114 @@ export async function recordMemberPayment(
   }
 
   return { error: null, membership: result.membership };
+}
+
+const editRecordedPaymentSchema = z.object({
+  paymentId: z.string().uuid(),
+  amountRupees: moneyInputField("Enter an amount."),
+  method: z.enum(PAYMENT_METHODS),
+  paidAtDate: z.string().trim().min(1, "Pick the payment date."),
+  reference: lineField(MAX.line).nullish(),
+  note: lineField(MAX.note).nullish(),
+  reason: lineField(MAX.note).min(3, "Explain why this payment is being corrected."),
+});
+
+export type ManagePaymentState = { error: string | null; ok?: boolean };
+
+export async function editRecordedPayment(
+  _prev: ManagePaymentState,
+  formData: FormData,
+): Promise<ManagePaymentState> {
+  const parsed = editRecordedPaymentSchema.safeParse({
+    paymentId: formData.get("paymentId"),
+    amountRupees: formData.get("amountRupees"),
+    method: formData.get("method"),
+    paidAtDate: formData.get("paidAtDate"),
+    reference: formData.get("reference"),
+    note: formData.get("note"),
+    reason: formData.get("reason"),
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+
+  const ctx = await getSessionContext();
+  if (!canEditPayments(ctx)) return { error: "You don't have permission to edit payments." };
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+  const amountMinor = toMinorUnits(parsed.data.amountRupees);
+  if (amountMinor === null || amountMinor <= 0) return { error: "Enter a valid amount greater than zero." };
+
+  const supabase = await createClient();
+  const { data: payment } = await supabase
+    .from("payments")
+    .select("branch_id, member_id")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", parsed.data.paymentId)
+    .maybeSingle();
+  if (!payment) return { error: "Payment not found." };
+  const branch = ctx.branches.find((candidate) => candidate.id === payment.branch_id);
+  if (!branch) return { error: "Payment not found." };
+  const paidAt = resolvePaidAtInstant(parsed.data.paidAtDate, branch.timezone);
+  if (paidAt.error) return { error: paidAt.error };
+
+  const { error } = await supabase.rpc("edit_recorded_payment", {
+    p_payment_id: parsed.data.paymentId,
+    p_amount_minor: amountMinor,
+    p_method: parsed.data.method,
+    p_paid_at: paidAt.instant!,
+    p_reference: parsed.data.reference?.trim() || null,
+    p_note: parsed.data.note?.trim() || null,
+    p_reason: parsed.data.reason,
+  });
+  if (error) return { error: error.message };
+
+  revalidatePath(`/dashboard/members/${payment.member_id}`);
+  revalidatePath("/dashboard/members");
+  revalidatePath("/dashboard/payments");
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/reports");
+  return { error: null, ok: true };
+}
+
+const voidRecordedPaymentSchema = z.object({
+  paymentId: z.string().uuid(),
+  reason: lineField(MAX.note).min(3, "Explain why this payment should be voided."),
+});
+
+export async function voidRecordedPayment(
+  _prev: ManagePaymentState,
+  formData: FormData,
+): Promise<ManagePaymentState> {
+  const parsed = voidRecordedPaymentSchema.safeParse({
+    paymentId: formData.get("paymentId"),
+    reason: formData.get("reason"),
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+
+  const ctx = await getSessionContext();
+  if (!canVoidPayments(ctx)) return { error: "You don't have permission to void payments." };
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+  const supabase = await createClient();
+  const { data: payment } = await supabase
+    .from("payments")
+    .select("member_id")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", parsed.data.paymentId)
+    .maybeSingle();
+  if (!payment) return { error: "Payment not found." };
+
+  const { error } = await supabase.rpc("void_recorded_payment", {
+    p_payment_id: parsed.data.paymentId,
+    p_reason: parsed.data.reason,
+  });
+  if (error) return { error: error.message };
+
+  revalidatePath(`/dashboard/members/${payment.member_id}`);
+  revalidatePath("/dashboard/members");
+  revalidatePath("/dashboard/payments");
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/reports");
+  return { error: null, ok: true };
 }
 
 export async function confirmPayment(formData: FormData): Promise<void> {
@@ -453,7 +573,7 @@ export async function getRefundImpact(paymentId: string): Promise<RefundImpact> 
  * Marks a succeeded payment refunded — real accounting/reporting state,
  * not a fabricated one: `refunded` is a genuine payments.status value
  * (migration 0023), distinct from `cancelled` (a payment that never
- * actually succeeded, e.g. a rejected pending UPI transfer).
+ * actually succeeded, e.g. a rejected legacy/gateway pending payment).
  *
  * The membership the payment bought is now an explicit part of the
  * decision rather than being silently left alone: `revoke` cancels that

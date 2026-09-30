@@ -109,6 +109,8 @@ function seed({ credits = 100, ownWabaConnected = false, memberOptedOut = false 
         first_name: "Priya",
         last_name: "Shah",
         phone_e164: "+919876543210",
+        status: "active",
+        deleted_at: null,
         whatsapp_opt_out: memberOptedOut,
       },
     ],
@@ -341,7 +343,10 @@ await test("5e: team invitation still sends when webhook subscription setup fail
         components: [
           {
             type: "BODY",
-            text: "Hi {{member_name}}, {{gym_name}} invited you as {{role}} at {{branch_name}}.",
+            // This is the production template's exact variable contract.
+            // `invitee_name` is Meta's configured name for the owner who
+            // added the new team member.
+            text: "Hi {{member_name}}, {{invitee_name}} has added you as a {{role}} in {{branch_name}}.",
           },
         ],
       },
@@ -356,6 +361,7 @@ await test("5e: team invitation still sends when webhook subscription setup fail
       to: "+919876543210",
       memberName: "Priya Shah",
       gymName: "Northside Gym",
+      inviterName: "Arjun Rao",
       role: "Trainer",
       branchName: "Main Branch",
     });
@@ -371,7 +377,7 @@ await test("5e: team invitation still sends when webhook subscription setup fail
       ]),
       [
         ["member_name", "Priya Shah"],
-        ["gym_name", "Northside Gym"],
+        ["invitee_name", "Arjun Rao"],
         ["role", "Trainer"],
         ["branch_name", "Main Branch"],
       ],

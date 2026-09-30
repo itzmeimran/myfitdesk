@@ -71,6 +71,7 @@ globalThis.fetch = async () => {
 const ORG = "org-1";
 const ORG_B = "org-2";
 const MEMBER = "member-1";
+const MEMBER_B = "member-2";
 
 function seed({ credits = {}, integrations = {} } = {}) {
   return createFakeSupabase({
@@ -91,6 +92,10 @@ function seed({ credits = {}, integrations = {} } = {}) {
     whatsapp_credit_rates: [
       { category: "utility", credits_cost: 1 },
       { category: "marketing", credits_cost: 3 },
+    ],
+    members: [
+      { id: MEMBER, organization_id: ORG, status: "active", deleted_at: null, whatsapp_opt_out: false },
+      { id: MEMBER_B, organization_id: ORG_B, status: "active", deleted_at: null, whatsapp_opt_out: false },
     ],
   });
 }
@@ -340,14 +345,27 @@ await test("G2: claiming respects the batch size, not the whole queue", async ()
   assert.equal(stillQueued.length, 25);
 });
 
-await test("G3: abandoned sends are recovered after two minutes, not fifteen", async () => {
+await test("G3: ambiguous sends get fifteen minutes for signed webhook reconciliation", async () => {
   const supabase = seed();
   supabase.db.tables.whatsapp_messages = [
     {
-      id: "q-stale-immediate",
+      id: "q-still-reconciling",
       organization_id: ORG,
       status: "processing",
       locked_at: new Date(Date.now() - 3 * 60 * 1000).toISOString(),
+      template_name: "membership_expiry",
+      category: "utility",
+      attempts: 0,
+      max_attempts: 5,
+      member_id: MEMBER,
+      phone_number_e164: "+919876543210",
+      payload: { variables: [] },
+    },
+    {
+      id: "q-genuinely-stale",
+      organization_id: ORG,
+      status: "processing",
+      locked_at: new Date(Date.now() - 16 * 60 * 1000).toISOString(),
       template_name: "membership_expiry",
       category: "utility",
       attempts: 0,
@@ -360,9 +378,14 @@ await test("G3: abandoned sends are recovered after two minutes, not fifteen", a
 
   const claimed = await claimWhatsAppQueueBatch(supabase, 10);
 
-  assert.deepEqual(claimed.map((row) => row.id), ["q-stale-immediate"]);
+  assert.deepEqual(claimed.map((row) => row.id), ["q-genuinely-stale"]);
+  assert.equal(
+    supabase.db.tables.whatsapp_messages.find((row) => row.id === "q-still-reconciling").status,
+    "processing",
+    "a recent ambiguous send must not be sent a second time while its callback can still arrive",
+  );
   const claimCall = supabase.db.log.find((entry) => entry.op === "rpc" && entry.name === "claim_whatsapp_queue_batch");
-  assert.equal(claimCall.args.p_stale_lock_minutes, 2);
+  assert.equal(claimCall.args.p_stale_lock_minutes, 15);
 });
 
 // ── H: insufficient credits ──────────────────────────────────────────────────
@@ -418,7 +441,10 @@ await test("J: two organizations' credits and messages never cross-contaminate",
   queueMetaSuccess("wamid.org-a");
   await dispatchQueuedWhatsAppMessage(supabase, { id: "org-a-msg", ...queuedRow({ organization_id: ORG }) });
   queueMetaSuccess("wamid.org-b");
-  await dispatchQueuedWhatsAppMessage(supabase, { id: "org-b-msg", ...queuedRow({ organization_id: ORG_B }) });
+  await dispatchQueuedWhatsAppMessage(supabase, {
+    id: "org-b-msg",
+    ...queuedRow({ organization_id: ORG_B, member_id: MEMBER_B }),
+  });
 
   const balA = supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG);
   const balB = supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG_B);

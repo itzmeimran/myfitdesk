@@ -49,6 +49,7 @@ export async function listBulkReminderCandidates(
   const { data: members, error: membersError } = await supabase
     .from("members")
     .select("id, first_name, last_name, phone_e164, whatsapp_opt_out")
+    .eq("status", "active")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .is("deleted_at", null);

@@ -14,6 +14,11 @@ import { OwnerAutomationSettingsForm } from "@/features/owner-notifications/comp
 import { DevelopmentTriggers } from "@/features/owner-notifications/components/DevelopmentTriggers";
 import { OWNER_NOTIFICATION_TEMPLATES, type OwnerNotificationType } from "@/features/owner-notifications/config";
 
+// Planned flows are product-roadmap information, not an action a gym owner
+// can take. The UI and rows stay implemented so this can be restored without
+// rebuilding them when one of these automations becomes real.
+const SHOW_PLANNED_AUTOMATIONS = false;
+
 function formatDateTime(iso: string | null): string {
   if (!iso) return "Never yet";
   return formatIst(iso);
@@ -183,18 +188,20 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
         </p>
       </div>
 
-      <div className="flex flex-col gap-3.5">
-        <SectionHeading label="Other flows" />
-        <div className="flex flex-col gap-2">
-          <NotBuiltRow label="Birthday wishes" />
-          <NotBuiltRow label="Attendance / check-in reminders" />
-          <NotBuiltRow label="Scheduled promotional campaigns" />
+      {SHOW_PLANNED_AUTOMATIONS ? (
+        <div className="flex flex-col gap-3.5">
+          <SectionHeading label="Other flows" />
+          <div className="flex flex-col gap-2">
+            <NotBuiltRow label="Birthday wishes" />
+            <NotBuiltRow label="Attendance / check-in reminders" />
+            <NotBuiltRow label="Scheduled promotional campaigns" />
+          </div>
+          <p className="text-[11px] text-mute">
+            Not available yet — shown here so it&apos;s clear these are planned ideas, not automations that are
+            silently failing.
+          </p>
         </div>
-        <p className="text-[11px] text-mute">
-          Not available yet — shown here so it&apos;s clear these are planned ideas, not automations that are
-          silently failing.
-        </p>
-      </div>
+      ) : null}
     </div>
   );
 }

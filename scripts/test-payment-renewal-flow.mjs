@@ -19,8 +19,7 @@ process.env.SUPABASE_SECRET_KEY ??= "sb_secret_test";
 import assert from "node:assert/strict";
 import { createFakeSupabase } from "./lib/fake-supabase.mjs";
 
-const { recordPaymentCore } = await import("@/features/payments/record-payment-core");
-const { materialiseRenewalIntent } = await import("@/features/subscriptions/renewal-intent");
+const { recordPaymentCore: recordPaymentCoreImpl } = await import("@/features/payments/record-payment-core");
 const { renewMembershipCore } = await import("@/features/subscriptions/renew-membership-core");
 const { getMemberPaymentContext } = await import("@/features/payments/payment-context");
 
@@ -30,6 +29,14 @@ const MEMBER = "member-1";
 const PLAN = "plan-1";
 /** Fixed so "today" never depends on when the suite is run. */
 const TODAY = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+let paymentRequest = 0;
+const recordPaymentCore = (supabase, context, input) => {
+  paymentRequest += 1;
+  return recordPaymentCoreImpl(supabase, context, {
+    idempotencyKey: input.idempotencyKey ?? `00000000-0000-4000-8000-${String(paymentRequest).padStart(12, "0")}`,
+    ...input,
+  });
+};
 
 const ctx = {
   userId: "user-1",
@@ -56,7 +63,7 @@ function seed({ terms = [], payments = [] } = {}) {
   return createFakeSupabase({
     organizations: [{ id: ORG, name: "Iron Yard" }],
     branches: [{ id: BRANCH, organization_id: ORG, name: "Main", currency: "INR", timezone: "Asia/Kolkata", gym_id: "gym-1" }],
-    members: [{ id: MEMBER, organization_id: ORG, branch_id: BRANCH, first_name: "Priya", last_name: "S", phone_e164: "+919876543210", email: null, deleted_at: null }],
+    members: [{ id: MEMBER, organization_id: ORG, branch_id: BRANCH, first_name: "Priya", last_name: "S", phone_e164: "+919876543210", email: null, status: "active", deleted_at: null }],
     membership_plans: [{ id: PLAN, organization_id: ORG, gym_id: "gym-1", name: "Monthly", duration_days: 30, list_price_minor: 280000, currency: "INR", status: "active" }],
     member_subscriptions: terms,
     payments,
@@ -259,82 +266,35 @@ await test("a failed payment insert removes the term it had just created", async
   assert.equal(supabase.db.tables.payments.length, 0);
 });
 
-// ── Pending money: nothing exists until it is confirmed ───────────────────
+// ── Manual UPI: exactly the same settlement behavior as cash ─────────────
 
-await test("a pending UPI renewal creates NO term, only an intent", async () => {
+await test("a manual UPI renewal succeeds immediately and creates its term", async () => {
   const end = addDays(TODAY, 10);
   const supabase = seed({ terms: [liveTerm(addDays(TODAY, -19), end)] });
-
   const result = await recordPaymentCore(supabase, ctx, {
     memberId: MEMBER,
     subscriptionId: null,
     amountRupees: "2800.00",
     method: "upi",
-    reference: null,
+    reference: "UPI-123",
     paidAtDate: TODAY,
     confirmDuplicate: true,
     renewalIntent: renewalIntent(),
   });
 
   assert.equal(result.error, null);
-  assert.equal(result.membership.state, "pending");
-  assert.equal(result.membership.subscriptionId, null);
-  // Still exactly one term: the live one.
-  assert.equal(supabase.db.tables.member_subscriptions.length, 1);
-
-  const payment = supabase.db.tables.payments[0];
-  assert.equal(payment.status, "pending_confirmation");
-  assert.equal(payment.subscription_id, null);
-  assert.equal(payment.renewal_plan_name, "Monthly");
-  assert.equal(payment.renewal_duration_days, 30);
-  assert.equal(payment.renewal_start_date, addDays(end, 1));
-  assert.equal(payment.renewal_price_minor, 280000);
-  assert.equal(payment.invoice_number, null, "no invoice number until the money lands");
-});
-
-await test("confirming a pending renewal materialises exactly one term and clears the intent", async () => {
-  const end = addDays(TODAY, 10);
-  const supabase = seed({ terms: [liveTerm(addDays(TODAY, -19), end)] });
-  await recordPaymentCore(supabase, ctx, {
-    memberId: MEMBER,
-    subscriptionId: null,
-    amountRupees: "2800.00",
-    method: "upi",
-    reference: null,
-    paidAtDate: TODAY,
-    confirmDuplicate: true,
-    renewalIntent: renewalIntent(),
-  });
-  const payment = supabase.db.tables.payments[0];
-
-  // What confirmPayment/settleGatewayPayment do first: the status-guarded
-  // UPDATE. Only then is the intent materialised.
-  payment.status = "succeeded";
-  const first = await materialiseRenewalIntent(supabase, {
-    organizationId: ORG,
-    gymName: "Iron Yard",
-    paymentId: payment.id,
-    createdBy: ctx.userId,
-  });
-
-  assert.equal(first.outcome, "created");
-  assert.equal(first.startDate, addDays(end, 1));
-  assert.equal(first.endDate, addDays(end, 30));
+  assert.equal(result.membership.state, "created");
+  assert.equal(result.membership.startDate, addDays(end, 1));
   assert.equal(supabase.db.tables.member_subscriptions.length, 2);
-  assert.equal(payment.subscription_id, first.subscriptionId);
-  assert.equal(payment.renewal_plan_name, null, "the intent is cleared as the term is linked");
-
-  // Running it again — a second webhook event, a double click, a retry.
-  const second = await materialiseRenewalIntent(supabase, {
-    organizationId: ORG,
-    gymName: "Iron Yard",
-    paymentId: payment.id,
-  });
-  assert.equal(second.outcome, "already");
-  assert.equal(supabase.db.tables.member_subscriptions.length, 2, "still exactly two terms");
+  const payment = supabase.db.tables.payments[0];
+  assert.equal(payment.status, "succeeded");
+  assert.equal(payment.method, "upi");
+  assert.equal(payment.reference, "UPI-123");
+  assert.equal(payment.subscription_id, result.membership.subscriptionId);
+  assert.ok(payment.invoice_number);
 });
 
-await test("switch-now is refused for UPI rather than taking money it cannot honour", async () => {
+await test("UPI supports switch-now under the same confirmation rule as cash", async () => {
   const supabase = seed({ terms: [liveTerm(TODAY, addDays(TODAY, 29))] });
   const result = await recordPaymentCore(supabase, ctx, {
     memberId: MEMBER,
@@ -346,47 +306,16 @@ await test("switch-now is refused for UPI rather than taking money it cannot hon
     confirmDuplicate: true,
     renewalIntent: renewalIntent({ mode: "now", confirmSupersede: true }),
   });
-  // Parking the intent would book days the live term still holds, and
-  // materialising it later would fail — after the transfer was taken.
-  assert.match(result.error ?? "", /settles right away/);
-  assert.equal(supabase.db.tables.payments.length, 0);
-  assert.equal(
-    supabase.db.tables.member_subscriptions.find((s) => s.id === "sub-live").status,
-    "active",
-  );
+  assert.equal(result.error, null);
+  assert.equal(result.membership.state, "created");
+  assert.equal(supabase.db.tables.payments[0].status, "succeeded");
+  assert.equal(supabase.db.tables.member_subscriptions.find((s) => s.id === "sub-live").status, "cancelled");
 });
 
-await test("a rejected pending payment materialises nothing at all", async () => {
+await test("retrying one request id records one payment and one renewal", async () => {
   const supabase = seed({ terms: [liveTerm(TODAY, addDays(TODAY, 29))] });
-  await recordPaymentCore(supabase, ctx, {
-    memberId: MEMBER,
-    subscriptionId: null,
-    amountRupees: "2800.00",
-    method: "upi",
-    reference: null,
-    paidAtDate: TODAY,
-    confirmDuplicate: true,
-    renewalIntent: renewalIntent(),
-  });
-  const payment = supabase.db.tables.payments[0];
-
-  // What cancelPendingPayment does. It deliberately never calls the
-  // materialiser — and the materialiser refuses anyway.
-  payment.status = "cancelled";
-  const result = await materialiseRenewalIntent(supabase, {
-    organizationId: ORG,
-    gymName: "Iron Yard",
-    paymentId: payment.id,
-  });
-
-  assert.equal(result.outcome, "failed");
-  assert.equal(supabase.db.tables.member_subscriptions.length, 1);
-});
-
-await test("a second pending renewal chains behind the first, not on top of it", async () => {
-  const end = addDays(TODAY, 10);
-  const supabase = seed({ terms: [liveTerm(addDays(TODAY, -19), end)] });
   const args = {
+    idempotencyKey: "11111111-1111-4111-8111-111111111111",
     memberId: MEMBER,
     subscriptionId: null,
     amountRupees: "2800.00",
@@ -396,60 +325,12 @@ await test("a second pending renewal chains behind the first, not on top of it",
     confirmDuplicate: true,
     renewalIntent: renewalIntent(),
   };
-
   const first = await recordPaymentCore(supabase, ctx, args);
   const second = await recordPaymentCore(supabase, ctx, args);
-  assert.equal(first.membership.startDate, addDays(end, 1));
-  // Without counting the first payment's reservation, both would claim the
-  // same days and the second would fail at confirmation — after the money
-  // had been taken.
-  assert.equal(second.membership.startDate, addDays(end, 31));
-
-  // And both do in fact materialise, in either order.
-  for (const payment of supabase.db.tables.payments) {
-    payment.status = "succeeded";
-    const result = await materialiseRenewalIntent(supabase, {
-      organizationId: ORG,
-      gymName: "Iron Yard",
-      paymentId: payment.id,
-    });
-    assert.equal(result.outcome, "created");
-  }
-  assert.equal(supabase.db.tables.member_subscriptions.length, 3);
-});
-
-await test("materialising into days something else has taken fails with a human message", async () => {
-  const end = addDays(TODAY, 10);
-  const supabase = seed({ terms: [liveTerm(addDays(TODAY, -19), end)] });
-  await recordPaymentCore(supabase, ctx, {
-    memberId: MEMBER,
-    subscriptionId: null,
-    amountRupees: "2800.00",
-    method: "upi",
-    reference: null,
-    paidAtDate: TODAY,
-    confirmDuplicate: true,
-    renewalIntent: renewalIntent(),
-  });
-  const payment = supabase.db.tables.payments[0];
-
-  // Someone books those exact days another way while the transfer sits
-  // pending — a real conflict, not a race.
-  supabase.db.tables.member_subscriptions.push(
-    liveTerm(addDays(end, 1), addDays(end, 30), { id: "sub-conflict" }),
-  );
-
-  payment.status = "succeeded";
-  const result = await materialiseRenewalIntent(supabase, {
-    organizationId: ORG,
-    gymName: "Iron Yard",
-    paymentId: payment.id,
-  });
-  assert.equal(result.outcome, "failed");
-  assert.match(result.message, /already has a membership covering those days/);
-  // The money stays recorded and the intent stays visible for a human.
-  assert.equal(payment.status, "succeeded");
-  assert.equal(payment.renewal_plan_name, "Monthly");
+  assert.equal(first.error, null);
+  assert.equal(second.paymentId, first.paymentId);
+  assert.equal(supabase.db.tables.payments.length, 1);
+  assert.equal(supabase.db.tables.member_subscriptions.length, 2);
 });
 
 // ── Paying towards an existing term, and no membership at all ─────────────
@@ -585,10 +466,9 @@ await test("a manual UPI renewal is immediately part of membership context", asy
   });
 
   const context = await getMemberPaymentContext(supabase, ctx, MEMBER);
-  assert.equal(context.pendingRenewal?.planName, "Monthly");
-  assert.equal(context.pendingRenewal?.startDate, addDays(end, 1));
-  assert.equal(context.pendingRenewal?.endDate, addDays(end, 30));
-  // And the next renewal is placed after it.
+  assert.equal(context.pendingRenewal, null);
+  assert.equal(context.terms.length, 2);
+  // The next renewal is placed after the term that UPI created immediately.
   assert.equal(context.renewal.startDate, addDays(end, 31));
 });
 

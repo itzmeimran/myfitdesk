@@ -60,6 +60,9 @@ export default async function StaffPage({
         username: s.username as string | null,
         phone_e164: s.phone_e164,
         access_status: s.access_status,
+        can_record_payments: s.can_record_payments,
+        can_edit_payments: s.can_edit_payments,
+        can_void_payments: s.can_void_payments,
       }))
     : directory.map((s) => ({
         id: s.id,
@@ -72,6 +75,9 @@ export default async function StaffPage({
         username: null as string | null,
         phone_e164: null as string | null,
         access_status: "active" as const,
+        can_record_payments: false,
+        can_edit_payments: false,
+        can_void_payments: false,
       }));
 
   const branchName = (branchId: string | null) =>
@@ -187,6 +193,9 @@ export default async function StaffPage({
                       name={name}
                       role={s.role}
                       branchId={s.branch_id}
+                      canRecordPayments={s.can_record_payments}
+                      canEditPayments={s.can_edit_payments}
+                      canVoidPayments={s.can_void_payments}
                       // Include this person's current branch even if it's
                       // since been archived, so editing their role doesn't
                       // silently drop or swap their existing assignment —

@@ -10,6 +10,8 @@ const METHOD_OPTIONS = [
   { value: "card", label: "Card" },
   { value: "upi", label: "UPI" },
   { value: "bank_transfer", label: "Bank transfer" },
+  { value: "cheque", label: "Cheque" },
+  { value: "other", label: "Other offline" },
 ];
 
 const DATE_RANGE_OPTIONS = [

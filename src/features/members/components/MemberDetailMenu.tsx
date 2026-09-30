@@ -43,6 +43,8 @@ export function MemberDetailMenu({
   idCardDisplayUrl,
   idCardIsPdf,
   branchId,
+  outstandingMinor,
+  currency,
   canManageMember,
   currentSubscriptionId,
   currentSubscriptionStatus,
@@ -65,6 +67,8 @@ export function MemberDetailMenu({
   idCardDisplayUrl: string | null;
   idCardIsPdf: boolean;
   branchId: string;
+  outstandingMinor: number;
+  currency: string;
   /** Mirrors the page's own `canManageMember` (role !== "trainer") — a
    * trainer can still open "View ID card" (read-only) but never Edit,
    * Freeze or Delete. */
@@ -234,7 +238,7 @@ export function MemberDetailMenu({
                     className={`${ITEM_CLASS} text-accent`}
                   >
                     <RemoveMemberIcon size={ICON_SIZE.button} aria-hidden />
-                    Delete member
+                    Archive member
                   </button>
                 </>
               ) : null}
@@ -265,6 +269,8 @@ export function MemberDetailMenu({
           memberId={memberId}
           memberName={memberName}
           branchId={branchId}
+          outstandingMinor={outstandingMinor}
+          currency={currency}
           hideTrigger
           open={dialog === "delete"}
           onOpenChange={(v) => setDialog(v ? "delete" : null)}

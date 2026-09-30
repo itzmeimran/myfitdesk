@@ -13,8 +13,11 @@ export type PaymentHistoryEntry = {
   amountMinor: number;
   currency: string;
   method: string;
-  status: "pending_confirmation" | "succeeded" | "cancelled" | "refunded";
+  status: "pending_confirmation" | "succeeded" | "cancelled" | "refunded" | "voided";
   reference: string | null;
+  note: string | null;
+  editedAt: string | null;
+  voidReason: string | null;
   paidAt: string;
   createdAt: string;
   covers: string | null;
@@ -58,6 +61,8 @@ export function PaymentHistoryList({
   gymCountry,
   autoWhatsAppReceipts = false,
   autoOpenPaymentId,
+  canEditPayments = false,
+  canVoidPayments = false,
 }: {
   entries: PaymentHistoryEntry[];
   /** Opens the matching entry's receipt sheet immediately — set from
@@ -67,6 +72,8 @@ export function PaymentHistoryList({
   /** Whether this gym has automatic WhatsApp receipts genuinely available —
    * resolved server-side by resolveAutoNotificationState on the page. */
   autoWhatsAppReceipts?: boolean;
+  canEditPayments?: boolean;
+  canVoidPayments?: boolean;
   memberName: string;
   memberPhone?: string | null;
   /** The member's own branch timezone — one member has one branch, so one
@@ -113,6 +120,9 @@ export function PaymentHistoryList({
             method={entry.method}
             status={entry.status}
             reference={entry.reference}
+            note={entry.note}
+            editedAt={entry.editedAt}
+            voidReason={entry.voidReason}
             paidAt={entry.paidAt}
             createdAt={entry.createdAt}
             timeZone={timeZone}
@@ -143,10 +153,12 @@ export function PaymentHistoryList({
             planName={entry.planName}
             nextExpiryOn={entry.nextExpiryOn}
             balanceDueMinor={entry.balanceDueMinor}
+            canEdit={canEditPayments}
+            canVoid={canVoidPayments}
           >
             <span
               className={`h-8 w-[3px] flex-shrink-0 ${
-                entry.status === "pending_confirmation" ? "bg-accent" : "bg-ink"
+                entry.status === "pending_confirmation" || entry.status === "voided" ? "bg-accent" : "bg-ink"
               }`}
             />
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">

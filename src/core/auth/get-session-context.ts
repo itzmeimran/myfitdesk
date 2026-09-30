@@ -23,6 +23,11 @@ export type SessionContext = {
   lastName: string | null;
   organization: Organization;
   role: StaffMembership["role"];
+  paymentPermissions: {
+    canRecord: boolean;
+    canEdit: boolean;
+    canVoid: boolean;
+  };
   branches: Branch[];
   currentBranch: Branch | null;
   /** Whether this gym's SaaS package still permits writes today — derived
@@ -314,6 +319,11 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
     lastName: membership.last_name,
     organization,
     role: membership.role,
+    paymentPermissions: {
+      canRecord: membership.role === "owner" || (membership.role === "staff" && membership.can_record_payments === true),
+      canEdit: membership.role === "owner" || (membership.role === "staff" && membership.can_edit_payments === true),
+      canVoid: membership.role === "owner" || (membership.role === "staff" && membership.can_void_payments === true),
+    },
     branches,
     currentBranch,
     billing,

@@ -49,7 +49,7 @@ test("active member renewing mid-term extends, and never starts today", () => {
   assert.equal(placement.startDate, "2026-10-01");
   assert.equal(placement.anchor?.id, "t1");
   // The whole point: the 23 unused days of the live term survive.
-  assert.equal(termEndDate(placement.startDate, 30), "2026-10-30");
+  assert.equal(termEndDate(placement.startDate, 30, placement.anchor?.endDate), "2026-10-30");
 });
 
 test("expired member pays: fresh term from the payment date, never back-filling the gap", () => {
@@ -71,11 +71,13 @@ test("repeated renewals stack Sep → Oct → Nov → Dec instead of colliding",
   const starts = [];
   for (let i = 0; i < 3; i += 1) {
     const placement = resolveRenewalPlacement(terms, "2026-09-07", "2026-09-07");
-    const end = termEndDate(placement.startDate, 30);
+    const end = termEndDate(placement.startDate, 30, placement.anchor?.endDate);
     starts.push(placement.startDate);
     terms = [...terms, term(`r${i}`, placement.startDate, end)];
   }
-  assert.deepEqual(starts, ["2026-10-01", "2026-10-31", "2026-11-30"]);
+  // Each month plan chains off the previous end date, so the expiry day
+  // stays put (30th) instead of creeping later every renewal.
+  assert.deepEqual(starts, ["2026-10-01", "2026-10-31", "2026-12-01"]);
   // No two terms overlap — which is what keeps no_overlapping_terms
   // satisfiable by construction rather than by luck.
   const sorted = [...terms].sort((a, b) => a.start_date.localeCompare(b.start_date));
@@ -102,7 +104,7 @@ test("a different plan bought while active is scheduled after, by the same rule"
   // 90-day plan instead of the 30-day one: placement is unchanged, only the
   // duration differs. Upgrade, downgrade and switch are all this case.
   assert.equal(placement.startDate, "2026-10-01");
-  assert.equal(termEndDate(placement.startDate, 90), "2026-12-29");
+  assert.equal(termEndDate(placement.startDate, 90, placement.anchor?.endDate), "2026-12-30");
 });
 
 // ── Boundaries ────────────────────────────────────────────────────────────
@@ -225,15 +227,37 @@ test("a booking in another plan group does not clear this membership's expiry", 
 
 // ── Term arithmetic ───────────────────────────────────────────────────────
 
-test("a term runs its duration INCLUDING the start date", () => {
-  assert.equal(termEndDate("2026-09-01", 30), "2026-09-30");
+test("month plans are cut-to-cut: pay on the 15th, expires the 15th next month", () => {
+  assert.equal(termEndDate("2026-03-15", 30), "2026-04-15");
+  assert.equal(termEndDate("2026-09-22", 30), "2026-10-22");
+  assert.equal(termEndDate("2026-03-15", 90), "2026-06-15");
+  assert.equal(termEndDate("2026-03-15", 180), "2026-09-15");
+  assert.equal(termEndDate("2026-03-15", 365), "2027-03-15");
+});
+
+test("a month plan clamps to the last day of a shorter month", () => {
+  assert.equal(termEndDate("2026-01-31", 30), "2026-02-28");
+  assert.equal(termEndDate("2028-01-31", 30), "2028-02-29"); // leap year
+  assert.equal(termEndDate("2026-11-30", 90), "2027-02-28");
+});
+
+test("non-month plans still run their day count INCLUDING the start date", () => {
+  assert.equal(termEndDate("2026-09-01", 7), "2026-09-07");
   assert.equal(termEndDate("2026-09-01", 1), "2026-09-01");
-  assert.equal(termEndDate("2026-01-01", 365), "2026-12-31");
+  assert.equal(termEndDate("2026-09-01", 45), "2026-10-15");
+});
+
+test("a month plan chained behind a term keeps the same expiry day (no drift)", () => {
+  // Bought 15 Mar → 15 Apr. The renewal starts 16 Apr and must end 15 May.
+  assert.equal(termEndDate("2026-04-16", 30, "2026-04-15"), "2026-05-15");
+  // A previous end that isn't directly behind the start is ignored.
+  assert.equal(termEndDate("2026-06-01", 30, "2026-04-15"), "2026-07-01");
 });
 
 test("term arithmetic crosses a leap day correctly", () => {
-  assert.equal(termEndDate("2028-02-01", 30), "2028-03-01"); // 2028 is a leap year
-  assert.equal(termEndDate("2026-02-01", 30), "2026-03-02");
+  assert.equal(termEndDate("2028-02-01", 30), "2028-03-01");
+  assert.equal(termEndDate("2026-02-01", 30), "2026-03-01");
+  assert.equal(termEndDate("2028-02-20", 10), "2028-02-29");
 });
 
 test("chaining across a year boundary", () => {

@@ -9,16 +9,16 @@ import { MembersAdvancedFilters } from "./MembersAdvancedFilters";
 import { MembersSortMenu } from "./MembersSortMenu";
 
 const STATUS_OPTIONS = [
+  { value: "All", label: "All members" },
   { value: "Active", label: "Active" },
   { value: "Expiring", label: "Expiring" },
   { value: "Expired", label: "Expired" },
   { value: "Frozen", label: "Frozen" },
-  { value: "All", label: "All members" },
 ] as const;
 
-/** The default view — no `?status=` in the URL means "Active", not "every
- * member". Picking "All members" is what writes the explicit override. */
-const DEFAULT_STATUS = "Active";
+/** The default view — no `?status=` in the URL means every member. Picking a
+ * specific status is what writes the explicit `?status=` override. */
+const DEFAULT_STATUS = "All";
 
 /**
  * The Members toolbar: search, the Status dropdown, and the compact

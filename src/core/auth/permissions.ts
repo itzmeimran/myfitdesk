@@ -26,6 +26,21 @@ export function canHandlePayments(role: Role): boolean {
   return role === "owner" || role === "staff";
 }
 
+/** Mutating permissions are explicit capabilities on the signed-in staff
+ * membership. These mirror the app.can_* RLS predicates; UI checks are only
+ * the friendly first gate. */
+export function canRecordPayments(ctx: SessionContext): boolean {
+  return ctx.paymentPermissions.canRecord;
+}
+
+export function canEditPayments(ctx: SessionContext): boolean {
+  return ctx.paymentPermissions.canEdit;
+}
+
+export function canVoidPayments(ctx: SessionContext): boolean {
+  return ctx.paymentPermissions.canVoid;
+}
+
 /** Confirming or rejecting a pending payment stays owner-only, matching
  * the `payments_confirm_owner` RLS policy. */
 export function canConfirmPayments(role: Role): boolean {

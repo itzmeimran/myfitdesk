@@ -43,10 +43,10 @@ export default async function DeletedMembersPage({
           Members
         </Link>
       </div>
-      <h1 className="font-display text-xl tracking-[-0.02em]">Deleted members</h1>
+      <h1 className="font-display text-xl tracking-[-0.02em]">Archived members</h1>
 
       {deleted.length === 0 ? (
-        <EmptyState title="Nothing here" body="Removed members will show up here and can be restored." />
+        <EmptyState title="Nothing here" body="Archived members will show up here and can be restored." />
       ) : (
         <div className="flex flex-col">
           {deleted.map((m) => (
@@ -54,7 +54,7 @@ export default async function DeletedMembersPage({
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate text-[13px] font-bold">{m.name}</span>
                 <span className="text-[10.5px] text-mute">
-                  {m.phone ?? "no phone"} · removed{" "}
+                  {m.phone ?? "no phone"} · archived{" "}
                   {new Date(m.deletedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
                 </span>
               </div>

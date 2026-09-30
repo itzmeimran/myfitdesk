@@ -263,7 +263,8 @@ async function runForOrganization(
       .from("members")
       .select("id, email, first_name, last_name")
       .in("id", memberIds)
-      .is("deleted_at", null);
+      .is("deleted_at", null)
+      .eq("status", "active");
     if (membersError) throw new Error(membersError.message);
     for (const m of members ?? []) membersById.set(m.id, m);
   }

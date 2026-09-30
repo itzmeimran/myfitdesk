@@ -15,7 +15,7 @@ import { getProductImageUrls } from "@/core/storage/product-image-storage";
 import { listPaymentsForMember } from "@/features/payments/queries";
 import { listStaffDirectory } from "@/features/staff/queries";
 import { realName } from "@/core/text/display-name";
-import { canHandlePayments, canSeeFinancialReports } from "@/core/auth/permissions";
+import { canSeeFinancialReports, canHandlePayments, canRecordPayments } from "@/core/auth/permissions";
 import { methodLabel } from "@/features/payments/method-label";
 import { paymentDateLabel, differsByDay } from "@/features/payments/format-payment-date";
 import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
@@ -97,6 +97,16 @@ export default async function MemberDetailPage({
   );
   const idCardIsPdf = idCardDisplayUrl ? isPdfPath(idCardDisplayUrl) : false;
 
+  // P0.2/trainer-roles audit: a trainer has zero payment access — no read,
+  // no write, no aggregate (payments_select RLS, migration 0025). Resolving
+  // this once, before the batch below, is what lets the payment-context
+  // fetch itself be skipped for a trainer rather than run and then hidden —
+  // getMemberPaymentContext calls subscription_paid_minor, and even with
+  // that RPC now correctly gated (see migration 0093), there is no reason
+  // for a trainer's render to ask for payment data at all.
+  const canSeePayments = canHandlePayments(ctx.role);
+  const canRecordPayment = canRecordPayments(ctx);
+
   const [plans, subscriptions, groups, purchases, payments, staff, paymentGateway, paymentContext] =
     await withTransientRetry(
       supabase,
@@ -109,14 +119,19 @@ export default async function MemberDetailPage({
           // rather than falling back to "General".
           listPlanGroups(client, ctx.organization.id, ctx.currentBranch!.gym_id),
           listMemberProductPurchases(client, ctx.organization.id, memberId),
-          listPaymentsForMember(client, ctx.organization.id, memberId),
+          // RLS already returns nothing for a trainer here (payments_select),
+          // but skip the round trip outright rather than fetch-and-discard.
+          canSeePayments
+            ? listPaymentsForMember(client, ctx.organization.id, memberId)
+            : Promise.resolve([]),
           listStaffDirectory(client, ctx.organization.id),
           getPaymentGatewayIntegrationSummary(client, ctx.organization.id),
           // Where this member's next term belongs, what each of their terms still
           // owes, and which plans can be sold — resolved once, server-side, and
           // handed to every payment/renewal control on this page so they can't
-          // disagree about any of it.
-          getMemberPaymentContext(client, ctx, memberId),
+          // disagree about any of it. Trainer never sees the controls this
+          // feeds (see canSeePayments below), so it never needs to be asked.
+          canSeePayments ? getMemberPaymentContext(client, ctx, memberId) : Promise.resolve(null),
         ]),
       "dashboard/members/[memberId]: main batch",
     );
@@ -130,8 +145,6 @@ export default async function MemberDetailPage({
   // Itemized operational access does not make branch revenue reporting a
   // staff capability.
   const showFinancials = canSeeFinancialReports(ctx.role);
-  // Owner + staff only — trainers never load payment context.
-  const canSeePayments = canHandlePayments(ctx.role);
   const lifetimeValueMinor = payments
     .filter((p) => p.status === "succeeded")
     .reduce((sum, p) => sum + p.amount_minor, 0);
@@ -267,12 +280,15 @@ export default async function MemberDetailPage({
       id: p.id,
       autoReceiptStatus: autoReceiptStatuses.get(p.id) ?? null,
       title: coveringSub ? `${coveringSub.plan_name_snapshot} renewal` : `${methodLabel(p.method)} payment`,
-      subtitle: `${dateSegment} · ${methodLabel(p.method)}`,
+      subtitle: `${dateSegment} · ${methodLabel(p.method)}${p.edited_at ? " · Edited" : ""}${p.status === "voided" ? " · Voided" : ""}`,
       amountMinor: p.amount_minor,
       currency: p.currency,
       method: p.method,
       status: p.status,
       reference: p.reference,
+      note: p.note,
+      editedAt: p.edited_at,
+      voidReason: p.void_reason,
       paidAt: p.paid_at,
       createdAt: p.created_at,
       covers: coveringSub
@@ -349,6 +365,8 @@ export default async function MemberDetailPage({
               idCardDisplayUrl={idCardDisplayUrl}
               idCardIsPdf={idCardIsPdf}
               branchId={ctx.currentBranch.id}
+              outstandingMinor={paymentContext?.terms.reduce((sum, term) => sum + Math.max(0, term.outstandingMinor ?? 0), 0) ?? 0}
+              currency={paymentContext?.currency ?? ctx.currentBranch.currency}
               canManageMember={canManageMember}
               currentSubscriptionId={currentSub?.id ?? null}
               currentSubscriptionStatus={currentSub?.status ?? null}
@@ -358,8 +376,9 @@ export default async function MemberDetailPage({
           </div>
         </div>
 
-        {/* Trainers never load payment context. For owner/staff, only render a
-            due badge when the authoritative aggregate is available. */}
+        {/* trainer-roles audit #2: a trainer gets no payment data at all, so
+            this figure must not render for them. For owner/staff, only render
+            a due badge when the authoritative aggregate is available. */}
         {canSeePayments &&
         currentSub &&
         balanceDueForCurrentTermMinor !== null &&
@@ -429,7 +448,7 @@ export default async function MemberDetailPage({
                 to a renewal the moment there's nothing outstanding on the
                 current term — the common "time to renew" case — so nothing
                 is lost by collapsing to one button. */}
-            {paymentContext ? (
+            {paymentContext && canRecordPayment ? (
               <RecordPaymentSheet context={paymentContext} label="Record payment" variant="primary" icon={CardIcon} />
             ) : null}
             <SellMembershipSheet
@@ -467,7 +486,7 @@ export default async function MemberDetailPage({
                 paymentContext?.renewal.basis === "extend" ? paymentContext.renewal.anchorEndDate : null
               }
             />
-            {paymentContext ? (
+            {paymentContext && canRecordPayment ? (
               <RecordPaymentSheet
                 context={paymentContext}
                 label="Record payment"
@@ -541,6 +560,8 @@ export default async function MemberDetailPage({
                 timeZone={ctx.currentBranch.timezone}
                 gatewayConnected={paymentGateway?.status === "connected"}
                 autoWhatsAppReceipts={autoWhatsApp.enabled}
+                canEditPayments={ctx.paymentPermissions.canEdit}
+                canVoidPayments={ctx.paymentPermissions.canVoid}
                 gymName={ctx.organization.name}
                 gymLogoUrl={ctx.organization.logo_url}
                 gymContactPhone={ctx.organization.contact_phone}

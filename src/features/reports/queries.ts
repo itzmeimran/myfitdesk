@@ -328,6 +328,11 @@ const STATUS_META: Record<
     countsAsRevenue: false,
     description: "Rejected before it was confirmed",
   },
+  voided: {
+    label: "Voided",
+    countsAsRevenue: false,
+    description: "Retained for audit; excluded from revenue",
+  },
 };
 
 export type FinancialReportInput = {

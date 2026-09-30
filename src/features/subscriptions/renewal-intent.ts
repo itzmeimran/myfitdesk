@@ -6,6 +6,7 @@ import { toMinorUnits } from "@/core/money/format";
 import { termEndDate } from "@/core/membership/renewal";
 import { recordMembershipCreated } from "@/features/subscriptions/membership-created-effects";
 import { resolveTargetGroupId } from "@/features/subscriptions/renew-membership-core";
+import { findFollowedTermEnd } from "@/features/subscriptions/renewal-placement";
 
 /**
  * What a payment is buying, resolved to the snapshot that will be written
@@ -104,7 +105,7 @@ export type MaterialiseRenewalIntentResult =
 /**
  * Turn a confirmed payment's stored renewal intent into a real term.
  *
- * Called from `confirmPayment` (an owner accepting a UPI transfer) and from
+ * Called from `confirmPayment` (a legacy pending record) and from
  * `settleGatewayPayment` (a gateway webhook or Standard Checkout verify),
  * in both cases *after* the status-guarded UPDATE and only for a row that
  * call actually transitioned to `succeeded`. That ordering is what makes a
@@ -150,7 +151,6 @@ export async function materialiseRenewalIntent(
   }
 
   const startDate = payment.renewal_start_date;
-  const endDate = termEndDate(startDate, payment.renewal_duration_days);
   const agreedPriceMinor = payment.renewal_price_minor;
 
   // Almost always already resolved at the moment the pending payment was
@@ -174,6 +174,19 @@ export async function materialiseRenewalIntent(
       };
     }
   }
+
+  // Same cut-to-cut rule as the reservation this term was previewed with. If
+  // it chains behind a term that already exists, use that end date; behind
+  // another still-pending reservation it falls back to the start date, at
+  // worst a day out until that one is confirmed.
+  const followedEnd = await findFollowedTermEnd(
+    supabase,
+    input.organizationId,
+    payment.member_id,
+    groupId,
+    startDate,
+  );
+  const endDate = termEndDate(startDate, payment.renewal_duration_days, followedEnd);
 
   // The plan's own list price, for the discount record — read without a
   // status filter, because an archived plan is still the correct source for

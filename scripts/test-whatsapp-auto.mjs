@@ -35,13 +35,15 @@ const { RECENTLY_EXPIRED_DAYS } = await import("@/core/membership/status");
 const metaQueue = [];
 let metaAutoSucceed = false;
 let metaCallCount = 0;
+let lastMetaRequestBody = null;
 
 function queueMetaError(code, message, status = 400) {
   metaQueue.push({ ok: false, status, json: async () => ({ error: { code, message } }) });
 }
 
-globalThis.fetch = async () => {
+globalThis.fetch = async (_url, init) => {
   metaCallCount += 1;
+  if (typeof init?.body === "string") lastMetaRequestBody = JSON.parse(init.body);
   if (metaQueue.length > 0) {
     const next = metaQueue.shift();
     if (next.throwNetworkError) throw new Error("fetch failed (simulated network error)");
@@ -111,7 +113,7 @@ function seed({
     ],
     whatsapp_messages: messages,
     member_subscriptions: subscriptions,
-    members,
+    members: members.map((row) => ({ status: "active", ...row })),
     payments,
   });
 }
@@ -159,6 +161,7 @@ async function test(name, fn) {
   metaQueue.length = 0;
   metaAutoSucceed = false;
   metaCallCount = 0;
+  lastMetaRequestBody = null;
   globalThis.__testRateLimitAllow = true;
   try {
     await fn();
@@ -555,6 +558,11 @@ await test("T1: one gym's run never touches another gym's members or credits", a
 
 await test("T2: one gym exhausting credits mid-drain does not stop another gym's messages", async () => {
   const supabase = seed({ credits: 0 });
+  supabase.db.tables.members = [
+    { id: "m1", organization_id: ORG, status: "active", deleted_at: null, whatsapp_opt_out: false },
+    { id: "m2", organization_id: ORG, status: "active", deleted_at: null, whatsapp_opt_out: false },
+    { id: "m3", organization_id: ORG_B, status: "active", deleted_at: null, whatsapp_opt_out: false },
+  ];
   supabase.db.tables.whatsapp_messages = [
     { id: "a-1", organization_id: ORG, status: "queued", origin: "cron_reminder", template_name: "membership_expiry", category: "utility", attempts: 0, max_attempts: 5, member_id: "m1", phone_number_e164: "+911", payload: { variables: ["A", "Gym", "1 Jan"] } },
     { id: "a-2", organization_id: ORG, status: "queued", origin: "cron_reminder", template_name: "membership_expiry", category: "utility", attempts: 0, max_attempts: 5, member_id: "m2", phone_number_e164: "+912", payload: { variables: ["B", "Gym", "1 Jan"] } },
@@ -578,6 +586,9 @@ await test("T2: one gym exhausting credits mid-drain does not stop another gym's
 
 await test("F1: one member's Meta failure does not stop the others", async () => {
   const supabase = seed({ credits: 100 });
+  supabase.db.tables.members = ["a", "b", "c", "d"].map((k) => ({
+    id: `m-${k}`, organization_id: ORG, status: "active", deleted_at: null, whatsapp_opt_out: false,
+  }));
   supabase.db.tables.whatsapp_messages = ["a", "b", "c", "d"].map((k) => ({
     id: `q-${k}`,
     organization_id: ORG,
@@ -623,7 +634,7 @@ function seedPayment(supabase, overrides = {}) {
     },
   ];
   supabase.db.tables.members = [
-    { id: "m1", organization_id: ORG, first_name: "Priya", last_name: "S", phone_e164: "+919876543210", deleted_at: null },
+    { id: "m1", organization_id: ORG, first_name: "Priya", last_name: "S", phone_e164: "+919876543210", status: "active", deleted_at: null },
   ];
 }
 
@@ -638,6 +649,7 @@ await test("P1: a succeeded payment sends one receipt and spends one credit", as
   assert.equal(rows.length, 1);
   assert.equal(rows[0].payment_id, "pay-1");
   assert.equal(rows[0].status, "sent");
+  assert.equal(lastMetaRequestBody.biz_opaque_callback_data, rows[0].id);
   assert.equal(supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG).balance, 9);
 });
 
@@ -720,7 +732,27 @@ await test("P8: a member with no phone, or a deleted member, gets no receipt", a
   seedPayment(deleted);
   deleted.db.tables.members[0].deleted_at = "2026-01-01T00:00:00Z";
   assert.equal((await sendAutoPaymentReceipt(deleted, { organizationId: ORG, gymName: "G", paymentId: "pay-1" })).reason, "member_inactive");
+
+  const inactive = seed({ credits: 10 });
+  seedPayment(inactive);
+  inactive.db.tables.members[0].status = "inactive";
+  assert.equal((await sendAutoPaymentReceipt(inactive, { organizationId: ORG, gymName: "G", paymentId: "pay-1" })).reason, "member_inactive");
   assert.equal(metaCallCount, 0);
+});
+
+await test("P8b: a queued message is skipped when its member is archived before dispatch", async () => {
+  const supabase = seed({ credits: 10 });
+  supabase.db.tables.members = [
+    { id: "m1", organization_id: ORG, status: "left", deleted_at: "2026-01-01T00:00:00Z", whatsapp_opt_out: false },
+  ];
+  supabase.db.tables.whatsapp_messages = [
+    { id: "q-archived", organization_id: ORG, status: "queued", origin: "cron_reminder", template_name: "membership_expiry", category: "utility", attempts: 0, max_attempts: 5, member_id: "m1", phone_number_e164: "+919876543210", payload: { variables: ["Priya", "Iron Yard", "1 Jan"] } },
+  ];
+  const summary = await drainWhatsAppQueue(supabase, { batchSize: 10, maxBatches: 1 });
+  assert.equal(summary.skipped, 1);
+  assert.equal(supabase.db.tables.whatsapp_messages[0].status, "skipped");
+  assert.equal(metaCallCount, 0);
+  assert.equal(supabase.db.tables.whatsapp_credit_balances[0].balance, 10);
 });
 
 await test("P9: a Meta failure is reported and recorded, never thrown into the payment path", async () => {
@@ -742,19 +774,24 @@ await test("P10: a transient Meta failure leaves the row queued for the cron to 
   assert.equal(outcome.outcome, "queued");
   const row = supabase.db.tables.whatsapp_messages.find((m) => m.origin === "auto_receipt");
   assert.equal(row.status, "queued");
+  assert.equal(row.attempts, 1, "the payment request is never re-sent inline");
+  assert.equal(metaCallCount, 1, "one receipt attempt means one Meta send request");
   assert.ok(row.next_attempt_at, "backoff is set, so the queue worker picks it up later");
 });
 
-await test("P11: a receipt row is created already claimed, so the queue worker can't double-send it", async () => {
+await test("P11: an ambiguous network failure is not retried before webhook reconciliation", async () => {
   const supabase = seed({ credits: 10 });
   seedPayment(supabase);
-  queueMetaError(4, "Application request limit reached.", 429);
+  metaQueue.push({ throwNetworkError: true });
   await sendAutoPaymentReceipt(supabase, { organizationId: ORG, gymName: "Iron Yard", paymentId: "pay-1" });
   const row = supabase.db.tables.whatsapp_messages.find((m) => m.origin === "auto_receipt");
-  // After a transient failure it is legitimately back in the queue; what
-  // matters is that it was never insertable as 'queued' while the caller was
-  // still about to dispatch it inline.
-  assert.equal(row.attempts, 3, "all three bounded inline attempts are recorded before the durable queue takes over");
+  assert.equal(row.status, "queued");
+  assert.equal(row.attempts, 1);
+  assert.equal(metaCallCount, 1, "an ambiguous first response must not cause an immediate second send");
+  assert.ok(
+    new Date(row.next_attempt_at).getTime() >= Date.now() + 4 * 60 * 1000,
+    "the signed callback gets time to reconcile an accepted send before retry",
+  );
 });
 
 await test("P12: an unexpected inline failure releases the receipt for the next worker tick", async () => {
