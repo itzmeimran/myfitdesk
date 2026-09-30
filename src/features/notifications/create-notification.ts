@@ -5,8 +5,8 @@ import { isMissingTableError } from "@/core/db/missing-table";
 
 /**
  * **Adding a type that carries a money amount? Two other places need it.**
- * `payment_received`/`payment_refunded` put the formatted amount in
- * `description`, so they are withheld from viewers who may not read the
+ * `payment_received`/`payment_refunded`/`payment_edited`/`payment_voided` put
+ * the formatted amount in `description`, so they are withheld from viewers who may not read the
  * payment itself — by `notifications_select` (migration 0071) and by
  * `PAYMENT_NOTIFICATION_TYPES` in features/notifications/visibility.ts. A new
  * money-bearing type added here and nowhere else silently reopens that leak
@@ -19,6 +19,8 @@ export type NotificationType =
   | "plan_changed"
   | "payment_received"
   | "payment_refunded"
+  | "payment_edited"
+  | "payment_voided"
   | "branch_added"
   | "member_transferred"
   | "csv_import_completed";

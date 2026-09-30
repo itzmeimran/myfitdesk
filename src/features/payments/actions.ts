@@ -24,6 +24,7 @@ import { canEditPayments, canRecordPayments, canVoidPayments } from "@/core/auth
 import { MAX, lineField, moneyInputField } from "@/core/validation/limits";
 import { todayIsoInTimeZone, daysBetweenIso, LIVE_TERM_STATUSES } from "@/core/membership/status";
 import { resolvePaidAtInstant } from "@/features/payments/paid-at";
+import { methodLabel } from "@/features/payments/method-label";
 
 const recordMemberPaymentSchema = z.object({
   memberId: z.string().uuid(),
@@ -199,6 +200,38 @@ const editRecordedPaymentSchema = z.object({
 
 export type ManagePaymentState = { error: string | null; ok?: boolean };
 
+/** "2026-09-30" for an instant, in the given timezone — for comparing which
+ * *day* a payment sits on before and after a correction. */
+function dayInZone(instant: string, timeZone: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(instant));
+}
+
+/** Notifications stay one line, and the free-text reason is the only part
+ * of one an owner didn't write themselves. */
+function shorten(text: string, max = 140): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+}
+
+async function memberNameFor(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  organizationId: string,
+  memberId: string,
+): Promise<string> {
+  const { data } = await supabase
+    .from("members")
+    .select("first_name, last_name")
+    .eq("organization_id", organizationId)
+    .eq("id", memberId)
+    .maybeSingle();
+  return data ? `${data.first_name} ${data.last_name ?? ""}`.trim() || "A member" : "A member";
+}
+
 export async function editRecordedPayment(
   _prev: ManagePaymentState,
   formData: FormData,
@@ -224,7 +257,7 @@ export async function editRecordedPayment(
   const supabase = await createClient();
   const { data: payment } = await supabase
     .from("payments")
-    .select("branch_id, member_id")
+    .select("branch_id, member_id, amount_minor, currency, method, paid_at")
     .eq("organization_id", ctx.organization.id)
     .eq("id", parsed.data.paymentId)
     .maybeSingle();
@@ -244,6 +277,32 @@ export async function editRecordedPayment(
     p_reason: parsed.data.reason,
   });
   if (error) return { error: error.message };
+
+  // Tell the owner. The corrected figures change what was reported as
+  // collected, so a silent edit is exactly what an owner needs to hear about.
+  // Says what actually changed rather than just "edited"; an owner who made
+  // the edit themselves gets the same line, like every other payment event.
+  const changes: string[] = [];
+  if (amountMinor !== payment.amount_minor) {
+    changes.push(`${formatMinor(payment.amount_minor, payment.currency)} → ${formatMinor(amountMinor, payment.currency)}`);
+  }
+  if (parsed.data.method !== payment.method) {
+    changes.push(`${methodLabel(payment.method)} → ${methodLabel(parsed.data.method)}`);
+  }
+  if (dayInZone(paidAt.instant!, branch.timezone) !== dayInZone(payment.paid_at, branch.timezone)) {
+    changes.push("date changed");
+  }
+  const memberName = await memberNameFor(supabase, ctx.organization.id, payment.member_id);
+  await createNotification(supabase, {
+    organizationId: ctx.organization.id,
+    branchId: payment.branch_id,
+    type: "payment_edited",
+    title: "Payment corrected",
+    description: `${memberName} · ${changes.length > 0 ? changes.join(", ") : "details updated"} — ${shorten(parsed.data.reason)}`,
+    entityType: "payment",
+    entityId: parsed.data.paymentId,
+    createdBy: ctx.userId,
+  });
 
   revalidatePath(`/dashboard/members/${payment.member_id}`);
   revalidatePath("/dashboard/members");
@@ -275,7 +334,7 @@ export async function voidRecordedPayment(
   const supabase = await createClient();
   const { data: payment } = await supabase
     .from("payments")
-    .select("member_id")
+    .select("member_id, branch_id, amount_minor, currency")
     .eq("organization_id", ctx.organization.id)
     .eq("id", parsed.data.paymentId)
     .maybeSingle();
@@ -286,6 +345,20 @@ export async function voidRecordedPayment(
     p_reason: parsed.data.reason,
   });
   if (error) return { error: error.message };
+
+  // A void takes money out of revenue, so the owner is told — including when
+  // a staff member with the void permission did it.
+  const memberName = await memberNameFor(supabase, ctx.organization.id, payment.member_id);
+  await createNotification(supabase, {
+    organizationId: ctx.organization.id,
+    branchId: payment.branch_id,
+    type: "payment_voided",
+    title: "Payment voided",
+    description: `${formatMinor(payment.amount_minor, payment.currency)} · ${memberName} — ${shorten(parsed.data.reason)}`,
+    entityType: "payment",
+    entityId: parsed.data.paymentId,
+    createdBy: ctx.userId,
+  });
 
   revalidatePath(`/dashboard/members/${payment.member_id}`);
   revalidatePath("/dashboard/members");

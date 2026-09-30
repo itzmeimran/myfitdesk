@@ -17,22 +17,33 @@ const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
 export function DatePicker({
   value,
   onChange,
+  min,
   max,
   today,
   disabled = false,
   ariaLabel = "Choose date",
+  placeholder = "Select date",
+  align = "left",
   className = "",
 }: {
+  /** ISO `YYYY-MM-DD`, or "" for "nothing chosen yet". */
   value: string;
   onChange: (date: string) => void;
+  min?: string;
   max?: string;
   today?: string;
   disabled?: boolean;
   ariaLabel?: string;
+  /** Shown in the trigger while `value` is empty. */
+  placeholder?: string;
+  /** Which edge of the trigger the calendar lines up with — use "right" for a
+   * picker that sits near the right edge of the screen so the popup opens
+   * back over the page instead of off it. */
+  align?: "left" | "right";
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [viewMonth, setViewMonth] = useState(value.slice(0, 7));
+  const [viewMonth, setViewMonth] = useState(() => initialMonth(value, today));
   const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -53,13 +64,15 @@ export function DatePicker({
 
   function toggle() {
     setOpen((current) => {
-      if (!current) setViewMonth(value.slice(0, 7));
+      if (!current) setViewMonth(initialMonth(value, today));
       return !current;
     });
   }
 
   const monthCells = buildMonthCells(viewMonth);
+  const prevMonth = shiftMonth(viewMonth, -1);
   const nextMonth = shiftMonth(viewMonth, 1);
+  const prevDisabled = Boolean(min && prevMonth < min.slice(0, 7));
   const nextDisabled = Boolean(max && nextMonth > max.slice(0, 7));
 
   return (
@@ -67,28 +80,35 @@ export function DatePicker({
       <button
         type="button"
         disabled={disabled}
-        aria-label={`${ariaLabel}: ${formatFullDate(value)}`}
+        aria-label={value ? `${ariaLabel}: ${formatFullDate(value)}` : `${ariaLabel}: no date selected`}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={toggle}
-        className="flex min-h-[36px] w-full min-w-0 items-center gap-2 border-[1.5px] border-line bg-paper px-2.5 text-left transition-colors hover:border-ink focus-visible:border-ink focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
+        className={`flex min-h-[36px] w-full min-w-0 items-center gap-2 border-[1.5px] bg-paper px-2.5 text-left transition-colors hover:border-ink focus-visible:border-ink focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 ${
+          open ? "border-ink" : "border-line"
+        }`}
       >
         <CalendarIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute" aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-[11.5px] font-semibold text-ink">{formatTriggerDate(value)}</span>
+        <span
+          className={`min-w-0 flex-1 truncate text-[11.5px] font-semibold ${value ? "text-ink" : "text-mute2"}`}
+        >
+          {value ? formatTriggerDate(value) : placeholder}
+        </span>
       </button>
 
       {open ? (
         <div
           role="dialog"
-          aria-label="Choose a history date"
-          className="fade-in absolute left-0 top-[calc(100%+6px)] z-30 w-[min(304px,calc(100vw-32px))] border-[1.5px] border-ink bg-paper p-3 shadow-[0_12px_34px_rgba(20,14,10,0.2)]"
+          aria-label={ariaLabel}
+          className={`fade-in absolute ${align === "right" ? "right-0" : "left-0"} top-[calc(100%+6px)] z-30 w-[min(304px,calc(100vw-32px))] border-[1.5px] border-ink bg-paper p-3 shadow-[0_12px_34px_rgba(20,14,10,0.2)]`}
         >
           <div className="mb-2.5 flex items-center justify-between">
             <button
               type="button"
-              onClick={() => setViewMonth(shiftMonth(viewMonth, -1))}
+              disabled={prevDisabled}
+              onClick={() => setViewMonth(prevMonth)}
               aria-label="Previous month"
-              className="press-scale flex h-8 w-8 items-center justify-center border-[1.5px] border-line text-mute hover:border-ink hover:text-ink"
+              className="press-scale flex h-8 w-8 items-center justify-center border-[1.5px] border-line text-mute transition-colors hover:border-ink hover:text-ink disabled:pointer-events-none disabled:opacity-30"
             >
               <PrevPageIcon size={ICON_SIZE.button} aria-hidden />
             </button>
@@ -98,7 +118,7 @@ export function DatePicker({
               disabled={nextDisabled}
               onClick={() => setViewMonth(nextMonth)}
               aria-label="Next month"
-              className="press-scale flex h-8 w-8 items-center justify-center border-[1.5px] border-line text-mute hover:border-ink hover:text-ink disabled:pointer-events-none disabled:opacity-30"
+              className="press-scale flex h-8 w-8 items-center justify-center border-[1.5px] border-line text-mute transition-colors hover:border-ink hover:text-ink disabled:pointer-events-none disabled:opacity-30"
             >
               <NextPageIcon size={ICON_SIZE.button} aria-hidden />
             </button>
@@ -117,7 +137,7 @@ export function DatePicker({
               if (!cell) return <span key={`blank-${index}`} aria-hidden className="h-8" />;
               const isSelected = cell === value;
               const isToday = cell === today;
-              const isDisabled = Boolean(max && cell > max);
+              const isDisabled = Boolean((max && cell > max) || (min && cell < min));
               return (
                 <button
                   key={cell}
@@ -150,7 +170,7 @@ export function DatePicker({
               <span className="text-[9.5px] text-mute">Dates use your gym timezone</span>
               <button
                 type="button"
-                disabled={value === today}
+                disabled={value === today || Boolean((max && today > max) || (min && today < min))}
                 onClick={() => {
                   onChange(today);
                   setOpen(false);
@@ -165,6 +185,12 @@ export function DatePicker({
       ) : null}
     </div>
   );
+}
+
+/** The month the calendar opens on: the chosen date's, else today's, else the
+ * current month — never an empty string, which would render "Invalid Date". */
+function initialMonth(value: string, today?: string): string {
+  return (value || today || new Date().toISOString().slice(0, 10)).slice(0, 7);
 }
 
 function buildMonthCells(monthIso: string): Array<string | null> {

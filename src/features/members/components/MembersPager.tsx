@@ -17,12 +17,19 @@ export function MembersPager({
   pageSize,
   unit,
   pageSizes = DEFAULT_PAGE_SIZES,
+  alwaysShow = false,
 }: {
   total: number;
   page: number;
   pageSize: number;
   unit: string;
   pageSizes?: number[];
+  /** Show the pager for any non-empty list instead of hiding it at 3 or
+   * fewer results. A short list with no pager reads as "there is no
+   * pagination"; this makes the count, page size and (disabled) arrows
+   * visible so it's clear the list is complete, and the controls are already
+   * there the moment it grows. */
+  alwaysShow?: boolean;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -31,7 +38,7 @@ export function MembersPager({
   // same-route searchParams change — see components/NavigationPending.tsx).
   const { pendingHref, navigate } = useNavigationPending();
 
-  if (total <= 3) return null;
+  if (alwaysShow ? total <= 0 : total <= 3) return null;
 
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const from = total === 0 ? 0 : (page - 1) * pageSize + 1;

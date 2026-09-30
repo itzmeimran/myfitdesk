@@ -17,6 +17,8 @@ export const NOTIFICATION_CATEGORY: Record<NotificationType, NotificationCategor
   plan_changed: "membership",
   payment_received: "payment",
   payment_refunded: "payment",
+  payment_edited: "payment",
+  payment_voided: "payment",
   branch_added: "system",
   csv_import_completed: "system",
 };

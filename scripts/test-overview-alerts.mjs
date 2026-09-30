@@ -24,7 +24,7 @@
  */
 import assert from "node:assert/strict";
 import { buildOverviewAlerts, EMPTY_ALERT_DATA, LOW_WHATSAPP_CREDIT_THRESHOLD } from "@/features/dashboard/alerts";
-import { isLowStock, isExpiringSoon, STOCK_EXPIRY_HORIZON_DAYS } from "@/features/inventory/queries";
+import { isLowStock, isExpiringSoon, STOCK_EXPIRY_HORIZON_DAYS } from "@/features/inventory/status";
 import { visibleNotifications, canSeeNotification } from "@/features/notifications/visibility";
 
 let passed = 0;
@@ -378,6 +378,13 @@ test("plan_changed carries an amount and stays visible anyway", () => {
 test("the type gate is explicit per type, not a default-allow guess", () => {
   assert.equal(canSeeNotification({ type: "payment_received", created_by: OWNER_ID }, trainer), false);
   assert.equal(canSeeNotification({ type: "payment_refunded", created_by: OWNER_ID }, trainer), false);
+  // Edit / void carry the amount too — the same money-line rule applies:
+  // owner sees them, the staff member who did it sees their own, nobody else.
+  assert.equal(canSeeNotification({ type: "payment_edited", created_by: OWNER_ID }, trainer), false);
+  assert.equal(canSeeNotification({ type: "payment_voided", created_by: OWNER_ID }, trainer), false);
+  assert.equal(canSeeNotification({ type: "payment_voided", created_by: STAFF_A_ID }, staffB), false);
+  assert.equal(canSeeNotification({ type: "payment_voided", created_by: STAFF_A_ID }, staffA), true);
+  assert.equal(canSeeNotification({ type: "payment_voided", created_by: STAFF_A_ID }, owner), true);
   assert.equal(canSeeNotification({ type: "member_added", created_by: OWNER_ID }, trainer), true);
   // An unrecognised type (added later, non-money) stays visible rather than
   // silently vanishing from every feed.

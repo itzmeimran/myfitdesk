@@ -6,6 +6,8 @@ import {
   RestoreIcon,
   BranchesIcon,
   ImportIcon,
+  EditIcon,
+  RejectIcon,
   NotificationsIcon,
   type IconType,
 } from "@/core/ui/icons";
@@ -26,6 +28,8 @@ export const NOTIFICATION_ICONS: Record<NotificationType, IconType> = {
   plan_changed: PlansIcon,
   payment_received: ReceiptIcon,
   payment_refunded: RestoreIcon,
+  payment_edited: EditIcon,
+  payment_voided: RejectIcon,
   branch_added: BranchesIcon,
   csv_import_completed: ImportIcon,
 };

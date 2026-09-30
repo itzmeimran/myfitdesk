@@ -43,6 +43,8 @@ import type { NotificationType } from "@/features/notifications/create-notificat
 const PAYMENT_NOTIFICATION_TYPES: ReadonlySet<string> = new Set<NotificationType>([
   "payment_received",
   "payment_refunded",
+  "payment_edited",
+  "payment_voided",
 ]);
 
 /** Who is looking. `userId` is only consulted for the deliberately narrower

@@ -25,6 +25,8 @@ import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { AddPaymentGlobalSheet } from "@/features/payments/components/AddPaymentGlobalSheet";
 import { MembersPager } from "@/features/members/components/MembersPager";
+import { PaymentDateRangeForm } from "@/features/payments/components/PaymentDateRangeForm";
+import { todayIsoInTimeZone } from "@/core/membership/status";
 import { PageHeader } from "@/components/PageHeader";
 import { KpiBand } from "@/components/KpiBand";
 import { BTN_PRIMARY, BTN_SECONDARY } from "@/core/ui/button-styles";
@@ -194,48 +196,23 @@ export default async function PaymentsPage({
   // the right — wraps to stack (dropdown, then the custom form) on a
   // narrow/mobile viewport rather than squeezing both onto one unreadable
   // line.
+  // What the From/To calendars start on: only a *valid* applied custom range
+  // (dateFilter is null for a malformed one, and already swapped a reversed
+  // pair), never raw query-string text a calendar can't render.
+  const customFromIso = sp.range === "custom" && dateFilter ? dateFilter.fromIso : "";
+  const customToIso = sp.range === "custom" && dateFilter ? dateFilter.toIso : "";
   const dateFilterRow = (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <DateRangeFilterSelect range={effectiveRange} isCustom={sp.range === "custom"} />
         </div>
-        <form
-          action="/dashboard/payments"
-          method="GET"
-          className="grid w-full min-w-0 grid-cols-1 gap-2 sm:w-auto sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]"
-        >
-          <input type="hidden" name="branch" value={ctx.currentBranch.id} />
-          {duesOnly ? <input type="hidden" name="dues" value="1" /> : null}
-          {method ? <input type="hidden" name="method" value={method} /> : null}
-          <input type="hidden" name="range" value="custom" />
-          <label className="flex min-w-0 flex-col gap-1 text-[11px] text-mute">
-            From
-            <input
-              type="date"
-              name="from"
-              defaultValue={sp.range === "custom" ? sp.from : undefined}
-              max={sp.range === "custom" ? sp.to : undefined}
-              className="min-h-[36px] w-full min-w-0 border-[1.5px] border-line bg-paper px-2 text-[12px] outline-none focus:border-ink"
-            />
-          </label>
-          <label className="flex min-w-0 flex-col gap-1 text-[11px] text-mute">
-            To
-            <input
-              type="date"
-              name="to"
-              defaultValue={sp.range === "custom" ? sp.to : undefined}
-              min={sp.range === "custom" ? sp.from : undefined}
-              className="min-h-[36px] w-full min-w-0 border-[1.5px] border-line bg-paper px-2 text-[12px] outline-none focus:border-ink"
-            />
-          </label>
-          <button
-            type="submit"
-            className="flex min-h-[36px] w-full items-center justify-center border-[1.5px] border-ink bg-ink px-3.5 text-[11.5px] font-bold text-paper transition-colors hover:bg-paper hover:text-ink sm:w-auto"
-          >
-            Apply
-          </button>
-        </form>
+        <PaymentDateRangeForm
+          key={`${customFromIso}|${customToIso}`}
+          initialFrom={customFromIso}
+          initialTo={customToIso}
+          today={todayIsoInTimeZone(tz)}
+        />
       </div>
       {dateFilter?.wasReversed ? (
         <p className="text-[11px] text-mute">From/to were reversed — showing {dateFilter.fromIso} to {dateFilter.toIso}.</p>
@@ -457,7 +434,7 @@ export default async function PaymentsPage({
         <TransactionsList items={items} filters={methodFilterRow} />
       )}
 
-      <MembersPager total={total} page={page} pageSize={pageSize} unit="payments" pageSizes={PAGE_SIZES} />
+      <MembersPager total={total} page={page} pageSize={pageSize} unit="payments" pageSizes={PAGE_SIZES} alwaysShow />
     </div>
   );
 }
