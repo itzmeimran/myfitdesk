@@ -5760,6 +5760,33 @@ not guessed:
   Automations and confirm both timestamps read a plausible IST time rather than one that looks
   ~5.5 hours off from the clock on the wall.
 
+### WhatsApp Overview rebuilt as an operations command center (no migration)
+
+`/dashboard/whatsapp` → Overview is now a summary + health screen; message-level detail stays in History
+(deliberately **no** recent-activity feed here). No schema change, no API change.
+
+- **All judgement is pure and tested**: `features/whatsapp/overview-logic.ts` (credit level, funnel, credit
+  breakdown, Attention Needed, System Status, automation summary, pack badges) — `npm run test:whatsapp-overview`
+  (51 tests, mutation-checked). Components only render its output. Thresholds live once, at its top.
+- **Loading**: `overview-data.ts` loads four sections independently (status / credits / stats / automations) via
+  `withTransientRetry`; a failed section renders a small "couldn't load" note instead of throwing, and "All clear"
+  is only claimed when every section loaded. `OverviewTab` = load, `components/overview/OverviewView.tsx` = pure view.
+- **Funnel is cumulative** (Sent ≥ Delivered ≥ Read; Delivered includes read). Delivery rate = delivered ÷ attempted,
+  read rate = read ÷ delivered; both withheld (not shown as 0%) when no delivery webhook has ever arrived.
+- **`getWhatsAppMonthlyStats` now pages** (PostgREST caps responses at 1,000 rows — the old single select silently
+  under-counted busy gyms) and folds status buckets, credits by origin and the recent-failure signal in one scan.
+- **Credit breakdown** is derived from `whatsapp_messages.credits_used` grouped by `origin` — no new storage. Rows are
+  not links: History can't filter by kind of message yet. Birthday wishes are not built, so they are not listed.
+- **Buy credits** is quiet when healthy (compact rows, bottom of page), outlined when low, loud when exhausted;
+  "Best value" is derived from credits-per-rupee (never displayed). No ₹/credit anywhere.
+- `health.ts` thresholds now come from overview-logic: the queue worker is per-minute (pg_cron), so stale = 15 min,
+  not the old 30h. The old `HealthPanel` lives on behind "View technical details".
+- **Verified**: tsc / eslint / next build clean; every state (healthy, low, exhausted, empty, disconnected, failing,
+  all-sections-failed) rendered through the real `OverviewView` in headless Chrome at 375/768/1280 with zero
+  horizontal overflow and no console errors. **Not verified**: a signed-in pass against live data (this checkout's
+  `.env.local` has placeholder Supabase creds), and a real Razorpay purchase — checkout logic is unchanged, only its
+  layout.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

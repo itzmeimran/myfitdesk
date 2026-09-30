@@ -2,6 +2,7 @@ import type { WhatsAppIntegrationSummary, WhatsAppPlatformStatus } from "./queri
 import type { WhatsAppCreditRates } from "./credits";
 import type { StatusTone } from "./status-labels";
 import type { ResolvedWhatsAppSender } from "./server/sender-resolution";
+import { DAILY_SCAN_STALE_MS, QUEUE_WORKER_STALE_MS, relativeTime } from "./overview-logic";
 
 export type HealthRow = {
   key: string;
@@ -13,11 +14,9 @@ export type HealthRow = {
   detail: string;
 };
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-// Both WhatsApp crons run once daily (Vercel Hobby-plan cron cap — see their
-// own file comments); 30h gives a full day plus slack for a run that lands a
-// little late, without waiting almost two full days to call it stuck.
-const CRON_STALE_MS = 30 * 60 * 60 * 1000;
+// Thresholds live in overview-logic.ts so the owner-facing System Status and
+// this technical list can never judge the same signal differently. The queue
+// worker runs every minute (pg_cron, migration 0085); the expiry scan daily.
 
 function recentEnough(iso: string | null, withinMs: number): boolean {
   if (!iso) return false;
@@ -97,10 +96,10 @@ export function computeHealthRows(input: {
     rows.push({
       key: "worker",
       label: "Automation Worker",
-      tone: recentEnough(platformStatus.lastQueueDrainAt, CRON_STALE_MS) ? "ok" : "bad",
-      detail: recentEnough(platformStatus.lastQueueDrainAt, CRON_STALE_MS)
+      tone: recentEnough(platformStatus.lastQueueDrainAt, QUEUE_WORKER_STALE_MS) ? "ok" : "bad",
+      detail: recentEnough(platformStatus.lastQueueDrainAt, QUEUE_WORKER_STALE_MS)
         ? `Last ran ${relativeTime(platformStatus.lastQueueDrainAt)}.`
-        : `Hasn't run since ${relativeTime(platformStatus.lastQueueDrainAt)} — expected daily.`,
+        : `Hasn't run since ${relativeTime(platformStatus.lastQueueDrainAt)} — expected every minute.`,
     });
   } else {
     rows.push({ key: "worker", label: "Automation Worker", tone: "unknown", detail: "No run recorded yet." });
@@ -110,8 +109,8 @@ export function computeHealthRows(input: {
     rows.push({
       key: "cron",
       label: "Expiry Cron",
-      tone: recentEnough(platformStatus.lastReminderCronAt, CRON_STALE_MS) ? "ok" : "bad",
-      detail: recentEnough(platformStatus.lastReminderCronAt, CRON_STALE_MS)
+      tone: recentEnough(platformStatus.lastReminderCronAt, DAILY_SCAN_STALE_MS) ? "ok" : "bad",
+      detail: recentEnough(platformStatus.lastReminderCronAt, DAILY_SCAN_STALE_MS)
         ? `Last scanned ${relativeTime(platformStatus.lastReminderCronAt)}.`
         : `Hasn't scanned since ${relativeTime(platformStatus.lastReminderCronAt)} — expected daily.`,
     });
@@ -122,7 +121,7 @@ export function computeHealthRows(input: {
   if (queueBacklog === 0) {
     rows.push({ key: "queue", label: "Queue", tone: "ok", detail: "Nothing waiting to send." });
   } else {
-    const workerHealthy = recentEnough(platformStatus?.lastQueueDrainAt ?? null, 2 * 60 * 60 * 1000);
+    const workerHealthy = recentEnough(platformStatus?.lastQueueDrainAt ?? null, QUEUE_WORKER_STALE_MS);
     rows.push({
       key: "queue",
       label: "Queue",
@@ -140,15 +139,4 @@ export function computeHealthRows(input: {
   );
 
   return rows;
-}
-
-function relativeTime(iso: string): string {
-  const diffMs = Date.now() - new Date(iso).getTime();
-  if (diffMs < 60_000) return "just now";
-  const minutes = Math.round(diffMs / 60_000);
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(diffMs / (60 * 60_000));
-  if (hours < 24) return `${hours} hr${hours === 1 ? "" : "s"} ago`;
-  const days = Math.round(diffMs / DAY_MS);
-  return `${days} day${days === 1 ? "" : "s"} ago`;
 }

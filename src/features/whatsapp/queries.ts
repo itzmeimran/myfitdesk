@@ -4,6 +4,14 @@ import type { Database } from "@/core/db/database.types";
 import { isMissingTableError, isMissingColumnError } from "@/core/db/missing-table";
 import { startOfZonedDayUtcIso } from "@/core/dates/timezone";
 import { addDaysIso, todayIsoInTimeZone } from "@/core/membership/status";
+import { findRenewedTermKeys } from "@/features/subscriptions/renewed-members";
+import {
+  aggregateMessageRows,
+  EMPTY_MONTHLY_STATS,
+  RECENT_FAILURE_WINDOW_HOURS,
+  type MonthlyMessageStats,
+  type OverviewMessageRow,
+} from "./overview-logic";
 
 export type WhatsAppIntegrationSummary = {
   status: "connected" | "disconnected" | "error";
@@ -412,65 +420,115 @@ export async function getWhatsAppQueueBacklog(
   return count ?? 0;
 }
 
-export type WhatsAppMonthlyStats = {
-  sent: number;
-  delivered: number;
-  read: number;
-  failed: number;
-  /** Everything else outbound this month (queued/processing/skipped) — kept
-   * out of the four headline tiles so a message still in flight doesn't get
-   * miscounted as any of them, but tracked so the four tiles' total can be
-   * reconciled against the real row count if ever needed. */
-  other: number;
-  creditsUsed: number;
-};
+export type { MonthlyMessageStats as WhatsAppMonthlyStats } from "./overview-logic";
+
+/** PostgREST caps a response at 1,000 rows regardless of what is asked for,
+ * so a bare select silently under-counts any gym that sends more than that in
+ * a month — and the page would still look confident. Stats are therefore
+ * scanned in pages. */
+const STATS_PAGE_SIZE = 1000;
+/** Hard ceiling on the scan (30,000 messages). Past it the figures are a
+ * floor and the result says so (`truncated`). */
+const STATS_MAX_PAGES = 30;
 
 /**
- * This calendar month's outbound message counts, by the most-advanced
- * status each message reached (a `read` message is not also counted as
- * `sent`/`delivered` — see the CASE below). Read/write of the same shape as
- * every other "this month" figure in the app (e.g. getExpenseMonthSummary) —
- * counts, not a chart, per the module's own "prefer useful counts rather
- * than too many charts" instruction.
+ * This calendar month's outbound messages, folded in one pass into the status
+ * buckets, the credit spend by origin, and the recent-failure signal the
+ * Overview's Attention Needed / System Status use — one scan feeds all of
+ * them rather than a query per card. Every figure is scoped to `organizationId`
+ * and read through the caller's RLS client.
+ *
+ * The scan starts at the earlier of "start of this month" and the recent-
+ * failure window, so a failure from two days ago still counts on the 1st of
+ * the month; month totals are then cut by `created_at` in the aggregation.
+ * See `aggregateMessageRows` / `buildMessageFunnel` (overview-logic.ts) for
+ * how the buckets become the sent → delivered → read funnel.
  */
 export async function getWhatsAppMonthlyStats(
   supabase: SupabaseClient<Database>,
   organizationId: string,
   monthStartIso: string,
-): Promise<WhatsAppMonthlyStats> {
-  const { data, error } = await supabase
-    .from("whatsapp_messages")
-    .select("status, credits_used")
-    .eq("organization_id", organizationId)
-    .eq("direction", "outbound")
-    .gte("created_at", monthStartIso);
+  now: Date = new Date(),
+): Promise<MonthlyMessageStats> {
+  const monthStartMs = Date.parse(monthStartIso);
+  const failureWindowStartMs = now.getTime() - RECENT_FAILURE_WINDOW_HOURS * 60 * 60_000;
+  const scanFromIso = new Date(Math.min(monthStartMs, failureWindowStartMs)).toISOString();
 
-  if (error) {
-    if (isMissingTableError(error)) return { sent: 0, delivered: 0, read: 0, failed: 0, other: 0, creditsUsed: 0 };
-    throw new Error(`Failed to load this month's WhatsApp stats: ${error.message}`);
-  }
+  const rows: OverviewMessageRow[] = [];
+  let truncated = false;
 
-  const stats = { sent: 0, delivered: 0, read: 0, failed: 0, other: 0, creditsUsed: 0 };
-  for (const row of data ?? []) {
-    stats.creditsUsed += row.credits_used ?? 0;
-    switch (row.status) {
-      case "sent":
-        stats.sent += 1;
-        break;
-      case "delivered":
-        stats.delivered += 1;
-        break;
-      case "read":
-        stats.read += 1;
-        break;
-      case "failed":
-        stats.failed += 1;
-        break;
-      default:
-        stats.other += 1;
+  for (let page = 0; page < STATS_MAX_PAGES; page += 1) {
+    const from = page * STATS_PAGE_SIZE;
+    const { data, error } = await supabase
+      .from("whatsapp_messages")
+      .select("status, credits_used, origin, created_at")
+      .eq("organization_id", organizationId)
+      .eq("direction", "outbound")
+      .gte("created_at", scanFromIso)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, from + STATS_PAGE_SIZE - 1);
+
+    if (error) {
+      if (isMissingTableError(error) || isMissingColumnError(error)) return { ...EMPTY_MONTHLY_STATS };
+      throw new Error(`Failed to load this month's WhatsApp stats: ${error.message}`);
     }
+
+    const batch = data ?? [];
+    rows.push(...batch);
+    if (batch.length < STATS_PAGE_SIZE) break;
+    if (page === STATS_MAX_PAGES - 1) truncated = true;
   }
-  return stats;
+
+  return aggregateMessageRows(rows, { monthStartMs, failureWindowStartMs, truncated });
+}
+
+/**
+ * Distinct members who will get a membership-expiry reminder inside the next
+ * `days` days — what the Overview's Automations card calls "N members". It
+ * mirrors the reminder discovery's own eligibility (still-active term, not
+ * already renewed, live member with a phone who hasn't opted out) so the
+ * number promised is the number the cron will actually message; it does not
+ * enqueue or send anything.
+ */
+export async function countUpcomingMemberExpiries(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  todayIso: string,
+  days: number,
+): Promise<number> {
+  const { data, error } = await supabase
+    .from("member_subscriptions")
+    .select(
+      "id, member_id, group_id, end_date, members!inner(phone_e164, whatsapp_opt_out, status, deleted_at)",
+    )
+    .eq("organization_id", organizationId)
+    .eq("status", "active")
+    .is("deleted_at", null)
+    .gte("end_date", todayIso)
+    .lte("end_date", addDaysIso(todayIso, Math.max(1, Math.trunc(days))))
+    .is("members.deleted_at", null)
+    .eq("members.status", "active")
+    .eq("members.whatsapp_opt_out", false)
+    .not("members.phone_e164", "is", null)
+    .limit(1000);
+
+  if (error) throw new Error(`Failed to count upcoming expiries: ${error.message}`);
+
+  const expiring = (data ?? []).map((row) => ({
+    member_id: row.member_id,
+    group_id: row.group_id,
+    end_date: row.end_date,
+  }));
+  if (expiring.length === 0) return 0;
+
+  const renewedKeys = await findRenewedTermKeys(supabase, organizationId, expiring);
+  const eligible = new Set<string>();
+  for (const term of expiring) {
+    const key = term.group_id ? `${term.member_id}:${term.group_id}` : term.member_id;
+    if (!renewedKeys.has(key)) eligible.add(term.member_id);
+  }
+  return eligible.size;
 }
 
 /** Failed automated-reminder sends since the most recent scan — the

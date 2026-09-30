@@ -63,7 +63,7 @@ export type WhatsAppCreditRates = Record<WhatsAppMessageCategory, number>;
  * copy and the Bulk Messages credits precheck both render, so a rate change
  * in whatsapp_credit_rates shows up everywhere at once instead of needing a
  * matching edit in some component's own hardcoded string (that drift is
- * exactly what this function replaces — see WhatsAppCreditsPanel.tsx). */
+ * exactly what this function replaces — see CreditPricing.tsx). */
 export async function getWhatsAppCreditRates(supabase: SupabaseClient<Database>): Promise<WhatsAppCreditRates> {
   const { data, error } = await supabase.from("whatsapp_credit_rates").select("category, credits_cost");
   if (error || !data) return { ...DEFAULT_RATES };
