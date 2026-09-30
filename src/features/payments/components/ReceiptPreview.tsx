@@ -42,6 +42,7 @@ function totalLabelFor(status: ReceiptStatus): string {
   if (status === "succeeded") return "Total paid";
   if (status === "pending_confirmation") return "Amount due";
   if (status === "refunded") return "Total refunded";
+  if (status === "voided") return "Voided amount";
   return "Total";
 }
 

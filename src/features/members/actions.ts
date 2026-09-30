@@ -816,7 +816,7 @@ export async function deleteMember(
 ): Promise<DeleteMemberState> {
   const parsed = deleteMemberSchema.safeParse({ memberId: formData.get("memberId") });
   if (!parsed.success) {
-    return { error: "Couldn't remove this member." };
+    return { error: "Couldn't archive this member." };
   }
 
   const ctx = await getSessionContext();
@@ -825,7 +825,7 @@ export async function deleteMember(
   const billingError = billingWriteError(ctx);
   if (billingError) return { error: billingError };
   if (ctx.role === "trainer") {
-    return { error: "Only an owner or staff member can remove members." };
+    return { error: "Only an owner or staff member can archive members." };
   }
 
   const supabase = await createClient();
@@ -836,12 +836,16 @@ export async function deleteMember(
     .eq("organization_id", ctx.organization.id);
 
   if (error) {
-    return { error: `Couldn't remove this member: ${error.message}` };
+    return { error: `Couldn't archive this member: ${error.message}` };
   }
 
   revalidatePath("/dashboard/members");
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/billing");
+  revalidatePath("/dashboard/payments");
+  revalidatePath("/dashboard/notifications");
+  revalidatePath("/dashboard/whatsapp");
+  revalidatePath("/dashboard/expiry-watch");
 
   return { error: null, ok: true };
 }
@@ -915,6 +919,10 @@ export async function restoreMember(formData: FormData): Promise<void> {
   revalidatePath("/dashboard/members/deleted");
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/billing");
+  revalidatePath("/dashboard/payments");
+  revalidatePath("/dashboard/notifications");
+  revalidatePath("/dashboard/whatsapp");
+  revalidatePath("/dashboard/expiry-watch");
 }
 
 const sendRenewalReminderSmsSchema = z.object({

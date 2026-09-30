@@ -77,6 +77,7 @@ export async function expandClaimedBroadcastCampaign(supabase: Client, run: Camp
   const { data: members, error: membersError } = await supabase
     .from("members")
     .select("id, first_name, last_name, phone_e164, whatsapp_opt_out")
+    .eq("status", "active")
     .eq("organization_id", run.organization_id)
     .eq("branch_id", group.branch_id)
     .is("deleted_at", null)

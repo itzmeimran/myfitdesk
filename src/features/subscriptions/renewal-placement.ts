@@ -11,7 +11,7 @@ import { listSubscriptionsForMember, type SubscriptionRow } from "@/features/sub
 /**
  * A term a pending payment has already bought but not yet created.
  *
- * A UPI payment lands `pending_confirmation` and its membership is held on
+ * A legacy/gateway payment can land `pending_confirmation` and its membership is held on
  * the payment row as an intent until the money is confirmed (migration
  * 0043). Those days are spoken for even though no `member_subscriptions`
  * row exists yet, so every placement decision has to count them: without

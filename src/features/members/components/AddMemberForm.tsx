@@ -208,6 +208,7 @@ export function AddMemberForm({
   const [joiningFeeRupees, setJoiningFeeRupees] = useState("");
 
   const [method, setMethod] = useState<(typeof METHODS)[number]["value"]>("cash");
+  const [paymentIdempotencyKey] = useState(() => crypto.randomUUID());
 
   const [done, setDone] = useState<null | { subscriptionId: string | null; paid: boolean }>(null);
 
@@ -441,6 +442,7 @@ export function AddMemberForm({
       fd.set("planId", selectedPlan.id);
       fd.set("startDate", startDate);
       fd.set("priceRupees", (selectedPlan.list_price_minor / 100).toFixed(2));
+      fd.set("paymentIdempotencyKey", paymentIdempotencyKey);
       if (trainerId) fd.set("trainerId", trainerId);
       if (method !== "pay_later") {
         fd.set("paymentMethod", method);

@@ -109,6 +109,8 @@ function seed({ credits = 100, ownWabaConnected = false, memberOptedOut = false 
         first_name: "Priya",
         last_name: "Shah",
         phone_e164: "+919876543210",
+        status: "active",
+        deleted_at: null,
         whatsapp_opt_out: memberOptedOut,
       },
     ],

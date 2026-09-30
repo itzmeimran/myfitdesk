@@ -63,13 +63,14 @@ function asLocalPhoneDigits(query: string): string {
  * free; there is no "just render it" path left to fall into.
  */
 export function AddPaymentGlobalSheet({
-  role,
+  canRecord,
   label = "Add payment",
   className = "flex-shrink-0 border-none bg-ink px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.1em] text-hi",
   stacked = false,
 }: {
-  /** The signed-in session's role. Renders nothing at all for "trainer". */
-  role: string;
+  /** Server-resolved capability. Renders nothing when the owner has not
+   * granted this staff member permission. */
+  canRecord: boolean;
   label?: string;
   className?: string;
   /** Renders the trigger as icon-over-label instead of icon-beside-label —
@@ -99,12 +100,16 @@ export function AddPaymentGlobalSheet({
   // is what fills the sheet before anyone types a single character.
   useEffect(() => {
     if (!open || selected) return;
-    setLoadingRecent(true);
-    void listRecentlyJoinedMembersForPayment().then((rows) => {
-      setRecentMembers(rows);
-      setLoadingRecent(false);
-    });
+    void listRecentlyJoinedMembersForPayment()
+      .then(setRecentMembers)
+      .catch(() => setRecentMembers([]))
+      .finally(() => setLoadingRecent(false));
   }, [open, selected]);
+
+  function openSheet() {
+    setLoadingRecent(true);
+    setOpen(true);
+  }
 
   function handleQueryChange(value: string) {
     setQuery(value);
@@ -165,14 +170,14 @@ export function AddPaymentGlobalSheet({
   // After every hook, so the Rules of Hooks hold regardless of role — a
   // trainer simply gets no trigger button at all, on every surface this
   // component is used from.
-  if (role === "trainer") return null;
+  if (!canRecord) return null;
 
   return (
     <>
       {stacked ? (
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={openSheet}
           className={`press-scale flex flex-col items-center justify-center gap-1.5 px-0.5 ${className}`}
         >
           <AddIcon size={ICON_SIZE.nav} className="flex-shrink-0" aria-hidden />
@@ -181,7 +186,7 @@ export function AddPaymentGlobalSheet({
       ) : (
         <button
           type="button"
-          onClick={() => setOpen(true)}
+          onClick={openSheet}
           className={`press-scale flex items-center justify-center gap-2 ${className}`}
         >
           <AddIcon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />

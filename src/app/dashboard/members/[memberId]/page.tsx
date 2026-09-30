@@ -15,7 +15,7 @@ import { getProductImageUrls } from "@/core/storage/product-image-storage";
 import { listPaymentsForMember } from "@/features/payments/queries";
 import { listStaffDirectory } from "@/features/staff/queries";
 import { realName } from "@/core/text/display-name";
-import { canSeeFinancialReports, canHandlePayments } from "@/core/auth/permissions";
+import { canSeeFinancialReports, canHandlePayments, canRecordPayments } from "@/core/auth/permissions";
 import { methodLabel } from "@/features/payments/method-label";
 import { paymentDateLabel, differsByDay } from "@/features/payments/format-payment-date";
 import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
@@ -105,6 +105,7 @@ export default async function MemberDetailPage({
   // that RPC now correctly gated (see migration 0093), there is no reason
   // for a trainer's render to ask for payment data at all.
   const canSeePayments = canHandlePayments(ctx.role);
+  const canRecordPayment = canRecordPayments(ctx);
 
   const [plans, subscriptions, groups, purchases, payments, staff, paymentGateway, paymentContext] =
     await withTransientRetry(
@@ -279,12 +280,15 @@ export default async function MemberDetailPage({
       id: p.id,
       autoReceiptStatus: autoReceiptStatuses.get(p.id) ?? null,
       title: coveringSub ? `${coveringSub.plan_name_snapshot} renewal` : `${methodLabel(p.method)} payment`,
-      subtitle: `${dateSegment} · ${methodLabel(p.method)}`,
+      subtitle: `${dateSegment} · ${methodLabel(p.method)}${p.edited_at ? " · Edited" : ""}${p.status === "voided" ? " · Voided" : ""}`,
       amountMinor: p.amount_minor,
       currency: p.currency,
       method: p.method,
       status: p.status,
       reference: p.reference,
+      note: p.note,
+      editedAt: p.edited_at,
+      voidReason: p.void_reason,
       paidAt: p.paid_at,
       createdAt: p.created_at,
       covers: coveringSub
@@ -369,6 +373,8 @@ export default async function MemberDetailPage({
               idCardDisplayUrl={idCardDisplayUrl}
               idCardIsPdf={idCardIsPdf}
               branchId={ctx.currentBranch.id}
+              outstandingMinor={paymentContext?.terms.reduce((sum, term) => sum + Math.max(0, term.outstandingMinor ?? 0), 0) ?? 0}
+              currency={paymentContext?.currency ?? ctx.currentBranch.currency}
               canManageMember={canManageMember}
               currentSubscriptionId={currentSub?.id ?? null}
               currentSubscriptionStatus={currentSub?.status ?? null}
@@ -443,7 +449,7 @@ export default async function MemberDetailPage({
                 to a renewal the moment there's nothing outstanding on the
                 current term — the common "time to renew" case — so nothing
                 is lost by collapsing to one button. */}
-            {paymentContext ? (
+            {paymentContext && canRecordPayment ? (
               <RecordPaymentSheet context={paymentContext} label="Record payment" variant="primary" icon={CardIcon} />
             ) : null}
             <SellMembershipSheet
@@ -481,7 +487,7 @@ export default async function MemberDetailPage({
                 paymentContext?.renewal.basis === "extend" ? paymentContext.renewal.anchorEndDate : null
               }
             />
-            {paymentContext ? (
+            {paymentContext && canRecordPayment ? (
               <RecordPaymentSheet
                 context={paymentContext}
                 label="Record payment"
@@ -555,6 +561,8 @@ export default async function MemberDetailPage({
                 timeZone={ctx.currentBranch.timezone}
                 gatewayConnected={paymentGateway?.status === "connected"}
                 autoWhatsAppReceipts={autoWhatsApp.enabled}
+                canEditPayments={ctx.paymentPermissions.canEdit}
+                canVoidPayments={ctx.paymentPermissions.canVoid}
                 gymName={ctx.organization.name}
                 gymLogoUrl={ctx.organization.logo_url}
                 gymContactPhone={ctx.organization.contact_phone}

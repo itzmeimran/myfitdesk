@@ -64,6 +64,7 @@ export type QueuedMessageRow = {
    * body variables at dispatch time (see the `resolved.headerImage`
    * branch below) — never used for any other template. */
   payment_id?: string | null;
+  subscription_id?: string | null;
   phone_number_e164: string;
   template_name: string | null;
   /** This app's own internal template key (migration 0075) — the
@@ -383,28 +384,50 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
     }
   }
 
-  // Re-checked at dispatch time, not just at enqueue: a member can opt out
-  // of WhatsApp between the day this reminder was queued and the moment it
-  // is actually attempted — this is what stops that race from sending
-  // anyway (spec section 11). Deliberately narrow — only an EXPLICIT
-  // whatsapp_opt_out=true skips. Every row reaching this queue was created
-  // by this app's own trusted enqueue code (expiry-reminders.ts,
-  // auto-notifications.ts), which already resolved a real member in this
-  // exact organization before enqueuing — "no matching member row" here
-  // would mean that data changed underneath an already-valid row (a rare
-  // edge case, not the common "member not found" the client-facing
-  // memberHasWhatsAppConsent in messaging-service.ts has to defend against),
-  // so it is not treated as a consent failure and falls through to whatever
-  // the rest of dispatch naturally does with it.
+  // Re-checked at dispatch time, not just at enqueue: a member can opt out,
+  // become inactive, or be archived while a message is waiting. A transient
+  // database failure is retried rather than risking a send against stale
+  // state; a missing/inactive member is safely skipped before credits move.
   if (row.member_id) {
     const { data: member, error: memberError } = await supabase
       .from("members")
-      .select("whatsapp_opt_out")
+      .select("whatsapp_opt_out, status, deleted_at")
       .eq("organization_id", row.organization_id)
       .eq("id", row.member_id)
       .maybeSingle();
-    if (!memberError && member?.whatsapp_opt_out === true) {
+    if (memberError) return retry("Couldn't recheck the member before sending.", null);
+    if (!member || member.deleted_at !== null || member.status !== "active") {
+      return skip("Member is archived or inactive; this message is no longer actionable.");
+    }
+    if (member.whatsapp_opt_out === true) {
       return skip("This member has opted out of WhatsApp messages.");
+    }
+  }
+
+  if (row.origin === "auto_receipt") {
+    if (!row.payment_id) return skip("Receipt payment is missing; nothing was sent.");
+    const { data: payment, error: paymentError } = await supabase
+      .from("payments")
+      .select("status")
+      .eq("organization_id", row.organization_id)
+      .eq("id", row.payment_id)
+      .maybeSingle();
+    if (paymentError) return retry("Couldn't recheck the payment before sending its receipt.", null);
+    if (payment?.status !== "succeeded") {
+      return skip("Payment is no longer successful; the receipt was not sent.");
+    }
+  }
+
+  if (row.origin === "cron_reminder" && row.subscription_id) {
+    const { data: subscription, error: subscriptionError } = await supabase
+      .from("member_subscriptions")
+      .select("status, deleted_at")
+      .eq("organization_id", row.organization_id)
+      .eq("id", row.subscription_id)
+      .maybeSingle();
+    if (subscriptionError) return retry("Couldn't recheck the membership before sending its reminder.", null);
+    if (!subscription || subscription.deleted_at !== null || subscription.status === "cancelled") {
+      return skip("Membership is no longer actionable; this reminder was skipped.");
     }
   }
 

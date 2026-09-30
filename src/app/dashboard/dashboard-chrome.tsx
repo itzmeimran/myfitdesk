@@ -30,6 +30,7 @@ export function DashboardChrome({
   firstName,
   lastName,
   role,
+  canRecordPayments,
   unreadNotifications = 0,
 }: {
   organizationName: string;
@@ -38,6 +39,7 @@ export function DashboardChrome({
   firstName: string | null;
   lastName: string | null;
   role: string;
+  canRecordPayments: boolean;
   unreadNotifications?: number;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -56,8 +58,9 @@ export function DashboardChrome({
   // reserve its column — filtering it out here (and dropping to a 4-column
   // grid) is what keeps the remaining tabs evenly spaced instead of bunched
   // to one side with an empty slot.
-  const visibleBottomTabs =
-    role === "trainer" ? BOTTOM_TABS.filter((tab) => tab.kind !== "new-payment") : BOTTOM_TABS;
+  const visibleBottomTabs = canRecordPayments
+    ? BOTTOM_TABS
+    : BOTTOM_TABS.filter((tab) => tab.kind !== "new-payment");
 
   return (
     <>
@@ -99,7 +102,7 @@ export function DashboardChrome({
           ) : (
             <AddPaymentGlobalSheet
               key="new-payment"
-              role={role}
+              canRecord={canRecordPayments}
               label={tab.label}
               stacked
               className="min-h-[62px] border-none bg-transparent text-mute"

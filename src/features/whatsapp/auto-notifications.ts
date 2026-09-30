@@ -155,12 +155,12 @@ export async function sendAutoPaymentReceipt(
 
     const { data: member } = await supabase
       .from("members")
-      .select("first_name, last_name, phone_e164, deleted_at")
+      .select("first_name, last_name, phone_e164, deleted_at, status")
       .eq("organization_id", params.organizationId)
       .eq("id", payment.member_id)
       .maybeSingle();
     if (!member) return { outcome: "skipped", reason: "member_not_found" };
-    if (member.deleted_at) return { outcome: "skipped", reason: "member_inactive" };
+    if (member.deleted_at || member.status !== "active") return { outcome: "skipped", reason: "member_inactive" };
     if (!member.phone_e164) return { outcome: "skipped", reason: "no_phone" };
 
     const memberName = [member.first_name, member.last_name].filter(Boolean).join(" ") || "there";

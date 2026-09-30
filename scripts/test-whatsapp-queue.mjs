@@ -71,6 +71,7 @@ globalThis.fetch = async () => {
 const ORG = "org-1";
 const ORG_B = "org-2";
 const MEMBER = "member-1";
+const MEMBER_B = "member-2";
 
 function seed({ credits = {}, integrations = {} } = {}) {
   return createFakeSupabase({
@@ -91,6 +92,10 @@ function seed({ credits = {}, integrations = {} } = {}) {
     whatsapp_credit_rates: [
       { category: "utility", credits_cost: 1 },
       { category: "marketing", credits_cost: 3 },
+    ],
+    members: [
+      { id: MEMBER, organization_id: ORG, status: "active", deleted_at: null, whatsapp_opt_out: false },
+      { id: MEMBER_B, organization_id: ORG_B, status: "active", deleted_at: null, whatsapp_opt_out: false },
     ],
   });
 }
@@ -436,7 +441,10 @@ await test("J: two organizations' credits and messages never cross-contaminate",
   queueMetaSuccess("wamid.org-a");
   await dispatchQueuedWhatsAppMessage(supabase, { id: "org-a-msg", ...queuedRow({ organization_id: ORG }) });
   queueMetaSuccess("wamid.org-b");
-  await dispatchQueuedWhatsAppMessage(supabase, { id: "org-b-msg", ...queuedRow({ organization_id: ORG_B }) });
+  await dispatchQueuedWhatsAppMessage(supabase, {
+    id: "org-b-msg",
+    ...queuedRow({ organization_id: ORG_B, member_id: MEMBER_B }),
+  });
 
   const balA = supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG);
   const balB = supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG_B);

@@ -104,7 +104,7 @@ export type MaterialiseRenewalIntentResult =
 /**
  * Turn a confirmed payment's stored renewal intent into a real term.
  *
- * Called from `confirmPayment` (an owner accepting a UPI transfer) and from
+ * Called from `confirmPayment` (a legacy pending record) and from
  * `settleGatewayPayment` (a gateway webhook or Standard Checkout verify),
  * in both cases *after* the status-guarded UPDATE and only for a row that
  * call actually transitioned to `succeeded`. That ordering is what makes a

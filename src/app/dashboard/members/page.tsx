@@ -334,7 +334,7 @@ export default async function MembersPage({
         href={`/dashboard/members/deleted${branchSuffix}`}
         className={`${BTN_SECONDARY_SM} self-start`}
       >
-        Deleted members ({deletedCount})
+        Archived members ({deletedCount})
       </Link>
     </div>
   );

@@ -18,6 +18,7 @@ export async function listMembers(
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .is("deleted_at", null)
+    .eq("status", "active")
     .order("created_at", { ascending: false })
     .limit(100);
 
@@ -95,6 +96,7 @@ export async function listMembersWithStatus(
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .is("deleted_at", null)
+    .eq("status", "active")
     .order("created_at", { ascending: false })
     .limit(MAX_MEMBERS_FETCH);
   if (searchFilter) query = query.or(searchFilter);
@@ -112,6 +114,7 @@ export async function listMembersWithStatus(
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
       .is("deleted_at", null)
+      .eq("status", "active")
       .order("created_at", { ascending: false })
       .limit(MAX_MEMBERS_FETCH);
     if (searchFilter) fallbackQuery = fallbackQuery.or(searchFilter);

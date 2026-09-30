@@ -4,7 +4,7 @@ import { methodLabel } from "@/features/payments/method-label";
 import { describeInstrument, extractVpa } from "@/features/payment-gateway/instrument";
 import { paymentDateLabel, differsByDay } from "@/features/payments/format-payment-date";
 
-export type ReceiptStatus = "pending_confirmation" | "succeeded" | "cancelled" | "refunded";
+export type ReceiptStatus = "pending_confirmation" | "succeeded" | "cancelled" | "refunded" | "voided";
 
 /**
  * Everything the professional receipt (in-sheet preview, generated image,
@@ -168,6 +168,8 @@ export function buildReceiptData(input: {
         ? "Pending confirmation"
         : input.status === "refunded"
           ? "Refunded"
+          : input.status === "voided"
+            ? "Voided"
           : "Cancelled";
 
   const instrument = input.provider ? describeInstrument(input.providerMetadata ?? null) : null;

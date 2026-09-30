@@ -10,21 +10,13 @@ import { resolvePaidAtInstant } from "@/features/payments/paid-at";
 import { createNotification } from "@/features/notifications/create-notification";
 import { formatMinor } from "@/core/money/format";
 import { AMOUNT_OUT_OF_RANGE, isAcceptableAmountMinor } from "@/core/validation/limits";
-import { todayIsoInTimeZone } from "@/core/membership/status";
-import { termEndDate } from "@/core/membership/renewal";
 import {
   renewMembershipCore,
-  resolveTargetGroupId,
   type RenewalMode,
 } from "@/features/subscriptions/renew-membership-core";
-import { resolveRenewalIntentSnapshot } from "@/features/subscriptions/renewal-intent";
-import {
-  resolveMemberRenewalPlacement,
-  FROZEN_ANCHOR_MESSAGE,
-} from "@/features/subscriptions/renewal-placement";
 import type { SupersededTerm } from "@/features/subscriptions/sell-membership-core";
 
-export const PAYMENT_METHODS = ["cash", "upi", "card", "bank_transfer", "cheque"] as const;
+export const PAYMENT_METHODS = ["cash", "upi", "card", "bank_transfer", "cheque", "other"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 /**
@@ -35,7 +27,8 @@ export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
  * this app whatsoever. A payment that renews a membership now carries what
  * it is for, and `recordPaymentCore` either creates that term immediately
  * (the money has landed) or parks it on the payment row as an intent
- * (pending UPI), to be materialised the moment the money is confirmed.
+ * for. Manual payments create the term immediately; parked intents remain
+ * only for legacy/gateway pending rows handled outside this function.
  */
 export type PaymentRenewalIntent = {
   planId: string | null;
@@ -74,6 +67,10 @@ export type RecordPaymentInput = {
    * taking the money twice. Required rather than defaulted, so a new call
    * site has to decide deliberately. */
   confirmDuplicate: boolean;
+  /** Stable across retries/double-clicks of one form submission. The unique
+   * database key makes the second request return the first payment instead
+   * of recording another one. */
+  idempotencyKey: string;
   /** Set when this payment buys a membership. Omitted/null records money
    * against an existing term (or none), exactly as before. */
   renewalIntent?: PaymentRenewalIntent | null;
@@ -141,10 +138,11 @@ export async function recordPaymentCore(
   // caller can actually see.
   const { data: member, error: memberError } = await supabase
     .from("members")
-    .select("branch_id")
+    .select("branch_id, status")
     .eq("organization_id", ctx.organization.id)
     .eq("id", input.memberId)
     .is("deleted_at", null)
+    .eq("status", "active")
     .maybeSingle();
 
   if (memberError || !member) {
@@ -167,6 +165,17 @@ export async function recordPaymentCore(
     return { error: "Couldn't find this member's branch." };
   }
   const currency = branch.currency;
+
+  // Fast retry path. The database unique index remains authoritative for
+  // two truly concurrent requests; this avoids repeating membership work
+  // when the first request has already committed.
+  const { data: existingPayment } = await supabase
+    .from("payments")
+    .select("id")
+    .eq("organization_id", ctx.organization.id)
+    .eq("idempotency_key", input.idempotencyKey)
+    .maybeSingle();
+  if (existingPayment) return { error: null, paymentId: existingPayment.id };
 
   const paidAtResolution = resolvePaidAtInstant(input.paidAtDate, branch.timezone);
   if (paidAtResolution.error) {
@@ -202,133 +211,42 @@ export async function recordPaymentCore(
     }
   }
 
-  const isImmediatelySucceeded = input.method !== "upi";
-
   // ── The membership this payment buys, if any ────────────────────────────
   //
-  // Two shapes, decided entirely by whether the money has actually landed:
-  //
-  //   succeeded now   → create the term immediately and point the payment
-  //                     at it.
-  //   pending (UPI)   → create nothing. The term is described on the
-  //                     payment row (migration 0043) and materialised the
-  //                     moment an owner confirms the transfer, or a gateway
-  //                     webhook does. A rejected payment therefore extends
-  //                     nothing, which is the entire point.
+  // Every method in this function is a manual, already-verified record.
+  // Cash, UPI, card and bank transfer therefore all create the term now.
+  // Gateway-created rows use a separate workflow and may still be pending.
   let createdSubscriptionId: string | null = null;
   let membership: RecordPaymentResult["membership"];
-  let intentColumns: {
-    renewal_plan_id: string | null;
-    renewal_plan_name: string;
-    renewal_duration_days: number;
-    renewal_start_date: string;
-    renewal_price_minor: number;
-    renewal_group_id: string | null;
-  } | null = null;
 
   if (input.renewalIntent) {
     const intent = input.renewalIntent;
+    const renewal = await renewMembershipCore(supabase, ctx, {
+      memberId: input.memberId,
+      planId: intent.planId,
+      planName: intent.planName,
+      durationDays: intent.durationDays === null ? null : String(intent.durationDays),
+      priceRupees: intent.priceRupees,
+      priceOverrideReason: intent.priceOverrideReason,
+      trainerId: intent.trainerId,
+      mode: intent.mode,
+      requestedStartDate: intent.requestedStartDate,
+      confirmSupersede: intent.confirmSupersede,
+    });
 
-    if (isImmediatelySucceeded) {
-      const renewal = await renewMembershipCore(supabase, ctx, {
-        memberId: input.memberId,
-        planId: intent.planId,
-        planName: intent.planName,
-        durationDays: intent.durationDays === null ? null : String(intent.durationDays),
-        priceRupees: intent.priceRupees,
-        priceOverrideReason: intent.priceOverrideReason,
-        trainerId: intent.trainerId,
-        mode: intent.mode,
-        requestedStartDate: intent.requestedStartDate,
-        confirmSupersede: intent.confirmSupersede,
-      });
-
-      if (renewal.error !== null) return { error: renewal.error };
-      if (renewal.needsConfirmation !== undefined) {
-        // Nothing written at all — not the term, not the payment. The
-        // caller shows what would be lost and re-submits.
-        return { error: null, needsConfirmation: renewal.needsConfirmation };
-      }
-
-      createdSubscriptionId = renewal.subscriptionId;
-      membership = {
-        state: "created",
-        subscriptionId: renewal.subscriptionId,
-        planName: renewal.planNameSnapshot,
-        startDate: renewal.startDate,
-        endDate: renewal.endDate,
-      };
-    } else {
-      const resolved = await resolveRenewalIntentSnapshot(supabase, ctx, {
-        planId: intent.planId,
-        planName: intent.planName,
-        durationDays: intent.durationDays,
-        priceRupees: intent.priceRupees,
-        priceOverrideReason: intent.priceOverrideReason,
-      });
-      if (resolved.error !== null) return { error: resolved.error };
-      const snapshot = resolved.snapshot;
-
-      // Placement is resolved here, not at confirmation time, so the dates
-      // the person at the desk was shown are the dates the member gets.
-      // Pending intents already reserve their days (see
-      // listPendingRenewalReservations), so two UPI renewals taken minutes
-      // apart chain rather than collide.
-      const todayIso = todayIsoInTimeZone(branch.timezone);
-
-      // "Switch now" cannot be deferred, and must not be faked either way
-      // round. Cancelling a live membership for money that has not arrived
-      // is precisely what the intent mechanism exists to prevent; parking
-      // the intent instead would book days the live term still holds, and
-      // materialising it would then fail on no_overlapping_terms — after
-      // the transfer had been taken. So it is refused, plainly, up front.
-      if (intent.mode === "now") {
-        return {
-          error:
-            "Switching a membership over immediately needs a payment that settles right away. " +
-            "Either take this by cash or card, or schedule the new membership after the current " +
-            "one — you can switch it over once the transfer is confirmed.",
-        };
-      }
-
-      // Same group-scoping reasoning as renewMembershipCore's "chain" mode
-      // (renew-membership-core.ts) — a pending Zumba renewal must never
-      // chain onto a live Main Gym term's end date just because it happens
-      // to run later.
-      const groupId = await resolveTargetGroupId(
-        supabase,
-        ctx.organization.id,
-        input.memberId,
-        intent.planId,
-      );
-
-      const { placement, blockedByFrozenTerm } = await resolveMemberRenewalPlacement(
-        supabase,
-        ctx.organization.id,
-        input.memberId,
-        todayIso,
-        intent.requestedStartDate ?? todayIso,
-        groupId,
-      );
-      if (blockedByFrozenTerm) return { error: FROZEN_ANCHOR_MESSAGE };
-      const startDate = placement.startDate;
-
-      intentColumns = {
-        renewal_plan_id: snapshot.planId,
-        renewal_plan_name: snapshot.planName,
-        renewal_duration_days: snapshot.durationDays,
-        renewal_start_date: startDate,
-        renewal_price_minor: snapshot.priceMinor,
-        renewal_group_id: groupId,
-      };
-      membership = {
-        state: "pending",
-        subscriptionId: null,
-        planName: snapshot.planName,
-        startDate,
-        endDate: termEndDate(startDate, snapshot.durationDays),
-      };
+    if (renewal.error !== null) return { error: renewal.error };
+    if (renewal.needsConfirmation !== undefined) {
+      return { error: null, needsConfirmation: renewal.needsConfirmation };
     }
+
+    createdSubscriptionId = renewal.subscriptionId;
+    membership = {
+      state: "created",
+      subscriptionId: renewal.subscriptionId,
+      planName: renewal.planNameSnapshot,
+      startDate: renewal.startDate,
+      endDate: renewal.endDate,
+    };
   }
 
   // Paying toward an *existing* term (no renewalIntent, a real
@@ -369,20 +287,21 @@ export async function recordPaymentCore(
       // parked intent forces null: `payments_renewal_intent_unmaterialised`
       // refuses a row that both points at a term and is still waiting to
       // make one, and the intent is the truth here.
-      subscription_id: intentColumns ? null : createdSubscriptionId ?? input.subscriptionId ?? null,
+      subscription_id: createdSubscriptionId ?? input.subscriptionId ?? null,
       amount_minor: amountMinor,
       currency,
       method: input.method,
-      status: isImmediatelySucceeded ? "succeeded" : "pending_confirmation",
+      status: "succeeded",
       reference: input.reference || null,
       recorded_by: ctx.userId,
       paid_at: paidAt,
+      idempotency_key: input.idempotencyKey,
+      duplicate_override: input.confirmDuplicate,
       // Nullable columns, exactly like every other pre-GST payment when
       // this is absent — see this field's own doc comment above.
       base_amount_minor: input.gstBreakdown?.baseMinor ?? null,
       gst_percent: input.gstBreakdown?.percent ?? null,
       gst_amount_minor: input.gstBreakdown?.amountMinor ?? null,
-      ...(intentColumns ?? {}),
     })
     .select("id")
     .single();
@@ -410,30 +329,38 @@ export async function recordPaymentCore(
         };
       }
     }
+    if (error.code === "23505") {
+      const { data: alreadyRecorded } = await supabase
+        .from("payments")
+        .select("id")
+        .eq("organization_id", ctx.organization.id)
+        .eq("idempotency_key", input.idempotencyKey)
+        .maybeSingle();
+      if (alreadyRecorded) return { error: null, paymentId: alreadyRecorded.id };
+      return { error: null, duplicateSuspected: true };
+    }
     return { error: `Couldn't record this payment: ${error.message}` };
   }
 
-  if (isImmediatelySucceeded) {
-    // Numbered only once the row exists — allocating first is what left
-    // gaps in the sequence whenever the insert failed (audit M-1).
-    await attachInvoiceNumber(supabase, data.id, ctx.organization.name);
+  // Numbered only once the row exists — allocating first is what left
+  // gaps in the sequence whenever the insert failed (audit M-1).
+  await attachInvoiceNumber(supabase, data.id, ctx.organization.name);
 
-    await createNotification(supabase, {
-      organizationId: ctx.organization.id,
-      branchId,
-      type: "payment_received",
-      title: "Payment received",
-      description: formatMinor(amountMinor, currency),
-      entityType: "payment",
-      entityId: data.id,
-      createdBy: ctx.userId,
-    });
+  await createNotification(supabase, {
+    organizationId: ctx.organization.id,
+    branchId,
+    type: "payment_received",
+    title: "Payment recorded",
+    description: formatMinor(amountMinor, currency),
+    entityType: "payment",
+    entityId: data.id,
+    createdBy: ctx.userId,
+  });
 
-    const organizationId = ctx.organization.id;
-    const gymName = ctx.organization.name;
-    const paymentId = data.id;
-    after(() => deliverPaymentReceipt(supabase, { organizationId, gymName, paymentId }));
-  }
+  const organizationId = ctx.organization.id;
+  const gymName = ctx.organization.name;
+  const paymentId = data.id;
+  after(() => deliverPaymentReceipt(supabase, { organizationId, gymName, paymentId }));
 
   return { error: null, paymentId: data.id, membership };
 }

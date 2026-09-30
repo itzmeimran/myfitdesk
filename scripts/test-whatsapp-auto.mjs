@@ -113,7 +113,7 @@ function seed({
     ],
     whatsapp_messages: messages,
     member_subscriptions: subscriptions,
-    members,
+    members: members.map((row) => ({ status: "active", ...row })),
     payments,
   });
 }
@@ -558,6 +558,11 @@ await test("T1: one gym's run never touches another gym's members or credits", a
 
 await test("T2: one gym exhausting credits mid-drain does not stop another gym's messages", async () => {
   const supabase = seed({ credits: 0 });
+  supabase.db.tables.members = [
+    { id: "m1", organization_id: ORG, status: "active", deleted_at: null, whatsapp_opt_out: false },
+    { id: "m2", organization_id: ORG, status: "active", deleted_at: null, whatsapp_opt_out: false },
+    { id: "m3", organization_id: ORG_B, status: "active", deleted_at: null, whatsapp_opt_out: false },
+  ];
   supabase.db.tables.whatsapp_messages = [
     { id: "a-1", organization_id: ORG, status: "queued", origin: "cron_reminder", template_name: "membership_expiry", category: "utility", attempts: 0, max_attempts: 5, member_id: "m1", phone_number_e164: "+911", payload: { variables: ["A", "Gym", "1 Jan"] } },
     { id: "a-2", organization_id: ORG, status: "queued", origin: "cron_reminder", template_name: "membership_expiry", category: "utility", attempts: 0, max_attempts: 5, member_id: "m2", phone_number_e164: "+912", payload: { variables: ["B", "Gym", "1 Jan"] } },
@@ -581,6 +586,9 @@ await test("T2: one gym exhausting credits mid-drain does not stop another gym's
 
 await test("F1: one member's Meta failure does not stop the others", async () => {
   const supabase = seed({ credits: 100 });
+  supabase.db.tables.members = ["a", "b", "c", "d"].map((k) => ({
+    id: `m-${k}`, organization_id: ORG, status: "active", deleted_at: null, whatsapp_opt_out: false,
+  }));
   supabase.db.tables.whatsapp_messages = ["a", "b", "c", "d"].map((k) => ({
     id: `q-${k}`,
     organization_id: ORG,
@@ -626,7 +634,7 @@ function seedPayment(supabase, overrides = {}) {
     },
   ];
   supabase.db.tables.members = [
-    { id: "m1", organization_id: ORG, first_name: "Priya", last_name: "S", phone_e164: "+919876543210", deleted_at: null },
+    { id: "m1", organization_id: ORG, first_name: "Priya", last_name: "S", phone_e164: "+919876543210", status: "active", deleted_at: null },
   ];
 }
 
@@ -724,7 +732,27 @@ await test("P8: a member with no phone, or a deleted member, gets no receipt", a
   seedPayment(deleted);
   deleted.db.tables.members[0].deleted_at = "2026-01-01T00:00:00Z";
   assert.equal((await sendAutoPaymentReceipt(deleted, { organizationId: ORG, gymName: "G", paymentId: "pay-1" })).reason, "member_inactive");
+
+  const inactive = seed({ credits: 10 });
+  seedPayment(inactive);
+  inactive.db.tables.members[0].status = "inactive";
+  assert.equal((await sendAutoPaymentReceipt(inactive, { organizationId: ORG, gymName: "G", paymentId: "pay-1" })).reason, "member_inactive");
   assert.equal(metaCallCount, 0);
+});
+
+await test("P8b: a queued message is skipped when its member is archived before dispatch", async () => {
+  const supabase = seed({ credits: 10 });
+  supabase.db.tables.members = [
+    { id: "m1", organization_id: ORG, status: "left", deleted_at: "2026-01-01T00:00:00Z", whatsapp_opt_out: false },
+  ];
+  supabase.db.tables.whatsapp_messages = [
+    { id: "q-archived", organization_id: ORG, status: "queued", origin: "cron_reminder", template_name: "membership_expiry", category: "utility", attempts: 0, max_attempts: 5, member_id: "m1", phone_number_e164: "+919876543210", payload: { variables: ["Priya", "Iron Yard", "1 Jan"] } },
+  ];
+  const summary = await drainWhatsAppQueue(supabase, { batchSize: 10, maxBatches: 1 });
+  assert.equal(summary.skipped, 1);
+  assert.equal(supabase.db.tables.whatsapp_messages[0].status, "skipped");
+  assert.equal(metaCallCount, 0);
+  assert.equal(supabase.db.tables.whatsapp_credit_balances[0].balance, 10);
 });
 
 await test("P9: a Meta failure is reported and recorded, never thrown into the payment path", async () => {

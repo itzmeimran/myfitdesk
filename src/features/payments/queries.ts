@@ -48,7 +48,19 @@ export async function listPaymentsForBranch(
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId);
 
-  if (duesOnly) query = query.eq("status", "pending_confirmation");
+  if (duesOnly) {
+    const { data: activeMembers, error: membersError } = await supabase
+      .from("members")
+      .select("id")
+      .eq("organization_id", organizationId)
+      .eq("branch_id", branchId)
+      .eq("status", "active")
+      .is("deleted_at", null);
+    if (membersError) throw new Error(`Failed to load payments: ${membersError.message}`);
+    const memberIds = (activeMembers ?? []).map((member) => member.id);
+    if (memberIds.length === 0) return { payments: [], total: 0 };
+    query = query.eq("status", "pending_confirmation").in("member_id", memberIds);
+  }
   if (method) query = query.eq("method", method);
   if (dateRange) query = query.gte("paid_at", dateRange.fromInstant).lt("paid_at", dateRange.toInstant);
 
@@ -108,12 +120,24 @@ export async function listPendingConfirmationPayments(
   branchId: string,
   limit = 5,
 ): Promise<PendingConfirmationPayment[]> {
+  const { data: activeMembers, error: activeMembersError } = await supabase
+    .from("members")
+    .select("id, first_name, last_name")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .eq("status", "active")
+    .is("deleted_at", null);
+  if (activeMembersError) throw new Error(`Failed to load pending payments: ${activeMembersError.message}`);
+  const activeMemberIds = (activeMembers ?? []).map((member) => member.id);
+  if (activeMemberIds.length === 0) return [];
+
   const { data: payments, error } = await supabase
     .from("payments")
     .select("id, member_id, amount_minor, currency, method, paid_at")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .eq("status", "pending_confirmation")
+    .in("member_id", activeMemberIds)
     .order("paid_at", { ascending: true })
     .order("created_at", { ascending: true })
     .limit(limit);
@@ -123,18 +147,8 @@ export async function listPendingConfirmationPayments(
   }
   if (!payments || payments.length === 0) return [];
 
-  const memberIds = [...new Set(payments.map((p) => p.member_id))];
-  const { data: members, error: membersError } = await supabase
-    .from("members")
-    .select("id, first_name, last_name")
-    .in("id", memberIds);
-
-  if (membersError) {
-    throw new Error(`Failed to load pending payments: ${membersError.message}`);
-  }
-
   const namesById = new Map(
-    (members ?? []).map((m) => [m.id, `${m.first_name} ${m.last_name ?? ""}`.trim()]),
+    (activeMembers ?? []).map((m) => [m.id, `${m.first_name} ${m.last_name ?? ""}`.trim()]),
   );
 
   return payments.map((p) => ({
@@ -183,12 +197,24 @@ export async function listOutstandingDues(
   // app) rather than DB-paginated: the hero KPI needs the total owed across
   // every pending payment, not just the page on screen, and a gym's count of
   // still-pending payments doesn't approach a scale where that's expensive.
+  const { data: activeMembers, error: activeMembersError } = await supabase
+    .from("members")
+    .select("id, first_name, last_name")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .eq("status", "active")
+    .is("deleted_at", null);
+  if (activeMembersError) throw new Error(`Failed to load outstanding dues: ${activeMembersError.message}`);
+  const activeMemberIds = (activeMembers ?? []).map((member) => member.id);
+  if (activeMemberIds.length === 0) return { rows: [], total: 0, totalAmountMinor: 0 };
+
   const { data, error } = await supabase
     .from("payments")
     .select("id, member_id, subscription_id, amount_minor, currency, method, paid_at")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .eq("status", "pending_confirmation")
+    .in("member_id", activeMemberIds)
     .order("paid_at", { ascending: true })
     .limit(2000);
 
@@ -199,21 +225,17 @@ export async function listOutstandingDues(
   const rows = allRows.slice(from, from + pageSize);
   if (rows.length === 0) return { rows: [], total: allRows.length, totalAmountMinor };
 
-  const memberIds = [...new Set(rows.map((r) => r.member_id))];
   const subscriptionIds = [...new Set(rows.map((r) => r.subscription_id).filter((id): id is string => id !== null))];
 
-  const [membersResult, subsResult] = await Promise.all([
-    supabase.from("members").select("id, first_name, last_name").in("id", memberIds),
+  const subsResult =
     subscriptionIds.length > 0
-      ? supabase.from("member_subscriptions").select("id, plan_name_snapshot").in("id", subscriptionIds)
-      : Promise.resolve({ data: [] as { id: string; plan_name_snapshot: string }[], error: null }),
-  ]);
+      ? await supabase.from("member_subscriptions").select("id, plan_name_snapshot").in("id", subscriptionIds)
+      : { data: [] as { id: string; plan_name_snapshot: string }[], error: null };
 
-  if (membersResult.error) throw new Error(`Failed to load outstanding dues: ${membersResult.error.message}`);
   if (subsResult.error) throw new Error(`Failed to load outstanding dues: ${subsResult.error.message}`);
 
   const namesById = new Map(
-    (membersResult.data ?? []).map((m) => [m.id, `${m.first_name} ${m.last_name ?? ""}`.trim()]),
+    (activeMembers ?? []).map((m) => [m.id, `${m.first_name} ${m.last_name ?? ""}`.trim()]),
   );
   const planById = new Map((subsResult.data ?? []).map((s) => [s.id, s.plan_name_snapshot]));
 

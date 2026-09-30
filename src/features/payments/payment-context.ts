@@ -87,6 +87,7 @@ export async function getMemberPaymentContext(
     .eq("organization_id", ctx.organization.id)
     .eq("id", memberId)
     .is("deleted_at", null)
+    .eq("status", "active")
     .maybeSingle();
 
   if (!member) return null;

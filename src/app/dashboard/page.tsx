@@ -527,7 +527,7 @@ export default async function OverviewPage({
             to check first; kept here as the prop it now always needs, not
             as a second copy of the check. */}
         <AddPaymentGlobalSheet
-          role={ctx.role}
+          canRecord={ctx.paymentPermissions.canRecord}
           label="New Payment"
           className="flex-shrink-0 border-none bg-ink px-3 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-hi"
         />

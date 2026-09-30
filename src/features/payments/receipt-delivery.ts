@@ -7,7 +7,7 @@ import { sendAutoPaymentReceipt } from "@/features/whatsapp/auto-notifications";
  * "This payment just became succeeded — tell the member." The single entry
  * point for a receipt going out, so the three paths that can turn a payment
  * succeeded (recordPaymentCore for cash/card/etc., confirmPayment for a
- * manually-confirmed UPI transfer, and settleGatewayPayment for a Razorpay
+ * legacy pending confirmation, and settleGatewayPayment for a Razorpay
  * webhook or checkout) cannot drift into sending different things.
  *
  * WhatsApp only, by product decision: a member gets the short

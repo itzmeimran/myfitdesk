@@ -14,12 +14,18 @@ export function EditStaffMemberForm({
   membershipId,
   defaultRole,
   defaultBranchId,
+  defaultCanRecordPayments,
+  defaultCanEditPayments,
+  defaultCanVoidPayments,
   branches,
   onSuccess,
 }: {
   membershipId: string;
   defaultRole: "owner" | "staff" | "trainer";
   defaultBranchId: string | null;
+  defaultCanRecordPayments: boolean;
+  defaultCanEditPayments: boolean;
+  defaultCanVoidPayments: boolean;
   branches: Branch[];
   onSuccess?: () => void;
 }) {
@@ -68,6 +74,30 @@ export function EditStaffMemberForm({
       ) : (
         <span className="flex items-center px-3 text-[11px] text-mute">Org-wide access</span>
       )}
+
+      {role === "staff" ? (
+        <fieldset className="flex flex-col gap-2 border-[1.5px] border-line p-3">
+          <legend className="px-1 text-[9px] font-bold uppercase tracking-[0.12em] text-mute">
+            Payment permissions
+          </legend>
+          {[
+            ["canRecordPayments", "Record payments", defaultCanRecordPayments],
+            ["canEditPayments", "Edit recorded payments", defaultCanEditPayments],
+            ["canVoidPayments", "Void payments", defaultCanVoidPayments],
+          ].map(([name, label, checked]) => (
+            <label key={String(name)} className="flex items-center gap-2 text-[12px] text-ink">
+              <input
+                type="checkbox"
+                name={String(name)}
+                value="1"
+                defaultChecked={Boolean(checked)}
+                className="h-3.5 w-3.5 accent-[var(--accent)]"
+              />
+              {String(label)}
+            </label>
+          ))}
+        </fieldset>
+      ) : null}
 
       {state.error ? (
         <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">

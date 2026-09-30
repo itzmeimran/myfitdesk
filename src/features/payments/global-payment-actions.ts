@@ -35,6 +35,7 @@ export async function listRecentlyJoinedMembersForPayment(): Promise<RecentMembe
     .eq("organization_id", ctx.organization.id)
     .eq("branch_id", ctx.currentBranch.id)
     .is("deleted_at", null)
+    .eq("status", "active")
     .order("created_at", { ascending: false })
     .limit(6);
 
@@ -69,6 +70,7 @@ export async function searchMembersForPayment(query: string): Promise<MemberSear
     .eq("organization_id", ctx.organization.id)
     .eq("branch_id", ctx.currentBranch.id)
     .is("deleted_at", null)
+    .eq("status", "active")
     .or(
       `first_name.ilike.${quoted},last_name.ilike.${quoted},phone_e164.ilike.${quoted},member_code.ilike.${quoted}`,
     )

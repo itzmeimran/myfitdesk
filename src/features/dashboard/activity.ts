@@ -16,7 +16,7 @@ export type OverviewActivityPayment = {
   amountMinor: number;
   currency: string;
   method: string;
-  status: "pending_confirmation" | "succeeded" | "cancelled" | "refunded";
+  status: "pending_confirmation" | "succeeded" | "cancelled" | "refunded" | "voided";
 };
 
 export type OverviewActivityItem = {

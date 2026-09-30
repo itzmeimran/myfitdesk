@@ -37,8 +37,8 @@ export type MembershipCreatedEffects = {
  *
  * Shared rather than copied because a term is now created down two
  * different paths — immediately (cash/card, via sellMembershipCore) and
- * deferred (a pending UPI payment materialising its intent once the money
- * is confirmed). A member who paid by UPI must get exactly the same
+ * deferred (a legacy/gateway pending payment materialising its intent once
+ * the money is confirmed). That member must get exactly the same
  * confirmation as one who paid cash; before this was shared, only the cash
  * path had it.
  *

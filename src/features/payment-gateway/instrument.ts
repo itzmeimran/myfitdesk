@@ -1,7 +1,7 @@
 /** Turns a gateway's raw payment-method metadata (payments.provider_metadata)
  * into the receipt's real "Instrument" and "Paid from" rows — only ever
  * populated for a payment that actually went through a connected gateway,
- * never fabricated for an offline (cash/manually-confirmed-UPI) payment. */
+ * never fabricated for an offline manually recorded payment. */
 
 type Metadata = Record<string, unknown> | null;
 
