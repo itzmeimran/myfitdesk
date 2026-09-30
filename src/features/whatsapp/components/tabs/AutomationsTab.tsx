@@ -279,9 +279,11 @@ function AutomationCard({
 
 function Field({ label, value, mono, tone }: { label: string; value: string; mono?: boolean; tone?: StatusTone }) {
   return (
-    <div className="flex flex-col gap-0.5">
+    <div className="flex min-w-0 flex-col gap-0.5">
       <span className="text-[9px] font-bold uppercase tracking-[0.13em] text-mute">{label}</span>
-      <span className={`text-[12px] font-semibold ${mono ? "font-mono" : ""} ${tone ? STATUS_TONE_CLASS[tone] : "text-ink"}`}>
+      <span
+        className={`break-words text-[12px] font-semibold ${mono ? "font-mono break-all" : ""} ${tone ? STATUS_TONE_CLASS[tone] : "text-ink"}`}
+      >
         {value}
       </span>
     </div>

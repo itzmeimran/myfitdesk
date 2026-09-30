@@ -91,10 +91,10 @@ export default async function PaymentsPage({
   );
 
   const supabase = await createClient();
-  // P0.2: the Collected/Pending summary tiles are financial reporting —
-  // owner-only. The transaction list itself stays available to staff, who
-  // need it to record and reconcile payments; RLS (migration 0025) is what
-  // actually enforces both halves.
+  // Collected/Pending summary tiles are financial reporting and remain
+  // owner-only. The transaction list is operational receipt history:
+  // owner/staff can read their allowed branches, while RLS blocks trainers
+  // and other branches.
   const showFinancials = canSeeFinancialReports(ctx.role);
   const tz = ctx.currentBranch.timezone;
   const branchId = ctx.currentBranch.id;
@@ -403,12 +403,10 @@ export default async function PaymentsPage({
           ]}
         />
       ) : (
-        // Staff see only the payments they recorded (migration 0025), so a
-        // "Collected" total here would be a fraction of the branch's real
-        // takings shown as if it were the whole. Say what the list is
-        // instead of showing a number that means something else.
+        // Itemized branch receipts are available to staff, but aggregate
+        // financial summaries and reports remain an owner capability.
         <p className="border-[1.5px] border-line bg-paper p-3.5 text-[11.5px] leading-relaxed text-mute">
-          Payments you recorded. Branch totals are visible to the gym owner.
+          Payments for your assigned branch. Financial summaries and reports are available to the gym owner.
         </p>
       )}
 

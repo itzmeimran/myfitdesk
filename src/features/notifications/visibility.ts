@@ -7,8 +7,9 @@ import type { NotificationType } from "@/features/notifications/create-notificat
  *
  * **`payment_received` / `payment_refunded` carry the formatted amount as
  * their entire description** (`formatMinor(...)` at all four sites that write
- * one), so an unfiltered feed is a running log of the gym's income — exactly
- * what `payments_select` (0025) withholds from everyone but an owner.
+ * one), so an unfiltered feed is a running log of the gym's income. Staff
+ * now have branch receipt/history access, but notification visibility stays
+ * deliberately narrower to avoid branch-wide payment noise.
  *
  * This mirrors `notifications_select` as narrowed by **migration 0071**, and
  * the two must stay in step:
@@ -44,8 +45,8 @@ const PAYMENT_NOTIFICATION_TYPES: ReadonlySet<string> = new Set<NotificationType
   "payment_refunded",
 ]);
 
-/** Who is looking. `userId` is only consulted for a staff member's own-till
- * check; an owner and a trainer are decided by role alone. */
+/** Who is looking. `userId` is only consulted for the deliberately narrower
+ * staff notification rule; receipt/history access is branch-wide. */
 export type NotificationViewer = { role: Role; userId: string };
 
 /** The columns visibility depends on — narrow on purpose so this stays a pure
@@ -59,8 +60,9 @@ export function canSeeNotification(row: VisibilityFields, viewer: NotificationVi
   if (canSeeFinancialReports(viewer.role)) return true;
   // Trainer has no payment access at all — not even one amount at a time.
   if (!canHandlePayments(viewer.role)) return false;
-  // Staff: their own till only. A gateway settlement has `created_by` null
-  // (no signed-in user), so it belongs to nobody and stays owner-only.
+  // Notifications remain recorder-only for staff even though receipt/history
+  // reads are branch-wide. A gateway settlement has `created_by` null (no
+  // signed-in user), so it belongs to nobody and stays owner-only.
   return (row.created_by ?? null) === viewer.userId;
 }
 

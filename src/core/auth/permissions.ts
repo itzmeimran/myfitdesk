@@ -6,23 +6,22 @@ export type Role = SessionContext["role"];
  * Who may see money.
  *
  * P0.2: financial *reporting* — revenue, collection totals, month-to-date,
- * per-branch takings, outstanding dues — is owner-only. Staff still record
- * and confirm individual payments (that is their job, and the RLS policies
- * in migration 0005 already allow it); what they must not receive is the
- * aggregate view of the gym's income. Trainers get no payment data at all.
+ * per-branch takings and report dashboards — is owner-only. Staff may read
+ * itemized receipts in their assigned branch and record payments when their
+ * capability allows it, but they do not receive report/summary UI. Trainers
+ * get no payment data at all.
  *
  * These helpers are the *frontend* half of the rule. The half that actually
- * enforces it is RLS — see migration 0025, which narrows `payments_select`
- * so a staff or trainer session cannot read another member's payment rows
- * even by calling PostgREST directly with their own token. Never rely on
- * this module alone to keep a number secret.
+ * enforces receipt visibility is RLS: the current `payments_select` policy
+ * allows owner/staff within current org/branch scope and excludes trainers.
+ * Never rely on this module alone to keep a number secret.
  */
 export function canSeeFinancialReports(role: Role): boolean {
   return role === "owner";
 }
 
-/** Individual payment records: recording one, confirming it, seeing a
- * member's own payment history. Owner and staff; never a trainer. */
+/** Individual payment receipts/history in an allowed branch. Owner and
+ * staff; never a trainer. Mutation capabilities are checked separately. */
 export function canHandlePayments(role: Role): boolean {
   return role === "owner" || role === "staff";
 }

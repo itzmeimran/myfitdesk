@@ -15,7 +15,7 @@ import { getProductImageUrls } from "@/core/storage/product-image-storage";
 import { listPaymentsForMember } from "@/features/payments/queries";
 import { listStaffDirectory } from "@/features/staff/queries";
 import { realName } from "@/core/text/display-name";
-import { canSeeFinancialReports } from "@/core/auth/permissions";
+import { canHandlePayments, canSeeFinancialReports } from "@/core/auth/permissions";
 import { methodLabel } from "@/features/payments/method-label";
 import { paymentDateLabel, differsByDay } from "@/features/payments/format-payment-date";
 import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
@@ -125,13 +125,13 @@ export default async function MemberDetailPage({
   const staffNamesById = new Map(
     staff.map((s) => [s.user_id, realName({ firstName: s.first_name, lastName: s.last_name })]),
   );
-  // P0.2: lifetime value is a financial total, so it is owner-only. It
-  // would also be *wrong* to show a staff member, whose RLS scope is now
-  // limited to payments they recorded themselves (migration 0025) — the
-  // sum they'd see is a fraction of the member's real history presented as
-  // the whole of it. Better to omit the figure than to show a partial one
-  // labelled "Lifetime value".
+  // Lifetime value is a financial summary, so it remains owner-only even
+  // though staff can now read itemized receipts for members in their branch.
+  // Itemized operational access does not make branch revenue reporting a
+  // staff capability.
   const showFinancials = canSeeFinancialReports(ctx.role);
+  // Owner + staff only — trainers never load payment context.
+  const canSeePayments = canHandlePayments(ctx.role);
   const lifetimeValueMinor = payments
     .filter((p) => p.status === "succeeded")
     .reduce((sum, p) => sum + p.amount_minor, 0);
@@ -206,20 +206,22 @@ export default async function MemberDetailPage({
         return null;
       })()
     : null;
-  // What was actually collected against the current term — not the plan's
-  // agreed price, which can differ from a partial payment or an added
-  // joining fee. Folded from the same `payments` rows the history list
-  // already loaded, not a second query.
-  const amountPaidForCurrentTermMinor = currentSub
-    ? payments
-        .filter((p) => p.subscription_id === currentSub.id && p.status === "succeeded")
-        .reduce((sum, p) => sum + p.amount_minor, 0)
-    : 0;
-  // What's left to collect on the current term — folded from the same rows
-  // as amountPaidForCurrentTermMinor above, not a second query.
-  const balanceDueForCurrentTermMinor = currentSub
-    ? Math.max(0, currentSub.agreed_price_minor - amountPaidForCurrentTermMinor)
-    : 0;
+  // Receipt rows are documents, not the accounting source of truth. Resolve
+  // every subscription through paymentContext's database aggregate so a
+  // filtered, failed or later-bounded receipt query can never manufacture a
+  // false due. Null means unavailable and stays null all the way to the UI.
+  const authoritativeTerms = paymentContext?.terms ?? [];
+  const authoritativeTermBySubscriptionId = new Map(authoritativeTerms.map((term) => [term.id, term]));
+  if (paymentContext?.currentTerm) {
+    authoritativeTermBySubscriptionId.set(paymentContext.currentTerm.id, paymentContext.currentTerm);
+  }
+  const currentPaymentTerm = currentSub
+    ? paymentContext?.currentTerm?.id === currentSub.id
+      ? paymentContext.currentTerm
+      : authoritativeTermBySubscriptionId.get(currentSub.id) ?? null
+    : null;
+  const amountPaidForCurrentTermMinor = currentPaymentTerm?.paidMinor ?? null;
+  const balanceDueForCurrentTermMinor = currentPaymentTerm?.outstandingMinor ?? null;
 
   const branchTimeZone = ctx.currentBranch.timezone;
   // `payments` is already ordered paid_at desc, created_at desc (see
@@ -287,18 +289,10 @@ export default async function MemberDetailPage({
       paymentLinkUrl: p.payment_link_url,
       planName: coveringSub?.plan_name_snapshot ?? null,
       nextExpiryOn: coveringSub?.end_date ?? null,
-      // Folded from the same already-loaded `payments`/`subscriptions`
-      // arrays — no extra query, same reasoning as
-      // amountPaidForCurrentTermMinor above, just per-subscription instead
-      // of only the current one.
+      // The receipt supplies document details only. Its subscription balance
+      // comes from the same authoritative aggregate as the summary above.
       balanceDueMinor: coveringSub
-        ? Math.max(
-            0,
-            coveringSub.agreed_price_minor -
-              payments
-                .filter((pp) => pp.subscription_id === coveringSub.id && pp.status === "succeeded")
-                .reduce((sum, pp) => sum + pp.amount_minor, 0),
-          )
+        ? authoritativeTermBySubscriptionId.get(coveringSub.id)?.outstandingMinor ?? null
         : null,
     };
   });
@@ -364,7 +358,12 @@ export default async function MemberDetailPage({
           </div>
         </div>
 
-        {currentSub && balanceDueForCurrentTermMinor > 0 ? (
+        {/* Trainers never load payment context. For owner/staff, only render a
+            due badge when the authoritative aggregate is available. */}
+        {canSeePayments &&
+        currentSub &&
+        balanceDueForCurrentTermMinor !== null &&
+        balanceDueForCurrentTermMinor > 0 ? (
           <span className="w-fit max-w-full truncate bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
             {formatMinor(balanceDueForCurrentTermMinor, currentSub.currency)} due
           </span>
@@ -394,14 +393,24 @@ export default async function MemberDetailPage({
         {currentSub ? (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
             <Detail label="Plan" value={currentSub.plan_name_snapshot} />
-            <Detail
-              label={balanceDueForCurrentTermMinor > 0 ? "Amount paid (partial)" : "Amount paid"}
-              value={
-                balanceDueForCurrentTermMinor > 0
-                  ? `${formatMinor(amountPaidForCurrentTermMinor, currentSub.currency)} of ${formatMinor(currentSub.agreed_price_minor, currentSub.currency)}`
-                  : formatMinor(amountPaidForCurrentTermMinor, currentSub.currency)
-              }
-            />
+            {/* Same role gate as the due badge. Unknown aggregate data is
+                explicit instead of becoming a false ₹0-paid/full-price-due. */}
+            {canSeePayments ? (
+              <Detail
+                label={
+                  balanceDueForCurrentTermMinor !== null && balanceDueForCurrentTermMinor > 0
+                    ? "Amount paid (partial)"
+                    : "Amount paid"
+                }
+                value={
+                  amountPaidForCurrentTermMinor === null || balanceDueForCurrentTermMinor === null
+                    ? "Unavailable"
+                    : balanceDueForCurrentTermMinor > 0
+                      ? `${formatMinor(amountPaidForCurrentTermMinor, currentSub.currency)} of ${formatMinor(currentSub.agreed_price_minor, currentSub.currency)}`
+                      : formatMinor(amountPaidForCurrentTermMinor, currentSub.currency)
+                }
+              />
+            ) : null}
             <Detail label="Membership period" value={periodLabel ?? "—"} sub={periodNote} wrap />
             {stateCard ? <Detail label={stateCard.label} value={stateCard.value} /> : null}
           </div>
@@ -550,7 +559,8 @@ export default async function MemberDetailPage({
                 />
               ) : (
                 <p className="border-t border-line pt-2.5 text-[11px] leading-relaxed text-mute">
-                  Showing payments you recorded. Ask an owner for this member&apos;s full history.
+                  Complete receipt history for your assigned branch. Financial summaries and reports are available to
+                  the gym owner.
                 </p>
               )}
             </div>

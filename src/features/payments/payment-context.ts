@@ -6,7 +6,6 @@ import { listSubscriptionsForMember, listActivePlans } from "@/features/subscrip
 import {
   pickCurrentTerm,
   todayIsoInTimeZone,
-  LIVE_TERM_STATUSES,
 } from "@/core/membership/status";
 import { resolveRenewalPlacement, termEndDate, type RenewalBasis } from "@/core/membership/renewal";
 import { listPendingRenewalReservations } from "@/features/subscriptions/renewal-placement";
@@ -34,6 +33,10 @@ export type PaymentTermOption = {
   status: string;
   agreedPriceMinor: number;
   currency: string;
+  /** Successful money attached to this subscription by the authoritative
+   * database aggregate. Null means the aggregate was unavailable; callers
+   * must not reconstruct it from a possibly incomplete receipt list. */
+  paidMinor: number | null;
   /** Null when the caller isn't allowed to be told (see `subscription_paid_minor`
    * — the aggregate is org-scoped, but a failure degrades to "unknown"
    * rather than to a wrong number). */
@@ -117,15 +120,13 @@ export async function getMemberPaymentContext(
 
   const currentSub = pickCurrentTerm(subscriptions, todayIso);
 
-  // One aggregate per term the form can actually offer, so "how much is
-  // still owed on this membership?" is answered by the database rather than
-  // by summing rows the caller may not be allowed to see (migration 0025).
-  const offerableTerms = subscriptions.filter(
-    (s) => (LIVE_TERM_STATUSES as readonly string[]).includes(s.status) || s.id === currentSub?.id,
-  );
+  // One authoritative aggregate per term. The payment form only offers live
+  // terms, but the member page also uses this context for historical receipt
+  // balances. Loading every term here keeps both current and historical
+  // accounting independent of whichever payment rows happen to be visible.
   const paidByTerm = new Map<string, number | null>();
   await Promise.all(
-    offerableTerms.map(async (s) => {
+    subscriptions.map(async (s) => {
       const { data, error } = await supabase.rpc("subscription_paid_minor", {
         p_subscription_id: s.id,
       });
@@ -144,6 +145,7 @@ export async function getMemberPaymentContext(
       status: s.status,
       agreedPriceMinor: s.agreed_price_minor,
       currency: s.currency,
+      paidMinor: paid,
       outstandingMinor: paid === null ? null : Math.max(0, s.agreed_price_minor - paid),
     };
   };

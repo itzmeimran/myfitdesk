@@ -2412,9 +2412,9 @@ export type Database = {
         Returns: boolean;
       };
       /** migration 0043 — how much succeeded money is attached to one
-       * subscription. An aggregate, not rows: since 0025 a staff member
-       * cannot read a colleague's payments, so summing client-side would
-       * silently under-report what a membership has been paid. */
+       * subscription. This aggregate remains the accounting source of truth;
+       * receipt visibility and bounded receipt lists must not determine a
+       * membership's paid or outstanding amount. */
       subscription_paid_minor: {
         Args: { p_subscription_id: string };
         Returns: number;

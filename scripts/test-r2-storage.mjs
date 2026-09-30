@@ -62,6 +62,7 @@ const { resolveStorageProvider } = await import("@/core/storage/r2-client");
 const { getMemberAvatarUrl } = await import("@/core/storage/avatar-storage");
 const { getMemberIdCardUrl } = await import("@/core/storage/id-card-storage");
 const { getExpenseReceiptUrl } = await import("@/core/storage/expense-receipt-storage");
+const { classifyLegacyObjectKey } = await import("./migrate-r2-bucket-split.mjs");
 
 let passed = 0;
 const failures = [];
@@ -152,6 +153,7 @@ const VALID_PRODUCT_KEY = `${ORG_A}/inventory/prod-1.webp`;
 const VALID_AVATAR_KEY = `${ORG_A}/members/member-1.webp`;
 const VALID_ID_CARD_KEY = `${ORG_A}/members/member-1/id-card.webp`;
 const VALID_RECEIPT_KEY = `${ORG_A}/expenses/expense-1.webp`;
+const VALID_INVENTORY_RECEIPT_KEY = `${ORG_A}/inventory-purchases/purchase-1.pdf`;
 const ALL_ASSET_KEYS = [
   VALID_PUBLIC_KEY,
   VALID_PRODUCT_KEY,
@@ -233,10 +235,29 @@ test("classifies avatars, ID cards and receipts as private", () => {
   assert.equal(classifyR2ObjectKey(VALID_ID_CARD_KEY), "private");
   assert.equal(classifyR2ObjectKey(`${ORG_A}/members/member-1/id-card.pdf`), "private");
   assert.equal(classifyR2ObjectKey(VALID_RECEIPT_KEY), "private");
+  assert.equal(classifyR2ObjectKey(VALID_INVENTORY_RECEIPT_KEY), "private");
 });
 
 test("classifies an unrecognized domain segment as unknown, not public", () => {
   assert.equal(classifyR2ObjectKey(`${ORG_A}/something-else/x.webp`), "unknown");
+});
+
+test("migration routing matches application routing for every supported asset domain", () => {
+  for (const key of [
+    VALID_PUBLIC_KEY,
+    VALID_PRODUCT_KEY,
+    VALID_AVATAR_KEY,
+    VALID_ID_CARD_KEY,
+    VALID_RECEIPT_KEY,
+    VALID_INVENTORY_RECEIPT_KEY,
+  ]) {
+    assert.equal(classifyLegacyObjectKey(key), classifyR2ObjectKey(key), key);
+  }
+});
+
+test("migration refuses unknown and non-tenant-scoped object keys", () => {
+  assert.equal(classifyLegacyObjectKey(`${ORG_A}/something-else/x.webp`), "unknown");
+  assert.equal(classifyLegacyObjectKey("members/member-1.webp"), "unknown");
 });
 
 // ── Public URL resolution ───────────────────────────────────────────────────

@@ -22,8 +22,8 @@ export async function listPaymentsForBranch(
   pageSize = 25,
   /** When `true`, filters to `pending_confirmation` rows at the database
    * level — the "Chase dues" view (P3.3). Never a client-side slice of the
-   * full list: a staff member's RLS-scoped read (migration 0025) already
-   * only ever returns rows they may see, and adding `.eq("status", ...)`
+   * full list: RLS already restricts the caller to allowed branch receipts
+   * (owner/staff only), and adding `.eq("status", ...)`
    * keeps that same query shape rather than fetching everything and
    * filtering after the fact. */
   duesOnly = false,

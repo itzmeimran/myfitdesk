@@ -60,6 +60,7 @@ export type R2KeyClassification = "public" | "private" | "unknown";
  *            {orgId}/inventory/{productId}...  (productImageKey)
  *   private: {orgId}/members/...               (memberAvatarKey, memberIdCardKey)
  *            {orgId}/expenses/...               (expenseReceiptKey)
+ *            {orgId}/inventory-purchases/...    (inventoryPurchaseReceiptKey)
  *
  * This is a real runtime guard, not just documentation: `buildPublicR2Url`
  * below refuses to build a CDN URL for anything that doesn't classify as
@@ -71,7 +72,9 @@ export function classifyR2ObjectKey(key: string): R2KeyClassification {
   const segments = key.split("/");
   const second = segments[1];
   if (second === "gym-logo.webp" || second === "inventory") return "public";
-  if (second === "members" || second === "expenses") return "private";
+  if (second === "members" || second === "expenses" || second === "inventory-purchases") {
+    return "private";
+  }
   return "unknown";
 }
 

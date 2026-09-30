@@ -477,6 +477,7 @@ await test("the payment context defaults to the outstanding balance, then to ren
 
   const partly = await getMemberPaymentContext(supabase, ctx, MEMBER);
   // Nothing paid yet: the whole price is outstanding.
+  assert.equal(partly.currentTerm.paidMinor, 0);
   assert.equal(partly.currentTerm.outstandingMinor, 280000);
   assert.equal(partly.renewal.basis, "extend");
   assert.equal(partly.renewal.startDate, addDays(TODAY, 30));
@@ -494,10 +495,82 @@ await test("the payment context defaults to the outstanding balance, then to ren
     renewalIntent: null,
   });
   const settled = await getMemberPaymentContext(supabase, ctx, MEMBER);
+  assert.equal(settled.currentTerm.paidMinor, 280000);
   assert.equal(settled.currentTerm.outstandingMinor, 0);
 });
 
-await test("the payment context surfaces a pending renewal so the UI can say so", async () => {
+await test("payment context uses succeeded subscription totals, not visible receipt arithmetic", async () => {
+  const oldTerm = liveTerm(addDays(TODAY, -60), addDays(TODAY, -31), {
+    id: "sub-old",
+    status: "expired",
+    agreed_price_minor: 150000,
+    list_price_minor: 150000,
+  });
+  const currentTerm = liveTerm(TODAY, addDays(TODAY, 29));
+  const supabase = seed({
+    terms: [oldTerm, currentTerm],
+    payments: [
+      {
+        id: "p-a",
+        organization_id: ORG,
+        branch_id: BRANCH,
+        member_id: MEMBER,
+        subscription_id: "sub-live",
+        amount_minor: 100000,
+        status: "succeeded",
+      },
+      {
+        id: "p-b",
+        organization_id: ORG,
+        branch_id: BRANCH,
+        member_id: MEMBER,
+        subscription_id: "sub-live",
+        amount_minor: 50000,
+        status: "succeeded",
+      },
+      {
+        id: "p-refunded",
+        organization_id: ORG,
+        branch_id: BRANCH,
+        member_id: MEMBER,
+        subscription_id: "sub-live",
+        amount_minor: 40000,
+        status: "refunded",
+      },
+      {
+        id: "p-old",
+        organization_id: ORG,
+        branch_id: BRANCH,
+        member_id: MEMBER,
+        subscription_id: "sub-old",
+        amount_minor: 150000,
+        status: "succeeded",
+      },
+    ],
+  });
+
+  const context = await getMemberPaymentContext(supabase, ctx, MEMBER);
+  assert.equal(context.currentTerm.paidMinor, 150000);
+  assert.equal(context.currentTerm.outstandingMinor, 130000);
+  const historical = context.terms.find((term) => term.id === "sub-old");
+  assert.equal(historical.paidMinor, 150000);
+  assert.equal(historical.outstandingMinor, 0);
+});
+
+await test("an unavailable subscription aggregate stays unknown", async () => {
+  const supabase = seed({ terms: [liveTerm(TODAY, addDays(TODAY, 29))] });
+  const originalRpc = supabase.rpc.bind(supabase);
+  supabase.rpc = (name, args) =>
+    name === "subscription_paid_minor"
+      ? Promise.resolve({ data: null, error: { message: "aggregate unavailable" } })
+      : originalRpc(name, args);
+
+  const context = await getMemberPaymentContext(supabase, ctx, MEMBER);
+  assert.equal(context.currentTerm.paidMinor, null);
+  assert.equal(context.currentTerm.outstandingMinor, null);
+});
+
+await test("a manual UPI renewal is immediately part of membership context", async () => {
   const end = addDays(TODAY, 10);
   const supabase = seed({ terms: [liveTerm(addDays(TODAY, -19), end)] });
   await recordPaymentCore(supabase, ctx, {

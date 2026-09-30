@@ -90,7 +90,7 @@ export type RecordPaymentResult = {
   error: string | null;
   paymentId?: string;
   /** Nothing was written — the same member/amount/method was recorded a few
-   * minutes ago, possibly by a colleague whose rows this user cannot see. */
+   * minutes ago, possibly by a colleague or a concurrent request. */
   duplicateSuspected?: boolean;
   /** Nothing was written — starting this membership today would cancel the
    * term(s) listed. Re-submit with `confirmSupersede` to go ahead. */
