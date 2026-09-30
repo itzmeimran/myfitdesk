@@ -63,7 +63,7 @@ export function Sheet({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`sheet-slide-up relative flex flex-col gap-3.5 overflow-y-auto border-t-[1.5px] border-ink bg-paper p-4 md:mx-auto md:w-full md:max-w-lg md:border-x-[1.5px] ${maxHeightClassName}`}
+        className={`sheet-slide-up relative flex flex-col gap-3.5 overflow-y-auto border-t-[1.5px] border-ink bg-paper p-4 text-ink md:mx-auto md:w-full md:max-w-lg md:border-x-[1.5px] ${maxHeightClassName}`}
       >
         <div className="flex items-start justify-between gap-3">
           <span className="flex flex-col gap-1">

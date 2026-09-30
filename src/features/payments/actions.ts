@@ -9,6 +9,7 @@ import { createClient } from "@/core/db/server-client";
 import { isMissingColumnError } from "@/core/db/missing-table";
 import { attachInvoiceNumber } from "@/features/payments/invoice-number";
 import { deliverPaymentReceipt } from "@/features/payments/receipt-delivery";
+import { listAutoReceiptStatuses, type AutoReceiptStatus } from "@/features/whatsapp/queries";
 import {
   recordPaymentCore,
   PAYMENT_METHODS,
@@ -571,6 +572,28 @@ export type RefundImpact = {
   fullyFunds: boolean;
   defaultDecision: RefundMembershipDecision;
 };
+
+/**
+ * Live status of one payment's automatic WhatsApp receipt, for the Receipt
+ * sheet to poll while it is open. The sheet's initial value is rendered by the
+ * page, so without this a sent → delivered → read change (driven by Meta's
+ * webhook, after the page loaded) would only show up on a manual reload.
+ * Read-only, org-scoped and RLS-scoped; returns null when there is no row yet
+ * or on any failure, so a poll hiccup never overwrites a status already shown.
+ */
+export async function getAutoReceiptStatus(paymentId: string): Promise<AutoReceiptStatus | null> {
+  const parsed = z.string().uuid().safeParse(paymentId);
+  if (!parsed.success) return null;
+
+  const ctx = await getSessionContext();
+  const supabase = await createClient();
+  try {
+    const statuses = await listAutoReceiptStatuses(supabase, ctx.organization.id, [parsed.data]);
+    return statuses.get(parsed.data) ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export type RefundMembershipDecision = "revoke" | "keep";
 

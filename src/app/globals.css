@@ -1,6 +1,10 @@
 @import "tailwindcss";
 
 :root {
+  /* The app has one light theme. Without this, Chrome's automatic dark mode
+     lightens ink text (headings, form labels, unselected toggles) while
+     leaving the cream surfaces, so text vanishes into its own background. */
+  color-scheme: only light;
   /* "Clay & Rust" — the design's default theme. */
   --ink: #1b1512;
   --paper: #f7f2ea;

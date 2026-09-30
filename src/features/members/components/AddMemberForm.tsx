@@ -600,7 +600,7 @@ export function AddMemberForm({
               aria-checked={gender === g}
               onClick={() => setGender(gender === g ? null : g)}
               className={`min-h-[40px] flex-1 border-[1.5px] px-3 text-[11.5px] font-bold capitalize ${
-                gender === g ? "border-ink bg-ink text-paper" : "border-line"
+                gender === g ? "border-ink bg-ink text-paper" : "border-line bg-paper text-ink"
               }`}
             >
               {g}

@@ -31,7 +31,6 @@ export function EditMemberForm({
   const [state, formAction, pending] = useActionState(updateMember, initialState);
   const wasPending = useRef(false);
   const [genderValue, setGenderValue] = useState(gender);
-  const [optOut, setOptOut] = useState(whatsappOptOut);
   // Controlled, not `defaultValue` — on iPad/iPhone Safari, a form whose
   // fields look like a "create account" group (name + phone + email
   // together) can trigger Safari's own AutoFill/Strong-Password heuristics,
@@ -133,7 +132,7 @@ export function EditMemberForm({
               aria-checked={genderValue === g}
               onClick={() => setGenderValue(genderValue === g ? null : g)}
               className={`min-h-[40px] flex-1 border-[1.5px] px-3 text-[11.5px] font-bold capitalize ${
-                genderValue === g ? "border-ink bg-ink text-paper" : "border-line"
+                genderValue === g ? "border-ink bg-ink text-paper" : "border-line bg-paper text-ink"
               }`}
             >
               {g}
@@ -142,21 +141,10 @@ export function EditMemberForm({
         </div>
       </div>
 
-      <label className="flex items-start gap-2.5 border-[1.5px] border-line px-3 py-2.5">
-        <input
-          type="checkbox"
-          name="whatsappOptOut"
-          checked={optOut}
-          onChange={(e) => setOptOut(e.target.checked)}
-          className="mt-0.5 h-4 w-4 flex-shrink-0"
-        />
-        <span className="text-[12px] leading-relaxed">
-          <span className="font-bold">Do not send WhatsApp messages</span>
-          <span className="block text-mute">
-            This member will be excluded from reminders, receipts and bulk WhatsApp sends.
-          </span>
-        </span>
-      </label>
+      {/* The opt-out checkbox is hidden for now, but the stored value is still
+          submitted: updateMember reads an absent field as "not opted out", so
+          dropping the input outright would clear an existing opt-out on save. */}
+      {whatsappOptOut ? <input type="hidden" name="whatsappOptOut" value="on" /> : null}
 
       {state.error ? (
         <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">

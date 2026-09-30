@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { SubmitButton } from "@/components/SubmitButton";
 import { ButtonLabel } from "@/components/ButtonLabel";
@@ -14,6 +14,7 @@ import {
 } from "@/core/ui/icons";
 import { useToast } from "@/components/Toast";
 import { sendPaymentLink } from "@/features/payment-gateway/actions";
+import { getAutoReceiptStatus } from "@/features/payments/actions";
 import { RazorpayCheckoutButton } from "@/features/payment-gateway/components/RazorpayCheckoutButton";
 import { buildReceiptData, type ReceiptData } from "@/features/payments/receipt-data";
 import { buildReceiptMessage } from "@/features/payments/receipt-message";
@@ -243,9 +244,55 @@ export function ReceiptSheet({
   // payment, a member to send it to, and the gym is set up for it. Anything
   // else — a pending or refunded payment, a member with no phone on file —
   // keeps the manual actions, because nothing automatic will ever fire for it.
-  const autoReceiptFailed = autoReceiptStatus === "failed" || autoReceiptStatus === "skipped";
+  //
+  // The server-rendered status is only a starting point: sent → delivered →
+  // read arrive later via Meta's webhook, so while the sheet is open the
+  // status is polled and the latest value wins over the prop.
+  const [liveStatus, setLiveStatus] = useState<typeof autoReceiptStatus>(autoReceiptStatus ?? null);
+  const [prevPropStatus, setPrevPropStatus] = useState(autoReceiptStatus ?? null);
+  if ((autoReceiptStatus ?? null) !== prevPropStatus) {
+    setPrevPropStatus(autoReceiptStatus ?? null);
+    setLiveStatus(autoReceiptStatus ?? null);
+  }
+  const currentStatus = liveStatus;
+
+  const pollable =
+    open &&
+    Boolean(paymentId) &&
+    status === "succeeded" &&
+    (Boolean(autoWhatsAppReceipts) || Boolean(currentStatus)) &&
+    currentStatus !== "read" &&
+    currentStatus !== "failed" &&
+    currentStatus !== "skipped";
+
+  useEffect(() => {
+    if (!pollable || !paymentId) return;
+    let cancelled = false;
+    let attempts = 0;
+    const tick = async () => {
+      attempts += 1;
+      const next = await getAutoReceiptStatus(paymentId);
+      if (!cancelled && next) setLiveStatus(next);
+    };
+    void tick();
+    const id = setInterval(() => {
+      // ~3 minutes is far longer than a send + delivery receipt takes; past
+      // that, stop rather than poll a sheet someone left open forever.
+      if (attempts >= 60) {
+        clearInterval(id);
+        return;
+      }
+      void tick();
+    }, 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [pollable, paymentId]);
+
+  const autoReceiptFailed = currentStatus === "failed" || currentStatus === "skipped";
   const showAutomaticStatus =
-    Boolean(autoReceiptStatus) ||
+    Boolean(currentStatus) ||
     (Boolean(autoWhatsAppReceipts) && status === "succeeded" && Boolean(memberPhone));
 
   const data: ReceiptData = useMemo(
@@ -467,7 +514,7 @@ export function ReceiptSheet({
             <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
               WhatsApp receipt
             </span>
-            <span className="text-[12px] font-semibold">{AUTO_RECEIPT_LABEL[autoReceiptStatus ?? "pending"]}</span>
+            <span className="text-[12px] font-semibold">{AUTO_RECEIPT_LABEL[currentStatus ?? "pending"]}</span>
           </div>
         ) : null}
 
@@ -478,7 +525,7 @@ export function ReceiptSheet({
               // manual path comes back rather than leaving a dead end.
               <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[11.5px] font-medium text-accent">
                 The automatic WhatsApp receipt didn&apos;t go out
-                {autoReceiptStatus === "skipped" ? " — you may be out of WhatsApp credits." : "."} Share it
+                {currentStatus === "skipped" ?" — you may be out of WhatsApp credits." : "."} Share it
                 manually below.
               </p>
             ) : null}
@@ -492,7 +539,9 @@ export function ReceiptSheet({
                 {sharePending ? "Preparing receipt…" : "Share via WhatsApp"}
               </ButtonLabel>
             </button>
-            {memberPhone ? (
+            {memberPhone && (!showAutomaticStatus || autoReceiptFailed) ? (
+              // Hidden while the automatic WhatsApp receipt is handling this
+              // member, so the gym doesn't send them a second copy by hand.
               <button
                 type="button"
                 disabled={sendPending}
