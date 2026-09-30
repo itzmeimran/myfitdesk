@@ -1,4 +1,4 @@
-import { addDaysToIsoDate } from "@/core/dates/add-days";
+import { addDaysToIsoDate, addMonthsToIsoDate } from "@/core/dates/add-days";
 import { LIVE_TERM_STATUSES, type TermLike } from "@/core/membership/status";
 
 /**
@@ -70,9 +70,44 @@ export function resolveRenewalPlacement<T extends PlacementTerm>(
   };
 }
 
-/** A term runs `durationDays` calendar days INCLUDING its start date — a
- * 30-day term starting 1 Sep ends 30 Sep, not 1 Oct. Same convention as
- * sellMembershipCore, kept in one place so the two can't drift. */
-export function termEndDate(startDate: string, durationDays: number): string {
-  return addDaysToIsoDate(startDate, durationDays - 1);
+/** Plans are stored as a day count, but a plan that is really "N months" is
+ * meant to be cut-to-cut: paying on 15 Mar runs to 15 Apr, not to 30 days
+ * later. Only the standard month-shaped lengths are treated that way (30 →
+ * 1 month, 90 → 3, 180 → 6, 365 → 12 …); anything else — 7, 14, 45 days —
+ * stays an exact day count. Returns null for those. */
+const CALENDAR_MONTHS_BY_DAYS: Record<number, number> = {
+  30: 1, 60: 2, 90: 3, 120: 4, 150: 5, 180: 6,
+  210: 7, 240: 8, 270: 9, 300: 10, 330: 11,
+  360: 12, 365: 12, 366: 12, 730: 24,
+};
+
+export function calendarMonthsForDuration(durationDays: number): number | null {
+  return CALENDAR_MONTHS_BY_DAYS[durationDays] ?? null;
+}
+
+/**
+ * The last day a term covers.
+ *
+ * Month-shaped plans end on the same day-of-month N months on: start 15 Mar,
+ * 1 month → 15 Apr. Other lengths run `durationDays` calendar days INCLUDING
+ * the start date (7 days from 1 Sep ends 7 Sep).
+ *
+ * `previousEnd` is the end of the term this one directly follows (start =
+ * previousEnd + 1 day). Chaining month plans off that end date instead of the
+ * start is what stops renewals drifting a day later every month: a term that
+ * ended 15 Apr is followed by one that starts 16 Apr and ends 15 May, not
+ * 16 May. Ignored unless the term genuinely follows on.
+ *
+ * Kept in one place so the sale, the renewal preview, the parked UPI intent
+ * and the forms can't disagree.
+ */
+export function termEndDate(
+  startDate: string,
+  durationDays: number,
+  previousEnd?: string | null,
+): string {
+  const months = calendarMonthsForDuration(durationDays);
+  if (months === null) return addDaysToIsoDate(startDate, durationDays - 1);
+  const followsOn = previousEnd && addDaysToIsoDate(previousEnd, 1) === startDate;
+  return addMonthsToIsoDate(followsOn ? previousEnd : startDate, months);
 }

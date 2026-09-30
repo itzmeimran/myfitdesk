@@ -8,7 +8,8 @@ import {
   sellMembershipWithPayment,
   type SellMembershipWithPaymentState,
 } from "@/features/subscriptions/sell-with-payment-actions";
-import { addDaysToIsoDate, todayIsoDate } from "@/core/dates/add-days";
+import { todayIsoDate } from "@/core/dates/add-days";
+import { termEndDate } from "@/core/membership/renewal";
 import { formatMinor, toMinorUnits } from "@/core/money/format";
 import type { PlanRow } from "@/features/subscriptions/queries";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
@@ -219,7 +220,7 @@ export function AddMemberForm({
 
   const selectedPlan = plans.find((p) => p.id === planId) ?? null;
   const previewEnd = selectedPlan
-    ? addDaysToIsoDate(startDate, selectedPlan.duration_days - 1)
+    ? termEndDate(startDate, selectedPlan.duration_days)
     : null;
   const branchTrainers = trainers.filter((t) => t.branchId === branchId);
 

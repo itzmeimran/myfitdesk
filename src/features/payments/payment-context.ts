@@ -180,7 +180,7 @@ export async function getMemberPaymentContext(
       basis: placement.basis,
       startDate: placement.startDate,
       endDateForCurrentPlan: currentPlan
-        ? termEndDate(placement.startDate, currentPlan.duration_days)
+        ? termEndDate(placement.startDate, currentPlan.duration_days, placement.anchor?.endDate)
         : null,
       anchorEndDate: placement.anchor?.endDate ?? null,
       blockedByFrozenTerm: placement.anchor?.frozen ?? false,

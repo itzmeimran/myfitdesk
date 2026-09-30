@@ -35,6 +35,8 @@ export function WhatsAppReminderSettingsForm({
   const [state, formAction, pending] = useActionState(updateWhatsAppReminderSettings, initialState);
   const [auto, setAuto] = useState(autoNotifications);
   const [on, setOn] = useState(enabled);
+  const [daysValue, setDaysValue] = useState(String(days));
+  const daysDisabled = !auto || !on;
 
   return (
     <form action={formAction} className="flex flex-col gap-3 border-[1.5px] border-line p-4">
@@ -81,13 +83,19 @@ export function WhatsAppReminderSettingsForm({
           <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
             Start reminding this many days before expiry
           </span>
+          {/* A disabled input is left out of the submission entirely, which
+              made `days` arrive empty (→ 0) whenever reminders were off and
+              the save fail with "expected number to be >=1". The value is
+              always submitted through this hidden twin instead. */}
+          <input type="hidden" name="days" value={daysValue} />
           <input
             type="number"
-            name="days"
             min={1}
             max={60}
-            defaultValue={days}
-            disabled={!auto || !on}
+            value={daysValue}
+            onChange={(e) => setDaysValue(e.target.value)}
+            disabled={daysDisabled}
+            aria-label="Days before expiry to start reminding"
             className="w-24 border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink disabled:opacity-50"
           />
           <span className="text-[10.5px] text-mute">

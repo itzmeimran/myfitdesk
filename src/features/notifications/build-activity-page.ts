@@ -6,6 +6,11 @@ import { visibleNotifications, type NotificationViewer } from "@/features/notifi
 import { resolveNotificationLinks } from "@/features/notifications/targets";
 import { mergeRelatedActivity } from "@/features/notifications/grouping";
 import { categoryFor, type NotificationCategory } from "@/features/notifications/categories";
+import {
+  describePaymentNotification,
+  loadPaymentNotificationDetails,
+  type PaymentNotificationDetail,
+} from "@/features/notifications/payment-detail";
 
 /** One page's worth of already-fetched, filtered, linked and grouped
  * activity, ready for the client feed to render — nothing left for the
@@ -115,14 +120,26 @@ export async function buildActivityPage(
 
   const grouped = mergeRelatedActivity(visible, paymentSubscriptionId);
 
+  // A payment notification only ever stored its amount. Look up who paid and
+  // for what so the card can say it — one batched read for the whole page.
+  const paymentIds = new Set<string>();
+  for (const row of visible) {
+    if (isPaymentNotification(row) && row.entity_id) paymentIds.add(row.entity_id);
+  }
+  const paymentDetails = await loadPaymentNotificationDetails(supabase, organizationId, [...paymentIds]);
+
   const items: ActivityDisplayItem[] = grouped.map((entry) => {
     if (entry.kind === "single") {
-      return buildItem(entry.row, hrefByNotificationId, timeZone);
+      return buildItem(entry.row, hrefByNotificationId, timeZone, paymentDetails);
     }
     // Merged: the plan_changed row supplies the title/subtitle, the payment
     // row supplies the secondary line, the newer (payment) row's own
     // timestamp/href/read state represents the whole card.
-    const base = buildItem(entry.secondary, hrefByNotificationId, timeZone);
+    const base = buildItem(entry.secondary, hrefByNotificationId, timeZone, paymentDetails);
+    const paidBy = entry.secondary.entity_id
+      ? paymentDetails.get(entry.secondary.entity_id)?.memberName
+      : null;
+    const planLine = entry.primary.description ?? null;
     return {
       ...base,
       ids: [entry.primary.id, entry.secondary.id],
@@ -132,7 +149,7 @@ export async function buildActivityPage(
       type: entry.primary.type,
       category: categoryFor(entry.primary.type) ?? base.category,
       title: entry.primary.title,
-      subtitle: entry.primary.description ?? null,
+      subtitle: paidBy && planLine ? `${paidBy} · ${planLine}` : planLine,
       secondaryLabel: entry.secondary.title,
       unread: base.unread || !entry.primary.readAt,
       searchText: `${base.searchText} ${entry.primary.title} ${entry.primary.description ?? ""}`.toLowerCase(),
@@ -147,24 +164,33 @@ export async function buildActivityPage(
   };
 }
 
+function isPaymentNotification(row: NotificationRow): boolean {
+  return (
+    (row.type === "payment_received" || row.type === "payment_refunded") && row.entity_type === "payment"
+  );
+}
+
 function buildItem(
   row: NotificationRow,
   hrefByNotificationId: Map<string, { href: string }>,
   timeZone: string,
+  paymentDetails: ReadonlyMap<string, PaymentNotificationDetail>,
 ): ActivityDisplayItem {
+  const detail = isPaymentNotification(row) && row.entity_id ? paymentDetails.get(row.entity_id) : undefined;
+  const subtitle = detail ? describePaymentNotification(row.type, detail) : (row.description ?? null);
   return {
     id: row.id,
     ids: [row.id],
     type: row.type,
     category: categoryFor(row.type),
     title: row.title,
-    subtitle: row.description ?? null,
+    subtitle,
     secondaryLabel: null,
     createdAt: row.created_at,
     dayKey: dayKeyInZone(row.created_at, timeZone),
     dayLabel: dayLabelInZone(row.created_at, timeZone),
     unread: !row.readAt,
     href: hrefByNotificationId.get(row.id)?.href ?? null,
-    searchText: `${row.title} ${row.description ?? ""}`.toLowerCase(),
+    searchText: `${row.title} ${subtitle ?? ""}`.toLowerCase(),
   };
 }

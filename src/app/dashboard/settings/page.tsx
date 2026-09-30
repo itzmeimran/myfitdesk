@@ -37,6 +37,13 @@ import { canHandlePayments, canSeeFinancialReports } from "@/core/auth/permissio
 // no longer hidden: it now has real credits, retry/backoff and an
 // automated expiry-reminder cron behind it, not just a connect button.
 
+
+// The email/SMS "Reminders" card and its "Reminder activity" log are hidden for
+// now: WhatsApp reminders are configured under Operations -> WhatsApp ->
+// Automations, and these controls added noise. The components, actions and the
+// cron they feed are all intact — flip this to true to bring them back.
+const SHOW_LEGACY_REMINDER_SETTINGS = false;
+
 export default async function SettingsPage() {
   const ctx = await getSessionContext();
   const isOwner = ctx.role === "owner";
@@ -148,11 +155,13 @@ export default async function SettingsPage() {
         city={org.city}
         postalCode={org.postal_code}
       />
-      <ReminderPreferencesForm
-        renewalRemindersEnabled={preferences.renewalRemindersEnabled}
-        paymentRemindersEnabled={preferences.paymentRemindersEnabled}
-        defaultChannel={preferences.defaultChannel}
-      />
+      {SHOW_LEGACY_REMINDER_SETTINGS ? (
+        <ReminderPreferencesForm
+          renewalRemindersEnabled={preferences.renewalRemindersEnabled}
+          paymentRemindersEnabled={preferences.paymentRemindersEnabled}
+          defaultChannel={preferences.defaultChannel}
+        />
+      ) : null}
       <WhatsAppSettingsCard
         integration={whatsappIntegration}
         recentMessages={whatsappMessages}
@@ -160,12 +169,14 @@ export default async function SettingsPage() {
         purchasedCredits={whatsappCredits?.purchasedTotal ?? 0}
       />
       <GatewayEventsCard events={gatewayEvents} />
-      <ReminderActivityCard
-        remindersEnabled={preferences.renewalRemindersEnabled}
-        lastRunAt={preferences.remindersLastRunAt}
-        failures={reminderFailures}
-        timeZone={org.default_timezone}
-      />
+      {SHOW_LEGACY_REMINDER_SETTINGS ? (
+        <ReminderActivityCard
+          remindersEnabled={preferences.renewalRemindersEnabled}
+          lastRunAt={preferences.remindersLastRunAt}
+          failures={reminderFailures}
+          timeZone={org.default_timezone}
+        />
+      ) : null}
       <MembershipPolicyForm gracePeriodDays={org.grace_period_days} weekStart={org.week_start} />
       <GstSettingsForm gstEnabled={org.gst_enabled} gstDefaultPercent={org.gst_default_percent} />
 

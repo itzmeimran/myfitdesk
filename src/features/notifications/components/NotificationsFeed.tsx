@@ -230,7 +230,7 @@ function ActivityRow({
           {item.title}
         </span>
         {item.subtitle ? (
-          <span className="truncate text-[11px] text-mute">{item.subtitle}</span>
+          <span className="line-clamp-2 break-words text-[11px] text-mute">{item.subtitle}</span>
         ) : null}
         {item.secondaryLabel ? (
           <span className="truncate text-[10px] text-mute2">+ {item.secondaryLabel}</span>

@@ -8,6 +8,19 @@ export function addDaysToIsoDate(isoDate: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** Adds whole calendar months to an ISO date ("15 Mar" + 1 = "15 Apr"). When
+ * the target month is shorter than the source day, clamps to its last day
+ * ("31 Jan" + 1 = "28 Feb") rather than spilling into the next month. */
+export function addMonthsToIsoDate(isoDate: string, months: number): string {
+  const [year, month, day] = isoDate.split("-").map(Number);
+  const totalMonths = year * 12 + (month - 1) + months;
+  const targetYear = Math.floor(totalMonths / 12);
+  const targetMonth = totalMonths % 12;
+  const lastDay = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
+  const date = new Date(Date.UTC(targetYear, targetMonth, Math.min(day, lastDay)));
+  return date.toISOString().slice(0, 10);
+}
+
 export function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
 }

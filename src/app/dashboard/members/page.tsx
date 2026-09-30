@@ -146,11 +146,9 @@ export default async function MembersPage({
     (a, b) => a.localeCompare(b),
   );
 
-  // The Status dropdown defaults to "Active" — no `?status=` in the URL
-  // means Active, not every member. "All members" is the explicit override
-  // that writes `status=All` and clears the filter entirely.
-  const statusFilter =
-    sp.status === "All" ? null : sp.status && STATUSES.includes(sp.status) ? sp.status : "Active";
+  // The Status dropdown defaults to "All members" — no `?status=` in the URL
+  // means no status filter. Picking a status writes it explicitly.
+  const statusFilter = sp.status && STATUSES.includes(sp.status) ? sp.status : null;
   const planFilter = sp.plan?.trim() || null;
   const expiryFrom = sp.expiryFrom?.trim() || null;
   const expiryTo = sp.expiryTo?.trim() || null;
@@ -171,11 +169,11 @@ export default async function MembersPage({
   if (payFilter) filtered = filtered.filter((m) => dueMemberIds.has(m.id));
   filtered = sortMembers(filtered, sortKey, todayIso);
 
-  // "Active" is the default status, not a choice the user made — only an
-  // explicit non-default status counts toward "there's something to clear".
+  // "All" is the default status, not a choice the user made — only an
+  // explicit status counts toward "there's something to clear".
   const hasActiveFilters = Boolean(
     sp.q ||
-      (sp.status && sp.status !== "Active") ||
+      (sp.status && sp.status !== "All") ||
       planFilter ||
       expiryFrom ||
       expiryTo ||

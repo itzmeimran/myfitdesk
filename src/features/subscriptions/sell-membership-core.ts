@@ -3,7 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SessionContext } from "@/core/auth/get-session-context";
 import type { Database } from "@/core/db/database.types";
 import { toMinorUnits } from "@/core/money/format";
-import { addDaysToIsoDate } from "@/core/dates/add-days";
+import { termEndDate } from "@/core/membership/renewal";
+import { findFollowedTermEnd } from "@/features/subscriptions/renewal-placement";
 import { daysBetweenIso, todayIsoInTimeZone } from "@/core/membership/status";
 import { AMOUNT_OUT_OF_RANGE, isAcceptableAmountMinor } from "@/core/validation/limits";
 import { isMissingFunctionError } from "@/core/db/missing-table";
@@ -121,7 +122,7 @@ export async function sellMembershipCore(
   let planNameSnapshot: string;
   let listPriceMinor: number;
   let currency: string;
-  let endDate: string;
+  let termDurationDays: number;
   let priceOverrideReason: string | null = null;
   let groupIdFromPlan: string | null = null;
 
@@ -141,7 +142,7 @@ export async function sellMembershipCore(
     planNameSnapshot = plan.name;
     listPriceMinor = plan.list_price_minor;
     currency = plan.currency;
-    endDate = addDaysToIsoDate(input.startDate, plan.duration_days - 1);
+    termDurationDays = plan.duration_days;
     groupIdFromPlan = plan.group_id;
 
     if (agreedPriceMinor !== listPriceMinor) {
@@ -150,11 +151,10 @@ export async function sellMembershipCore(
       priceOverrideReason = input.priceOverrideReason?.trim() || null;
     }
   } else {
-    const durationDays = Number(input.durationDays);
+    termDurationDays = Number(input.durationDays);
     planNameSnapshot = input.planName!.trim();
     listPriceMinor = agreedPriceMinor;
     currency = branch.currency;
-    endDate = addDaysToIsoDate(input.startDate, durationDays - 1);
   }
 
   // Which group this sale belongs to — a plan's own group, or (for a fully
@@ -173,6 +173,17 @@ export async function sellMembershipCore(
     return { error: "Couldn't resolve this plan's group." };
   }
   const groupId = resolvedGroupId as string;
+
+  // Cut-to-cut: a month plan bought on 15 Mar ends 15 Apr, and a renewal that
+  // follows straight on chains off that end date so it doesn't drift.
+  const followedEnd = await findFollowedTermEnd(
+    supabase,
+    ctx.organization.id,
+    input.memberId,
+    groupId,
+    input.startDate,
+  );
+  const endDate = termEndDate(input.startDate, termDurationDays, followedEnd);
 
   // A new sale can legitimately overlap MORE THAN ONE existing term IN THE
   // SAME GROUP. The exclusion constraint only stops two live terms in the

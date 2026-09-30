@@ -155,7 +155,9 @@ export function RecordPaymentForm({
       ? customDaysNumber
       : null
     : selectedPlan?.durationDays ?? null;
-  const renewEnd = renewDuration ? termEndDate(renewStart, renewDuration) : null;
+  const renewEnd = renewDuration
+    ? termEndDate(renewStart, renewDuration, chaining ? context.renewal.anchorEndDate : null)
+    : null;
 
   // The amount follows whatever the target implies — the outstanding
   // balance, or the package price — until the user types their own figure,

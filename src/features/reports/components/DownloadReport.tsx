@@ -50,7 +50,7 @@ export function DownloadReport({
   };
 
   return (
-    <div className="flex flex-shrink-0 items-center gap-2">
+    <div className="flex flex-wrap items-center gap-2">
       <AsyncButton
         onClick={downloadPdf}
         icon={PdfIcon}
