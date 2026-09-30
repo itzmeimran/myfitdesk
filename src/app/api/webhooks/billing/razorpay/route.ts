@@ -1,3 +1,4 @@
+import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/core/db/service-client";
 import { razorpayClient } from "@/features/payment-gateway/providers/razorpay";
@@ -29,7 +30,7 @@ import { settleWhatsAppCreditPurchase } from "@/features/whatsapp/credits";
  * dies after paying, this is what still gives them the package (or the
  * credits) they bought.
  */
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const credentials = getPlatformGatewayCredentials();
   if (!credentials?.webhookSecret) {
     // Not configured — refuse rather than accept events we cannot verify.
@@ -202,3 +203,5 @@ async function findWhatsAppCreditPurchaseId(
   }
   return data?.id ?? null;
 }
+
+export const POST = withApiMonitoring(handlePOST);

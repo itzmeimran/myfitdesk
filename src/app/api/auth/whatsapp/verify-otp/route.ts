@@ -1,3 +1,4 @@
+import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { toE164 } from "@/core/phone/normalize";
@@ -8,7 +9,7 @@ const schema = z.object({
   otp: z.string().regex(/^\d{6}$/),
 });
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const parsed = schema.safeParse(await request.json().catch(() => null));
   const phone = parsed.success ? toE164(parsed.data.phone) : null;
   if (!parsed.success || !phone) return NextResponse.json({ error: OTP_INVALID }, { status: 400 });
@@ -18,3 +19,5 @@ export async function POST(request: Request) {
     ? NextResponse.json({ ok: true })
     : NextResponse.json({ error: OTP_INVALID }, { status: 400 });
 }
+
+export const POST = withApiMonitoring(handlePOST);

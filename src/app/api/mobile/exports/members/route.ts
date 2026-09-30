@@ -1,3 +1,4 @@
+import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { mobileError, responseForThrown, withMobileAuth } from "@/core/http/mobile-api";
 import { buildMemberCsvExport } from "@/features/settings/member-export";
 
@@ -9,7 +10,7 @@ const NO_STORE = { "Cache-Control": "no-store" } as const;
  * Returns the same Settings CSV as the browser route, but authenticates only
  * with the Android app's Supabase bearer token. Cookies are never consulted.
  */
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   return withMobileAuth(request, async () => {
     try {
       const branchId = new URL(request.url).searchParams.get("branch") ?? undefined;
@@ -31,3 +32,5 @@ export async function GET(request: Request) {
     }
   });
 }
+
+export const GET = withApiMonitoring(handleGET);

@@ -1,3 +1,4 @@
+import { withApiMonitoring } from "@/core/perf/api-monitor";
 import type { NextRequest } from "next/server";
 import { formatMinor } from "@/core/money/format";
 import { formatShare } from "@/features/reports/format";
@@ -33,7 +34,7 @@ function section(title: string, head: string[], rows: (string | number)[][]): st
   ];
 }
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
 
   let loaded;
@@ -355,3 +356,5 @@ export async function GET(request: NextRequest) {
     },
   });
 }
+
+export const GET = withApiMonitoring(handleGET);

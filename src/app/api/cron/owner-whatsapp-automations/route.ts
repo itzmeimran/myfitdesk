@@ -1,3 +1,4 @@
+import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { type NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/core/db/service-client";
 import { serverEnv } from "@/core/config/server";
@@ -11,7 +12,7 @@ import { recordOwnerNotificationScan } from "@/features/whatsapp/observability";
  */
 export const maxDuration = 60;
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   if (!serverEnv.CRON_SECRET) {
     return NextResponse.json({ error: "Cron isn't configured on this deployment." }, { status: 503 });
   }
@@ -29,3 +30,5 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Owner notification discovery failed." }, { status: 500 });
   }
 }
+
+export const GET = withApiMonitoring(handleGET);

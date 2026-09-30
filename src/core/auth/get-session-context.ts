@@ -1,3 +1,4 @@
+import { noteApiOrganization } from "@/core/perf/api-monitor";
 import "server-only";
 import { cache } from "react";
 import { redirect } from "next/navigation";
@@ -310,6 +311,11 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
     activeBranches[0] ??
     branches[0] ??
     null;
+
+  // Attribute this request to the gym for the admin panel's API Performance
+  // section. No-op unless the request is inside a monitored route handler
+  // (core/perf/api-monitor.ts) — page renders are not monitored.
+  noteApiOrganization(organization.id);
 
   return {
     userId,

@@ -1,3 +1,4 @@
+import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { type NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/core/db/service-client";
 import { serverEnv } from "@/core/config/server";
@@ -33,7 +34,7 @@ const DEFAULT_LIMIT = 20;
 // function timeout, same reasoning as the queue-drain route.
 export const maxDuration = 60;
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   if (!serverEnv.CRON_SECRET) {
     return NextResponse.json({ error: "Cron isn't configured on this deployment." }, { status: 503 });
   }
@@ -90,3 +91,5 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json(summary);
 }
+
+export const GET = withApiMonitoring(handleGET);

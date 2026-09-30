@@ -1,3 +1,4 @@
+import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { jsPDF } from "jspdf";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
@@ -47,7 +48,7 @@ function capitalize(value: string | null | undefined): string | null {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
-export async function GET(
+async function handleGET(
   _request: Request,
   { params }: { params: Promise<{ paymentId: string }> },
 ) {
@@ -333,3 +334,5 @@ export async function GET(
     },
   });
 }
+
+export const GET = withApiMonitoring(handleGET);

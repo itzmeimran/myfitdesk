@@ -1,3 +1,4 @@
+import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { type NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/core/db/service-client";
 import { serverEnv } from "@/core/config/server";
@@ -20,7 +21,7 @@ import { isMissingFunctionError, isMissingColumnError, isMissingTableError } fro
  * missed day (or twice in one day) touches only rows that are still
  * actually due — never re-applies an already-activated package.
  */
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   if (!serverEnv.CRON_SECRET) {
     return NextResponse.json({ error: "Cron isn't configured on this deployment." }, { status: 503 });
   }
@@ -43,3 +44,5 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.json({ activated: data ?? 0 });
 }
+
+export const GET = withApiMonitoring(handleGET);

@@ -1,7 +1,8 @@
+import { withApiMonitoring } from "@/core/perf/api-monitor";
 import type { NextRequest } from "next/server";
 import { buildMemberCsvExport } from "@/features/settings/member-export";
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const branchParam = request.nextUrl.searchParams.get("branch") ?? undefined;
   const memberExport = await buildMemberCsvExport(branchParam);
 
@@ -16,3 +17,5 @@ export async function GET(request: NextRequest) {
     },
   });
 }
+
+export const GET = withApiMonitoring(handleGET);

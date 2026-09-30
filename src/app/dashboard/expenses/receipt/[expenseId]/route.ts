@@ -1,3 +1,4 @@
+import { withApiMonitoring } from "@/core/perf/api-monitor";
 import type { NextRequest } from "next/server";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
@@ -11,7 +12,7 @@ import { getExpenseReceiptUrl } from "@/core/storage/expense-receipt-storage";
  * who leaves the page open, restores it from bfcache or the Router Cache, or
  * copies the link, which is what surfaced as R2's `ExpiredRequest`.
  */
-export async function GET(
+async function handleGET(
   request: NextRequest,
   { params }: { params: Promise<{ expenseId: string }> },
 ) {
@@ -36,3 +37,5 @@ export async function GET(
     headers: { Location: url, "Cache-Control": "no-store, max-age=0" },
   });
 }
+
+export const GET = withApiMonitoring(handleGET);

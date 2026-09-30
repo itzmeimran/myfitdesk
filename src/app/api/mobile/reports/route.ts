@@ -1,3 +1,4 @@
+import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { mobileError, mobileJson, responseForThrown, withMobileAuth } from "@/core/http/mobile-api";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { createClient } from "@/core/db/server-client";
@@ -15,7 +16,7 @@ const REVENUE_REPORTS = new Set<ReportId>([
 
 /** Bearer-only report read endpoint. It returns only server-computed values;
  * the native client never reimplements report aggregation or period rules. */
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   return withMobileAuth(request, async () => {
     const sp = new URL(request.url).searchParams;
     const category = findCategory("revenue");
@@ -69,3 +70,5 @@ export async function GET(request: Request) {
     }
   });
 }
+
+export const GET = withApiMonitoring(handleGET);

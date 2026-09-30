@@ -1,3 +1,4 @@
+import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { mobileError, mobileJson, responseForThrown, withMobileAuth } from "@/core/http/mobile-api";
 import { MOBILE_ACTIONS, type MobileAction } from "../registry";
 
@@ -9,7 +10,7 @@ import { MOBILE_ACTIONS, type MobileAction } from "../registry";
  * `{ "args": [...] }` for plain-function ones — see ./registry.ts for which
  * is which. Response shape: core/http/mobile-api.ts.
  */
-export async function POST(request: Request, { params }: { params: Promise<{ action: string }> }) {
+async function handlePOST(request: Request, { params }: { params: Promise<{ action: string }> }) {
   const { action: name } = await params;
 
   return withMobileAuth(request, async () => {
@@ -53,3 +54,5 @@ async function readInput(request: Request, kind: MobileAction["kind"]): Promise<
     return null;
   }
 }
+
+export const POST = withApiMonitoring(handlePOST);

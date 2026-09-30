@@ -1,3 +1,4 @@
+import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { type NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/core/db/service-client";
 import { serverEnv } from "@/core/config/server";
@@ -37,7 +38,7 @@ const OVERWRITABLE_BY_STATUS: Record<"sent" | "delivered" | "read" | "failed", S
 // didn't itself compute, matching the multi-tenant isolation this
 // integration requires everywhere else.
 
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const mode = searchParams.get("hub.mode");
   const token = searchParams.get("hub.verify_token");
@@ -49,7 +50,7 @@ export async function GET(request: NextRequest) {
   return new NextResponse("Forbidden", { status: 403 });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePOST(request: NextRequest) {
   if (!serverEnv.META_APP_SECRET) {
     return new NextResponse("Not configured", { status: 503 });
   }
@@ -244,3 +245,6 @@ export async function POST(request: NextRequest) {
 
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withApiMonitoring(handleGET);
+export const POST = withApiMonitoring(handlePOST);

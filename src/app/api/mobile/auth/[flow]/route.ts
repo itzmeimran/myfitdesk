@@ -1,3 +1,4 @@
+import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { NextResponse } from "next/server";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { requestPasswordReset } from "@/app/forgot-password/actions";
@@ -16,7 +17,7 @@ function stringField(body: Record<string, unknown>, key: string): string {
 /** Signed-out Android auth transport. The existing web actions remain the
  * only business logic: their validation, rate limits, anti-enumeration and
  * branded email delivery all apply unchanged. */
-export async function POST(request: Request, { params }: { params: Promise<{ flow: string }> }) {
+async function handlePOST(request: Request, { params }: { params: Promise<{ flow: string }> }) {
   let body: Record<string, unknown>;
   try {
     const input = await request.json();
@@ -57,3 +58,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ flo
   }
 }
 
+
+export const POST = withApiMonitoring(handlePOST);

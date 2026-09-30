@@ -1,3 +1,4 @@
+import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { type NextRequest, NextResponse } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { createClient } from "@/core/db/server-client";
@@ -16,7 +17,7 @@ const VALID_TYPES: EmailOtpType[] = ["signup", "invite", "magiclink", "recovery"
  * for exactly this "send the email yourself" case, and it sets the same
  * session cookies exchangeCodeForSession() would.
  */
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   const { searchParams, origin } = new URL(request.url);
   const tokenHash = searchParams.get("token_hash");
   const type = searchParams.get("type");
@@ -32,3 +33,5 @@ export async function GET(request: NextRequest) {
 
   return NextResponse.redirect(`${origin}/login?authError=1`);
 }
+
+export const GET = withApiMonitoring(handleGET);

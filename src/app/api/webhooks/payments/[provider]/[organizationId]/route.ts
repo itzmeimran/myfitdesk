@@ -1,3 +1,4 @@
+import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/core/db/service-client";
 import { getGatewayClient } from "@/features/payment-gateway/clients";
@@ -23,7 +24,7 @@ import { processGatewayEvent } from "@/app/api/webhooks/payments/process-event";
  * (an error makes the provider retry forever); never trust a client-side
  * redirect/callback, only this verified event changes payments.status.
  */
-export async function POST(
+async function handlePOST(
   request: Request,
   { params }: { params: Promise<{ provider: string; organizationId: string }> },
 ) {
@@ -114,3 +115,5 @@ export async function POST(
 
   return NextResponse.json({ ok: true });
 }
+
+export const POST = withApiMonitoring(handlePOST);

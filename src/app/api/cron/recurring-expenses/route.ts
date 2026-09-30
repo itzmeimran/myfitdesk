@@ -1,3 +1,4 @@
+import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { type NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/core/db/service-client";
 import { serverEnv } from "@/core/config/server";
@@ -44,7 +45,7 @@ type RecurringRow = {
  * (`organizations.default_timezone`), not the server's UTC one — the same
  * class of boundary bug P0.1 fixed for membership counts.
  */
-export async function GET(request: NextRequest) {
+async function handleGET(request: NextRequest) {
   if (!serverEnv.CRON_SECRET) {
     return NextResponse.json({ error: "Cron isn't configured on this deployment." }, { status: 503 });
   }
@@ -167,3 +168,5 @@ export async function GET(request: NextRequest) {
     { status: failed > 0 ? 500 : 200 },
   );
 }
+
+export const GET = withApiMonitoring(handleGET);
