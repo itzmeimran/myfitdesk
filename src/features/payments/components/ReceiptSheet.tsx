@@ -92,11 +92,9 @@ const AUTO_RECEIPT_LABEL: Record<string, string> = {
  * "Share via WhatsApp" prefers the Web Share API when this browser can actually
  * hand it a file — letting the visitor pick WhatsApp (or anything else)
  * from their own OS share sheet — falling back to downloading the PNG
- * otherwise. "WhatsApp Member" also uses native file sharing when available,
- * restoring the receipt PNG attachment. Browsers cannot both attach a local
- * file and preselect a WhatsApp contact, so its desktop fallback downloads
- * the PNG and opens the registered member's `wa.me/<digits>` chat with clear
- * instructions to attach that downloaded image.
+ * otherwise. "WhatsApp Member" never uses the share sheet (it cannot pick a
+ * contact): it opens the registered member's `wa.me/<digits>` chat, downloads
+ * the PNG and copies it to the clipboard so it can be pasted into that chat.
  *
  * canConfirm + confirmAction/rejectAction let an owner resolve a legacy or
  * gateway pending payment. gatewayConnected additionally offers a real "Send
@@ -411,29 +409,34 @@ export function ReceiptSheet({
     }
     setSendPending(true);
     try {
+      // Deliberately not navigator.share(): the OS share sheet has no way to
+      // pre-select a WhatsApp contact, so it lands on WhatsApp's own "choose
+      // a contact" screen instead of this member's chat. Only a
+      // wa.me/<digits> link can open a specific chat. A browser cannot attach
+      // a file to that link, so the PNG is downloaded and (best effort)
+      // copied to the clipboard, ready to paste into the chat.
       const file = await prepareReceiptFile();
-      const waText = buildReceiptMessage(data, { attached: true });
-      if (canShareFile(file)) {
-        try {
-          // Browsers cannot combine a file attachment with a wa.me URL.
-          // The native share sheet is the only credit-free path that hands
-          // the real PNG to WhatsApp; the user selects the member's chat.
-          await navigator.share({ files: [file], title: `Receipt for ${memberName}`, text: waText });
-          toast.success("Receipt image shared.");
-          return;
-        } catch (err) {
-          if (isUserCancelled(err)) return;
-          // Restore the pre-regression fallback: if the browser advertises
-          // file sharing but WhatsApp/the OS rejects it, download the PNG
-          // and open the member's chat instead of dropping the image.
-        }
-      }
-      // Desktop/file-share fallback: keep the specific member targeting,
-      // but be explicit that wa.me cannot attach a local file automatically.
       downloadFile(file);
+      let copied = false;
+      try {
+        if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": file })]);
+          copied = true;
+        }
+      } catch {
+        // Clipboard can be denied; the downloaded file is still there.
+      }
       const digits = memberPhone.replace(/[^0-9]/g, "");
-      window.open(`https://wa.me/${digits}?text=${encodeURIComponent(buildReceiptMessage(data, { attached: false }))}`, "_blank", "noopener,noreferrer");
-      toast.success("Receipt image downloaded — attach it in the member's WhatsApp chat.");
+      window.open(
+        `https://wa.me/${digits}?text=${encodeURIComponent(buildReceiptMessage(data, { attached: false }))}`,
+        "_blank",
+        "noopener,noreferrer",
+      );
+      toast.success(
+        copied
+          ? "Opening the member's chat — paste the receipt image (Ctrl+V) to attach it."
+          : "Receipt image downloaded — attach it in the member's WhatsApp chat.",
+      );
     } catch {
       toast.error("Unable to generate receipt. Please try again.");
     } finally {
