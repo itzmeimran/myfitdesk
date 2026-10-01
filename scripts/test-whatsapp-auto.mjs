@@ -78,6 +78,9 @@ const ORG_ROW = { id: ORG, name: "Iron Yard", default_timezone: TZ };
 function seed({
   credits = 100,
   autoNotifications = true,
+  // undefined leaves the column out entirely — a gym on the pre-receipt-switch
+  // schema — which must behave as "receipts on".
+  receiptEnabled = undefined,
   status = "connected",
   subscriptions = [],
   members = [],
@@ -91,6 +94,7 @@ function seed({
         status,
         phone_number_id: "phone-1",
         auto_notifications_enabled: autoNotifications,
+        ...(receiptEnabled === undefined ? {} : { receipt_enabled: receiptEnabled }),
         expiry_reminder_enabled: true,
         expiry_reminder_days: 3,
       },
@@ -482,6 +486,14 @@ await test("E6: eligibility needs a full message's worth of credit, not merely >
   assert.equal(ok.creditBalance, 5);
 });
 
+await test("E8: eligibility reports the receipt switch, defaulting to ON for a gym that predates it", async () => {
+  const legacy = await resolveAutoNotificationState(seed({ credits: 5 }), ORG);
+  assert.equal(legacy.enabled && legacy.receiptsEnabled, true);
+  const off = await resolveAutoNotificationState(seed({ credits: 5, receiptEnabled: false }), ORG);
+  assert.equal(off.enabled, true, "master on is still reported as enabled");
+  assert.equal(off.receiptsEnabled, false);
+});
+
 await test("E7: an org with no integration row at all resolves closed, not open", async () => {
   const supabase = createFakeSupabase({});
   const state = await resolveAutoNotificationState(supabase, "org-unknown");
@@ -691,6 +703,26 @@ await test("P4: auto notifications off means no receipt and no Meta call", async
   assert.equal(outcome.reason, "disabled");
   assert.equal(metaCallCount, 0);
   assert.equal((supabase.db.tables.whatsapp_messages ?? []).length, 0);
+});
+
+await test("P4b: the receipt switch off means no receipt, no Meta call and no credit spent — even with automation on", async () => {
+  const supabase = seed({ receiptEnabled: false, credits: 10 });
+  seedPayment(supabase);
+  const outcome = await sendAutoPaymentReceipt(supabase, { organizationId: ORG, gymName: "Iron Yard", paymentId: "pay-1" });
+  assert.equal(outcome.outcome, "skipped");
+  assert.equal(outcome.reason, "receipts_off");
+  assert.equal(metaCallCount, 0);
+  assert.equal((supabase.db.tables.whatsapp_messages ?? []).length, 0);
+  assert.equal(supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG).balance, 10);
+});
+
+await test("P4c: the receipt switch is independent of the reminder switches", async () => {
+  const supabase = seed({ receiptEnabled: true, credits: 10 });
+  supabase.db.tables.whatsapp_integrations.find((r) => r.organization_id === ORG).expiry_reminder_enabled = false;
+  seedPayment(supabase);
+  metaAutoSucceed = true;
+  const outcome = await sendAutoPaymentReceipt(supabase, { organizationId: ORG, gymName: "Iron Yard", paymentId: "pay-1" });
+  assert.equal(outcome.outcome, "sent");
 });
 
 await test("P5: WhatsApp not configured means no receipt and no Meta call", async () => {

@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
 import { getWhatsAppIntegrationSummary, countReminderFailuresSince, getLastAutoReceiptAt } from "@/features/whatsapp/queries";
@@ -8,9 +9,13 @@ import { WHATSAPP_TEMPLATES } from "@/features/whatsapp/templates";
 import { findManagedMappingForInternalKey } from "@/features/whatsapp/meta-managed-templates";
 import { nextDailyCronRunIso, WHATSAPP_REMINDERS_CRON_UTC, formatIst } from "@/features/whatsapp/cron-schedule";
 import { SectionHeading } from "@/components/SectionHeading";
-import { WhatsAppReminderSettingsForm } from "@/features/whatsapp/components/WhatsAppReminderSettingsForm";
-import { ExpiredReminderToggle } from "@/features/expiry-watch/components/ExpiredReminderToggle";
-import { OwnerAutomationSettingsForm } from "@/features/owner-notifications/components/OwnerAutomationSettingsForm";
+import {
+  DailyBriefTimeField,
+  OwnerAutomationSwitch,
+  ReminderDaysField,
+  WhatsAppAutomationSwitch,
+
+} from "@/features/whatsapp/components/AutomationControls";
 import { DevelopmentTriggers } from "@/features/owner-notifications/components/DevelopmentTriggers";
 import { OWNER_NOTIFICATION_TEMPLATES, type OwnerNotificationType } from "@/features/owner-notifications/config";
 
@@ -83,7 +88,10 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
 
   const ladderActive = Boolean(integration?.expiryReminderEnabled) && automation.tone === "ok";
   const expiredActive = Boolean(integration?.expiredReminderEnabled) && automation.tone === "ok";
-  const receiptActive = autoState.enabled;
+  const receiptActive = autoState.enabled && autoState.receiptsEnabled;
+  const masterOn = Boolean(integration?.autoNotificationsEnabled);
+  const receiptSwitchOn = masterOn && (integration?.receiptEnabled ?? true);
+  const needsMaster = "Turn on “Send WhatsApp automatically” above first.";
 
   const nextScan = integration?.expiryReminderEnabled || integration?.expiredReminderEnabled
     ? nextDailyCronRunIso(WHATSAPP_REMINDERS_CRON_UTC.hour, WHATSAPP_REMINDERS_CRON_UTC.minute)
@@ -91,55 +99,46 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
 
   return (
     <div className="flex flex-col gap-6">
-      <OwnerAutomationSettingsForm
-        dailyBriefEnabled={ownerSettings?.daily_brief_enabled ?? true}
-        dailyBriefTime={ownerSettings?.daily_brief_time ?? "08:00:00"}
-        inactivityAlertsEnabled={ownerSettings?.inactivity_alerts_enabled ?? true}
-        lowCreditAlertsEnabled={ownerSettings?.low_credit_alerts_enabled ?? true}
-      />
-
       <div className="flex flex-col gap-3.5">
-        <SectionHeading label="Gym Owner Assistant" />
-        <OwnerFlowCard
-          type="daily_breif"
-          active={ownerSettings?.daily_brief_enabled ?? true}
-          description="A timezone-aware morning summary of yesterday's activity and today's actions. Requires a positive WhatsApp balance, but deducts no customer credits."
-          latest={latestOwnerNotification.get("daily_breif")}
-        />
-        <OwnerFlowCard
-          type="subscription_expiry_reminder"
-          active
-          description="System-critical MyFitDesk subscription reminders at 3, 2, 1 and 0 days. Renewal is re-checked immediately before send."
-          latest={latestOwnerNotification.get("subscription_expiry_reminder")}
-        />
-        <OwnerFlowCard
-          type="owner_inactivity_reminder"
-          active={ownerSettings?.inactivity_alerts_enabled ?? true}
-          description="One reminder at 3, 7 and 14 inactive days, resetting after the owner returns to the dashboard."
-          latest={latestOwnerNotification.get("owner_inactivity_reminder")}
-        />
-        <OwnerFlowCard
-          type="whatsapp_credits_low"
-          active={ownerSettings?.low_credit_alerts_enabled ?? true}
-          description="One alert per 100, 50, 20 and 0-credit band. Purchasing credits starts a new threshold cycle."
-          latest={latestOwnerNotification.get("whatsapp_credits_low")}
-        />
+        <SectionHeading label="Automatic WhatsApp" />
+        <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
+          <p className="text-[12px] leading-relaxed text-mute">
+            Let MyFitDesk message members on WhatsApp for you. This is the master switch: turn it off and
+            nothing below sends, while every setting you chose stays saved for when you turn it back on. Each
+            member message costs credits. Changes save as soon as you make them.
+          </p>
+          <WhatsAppAutomationSwitch
+            prefKey="autoNotifications"
+            initial={masterOn}
+            label="Send WhatsApp automatically"
+          />
+          <p className={`flex items-center gap-2 text-[11.5px] font-semibold ${STATUS_TONE_CLASS[automation.tone]}`}>
+            <span aria-hidden className={`h-2 w-2 flex-shrink-0 ${STATUS_DOT_CLASS[automation.tone]}`} />
+            {automation.label} — {automation.detail}
+          </p>
+        </div>
       </div>
 
       {process.env.NODE_ENV !== "production" ? <DevelopmentTriggers /> : null}
-
-      <WhatsAppReminderSettingsForm
-        autoNotifications={integration?.autoNotificationsEnabled ?? false}
-        enabled={integration?.expiryReminderEnabled ?? false}
-        days={integration?.expiryReminderDays ?? 3}
-      />
 
       <div className="flex flex-col gap-3.5">
         <SectionHeading label="Membership Expiry Reminder" />
         <AutomationCard
           active={ladderActive}
           enabledSwitch={Boolean(integration?.expiryReminderEnabled)}
-          description="Automatically reminds members when their membership is approaching expiry."
+          description="Automatically reminds members when their membership is approaching expiry — each of the last few days before it ends, through the expiry day itself. Renewing stops the reminders immediately."
+          control={
+            <div className="flex flex-col gap-3">
+              <WhatsAppAutomationSwitch
+                prefKey="expiryReminder"
+                initial={Boolean(integration?.expiryReminderEnabled)}
+                label="Send expiry reminders"
+                hint={masterOn ? undefined : needsMaster}
+                disabled={!masterOn}
+              />
+              <ReminderDaysField initial={integration?.expiryReminderDays ?? 3} disabled={!masterOn} />
+            </div>
+          }
           template={ladderTemplate.name}
           category={ladderTemplate.category}
           credits={rates[ladderTemplate.category]}
@@ -159,14 +158,19 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
           active={expiredActive}
           enabledSwitch={Boolean(integration?.expiredReminderEnabled)}
           description="Automatically lets a member know once their membership has expired, independent of the before-expiry reminders above."
+          control={
+            <WhatsAppAutomationSwitch
+              prefKey="expiredReminder"
+              initial={Boolean(integration?.expiredReminderEnabled)}
+              label="Message expired members automatically"
+              hint={masterOn ? undefined : needsMaster}
+              disabled={!masterOn}
+            />
+          }
           template={expiredTemplate.name}
           category={expiredTemplate.category}
           credits={rates[expiredTemplate.category]}
           rows={[{ label: "Last scan", value: formatDateTime(integration?.lastReminderScanAt ?? null) }]}
-        />
-        <ExpiredReminderToggle
-          initialEnabled={Boolean(integration?.expiredReminderEnabled)}
-          disabled={!integration?.autoNotificationsEnabled}
         />
       </div>
 
@@ -174,8 +178,17 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
         <SectionHeading label="Payment Receipt" />
         <AutomationCard
           active={receiptActive}
-          enabledSwitch={Boolean(integration?.autoNotificationsEnabled)}
-          description="Automatically sends the payment receipt after a successful member payment."
+          enabledSwitch={receiptSwitchOn}
+          description="Automatically sends the payment receipt after a successful member payment. While this is off, the manual Share receipt button stays on each payment."
+          control={
+            <WhatsAppAutomationSwitch
+              prefKey="receipt"
+              initial={integration?.receiptEnabled ?? true}
+              label="Send payment receipts automatically"
+              hint={masterOn ? undefined : needsMaster}
+              disabled={!masterOn}
+            />
+          }
           template={receiptMetaTemplateName}
           category={receiptTemplate.category}
           credits={rates[receiptTemplate.category]}
@@ -186,6 +199,62 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
           payment&apos;s receipt in the app — along with the plan, period, amount, method, date and
           receipt number as text.
         </p>
+      </div>
+
+      <div className="flex flex-col gap-3.5">
+        <SectionHeading label="Gym Owner Assistant" />
+        <p className="text-[11.5px] leading-relaxed text-mute">
+          Operational updates sent to the primary owner from MyFitDesk&apos;s managed WhatsApp number. These do not
+          use member-message credits, and they don&apos;t depend on the master switch above.
+        </p>
+        <OwnerFlowCard
+          type="daily_breif"
+          active={ownerSettings?.daily_brief_enabled ?? true}
+          control={
+            <div className="flex flex-col gap-3">
+              <OwnerAutomationSwitch
+                prefKey="dailyBrief"
+                initial={ownerSettings?.daily_brief_enabled ?? true}
+                label="Daily gym brief"
+              />
+              <DailyBriefTimeField initial={ownerSettings?.daily_brief_time ?? "08:00:00"} />
+            </div>
+          }
+          description="A timezone-aware morning summary of yesterday's activity and today's actions. Requires a positive WhatsApp balance, but deducts no customer credits."
+          latest={latestOwnerNotification.get("daily_breif")}
+        />
+        <OwnerFlowCard
+          type="subscription_expiry_reminder"
+          active
+          description="System-critical MyFitDesk subscription reminders at 3, 2, 1 and 0 days. Renewal is re-checked immediately before send."
+          latest={latestOwnerNotification.get("subscription_expiry_reminder")}
+        />
+        <OwnerFlowCard
+          type="owner_inactivity_reminder"
+          active={ownerSettings?.inactivity_alerts_enabled ?? true}
+          control={
+            <OwnerAutomationSwitch
+              prefKey="inactivityAlerts"
+              initial={ownerSettings?.inactivity_alerts_enabled ?? true}
+              label="Owner inactivity alerts"
+            />
+          }
+          description="One reminder at 3, 7 and 14 inactive days, resetting after the owner returns to the dashboard."
+          latest={latestOwnerNotification.get("owner_inactivity_reminder")}
+        />
+        <OwnerFlowCard
+          type="whatsapp_credits_low"
+          active={ownerSettings?.low_credit_alerts_enabled ?? true}
+          control={
+            <OwnerAutomationSwitch
+              prefKey="lowCreditAlerts"
+              initial={ownerSettings?.low_credit_alerts_enabled ?? true}
+              label="Low WhatsApp credit alerts"
+            />
+          }
+          description="One alert per 100, 50, 20 and 0-credit band. Purchasing credits starts a new threshold cycle."
+          latest={latestOwnerNotification.get("whatsapp_credits_low")}
+        />
       </div>
 
       {SHOW_PLANNED_AUTOMATIONS ? (
@@ -210,11 +279,15 @@ function OwnerFlowCard({
   type,
   active,
   description,
+  control,
   latest,
 }: {
   type: OwnerNotificationType;
   active: boolean;
   description: string;
+  /** The instant-save switch (and any related field) for this flow. Absent for
+   * the system-critical subscription reminder, which can't be turned off. */
+  control?: ReactNode;
   latest?: { status: string; createdAt: string; errorCode: string | null };
 }) {
   const template = OWNER_NOTIFICATION_TEMPLATES[type];
@@ -228,6 +301,7 @@ function OwnerFlowCard({
         <span className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-mute">0 customer credits</span>
       </div>
       <p className="text-[12px] leading-relaxed text-mute">{description}</p>
+      {control ? <div className="border-y-[1.5px] border-line py-3">{control}</div> : null}
       <div className="grid grid-cols-2 gap-3 text-[11.5px] sm:grid-cols-3">
         <Field label="Template" value={template.templateName} mono />
         <Field label="Category" value="Read live from Meta" />
@@ -243,6 +317,7 @@ function AutomationCard({
   active,
   enabledSwitch,
   description,
+  control,
   template,
   category,
   credits,
@@ -251,6 +326,8 @@ function AutomationCard({
   active: boolean;
   enabledSwitch: boolean;
   description: string;
+  /** The instant-save control(s) that turn this automation on or off. */
+  control?: ReactNode;
   template: string;
   category: string;
   credits: number;
@@ -271,6 +348,7 @@ function AutomationCard({
         </span>
       </div>
       <p className="text-[12px] leading-relaxed text-mute">{description}</p>
+      {control ? <div className="border-y-[1.5px] border-line py-3">{control}</div> : null}
       <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11.5px] sm:grid-cols-3">
         <Field label="Template" value={template} mono />
         <Field label="Category" value={category} />

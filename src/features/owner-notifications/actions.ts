@@ -17,43 +17,54 @@ export async function touchOwnerActivity(organizationId: string): Promise<void> 
   if (error) console.error("[owner-whatsapp] failed to touch owner activity", error.message);
 }
 
-const settingsSchema = z.object({
-  dailyBriefEnabled: z.boolean(),
-  dailyBriefTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
-  inactivityAlertsEnabled: z.boolean(),
-  lowCreditAlertsEnabled: z.boolean(),
-});
+const ownerPreferenceSchema = z.discriminatedUnion("key", [
+  z.object({
+    key: z.enum(["dailyBrief", "inactivityAlerts", "lowCreditAlerts"]),
+    value: z.boolean(),
+  }),
+  z.object({ key: z.literal("dailyBriefTime"), value: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/) }),
+]);
 
-export type OwnerAutomationSettingsState = { error: string | null; saved?: boolean };
+export type SetOwnerAutomationPreferenceInput = z.input<typeof ownerPreferenceSchema>;
+export type SetOwnerAutomationPreferenceResult = { error: string | null };
 
-export async function updateOwnerAutomationSettings(
-  _previous: OwnerAutomationSettingsState,
-  formData: FormData,
-): Promise<OwnerAutomationSettingsState> {
-  const parsed = settingsSchema.safeParse({
-    dailyBriefEnabled: formData.get("dailyBriefEnabled") === "on",
-    dailyBriefTime: formData.get("dailyBriefTime"),
-    inactivityAlertsEnabled: formData.get("inactivityAlertsEnabled") === "on",
-    lowCreditAlertsEnabled: formData.get("lowCreditAlertsEnabled") === "on",
-  });
-  if (!parsed.success) return { error: "Choose a valid morning delivery time." };
+function ownerPreferenceColumns(pref: z.infer<typeof ownerPreferenceSchema>) {
+  switch (pref.key) {
+    case "dailyBrief":
+      return { daily_brief_enabled: pref.value };
+    case "inactivityAlerts":
+      return { inactivity_alerts_enabled: pref.value };
+    case "lowCreditAlerts":
+      return { low_credit_alerts_enabled: pref.value };
+    case "dailyBriefTime":
+      return { daily_brief_time: `${pref.value}:00` };
+  }
+}
 
+/**
+ * Saves ONE gym-owner-assistant preference the moment it changes — the same
+ * instant-save shape as setWhatsAppAutomationPreference, replacing the old
+ * four-field form with its Save button. One column per upsert, so changing the
+ * delivery time can't rewrite the three switches from a stale form snapshot.
+ */
+export async function setOwnerAutomationPreference(
+  input: SetOwnerAutomationPreferenceInput,
+): Promise<SetOwnerAutomationPreferenceResult> {
+  const parsed = ownerPreferenceSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: input.key === "dailyBriefTime" ? "Choose a valid morning delivery time." : "That setting isn't valid." };
+  }
   const ctx = await getSessionContext();
   if (ctx.role !== "owner") return { error: "Only an owner can change these automations." };
+
   const supabase = await createClient();
   const { error } = await supabase.from("owner_whatsapp_automation_settings").upsert(
-    {
-      organization_id: ctx.organization.id,
-      daily_brief_enabled: parsed.data.dailyBriefEnabled,
-      daily_brief_time: `${parsed.data.dailyBriefTime}:00`,
-      inactivity_alerts_enabled: parsed.data.inactivityAlertsEnabled,
-      low_credit_alerts_enabled: parsed.data.lowCreditAlertsEnabled,
-    },
+    { organization_id: ctx.organization.id, ...ownerPreferenceColumns(parsed.data) },
     { onConflict: "organization_id" },
   );
-  if (error) return { error: `Couldn't save owner automations: ${error.message}` };
+  if (error) return { error: `Couldn't save this: ${error.message}` };
   revalidatePath("/dashboard/whatsapp");
-  return { error: null, saved: true };
+  return { error: null };
 }
 
 export type DevelopmentTriggerState = { error: string | null; queued?: boolean };

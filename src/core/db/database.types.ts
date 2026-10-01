@@ -1027,6 +1027,7 @@ export type Database = {
           expiry_reminder_days: number;
           auto_notifications_enabled: boolean;
           expired_reminder_enabled: boolean;
+          receipt_enabled: boolean;
           last_webhook_at: string | null;
           last_reminder_scan_at: string | null;
           last_reminder_queued: number | null;
@@ -1053,6 +1054,7 @@ export type Database = {
           expiry_reminder_days?: number;
           auto_notifications_enabled?: boolean;
           expired_reminder_enabled?: boolean;
+          receipt_enabled?: boolean;
           last_webhook_at?: string | null;
           last_reminder_scan_at?: string | null;
           last_reminder_queued?: number | null;

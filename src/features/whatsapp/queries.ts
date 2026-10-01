@@ -25,6 +25,7 @@ export type WhatsAppIntegrationSummary = {
   expiryReminderEnabled: boolean;
   expiryReminderDays: number;
   expiredReminderEnabled: boolean;
+  receiptEnabled: boolean;
   lastWebhookAt: string | null;
   lastReminderScanAt: string | null;
   lastReminderQueued: number | null;
@@ -45,7 +46,7 @@ export async function getWhatsAppIntegrationSummary(
   const { data, error } = await supabase
     .from("whatsapp_integrations")
     .select(
-      "status, business_name, phone_number_e164, waba_id, phone_number_id, connected_at, last_error, auto_notifications_enabled, expiry_reminder_enabled, expiry_reminder_days, expired_reminder_enabled, last_webhook_at, last_reminder_scan_at, last_reminder_queued, last_reminder_skipped",
+      "status, business_name, phone_number_e164, waba_id, phone_number_id, connected_at, last_error, auto_notifications_enabled, expiry_reminder_enabled, expiry_reminder_days, expired_reminder_enabled, receipt_enabled, last_webhook_at, last_reminder_scan_at, last_reminder_queued, last_reminder_skipped",
     )
     .eq("organization_id", organizationId)
     .maybeSingle();
@@ -83,6 +84,7 @@ export async function getWhatsAppIntegrationSummary(
     expiryReminderEnabled: data.expiry_reminder_enabled ?? false,
     expiryReminderDays: data.expiry_reminder_days ?? 3,
     expiredReminderEnabled: data.expired_reminder_enabled ?? false,
+    receiptEnabled: data.receipt_enabled ?? true,
     lastWebhookAt: data.last_webhook_at ?? null,
     lastReminderScanAt: data.last_reminder_scan_at ?? null,
     lastReminderQueued: data.last_reminder_queued ?? null,

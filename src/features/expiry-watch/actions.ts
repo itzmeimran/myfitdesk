@@ -3,66 +3,17 @@
 import { revalidatePath } from "next/cache";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
-import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
 import { sendWhatsAppMessage } from "@/features/whatsapp/messaging-service";
-import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
+import { setWhatsAppAutomationPreference } from "@/features/whatsapp/actions";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 
 export type SetExpiredReminderResult = { error: string | null };
 
-/**
- * The Expiry Watch page's own switch — independent of, and simpler than,
- * `updateWhatsAppReminderSettings` (features/whatsapp/actions.ts), which
- * covers the master switch plus the before-expiry ladder. This is a single
- * boolean write, called imperatively from the toggle the instant it's
- * flipped (mirrors `setHideFinancialAmounts`'s fire-and-forget shape) rather
- * than bound to a form with its own submit button — there is nothing else
- * on this control to batch a save with.
- */
+/** Turns the automatic "membership expired" message on or off. */
 export async function setExpiredReminderEnabled(enabled: boolean): Promise<SetExpiredReminderResult> {
-  const ctx = await getSessionContext();
-  if (ctx.role !== "owner") {
-    return { error: "Only the gym owner can change this." };
-  }
-
-  const supabase = await createClient();
-
-  // A gym using MyFitDesk's managed sender (no own WABA connected) can still
-  // turn this on — same resolver every other WhatsApp entry point uses, so
-  // this can't disagree with what the actual send path will do.
-  const sender = await resolveWhatsAppSender(supabase, ctx.organization.id);
-  if (sender.mode === "none") {
-    return { error: "Connect WhatsApp, or ask MyFitDesk to enable managed sending, before turning this on." };
-  }
-
-  const { data: integration, error: loadError } = await supabase
-    .from("whatsapp_integrations")
-    .select("auto_notifications_enabled")
-    .eq("organization_id", ctx.organization.id)
-    .maybeSingle();
-
-  if (loadError) {
-    if (isMissingTableError(loadError) || isMissingColumnError(loadError)) {
-      return { error: "WhatsApp isn't set up on this deployment yet." };
-    }
-    return { error: `Couldn't load the WhatsApp connection: ${loadError.message}` };
-  }
-  if (enabled && !integration?.auto_notifications_enabled) {
-    return { error: 'Turn on "Send WhatsApp automatically" in WhatsApp settings first.' };
-  }
-
-  const { error } = await supabase
-    .from("whatsapp_integrations")
-    .update({ expired_reminder_enabled: enabled })
-    .eq("organization_id", ctx.organization.id);
-
-  if (error) {
-    if (isMissingColumnError(error)) return { error: "This isn't available on this deployment yet." };
-    return { error: `Couldn't save this: ${error.message}` };
-  }
-
-  revalidatePath("/dashboard/expiry-watch");
-  return { error: null };
+  // Kept as a stable entry point (the Android app calls it by name through
+  // the mobile registry); the rules live in one place now.
+  return setWhatsAppAutomationPreference({ key: "expiredReminder", value: enabled });
 }
 
 export type SendExpiryWatchReminderResult = { error: string | null; ok?: boolean };

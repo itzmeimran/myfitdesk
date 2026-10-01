@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
 import { encryptSecret } from "@/core/crypto/secret-box";
 import { randomInt } from "node:crypto";
 import {
@@ -286,76 +287,108 @@ export async function testWhatsAppConnection(): Promise<WhatsAppActionResult> {
   return { error: null };
 }
 
-const reminderSettingsSchema = z.object({
-  /** The master switch (migration 0069) — governs every automated WhatsApp
-   * send, including automatic payment receipts, not just expiry reminders. */
-  autoNotifications: z.boolean(),
-  enabled: z.boolean(),
-  days: z.coerce.number().int().min(1).max(60),
-});
+const preferenceSchema = z.discriminatedUnion("key", [
+  z.object({
+    key: z.enum(["autoNotifications", "receipt", "expiryReminder", "expiredReminder"]),
+    value: z.boolean(),
+  }),
+  z.object({ key: z.literal("reminderDays"), value: z.number().int().min(1).max(60) }),
+]);
 
-export type UpdateWhatsAppReminderSettingsState = { error: string | null };
+export type SetWhatsAppAutomationPreferenceInput = z.input<typeof preferenceSchema>;
+export type SetWhatsAppAutomationPreferenceResult = { error: string | null };
 
-/** Spec section 6 — per-org "remind N days before expiry" toggle. Requires
- * an already-connected integration (the same row it lives on): there's
- * nothing to schedule a reminder from until a number is connected. Bound to
- * a plain `<form action>` via useActionState, same shape as
- * updateReminderPreferences (features/settings/actions.ts). */
-export async function updateWhatsAppReminderSettings(
-  _prev: UpdateWhatsAppReminderSettingsState,
-  formData: FormData,
-): Promise<UpdateWhatsAppReminderSettingsState> {
-  const parsed = reminderSettingsSchema.safeParse({
-    autoNotifications: formData.get("autoNotifications") === "on",
-    enabled: formData.get("enabled") === "on",
-    days: formData.get("days"),
-  });
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Pick a number of days between 1 and 60." };
+/** The one `whatsapp_integrations` column each preference lives in. */
+function preferenceColumns(pref: z.infer<typeof preferenceSchema>) {
+  switch (pref.key) {
+    case "autoNotifications":
+      return { auto_notifications_enabled: pref.value };
+    case "receipt":
+      return { receipt_enabled: pref.value };
+    case "expiryReminder":
+      return { expiry_reminder_enabled: pref.value };
+    case "expiredReminder":
+      return { expired_reminder_enabled: pref.value };
+    case "reminderDays":
+      return { expiry_reminder_days: pref.value };
   }
+}
+
+/**
+ * Saves ONE automatic-WhatsApp preference the instant it's changed — the
+ * single write path behind every switch on the Automations tab (master,
+ * payment receipt, expiry reminders, expired notice) and the reminder-days
+ * field. Called imperatively from the controls, so there is no Save button and
+ * nothing to batch a change with; each control rolls itself back if this
+ * returns an error.
+ *
+ * Rules, all enforced here rather than in the UI (which only greys things out):
+ *  - owner only;
+ *  - turning anything ON needs a way to send (own number or MyFitDesk's
+ *    managed sender) — turning things OFF is always allowed, so a gym can
+ *    always stop automation even if its connection later breaks;
+ *  - the four sub-switches and the days field need the master on first. Turning
+ *    the master OFF leaves every sub-switch's value untouched, so switching
+ *    automation back on restores exactly what the gym had configured.
+ *
+ * One column per call, upserted: a gym using only the managed sender may have
+ * no `whatsapp_integrations` row yet, and this is where it gets created
+ * (status left at its default 'disconnected' — it never implies a WABA
+ * connection that doesn't exist).
+ */
+export async function setWhatsAppAutomationPreference(
+  input: SetWhatsAppAutomationPreferenceInput,
+): Promise<SetWhatsAppAutomationPreferenceResult> {
+  const parsed = preferenceSchema.safeParse(input);
+  if (!parsed.success) {
+    return { error: input.key === "reminderDays" ? "Enter a number of days between 1 and 60." : "That setting isn't valid." };
+  }
+  const { key, value } = parsed.data;
 
   const ctx = await getSessionContext();
-  if (ctx.role !== "owner") {
-    return { error: "Only an owner can change WhatsApp reminder settings." };
-  }
+  if (ctx.role !== "owner") return { error: "Only the gym owner can change WhatsApp automation." };
 
   const supabase = await createClient();
-  // A gym can configure reminder settings without having connected its own
-  // WABA — MyFitDesk's managed sender (spec sections 4/9) covers it, once
-  // configured on this deployment. resolveWhatsAppSender is the single
-  // place that decides "own WABA, managed, or neither" — reused here so
-  // this check can never disagree with what the reminder cron and the send
-  // path itself will actually do.
-  const sender = await resolveWhatsAppSender(supabase, ctx.organization.id);
-  if (sender.mode === "none") {
-    return { error: "Connect WhatsApp, or ask MyFitDesk to enable managed sending, before configuring expiry reminders." };
+  const turningOn = typeof value === "boolean" ? value : true;
+
+  if (turningOn) {
+    const sender = await resolveWhatsAppSender(supabase, ctx.organization.id);
+    if (sender.mode === "none") {
+      return { error: "Connect WhatsApp, or ask MyFitDesk to enable managed sending, before turning this on." };
+    }
   }
 
-  // Upsert, not update — a gym using ONLY the managed sender may have no
-  // whatsapp_integrations row at all yet (one is only ever created today by
-  // a successful Embedded Signup connect). This is the one place that row
-  // gets created for a gym that has never connected anything, deliberately
-  // with `status` left at its default ('disconnected') rather than implying
-  // a WABA connection that doesn't exist.
+  if (key !== "autoNotifications" && turningOn) {
+    const { data: current, error: loadError } = await supabase
+      .from("whatsapp_integrations")
+      .select("auto_notifications_enabled")
+      .eq("organization_id", ctx.organization.id)
+      .maybeSingle();
+    if (loadError) {
+      if (isMissingTableError(loadError) || isMissingColumnError(loadError)) {
+        return { error: "WhatsApp automation isn't available on this deployment yet." };
+      }
+      return { error: `Couldn't load the WhatsApp settings: ${loadError.message}` };
+    }
+    if (!current?.auto_notifications_enabled) {
+      return { error: 'Turn on "Send WhatsApp automatically" first.' };
+    }
+  }
+
   const { error } = await supabase.from("whatsapp_integrations").upsert(
-    {
-      organization_id: ctx.organization.id,
-      auto_notifications_enabled: parsed.data.autoNotifications,
-      // Expiry reminders are a sub-switch of the master one. Turning the
-      // master off leaves this value untouched rather than clearing it, so
-      // switching automation back on restores exactly what the gym had
-      // configured instead of silently resetting it.
-      expiry_reminder_enabled: parsed.data.enabled,
-      expiry_reminder_days: parsed.data.days,
-    },
+    { organization_id: ctx.organization.id, ...preferenceColumns(parsed.data) },
     { onConflict: "organization_id" },
   );
-  if (error) return { error: `Couldn't save the reminder settings: ${error.message}` };
+  if (error) {
+    if (isMissingColumnError(error)) return { error: "This setting isn't available on this deployment yet." };
+    return { error: `Couldn't save this: ${error.message}` };
+  }
 
   revalidatePath("/dashboard/whatsapp");
-  // The Share receipt button's visibility is derived from these settings, so
-  // the screens that render it have to re-read them.
+  // The Share-receipt button's visibility and the Expiry Watch banner both
+  // derive from these settings, so the screens that render them re-read them.
   revalidatePath("/dashboard/payments");
+  revalidatePath("/dashboard/expiry-watch");
   return { error: null };
 }
 

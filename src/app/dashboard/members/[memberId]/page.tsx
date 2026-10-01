@@ -559,7 +559,7 @@ export default async function MemberDetailPage({
                 memberPhone={member.phone_e164}
                 timeZone={ctx.currentBranch.timezone}
                 gatewayConnected={paymentGateway?.status === "connected"}
-                autoWhatsAppReceipts={autoWhatsApp.enabled}
+                autoWhatsAppReceipts={autoWhatsApp.enabled && autoWhatsApp.receiptsEnabled}
                 canEditPayments={ctx.paymentPermissions.canEdit}
                 canVoidPayments={ctx.paymentPermissions.canVoid}
                 gymName={ctx.organization.name}

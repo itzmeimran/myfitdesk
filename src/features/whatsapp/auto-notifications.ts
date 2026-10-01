@@ -33,7 +33,16 @@ import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolut
  * is the pre-0069 behaviour and harms nothing.
  */
 export type AutoNotificationState =
-  | { enabled: true; creditBalance: number; expiryRemindersEnabled: boolean; reminderDays: number }
+  | {
+      enabled: true;
+      creditBalance: number;
+      expiryRemindersEnabled: boolean;
+      reminderDays: number;
+      /** The receipt sub-switch (whatsapp_integrations.receipt_enabled). The
+       * master being on is necessary but no longer sufficient for an automatic
+       * receipt — see sendAutoPaymentReceipt and the Share-button gate. */
+      receiptsEnabled: boolean;
+    }
   | { enabled: false; reason: AutoNotificationBlockedReason };
 
 export type AutoNotificationBlockedReason =
@@ -60,11 +69,24 @@ export async function resolveAutoNotificationState(
   const sender = await resolveWhatsAppSender(supabase, organizationId);
   if (sender.mode === "none") return { enabled: false, reason: "not_connected" };
 
-  const { data: integration, error } = await supabase
+  let { data: integration, error } = await supabase
     .from("whatsapp_integrations")
-    .select("auto_notifications_enabled, expiry_reminder_enabled, expiry_reminder_days")
+    .select("auto_notifications_enabled, expiry_reminder_enabled, expiry_reminder_days, receipt_enabled")
     .eq("organization_id", organizationId)
     .maybeSingle();
+  if (error && isMissingColumnError(error)) {
+    // receipt_enabled arrived after the other three: a deployment that hasn't
+    // applied that migration keeps the old behaviour (receipts follow the
+    // master switch) instead of resolving to "unavailable" and silently
+    // switching off reminders that were working.
+    const legacy = await supabase
+      .from("whatsapp_integrations")
+      .select("auto_notifications_enabled, expiry_reminder_enabled, expiry_reminder_days")
+      .eq("organization_id", organizationId)
+      .maybeSingle();
+    error = legacy.error;
+    integration = legacy.data ? { ...legacy.data, receipt_enabled: true } : null;
+  }
 
   if (error) {
     if (isMissingTableError(error) || isMissingColumnError(error)) return { enabled: false, reason: "unavailable" };
@@ -88,6 +110,7 @@ export async function resolveAutoNotificationState(
     creditBalance: balance,
     expiryRemindersEnabled: integration.expiry_reminder_enabled,
     reminderDays: integration.expiry_reminder_days,
+    receiptsEnabled: integration.receipt_enabled ?? true,
   };
 }
 
@@ -100,6 +123,8 @@ export type AutoReceiptOutcome =
 
 export type AutoReceiptSkipReason =
   | AutoNotificationBlockedReason
+  /** Automatic WhatsApp is on, but the gym has switched receipts off. */
+  | "receipts_off"
   /** The payment isn't in a state that has a receipt to send. */
   | "not_succeeded"
   | "payment_not_found"
@@ -139,6 +164,7 @@ export async function sendAutoPaymentReceipt(
   try {
     const state = await resolveAutoNotificationState(supabase, params.organizationId);
     if (!state.enabled) return { outcome: "skipped", reason: state.reason };
+    if (!state.receiptsEnabled) return { outcome: "skipped", reason: "receipts_off" };
 
     const { data: payment } = await supabase
       .from("payments")

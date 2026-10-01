@@ -17,7 +17,6 @@ import {
   buildExpiredMessage,
   buildExpiringMessage,
 } from "@/features/expiry-watch/message";
-import { ExpiredReminderToggle } from "@/features/expiry-watch/components/ExpiredReminderToggle";
 import { SendReminderButton } from "@/features/expiry-watch/components/SendReminderButton";
 import { getWhatsAppCreditRate } from "@/features/whatsapp/credits";
 import { WhatsAppIcon } from "@/core/ui/icons";
@@ -125,10 +124,14 @@ function AutomationCard({
         </p>
       ) : ctx.role === "owner" ? (
         <>
-          <ExpiredReminderToggle
-            initialEnabled={automation.expiredReminderEnabled}
-            disabled={!automation.autoNotificationsEnabled}
-          />
+          <p className="text-[12px] text-mute">
+            Automatic expired-member messages are currently{" "}
+            <span className="font-bold text-ink">{automation.expiredReminderEnabled ? "on" : "off"}</span>.{" "}
+            <Link href="/dashboard/whatsapp?tab=automations" className="font-bold text-ink underline underline-offset-2">
+              Change in WhatsApp → Automations
+            </Link>
+            .
+          </p>
           {!automation.autoNotificationsEnabled ? (
             <p className="text-[11px] text-mute">
               Turn on &ldquo;Send WhatsApp automatically&rdquo; in{" "}

@@ -262,7 +262,7 @@ export default async function PaymentsPage({
           provider={p.provider}
           providerMetadata={p.provider_metadata}
           invoiceNumber={p.invoice_number}
-          autoWhatsAppReceipts={autoWhatsApp.enabled}
+          autoWhatsAppReceipts={autoWhatsApp.enabled && autoWhatsApp.receiptsEnabled}
           autoReceiptStatus={autoReceiptStatuses.get(p.id) ?? null}
           baseAmountMinor={p.base_amount_minor}
           gstPercent={p.gst_percent}
