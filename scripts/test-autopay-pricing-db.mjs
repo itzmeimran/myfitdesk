@@ -118,15 +118,39 @@ assert.deepEqual(honored.current_period_end,honored.renewal_price_effective_at);
 // Verify the exact delivered DEV configuration on a fresh catalogue: supported
 // durations become selectable, custom terms stay manual, repeat runs preserve
 // operator-selected counts and paid access dates.
-const setupSql=fs.readFileSync(new URL('../supabase/apply/0095_0096_dev_enable_autopay.sql',import.meta.url),'utf8');
+const setupSql=fs.readFileSync(new URL('../supabase/apply/0095_0097_dev_enable_autopay.sql',import.meta.url),'utf8');
 for(const duration of [30,90,180,365]) await db.query(`insert into platform_packages(code,name,price_minor,billing_period,duration_days)
-  values($1,'Setup verification',59900,'monthly',$2)`,['setup_'+duration,duration]);
+  values($1,'Setup verification',$2,'monthly',$3)`,['setup_'+duration,duration===180?359400:59900,duration]);
+const halfPackage=await row(`select * from platform_packages where code='setup_180'`);
+await assert.rejects(db.query(`update platform_packages set recurring_period='monthly',recurring_interval=6,recurring_total_count=20 where id=$1`,[halfPackage.id]),/recurring_cycle_supported/);
+await db.exec(migrationSql('0097_platform_autopay_half_yearly.sql'));
 await db.exec(setupSql);
 const setupRows=(await db.query(`select duration_days,recurring_total_count from platform_packages where code like 'setup_%' order by duration_days`)).rows;
-assert.deepEqual(setupRows.map(x=>x.recurring_total_count),[120,40,null,10]);
+assert.deepEqual(setupRows.map(x=>x.recurring_total_count),[120,40,20,10]);
 await db.exec(`update platform_packages set recurring_total_count=7 where code='setup_90'`);
 await db.exec(setupSql);
 assert.equal((await row(`select recurring_total_count from platform_packages where code='setup_90'`)).recurring_total_count,7);
 assert.deepEqual((await row('select current_period_end from organization_subscriptions where organization_id=$1',[gym])).current_period_end,paidEnd);
+// Half-yearly setup reserves one full six-month price, preserves trial access
+// on authentication, and settles the actual provider period exactly once.
+const halfGym='00000000-0000-0000-0000-000000000009';
+await db.query('insert into organizations values($1)',[halfGym]);
+const halfTrial=await row('select * from organization_subscriptions where organization_id=$1',[halfGym]);
+const halfVersion=(await row(`select reserve_platform_renewal_plan($1,'test') v`,[halfPackage.id])).v;
+assert.equal(halfVersion.period,'monthly');assert.equal(halfVersion.interval,6);assert.equal(halfVersion.amount_minor,359400);
+await db.query(`select finish_platform_renewal_plan($1,$2,'plan_half')`,[halfPackage.id,halfVersion.version]);
+const halfOp=await row(`select (reserve_platform_autopay($1,$2,'test',null)).*`,[halfGym,halfPackage.id]);
+assert.equal(halfOp.amount_minor,359400);
+await db.query(`select sync_platform_autopay($1,'sub_half','authenticated',now(),$2)`,[halfOp.id,halfOp.start_at]);
+assert.deepEqual((await row('select current_period_end from organization_subscriptions where organization_id=$1',[halfGym])).current_period_end,halfTrial.current_period_end);
+const halfCharge=()=>row(`select settle_platform_recurring_charge($1,'pay_half','inv_half','order_half',359400,'INR',$2::timestamptz,$2::timestamptz+interval '6 months',$2::timestamptz,'upi') id`,[halfOp.id,halfOp.start_at]);
+assert.ok((await halfCharge()).id);assert.equal((await halfCharge()).id,null);
+const halfPaid=await row(`select period_end,amount_minor from platform_payments where provider_payment_id='pay_half'`);
+assert.equal(halfPaid.amount_minor,359400);
+assert.deepEqual((await row('select current_period_end from organization_subscriptions where organization_id=$1',[halfGym])).current_period_end,halfPaid.period_end);
+await db.query(`update platform_packages set price_minor=459400 where id=$1`,[halfPackage.id]);
+const halfNewVersion=(await row(`select reserve_platform_renewal_plan($1,'test') v`,[halfPackage.id])).v;
+assert.equal(halfNewVersion.interval,6);assert.equal(halfNewVersion.amount_minor,459400);
+assert.equal((await row('select renewal_price_status from organization_subscriptions where organization_id=$1',[halfGym])).renewal_price_status,'pending_cancel');
 await db.close();
 console.log('AutoPay pricing PostgreSQL: admin price marking, paid-period preservation, leases, environment scope, obsolete-debit review, no double collection, new-price replacement and timed offer expiry passed.');

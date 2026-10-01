@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { getRecurringGateway } from "./server/platform-gateway";
 import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
+import { recurringCycleLabel } from "./autopay-policy";
 
 export type AutoPayView = {
   configured: boolean;
@@ -37,6 +38,8 @@ export async function getAutoPayView(client: SupabaseClient<Database>, orgId: st
     // Setup creates/reuses the environment's plan through the durable catalogue
     // journal. Requiring a plan ID here would block its first-ever creation.
     if (!pkg.recurring_period || !pkg.recurring_interval || !pkg.recurring_total_count) continue;
+    const period = recurringCycleLabel(pkg.recurring_period, pkg.recurring_interval);
+    if (!period) continue;
     let amount = pkg.price_minor;
     if (pkg.plan_id) {
       const { data: plan, error } = await client.from("plans").select("status, is_purchasable").eq("id", pkg.plan_id).maybeSingle();
@@ -48,7 +51,7 @@ export async function getAutoPayView(client: SupabaseClient<Database>, orgId: st
     }
     if (amount < 100) continue;
     choices.push({ id: pkg.id, name: pkg.name, amountMinor: amount, currency: pkg.currency,
-      period: pkg.recurring_period === "yearly" ? "year" : pkg.recurring_interval === 3 ? "quarter" : "month", totalCount: pkg.recurring_total_count });
+      period, totalCount: pkg.recurring_total_count });
   }
   const { data: selectedPackage } = op
     ? await client.from("platform_packages").select("name, recurring_period, recurring_interval").eq("id", op.package_id).maybeSingle()
@@ -66,7 +69,7 @@ export async function getAutoPayView(client: SupabaseClient<Database>, orgId: st
       nextBillingAt: sub.next_billing_at, lastFailedAt: sub.last_failed_payment_at, lastSucceededAt: sub.last_successful_payment_at,
       failureCode: sub.recurring_failure_code, currentStart: sub.current_period_start, currentEnd: sub.current_period_end,
       name: selectedPackage?.name ?? null, amountMinor: op?.amount_minor ?? null, currency: op?.currency ?? "INR",
-      period: selectedPackage?.recurring_period === "yearly" ? "year" : selectedPackage?.recurring_interval === 3 ? "quarter" : selectedPackage ? "month" : null,
+      period: selectedPackage ? recurringCycleLabel(selectedPackage.recurring_period, selectedPackage.recurring_interval) : null,
       setupPending: !!op && ["reserved", "submitted"].includes(op.state),
     } : null };
 }

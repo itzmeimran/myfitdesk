@@ -1,5 +1,12 @@
 export type BillingEnvironment = "test" | "live";
 export const TERMINAL_RECURRING_STATUSES = new Set(["cancelled", "completed", "expired"]);
+export function recurringCycleLabel(period: string | null, interval: number | null): string | null {
+  if (period === "yearly" && interval === 1) return "year";
+  if (period === "monthly" && interval === 1) return "month";
+  if (period === "monthly" && interval === 3) return "quarter";
+  if (period === "monthly" && interval === 6) return "6 months";
+  return null;
+}
 export const SUBSCRIPTION_EVENTS = new Set([
   "subscription.authenticated", "subscription.activated", "subscription.charged",
   "subscription.pending", "subscription.halted", "subscription.paused", "subscription.resumed",

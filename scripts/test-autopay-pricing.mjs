@@ -66,4 +66,20 @@ const freshCatalogue=createFakeSupabase({organization_subscriptions:[],platform_
     razorpay_plan_test_id:null,razorpay_plan_live_id:null,recurring_period:'monthly',recurring_interval:1,recurring_total_count:120}]});
 const firstSetup=await getAutoPayView(freshCatalogue,'new-org','legacy');
 assert.equal(firstSetup.choices.length,1);assert.equal(firstSetup.choices[0].id,'new-cycle');
+// The six-month cycle is selectable before its plan exists, and stays labelled
+// correctly on a saved mandate. Its reusable plan charges the full cycle total.
+freshCatalogue.db.tables.platform_packages[0].recurring_interval=6;
+freshCatalogue.db.tables.platform_packages[0].recurring_total_count=20;
+freshCatalogue.db.tables.platform_packages[0].price_minor=359400;
+let halfView=await getAutoPayView(freshCatalogue,'new-org','legacy');
+assert.equal(halfView.choices[0].period,'6 months');assert.equal(halfView.choices[0].amountMinor,359400);
+freshCatalogue.db.tables.organization_subscriptions.push({organization_id:'new-org',current_period_end:'2030-07-01T00:00:00Z'});
+freshCatalogue.db.tables.platform_billing_operations.push({...op,organization_id:'new-org',package_id:'new-cycle',amount_minor:359400});
+halfView=await getAutoPayView(freshCatalogue,'new-org','legacy');assert.equal(halfView.subscription.period,'6 months');
+planVersion={...planVersion,version:'test_half',state:'reserved',provider_plan_id:undefined,interval:6,amount_minor:359400};
+const halfPlan={id:'plan_half',period:'monthly',interval:6,item:{amount:359400,currency:'INR'}};
+razorpayClient.createPlan=async(_,input)=>{creates++;assert.equal(input.period,'monthly');assert.equal(input.interval,6);assert.equal(input.item.amount,359400);return halfPlan;};
+razorpayClient.fetchPlan=async(_,id)=>id==='plan_half'?halfPlan:correctPlan;
+assert.equal(await ensureCurrentRenewalPlan(client,'pkg-a'),'plan_half');
+const halfCreates=creates;assert.equal(await ensureCurrentRenewalPlan(client,'pkg-a'),'plan_half');assert.equal(creates,halfCreates);
 console.log('AutoPay price API: confirmed cancellation, paid-access preservation, one reusable plan per price, unknown-result reconciliation, email dedupe and cron authentication passed.');
