@@ -54,7 +54,8 @@ export function MethodFilterSelect({ method }: { method: string | null }) {
       value={method ?? "all"}
       onChange={(value) => push({ method: value === "all" ? null : value })}
       aria-label="Filter by payment method"
-      className="sm:w-[168px] sm:flex-shrink-0"
+      size="compact"
+      className="min-w-[140px] flex-[1_1_140px] sm:w-[150px] sm:flex-none"
     />
   );
 }
@@ -73,7 +74,8 @@ export function DateRangeFilterSelect({ range, isCustom }: { range: string; isCu
       value={range}
       onChange={(value) => push({ range: value, from: null, to: null })}
       aria-label="Filter by date range"
-      className="sm:w-[150px] sm:flex-shrink-0"
+      size="compact"
+      className="min-w-[130px] flex-[1_1_130px] sm:w-[140px] sm:flex-none"
     />
   );
 }

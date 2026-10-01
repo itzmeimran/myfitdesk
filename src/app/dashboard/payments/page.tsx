@@ -8,9 +8,12 @@ import { resolveAutoNotificationState } from "@/features/whatsapp/auto-notificat
 import { listAutoReceiptStatuses } from "@/features/whatsapp/queries";
 import { confirmPayment, cancelPendingPayment, refundPayment } from "@/features/payments/actions";
 import { ReceiptSheet } from "@/features/payments/components/ReceiptSheet";
-import { TransactionsList, type TransactionItem } from "@/features/payments/components/TransactionsList";
+import { TransactionsList, type TransactionItem, type DueItem } from "@/features/payments/components/TransactionsList";
+import { listMembershipDues } from "@/features/payments/membership-dues";
+import { dueTiming } from "@/features/payments/membership-dues-calc";
+import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { getRevenueSummary, EMPTY_REVENUE } from "@/features/dashboard/queries";
-import { canSeeFinancialReports } from "@/core/auth/permissions";
+import { canSeeFinancialReports, canHandlePayments } from "@/core/auth/permissions";
 import { formatMinor } from "@/core/money/format";
 import { methodLabel } from "@/features/payments/method-label";
 import { paymentDateLabel, differsByDay } from "@/features/payments/format-payment-date";
@@ -98,11 +101,16 @@ export default async function PaymentsPage({
   // explicitly (rather than clearing the param) precisely so it doesn't
   // fall back to this default on the next load.
   const effectiveRange = sp.range ?? "today";
-  const dateFilter = resolvePaymentDateFilter(
-    { range: effectiveRange, from: sp.from, to: sp.to },
-    ctx.currentBranch.timezone,
-    ctx.organization.week_start,
-  );
+  // The outstanding-dues view is "everything still owed", so a date range has
+  // no business narrowing it — and with "Today" as the default it silently hid
+  // every pending payment from an earlier day.
+  const dateFilter = duesOnly
+    ? null
+    : resolvePaymentDateFilter(
+        { range: effectiveRange, from: sp.from, to: sp.to },
+        ctx.currentBranch.timezone,
+        ctx.organization.week_start,
+      );
 
   const supabase = await createClient();
   // Collected/Pending summary tiles are financial reporting and remain
@@ -112,7 +120,8 @@ export default async function PaymentsPage({
   const showFinancials = canSeeFinancialReports(ctx.role);
   const tz = ctx.currentBranch.timezone;
   const branchId = ctx.currentBranch.id;
-  const [{ payments, total }, revenue, staff, paymentGateway] = await withTransientRetry(
+  const todayIso = todayIsoInTimeZone(tz);
+  const [{ payments, total }, revenue, staff, paymentGateway, membershipDues] = await withTransientRetry(
     supabase,
     (client) =>
       Promise.all([
@@ -131,9 +140,23 @@ export default async function PaymentsPage({
           : Promise.resolve(EMPTY_REVENUE),
         listStaffDirectory(client, ctx.organization.id),
         getPaymentGatewayIntegrationSummary(client, ctx.organization.id),
+        // Unpaid membership balances (a "Pay later" sale or a part-payment has
+        // no payment row, so nothing above can find it). A failure here must
+        // not take the whole page down — the transaction list is still right.
+        ctx.role === "owner" || ctx.role === "staff"
+          ? listMembershipDues(client, ctx.organization.id, branchId, ctx.role).catch((error) => {
+              console.error("dashboard/payments: membership dues failed", error);
+              return [];
+            })
+          : Promise.resolve([]),
       ]),
     "dashboard/payments",
   );
+  // Dues have no method and no payment date: a method filter excludes them,
+  // and they only belong on the first page rather than repeating on every one.
+  const showDues = canHandlePayments(ctx.role) && page === 1 && method === null;
+  const visibleDues = showDues ? membershipDues : [];
+  const duesTotalMinor = membershipDues.reduce((sum, d) => sum + d.dueMinor, 0);
   const gatewayConnected = paymentGateway?.status === "connected";
 
   const memberIds = [...new Set(payments.map((p) => p.member_id))];
@@ -187,38 +210,69 @@ export default async function PaymentsPage({
 
   const isOwner = ctx.role === "owner";
 
-  // Rendered here (a plain <Select> dropdown, navigating via the URL) but
-  // handed to TransactionsList so it shares one row with that component's
-  // search box, as the design lays it out.
-  const methodFilterRow = <MethodFilterSelect method={method} />;
-
-  // One row: the date-range dropdown on the left, the custom range form on
-  // the right — wraps to stack (dropdown, then the custom form) on a
-  // narrow/mobile viewport rather than squeezing both onto one unreadable
-  // line.
   // What the From/To calendars start on: only a *valid* applied custom range
   // (dateFilter is null for a malformed one, and already swapped a reversed
   // pair), never raw query-string text a calendar can't render.
   const customFromIso = sp.range === "custom" && dateFilter ? dateFilter.fromIso : "";
   const customToIso = sp.range === "custom" && dateFilter ? dateFilter.toIso : "";
-  const dateFilterRow = (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <DateRangeFilterSelect range={effectiveRange} isCustom={sp.range === "custom"} />
-        </div>
+  // Every filter in ONE row, handed to TransactionsList so it sits beside the
+  // search box: date range, payment method, then the custom From / To / Apply.
+  // The date controls are left out of the outstanding-dues view, where a date
+  // range doesn't apply.
+  const filterControls = (
+    <>
+      {duesOnly ? null : <DateRangeFilterSelect range={effectiveRange} isCustom={sp.range === "custom"} />}
+      <MethodFilterSelect method={method} />
+      {duesOnly ? null : (
         <PaymentDateRangeForm
           key={`${customFromIso}|${customToIso}`}
           initialFrom={customFromIso}
           initialTo={customToIso}
-          today={todayIsoInTimeZone(tz)}
+          today={todayIso}
         />
-      </div>
-      {dateFilter?.wasReversed ? (
-        <p className="text-[11px] text-mute">From/to were reversed — showing {dateFilter.fromIso} to {dateFilter.toIso}.</p>
-      ) : null}
-    </div>
+      )}
+    </>
   );
+
+  const dueItems: DueItem[] = visibleDues.map((d) => {
+    const timing = dueTiming(d.startDate, todayIso);
+    const period = `${formatIsoDateForDisplay(d.startDate)} – ${formatIsoDateForDisplay(d.endDate)}`;
+    return {
+      id: d.subscriptionId,
+      search: `${d.memberName} ${d.planName}`.toLowerCase(),
+      dueMinor: d.dueMinor,
+      currency: d.currency,
+      node: (
+        <Link
+          href={`/dashboard/members/${d.memberId}?branch=${branchId}`}
+          className="flex w-full items-center gap-3.5 border-b border-accent/20 border-l-[3px] border-l-accent px-4 py-3.5 text-left transition-colors last:border-b-0 hover:bg-accent/10 md:px-5 lg:grid lg:grid-cols-[minmax(0,1fr)_132px_150px]"
+          aria-label={`${d.memberName} owes ${formatMinor(d.dueMinor, d.currency)} on ${d.planName}. Open member to record a payment.`}
+        >
+          <span className="flex min-w-0 flex-1 items-center gap-3.5">
+            <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center bg-accent text-[10.5px] font-bold text-paper">
+              {initialsOf(d.memberName)}
+            </span>
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="truncate text-[13.5px] font-bold tracking-[-0.005em]">{d.memberName}</span>
+              <span className="truncate text-[11px] text-mute">
+                {d.planName} · {period} · {formatMinor(d.paidMinor, d.currency)} of {formatMinor(d.agreedPriceMinor, d.currency)} paid
+              </span>
+            </span>
+          </span>
+          <span className="hidden w-fit border-[1.5px] border-accent px-2 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] text-accent lg:block">
+            {timing === "overdue" ? "Overdue" : "Upcoming"}
+          </span>
+          <span className="flex flex-shrink-0 items-center justify-end gap-3.5">
+            <span className="flex flex-col items-end gap-0.5">
+              <span className="text-[14px] font-bold tabular-nums text-accent">{formatMinor(d.dueMinor, d.currency)}</span>
+              <span className="text-[9px] font-bold uppercase tracking-[0.08em] text-accent">Due</span>
+            </span>
+            <NextPageIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute3" aria-hidden />
+          </span>
+        </Link>
+      ),
+    };
+  });
 
   const items: TransactionItem[] = payments.map((p) => {
     const isPending = p.status === "pending_confirmation";
@@ -243,7 +297,11 @@ export default async function PaymentsPage({
       currency: p.currency,
       node: (
         <ReceiptSheet
-          className="flex w-full items-center gap-3.5 border-b border-line px-4 py-3.5 text-left transition-colors last:border-b-0 hover:bg-sand/50 md:px-5 lg:grid lg:grid-cols-[minmax(0,1fr)_132px_150px]"
+          className={`flex w-full items-center gap-3.5 border-b border-line px-4 py-3.5 text-left transition-colors last:border-b-0 md:px-5 lg:grid lg:grid-cols-[minmax(0,1fr)_132px_150px] ${
+            isPending
+              ? "border-l-[3px] border-l-accent bg-accent/[0.06] hover:bg-accent/10"
+              : "hover:bg-sand/50"
+          }`}
           memberName={memberName}
           memberPhone={memberPhones.get(p.member_id) ?? null}
           amountMinor={p.amount_minor}
@@ -318,7 +376,7 @@ export default async function PaymentsPage({
     };
   });
 
-  const periodSummary = dateFilter
+  const baseSummary = dateFilter
     ? `${total} payment${total === 1 ? "" : "s"} · ${dateFilter.label}`
     : payments.length > 0
       ? `${total} payment${total === 1 ? "" : "s"} · ${paymentDateLabel(
@@ -326,10 +384,48 @@ export default async function PaymentsPage({
           tz,
         )} – ${paymentDateLabel(payments[0].paid_at, tz)}`
       : `${total} payment${total === 1 ? "" : "s"}`;
+  const periodSummary =
+    visibleDues.length > 0
+      ? `${baseSummary} · ${visibleDues.length} membership due${visibleDues.length === 1 ? "" : "s"}`
+      : baseSummary;
+
+  const emptyState = (
+    <EmptyState
+      title={
+        duesOnly
+          ? visibleDues.length > 0
+            ? "No payments awaiting confirmation"
+            : "Nothing outstanding"
+          : dateFilter
+            ? "No payments in this range"
+            : method
+              ? "No payments by this method"
+              : "No payments yet"
+      }
+      body={
+        duesOnly
+          ? visibleDues.length > 0
+            ? "Every UPI payment on this branch has been confirmed or rejected."
+            : "Every membership is paid up and no payment is waiting for confirmation."
+          : dateFilter
+            ? `Nothing recorded between ${dateFilter.fromIso} and ${dateFilter.toIso}. Try another range, or clear it.`
+            : method
+              ? "Try another method, or clear the filter."
+              : "Record one from a member's page."
+      }
+    />
+  );
 
   return (
     <div className="flex flex-col gap-6 px-4 py-6 md:gap-7 md:px-8 md:py-9">
-      <RealtimeRefresher table="payments" filter={`branch_id=eq.${ctx.currentBranch.id}`} />
+      {/* A sale or renewal adds (or settles) a membership due without touching
+          `payments` — so the dues list listens to subscriptions as well. */}
+      <RealtimeRefresher
+        subscriptions={[
+          { table: "payments", filter: `branch_id=eq.${ctx.currentBranch.id}` },
+          { table: "member_subscriptions", filter: `branch_id=eq.${ctx.currentBranch.id}` },
+        ]}
+      />
 
       <PageHeader
         eyebrow="Operations"
@@ -373,10 +469,23 @@ export default async function PaymentsPage({
           }}
           items={[
             {
+              // Money not in hand yet: UPI payments awaiting confirmation
+              // PLUS unpaid membership balances. The second half is what the
+              // tile used to miss entirely.
               label: "Pending",
-              value: formatMinor(revenue.pendingMinor, revenue.currency),
-              tone: revenue.pendingMinor > 0 ? "accent" : "positive",
-              note: revenue.pendingMinor > 0 ? "Awaiting confirmation" : "Nothing overdue",
+              value: formatMinor(revenue.pendingMinor + duesTotalMinor, revenue.currency),
+              tone: revenue.pendingMinor + duesTotalMinor > 0 ? "accent" : "positive",
+              note:
+                revenue.pendingMinor + duesTotalMinor > 0
+                  ? [
+                      revenue.pendingCount > 0 ? `${revenue.pendingCount} awaiting confirmation` : null,
+                      membershipDues.length > 0
+                        ? `${membershipDues.length} membership${membershipDues.length === 1 ? "" : "s"} due`
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+                  : "Nothing overdue",
             },
             {
               label: "Payments",
@@ -404,35 +513,18 @@ export default async function PaymentsPage({
         </p>
       )}
 
-      {dateFilterRow}
+      {dateFilter?.wasReversed ? (
+        <p className="-mb-3 text-[11px] text-mute">
+          From/to were reversed — showing {dateFilter.fromIso} to {dateFilter.toIso}.
+        </p>
+      ) : null}
 
-      {payments.length === 0 ? (
-        <>
-          {methodFilterRow}
-          <EmptyState
-            title={
-              duesOnly
-                ? "Nothing outstanding"
-                : dateFilter
-                  ? "No payments in this range"
-                  : method
-                    ? "No payments by this method"
-                    : "No payments yet"
-            }
-            body={
-              duesOnly
-                ? "Every UPI payment on this branch has been confirmed or rejected."
-                : dateFilter
-                  ? `Nothing recorded between ${dateFilter.fromIso} and ${dateFilter.toIso}. Try another range, or clear it.`
-                  : method
-                    ? "Try another method, or clear the filter."
-                    : "Record one from a member's page."
-            }
-          />
-        </>
-      ) : (
-        <TransactionsList items={items} filters={methodFilterRow} />
-      )}
+      <TransactionsList
+        items={items}
+        dueItems={dueItems}
+        filters={filterControls}
+        emptyState={duesOnly && visibleDues.length > 0 ? undefined : emptyState}
+      />
 
       <MembersPager total={total} page={page} pageSize={pageSize} unit="payments" pageSizes={PAGE_SIZES} alwaysShow />
     </div>

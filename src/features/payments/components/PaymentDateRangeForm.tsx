@@ -50,36 +50,36 @@ export function PaymentDateRangeForm({
   }
 
   return (
-    <div className="grid w-full min-w-0 grid-cols-1 items-end gap-2 sm:w-auto sm:grid-cols-[minmax(0,150px)_minmax(0,150px)_auto]">
-      <div className="flex min-w-0 flex-col gap-1">
-        <span className="text-[11px] text-mute">From</span>
-        <DatePicker
-          value={from}
-          onChange={setFrom}
-          max={to && to < today ? to : today}
-          today={today}
-          ariaLabel="From date"
-          placeholder="Start date"
-        />
-      </div>
-      <div className="flex min-w-0 flex-col gap-1">
-        <span className="text-[11px] text-mute">To</span>
-        <DatePicker
-          value={to}
-          onChange={setTo}
-          min={from || undefined}
-          max={today}
-          today={today}
-          ariaLabel="To date"
-          placeholder="End date"
-          align="right"
-        />
-      </div>
+    // No wrapper box: these are direct flex items of the page's single filter
+    // row (`display: contents`), so From / To / Apply sit on the same line as
+    // the search and the two dropdowns and wrap with them. The "From"/"To"
+    // captions are now the placeholders and aria-labels.
+    <div className="contents">
+      <DatePicker
+        className="flex-[1_1_128px] sm:w-[132px] sm:flex-none"
+        value={from}
+        onChange={setFrom}
+        max={to && to < today ? to : today}
+        today={today}
+        ariaLabel="From date"
+        placeholder="From date"
+      />
+      <DatePicker
+        className="flex-[1_1_128px] sm:w-[132px] sm:flex-none"
+        value={to}
+        onChange={setTo}
+        min={from || undefined}
+        max={today}
+        today={today}
+        ariaLabel="To date"
+        placeholder="To date"
+        align="right"
+      />
       <button
         type="button"
         onClick={apply}
         disabled={!ready || unchanged || busy}
-        className="press-scale flex min-h-[36px] w-full items-center justify-center gap-1.5 border-[1.5px] border-ink bg-ink px-3.5 text-[11.5px] font-bold text-paper transition-colors hover:bg-paper hover:text-ink disabled:pointer-events-none disabled:opacity-40 sm:w-auto"
+        className="press-scale flex min-h-[36px] items-center justify-center gap-1.5 border-[1.5px] border-ink bg-ink px-3.5 text-[11.5px] font-bold text-paper transition-colors hover:bg-paper hover:text-ink disabled:pointer-events-none disabled:opacity-40"
       >
         {busy ? <SpinnerIcon size={12} className="animate-spin" aria-hidden /> : null}
         Apply
