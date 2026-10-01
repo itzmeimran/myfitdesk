@@ -1,3 +1,6 @@
+/** All application wall-clock schedules and default date displays use IST. */
+export const APP_TIME_ZONE = "Asia/Kolkata";
+
 /**
  * Converts a wall-clock date (midnight) in `timeZone` to the UTC instant it
  * represents, using only Intl — no timezone-database dependency needed.

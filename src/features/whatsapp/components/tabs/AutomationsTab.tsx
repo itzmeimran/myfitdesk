@@ -217,7 +217,7 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
                 initial={ownerSettings?.daily_brief_enabled ?? true}
                 label="Daily gym brief"
               />
-              <DailyBriefTimeField initial={ownerSettings?.daily_brief_time ?? "08:00:00"} />
+              <DailyBriefTimeField initial={ownerSettings?.daily_brief_time ?? "06:00:00"} />
             </div>
           }
           description="A timezone-aware morning summary of yesterday's activity and today's actions. Requires a positive WhatsApp balance, but deducts no customer credits."

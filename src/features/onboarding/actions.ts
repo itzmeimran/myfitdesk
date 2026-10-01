@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { APP_TIME_ZONE } from "@/core/dates/timezone";
 import { z } from "zod";
 import { createClient } from "@/core/db/server-client";
 import { slugify } from "@/core/text/slugify";
@@ -32,14 +33,6 @@ const finishSignupSchema = z.object({
   state: labelField("Select a state."),
   city: labelField("Select a city."),
   postalCode: z.string().trim().regex(/^[0-9]{6}$/, "Enter 6 digits."),
-  // Detected client-side (Intl.DateTimeFormat().resolvedOptions().timeZone)
-  // and sent along as plain, unvalidated-beyond-non-empty text — the browser
-  // is the one authority for "what timezone is this person actually in",
-  // and the value already comes from a closed set the runtime itself
-  // produces, not something typed. Falls back to the DB column's own
-  // 'Asia/Kolkata' default when a client sends nothing (an old app build,
-  // or a browser where Intl detection failed).
-  timezone: z.string().trim().max(MAX.label).nullish(),
 });
 
 export type FinishSignupState = { error: string | null };
@@ -68,7 +61,6 @@ export async function completeGymSignup(
     state: formData.get("state"),
     city: formData.get("city"),
     postalCode: formData.get("postalCode"),
-    timezone: formData.get("timezone"),
   });
 
   if (!parsed.success) {
@@ -169,7 +161,6 @@ export async function completeGymSignup(
   // account — the org and membership already exist; they can retry the
   // logo once from Settings (still open at this point, since the profile
   // update below hasn't set it yet).
-  const timezone = parsed.data.timezone?.trim() || null;
   const { error: profileError } = await supabase
     .from("organizations")
     .update({
@@ -184,11 +175,8 @@ export async function completeGymSignup(
       // object key — every reader of this column (GymLogoUpload, emails)
       // renders it directly as an <img src>/href with no resolution step.
       ...(uploadError || !uploadedLogoUrl ? {} : { logo_url: uploadedLogoUrl }),
-      // Detected client-side from the browser's own Intl data (see the
-      // schema comment above) — a real improvement over the DB column's
-      // hardcoded 'Asia/Kolkata' default for every gym outside IST, and
-      // editable later from Settings same as everything else here.
-      ...(timezone ? { default_timezone: timezone } : {}),
+      // Every gym uses IST, regardless of the owner's browser timezone.
+      default_timezone: APP_TIME_ZONE,
     })
     .eq("id", orgId);
 

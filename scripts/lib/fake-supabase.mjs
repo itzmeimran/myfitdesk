@@ -63,6 +63,10 @@ class Query {
   }
   not(column, operator, value) {
     if (operator === "is" && value === null) return this.#push((row) => row[column] != null);
+    if (operator === "in" && typeof value === "string" && /^\([^()]*\)$/.test(value)) {
+      const excluded = value.slice(1, -1).split(",").map((item) => item.trim().replace(/^"|"$/g, ""));
+      return this.#push((row) => row[column] != null && !excluded.includes(String(row[column])));
+    }
     throw new Error(`fake-supabase: unsupported not(${operator})`);
   }
   /** PostgREST's `.or("a.is.null,b.lte.<iso>")` — matches a row if ANY of

@@ -24,7 +24,6 @@ const inputClass = (hasError: boolean) =>
 
 export function GymProfileForm({
   name,
-  timezone,
   currency,
   contactPhone,
   contactEmail,
@@ -106,7 +105,7 @@ export function GymProfileForm({
             Timezone
             <RequiredMark />
           </span>
-          <input name="timezone" defaultValue={timezone} required className={inputClass(!!errors.timezone)} />
+          <span className="py-2.5 text-[13px]">Indian Standard Time (IST) · UTC+05:30</span>
         </label>
         <label className="flex flex-col gap-1.5">
           <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">

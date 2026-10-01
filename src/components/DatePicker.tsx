@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { todayIsoDate } from "@/core/dates/add-days";
 import { CalendarIcon, NextPageIcon, PrevPageIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
@@ -190,7 +191,7 @@ export function DatePicker({
 /** The month the calendar opens on: the chosen date's, else today's, else the
  * current month — never an empty string, which would render "Invalid Date". */
 function initialMonth(value: string, today?: string): string {
-  return (value || today || new Date().toISOString().slice(0, 10)).slice(0, 7);
+  return (value || today || todayIsoDate()).slice(0, 7);
 }
 
 function buildMonthCells(monthIso: string): Array<string | null> {
@@ -212,17 +213,17 @@ function shiftMonth(monthIso: string, amount: number): string {
 }
 
 function formatMonth(monthIso: string): string {
-  return new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric" }).format(
+  return new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }).format(
     new Date(`${monthIso}-01T12:00:00.000Z`),
   );
 }
 
 function formatTriggerDate(dateIso: string): string {
-  return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }).format(
+  return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(
     new Date(`${dateIso}T12:00:00.000Z`),
   );
 }
 
 function formatFullDate(dateIso: string): string {
-  return new Intl.DateTimeFormat("en-IN", { dateStyle: "long" }).format(new Date(`${dateIso}T12:00:00.000Z`));
+  return new Intl.DateTimeFormat("en-IN", { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${dateIso}T12:00:00.000Z`));
 }

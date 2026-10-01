@@ -136,5 +136,5 @@ function StatusRow({ status }: { status: WhatsAppMessageRow["status"] }) {
 
 function formatTimestamp(iso: string | null): string {
   if (!iso) return "—";
-  return new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+  return new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" });
 }

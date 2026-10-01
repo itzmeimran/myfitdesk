@@ -67,9 +67,9 @@ export function formatValue(value: unknown, field?: string, record?: Record<stri
     return formatMinorTrimmed(value, typeof record?.currency === "string" ? record.currency : "INR");
   }
   if (typeof value === "string" && field && /(?:_date|_on)$/.test(field)) {
-    const date = new Date(`${value}T00:00:00`);
+    const date = new Date(`${value}T00:00:00Z`);
     if (!Number.isNaN(date.getTime())) {
-      return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(date);
+      return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(date);
     }
   }
   if (typeof value === "string" && field && /(?:_at)$/.test(field)) {
@@ -92,6 +92,7 @@ export function formatValue(value: unknown, field?: string, record?: Record<stri
 export function formatTimestamp(iso: string): string {
   try {
     return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
       day: "numeric",
       month: "short",
       year: "numeric",

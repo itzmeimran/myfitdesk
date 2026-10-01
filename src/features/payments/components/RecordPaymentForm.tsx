@@ -8,21 +8,16 @@ import {
 import type { PaymentTarget } from "@/features/payments/payment-target";
 import type { MemberPaymentContext } from "@/features/payments/payment-context";
 import { termEndDate } from "@/core/membership/renewal";
-import { formatIsoDateForDisplay } from "@/core/dates/add-days";
+import { formatIsoDateForDisplay, todayIsoDate } from "@/core/dates/add-days";
 import { formatMinor, toMinorUnits } from "@/core/money/format";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { CardIcon } from "@/core/ui/icons";
 
 const initialState: RecordMemberPaymentState = { error: null };
 
-/** Today's date, "YYYY-MM-DD", in the browser's own local timezone — the
- * person filling this form is presumably at (or near) the branch, so the
- * browser's own clock is the right default/max for the date picker. The
- * server re-validates against the member's actual branch timezone
- * (resolvePaidAtInstant), so this is only ever a UX convenience, never the
- * authoritative check. */
+/** Today's IST date, independent of the browser or server timezone. */
 function todayForDateInput(): string {
-  return new Date().toLocaleDateString("en-CA");
+  return todayIsoDate();
 }
 
 const METHODS = [

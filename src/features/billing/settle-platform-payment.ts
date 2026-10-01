@@ -200,7 +200,7 @@ export async function settlePlatformPayment(
 }
 
 function formatReceiptDate(date: Date): string {
-  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return date.toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" });
 }
 
 /** Sends the "your package is active" receipt to the owner who paid (or,

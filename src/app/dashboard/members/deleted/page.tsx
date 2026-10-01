@@ -55,7 +55,7 @@ export default async function DeletedMembersPage({
                 <span className="truncate text-[13px] font-bold">{m.name}</span>
                 <span className="text-[10.5px] text-mute">
                   {m.phone ?? "no phone"} · archived{" "}
-                  {new Date(m.deletedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
+                  {new Date(m.deletedAt).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" })}
                 </span>
               </div>
               <form action={restoreMember}>

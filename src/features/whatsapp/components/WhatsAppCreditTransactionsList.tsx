@@ -28,7 +28,7 @@ export function WhatsAppCreditTransactionsList({ transactions }: { transactions:
             <div className="flex flex-col gap-0.5">
               <span className="text-[12.5px] font-bold">{REASON_LABEL[tx.reason]}</span>
               <span className="text-[11px] text-mute">
-                {new Date(tx.createdAt).toLocaleString("en-IN", {
+                {new Date(tx.createdAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata",
                   day: "numeric",
                   month: "short",
                   year: "numeric",

@@ -2,6 +2,11 @@ import { INACTIVITY_MILESTONES } from "./config";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Meta text parameters cannot contain line breaks, tabs or repeated spaces. */
+export function ownerTemplateParameter(value: string): string {
+  return value.replace(/(?:\r?\n)+/g, " • ").replace(/\s+/g, " ").trim() || "—";
+}
+
 export function localDateParts(now: Date, timeZone: string): { date: string; minutes: number } {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone,

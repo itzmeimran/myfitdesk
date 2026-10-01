@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import { completeGymSignup, type FinishSignupState } from "@/features/onboarding/actions";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { ButtonLabel } from "@/components/ButtonLabel";
@@ -46,29 +46,6 @@ export function FinishSignupForm({
   const [selectedState, setSelectedState] = useState("");
   const [selectedCity, setSelectedCity] = useState("");
   const [pincode, setPincode] = useState("");
-
-  // Detected once, client-side only — Intl.DateTimeFormat is a browser API,
-  // so this can't run during the server render. Display-only per the spec
-  // ("allow users to change this later inside Settings, not onboarding");
-  // the value still rides along as a hidden field so a gym outside IST
-  // doesn't silently inherit the DB column's 'Asia/Kolkata' default (see
-  // completeGymSignup's own comment on this field).
-  const [detectedTimezone, setDetectedTimezone] = useState<string | null>(null);
-  useEffect(() => {
-    // Deliberately not a useState lazy initializer: that would run during
-    // the server render too (Node's own timezone, not the visitor's), and
-    // differ from the client's real value on hydration — a mismatch error
-    // for zero benefit, since nothing here needs the value before paint.
-    let detected: string | null;
-    try {
-      detected = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    } catch {
-      detected = null;
-    }
-    // One-time client-only browser API read, not a value derivable during render.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setDetectedTimezone(detected);
-  }, []);
 
   function handleLogoChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0] ?? null;
@@ -122,8 +99,6 @@ export function FinishSignupForm({
 
   return (
     <form action={formAction} encType="multipart/form-data" className="flex flex-col gap-6 p-6">
-      {detectedTimezone ? <input type="hidden" name="timezone" value={detectedTimezone} /> : null}
-
       <div className="flex flex-col gap-4">
         <span className={sectionLabelClass}>Gym details</span>
 
@@ -339,9 +314,7 @@ export function FinishSignupForm({
         </label>
 
         <p className="text-[10.5px] text-mute3">
-          Timezone detected automatically
-          {detectedTimezone ? <span className="font-semibold text-mute"> — {detectedTimezone}</span> : null}. You
-          can change this later in Settings.
+          All dates, reports and scheduled messages use Indian Standard Time (IST).
         </p>
       </div>
 

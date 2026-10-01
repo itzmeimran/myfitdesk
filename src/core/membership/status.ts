@@ -1,3 +1,5 @@
+import { APP_TIME_ZONE, zonedDayIso } from "@/core/dates/timezone";
+
 export type MembershipStatus = "Active" | "Expiring" | "Expired" | "Frozen" | "No plan";
 
 /** How many days out a still-live membership counts as "expiring soon". */
@@ -61,10 +63,10 @@ export function todayIsoInTimeZone(timeZone: string): string {
   }).format(new Date());
 }
 
-/** UTC fallback for the few call sites with no branch/org timezone in hand.
+/** IST fallback for the few call sites with no branch/org timezone in hand.
  * Prefer `todayIsoInTimeZone` wherever a timezone is available. */
-export function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
+export function todayIsoDate(now: Date = new Date()): string {
+  return zonedDayIso(now, APP_TIME_ZONE);
 }
 
 export function addDaysIso(iso: string, days: number): string {

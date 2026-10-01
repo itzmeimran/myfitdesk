@@ -1,3 +1,5 @@
+import { APP_TIME_ZONE, zonedDayIso } from "./timezone";
+
 /** Adds `days` to an ISO date string ("YYYY-MM-DD"), returning an ISO date
  * string. Pure calendar-day arithmetic — no timezone, matching the `date`
  * (not `timestamptz`) columns this operates on. */
@@ -21,8 +23,8 @@ export function addMonthsToIsoDate(isoDate: string, months: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-export function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
+export function todayIsoDate(now: Date = new Date()): string {
+  return zonedDayIso(now, APP_TIME_ZONE);
 }
 
 /** Formats an ISO date string ("YYYY-MM-DD") for display in server-rendered

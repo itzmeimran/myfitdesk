@@ -252,7 +252,7 @@ function messageLabel(templateName: string | null): string {
 }
 
 function formatDate(date: string): string {
-  return new Intl.DateTimeFormat("en-IN", { dateStyle: "long" }).format(new Date(`${date}T12:00:00.000Z`));
+  return new Intl.DateTimeFormat("en-IN", { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${date}T12:00:00.000Z`));
 }
 
 function formatTime(instant: string, timeZone: string): string {

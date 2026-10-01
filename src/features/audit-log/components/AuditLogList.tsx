@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { APP_TIME_ZONE, zonedDayIso } from "@/core/dates/timezone";
 import { AsyncButton } from "@/components/AsyncButton";
 import { EmptyState } from "@/components/EmptyState";
 import { KpiBand } from "@/components/KpiBand";
@@ -64,11 +65,7 @@ function actorName(entry: AuditLogEntry, actorNames: Record<string, string>): st
 
 function dayKey(iso: string): string {
   const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? iso : `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-}
-
-function startOfDay(date: Date): Date {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  return Number.isNaN(date.getTime()) ? iso : zonedDayIso(date, APP_TIME_ZONE);
 }
 
 function dayLabel(iso: string): string {
@@ -76,20 +73,23 @@ function dayLabel(iso: string): string {
   if (Number.isNaN(date.getTime())) return "Earlier";
 
   const now = new Date();
-  const daysAgo = Math.round((startOfDay(now).getTime() - startOfDay(date).getTime()) / 86_400_000);
+  const todayIso = zonedDayIso(now, APP_TIME_ZONE);
+  const dateIso = zonedDayIso(date, APP_TIME_ZONE);
+  const daysAgo = Math.round((Date.parse(`${todayIso}T00:00:00Z`) - Date.parse(`${dateIso}T00:00:00Z`)) / 86_400_000);
   if (daysAgo === 0) return "Today";
   if (daysAgo === 1) return "Yesterday";
   return new Intl.DateTimeFormat("en-GB", {
+    timeZone: APP_TIME_ZONE,
     day: "numeric",
     month: "long",
-    year: date.getFullYear() === now.getFullYear() ? undefined : "numeric",
+    year: dateIso.slice(0, 4) === todayIso.slice(0, 4) ? undefined : "numeric",
   }).format(date);
 }
 
 function timeLabel(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
-  return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" }).format(date);
+  return new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: APP_TIME_ZONE }).format(date);
 }
 
 function changeSummary(entry: AuditLogEntry): string {

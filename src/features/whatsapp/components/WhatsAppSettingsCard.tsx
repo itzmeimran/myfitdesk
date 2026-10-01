@@ -85,7 +85,7 @@ export function WhatsAppSettingsCard({
             label="Connected"
             value={
               integration?.connectedAt
-                ? new Date(integration.connectedAt).toLocaleDateString("en-GB", {
+                ? new Date(integration.connectedAt).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata",
                     day: "numeric",
                     month: "short",
                     year: "numeric",

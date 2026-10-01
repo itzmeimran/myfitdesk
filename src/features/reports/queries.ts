@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { addDaysIso } from "@/core/membership/status";
+import { todayIsoDate } from "@/core/dates/add-days";
 import { startOfZonedDayUtcIso, zonedDayIso } from "@/core/dates/timezone";
 import { isMissingTableError } from "@/core/db/missing-table";
 import { methodLabel } from "@/features/payments/method-label";
@@ -246,8 +247,8 @@ async function fetchInventorySnapshot(
   if (!data || data.length === 0) return null;
 
   const active = data.filter((p) => p.status === "active");
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const horizonIso = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+  const todayIso = todayIsoDate();
+  const horizonIso = addDaysIso(todayIso, 30);
 
   return {
     totalProducts: active.length,

@@ -20,6 +20,7 @@ const {
   isWithinDeliveryWindow,
   localDateParts,
   ownerNotificationKeys,
+  ownerTemplateParameter,
   subscriptionReminderStage,
   subscriptionReminderStatus,
 } = await import("@/features/owner-notifications/rules");
@@ -129,6 +130,24 @@ test("subscription reminders occur only at 3, 2, 1 and 0 local days", () => {
   assert.equal(calendarDayDifference("2026-09-27", "2026-09-30"), 3);
 });
 
+test("IST test and morning schedules never send before the selected time", () => {
+  assert.equal(isWithinDeliveryWindow(new Date("2026-10-01T07:29:59Z"), "Asia/Kolkata", "13:00:00"), false);
+  assert.equal(isWithinDeliveryWindow(new Date("2026-10-01T07:30:00Z"), "Asia/Kolkata", "13:00:00"), true);
+  assert.equal(isWithinDeliveryWindow(new Date("2026-10-01T08:30:00Z"), "Asia/Kolkata", "13:00:00"), false);
+  assert.equal(isWithinDeliveryWindow(new Date("2026-10-02T00:30:00Z"), "Asia/Kolkata", "06:00:00"), true);
+});
+
+test("brief summary parameters preserve sections without Meta-invalid whitespace", () => {
+  assert.equal(ownerTemplateParameter("Collections: ₹500\n\nNew members: 2\t    paid"), "Collections: ₹500 • New members: 2 paid");
+  assert.equal(ownerTemplateParameter("   "), "—");
+});
+
+await asyncTest("default dates roll over at IST midnight even on a UTC host", async () => {
+  const { todayIsoDate } = await import("@/core/dates/add-days");
+  assert.equal(todayIsoDate(new Date("2026-09-30T18:29:59Z")), "2026-09-30");
+  assert.equal(todayIsoDate(new Date("2026-09-30T18:30:00Z")), "2026-10-01");
+});
+
 test("credit alerts choose one most-urgent band and recharge changes the cycle key", () => {
   const thresholds = [100, 50, 20, 0];
   assert.equal(currentCreditThreshold(101, thresholds), null);
@@ -168,6 +187,8 @@ let liveTemplateStatus = "APPROVED";
 let liveTemplateCategory = "UTILITY";
 let sentMessageCount = 0;
 let lastSendRequestBody = null;
+let liveTemplateParameterFormat = "POSITIONAL";
+let liveTemplateBody = "Owner update";
 globalThis.fetch = async (url, init = {}) => {
   const href = String(url);
   if (href.includes("/message_templates?")) {
@@ -181,8 +202,8 @@ globalThis.fetch = async (url, init = {}) => {
           status: liveTemplateStatus,
           category: liveTemplateCategory,
           language: "en",
-          parameter_format: "POSITIONAL",
-          components: [{ type: "BODY", text: "Owner update" }],
+          parameter_format: liveTemplateParameterFormat,
+          components: [{ type: "BODY", text: liveTemplateBody }],
         }],
       }),
     };
@@ -360,6 +381,30 @@ test("signed status payloads retain opaque queue-row reconciliation data", () =>
     }],
   });
   assert.equal(statuses[0].callbackData, "8b31e8da-dd56-4dbc-989d-dd68ad20e276");
+});
+
+await asyncTest("daily briefs send valid summary parameters for named and positional templates", async () => {
+  try {
+    for (const format of ["NAMED", "POSITIONAL"]) {
+      liveTemplateParameterFormat = format;
+      liveTemplateBody = format === "NAMED"
+        ? "{{owner_name}} {{gym_name}} {{summary_date}} {{yesterday_summary}} {{today_summary}}"
+        : "{{1}} {{2}} {{3}} {{4}} {{5}}";
+      const db = dispatchSeed({
+        payments: [{ organization_id: "org-a", status: "succeeded", amount_minor: 50000, paid_at: "2026-09-26T09:00:00Z" }],
+        expenses: [{ organization_id: "org-a", expense_date: "2026-09-26", total_amount_minor: 10000 }],
+      });
+      await dispatchOwnerNotificationToMeta(db, queuedRow("daily_breif", { localDate: "2026-09-27", timeZone: "Asia/Kolkata" }));
+      const parameters = lastSendRequestBody.template.components.find(c => c.type === "body").parameters;
+      assert.equal(parameters.length, 5);
+      for (const parameter of parameters) assert.doesNotMatch(parameter.text, /[\n\r\t]| {5}/);
+      assert.match(parameters[3].text, /Collections:.* • .*Expenses:/);
+      if (format === "NAMED") assert.equal(parameters[3].parameter_name, "yesterday_summary");
+    }
+  } finally {
+    liveTemplateParameterFormat = "POSITIONAL";
+    liveTemplateBody = "Owner update";
+  }
 });
 
 console.log("\nAll owner automation edge-matrix checks passed.\n");

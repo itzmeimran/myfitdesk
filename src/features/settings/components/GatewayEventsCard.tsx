@@ -84,6 +84,7 @@ export function GatewayEventsCard({ events }: { events: UnresolvedGatewayEvent[]
 function formatReceived(iso: string): string {
   try {
     return new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
       day: "numeric",
       month: "short",
       hour: "2-digit",

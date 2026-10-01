@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef } from "react";
+import { todayIsoDate } from "@/core/dates/add-days";
 import { createExpense, type ExpenseFormState } from "../actions";
 import { ExpenseFieldset } from "./ExpenseFieldset";
 import { ButtonLabel } from "@/components/ButtonLabel";
@@ -31,7 +32,7 @@ export function AddExpenseForm({
   return (
     <form ref={formRef} action={formAction} className="flex flex-col gap-3">
       <ExpenseFieldset
-        defaults={{ category: "", amountRupees: "", gstEnabled: false, gstPercent: "", expenseDate: new Date().toISOString().slice(0, 10), vendor: "", paymentMethod: "", description: "", notes: "" }}
+        defaults={{ category: "", amountRupees: "", gstEnabled: false, gstPercent: "", expenseDate: todayIsoDate(), vendor: "", paymentMethod: "", description: "", notes: "" }}
         staffOptions={staffOptions}
       />
 

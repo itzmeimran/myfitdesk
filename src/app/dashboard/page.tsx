@@ -352,7 +352,7 @@ async function OverviewStats({
                         <span className="truncate text-[13px] font-bold">{m.name}</span>
                         <span className="text-[10.5px] text-mute">
                           {m.plan} · ends{" "}
-                          {new Date(m.endsOn).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+                          {new Date(m.endsOn).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" })}
                         </span>
                       </span>
                     </Link>

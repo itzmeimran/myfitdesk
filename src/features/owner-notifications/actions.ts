@@ -52,7 +52,7 @@ export async function setOwnerAutomationPreference(
 ): Promise<SetOwnerAutomationPreferenceResult> {
   const parsed = ownerPreferenceSchema.safeParse(input);
   if (!parsed.success) {
-    return { error: input.key === "dailyBriefTime" ? "Choose a valid morning delivery time." : "That setting isn't valid." };
+    return { error: input.key === "dailyBriefTime" ? "Choose a valid delivery time in IST." : "That setting isn't valid." };
   }
   const ctx = await getSessionContext();
   if (ctx.role !== "owner") return { error: "Only an owner can change these automations." };

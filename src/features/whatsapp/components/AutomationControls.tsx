@@ -225,19 +225,17 @@ export function ReminderDaysField({ initial, disabled }: { initial: number; disa
 export function DailyBriefTimeField({ initial }: { initial: string }) {
   const { raw, setRaw, status, commit } = useCommitOnBlur<string>(
     initial.slice(0, 5),
-    (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v) && v >= "04:00" && v <= "12:00",
+    (v) => /^([01]\d|2[0-3]):[0-5]\d$/.test(v),
     String,
     (time) => setOwnerAutomationPreference({ key: "dailyBriefTime", value: time }),
-    "Choose a time between 04:00 and 12:00.",
+    "Choose a valid delivery time in IST.",
   );
   return (
     <label className="flex flex-col gap-1.5">
-      <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Delivery time</span>
+      <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Delivery time (IST)</span>
       <span className="flex items-center gap-3">
         <input
           type="time"
-          min="04:00"
-          max="12:00"
           value={raw}
           onChange={(e) => setRaw(e.target.value)}
           onBlur={commit}
@@ -249,7 +247,7 @@ export function DailyBriefTimeField({ initial }: { initial: string }) {
         />
         <StatusText status={status} />
       </span>
-      <span className="text-[10.5px] text-mute">Uses your gym timezone. One brief per local calendar date.</span>
+      <span className="text-[10.5px] text-mute">Uses IST. One brief per calendar date.</span>
     </label>
   );
 }

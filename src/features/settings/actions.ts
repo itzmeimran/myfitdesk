@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { APP_TIME_ZONE } from "@/core/dates/timezone";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
@@ -23,7 +24,6 @@ import { gymLogoKey, uploadGymLogoObject, deleteGymLogoObject } from "@/core/sto
 // null, can still fill them in once from this same form.
 const updateGymProfileSchema = z.object({
   name: labelField("Name this gym.").nullish(),
-  timezone: z.string().trim().min(1, "Enter a timezone.").max(64, "That isn't a timezone."),
   currency: z
     .string()
     .trim()
@@ -56,7 +56,6 @@ export async function updateGymProfile(
 ): Promise<UpdateGymProfileState> {
   const parsed = updateGymProfileSchema.safeParse({
     name: formData.get("name"),
-    timezone: formData.get("timezone"),
     currency: formData.get("currency"),
     contactPhone: formData.get("contactPhone"),
     contactEmail: formData.get("contactEmail"),
@@ -164,7 +163,7 @@ export async function updateGymProfile(
   // set for the first time" and is safe to include. Every other field is
   // ordinary and always included.
   const update: Database["public"]["Tables"]["organizations"]["Update"] = {
-    default_timezone: parsed.data.timezone,
+    default_timezone: APP_TIME_ZONE,
     default_currency: parsed.data.currency,
     contact_phone: contactPhoneE164,
     contact_email: parsed.data.contactEmail,

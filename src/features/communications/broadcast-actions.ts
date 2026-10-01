@@ -700,7 +700,7 @@ export async function scheduleGroupWhatsAppBroadcast(input: {
   return {
     ok: true,
     runId: run.id,
-    message: `Scheduled a broadcast to ${group.name} for ${scheduledAt.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}.`,
+    message: `Scheduled a broadcast to ${group.name} for ${scheduledAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })}.`,
   };
 }
 

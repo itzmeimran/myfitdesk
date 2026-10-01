@@ -19,7 +19,7 @@ import {
 import type { WhatsAppMessageCategory } from "@/features/whatsapp/credits";
 import { buildDailyBrief } from "./daily-brief";
 import { isOwnerNotificationType, OWNER_NOTIFICATION_TEMPLATES, type OwnerNotificationType } from "./config";
-import { calendarDayDifference, localDateParts, ownerDisplayName } from "./rules";
+import { calendarDayDifference, localDateParts, ownerDisplayName, ownerTemplateParameter } from "./rules";
 
 type Client = SupabaseClient<Database>;
 
@@ -134,7 +134,7 @@ function bindTemplateValues(
         `The approved ${template.name} template uses unsupported named parameters: ${missing.join(", ")}.`,
       );
     }
-    return { named: Object.fromEntries(names.map((name) => [name, values[name]])), positional: null };
+    return { named: Object.fromEntries(names.map((name) => [name, ownerTemplateParameter(values[name])])), positional: null };
   }
 
   const expected = getTemplateBodyParameterCount(template);
@@ -145,7 +145,7 @@ function bindTemplateValues(
       `The approved ${template.name} template expects ${expected} values; ${order.length} are configured.`,
     );
   }
-  return { named: null, positional: order.slice(0, expected).map((name) => values[name] ?? "—") };
+  return { named: null, positional: order.slice(0, expected).map((name) => ownerTemplateParameter(values[name] ?? "—")) };
 }
 
 async function buildValues(

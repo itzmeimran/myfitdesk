@@ -130,7 +130,7 @@ export default async function NotificationsPage({
                     {m.name} — membership expiring
                   </span>
                   <span className="truncate text-[11px] text-mute">
-                    {m.plan} · ends {new Date(m.endsOn).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+                    {m.plan} · ends {new Date(m.endsOn).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" })}
                   </span>
                 </span>
                 <span className="whitespace-nowrap bg-accent/8 px-1.5 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] text-accent">
