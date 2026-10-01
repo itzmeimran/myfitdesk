@@ -25,8 +25,9 @@
     "test:overview-alerts": "node --import ./scripts/test-server-hooks.mjs scripts/test-overview-alerts.mjs",
     "test:r2-storage": "node --import ./scripts/test-server-hooks.mjs scripts/test-r2-storage.mjs",
     "test:api-monitor": "node --import ./scripts/test-server-hooks.mjs scripts/test-api-monitor.mjs",
+    "test:broadcast-ui": "node --experimental-strip-types --import ./scripts/test-server-hooks.mjs scripts/test-broadcast-ui.mjs",
     "test:membership-access": "node --experimental-strip-types scripts/test-membership-access.mjs",
-    "test": "npm run test:membership-access && npm run test:renewal && npm run test:payment-flow && npm run test:billing-status && npm run test:whatsapp && npm run test:whatsapp-auto && npm run test:whatsapp-managed && npm run test:whatsapp-owner && npm run test:whatsapp-overview && npm run test:overview-alerts && npm run test:r2-storage && npm run test:api-monitor"
+    "test": "npm run test:membership-access && npm run test:renewal && npm run test:payment-flow && npm run test:billing-status && npm run test:whatsapp && npm run test:whatsapp-auto && npm run test:whatsapp-managed && npm run test:whatsapp-owner && npm run test:whatsapp-overview && npm run test:overview-alerts && npm run test:r2-storage && npm run test:api-monitor && npm run test:broadcast-ui"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1127.0",

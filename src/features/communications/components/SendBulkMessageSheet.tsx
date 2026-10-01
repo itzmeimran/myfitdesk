@@ -68,7 +68,7 @@ export function SendBulkMessageSheet({
   const pollingRef = useRef(false);
 
   // The parent only mounts this component while a category is actually
-  // open (see BulkCommunicationsBoard's `{openCategory ? <...> : null}`)
+  // open (see QuickReminders's `{open ? <...> : null}`)
   // rather than toggling an `open` prop on a permanently-mounted instance,
   // so every open is a fresh mount — the useState initializers above already
   // give a clean "confirm" step, no need to reset anything in an effect.

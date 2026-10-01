@@ -76,3 +76,37 @@ export function zonedDayIso(instant: string | Date, timeZone: string): string {
     day: "2-digit",
   }).format(date);
 }
+
+/** How far `timeZone`'s wall clock is ahead of UTC at `instantMs`, in ms. */
+function zoneOffsetMs(instantMs: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(new Date(instantMs));
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+  const wallAsUtc = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+  return wallAsUtc - Math.floor(instantMs / 1000) * 1000;
+}
+
+/**
+ * The UTC instant at which the wall clock in `timeZone` reads `dateIso`
+ * ("YYYY-MM-DD") `time` ("HH:MM", 24h) — what a gym owner means by "9:00 AM
+ * on 2 Oct" when the gym is not in the browser's own timezone. Offset is read
+ * twice so a time that sits across a DST change still lands on the right side.
+ */
+export function zonedDateTimeToUtc(dateIso: string, time: string, timeZone: string): Date {
+  const [year, month, day] = dateIso.split("-").map(Number);
+  const [hour, minute] = time.split(":").map(Number);
+  const guess = Date.UTC(year, month - 1, day, hour, minute);
+  const first = zoneOffsetMs(guess, timeZone);
+  let instant = guess - first;
+  const second = zoneOffsetMs(instant, timeZone);
+  if (second !== first) instant = guess - second;
+  return new Date(instant);
+}

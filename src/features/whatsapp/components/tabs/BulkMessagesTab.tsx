@@ -4,7 +4,7 @@ import {
   summarizeBulkCandidates,
   getBulkMessageTemplates,
   getChannelAvailability,
-  listRecentBulkRuns,
+  listBroadcastActivity,
   listCommunicationGroups,
   listBranchMembersForBroadcast,
   type BulkCategoryCounts,
@@ -16,21 +16,24 @@ import {
 } from "@/features/communications/queries";
 import { getWhatsAppCreditSummary, getWhatsAppCreditRate } from "@/features/whatsapp/credits";
 import { WHATSAPP_TEMPLATES } from "@/features/whatsapp/templates";
-import { BulkCommunicationsBoard } from "@/features/communications/components/BulkCommunicationsBoard";
+import { TemplatesEditor } from "@/features/communications/components/TemplatesEditor";
+import { BroadcastWorkspace } from "@/features/communications/components/broadcast/BroadcastWorkspace";
 import type { BulkReminderCategory } from "@/core/membership/status";
 import { WarningIcon } from "@/core/ui/icons";
 import { EmptyState } from "@/components/EmptyState";
+import { SectionHeading } from "@/components/SectionHeading";
 import { getLiveWhatsAppTemplateCatalog, type LiveWhatsAppTemplate } from "@/features/whatsapp/live-templates";
-import { BroadcastGroupsPanel } from "@/features/communications/components/BroadcastGroupsPanel";
 
 type BulkMessagesData = {
   counts: Record<BulkReminderCategory, BulkCategoryCounts>;
   templates: BulkMessageTemplates;
   availability: ChannelAvailability;
-  recentRuns: BulkRunRow[];
+  upcoming: BulkRunRow[];
+  history: BulkRunRow[];
   whatsappCredits: { balance: number; rate: number };
   groups: CommunicationGroup[];
   broadcastMembers: BroadcastMember[];
+  broadcastMembersTruncated: boolean;
   broadcastTemplates: LiveWhatsAppTemplate[];
   broadcastTemplateError: string | null;
 };
@@ -51,13 +54,13 @@ async function loadBulkMessagesData(
 ): Promise<LoadResult> {
   try {
     const supabase = await createClient();
-    const [candidatesByCategory, templates, availability, recentRuns, groups, memberAudience, liveCatalog] = await Promise.all([
+    const [candidatesByCategory, templates, availability, activity, groups, memberAudience, liveCatalog] = await Promise.all([
       listBulkReminderCandidates(supabase, organizationId, branchId, branchTimezone, gracePeriodDays),
       getBulkMessageTemplates(supabase, organizationId),
       getChannelAvailability(supabase, organizationId),
-      listRecentBulkRuns(supabase, organizationId),
+      listBroadcastActivity(supabase, organizationId, branchId),
       listCommunicationGroups(supabase, organizationId, branchId),
-      listBranchMembersForBroadcast(supabase, organizationId, branchId),
+      listBranchMembersForBroadcast(supabase, organizationId, branchId, branchTimezone, gracePeriodDays),
       getLiveWhatsAppTemplateCatalog(supabase, organizationId),
     ]);
 
@@ -79,12 +82,18 @@ async function loadBulkMessagesData(
         counts,
         templates,
         availability,
-        recentRuns,
+        upcoming: activity.upcoming,
+        history: activity.history,
         whatsappCredits: { balance, rate: utilityRate },
         groups,
         broadcastMembers: memberAudience.members,
+        broadcastMembersTruncated: memberAudience.truncated,
+        // Every template, not just the sendable ones: the composer lists the
+        // rest with their status and the reason they can't be used, rather
+        // than leaving an owner to wonder where a template went. Authentication
+        // templates (one-time codes) are never a broadcast, so they're omitted.
         broadcastTemplates: liveCatalog.ok
-          ? liveCatalog.templates.filter((template) => template.status === "APPROVED" && template.sendableByMyFitDesk)
+          ? liveCatalog.templates.filter((template) => template.category !== "authentication")
           : [],
         broadcastTemplateError: liveCatalog.ok ? null : liveCatalog.error,
       },
@@ -95,15 +104,13 @@ async function loadBulkMessagesData(
 }
 
 /**
- * Bulk Messages, as a WhatsApp module tab rather than its own route
- * (previously /dashboard/communications, which now redirects here — see
- * next.config.ts). Same feature underneath (src/features/communications/),
- * moved and hardened rather than rebuilt: this is the exact screen spec
- * section 8 reported as showing a generic error, and both the
- * getWhatsAppIntegrationSummary column-guard fix (see queries.ts) and this
- * tab's own load-result error state are aimed at that — whichever of the two
- * was the live cause, both are now closed, and this tab can never hand a raw
- * crash to the dashboard error boundary regardless.
+ * The Broadcast tab (previously /dashboard/communications, which redirects
+ * here — see next.config.ts). One workspace in three steps — create an
+ * audience, send it a message, review what happened — with the older
+ * membership-status reminders folded in as quick-reminder chips. Same feature
+ * underneath (src/features/communications/); this tab can never hand a raw
+ * crash to the dashboard error boundary, because every query is inside
+ * `loadBulkMessagesData`'s try/catch and a failure renders a retry state.
  */
 export async function BulkMessagesTab({
   organizationId,
@@ -121,9 +128,7 @@ export async function BulkMessagesTab({
   branchName: string;
 }) {
   if (!branchId) {
-    return (
-      <EmptyState title="No branch selected" body="Choose a branch to send bulk reminders for." />
-    );
+    return <EmptyState title="No branch selected" body="Choose a branch to send broadcasts for." />;
   }
 
   const result = await loadBulkMessagesData(organizationId, branchId, branchTimezone, gracePeriodDays);
@@ -132,7 +137,7 @@ export async function BulkMessagesTab({
     return (
       <div className="fade-in flex flex-col items-center gap-3 border-[1.5px] border-line px-6 py-14 text-center">
         <WarningIcon size={26} className="text-accent" aria-hidden />
-        <span className="font-display text-base">Bulk campaign could not be loaded</span>
+        <span className="font-display text-base">Broadcasts could not be loaded</span>
         <p className="max-w-sm text-[12px] text-mute">{result.error}</p>
         <a
           href="/dashboard/whatsapp?tab=bulk"
@@ -144,35 +149,41 @@ export async function BulkMessagesTab({
     );
   }
 
-  const { counts, templates, availability, recentRuns, whatsappCredits, groups, broadcastMembers, broadcastTemplates, broadcastTemplateError } = result.data;
+  const data = result.data;
 
   return (
-    <div className="flex flex-col gap-5">
-      <p className="text-[12px] text-mute">
-        Send a renewal reminder by SMS or WhatsApp to every member who is due, expiring soon, or already expired
-        on {branchName}.
-      </p>
-      <BulkCommunicationsBoard
-        counts={counts}
-        availability={availability}
-        templates={templates}
-        recentRuns={recentRuns}
+    <div className="flex flex-col gap-8">
+      <SectionHeading label="WhatsApp broadcasts" note={branchName} />
+      <BroadcastWorkspace
+        groups={data.groups}
+        members={data.broadcastMembers}
+        membersTruncated={data.broadcastMembersTruncated}
+        templates={data.broadcastTemplates}
+        templateError={data.broadcastTemplateError}
+        upcoming={data.upcoming}
+        history={data.history}
         gymName={gymName}
         branchName={branchName}
-        whatsappCredits={whatsappCredits}
+        timezone={branchTimezone}
+        reminders={{
+          counts: data.counts,
+          availability: data.availability,
+          templates: data.templates,
+          whatsappCredits: data.whatsappCredits,
+        }}
       />
-      <div className="flex flex-col gap-3 border-t-[1.5px] border-line pt-5">
-        <h2 className="font-display text-[18px]">Audience broadcasts</h2>
-        <p className="text-[11.5px] text-mute">
-          Save a member group, choose an approved live Meta template, and queue one private message per eligible member.
-        </p>
-        <BroadcastGroupsPanel
-          groups={groups}
-          members={broadcastMembers}
-          templates={broadcastTemplates}
-          templateError={broadcastTemplateError}
-        />
-      </div>
+
+      <details className="group border-t-[1.5px] border-line pt-5">
+        <summary className="flex min-h-[36px] cursor-pointer list-none items-center justify-between gap-3 text-[12px] font-bold text-mute marker:hidden hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink [&::-webkit-details-marker]:hidden">
+          <span>Edit the wording of renewal reminders</span>
+          <span aria-hidden className="text-mute3 transition-transform group-open:rotate-45">
+            +
+          </span>
+        </summary>
+        <div className="mt-4">
+          <TemplatesEditor templates={data.templates} />
+        </div>
+      </details>
     </div>
   );
 }

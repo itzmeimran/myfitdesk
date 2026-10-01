@@ -5787,6 +5787,16 @@ not guessed:
   `.env.local` has placeholder Supabase creds), and a real Razorpay purchase — checkout logic is unchanged, only its
   layout.
 
+### WhatsApp Broadcast tab rebuilt as a three-step workspace (no migration)
+
+`/dashboard/whatsapp?tab=bulk` is now `features/communications/components/broadcast/`: **1 Create audience** (name → members → review, then a saved-audiences list with Use / Edit / Duplicate / Delete), **2 Send a broadcast** (audience, message, live preview, Send now | Schedule, then a review sheet that does the sending), **3 Broadcast activity** (Upcoming | History + a detail sheet). The three status-reminder cards became "Quick reminders" chips that open the existing `SendBulkMessageSheet`; the reminder-wording editor sits in a collapsed disclosure at the bottom. `BroadcastGroupsPanel` and `BulkCommunicationsBoard` are deleted.
+
+- **Pure rules live in `features/communications/broadcast-ui.ts`** (audience-name validation, template availability + reason, preview segments, schedule resolution, moment formatting) with `npm run test:broadcast-ui` (39 tests). `zonedDateTimeToUtc` (`core/dates/timezone.ts`) turns the picked date + time + **chosen timezone** into the stored UTC instant; the old form used the browser's zone, so a gym in another zone than its owner's laptop sent at the wrong hour.
+- **New shared components:** `Badge`, `ConfirmSheet`, `ActionMenu`, `TimePicker` (built from `Select`). `Sheet` now moves focus in, traps Tab and restores focus on close.
+- **Audience actions** gained `updateCommunicationGroup` and `duplicateCommunicationGroup`; create returns `groupId`; `previewGroupWhatsAppBroadcast` returns `total` and `skipReasons` (opted out / no number / no longer active). `getBroadcastRunDetail` counts delivered/read from `whatsapp_messages` on demand.
+- **Deliberately not built:** Edit on a scheduled broadcast (cancel and reschedule instead — the scheduler may claim it any minute); Plan/Branch/Payment-due member filters (no supported query behind them); delivered/read counts in list rows (they only exist per message).
+- **Verified** with `tsc`, `eslint`, the unit tests, and headless Chrome against a fixture harness (since deleted) at 375/768/1280. **Not verified:** a signed-in pass against live data, so the real send/schedule/cancel round trips and the run-detail query are unclicked.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

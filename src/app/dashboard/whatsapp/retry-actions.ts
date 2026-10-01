@@ -123,7 +123,7 @@ export type DrainWhatsAppQueueResult = { ok: true; summary: DrainQueueSummary } 
  * sat 'running', bulk_communication_runs_one_active (migration 0059)
  * refused every subsequent broadcast/reminder for that same org/branch/
  * category/channel with a raw duplicate-key error. Calling this right after
- * queuing (see BroadcastGroupsPanel.tsx and SendBulkMessageSheet.tsx) sends
+ * queuing (see SendBroadcastSection.tsx and SendBulkMessageSheet.tsx) sends
  * a normal-sized batch immediately and lets the run actually complete.
  *
  * Lives outside features/** for the same reason retryWhatsAppMessage does:

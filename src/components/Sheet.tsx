@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { CancelIcon, NextIcon, type IconType } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
@@ -23,6 +23,8 @@ export function Sheet({
   children: React.ReactNode;
   maxHeightClassName?: string;
 }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+
   // Locks the page underneath so it can't be scrolled behind the sheet — the
   // sheet's own panel stays scrollable via its `overflow-y-auto` below.
   useEffect(() => {
@@ -38,6 +40,45 @@ export function Sheet({
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [onClose, open]);
+
+  // Focus management for the dialog: move focus inside when it opens (unless
+  // a child already took it with `autoFocus`), keep Tab/Shift+Tab cycling
+  // within the panel instead of walking out onto the dimmed page, and hand
+  // focus back to whatever opened the sheet when it closes.
+  useEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const panel = panelRef.current;
+    if (panel && !panel.contains(document.activeElement)) panel.focus();
+
+    const trapTab = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || !panel) return;
+      const focusable = [
+        ...panel.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter((el) => el.offsetParent !== null);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || active === panel)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", trapTab);
+    return () => {
+      document.removeEventListener("keydown", trapTab);
+      if (opener?.isConnected) opener.focus();
+    };
+  }, [open]);
 
   if (!open) return null;
 
@@ -60,10 +101,12 @@ export function Sheet({
         className="fade-in absolute inset-0 cursor-pointer border-none bg-black/45"
       />
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`sheet-slide-up relative flex flex-col gap-3.5 overflow-y-auto border-t-[1.5px] border-ink bg-paper p-4 text-ink md:mx-auto md:w-full md:max-w-lg md:border-x-[1.5px] ${maxHeightClassName}`}
+        tabIndex={-1}
+        className={`sheet-slide-up relative flex flex-col gap-3.5 overflow-y-auto border-t-[1.5px] border-ink bg-paper p-4 text-ink outline-none md:mx-auto md:w-full md:max-w-lg md:border-x-[1.5px] ${maxHeightClassName}`}
       >
         <div className="flex items-start justify-between gap-3">
           <span className="flex flex-col gap-1">

@@ -12,57 +12,71 @@ import { buildBroadcastVariables } from "@/features/communications/broadcast-tem
 import { isMissingFunctionError } from "@/core/db/missing-table";
 
 const createGroupSchema = z.object({
-  name: z.string().trim().min(1).max(80),
+  name: z.string().trim().min(1, "Give this audience a name.").max(80, "Keep the name under 80 characters."),
   description: z.string().trim().max(240).optional(),
-  memberIds: z.array(z.string().uuid()).min(1).max(500),
+  memberIds: z.array(z.string().uuid()).min(1, "Select at least one member.").max(500, "An audience can hold up to 500 members."),
 });
 
-export type BroadcastActionResult = { ok: true; message: string; runId?: string } | { ok: false; error: string };
+export type BroadcastActionResult =
+  | { ok: true; message: string; runId?: string; groupId?: string }
+  | { ok: false; error: string };
 
-export async function createCommunicationGroup(input: {
-  name: string;
-  description?: string;
-  memberIds: string[];
-}): Promise<BroadcastActionResult> {
-  const parsed = createGroupSchema.safeParse(input);
-  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the group details." };
+type OwnerContext = Awaited<ReturnType<typeof getSessionContext>>;
 
-  const ctx = await getSessionContext();
-  if (ctx.role !== "owner") return { ok: false, error: "Only the gym owner can create communication groups." };
+/** Common gate for every audience write: owner only, billing in good
+ * standing, and a branch selected. Returns the error to show, or null. */
+function audienceWriteError(ctx: OwnerContext): string | null {
+  if (ctx.role !== "owner") return "Only the gym owner can manage audiences.";
   const billingError = billingWriteError(ctx);
-  if (billingError) return { ok: false, error: billingError };
-  if (!ctx.currentBranch) return { ok: false, error: "Select a branch first." };
+  if (billingError) return billingError;
+  if (!ctx.currentBranch) return "Select a branch first.";
+  return null;
+}
 
-  const memberIds = [...new Set(parsed.data.memberIds)];
-  const supabase = await createClient();
-  const { data: members, error: membersError } = await supabase
+async function assertMembersBelongToBranch(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  ctx: OwnerContext,
+  memberIds: string[],
+): Promise<string | null> {
+  const { data: members, error } = await supabase
     .from("members")
     .select("id")
     .eq("organization_id", ctx.organization.id)
-    .eq("branch_id", ctx.currentBranch.id)
+    .eq("branch_id", ctx.currentBranch!.id)
     .is("deleted_at", null)
     .in("id", memberIds);
-  if (membersError) return { ok: false, error: `Couldn't validate the selected members: ${membersError.message}` };
-  if ((members ?? []).length !== memberIds.length) {
-    return { ok: false, error: "One or more selected members no longer belong to this branch." };
-  }
+  if (error) return `Couldn't validate the selected members: ${error.message}`;
+  if ((members ?? []).length !== memberIds.length) return "One or more selected members no longer belong to this branch.";
+  return null;
+}
 
+const NO_ELIGIBLE_RECIPIENTS =
+  "No one in this audience can receive WhatsApp messages right now — they're opted out, have no mobile number, or are no longer active.";
+const DUPLICATE_NAME_ERROR = "You already have an audience with this name.";
+
+/** Inserts the audience row and its members; removes the row again if the
+ * members can't be written, so a half-created audience never lingers. */
+async function insertAudience(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  ctx: OwnerContext,
+  name: string,
+  description: string | null,
+  memberIds: string[],
+): Promise<{ ok: true; groupId: string } | { ok: false; error: string; duplicateName?: boolean }> {
   const { data: group, error: groupError } = await supabase
     .from("communication_groups")
     .insert({
       organization_id: ctx.organization.id,
-      branch_id: ctx.currentBranch.id,
-      name: parsed.data.name,
-      description: parsed.data.description || null,
+      branch_id: ctx.currentBranch!.id,
+      name,
+      description,
       created_by: ctx.userId,
     })
     .select("id")
     .single();
   if (groupError || !group) {
-    return {
-      ok: false,
-      error: groupError?.code === "23505" ? "A group with this name already exists on this branch." : `Couldn't create the group: ${groupError?.message ?? "unknown error"}`,
-    };
+    if (groupError?.code === "23505") return { ok: false, error: DUPLICATE_NAME_ERROR, duplicateName: true };
+    return { ok: false, error: `Couldn't create the audience: ${groupError?.message ?? "unknown error"}` };
   }
 
   const { error: membershipError } = await supabase.from("communication_group_members").insert(
@@ -70,17 +84,158 @@ export async function createCommunicationGroup(input: {
   );
   if (membershipError) {
     await supabase.from("communication_groups").delete().eq("id", group.id);
-    return { ok: false, error: `Couldn't add members to the group: ${membershipError.message}` };
+    return { ok: false, error: `Couldn't add members to the audience: ${membershipError.message}` };
+  }
+  return { ok: true, groupId: group.id };
+}
+
+export async function createCommunicationGroup(input: {
+  name: string;
+  description?: string;
+  memberIds: string[];
+}): Promise<BroadcastActionResult> {
+  const parsed = createGroupSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the audience details." };
+
+  const ctx = await getSessionContext();
+  const gateError = audienceWriteError(ctx);
+  if (gateError) return { ok: false, error: gateError };
+
+  const memberIds = [...new Set(parsed.data.memberIds)];
+  const supabase = await createClient();
+  const membersError = await assertMembersBelongToBranch(supabase, ctx, memberIds);
+  if (membersError) return { ok: false, error: membersError };
+
+  const created = await insertAudience(supabase, ctx, parsed.data.name, parsed.data.description || null, memberIds);
+  if (!created.ok) return { ok: false, error: created.error };
+
+  revalidatePath("/dashboard/whatsapp");
+  return {
+    ok: true,
+    groupId: created.groupId,
+    message: `Created ${parsed.data.name} with ${memberIds.length} ${memberIds.length === 1 ? "member" : "members"}.`,
+  };
+}
+
+const updateGroupSchema = createGroupSchema.extend({ groupId: z.string().uuid() });
+
+/** Renames an audience and/or changes who is in it. Anything already
+ * scheduled for this audience picks up the new members, because recipients
+ * are resolved at the scheduled moment, not at scheduling time. */
+export async function updateCommunicationGroup(input: {
+  groupId: string;
+  name: string;
+  memberIds: string[];
+}): Promise<BroadcastActionResult> {
+  const parsed = updateGroupSchema.safeParse(input);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "Check the audience details." };
+
+  const ctx = await getSessionContext();
+  const gateError = audienceWriteError(ctx);
+  if (gateError) return { ok: false, error: gateError };
+
+  const memberIds = [...new Set(parsed.data.memberIds)];
+  const supabase = await createClient();
+  const { data: group } = await supabase
+    .from("communication_groups")
+    .select("id")
+    .eq("id", parsed.data.groupId)
+    .eq("organization_id", ctx.organization.id)
+    .eq("branch_id", ctx.currentBranch!.id)
+    .maybeSingle();
+  if (!group) return { ok: false, error: "This audience couldn't be found." };
+
+  const membersError = await assertMembersBelongToBranch(supabase, ctx, memberIds);
+  if (membersError) return { ok: false, error: membersError };
+
+  // Name first: a duplicate-name failure is the cheap, likely one, and it
+  // should leave the membership untouched.
+  const { error: nameError } = await supabase
+    .from("communication_groups")
+    .update({ name: parsed.data.name })
+    .eq("id", group.id)
+    .eq("organization_id", ctx.organization.id);
+  if (nameError) {
+    return { ok: false, error: nameError.code === "23505" ? DUPLICATE_NAME_ERROR : `Couldn't save the audience: ${nameError.message}` };
+  }
+
+  const { data: current, error: currentError } = await supabase
+    .from("communication_group_members")
+    .select("member_id")
+    .eq("group_id", group.id)
+    .eq("organization_id", ctx.organization.id)
+    .limit(1000);
+  if (currentError) return { ok: false, error: `Couldn't read the current members: ${currentError.message}` };
+
+  const existing = new Set((current ?? []).map((row) => row.member_id));
+  const wanted = new Set(memberIds);
+  const toAdd = memberIds.filter((id) => !existing.has(id));
+  const toRemove = [...existing].filter((id) => !wanted.has(id));
+
+  if (toAdd.length > 0) {
+    const { error } = await supabase.from("communication_group_members").insert(
+      toAdd.map((memberId) => ({ group_id: group.id, organization_id: ctx.organization.id, member_id: memberId })),
+    );
+    if (error) return { ok: false, error: `Couldn't add members: ${error.message}` };
+  }
+  if (toRemove.length > 0) {
+    const { error } = await supabase
+      .from("communication_group_members")
+      .delete()
+      .eq("group_id", group.id)
+      .eq("organization_id", ctx.organization.id)
+      .in("member_id", toRemove);
+    if (error) return { ok: false, error: `Couldn't remove members: ${error.message}` };
   }
 
   revalidatePath("/dashboard/whatsapp");
-  return { ok: true, message: `Created ${parsed.data.name} with ${memberIds.length} members.` };
+  return { ok: true, groupId: group.id, message: `Saved ${parsed.data.name} — ${memberIds.length} ${memberIds.length === 1 ? "member" : "members"}.` };
+}
+
+/** A copy of an audience under a free "… copy" / "… copy 2" name. */
+export async function duplicateCommunicationGroup(groupId: string): Promise<BroadcastActionResult> {
+  if (!z.string().uuid().safeParse(groupId).success) return { ok: false, error: "Invalid audience." };
+  const ctx = await getSessionContext();
+  const gateError = audienceWriteError(ctx);
+  if (gateError) return { ok: false, error: gateError };
+
+  const supabase = await createClient();
+  const { data: group } = await supabase
+    .from("communication_groups")
+    .select("id, name, description")
+    .eq("id", groupId)
+    .eq("organization_id", ctx.organization.id)
+    .eq("branch_id", ctx.currentBranch!.id)
+    .maybeSingle();
+  if (!group) return { ok: false, error: "This audience couldn't be found." };
+
+  const { data: memberships, error: membershipsError } = await supabase
+    .from("communication_group_members")
+    .select("member_id")
+    .eq("group_id", group.id)
+    .eq("organization_id", ctx.organization.id)
+    .limit(1000);
+  if (membershipsError) return { ok: false, error: `Couldn't read the members: ${membershipsError.message}` };
+  const memberIds = (memberships ?? []).map((row) => row.member_id);
+  if (memberIds.length === 0) return { ok: false, error: "This audience has no members to copy." };
+
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
+    const suffix = attempt === 1 ? " copy" : ` copy ${attempt}`;
+    const name = `${group.name.slice(0, 80 - suffix.length)}${suffix}`;
+    const created = await insertAudience(supabase, ctx, name, group.description, memberIds);
+    if (created.ok) {
+      revalidatePath("/dashboard/whatsapp");
+      return { ok: true, groupId: created.groupId, message: `Duplicated as ${name}.` };
+    }
+    if (!created.duplicateName) return { ok: false, error: created.error };
+  }
+  return { ok: false, error: "Couldn't find a free name for the copy. Rename an existing copy and try again." };
 }
 
 export async function deleteCommunicationGroup(groupId: string): Promise<BroadcastActionResult> {
-  if (!z.string().uuid().safeParse(groupId).success) return { ok: false, error: "Invalid group." };
+  if (!z.string().uuid().safeParse(groupId).success) return { ok: false, error: "Invalid audience." };
   const ctx = await getSessionContext();
-  if (ctx.role !== "owner") return { ok: false, error: "Only the gym owner can delete communication groups." };
+  if (ctx.role !== "owner") return { ok: false, error: "Only the gym owner can delete audiences." };
   const supabase = await createClient();
   const { error } = await supabase
     .from("communication_groups")
@@ -92,12 +247,12 @@ export async function deleteCommunicationGroup(groupId: string): Promise<Broadca
       ok: false,
       error:
         error.code === "23503"
-          ? "This group is part of campaign history and cannot be deleted. Create a replacement group instead."
-          : `Couldn't delete the group: ${error.message}`,
+          ? "This audience is part of broadcast history, so it can't be deleted. Create a new audience instead."
+          : `Couldn't delete the audience: ${error.message}`,
     };
   }
   revalidatePath("/dashboard/whatsapp");
-  return { ok: true, message: "Group deleted." };
+  return { ok: true, message: "Audience deleted." };
 }
 
 const startBroadcastSchema = z.object({
@@ -111,8 +266,11 @@ export type BroadcastPreviewResult =
   | {
       ok: true;
       groupName: string;
+      total: number;
       eligible: number;
       skipped: number;
+      /** Why the skipped members were skipped — each is counted in exactly one. */
+      skipReasons: { optedOut: number; noNumber: number; inactive: number };
       rate: number;
       requiredCredits: number;
       availableCredits: number;
@@ -141,7 +299,7 @@ export async function previewGroupWhatsAppBroadcast(input: {
     .eq("organization_id", ctx.organization.id)
     .eq("branch_id", ctx.currentBranch.id)
     .maybeSingle();
-  if (!group) return { ok: false, error: "This communication group couldn't be found." };
+  if (!group) return { ok: false, error: "This audience couldn't be found." };
 
   const catalog = await getLiveWhatsAppTemplateCatalog(supabase, ctx.organization.id);
   if (!catalog.ok) return { ok: false, error: catalog.error };
@@ -159,21 +317,31 @@ export async function previewGroupWhatsAppBroadcast(input: {
     .select("member_id")
     .eq("group_id", group.id)
     .eq("organization_id", ctx.organization.id);
-  if (membershipsError) return { ok: false, error: `Couldn't load the group: ${membershipsError.message}` };
+  if (membershipsError) return { ok: false, error: `Couldn't load the audience: ${membershipsError.message}` };
   const memberIds = (memberships ?? []).map((membership) => membership.member_id);
-  if (memberIds.length === 0) return { ok: false, error: "This group has no members." };
+  if (memberIds.length === 0) return { ok: false, error: "This audience has no members." };
 
+  // Every member of the audience, whatever their state, so the review can say
+  // why each skipped one was skipped. Eligibility itself is unchanged: an
+  // active, non-deleted member with a number who hasn't opted out.
   const { data: members, error: membersError } = await supabase
     .from("members")
-    .select("first_name, last_name, phone_e164, whatsapp_opt_out")
-    .eq("status", "active")
+    .select("first_name, last_name, phone_e164, whatsapp_opt_out, status, deleted_at")
     .eq("organization_id", ctx.organization.id)
     .eq("branch_id", ctx.currentBranch.id)
-    .is("deleted_at", null)
     .in("id", memberIds);
   if (membersError) return { ok: false, error: `Couldn't load recipients: ${membersError.message}` };
-  const eligible = (members ?? []).filter((member) => Boolean(member.phone_e164) && !member.whatsapp_opt_out);
-  if (eligible.length === 0) return { ok: false, error: "No member in this group has an eligible WhatsApp number and consent." };
+  const skipReasons = { optedOut: 0, noNumber: 0, inactive: 0 };
+  const eligible: NonNullable<typeof members> = [];
+  for (const member of members ?? []) {
+    if (member.status !== "active" || member.deleted_at) skipReasons.inactive += 1;
+    else if (member.whatsapp_opt_out) skipReasons.optedOut += 1;
+    else if (!member.phone_e164) skipReasons.noNumber += 1;
+    else eligible.push(member);
+  }
+  // Anyone in the audience the query no longer returns (moved off this branch).
+  skipReasons.inactive += memberIds.length - (members ?? []).length;
+  if (eligible.length === 0) return { ok: false, error: NO_ELIGIBLE_RECIPIENTS };
 
   const sample = eligible[0];
   const validation = buildBroadcastVariables(template, parsed.data.values, {
@@ -190,8 +358,10 @@ export async function previewGroupWhatsAppBroadcast(input: {
   return {
     ok: true,
     groupName: group.name,
+    total: memberIds.length,
     eligible: eligible.length,
     skipped: memberIds.length - eligible.length,
+    skipReasons,
     rate,
     requiredCredits: eligible.length * rate,
     availableCredits: balance,
@@ -241,7 +411,7 @@ async function runGroupWhatsAppBroadcast(
     .eq("organization_id", ctx.organization.id)
     .eq("branch_id", currentBranch.id)
     .maybeSingle();
-  if (groupError || !group) return { ok: false, error: "This communication group couldn't be found." };
+  if (groupError || !group) return { ok: false, error: "This audience couldn't be found." };
 
   const catalog = await getLiveWhatsAppTemplateCatalog(supabase, ctx.organization.id);
   if (!catalog.ok) return { ok: false, error: catalog.error };
@@ -259,9 +429,9 @@ async function runGroupWhatsAppBroadcast(
     .select("member_id")
     .eq("group_id", group.id)
     .eq("organization_id", ctx.organization.id);
-  if (membershipsError) return { ok: false, error: `Couldn't load the group: ${membershipsError.message}` };
+  if (membershipsError) return { ok: false, error: `Couldn't load the audience: ${membershipsError.message}` };
   const memberIds = (memberships ?? []).map((membership) => membership.member_id);
-  if (memberIds.length === 0) return { ok: false, error: "This group has no members." };
+  if (memberIds.length === 0) return { ok: false, error: "This audience has no members." };
 
   const { data: members, error: membersError } = await supabase
     .from("members")
@@ -277,7 +447,7 @@ async function runGroupWhatsAppBroadcast(
     (member): member is typeof member & { phone_e164: string } => Boolean(member.phone_e164) && !member.whatsapp_opt_out,
   );
   const skipped = memberIds.length - eligible.length;
-  if (eligible.length === 0) return { ok: false, error: "No member in this group has an eligible WhatsApp number and consent." };
+  if (eligible.length === 0) return { ok: false, error: NO_ELIGIBLE_RECIPIENTS };
 
   const [{ balance }, rate] = await Promise.all([
     getWhatsAppCreditSummary(supabase, ctx.organization.id),
@@ -467,7 +637,7 @@ export async function scheduleGroupWhatsAppBroadcast(input: {
     .eq("organization_id", ctx.organization.id)
     .eq("branch_id", ctx.currentBranch.id)
     .maybeSingle();
-  if (groupError || !group) return { ok: false, error: "This communication group couldn't be found." };
+  if (groupError || !group) return { ok: false, error: "This audience couldn't be found." };
 
   const catalog = await getLiveWhatsAppTemplateCatalog(supabase, ctx.organization.id);
   if (!catalog.ok) return { ok: false, error: catalog.error };
@@ -496,7 +666,7 @@ export async function scheduleGroupWhatsAppBroadcast(input: {
     .select("member_id", { count: "exact", head: true })
     .eq("group_id", group.id)
     .eq("organization_id", ctx.organization.id);
-  if (!memberCount) return { ok: false, error: "This group has no members." };
+  if (!memberCount) return { ok: false, error: "This audience has no members." };
 
   const rate = await getWhatsAppCreditRate(supabase, template.category);
 

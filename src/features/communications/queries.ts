@@ -7,6 +7,7 @@ import {
   deriveBulkReminderCategory,
   todayIsoInTimeZone,
   type BulkReminderCategory,
+  type MembershipStatus,
 } from "@/core/membership/status";
 import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
 import { smsTemplateIdFor } from "@/core/sms/config";
@@ -166,15 +167,27 @@ export async function getChannelAvailability(
   };
 }
 
-export type BroadcastMember = { id: string; name: string; phone: string | null };
+export type BroadcastMember = {
+  id: string;
+  name: string;
+  phone: string | null;
+  /** Derived the same way the Members list and Overview tiles derive it. */
+  status: MembershipStatus;
+  /** migration 0075 — never messaged on WhatsApp while true. */
+  optedOut: boolean;
+};
 
 export type CommunicationGroup = {
   id: string;
   name: string;
   description: string | null;
   memberCount: number;
+  memberIds: string[];
   createdAt: string;
+  updatedAt: string;
 };
+
+const PAGE_SIZE = 1000;
 
 export async function listCommunicationGroups(
   supabase: SupabaseClient<Database>,
@@ -183,73 +196,112 @@ export async function listCommunicationGroups(
 ): Promise<CommunicationGroup[]> {
   const { data: groups, error } = await supabase
     .from("communication_groups")
-    .select("id, name, description, created_at")
+    .select("id, name, description, created_at, updated_at")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
-    .order("name");
+    .order("updated_at", { ascending: false });
   if (error) {
     if (isMissingTableError(error)) return [];
-    throw new Error(`Failed to load communication groups: ${error.message}`);
+    throw new Error(`Failed to load audiences: ${error.message}`);
   }
   const ids = (groups ?? []).map((group) => group.id);
-  const counts = new Map<string, number>();
+  const membersByGroup = new Map<string, string[]>();
   if (ids.length > 0) {
-    const { data: memberships, error: membershipError } = await supabase
-      .from("communication_group_members")
-      .select("group_id")
-      .in("group_id", ids);
-    if (membershipError && !isMissingTableError(membershipError)) {
-      throw new Error(`Failed to count communication group members: ${membershipError.message}`);
-    }
-    for (const membership of memberships ?? []) {
-      counts.set(membership.group_id, (counts.get(membership.group_id) ?? 0) + 1);
+    // PostgREST caps a response at 1000 rows, and several audiences of a few
+    // hundred members each add up past that — page through, or the counts
+    // (and the member list an edit starts from) silently come back short.
+    for (let from = 0; ; from += PAGE_SIZE) {
+      const { data: memberships, error: membershipError } = await supabase
+        .from("communication_group_members")
+        .select("group_id, member_id")
+        .in("group_id", ids)
+        .order("group_id")
+        .order("member_id")
+        .range(from, from + PAGE_SIZE - 1);
+      if (membershipError) {
+        if (isMissingTableError(membershipError)) break;
+        throw new Error(`Failed to load audience members: ${membershipError.message}`);
+      }
+      for (const membership of memberships ?? []) {
+        const list = membersByGroup.get(membership.group_id);
+        if (list) list.push(membership.member_id);
+        else membersByGroup.set(membership.group_id, [membership.member_id]);
+      }
+      if ((memberships ?? []).length < PAGE_SIZE) break;
     }
   }
-  return (groups ?? []).map((group) => ({
-    id: group.id,
-    name: group.name,
-    description: group.description,
-    memberCount: counts.get(group.id) ?? 0,
-    createdAt: group.created_at,
-  }));
+  return (groups ?? []).map((group) => {
+    const memberIds = membersByGroup.get(group.id) ?? [];
+    return {
+      id: group.id,
+      name: group.name,
+      description: group.description,
+      memberCount: memberIds.length,
+      memberIds,
+      createdAt: group.created_at,
+      updatedAt: group.updated_at,
+    };
+  });
 }
 
 const MAX_BROADCAST_MEMBERS = 500;
+const SUBSCRIPTION_CHUNK = 100;
 
 /**
- * Every member on this branch, name + phone only — the "everyone" audience
- * a general-purpose message library template needs (a Festival Wishes or
- * Gym Closed notice isn't scoped to renewal status the way
- * listBulkReminderCandidates is). Deliberately lighter than
- * listMembersWithStatus: no per-member subscription lookup or avatar
- * resolution, since a broadcast audience list only needs who to message,
- * not their membership status.
+ * Every active member on this branch with the one thing a broadcast audience
+ * needs to be chosen sensibly: who they are, whether WhatsApp can reach them,
+ * and where their membership stands. Only `status = 'active'` members are
+ * listed because that is exactly who a broadcast sends to — offering anyone
+ * else would be offering people the send silently skips.
  *
- * Capped at MAX_BROADCAST_MEMBERS (well under listMembersWithStatus's own
- * 2000-row fetch cap) because this list is meant to be rendered as rows in
- * a sheet with a per-row action, not paginated like the Members screen —
- * `truncated` tells the caller when to say so.
+ * Membership status reuses `deriveMemberStatus`/`pickCurrentTerm`, so it can
+ * never disagree with the Members list. Capped at MAX_BROADCAST_MEMBERS (a
+ * scrollable selector, not a paginated screen); `truncated` says so.
  */
 export async function listBranchMembersForBroadcast(
   supabase: SupabaseClient<Database>,
   organizationId: string,
   branchId: string,
+  timezone: string,
+  gracePeriodDays: number,
 ): Promise<{ members: BroadcastMember[]; truncated: boolean }> {
   const { data, error } = await supabase
     .from("members")
-    .select("id, first_name, last_name, phone_e164")
+    .select("id, first_name, last_name, phone_e164, whatsapp_opt_out")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
+    .eq("status", "active")
     .is("deleted_at", null)
     .order("first_name", { ascending: true })
     .limit(MAX_BROADCAST_MEMBERS);
 
   if (error) throw new Error(`Failed to load members: ${error.message}`);
+  const rows = data ?? [];
 
-  const members = (data ?? []).map((m) => ({
+  const termsByMember = new Map<string, { id: string; start_date: string; end_date: string; status: string; group_id: string }[]>();
+  for (let i = 0; i < rows.length; i += SUBSCRIPTION_CHUNK) {
+    const { data: subs, error: subsError } = await supabase
+      .from("member_subscriptions")
+      .select("id, member_id, start_date, end_date, status, group_id")
+      .eq("organization_id", organizationId)
+      .eq("branch_id", branchId)
+      .is("deleted_at", null)
+      .in("member_id", rows.slice(i, i + SUBSCRIPTION_CHUNK).map((m) => m.id));
+    if (subsError) throw new Error(`Failed to load memberships: ${subsError.message}`);
+    for (const sub of subs ?? []) {
+      const list = termsByMember.get(sub.member_id);
+      if (list) list.push(sub);
+      else termsByMember.set(sub.member_id, [sub]);
+    }
+  }
+
+  const today = todayIsoInTimeZone(timezone);
+  const members = rows.map((m) => ({
     id: m.id,
     name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
     phone: m.phone_e164,
+    status: deriveMemberStatus(termsByMember.get(m.id) ?? [], today, gracePeriodDays),
+    optedOut: m.whatsapp_opt_out ?? false,
   }));
 
   return { members, truncated: members.length >= MAX_BROADCAST_MEMBERS };
@@ -269,6 +321,8 @@ export type BulkRunRow = {
   id: string;
   channel: "sms" | "whatsapp";
   category: BulkReminderCategory | "broadcast";
+  /** The saved audience a broadcast went to; null for a status reminder. */
+  groupId: string | null;
   templateName: string | null;
   totalRecipients: number;
   sentCount: number;
@@ -286,33 +340,33 @@ export type BulkRunRow = {
   errorMessage: string | null;
 };
 
-/** Recent sends AND scheduled campaigns for this org, newest-scheduled/
- * newest-created first — the visible half of the audit trail (req 8); the
- * full per-recipient detail lives in bulk_communication_recipients for
- * anyone who needs to dig further via SQL. */
-export async function listRecentBulkRuns(
-  supabase: SupabaseClient<Database>,
-  organizationId: string,
-  limit = 15,
-): Promise<BulkRunRow[]> {
-  const { data, error } = await supabase
-    .from("bulk_communication_runs")
-    .select(
-      "id, channel, category, meta_template_name, total_recipients, sent_count, failed_count, skipped_no_phone_count, status, created_at, completed_at, scheduled_at, timezone, credits_required, credits_consumed, error_message",
-    )
-    .eq("organization_id", organizationId)
-    .order("created_at", { ascending: false })
-    .limit(limit);
+const RUN_COLUMNS =
+  "id, channel, category, group_id, meta_template_name, total_recipients, sent_count, failed_count, skipped_no_phone_count, status, created_at, completed_at, scheduled_at, timezone, credits_required, credits_consumed, error_message";
 
-  if (error) {
-    if (isMissingTableError(error) || isMissingColumnError(error)) return [];
-    throw new Error(`Failed to load recent sends: ${error.message}`);
-  }
-
-  return (data ?? []).map((r) => ({
+function toBulkRunRow(r: {
+  id: string;
+  channel: "sms" | "whatsapp";
+  category: BulkReminderCategory | "broadcast";
+  group_id: string | null;
+  meta_template_name: string | null;
+  total_recipients: number;
+  sent_count: number;
+  failed_count: number;
+  skipped_no_phone_count: number;
+  status: string;
+  created_at: string;
+  completed_at: string | null;
+  scheduled_at: string | null;
+  timezone: string | null;
+  credits_required: number | null;
+  credits_consumed: number | null;
+  error_message: string | null;
+}): BulkRunRow {
+  return {
     id: r.id,
     channel: r.channel,
     category: r.category,
+    groupId: r.group_id ?? null,
     templateName: r.meta_template_name,
     totalRecipients: r.total_recipients,
     sentCount: r.sent_count,
@@ -326,5 +380,49 @@ export async function listRecentBulkRuns(
     creditsRequired: r.credits_required ?? null,
     creditsConsumed: r.credits_consumed ?? 0,
     errorMessage: r.error_message ?? null,
-  }));
+  };
+}
+
+/**
+ * What the Broadcast Activity section shows for one branch: every campaign
+ * still waiting for its time (all of them — a cap here would silently hide a
+ * scheduled send), and the most recent ones that already ran or were stopped.
+ * Two queries rather than one capped list, so a burst of recent sends can
+ * never push a scheduled campaign out of view.
+ */
+export async function listBroadcastActivity(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+  historyLimit = 25,
+): Promise<{ upcoming: BulkRunRow[]; history: BulkRunRow[] }> {
+  const [upcomingResult, historyResult] = await Promise.all([
+    supabase
+      .from("bulk_communication_runs")
+      .select(RUN_COLUMNS)
+      .eq("organization_id", organizationId)
+      .eq("branch_id", branchId)
+      .eq("status", "scheduled")
+      .order("scheduled_at", { ascending: true })
+      .limit(100),
+    supabase
+      .from("bulk_communication_runs")
+      .select(RUN_COLUMNS)
+      .eq("organization_id", organizationId)
+      .eq("branch_id", branchId)
+      .neq("status", "scheduled")
+      .order("created_at", { ascending: false })
+      .limit(historyLimit),
+  ]);
+
+  for (const result of [upcomingResult, historyResult]) {
+    if (result.error) {
+      if (isMissingTableError(result.error) || isMissingColumnError(result.error)) return { upcoming: [], history: [] };
+      throw new Error(`Failed to load broadcast activity: ${result.error.message}`);
+    }
+  }
+  return {
+    upcoming: (upcomingResult.data ?? []).map(toBulkRunRow),
+    history: (historyResult.data ?? []).map(toBulkRunRow),
+  };
 }
