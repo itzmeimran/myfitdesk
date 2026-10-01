@@ -32,3 +32,7 @@ The user confirmed on 2026-10-01 that this repository uses serial migration numb
 - `0095` and `0096` are assigned to owner platform AutoPay and its current-price renewal policy. Inspect migrations and apply scripts again before allocating further numbers.
 - Update test/documentation references and delivered SQL copies when renaming an unapplied migration. Do not rename already-applied historical migrations or edit remote migration history as part of a naming cleanup.
 - Supabase CLI generates timestamp names by default; rename a newly generated, unapplied file to the repository's serial convention before handing it off. Check prerequisites when a folder contains historical timestamp exceptions.
+
+## Git delivery
+
+The user confirmed on 2026-10-01 that MyFitDesk / FitDeskApp changes must be pushed to `dev`; never push anything to `main` unless the user explicitly changes this rule. The separate AdminMyFitdesk repository may receive changes directly on `main`. Verify the repository and destination branch before every push.
