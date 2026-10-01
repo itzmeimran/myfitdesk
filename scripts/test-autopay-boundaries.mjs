@@ -11,6 +11,9 @@ const modules={
  '@/core/auth/get-session-context':'export async function getSessionContext(){return globalThis.__ctx;}',
  '@/core/perf/api-monitor':'export function withApiMonitoring(fn){return fn;}',
  '@/core/rate-limit':'export async function checkRateLimit(){return true;}',
+ '@/features/whatsapp/server/sender-resolution':'export function resolveManagedWhatsAppSender(){return {wabaId:"test-waba",accessToken:"test-token"};}',
+ '@/features/whatsapp/server/graph-client':'export async function getWhatsAppTemplateMetadataAnyStatus(){throw new Error("The WhatsApp template saas_subscription_receipt was not found on the configured managed WABA");}',
+ '@/features/owner-notifications/app-links':'export function buildOwnerAppLink(){return "https://dev.myfitdesk.app/dashboard/billing";}',
  'next/server':`export class NextResponse extends Response { static json(value,init){return new NextResponse(JSON.stringify(value),{...init,headers:{'Content-Type':'application/json'}});} }
  export function after(fn){globalThis.__receipts.push(fn);}`,
 };
@@ -50,6 +53,9 @@ assert.match((await actions.cancelAutoPay(false)).error,/Only an owner/);
 assert.match((await actions.setSaasWhatsAppReceipts(false)).error,/Only an owner/);
 assert.equal(globalThis.__serviceCalls,priorServiceCalls);
 globalThis.__ctx={role:'owner',organization:{id:org},userId:org};
+const missingReceiptTemplate=await actions.setSaasWhatsAppReceipts(true);
+assert.match(missingReceiptTemplate.error,/enable AutoPay without them/);
+assert.doesNotMatch(missingReceiptTemplate.error,/saas_subscription_receipt|WABA/);
 assert.ok((await actions.createAutoPay('browser-amount-599')).error);
 const sig=crypto.createHmac('sha256','test-secret').update('pay_test|sub_other').digest('hex');
 assert.match((await actions.verifyAutoPayAuthorization({paymentId:'pay_test',subscriptionId:'sub_other',signature:sig})).error,/could not be verified/);

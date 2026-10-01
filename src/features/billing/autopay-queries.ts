@@ -20,8 +20,7 @@ export type AutoPayView = {
 };
 export async function getAutoPayView(client: SupabaseClient<Database>, orgId: string, billingModel: "dynamic" | "legacy"): Promise<AutoPayView> {
   const unavailable: AutoPayView = { configured: false, receiptsEnabled: false, priceChange: null, choices: [], subscription: null, firstBillingAt: null };
-  let environment: "test" | "live";
-  try { environment = getRecurringGateway().environment; } catch { return unavailable; }
+  try { getRecurringGateway(); } catch { return unavailable; }
   const [{ data: sub, error: subError }, { data: ops, error: opError }, { data: packages, error: pkgError }] = await Promise.all([
     client.from("organization_subscriptions").select("*").eq("organization_id", orgId).maybeSingle(),
     client.from("platform_billing_operations").select("*").eq("organization_id", orgId).neq("state", "failed").order("created_at", { ascending: false }).limit(1),
@@ -35,8 +34,9 @@ export async function getAutoPayView(client: SupabaseClient<Database>, orgId: st
   const choices: AutoPayView["choices"] = [];
   for (const pkg of packages ?? []) {
     if ((pkg.plan_id !== null) !== (billingModel === "dynamic")) continue;
-    const mapped = environment === "test" ? pkg.razorpay_plan_test_id : pkg.razorpay_plan_live_id;
-    if (!mapped || !pkg.recurring_period || !pkg.recurring_interval || !pkg.recurring_total_count) continue;
+    // Setup creates/reuses the environment's plan through the durable catalogue
+    // journal. Requiring a plan ID here would block its first-ever creation.
+    if (!pkg.recurring_period || !pkg.recurring_interval || !pkg.recurring_total_count) continue;
     let amount = pkg.price_minor;
     if (pkg.plan_id) {
       const { data: plan, error } = await client.from("plans").select("status, is_purchasable").eq("id", pkg.plan_id).maybeSingle();

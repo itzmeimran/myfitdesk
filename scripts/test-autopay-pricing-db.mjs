@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { createAutoPayDb, migrationSql } from './lib/autopay-db-fixture.mjs';
 const db=await createAutoPayDb();
 await db.exec(`create table plan_offers(id uuid primary key default gen_random_uuid(),package_id uuid,discount_minor bigint,is_enabled boolean default true,starts_at timestamptz,expires_at timestamptz);
@@ -114,5 +115,18 @@ await db.query(`select settle_platform_recurring_charge($1,'pay_prior_edit','inv
 assert.equal((await row(`select pricing_review_required from platform_payments where provider_payment_id='pay_prior_edit'`)).pricing_review_required,false);
 const honored=await row(`select current_period_end,renewal_price_effective_at from organization_subscriptions where organization_id=$1`,[lateGym]);
 assert.deepEqual(honored.current_period_end,honored.renewal_price_effective_at);
+// Verify the exact delivered DEV configuration on a fresh catalogue: supported
+// durations become selectable, custom terms stay manual, repeat runs preserve
+// operator-selected counts and paid access dates.
+const setupSql=fs.readFileSync(new URL('../supabase/apply/0095_0096_dev_enable_autopay.sql',import.meta.url),'utf8');
+for(const duration of [30,90,180,365]) await db.query(`insert into platform_packages(code,name,price_minor,billing_period,duration_days)
+  values($1,'Setup verification',59900,'monthly',$2)`,['setup_'+duration,duration]);
+await db.exec(setupSql);
+const setupRows=(await db.query(`select duration_days,recurring_total_count from platform_packages where code like 'setup_%' order by duration_days`)).rows;
+assert.deepEqual(setupRows.map(x=>x.recurring_total_count),[120,40,null,10]);
+await db.exec(`update platform_packages set recurring_total_count=7 where code='setup_90'`);
+await db.exec(setupSql);
+assert.equal((await row(`select recurring_total_count from platform_packages where code='setup_90'`)).recurring_total_count,7);
+assert.deepEqual((await row('select current_period_end from organization_subscriptions where organization_id=$1',[gym])).current_period_end,paidEnd);
 await db.close();
 console.log('AutoPay pricing PostgreSQL: admin price marking, paid-period preservation, leases, environment scope, obsolete-debit review, no double collection, new-price replacement and timed offer expiry passed.');

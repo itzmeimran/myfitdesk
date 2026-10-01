@@ -15,6 +15,7 @@ registerHooks({resolve(name,ctx,next){return name in modules?{url:'pricing-stub:
 const {razorpayClient}=await import('../src/features/payment-gateway/providers/razorpay.ts');
 const {ensureCurrentRenewalPlan}=await import('../src/features/billing/renewal-plan.ts');
 const {reconcileAutoPayPriceChange}=await import('../src/features/billing/repricing.ts');
+const {getAutoPayView}=await import('../src/features/billing/autopay-queries.ts');
 const {GET}=await import('../src/app/api/cron/billing-autopay/route.ts');
 const op={id:'op-a',organization_id:'org-a',package_id:'pkg-a',environment:'test',provider_plan_id:'plan_old',provider_subscription_id:'sub_old',state:'linked',
   amount_minor:59900,currency:'INR',start_at:'2030-01-01T00:00:00Z',created_at:'2029-12-01T00:00:00Z',price_change_amount_minor:69900,
@@ -59,4 +60,10 @@ assert.equal((await GET(new Request('https://test.invalid/api/cron/billing-autop
 assert.equal(globalThis.__serviceCalls,0);
 client.db.rpcResults.claim_platform_autopay_price_changes=[];
 assert.equal((await GET(new Request('https://test.invalid/api/cron/billing-autopay',{headers:{authorization:'Bearer test-cron'}}))).status,200);
+// First setup must be reachable before its reusable provider plan exists.
+const freshCatalogue=createFakeSupabase({organization_subscriptions:[],platform_billing_operations:[],owner_whatsapp_automation_settings:[],
+  platform_packages:[{id:'new-cycle',name:'Pro',status:'active',is_purchasable:true,plan_id:null,price_minor:69900,currency:'INR',
+    razorpay_plan_test_id:null,razorpay_plan_live_id:null,recurring_period:'monthly',recurring_interval:1,recurring_total_count:120}]});
+const firstSetup=await getAutoPayView(freshCatalogue,'new-org','legacy');
+assert.equal(firstSetup.choices.length,1);assert.equal(firstSetup.choices[0].id,'new-cycle');
 console.log('AutoPay price API: confirmed cancellation, paid-access preservation, one reusable plan per price, unknown-result reconciliation, email dedupe and cron authentication passed.');

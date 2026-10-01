@@ -177,9 +177,13 @@ export async function setSaasWhatsAppReceipts(enabled: boolean) {
     if (enabled) {
       const sender = resolveManagedWhatsAppSender();
       if (!sender?.wabaId || !buildOwnerAppLink("subscription")) throw new Error("WhatsApp receipts are not available yet. Contact MyFitDesk support.");
-      const template = await getWhatsAppTemplateMetadataAnyStatus({ wabaId: sender.wabaId, accessToken: sender.accessToken,
-        templateName: "saas_subscription_receipt", preferredLanguage: "en" });
-      if (template.status.toUpperCase() !== "APPROVED") throw new Error("WhatsApp receipts are not available yet. Contact MyFitDesk support.");
+      try {
+        const template = await getWhatsAppTemplateMetadataAnyStatus({ wabaId: sender.wabaId, accessToken: sender.accessToken,
+          templateName: "saas_subscription_receipt", preferredLanguage: "en" });
+        if (template.status.toUpperCase() !== "APPROVED") throw new Error("Receipt template is not approved.");
+      } catch {
+        throw new Error("WhatsApp receipts are not available yet. You can enable AutoPay without them. Contact MyFitDesk support for receipts.");
+      }
     }
     const client = await createClient();
     const { error } = await client.from("owner_whatsapp_automation_settings")
