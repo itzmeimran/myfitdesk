@@ -21,7 +21,8 @@ export async function createAutoPayDb() {
   await db.exec(`create table plans(id uuid primary key,status text,is_purchasable boolean);
     alter table platform_packages add plan_id uuid references plans(id),add is_purchasable boolean default true;
     create function plan_effective_price(p_package_id uuid) returns table(effective_price_minor bigint) language sql as $$ select price_minor from platform_packages where id=p_package_id $$;
-    grant usage on schema app,auth to authenticated,service_role;
+    grant usage on schema app,auth to authenticated;
+    grant usage on schema auth to service_role;
     grant select on organization_subscriptions,platform_packages,platform_payments to authenticated;
     grant all on all tables in schema public to service_role;
     grant all on all sequences in schema public to service_role;

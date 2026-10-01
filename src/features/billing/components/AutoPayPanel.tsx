@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/Sheet";
+import { Select } from "@/components/Select";
 import { useToast } from "@/components/Toast";
 import { PaymentProcessingOverlay } from "@/components/PaymentProcessingOverlay";
 import { formatMinor } from "@/core/money/format";
@@ -91,11 +92,12 @@ export function AutoPayPanel({ view, timeZone }: { view: AutoPayView; timeZone: 
     {attention ? <p className="border-[1.5px] border-accent bg-accent/8 p-3 text-[12px] text-accent">Your automatic subscription payment could not be completed. Razorpay manages retries. To make a manual payment, cancel AutoPay immediately and refresh status first; any unresolved charge must be reconciled before checkout.</p> : null}
     {sub?.setupPending ? <p className="text-[12px] text-mute">Mandate setup is saved. Resume authorization with Enable AutoPay, or refresh status if a previous request was interrupted.</p> : null}
     {(!nonterminal || sub?.status === "created") && choice ? <>
-      <label className="flex flex-col gap-1.5 text-[12px] font-bold">Plan and billing cycle
-        <select value={selected} disabled={busy} onChange={(event) => setSelected(event.target.value)} className="min-h-11 border-[1.5px] border-ink bg-paper px-3 font-medium">
-          {view.choices.map((c) => <option key={c.id} value={c.id}>{c.name} — {formatMinor(c.amountMinor, c.currency)} / {c.period}</option>)}
-        </select>
-      </label>
+      <div className="flex flex-col gap-1.5 text-[12px] font-bold">
+        <span>Plan and billing cycle</span>
+        <Select aria-label="Plan and billing cycle" value={selected} disabled={busy} onChange={setSelected}
+          className="font-medium" options={view.choices.map((c) => ({ value: c.id,
+            label: `${c.name} — ${formatMinor(c.amountMinor, c.currency)} / ${c.period}` }))} />
+      </div>
       <p className="text-[12px] text-mute">{formatMinor(choice.amountMinor, choice.currency)} will be automatically charged on {firstAt} and then every {choice.period} until cancelled, for up to {choice.totalCount} billing cycles. Razorpay may require a small mandate authentication transaction; this does not buy a subscription period.</p>
       <button className={buttonClass} disabled={busy} onClick={() => void enable()}>{busy ? "Opening Checkout…" : "Enable AutoPay"}</button>
     </> : !sub?.id && view.choices.length === 0 ? <p className="text-[12px] text-mute">AutoPay is not available for the current catalogue yet. Manual subscription payments remain available below.</p> : null}

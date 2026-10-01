@@ -115,6 +115,19 @@ await db.query(`select settle_platform_recurring_charge($1,'pay_prior_edit','inv
 assert.equal((await row(`select pricing_review_required from platform_payments where provider_payment_id='pay_prior_edit'`)).pricing_review_required,false);
 const honored=await row(`select current_period_end,renewal_price_effective_at from organization_subscriptions where organization_id=$1`,[lateGym]);
 assert.deepEqual(honored.current_period_end,honored.renewal_price_effective_at);
+// Reproduce the DEV role-level failure: BYPASSRLS does not grant private-schema
+// lookup rights. Only migration 0098 grants the actual service role USAGE.
+await db.exec('set role service_role');
+assert.equal((await row(`select has_schema_privilege(current_user,'app','USAGE') allowed`)).allowed,false);
+// Use a fresh qualified lookup: earlier superuser calls can leave the inner
+// function's lookup cached in this same-session database test.
+await assert.rejects(db.query(`select * from app.platform_renewal_price($1)`,[pkg]),/permission denied for schema app/);
+await db.exec('reset role');
+await db.exec(migrationSql('0098_platform_autopay_service_schema_permissions.sql'));
+await db.exec('set role service_role');
+assert.equal((await row(`select has_schema_privilege(current_user,'app','USAGE') allowed`)).allowed,true);
+assert.equal((await row(`select reserve_platform_renewal_plan($1,'test') v`,[pkg])).v.environment,'test');
+await db.exec('reset role');
 // Verify the exact delivered DEV configuration on a fresh catalogue: supported
 // durations become selectable, custom terms stay manual, repeat runs preserve
 // operator-selected counts and paid access dates.

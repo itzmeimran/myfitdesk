@@ -31,9 +31,14 @@ The user confirmed on 2026-10-01 that this repository uses serial migration numb
 - `0094` is already assigned to staff branch payment receipt visibility in the apply scripts. Do not reuse it for another change.
 - `0095` and `0096` are assigned to owner platform AutoPay and its current-price renewal policy. Inspect migrations and apply scripts again before allocating further numbers.
 - `0097` is assigned to half-yearly platform AutoPay (monthly interval 6). Do not reuse it; leave already-applied 0095/0096 unchanged.
+- `0098` is assigned to platform AutoPay service-role schema permissions. Inspect migrations and apply scripts before allocating further numbers.
 - Update test/documentation references and delivered SQL copies when renaming an unapplied migration. Do not rename already-applied historical migrations or edit remote migration history as part of a naming cleanup.
 - Supabase CLI generates timestamp names by default; rename a newly generated, unapplied file to the repository's serial convention before handing it off. Check prerequisites when a folder contains historical timestamp exceptions.
 
 ## Git delivery
 
 The user confirmed on 2026-10-01 that MyFitDesk / FitDeskApp changes must be pushed to `dev`; never push anything to `main` unless the user explicitly changes this rule. The separate AdminMyFitdesk repository may receive changes directly on `main`. Verify the repository and destination branch before every push.
+
+## UI dropdowns
+
+User preference confirmed 2026-10-01: Use the existing reusable `src/components/Select.tsx` for dropdowns so they follow the app's design and keyboard/portal behaviour. Do not introduce native `<select>` dropdowns or one-off replacements unless the user explicitly requests them.
