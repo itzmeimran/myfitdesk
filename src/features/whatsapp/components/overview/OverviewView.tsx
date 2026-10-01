@@ -155,7 +155,7 @@ export function OverviewView({ data, timezone }: { data: OverviewData; timezone:
       </div>
 
       {creditsData ? (
-        <WhatsAppCreditCheckout packages={creditsData.packages} level={creditsData.level} />
+        <WhatsAppCreditCheckout packages={creditsData.packages} />
       ) : (
         <p id="buy-credits" className="border-[1.5px] border-line px-3.5 py-3 text-[12px] text-mute">
           We couldn&apos;t load the credit packs just now. Refresh the page to try again.

@@ -12,7 +12,6 @@ import {
 import { loadCheckoutScript, type CheckoutResponse } from "@/features/payment-gateway/checkout-script";
 import { formatMinor } from "@/core/money/format";
 import type { WhatsAppCreditPackage } from "@/features/whatsapp/credits";
-import { rankCreditPackages, type CreditLevel } from "@/features/whatsapp/overview-logic";
 
 /**
  * Buy WhatsApp credits — a gym owner paying MyFitDesk, through MyFitDesk's
@@ -24,34 +23,7 @@ import { rankCreditPackages, type CreditLevel } from "@/features/whatsapp/overvi
  * Credits are added the instant that verification succeeds — see
  * verifyWhatsAppCreditPayment/settleWhatsAppCreditPurchase.
  */
-const HEADING: Record<CreditLevel, string> = {
-  healthy: "Buy more credits",
-  low: "Top up your credits",
-  exhausted: "Add credits to resume sending",
-};
-const BLURB: Record<CreditLevel, string> = {
-  healthy: "No rush — you have plenty for now. Payment is handled securely by Razorpay.",
-  low: "Your balance is running low. Payment is handled securely by Razorpay.",
-  exhausted: "Automatic messages are paused until you add credits. Payment is handled securely by Razorpay.",
-};
-
-/** The grid only ever uses as many columns as there are packs, so one or two
- * packs never sit beside empty cells. */
-function gridColumns(count: number): string {
-  if (count >= 3) return "md:grid-cols-3";
-  if (count === 2) return "md:grid-cols-2";
-  return "md:max-w-xs";
-}
-
-export function WhatsAppCreditCheckout({
-  packages,
-  level = "healthy",
-}: {
-  packages: WhatsAppCreditPackage[];
-  /** How prominent the purchase UI is. A healthy balance gets a quiet, compact
-   * set of packs; a low or empty one gets an outlined, louder block. */
-  level?: CreditLevel;
-}) {
+export function WhatsAppCreditCheckout({ packages }: { packages: WhatsAppCreditPackage[] }) {
   const router = useRouter();
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
@@ -183,21 +155,14 @@ export function WhatsAppCreditCheckout({
 
   if (packages.length === 0) {
     return (
-      <p id="buy-credits" className="text-[11.5px] font-semibold text-mute">
+      <p className="text-[11.5px] font-semibold text-mute">
         WhatsApp credit packages aren&apos;t configured on this deployment yet.
       </p>
     );
   }
 
-  const ranked = rankCreditPackages(packages);
-  const urgent = level !== "healthy";
-
   return (
-    <section
-      id="buy-credits"
-      aria-label="Buy WhatsApp credits"
-      className={`flex scroll-mt-20 flex-col gap-3 ${urgent ? "border-[1.5px] border-accent p-3.5" : ""}`}
-    >
+    <div id="buy-credits" className="flex scroll-mt-20 flex-col gap-3">
       <PaymentProcessingOverlay
         open={phase !== null}
         title={phase === "settling" ? "Adding your credits…" : "Confirming your payment…"}
@@ -209,34 +174,44 @@ export function WhatsAppCreditCheckout({
       />
 
       <div className="flex flex-col gap-1">
-        <h3 className={`font-display leading-tight text-ink ${urgent ? "text-[18px]" : "text-[15px]"}`}>
-          {HEADING[level]}
-        </h3>
-        <p className="text-[11.5px] leading-relaxed text-mute">{BLURB[level]}</p>
+        <h3 className="font-display text-[18px] leading-tight text-ink">Choose a credit pack</h3>
+        <p className="text-[11.5px] leading-relaxed text-mute">
+          Select the pack that matches your messaging volume. Payment is handled securely by Razorpay.
+        </p>
       </div>
 
-      <div className={`grid grid-cols-1 gap-2 ${gridColumns(ranked.length)}`}>
-        {ranked.map((pkg) => {
-          const isBestValue = pkg.badge === "best_value";
+      <div className="grid gap-3 md:grid-cols-3">
+        {packages.map((pkg, i) => {
+          // The highest-priced package is the best per-credit deal in this
+          // catalogue's shape (more credits, lower cost-per-credit) — flagged
+          // rather than hand-picked so a third tier slots in correctly.
+          const isBestValue = packages.length > 1 && i === packages.length - 1;
           return (
             <article
               key={pkg.id}
-              className={`flex items-center justify-between gap-3 border-[1.5px] p-3 transition-[border-color,background-color] md:flex-col md:items-stretch md:p-4 ${
+              className={`relative flex min-h-[190px] flex-col border-[1.5px] p-4 transition-[border-color,background-color] ${
                 isBestValue ? "border-ink bg-hi/8" : "border-line bg-paper hover:border-mute3"
               }`}
             >
-              <div className="flex min-w-0 flex-col gap-1">
+              <div className="flex min-h-6 items-start justify-between gap-2">
+                <span className="text-[9px] font-bold uppercase tracking-[0.13em] text-mute2">Credit pack</span>
                 {isBestValue ? (
-                  <span className="self-start bg-hi px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-ink">
+                  <span className="bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.08em] text-ink">
                     Best value
                   </span>
                 ) : null}
-                <h4 className="font-display text-[20px] leading-none tabular-nums text-ink md:text-[24px]">
-                  {pkg.credits.toLocaleString("en-IN")} <span className="text-[12px] md:text-[14px]">credits</span>
+              </div>
+
+              <div className="mt-3 flex flex-col gap-2">
+                <h4 className="font-display text-[27px] leading-none tabular-nums text-ink">
+                  {pkg.credits.toLocaleString("en-IN")} <span className="text-[15px]">credits</span>
                 </h4>
-                <span className="font-display text-[15px] leading-none tabular-nums text-ink md:mt-1 md:text-[18px]">
-                  {formatMinor(pkg.priceMinor, pkg.currency)}
-                </span>
+                <div className="flex items-baseline justify-between gap-2 border-t border-line pt-2.5">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-mute">Price</span>
+                  <span className="font-display text-[21px] leading-none tabular-nums text-ink">
+                    {formatMinor(pkg.priceMinor, pkg.currency)}
+                  </span>
+                </div>
               </div>
 
               <button
@@ -244,9 +219,9 @@ export function WhatsAppCreditCheckout({
                 disabled={pending}
                 onClick={() => void handleBuy(pkg)}
                 aria-label={`Buy ${pkg.credits.toLocaleString("en-IN")} WhatsApp credits for ${formatMinor(pkg.priceMinor, pkg.currency)}`}
-                className="press-scale flex min-h-[44px] min-w-[104px] flex-shrink-0 items-center justify-center gap-2 bg-accent px-4 text-[12.5px] font-bold text-on-accent transition-colors hover:bg-ink disabled:pointer-events-none disabled:opacity-60 md:w-full"
+                className="press-scale mt-auto flex min-h-[42px] w-full items-center justify-center gap-2 bg-accent text-[12.5px] font-bold text-on-accent transition-colors hover:bg-ink disabled:pointer-events-none disabled:opacity-60"
               >
-                {pending && buyingId === pkg.id ? "Opening…" : "Buy now"}
+                {pending && buyingId === pkg.id ? "Opening checkout…" : "Buy now"}
               </button>
             </article>
           );
@@ -259,6 +234,6 @@ export function WhatsAppCreditCheckout({
           {error}
         </p>
       ) : null}
-    </section>
+    </div>
   );
 }
