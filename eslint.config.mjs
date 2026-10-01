@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    ".worktrees/**",
+    ".vercel/**",
   ]),
   {
     // The service client bypasses RLS — a human's permissions must govern

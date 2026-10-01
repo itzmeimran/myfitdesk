@@ -1,6 +1,7 @@
 import "server-only";
 import { serverEnv } from "@/core/config/server";
 import type { GatewayCredentials } from "@/features/payment-gateway/provider";
+import { resolveRecurringEnvironment } from "@/features/billing/autopay-policy";
 
 /**
  * MyFitDesk's OWN Razorpay account — the one SaaS package payments are
@@ -35,4 +36,14 @@ export function isPlatformBillingConfigured(): boolean {
  * the UI so nobody mistakes a test capture for a real charge. */
 export function isPlatformTestMode(): boolean {
   return (serverEnv.RAZORPAY_KEY_ID ?? "").startsWith("rzp_test_");
+}
+
+export function getRecurringGateway() {
+  const credentials = getPlatformGatewayCredentials();
+  if (!credentials?.webhookSecret) throw new Error("AutoPay is not configured on this deployment.");
+  const environment = resolveRecurringEnvironment(credentials.keyId, serverEnv.RAZORPAY_BILLING_ENVIRONMENT, process.env.VERCEL_ENV, serverEnv.SUPABASE_URL);
+  return { credentials, environment };
+}
+export function isAutoPayConfigured(): boolean {
+  try { getRecurringGateway(); return true; } catch { return false; }
 }

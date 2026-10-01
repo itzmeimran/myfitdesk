@@ -18,6 +18,7 @@ import { DashboardChrome } from "./dashboard-chrome";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { BOTTOM_TABS } from "./nav-items";
 import { OwnerActivityTracker } from "@/features/owner-notifications/components/OwnerActivityTracker";
+import { AutoPayPriceBanner } from "@/features/billing/components/AutoPayPriceBanner";
 
 // Mirrors DashboardChrome's fixed bottom bar exactly (minus active-tab
 // highlighting, which needs the client-side pathname/searchParams hook).
@@ -174,6 +175,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         </header>
 
         <main className="flex-1 overflow-y-auto bg-paper pb-20 md:pb-8">
+          {ctx.role === "owner" ? <AutoPayPriceBanner client={supabase} organizationId={ctx.organization.id} /> : null}
           {/* Outside the max-w wrapper so it spans the full canvas — a
               read-only gym should not have to notice a narrow strip. */}
           <BillingBanner

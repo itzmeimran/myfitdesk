@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { getAutoPayView } from "@/features/billing/autopay-queries";
+import { AutoPayPanel } from "@/features/billing/components/AutoPayPanel";
 import { redirect } from "next/navigation";
 import { EmptyState } from "@/components/EmptyState";
 import { getSessionContext } from "@/core/auth/get-session-context";
@@ -50,6 +52,7 @@ export default async function OnboardingSubscriptionPage() {
     listActivePlans(supabase),
   ]);
   const configured = isPlatformBillingConfigured();
+  const autopay = await getAutoPayView(supabase, ctx.organization.id, billingModel);
   const trialEnds = ctx.billing.periodEnd
     ? formatDate(ctx.billing.periodEnd, ctx.organization.default_timezone)
     : null;
@@ -75,11 +78,12 @@ export default async function OnboardingSubscriptionPage() {
 
         {configured && trialEnds ? (
           <p className="mx-auto max-w-lg border-[1.5px] border-line bg-sand px-4 py-2.5 text-center text-[11.5px] leading-relaxed text-mute">
-            Choosing a package activates it right away — any trial days you have left are added on top, so
-            you never lose them. Your card is only charged for the package itself.
+            AutoPay authorizes a mandate now and schedules the subscription charge after your trial.
+            The manual checkout below charges for the selected package immediately and schedules its access after your trial.
           </p>
         ) : null}
 
+        <AutoPayPanel view={autopay} timeZone={ctx.organization.default_timezone} />
         {!configured ? (
           <EmptyState
             padding="sm"

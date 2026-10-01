@@ -85,6 +85,8 @@ async function razorpayFetch<T>(
     response = await fetch(`${API_BASE}${path}`, {
       method: init?.method ?? "GET",
       headers: authHeader(credentials),
+      cache: "no-store",
+      signal: AbortSignal.timeout(20_000),
       body: init?.body === undefined ? undefined : JSON.stringify(init.body),
     });
   } catch {
@@ -234,6 +236,7 @@ async function verifyCredentials(credentials: GatewayCredentials): Promise<void>
 }
 
 function timingSafeEqualHex(a: string, b: string): boolean {
+  if (!/^[0-9a-f]{64}$/i.test(a) || !/^[0-9a-f]{64}$/i.test(b)) return false;
   const bufA = Buffer.from(a, "hex");
   const bufB = Buffer.from(b, "hex");
   if (bufA.length !== bufB.length) return false;
@@ -357,7 +360,75 @@ function parseEvent(payload: Record<string, unknown>): VerifiedWebhookEvent | nu
   };
 }
 
-export const razorpayClient: PaymentGatewayClient = {
+export type RazorpaySubscription = {
+  id: string; plan_id: string; status: string; notes: Record<string, string>;
+  start_at: number; charge_at: number | null; current_start: number | null; current_end: number | null;
+  paid_count: number; payment_method?: string; ended_at?: number | null;
+};
+export type RazorpayPlan = { id: string; period: string; interval: number; item: { amount: number; currency: string }; notes?: Record<string, string> };
+export type RazorpayInvoice = {
+  id: string; subscription_id: string; payment_id: string | null; order_id: string | null;
+  status: string; amount_paid: number; currency: string; billing_start: number | null;
+  billing_end: number | null; paid_at: number | null; amount_due: number;
+};
+async function fetchSubscription(credentials: GatewayCredentials, id: string): Promise<RazorpaySubscription> {
+  return razorpayFetch(credentials, `/subscriptions/${encodeURIComponent(id)}`);
+}
+async function createSubscription(credentials: GatewayCredentials, input: {
+  plan_id: string; total_count: number; start_at: number; notes: Record<string, string>;
+}): Promise<RazorpaySubscription> {
+  return razorpayFetch(credentials, "/subscriptions", { method: "POST", body: { ...input, quantity: 1, customer_notify: true } });
+}
+async function cancelSubscription(credentials: GatewayCredentials, id: string, atEnd: boolean): Promise<RazorpaySubscription> {
+  return razorpayFetch(credentials, `/subscriptions/${encodeURIComponent(id)}/cancel`, { method: "POST", body: { cancel_at_cycle_end: atEnd } });
+}
+async function fetchPlan(credentials: GatewayCredentials, id: string): Promise<RazorpayPlan> {
+  return razorpayFetch(credentials, `/plans/${encodeURIComponent(id)}`);
+}
+async function createPlan(credentials: GatewayCredentials, input: {
+  period: string; interval: number; item: { name: string; amount: number; currency: string }; notes: Record<string, string>;
+}): Promise<RazorpayPlan> {
+  return razorpayFetch(credentials, "/plans", { method: "POST", body: input });
+}
+async function findPlanByVersion(credentials: GatewayCredentials, version: string): Promise<RazorpayPlan | null> {
+  for (let skip = 0; skip < 1000; skip += 100) {
+    const page = await razorpayFetch<{ items: RazorpayPlan[] }>(credentials, `/plans?count=100&skip=${skip}`);
+    const found = page.items.filter((plan) => plan.notes?.fitdesk_price_version === version);
+    if (found.length > 1) throw new RazorpayError("Multiple price-version plans require support reconciliation.");
+    if (found[0]) return found[0];
+    if (page.items.length < 100) return null;
+  }
+  throw new RazorpayError("Plan lookup requires support reconciliation.");
+}
+async function fetchInvoice(credentials: GatewayCredentials, id: string): Promise<RazorpayInvoice> {
+  return razorpayFetch(credentials, `/invoices/${encodeURIComponent(id)}`);
+}
+async function listSubscriptionInvoices(credentials: GatewayCredentials, id: string, skip = 0) {
+  return razorpayFetch<{ items: RazorpayInvoice[] }>(credentials, `/invoices?subscription_id=${encodeURIComponent(id)}&count=100&skip=${skip}`);
+}
+async function findSubscriptionByOperation(credentials: GatewayCredentials, operationId: string, createdAt: string) {
+  const from = Math.floor(new Date(createdAt).getTime() / 1000) - 60;
+  for (let skip = 0; skip < 1000; skip += 100) {
+    const page = await razorpayFetch<{ items: RazorpaySubscription[] }>(credentials, `/subscriptions?count=100&skip=${skip}&from=${from}`);
+    const found = page.items.filter((s) => s.notes?.fitdesk_billing_operation_id === operationId);
+    if (found.length > 1) throw new RazorpayError("Multiple subscriptions require support reconciliation.");
+    if (found[0]) return found[0];
+    if (page.items.length < 100) return null;
+  }
+  throw new RazorpayError("Subscription lookup requires support reconciliation.");
+}
+function verifySubscriptionSignature(credentials: GatewayCredentials, paymentId: string, subscriptionId: string, signature: string) {
+  const expected = crypto.createHmac("sha256", credentials.keySecret).update(`${paymentId}|${subscriptionId}`).digest("hex");
+  return timingSafeEqualHex(signature, expected);
+}
+
+export const razorpayClient: PaymentGatewayClient & {
+  fetchSubscription: typeof fetchSubscription; createSubscription: typeof createSubscription;
+  cancelSubscription: typeof cancelSubscription; fetchPlan: typeof fetchPlan; fetchInvoice: typeof fetchInvoice;
+  createPlan: typeof createPlan; findPlanByVersion: typeof findPlanByVersion;
+  listSubscriptionInvoices: typeof listSubscriptionInvoices; findSubscriptionByOperation: typeof findSubscriptionByOperation;
+  verifySubscriptionSignature: typeof verifySubscriptionSignature;
+} = {
   provider: "razorpay",
   createPaymentLink,
   createCheckoutOrder,
@@ -366,4 +437,7 @@ export const razorpayClient: PaymentGatewayClient = {
   verifyCredentials,
   verifyAndParseWebhook,
   parseStoredEvent,
+  fetchSubscription, createSubscription, cancelSubscription, fetchPlan, fetchInvoice,
+  createPlan, findPlanByVersion,
+  listSubscriptionInvoices, findSubscriptionByOperation, verifySubscriptionSignature,
 };

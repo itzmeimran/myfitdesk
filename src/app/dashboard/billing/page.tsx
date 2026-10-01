@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { getAutoPayView } from "@/features/billing/autopay-queries";
+import { AutoPayPanel } from "@/features/billing/components/AutoPayPanel";
 import { PageHeader } from "@/components/PageHeader";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
@@ -80,9 +82,11 @@ function accessBadge(access: BillingAccess): { label: string; tone: "gold" | "da
 }
 
 function paymentStatus(entry: PlatformPaymentEntry): { label: string; tone: "dark" | "warn" | "quiet" } {
+  if (entry.pricingReviewRequired) return { label: "Needs reconciliation", tone: "warn" };
   if (entry.status === "succeeded") return { label: "Paid", tone: "dark" };
   if (entry.status === "failed") return { label: "Failed", tone: "warn" };
   if (entry.status === "refunded") return { label: "Refunded", tone: "quiet" };
+  if (entry.status === "cancelled") return { label: "Cancelled", tone: "quiet" };
   return { label: "Pending", tone: "warn" };
 }
 
@@ -320,6 +324,7 @@ export default async function BillingPage({
   );
 
   const access = ctx.billing;
+  const autopay = await getAutoPayView(supabase, ctx.organization.id, billingModel);
   const configured = isPlatformBillingConfigured();
   const timeZone = ctx.organization.default_timezone;
   const pending = subscription?.pendingPackage ?? null;
@@ -345,7 +350,9 @@ export default async function BillingPage({
   const daysRemaining = Math.max(0, access.daysUntilExpiry ?? 0);
   const isTrial = access.state === "trialing";
   const currentTitle = isTrial ? "Free Trial" : (subscription?.packageName ?? "MyFitDesk access");
-  const outlook = subscriptionOutlook({ access, pending, isTrial, timeZone });
+  const outlook = autopay.subscription?.enabled
+    ? { title: "Automatic renewal", message: "Your mandate is authorized. View AutoPay below for your next charge and renewal status." }
+    : subscriptionOutlook({ access, pending, isTrial, timeZone });
 
   return (
     <div className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-7">
@@ -463,6 +470,7 @@ export default async function BillingPage({
       ) : null}
 
       <PlanUsagePanel usage={usage} />
+      <AutoPayPanel view={autopay} timeZone={timeZone} />
 
       <section className="flex flex-col gap-3 pt-2" aria-labelledby="change-plan-title">
         <div>

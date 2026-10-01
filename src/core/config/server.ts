@@ -96,6 +96,7 @@ const serverEnvSchema = z.object({
   RAZORPAY_KEY_ID: z.string().min(1).optional(),
   RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),
+  RAZORPAY_BILLING_ENVIRONMENT: z.enum(["test", "live"]).optional(),
   // Cloudflare R2 — the second member-avatar storage backend, selected via
   // AVATAR_STORAGE_PROVIDER (see src/core/storage/avatar-storage.ts). All
   // four optional together, same "degrade to a clear error at the point of
@@ -206,6 +207,7 @@ const parsed = serverEnvSchema.safeParse({
   RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID,
   RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET,
   RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET,
+  RAZORPAY_BILLING_ENVIRONMENT: process.env.RAZORPAY_BILLING_ENVIRONMENT,
   R2_ACCOUNT_ID: process.env.R2_ACCOUNT_ID,
   R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID,
   R2_SECRET_ACCESS_KEY: process.env.R2_SECRET_ACCESS_KEY,
@@ -262,6 +264,7 @@ export const serverEnv = {
   RAZORPAY_KEY_ID: parsed.data.RAZORPAY_KEY_ID,
   RAZORPAY_KEY_SECRET: parsed.data.RAZORPAY_KEY_SECRET,
   RAZORPAY_WEBHOOK_SECRET: parsed.data.RAZORPAY_WEBHOOK_SECRET,
+  RAZORPAY_BILLING_ENVIRONMENT: parsed.data.RAZORPAY_BILLING_ENVIRONMENT,
   R2_ACCOUNT_ID: parsed.data.R2_ACCOUNT_ID,
   R2_ACCESS_KEY_ID: parsed.data.R2_ACCESS_KEY_ID,
   R2_SECRET_ACCESS_KEY: parsed.data.R2_SECRET_ACCESS_KEY,

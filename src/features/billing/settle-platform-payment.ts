@@ -6,6 +6,7 @@ import { formatMinor } from "@/core/money/format";
 import { displayName } from "@/core/text/display-name";
 import { sendSystemEmail } from "@/features/email/system-email";
 import { platformReceiptEmail } from "@/features/email/templates";
+import { enqueueSaasWhatsAppReceipt } from "@/features/owner-notifications/saas-receipts";
 
 export type SettlePlatformPaymentInput = {
   platformPaymentId: string;
@@ -26,8 +27,6 @@ export type SettlePlatformPaymentResult =
   | { outcome: "already_settled" }
   | { outcome: "not_found" };
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 /**
  * "The owner's package payment landed" — mark it paid and either extend the
  * gym's subscription now or queue it as the "Upcoming plan," depending on
@@ -36,11 +35,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * `settleGatewayPayment` is shared: both can fire for one payment, and the
  * expensive mistake is doing it twice.
  *
- * Idempotency comes from the status-guarded UPDATE running FIRST: only a
- * row this call actually moved out of `created` gets an invoice number
- * allocated and, crucially, gets the subscription touched at all. Without
- * that ordering, Razorpay sending both `payment.captured` and `order.paid`
- * would hand the gym two months for one payment.
+ * Idempotency comes from one database transaction that locks the organization
+ * and payment, allocates the invoice and updates access together. A failed
+ * transaction rolls back completely and is safe to retry from the webhook.
  *
  * **Scheduling, not always-immediate activation.** A purchase does NOT
  * always take effect the instant payment succeeds. If the org still has
@@ -72,131 +69,38 @@ export async function settlePlatformPayment(
   supabase: SupabaseClient<Database>,
   input: SettlePlatformPaymentInput,
 ): Promise<SettlePlatformPaymentResult> {
-  const now = new Date();
+  const { data: result, error } = await supabase.rpc("settle_platform_manual_payment", {
+    p_payment: input.platformPaymentId, p_provider_payment: input.providerPaymentId, p_metadata: input.providerMetadata,
+  });
+  if (error) throw new Error(error.message);
+  if (!result) throw new Error("Settlement returned no result.");
+  if (result.outcome !== "not_found") await schedulePlatformReceipt(supabase, input.platformPaymentId);
+  return result;
+}
 
-  const { data: paid, error } = await supabase
-    .from("platform_payments")
-    .update({
-      status: "succeeded",
-      provider_payment_id: input.providerPaymentId,
-      provider_metadata: input.providerMetadata,
-      paid_at: now.toISOString(),
-    })
-    .eq("id", input.platformPaymentId)
-    .eq("status", "created")
-    .select("id, organization_id, package_id, amount_minor, currency, initiated_by")
+/** Atomic at-most-once receipt claim, shared by recurring and manual billing.
+ * Same invoice endpoint and email template; never use member receipt workflows.
+ * An ambiguous email transport result requires operator review, not blind resend. */
+export async function schedulePlatformReceipt(supabase: SupabaseClient<Database>, paymentId: string): Promise<void> {
+  const { data: review, error: reviewError } = await supabase.from("platform_payments")
+    .select("pricing_review_required").eq("id", paymentId).maybeSingle();
+  if (reviewError) throw new Error(reviewError.message);
+  if (review?.pricing_review_required) return; // Do not describe an unresolved obsolete-price debit as renewed access.
+  await enqueueSaasWhatsAppReceipt(supabase, paymentId);
+  const { data: paid, error } = await supabase.from("platform_payments")
+    .update({ receipt_claimed_at: new Date().toISOString() })
+    .eq("id", paymentId).eq("status", "succeeded").is("receipt_claimed_at", null)
+    .select("organization_id, package_id, amount_minor, currency, invoice_number, paid_at, period_start, period_end, initiated_by")
     .maybeSingle();
-
-  if (error) {
-    if (error.code === "23505") return { outcome: "already_settled" };
-    throw new Error(error.message);
-  }
-  if (!paid) {
-    const { data: existing } = await supabase
-      .from("platform_payments")
-      .select("status")
-      .eq("id", input.platformPaymentId)
-      .maybeSingle();
-    return existing ? { outcome: "already_settled" } : { outcome: "not_found" };
-  }
-
-  // How long this purchase buys. Read from the package rather than stored
-  // on the payment, then written onto the payment below, so a later price
-  // or duration change never rewrites what was already sold.
-  let durationDays = 30;
-  let packageName = "MyFitDesk";
-  if (paid.package_id) {
-    const { data: pkg } = await supabase
-      .from("platform_packages")
-      .select("duration_days, name")
-      .eq("id", paid.package_id)
-      .maybeSingle();
-    if (pkg) {
-      durationDays = pkg.duration_days;
-      packageName = pkg.name;
-    }
-  }
-
-  const { data: subscription } = await supabase
-    .from("organization_subscriptions")
-    .select("package_id, current_period_end")
-    .eq("organization_id", paid.organization_id)
-    .maybeSingle();
-
-  // Renewing early extends from the existing end date, so an owner is never
-  // punished for paying ahead of time; renewing after expiry starts from
-  // today rather than back-dating a period the gym never had.
-  const existingEnd = subscription ? new Date(subscription.current_period_end) : null;
-  const hasTimeRemaining = existingEnd !== null && existingEnd > now;
-  const isSamePackage = subscription?.package_id === paid.package_id;
-  const base = hasTimeRemaining ? existingEnd! : now;
-  const periodStart = base;
-  const periodEnd = new Date(base.getTime() + durationDays * DAY_MS);
-
-  // See this function's own doc comment: a different package bought while
-  // time remains on the current period is QUEUED, not applied now.
-  const scheduled = hasTimeRemaining && !isSamePackage;
-
-  const { error: subError } = await supabase
-    .from("organization_subscriptions")
-    .update(
-      scheduled
-        ? {
-            pending_package_id: paid.package_id,
-            pending_period_start: periodStart.toISOString(),
-            pending_period_end: periodEnd.toISOString(),
-          }
-        : {
-            package_id: paid.package_id,
-            status: "active",
-            current_period_start: periodStart.toISOString(),
-            current_period_end: periodEnd.toISOString(),
-            cancelled_at: null,
-          },
-    )
-    .eq("organization_id", paid.organization_id);
-
-  if (subError) {
-    // The money is real and the payment row already says succeeded, so this
-    // must be loud: the gym has paid and not been given what it bought.
-    console.error(
-      `PLATFORM BILLING: payment ${paid.id} settled but the subscription for org ${paid.organization_id} was not ${scheduled ? "queued" : "extended"} — ${subError.message}`,
-    );
-    throw new Error(subError.message);
-  }
-
-  const { data: invoiceNumber } = await supabase.rpc("next_platform_invoice_number");
-
-  await supabase
-    .from("platform_payments")
-    .update({
-      invoice_number: invoiceNumber ?? null,
-      period_start: periodStart.toISOString(),
-      period_end: periodEnd.toISOString(),
-    })
-    .eq("id", paid.id);
-
-  // Scheduled rather than awaited (same after() pattern every other
-  // "a payment just succeeded" email in this app uses, see
-  // features/payments/receipt-email.ts) — the checkout-verify action and
-  // the webhook both need to answer their caller fast, and a receipt email
-  // failing to send must never make settlement itself look like it failed
-  // when the money and the subscription extension are already real.
-  after(() =>
-    sendPlatformReceiptEmail(supabase, {
-      organizationId: paid.organization_id,
-      packageName,
-      amountMinor: paid.amount_minor,
-      currency: paid.currency,
-      invoiceNumber: invoiceNumber ?? null,
-      paidAt: now,
-      periodStart,
-      periodEnd,
-      initiatedBy: paid.initiated_by,
-    }),
-  );
-
-  return { outcome: "settled", invoiceNumber: invoiceNumber ?? null, periodEnd: periodEnd.toISOString(), scheduled };
+  if (error) throw new Error(error.message);
+  if (!paid?.paid_at || !paid.period_start || !paid.period_end) return;
+  const { data: pkg } = await supabase.from("platform_packages").select("name").eq("id", paid.package_id!).maybeSingle();
+  after(() => sendPlatformReceiptEmail(supabase, {
+    organizationId: paid.organization_id, packageName: pkg?.name ?? "MyFitDesk",
+    amountMinor: paid.amount_minor, currency: paid.currency, invoiceNumber: paid.invoice_number,
+    paidAt: new Date(paid.paid_at!), periodStart: new Date(paid.period_start!), periodEnd: new Date(paid.period_end!),
+    initiatedBy: paid.initiated_by,
+  }));
 }
 
 function formatReceiptDate(date: Date): string {
