@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ChevronIcon, ConfirmIcon } from "@/core/ui/icons";
+import { ChevronIcon, ConfirmIcon, type IconType } from "@/core/ui/icons";
 
 export type SelectOption = { value: string; label: string; hint?: string };
 
@@ -38,6 +38,7 @@ export function Select({
   "aria-label": ariaLabel,
   className = "",
   size = "default",
+  icon: LeadingIcon,
 }: {
   name?: string;
   options: readonly SelectOption[];
@@ -55,6 +56,9 @@ export function Select({
    * button) — for a dropdown that sits beside those rather than inside a
    * form. Defaults to `default`, so every existing call site is unchanged. */
   size?: "default" | "compact";
+  /** Optional leading icon (a filter funnel, a sort glyph) for a dropdown
+   * that sits in a toolbar and should read as a labelled control. */
+  icon?: IconType;
 }) {
   const isControlled = controlledValue !== undefined;
   const [innerValue, setInnerValue] = useState(defaultValue);
@@ -245,7 +249,10 @@ export function Select({
             : "min-h-[42px] gap-2 px-3 py-2.5 text-[13px]"
         } ${invalid ? "border-accent" : open ? "border-ink" : "border-line hover:border-mute3 focus-visible:border-ink"}`}
       >
-        <span className={`min-w-0 truncate ${selected ? "text-ink" : "text-mute"}`}>
+        {LeadingIcon ? (
+          <LeadingIcon size={size === "compact" ? 13 : 15} aria-hidden className="flex-shrink-0 text-mute" />
+        ) : null}
+        <span className={`min-w-0 flex-1 truncate ${selected ? "text-ink" : "text-mute"}`}>
           {selected ? selected.label : placeholder}
         </span>
         <ChevronIcon

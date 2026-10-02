@@ -11,6 +11,8 @@ import { termEndDate } from "@/core/membership/renewal";
 import { formatIsoDateForDisplay, todayIsoDate } from "@/core/dates/add-days";
 import { formatMinor, toMinorUnits } from "@/core/money/format";
 import { ButtonLabel } from "@/components/ButtonLabel";
+import { DatePicker } from "@/components/DatePicker";
+import { Select } from "@/components/Select";
 import { CardIcon } from "@/core/ui/icons";
 
 const initialState: RecordMemberPaymentState = { error: null };
@@ -36,7 +38,7 @@ function rupees(minor: number): string {
 }
 
 function fieldClass(extra = ""): string {
-  return `border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink ${extra}`;
+  return `min-h-[42px] border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none transition-colors hover:border-mute3 focus:border-ink ${extra}`;
 }
 
 function Label({ children }: { children: React.ReactNode }) {
@@ -322,44 +324,47 @@ export function RecordPaymentForm({
 
       {/* ── Which membership / which package ───────────────────────────── */}
       {target === "current" ? (
-        <label className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1.5">
           <Label>Which membership</Label>
-          <select
+          <Select
             name="subscriptionId"
+            aria-label="Which membership"
             value={subscriptionId}
-            onChange={(e) => setSubscriptionId(e.target.value)}
-            className={fieldClass()}
-          >
-            {payableTerms.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.planName} ({formatIsoDateForDisplay(t.startDate)} → {formatIsoDateForDisplay(t.endDate)})
-                {t.outstandingMinor !== null && t.outstandingMinor > 0
-                  ? ` — ${formatMinor(t.outstandingMinor, t.currency)} due`
-                  : ""}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={setSubscriptionId}
+            options={payableTerms.map((t) => ({
+              value: t.id,
+              label: `${t.planName} (${formatIsoDateForDisplay(t.startDate)} → ${formatIsoDateForDisplay(t.endDate)})`,
+              hint:
+                t.outstandingMinor !== null && t.outstandingMinor > 0
+                  ? `${formatMinor(t.outstandingMinor, t.currency)} due`
+                  : undefined,
+            }))}
+          />
+        </div>
       ) : null}
 
       {target === "renew" ? (
         <div className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1.5">
+          <div className="flex flex-col gap-1.5">
             <Label>Package</Label>
-            <select
-              name="planId"
-              value={planId === CUSTOM_PLAN ? "" : planId}
-              onChange={(e) => setPlanId(e.target.value || CUSTOM_PLAN)}
-              className={fieldClass()}
-            >
-              {context.plans.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} — {p.durationDays}d · {formatMinor(p.listPriceMinor, p.currency)}
-                </option>
-              ))}
-              <option value="">Custom membership</option>
-            </select>
-          </label>
+            {/* The dropdown's own value is never submitted: a custom
+                membership posts an empty planId, which is not a value the
+                dropdown can hold. */}
+            <Select
+              aria-label="Package"
+              value={planId}
+              onChange={setPlanId}
+              options={[
+                ...context.plans.map((p) => ({
+                  value: p.id,
+                  label: p.name,
+                  hint: `${p.durationDays} days · ${formatMinor(p.listPriceMinor, p.currency)}`,
+                })),
+                { value: CUSTOM_PLAN, label: "Custom membership", hint: "Set your own name, length and price" },
+              ]}
+            />
+            <input type="hidden" name="planId" value={isCustom ? "" : planId} />
+          </div>
 
           {isCustom ? (
             <div className="grid grid-cols-3 gap-2.5">
@@ -483,21 +488,16 @@ export function RecordPaymentForm({
             </span>
           ) : null}
         </label>
-        <label className="flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1.5">
           <Label>Method</Label>
-          <select
+          <Select
             name="method"
+            aria-label="Payment method"
             value={method}
-            onChange={(e) => setMethod(e.target.value as (typeof METHODS)[number]["value"])}
-            className={fieldClass()}
-          >
-            {METHODS.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </label>
+            onChange={(v) => setMethod(v as (typeof METHODS)[number]["value"])}
+            options={METHODS}
+          />
+        </div>
       </div>
 
       {target === "renew" && membershipPriceMinor > 0 ? (
@@ -525,18 +525,19 @@ export function RecordPaymentForm({
         </>
       ) : null}
 
-      <label className="flex flex-col gap-1.5">
+      <div className="flex flex-col gap-1.5">
         <Label>Payment date — when was this actually received?</Label>
-        <input
-          name="paidAtDate"
-          type="date"
+        <DatePicker
           value={paidAtDate}
-          onChange={(e) => setPaidAtDate(e.target.value)}
+          onChange={setPaidAtDate}
           max={today}
-          required
-          className={fieldClass()}
+          today={today}
+          size="field"
+          openUp
+          ariaLabel="Payment date"
         />
-      </label>
+        <input type="hidden" name="paidAtDate" value={paidAtDate} />
+      </div>
 
       <input name="reference" placeholder="Reference (UPI UTR, cheque no. — optional)" className={fieldClass()} />
 

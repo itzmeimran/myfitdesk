@@ -25,6 +25,8 @@ export function DatePicker({
   ariaLabel = "Choose date",
   placeholder = "Select date",
   align = "left",
+  openUp = false,
+  size = "compact",
   className = "",
 }: {
   /** ISO `YYYY-MM-DD`, or "" for "nothing chosen yet". */
@@ -41,6 +43,13 @@ export function DatePicker({
    * picker that sits near the right edge of the screen so the popup opens
    * back over the page instead of off it. */
   align?: "left" | "right";
+  /** Open the calendar above the trigger — for a picker near the bottom of a
+   * scrolling sheet, where a downward popup would grow the sheet's own
+   * scroll area instead of floating over it. */
+  openUp?: boolean;
+  /** `compact` is the toolbar height (36px); `field` matches a form field
+   * (`Select`'s default, 42px) so the two line up side by side. */
+  size?: "compact" | "field";
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -85,13 +94,15 @@ export function DatePicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={toggle}
-        className={`flex min-h-[36px] w-full min-w-0 items-center gap-2 border-[1.5px] bg-paper px-2.5 text-left transition-colors hover:border-ink focus-visible:border-ink focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 ${
+        className={`flex w-full min-w-0 items-center gap-2 border-[1.5px] bg-paper text-left transition-colors ${
+          size === "field" ? "min-h-[42px] px-3" : "min-h-[36px] px-2.5"
+        } hover:border-ink focus-visible:border-ink focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 ${
           open ? "border-ink" : "border-line"
         }`}
       >
         <CalendarIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute" aria-hidden />
         <span
-          className={`min-w-0 flex-1 truncate text-[11.5px] font-semibold ${value ? "text-ink" : "text-mute2"}`}
+          className={`min-w-0 flex-1 truncate font-semibold ${size === "field" ? "text-[13px]" : "text-[11.5px]"} ${value ? "text-ink" : "text-mute2"}`}
         >
           {value ? formatTriggerDate(value) : placeholder}
         </span>
@@ -101,7 +112,7 @@ export function DatePicker({
         <div
           role="dialog"
           aria-label={ariaLabel}
-          className={`fade-in absolute ${align === "right" ? "right-0" : "left-0"} top-[calc(100%+6px)] z-30 w-[min(304px,calc(100vw-32px))] border-[1.5px] border-ink bg-paper p-3 shadow-[0_12px_34px_rgba(20,14,10,0.2)]`}
+          className={`fade-in absolute ${align === "right" ? "right-0" : "left-0"} ${openUp ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]"} z-30 w-[min(304px,calc(100vw-32px))] border-[1.5px] border-ink bg-paper p-3 shadow-[0_12px_34px_rgba(20,14,10,0.2)]`}
         >
           <div className="mb-2.5 flex items-center justify-between">
             <button
