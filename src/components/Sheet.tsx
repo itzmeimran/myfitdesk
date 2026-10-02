@@ -15,6 +15,7 @@ export function Sheet({
   title,
   children,
   maxHeightClassName = "max-h-[88%]",
+  variant = "sheet",
 }: {
   open: boolean;
   onClose: () => void;
@@ -22,7 +23,13 @@ export function Sheet({
   title: string;
   children: React.ReactNode;
   maxHeightClassName?: string;
+  /** `sheet` is the padded bottom sheet every flow uses. `dialog` is for a
+   * form that owns its own scrolling body and sticky footer: on a phone it is
+   * still a bottom sheet, from `md` up it is a centred modal, and the panel
+   * stops scrolling so the footer stays put while the body scrolls. */
+  variant?: "sheet" | "dialog";
 }) {
+  const dialog = variant === "dialog";
   const panelRef = useRef<HTMLDivElement>(null);
 
   // Locks the page underneath so it can't be scrolled behind the sheet — the
@@ -83,7 +90,7 @@ export function Sheet({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-40 flex flex-col justify-end">
+    <div className={`fixed inset-0 z-40 flex flex-col justify-end ${dialog ? "md:justify-center md:p-6" : ""}`}>
       {/* The dimmer is positioned, not a flex sibling. As `flex-1` it only
           filled the space ABOVE the panel, so everything beside and below the
           panel stayed at full brightness — measured at 1280x900: the backdrop
@@ -106,25 +113,35 @@ export function Sheet({
         aria-modal="true"
         aria-label={title}
         tabIndex={-1}
-        className={`sheet-slide-up relative flex flex-col gap-3.5 overflow-y-auto border-t-[1.5px] border-ink bg-paper p-4 text-ink outline-none md:mx-auto md:w-full md:max-w-lg md:border-x-[1.5px] ${maxHeightClassName}`}
+        className={`sheet-slide-up relative flex flex-col border-t-[1.5px] border-ink bg-paper text-ink outline-none md:mx-auto md:w-full ${
+          dialog
+            ? "overflow-hidden md:max-w-[580px] md:border-[1.5px]"
+            : "gap-3.5 overflow-y-auto p-4 md:max-w-lg md:border-x-[1.5px]"
+        } ${maxHeightClassName}`}
       >
-        <div className="flex items-start justify-between gap-3">
+        <div
+          className={`flex justify-between gap-3 ${
+            dialog ? "flex-shrink-0 items-center border-b border-line px-5 py-4 md:px-6 md:py-5" : "items-start"
+          }`}
+        >
           <span className="flex flex-col gap-1">
             <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-mute">
               {eyebrow}
             </span>
-            <span className="font-display text-[19px] tracking-[-0.025em]">{title}</span>
+            <span className={`font-display tracking-[-0.025em] ${dialog ? "text-[22px]" : "text-[19px]"}`}>{title}</span>
           </span>
           <button
             type="button"
             aria-label="Close"
             onClick={onClose}
-            className="-mr-2 -mt-2 flex h-10 w-10 flex-shrink-0 items-center justify-center text-mute"
+            className={`flex h-10 w-10 flex-shrink-0 items-center justify-center text-mute transition-colors hover:text-ink ${
+              dialog ? "-mr-2" : "-mr-2 -mt-2"
+            }`}
           >
             <CancelIcon size={18} aria-hidden />
           </button>
         </div>
-        {children}
+        {dialog ? <div className="flex min-h-0 flex-1 flex-col">{children}</div> : children}
       </div>
     </div>
   );
