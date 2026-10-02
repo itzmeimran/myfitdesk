@@ -171,11 +171,15 @@ async function buildValues(
     if (!localDate || !timeZone) {
       throw new OwnerNotificationSkipError("INSUFFICIENT_CONFIGURATION", "The daily brief job has no local date/timezone.");
     }
-    const { data: balance } = await supabase
+    if (localDate !== localDateParts(new Date(), timeZone).date) {
+      throw new OwnerNotificationSkipError("INSUFFICIENT_CONFIGURATION", "The daily brief's date is stale; today's actions must not be sent under an old date.");
+    }
+    const { data: balance, error: balanceError } = await supabase
       .from("whatsapp_credit_balances")
       .select("balance")
       .eq("organization_id", row.organization_id)
       .maybeSingle();
+    if (balanceError) throw new Error(`Couldn't check the daily brief credit balance: ${balanceError.message}`);
     if ((!balance || balance.balance <= 0) && !simulation) {
       throw new OwnerNotificationSkipError("NO_WHATSAPP_CREDITS", "Daily brief requires a positive WhatsApp balance.");
     }

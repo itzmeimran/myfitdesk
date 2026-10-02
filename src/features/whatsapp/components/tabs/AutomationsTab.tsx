@@ -24,6 +24,12 @@ import { OWNER_NOTIFICATION_TEMPLATES, type OwnerNotificationType } from "@/feat
 // rebuilding them when one of these automations becomes real.
 const SHOW_PLANNED_AUTOMATIONS = false;
 
+// Gym Owner Assistant flows (daily brief, subscription expiry, inactivity and
+// low-credit alerts) are platform-operated messages to the owner, which belong
+// on the admin side rather than in a gym's own automation settings. The cards,
+// switches and sends are all still implemented; flip this to show them again.
+const SHOW_OWNER_ASSISTANT = false;
+
 function formatDateTime(iso: string | null): string {
   if (!iso) return "Never yet";
   return formatIst(iso);
@@ -52,22 +58,26 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
   const [failedCount, lastReceiptAt, ownerSettingsResult, ownerHistoryResult] = await Promise.all([
     countReminderFailuresSince(supabase, organizationId, integration?.lastReminderScanAt ?? null),
     getLastAutoReceiptAt(supabase, organizationId),
-    supabase
-      .from("owner_whatsapp_automation_settings")
-      .select("daily_brief_enabled, daily_brief_time, inactivity_alerts_enabled, low_credit_alerts_enabled")
-      .eq("organization_id", organizationId)
-      .maybeSingle(),
-    supabase
-      .from("whatsapp_messages")
-      .select("notification_type, status, created_at, error_code")
-      .eq("organization_id", organizationId)
-      .eq("origin", "owner_notification")
-      .order("created_at", { ascending: false })
-      .limit(50),
+    SHOW_OWNER_ASSISTANT
+      ? supabase
+          .from("owner_whatsapp_automation_settings")
+          .select("daily_brief_enabled, daily_brief_time, inactivity_alerts_enabled, low_credit_alerts_enabled")
+          .eq("organization_id", organizationId)
+          .maybeSingle()
+      : null,
+    SHOW_OWNER_ASSISTANT
+      ? supabase
+          .from("whatsapp_messages")
+          .select("notification_type, status, created_at, error_code")
+          .eq("organization_id", organizationId)
+          .eq("origin", "owner_notification")
+          .order("created_at", { ascending: false })
+          .limit(50)
+      : null,
   ]);
-  const ownerSettings = ownerSettingsResult.data;
+  const ownerSettings = ownerSettingsResult?.data;
   const latestOwnerNotification = new Map<OwnerNotificationType, { status: string; createdAt: string; errorCode: string | null }>();
-  for (const row of ownerHistoryResult.data ?? []) {
+  for (const row of ownerHistoryResult?.data ?? []) {
     const type = row.notification_type as OwnerNotificationType | null;
     if (type && !latestOwnerNotification.has(type)) {
       latestOwnerNotification.set(type, { status: row.status, createdAt: row.created_at, errorCode: row.error_code });
@@ -201,6 +211,7 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
         </p>
       </div>
 
+      {SHOW_OWNER_ASSISTANT ? (
       <div className="flex flex-col gap-3.5">
         <SectionHeading label="Gym Owner Assistant" />
         <p className="text-[11.5px] leading-relaxed text-mute">
@@ -256,6 +267,7 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
           latest={latestOwnerNotification.get("whatsapp_credits_low")}
         />
       </div>
+      ) : null}
 
       {SHOW_PLANNED_AUTOMATIONS ? (
         <div className="flex flex-col gap-3.5">
