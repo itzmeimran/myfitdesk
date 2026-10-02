@@ -82,7 +82,11 @@ export async function retryWhatsAppMessage(messageId: string): Promise<RetryWhat
   // than both dispatching and sending the member the message twice.
   const { data: claimed } = await service
     .from("whatsapp_messages")
-    .update({ status: "processing", locked_at: new Date().toISOString() })
+    .update({
+      status: "processing", locked_at: new Date().toISOString(),
+      meta_message_id: null, sent_at: null, failed_at: null,
+      error_code: null, error_message: null,
+    })
     .eq("id", row.id)
     .in("status", ["processing", "failed", "skipped"])
     .select("id")

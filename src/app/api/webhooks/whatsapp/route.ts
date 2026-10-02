@@ -15,9 +15,8 @@ type WhatsAppMessageUpdate = Database["public"]["Tables"]["whatsapp_messages"]["
 /**
  * Which stored statuses each incoming status is allowed to replace —
  * a message only ever moves forward along queued → processing → sent →
- * delivered → read. `failed` is absent because it is terminal and always
- * wins (Meta only reports it when the send genuinely did not land), which
- * `undefined` here means: apply with no status filter at all.
+ * delivered → read. A failure can finalize an undelivered attempt, but
+ * must never overwrite delivery/read evidence from an earlier callback.
  */
 type StoredStatus = Database["public"]["Tables"]["whatsapp_messages"]["Row"]["status"];
 
@@ -25,7 +24,7 @@ const OVERWRITABLE_BY_STATUS: Record<"sent" | "delivered" | "read" | "failed", S
   sent: ["queued", "processing"],
   delivered: ["queued", "processing", "sent"],
   read: ["queued", "processing", "sent", "delivered"],
-  failed: undefined,
+  failed: ["queued", "processing", "sent", "failed", "skipped"],
 };
 
 // Meta's webhook endpoint for this app's WhatsApp Cloud API subscription.
@@ -100,6 +99,7 @@ async function handlePOST(request: NextRequest) {
     : { data: [], error: null };
   if (statusLookupError) {
     console.error("Failed to resolve WhatsApp status webhook messages", statusLookupError.message);
+    return new NextResponse("Retry status lookup", { status: 503 });
   }
   const orgIdByMetaMessageId = new Map(
     (statusMessages ?? []).flatMap((row) => (row.meta_message_id ? [[row.meta_message_id, row.organization_id] as const] : [])),
@@ -126,6 +126,7 @@ async function handlePOST(request: NextRequest) {
     : { data: [], error: null };
   if (callbackLookupError) {
     console.error("Failed to resolve WhatsApp callback rows", callbackLookupError.message);
+    return new NextResponse("Retry callback lookup", { status: 503 });
   }
   const callbackRowById = new Map((callbackRows ?? []).map((row) => [row.id, row]));
   for (const status of statuses) {
@@ -158,6 +159,7 @@ async function handlePOST(request: NextRequest) {
     }
   }
 
+  let statusWriteFailed = false;
   for (const status of statuses) {
     const organizationId = resolveWebhookOrganizationId(status, orgIdByPhoneNumberId, orgIdByMetaMessageId);
     if (!organizationId) continue; // event for a phone number this app doesn't recognize — ignore
@@ -179,8 +181,8 @@ async function handlePOST(request: NextRequest) {
       update.failed_at = status.timestamp;
     }
 
-    // `failed` is terminal and always wins; otherwise only overwrite a
-    // status this one ranks above.
+    // Recording failure and refunding its debit happen atomically in the
+    // database. Duplicate callbacks reuse the original refund ledger entry.
     const overwritable = OVERWRITABLE_BY_STATUS[status.status];
     const forward = supabase
       .from("whatsapp_messages")
@@ -195,6 +197,7 @@ async function handlePOST(request: NextRequest) {
         `Failed to record WhatsApp status "${status.status}" for message ${status.metaMessageId}`,
         error.message,
       );
+      statusWriteFailed = true;
       continue;
     }
 
@@ -202,13 +205,14 @@ async function handlePOST(request: NextRequest) {
     // `delivered` behind a `read`) or it is for a message this app never
     // sent. Record the event's own timestamp column anyway — it carries
     // real information — without touching `status`.
-    if ((advanced ?? []).length === 0 && Object.keys(update).length > 0) {
+    if (status.status !== "failed" && (advanced ?? []).length === 0 && Object.keys(update).length > 0) {
       const { error: stampError } = await supabase
         .from("whatsapp_messages")
         .update(update)
         .eq("organization_id", organizationId)
         .eq(targetRowId ? "id" : "meta_message_id", targetRowId ?? status.metaMessageId);
       if (stampError) {
+        statusWriteFailed = true;
         console.error(
           `Failed to record WhatsApp ${status.status} timestamp for message ${status.metaMessageId}`,
           stampError.message,
@@ -243,6 +247,7 @@ async function handlePOST(request: NextRequest) {
     }
   }
 
+  if (statusWriteFailed) return new NextResponse("Retry status write", { status: 503 });
   return NextResponse.json({ ok: true });
 }
 

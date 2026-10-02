@@ -465,11 +465,11 @@ export function createFakeSupabase(seed = {}) {
         db.log.push({ op: "insert", table: "member_subscriptions", row });
         return { data: row.id, error: null };
       }
-      // Mirrors migration 0062's consume_whatsapp_credits: race-safe (this
+      // Mirrors migration 0099's consume_whatsapp_credits: race-safe (this
       // mock is single-threaded, so "race-safe" here means "idempotent
       // regardless of call order/count") and replay-safe — a second
-      // consumption attempt for the same message_id is a no-op, matching
-      // the real function's unique_violation-catch behaviour.
+      // consumption attempt for a message with an outstanding debit is a
+      // no-op. A refunded message can reserve credits again on manual retry.
       if (name === "consume_whatsapp_credits") {
         const RATES = { utility: 1, marketing: 3, authentication: 1 };
         const cost = RATES[args.p_category] ?? 1;
@@ -480,7 +480,8 @@ export function createFakeSupabase(seed = {}) {
           balances.push(balance);
         }
         const txns = (db.tables.whatsapp_credit_transactions ??= []);
-        const already = txns.find((t) => t.message_id === args.p_message_id && t.reason === "consumption");
+        const already = txns.find((t) => t.message_id === args.p_message_id && t.reason === "consumption"
+          && !txns.some((refund) => refund.refunded_transaction_id === t.id));
         if (already) return { data: balance.balance, error: null };
 
         if (balance.balance < cost) {
