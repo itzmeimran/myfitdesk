@@ -5,6 +5,11 @@ import type { StatusTone } from "../../status-labels";
 import { STATUS_TONE_CLASS } from "../../status-labels";
 import { HealthPanel } from "../HealthPanel";
 
+// The troubleshooting disclosure is an operator tool, not something a gym owner
+// needs on their Overview. It's still fully wired (technicalRows is still
+// passed in); flip this to bring it back.
+const SHOW_TECHNICAL_DETAILS = false;
+
 const GLYPH: Record<StatusTone, string> = { ok: "✓", warn: "!", bad: "✕", unknown: "–" };
 const TONE_WORD: Record<StatusTone, string> = { ok: "Healthy", warn: "Warning", bad: "Problem", unknown: "Unknown" };
 const NODE_CLASS: Record<StatusTone, string> = {
@@ -67,7 +72,7 @@ export function SystemStatusStepper({
         </div>
       )}
 
-      {technicalRows ? (
+      {SHOW_TECHNICAL_DETAILS && technicalRows ? (
         <details className="group">
           <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-2 text-[11.5px] font-bold text-mute transition-colors hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink [&::-webkit-details-marker]:hidden">
             <span aria-hidden className="text-[10px] transition-transform group-open:rotate-90">

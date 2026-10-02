@@ -60,7 +60,7 @@ async function loadBulkMessagesData(
       getChannelAvailability(supabase, organizationId),
       listBroadcastActivity(supabase, organizationId, branchId),
       listCommunicationGroups(supabase, organizationId, branchId),
-      listBranchMembersForBroadcast(supabase, organizationId, branchId, branchTimezone, gracePeriodDays),
+      listBranchMembersForBroadcast(supabase, organizationId, branchId, branchTimezone),
       getLiveWhatsAppTemplateCatalog(supabase, organizationId),
     ]);
 

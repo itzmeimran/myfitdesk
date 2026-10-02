@@ -61,11 +61,9 @@ type ReminderSubscription = {
  * expiry day itself.
  *
  * 0 IS included (owner decision, 2026-09-28 — it used to stop one day short).
- * On the expiry date the membership still reads "Expiring" under this app's
- * own status logic (deriveMembershipStatus only flips to "Expired" the day
- * AFTER end_date, once the grace period — 0 days by default — has actually
- * passed), so sending the same before-expiry template that day ("expires on
- * {{date}}", with date = today) is still accurate, not a lie. Negative
+ * This ladder includes a reminder on the expiry date ("expires on {{date}}",
+ * with date = today), independently of the membership badge, which now
+ * reads "Expired" that day when there is no paid continuation. Negative
  * offsets can never arise here — a lapsed membership is handled by the
  * separate post-expiry message (RECENTLY_EXPIRED_DAYS,
  * enqueueExpiredRemindersForOrganization below), never by this ladder.

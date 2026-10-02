@@ -24,7 +24,9 @@ const {
   subscriptionReminderStage,
   subscriptionReminderStatus,
 } = await import("@/features/owner-notifications/rules");
-const { buildTodaySummary, buildYesterdaySummary } = await import("@/features/owner-notifications/daily-brief");
+const { buildDailyBrief, buildTodaySummary, buildYesterdaySummary } = await import("@/features/owner-notifications/daily-brief");
+const { addDaysIso } = await import("@/core/membership/status");
+const { startOfZonedDayUtcIso } = await import("@/core/dates/timezone");
 const { dispatchOwnerNotificationToMeta, OwnerNotificationSkipError } = await import("@/features/owner-notifications/dispatch");
 const { parseWhatsAppWebhookPayload } = await import("@/features/whatsapp/server/webhook");
 
@@ -97,7 +99,7 @@ test("one expiring member includes safe phone and plan fallbacks", () => {
     leadFollowUps: 0,
     lowInventory: 0,
   });
-  assert.match(text, /Memberships expiring today: 1/);
+  assert.match(text, /Members expiring today: 1/);
   assert.match(text, /Asha — Phone unavailable — Plan unavailable/);
 });
 
@@ -384,6 +386,9 @@ test("signed status payloads retain opaque queue-row reconciliation data", () =>
 });
 
 await asyncTest("daily briefs send valid summary parameters for named and positional templates", async () => {
+  const localDate = localDateParts(new Date(), "Asia/Kolkata").date;
+  const yesterday = addDaysIso(localDate, -1);
+  const paidAt = startOfZonedDayUtcIso(yesterday, "Asia/Kolkata");
   try {
     for (const format of ["NAMED", "POSITIONAL"]) {
       liveTemplateParameterFormat = format;
@@ -391,20 +396,63 @@ await asyncTest("daily briefs send valid summary parameters for named and positi
         ? "{{owner_name}} {{gym_name}} {{summary_date}} {{yesterday_summary}} {{today_summary}}"
         : "{{1}} {{2}} {{3}} {{4}} {{5}}";
       const db = dispatchSeed({
-        payments: [{ organization_id: "org-a", status: "succeeded", amount_minor: 50000, paid_at: "2026-09-26T09:00:00Z" }],
-        expenses: [{ organization_id: "org-a", expense_date: "2026-09-26", total_amount_minor: 10000 }],
+        payments: [{ organization_id: "org-a", status: "succeeded", amount_minor: 50050, currency: "INR", paid_at: paidAt }],
+        expenses: [{ organization_id: "org-a", expense_date: yesterday, total_amount_minor: 10025, currency: "INR" }],
       });
-      await dispatchOwnerNotificationToMeta(db, queuedRow("daily_breif", { localDate: "2026-09-27", timeZone: "Asia/Kolkata" }));
+      const brief = await buildDailyBrief(db, { organizationId: "org-a", localDate, timeZone: "Asia/Kolkata" });
+      await dispatchOwnerNotificationToMeta(db, queuedRow("daily_breif", { localDate, timeZone: "Asia/Kolkata" }));
       const parameters = lastSendRequestBody.template.components.find(c => c.type === "body").parameters;
       assert.equal(parameters.length, 5);
       for (const parameter of parameters) assert.doesNotMatch(parameter.text, /[\n\r\t]| {5}/);
       assert.match(parameters[3].text, /Collections:.* • .*Expenses:/);
+      assert.equal(parameters[3].text, ownerTemplateParameter(brief.yesterdaySummary));
+      assert.equal(parameters[4].text, ownerTemplateParameter(brief.todaySummary));
+      assert.match(parameters[3].text, /₹500\.50/);
       if (format === "NAMED") assert.equal(parameters[3].parameter_name, "yesterday_summary");
     }
   } finally {
     liveTemplateParameterFormat = "POSITIONAL";
     liveTemplateBody = "Owner update";
   }
+});
+
+await asyncTest("stale daily briefs never reach Meta", async () => {
+  const before = sentMessageCount;
+  const yesterday = addDaysIso(localDateParts(new Date(), "Asia/Kolkata").date, -1);
+  await expectSkip("INSUFFICIENT_CONFIGURATION", () => dispatchOwnerNotificationToMeta(
+    dispatchSeed(), queuedRow("daily_breif", { localDate: yesterday, timeZone: "Asia/Kolkata" }),
+  ));
+  assert.equal(sentMessageCount, before);
+});
+
+await asyncTest("a failed calculation query never sends a zero-activity brief", async () => {
+  const db = dispatchSeed();
+  const originalFrom = db.from.bind(db);
+  db.from = (table) => {
+    const query = originalFrom(table);
+    if (table === "expenses") query.range = () => Promise.resolve({ data: null, count: null, error: { message: "database unavailable" } });
+    return query;
+  };
+  const before = sentMessageCount;
+  await assert.rejects(() => dispatchOwnerNotificationToMeta(db, queuedRow("daily_breif", {
+    localDate: localDateParts(new Date(), "Asia/Kolkata").date, timeZone: "Asia/Kolkata",
+  })), /database unavailable/);
+  assert.equal(sentMessageCount, before);
+});
+
+await asyncTest("a failed balance check is retried instead of permanently skipping the daily brief", async () => {
+  const db = dispatchSeed();
+  const originalFrom = db.from.bind(db);
+  db.from = (table) => {
+    const query = originalFrom(table);
+    if (table === "whatsapp_credit_balances") query.maybeSingle = () => Promise.resolve({ data: null, error: { message: "balance query unavailable" } });
+    return query;
+  };
+  const before = sentMessageCount;
+  await assert.rejects(() => dispatchOwnerNotificationToMeta(db, queuedRow("daily_breif", {
+    localDate: localDateParts(new Date(), "Asia/Kolkata").date, timeZone: "Asia/Kolkata",
+  })), (error) => !(error instanceof OwnerNotificationSkipError) && /balance query unavailable/.test(error.message));
+  assert.equal(sentMessageCount, before);
 });
 
 console.log("\nAll owner automation edge-matrix checks passed.\n");
