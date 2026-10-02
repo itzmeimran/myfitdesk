@@ -183,7 +183,7 @@ export default async function MemberDetailPage({
   // it's a byline, not a record.
   const joinedFullLabel = formatIsoDate(member.joined_on, true);
 
-  const membershipStatus = deriveMemberStatus(subscriptions, todayIso, ctx.organization.grace_period_days);
+  const membershipStatus = deriveMemberStatus(subscriptions, todayIso);
   const coverageEnd = membershipCoverageEndDate(subscriptions, todayIso);
   // Mirrors the members_update RLS policy (owner + staff, not trainer) — see
   // CLAUDE.md's roles decision on why trainers stay read-only on members.
@@ -205,13 +205,9 @@ export default async function MemberDetailPage({
         }
         if (membershipStatus === "Expired") {
           const daysAgo = daysBetweenIso(currentSub.end_date, todayIso);
-          return `Expired · ${daysAgo <= 1 ? "1 day ago" : `${daysAgo} days ago`}`;
+          return daysAgo === 0 ? "Expired today" : `Expired · ${daysAgo === 1 ? "1 day ago" : `${daysAgo} days ago`}`;
         }
         if (membershipStatus === "Expiring") {
-          if (currentSub.end_date < todayIso) {
-            const daysAgo = daysBetweenIso(currentSub.end_date, todayIso);
-            return `In grace period · expired ${daysAgo <= 1 ? "1 day ago" : `${daysAgo} days ago`}`;
-          }
           const daysLeft = daysBetweenIso(todayIso, currentSub.end_date);
           return daysLeft <= 0 ? "Expires today" : daysLeft === 1 ? "Expires tomorrow" : `Expires in ${daysLeft} days`;
         }
@@ -536,7 +532,6 @@ export default async function MemberDetailPage({
         subscriptions={subscriptions}
         groupNames={groupNamesById}
         todayIso={todayIso}
-        gracePeriodDays={ctx.organization.grace_period_days}
       />
 
       <div className="flex flex-col gap-2.5">

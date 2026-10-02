@@ -167,22 +167,13 @@ export function pickCurrentTerm<T extends TermLike>(subs: T[], todayIso: string)
  * Before freeze/unfreeze existed, `frozen` fell through to the same
  * end_date comparison as `active`, which was never actually correct.
  *
- * `gracePeriodDays` (organizations.grace_period_days, default 0) delays
- * "Expired" until that many days past `end_date` have actually passed —
- * before this, the term is still past its raw end_date but still shown as
- * "Expiring", matching what a grace period is supposed to mean (still
- * allowed in, not yet cut off). Callers that don't pass it get the exact
- * pre-grace-period behavior (0 days = expire right at end_date). Only
- * wired into per-member status here and into the cron's expired-notice
- * email (src/app/api/cron/reminders) — the Overview/Branches dashboard
- * tiles' aggregate counts were deliberately left alone (see the comment at
- * the top of features/dashboard/queries.ts) since shifting a dashboard
- * tile's definition is more of a product call than a bug fix.
+ * The expiry date itself is "Expired" unless a paid continuation extends
+ * coverage (resolved by deriveMemberStatus). Grace periods control reminder
+ * timing independently; they never relabel an ended membership as Expiring.
  */
 export function deriveMembershipStatus(
   sub: TermLike | null | undefined,
   todayIso: string = todayIsoDate(),
-  gracePeriodDays = 0,
 ): MembershipStatus {
   if (!sub) return "No plan";
   if (sub.status === "frozen") return "Frozen";
@@ -192,9 +183,7 @@ export function deriveMembershipStatus(
   // Booked but not started — the member holds no membership today.
   if (sub.start_date && sub.start_date > todayIso) return "No plan";
 
-  const graceEndIso = addDaysIso(sub.end_date, gracePeriodDays);
-  if (graceEndIso < todayIso) return "Expired";
-  if (sub.end_date < todayIso) return "Expiring"; // past end_date, still within grace
+  if (sub.end_date <= todayIso) return "Expired";
 
   const cutoff = addDaysIso(todayIso, EXPIRING_SOON_DAYS);
   return sub.end_date <= cutoff ? "Expiring" : "Active";
@@ -205,7 +194,6 @@ export function deriveMembershipStatus(
 export function deriveMemberStatus(
   subs: TermLike[],
   todayIso: string,
-  gracePeriodDays = 0,
 ): MembershipStatus {
   const current = pickCurrentTerm(subs, todayIso);
   if (!current) return "No plan";
@@ -216,7 +204,6 @@ export function deriveMemberStatus(
       ? { ...current, end_date: coverageEnd }
       : current,
     todayIso,
-    gracePeriodDays,
   );
 }
 
@@ -265,31 +252,25 @@ export function membershipCoverageEndDate(subs: TermLike[], todayIso: string): s
   return coverageEnd;
 }
 
-/** The three buckets bulk renewal reminders (src/features/communications)
- * group members into. Not a new status concept — every one of these is a
- * split of what `deriveMembershipStatus` already reports, kept here so
- * there's exactly one place that decides "expiring vs. expired vs. due". */
+/** The three buckets bulk renewal reminders group members into. */
 export type BulkReminderCategory = "due" | "expiring_soon" | "expired";
 
 /**
- * `deriveMembershipStatus`'s "Expiring" bucket already covers two distinct
- * real-world situations — a term that's ended but is still inside the
- * gym's grace period (renew *now*, nothing is stopping them yet), and a
- * term that's still live but ending within EXPIRING_SOON_DAYS (renew
- * *soon*, nothing has happened yet) — and picks one label for both. Bulk
- * reminders need to tell those apart (a "your membership expires on {date}"
- * message reads wrong once that date is already in the past), so this
- * splits the same "Expiring" bucket on the one fact that distinguishes
- * them: whether end_date has already passed. "Expired" maps straight
- * through; Active/Frozen/No plan never get a bulk-reminder category.
+ * Expiry-day memberships belong to the expired bucket. After that date,
+ * the existing grace-period reminder policy can still classify them as due.
+ * Active/Frozen/No plan never get a bulk-reminder category.
  */
 export function deriveBulkReminderCategory(
   sub: TermLike | null | undefined,
   todayIso: string,
   gracePeriodDays = 0,
 ): BulkReminderCategory | null {
-  const status = deriveMembershipStatus(sub, todayIso, gracePeriodDays);
-  if (status === "Expired") return "expired";
-  if (status !== "Expiring" || !sub) return null;
-  return sub.end_date < todayIso ? "due" : "expiring_soon";
+  const status = deriveMembershipStatus(sub, todayIso);
+  if (status === "Expired") {
+    if (sub?.status === "active" && sub.end_date < todayIso && addDaysIso(sub.end_date, gracePeriodDays) >= todayIso) {
+      return "due";
+    }
+    return "expired";
+  }
+  return status === "Expiring" ? "expiring_soon" : null;
 }

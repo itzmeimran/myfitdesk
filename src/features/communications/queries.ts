@@ -82,7 +82,7 @@ export async function listBulkReminderCandidates(
     // A paid continuation means the old row is historical, even though it
     // is still the term in use today. Do not put that member back into an
     // expiry-message batch after they have renewed.
-    if (deriveMemberStatus(terms, todayIso, gracePeriodDays) === "Active") continue;
+    if (deriveMemberStatus(terms, todayIso) === "Active") continue;
     const category = deriveBulkReminderCategory(current, todayIso, gracePeriodDays);
     if (!category) continue;
     result[category].push({
@@ -263,7 +263,6 @@ export async function listBranchMembersForBroadcast(
   organizationId: string,
   branchId: string,
   timezone: string,
-  gracePeriodDays: number,
 ): Promise<{ members: BroadcastMember[]; truncated: boolean }> {
   const { data, error } = await supabase
     .from("members")
@@ -300,7 +299,7 @@ export async function listBranchMembersForBroadcast(
     id: m.id,
     name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
     phone: m.phone_e164,
-    status: deriveMemberStatus(termsByMember.get(m.id) ?? [], today, gracePeriodDays),
+    status: deriveMemberStatus(termsByMember.get(m.id) ?? [], today),
     optedOut: m.whatsapp_opt_out ?? false,
   }));
 

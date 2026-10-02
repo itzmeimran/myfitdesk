@@ -216,8 +216,8 @@ async function runForOrganization(
   // window looks at the days it *was* due too, so a missed run catches up.
   const renewalDueDates = windowEndingAt(addDaysIso(todayStr, RENEWAL_LEAD_DAYS), CATCH_UP_DAYS);
   // An expiry notice is due once the term's end_date plus the gym's grace
-  // period is behind us — matching deriveMembershipStatus, which still
-  // shows the member as Expiring, not Expired, until grace elapses.
+  // period is behind us. Reminder timing is independent of the badge,
+  // which shows Expired from the expiry date itself.
   const expiredDueDates = windowEndingAt(addDaysIso(todayStr, -1 - org.grace_period_days), CATCH_UP_DAYS);
 
   const subscriptionColumns = "id, member_id, organization_id, plan_name_snapshot, end_date";

@@ -29,9 +29,10 @@ function overlaps(a, b) {
 }
 
 class Result {
-  constructor(rows, error = null) {
+  constructor(rows, error = null, count = null) {
     this.rows = rows;
     this.error = error;
+    this.count = count;
   }
 }
 
@@ -103,6 +104,11 @@ class Query {
   }
   limit(n) {
     this.limitCount = n;
+    return this;
+  }
+  range(from, to) {
+    this.rangeFrom = from;
+    this.rangeTo = to;
     return this;
   }
   select(_columns, options) {
@@ -288,8 +294,10 @@ class Query {
     }
 
     let rows = this.#matching();
+    const count = rows.length;
     if (this.limitCount != null) rows = rows.slice(0, this.limitCount);
-    return new Result(rows);
+    if (this.rangeFrom != null) rows = rows.slice(this.rangeFrom, this.rangeTo + 1);
+    return new Result(rows, null, count);
   }
 
   maybeSingle() {
@@ -317,7 +325,7 @@ class Query {
       : {
           data: this.headOnly ? null : result.rows,
           error: null,
-          count: this.countMode ? (result.rows?.length ?? 0) : null,
+          count: this.countMode ? (result.count ?? result.rows?.length ?? 0) : null,
         };
     return Promise.resolve(settled).then(onFulfilled, onRejected);
   }
