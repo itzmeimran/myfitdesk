@@ -51,11 +51,12 @@ export type OrganizationSubscription = {
 };
 
 export type PlatformPaymentEntry = {
+  pricingReviewRequired: boolean;
   id: string;
   packageId: string | null;
   amountMinor: number;
   currency: string;
-  status: "created" | "succeeded" | "failed" | "refunded";
+  status: "created" | "succeeded" | "failed" | "refunded" | "cancelled";
   packageName: string | null;
   invoiceNumber: string | null;
   periodStart: string | null;
@@ -248,7 +249,7 @@ export async function listPlatformPayments(
   const { data, error } = await supabase
     .from("platform_payments")
     .select(
-      "id, package_id, amount_minor, currency, status, invoice_number, period_start, period_end, paid_at, created_at, platform_packages(name)",
+      "id, package_id, amount_minor, currency, status, pricing_review_required, invoice_number, period_start, period_end, paid_at, created_at, platform_packages(name)",
     )
     .eq("organization_id", organizationId)
     // A `created` row is an abandoned checkout — real history is what was
@@ -270,6 +271,7 @@ export async function listPlatformPayments(
       amountMinor: row.amount_minor,
       currency: row.currency,
       status: row.status,
+      pricingReviewRequired: row.pricing_review_required,
       packageName: row.platform_packages?.name ?? null,
       invoiceNumber: row.invoice_number,
       periodStart: row.period_start,

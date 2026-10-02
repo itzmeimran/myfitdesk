@@ -3,6 +3,7 @@ export const OWNER_NOTIFICATION_TYPES = [
   "subscription_expiry_reminder",
   "owner_inactivity_reminder",
   "whatsapp_credits_low",
+  "saas_subscription_receipt",
 ] as const;
 
 export type OwnerNotificationType = (typeof OWNER_NOTIFICATION_TYPES)[number];
@@ -19,6 +20,11 @@ export type OwnerNotificationTemplateConfig = {
  * hard-coded UTILITY guess.
  */
 export const OWNER_NOTIFICATION_TEMPLATES: Record<OwnerNotificationType, OwnerNotificationTemplateConfig> = {
+  saas_subscription_receipt: {
+    templateName: "saas_subscription_receipt",
+    fallbackLanguage: "en",
+    destination: "subscription",
+  },
   daily_breif: {
     templateName: "daily_breif",
     fallbackLanguage: "en",

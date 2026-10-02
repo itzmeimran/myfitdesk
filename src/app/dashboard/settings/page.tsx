@@ -103,6 +103,7 @@ export default async function SettingsPage() {
           bellShowPendingPayments={ctx.preferences.bellShowPendingPayments}
           showPlanUsageWidget={ctx.preferences.showPlanUsageWidget}
           hideFinancialAmounts={ctx.preferences.hideFinancialAmounts}
+          membersPageSize={ctx.preferences.membersPageSize}
           canSeePendingPayments={canHandlePayments(ctx.role)}
           canSeePlanUsage={false}
           canSeeFinancials={canSeeFinancialReports(ctx.role)}
@@ -185,6 +186,7 @@ export default async function SettingsPage() {
         bellShowPendingPayments={ctx.preferences.bellShowPendingPayments}
         showPlanUsageWidget={ctx.preferences.showPlanUsageWidget}
         hideFinancialAmounts={ctx.preferences.hideFinancialAmounts}
+        membersPageSize={ctx.preferences.membersPageSize}
         canSeePendingPayments={canHandlePayments(ctx.role)}
         canSeePlanUsage
         canSeeFinancials={canSeeFinancialReports(ctx.role)}

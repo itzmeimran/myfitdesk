@@ -23,9 +23,9 @@ import { Avatar } from "@/components/Avatar";
 import { AddMemberIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { BTN_PRIMARY, BTN_SECONDARY_SM } from "@/core/ui/button-styles";
+import { resolveMembersPageSize } from "@/features/preferences/member-page-size";
 
 const STATUSES: readonly string[] = ["Active", "Expiring", "Expired", "Frozen"];
-const PAGE_SIZES = [3, 5, 6, 10, 25];
 const SORT_KEYS = ["newest", "oldest", "name_asc", "name_desc", "expiring_soon", "recently_expired"] as const;
 type SortKey = (typeof SORT_KEYS)[number];
 
@@ -74,12 +74,12 @@ function sortMembers(items: MemberListItem[], sort: SortKey, todayIso: string): 
 
 function expiringRank(m: MemberListItem, todayIso: string): number {
   if (!m.endsOn) return 2;
-  return m.endsOn < todayIso ? 1 : 0;
+  return m.endsOn <= todayIso ? 1 : 0;
 }
 
 function recentlyExpiredRank(m: MemberListItem, todayIso: string): number {
   if (!m.endsOn) return 2;
-  return m.endsOn < todayIso ? 0 : 1;
+  return m.endsOn <= todayIso ? 0 : 1;
 }
 
 export default async function MembersPage({
@@ -128,7 +128,7 @@ export default async function MembersPage({
     withTransientRetry(
       supabase,
       (client) =>
-        listMembersWithStatus(client, ctx.organization.id, branchId, todayIso, sp.q, ctx.organization.grace_period_days),
+        listMembersWithStatus(client, ctx.organization.id, branchId, todayIso, sp.q),
       "dashboard/members: listMembersWithStatus",
     ),
     getBranchStats(supabase, ctx.organization.id, [ctx.currentBranch], canSeeRevenue),
@@ -182,7 +182,7 @@ export default async function MembersPage({
       payFilter,
   );
 
-  const pageSize = PAGE_SIZES.includes(Number(sp.pageSize)) ? Number(sp.pageSize) : 6;
+  const pageSize = resolveMembersPageSize(sp.pageSize, ctx.preferences.membersPageSize);
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const page = Math.min(Math.max(1, Number(sp.page) || 1), totalPages);
   const pageItems = filtered.slice((page - 1) * pageSize, page * pageSize);

@@ -863,6 +863,7 @@ export function gymOwnerNotificationEmail({
   ctaLabel,
   ctaUrl,
   gymInfo,
+  subject: customSubject,
 }: {
   ownerName: string;
   gymName: string;
@@ -870,8 +871,9 @@ export function gymOwnerNotificationEmail({
   ctaLabel?: string;
   ctaUrl?: string;
   gymInfo?: GymContactInfo;
+  subject?: string;
 }): RenderedEmail {
-  const subject = `Update from ${gymName} on MyFitDesk`;
+  const subject = customSubject ?? `Update from ${gymName} on MyFitDesk`;
   const cta = ctaLabel && ctaUrl ? `${ctaButton(ctaLabel, ctaUrl)}` : "";
   const html = layout({
     title: subject,

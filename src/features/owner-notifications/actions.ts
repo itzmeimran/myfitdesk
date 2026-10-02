@@ -75,6 +75,7 @@ export async function triggerOwnerNotificationForDevelopment(
 ): Promise<DevelopmentTriggerState> {
   if (process.env.NODE_ENV === "production") return { error: "Development triggers are disabled in production." };
   const type = String(formData.get("notificationType") ?? "") as OwnerNotificationType;
+  if (type === "saas_subscription_receipt") return { error: "Use a genuine DEV platform payment to test its receipt." };
   if (!OWNER_NOTIFICATION_TYPES.includes(type)) return { error: "Unknown owner notification type." };
 
   const ctx = await getSessionContext();

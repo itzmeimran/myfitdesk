@@ -5,8 +5,9 @@ import { Sheet } from "@/components/Sheet";
 import { createPlanGroup, type GroupFormState } from "@/features/plans/actions";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { useToast } from "@/components/Toast";
-import { AddIcon, GroupsIcon } from "@/core/ui/icons";
+import { AddIcon, FolderPlusIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
+import { BTN_SECONDARY } from "@/core/ui/button-styles";
 
 const initialState: GroupFormState = { error: null };
 
@@ -47,9 +48,9 @@ export function CreateGroupSheet({ onCreated }: { onCreated?: (groupId: string) 
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="press-scale flex min-h-[42px] items-center justify-center gap-2 border-[1.5px] border-ink bg-transparent px-4 text-[12px] font-bold text-ink transition-colors hover:bg-ink hover:text-paper"
+        className={BTN_SECONDARY}
       >
-        <GroupsIcon size={ICON_SIZE.button} aria-hidden />
+        <FolderPlusIcon size={ICON_SIZE.button} aria-hidden />
         New group
       </button>
 

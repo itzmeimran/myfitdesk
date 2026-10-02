@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { toE164 } from "@/core/phone/normalize";
 import { zonedDayIso } from "@/core/dates/timezone";
+import { formatMinor } from "@/core/money/format";
 import {
   getTemplateBodyParameterCount,
   getTemplateBodyParameterNames,
@@ -114,6 +115,7 @@ function urlButtonParameter(template: WhatsAppTemplateMetadata, link: string | n
 }
 
 const POSITIONAL_ORDER: Record<OwnerNotificationType, readonly string[]> = {
+  saas_subscription_receipt: ["owner_name", "gym_name", "plan_name", "amount", "invoice_number", "period_end"],
   daily_breif: ["owner_name", "gym_name", "summary_date", "yesterday_summary", "today_summary"],
   subscription_expiry_reminder: ["owner_name", "gym_name", "plan_name", "expiry_date", "status"],
   owner_inactivity_reminder: ["owner_name", "gym_name", "inactive_days"],
@@ -165,17 +167,40 @@ async function buildValues(
     action_url: row.deep_link ?? "",
   };
 
+  if (type === "saas_subscription_receipt") {
+    const paymentId = stringValue(payload, "platformPaymentId");
+    if (!paymentId) throw new OwnerNotificationSkipError("INSUFFICIENT_CONFIGURATION", "SaaS receipt has no platform payment.");
+    const { data: settings, error: settingsError } = await supabase.from("owner_whatsapp_automation_settings")
+      .select("saas_receipts_enabled").eq("organization_id", row.organization_id).maybeSingle();
+    if (settingsError) throw new Error(settingsError.message);
+    if (!settings?.saas_receipts_enabled) throw new OwnerNotificationSkipError("ACCOUNT_INELIGIBLE", "Owner disabled SaaS WhatsApp receipts.");
+    const { data: payment, error } = await supabase.from("platform_payments")
+      .select("amount_minor, currency, invoice_number, period_end, status, pricing_review_required, platform_packages(name)")
+      .eq("id", paymentId).eq("organization_id", row.organization_id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (payment?.status !== "succeeded" || !payment.invoice_number || !payment.period_end || payment.pricing_review_required) {
+      throw new OwnerNotificationSkipError("ACCOUNT_INELIGIBLE", "SaaS payment is not a settled invoiced charge.");
+    }
+    const plan = payment.platform_packages as unknown as { name: string } | null;
+    return { ...common, plan_name: plan?.name ?? "MyFitDesk", amount: formatMinor(payment.amount_minor, payment.currency),
+      invoice_number: payment.invoice_number, period_end: new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" }).format(new Date(payment.period_end)) };
+  }
+
   if (type === "daily_breif") {
     const localDate = stringValue(payload, "localDate");
     const timeZone = stringValue(payload, "timeZone");
     if (!localDate || !timeZone) {
       throw new OwnerNotificationSkipError("INSUFFICIENT_CONFIGURATION", "The daily brief job has no local date/timezone.");
     }
-    const { data: balance } = await supabase
+    if (localDate !== localDateParts(new Date(), timeZone).date) {
+      throw new OwnerNotificationSkipError("INSUFFICIENT_CONFIGURATION", "The daily brief's date is stale; today's actions must not be sent under an old date.");
+    }
+    const { data: balance, error: balanceError } = await supabase
       .from("whatsapp_credit_balances")
       .select("balance")
       .eq("organization_id", row.organization_id)
       .maybeSingle();
+    if (balanceError) throw new Error(`Couldn't check the daily brief credit balance: ${balanceError.message}`);
     if ((!balance || balance.balance <= 0) && !simulation) {
       throw new OwnerNotificationSkipError("NO_WHATSAPP_CREDITS", "Daily brief requires a positive WhatsApp balance.");
     }

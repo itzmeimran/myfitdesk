@@ -1,3 +1,4 @@
+import type { AutoPayFields, RecurringPackageFields, BillingOperation } from "@/features/billing/autopay-schema";
 // Hand-authored to match supabase/migrations/0001_init.sql.
 // Once the project is linked to the Supabase CLI, regenerate with:
 //   supabase gen types typescript --project-id <ref> > src/core/db/database.types.ts
@@ -10,6 +11,7 @@ export type ProductCategoryKey = "supplements" | "apparels" | "snacks" | "equipm
 export type Database = {
   public: {
     Tables: {
+      platform_billing_operations: { Row: BillingOperation; Insert: BillingOperation; Update: Partial<BillingOperation>; Relationships: [] };
       organizations: {
         Row: {
           id: string;
@@ -395,7 +397,7 @@ export type Database = {
         Relationships: [];
       };
       platform_packages: {
-        Row: {
+        Row: RecurringPackageFields & {
           id: string;
           code: string;
           name: string;
@@ -428,7 +430,7 @@ export type Database = {
           created_at: string;
           updated_at: string;
         };
-        Insert: {
+        Insert: Partial<RecurringPackageFields> & {
           id?: string;
           code: string;
           name: string;
@@ -576,7 +578,7 @@ export type Database = {
         Relationships: [];
       };
       organization_subscriptions: {
-        Row: {
+        Row: AutoPayFields & {
           organization_id: string;
           package_id: string | null;
           status: "trialing" | "active" | "cancelled";
@@ -597,7 +599,7 @@ export type Database = {
           created_at: string;
           updated_at: string;
         };
-        Insert: {
+        Insert: Partial<AutoPayFields> & {
           organization_id: string;
           package_id?: string | null;
           status?: "trialing" | "active" | "cancelled";
@@ -616,13 +618,13 @@ export type Database = {
         Relationships: [];
       };
       platform_payments: {
-        Row: {
+        Row: { provider_subscription_id: string | null; provider_invoice_id: string | null; receipt_claimed_at: string | null; pricing_review_required: boolean } & {
           id: string;
           organization_id: string;
           package_id: string | null;
           amount_minor: number;
           currency: string;
-          status: "created" | "succeeded" | "failed" | "refunded";
+          status: "created" | "succeeded" | "failed" | "refunded" | "cancelled";
           provider: "razorpay";
           provider_order_id: string | null;
           provider_payment_id: string | null;
@@ -634,13 +636,13 @@ export type Database = {
           paid_at: string | null;
           created_at: string;
         };
-        Insert: {
+        Insert: Partial<{ provider_subscription_id: string | null; provider_invoice_id: string | null; receipt_claimed_at: string | null; pricing_review_required: boolean }> & {
           id?: string;
           organization_id: string;
           package_id?: string | null;
           amount_minor: number;
           currency?: string;
-          status?: "created" | "succeeded" | "failed" | "refunded";
+          status?: "created" | "succeeded" | "failed" | "refunded" | "cancelled";
           provider?: "razorpay";
           provider_order_id?: string | null;
           provider_payment_id?: string | null;
@@ -993,6 +995,7 @@ export type Database = {
           weekly_digest_opt_in: boolean;
           show_plan_usage_widget: boolean;
           hide_financial_amounts: boolean;
+          members_page_size: number;
           created_at: string;
           updated_at: string;
         };
@@ -1003,6 +1006,7 @@ export type Database = {
           weekly_digest_opt_in?: boolean;
           show_plan_usage_widget?: boolean;
           hide_financial_amounts?: boolean;
+          members_page_size?: number;
         };
         Update: Partial<Database["public"]["Tables"]["user_preferences"]["Insert"]>;
         Relationships: [];
@@ -1065,6 +1069,7 @@ export type Database = {
       };
       owner_whatsapp_automation_settings: {
         Row: {
+          saas_receipts_enabled: boolean;
           organization_id: string;
           daily_brief_enabled: boolean;
           daily_brief_time: string;
@@ -1075,6 +1080,7 @@ export type Database = {
           updated_at: string;
         };
         Insert: {
+          saas_receipts_enabled?: boolean;
           organization_id: string;
           daily_brief_enabled?: boolean;
           daily_brief_time?: string;
@@ -1580,7 +1586,7 @@ export type Database = {
         Relationships: [];
       };
       payment_provider_events: {
-        Row: {
+        Row: { processing_started_at: string | null } & {
           id: string;
           provider: string;
           provider_event_id: string;
@@ -1593,7 +1599,7 @@ export type Database = {
           attempts: number;
           received_at: string;
         };
-        Insert: {
+        Insert: Partial<{ processing_started_at: string | null }> & {
           id?: string;
           provider: string;
           provider_event_id: string;
@@ -2144,6 +2150,18 @@ export type Database = {
     // empty — omitting them silently collapses every row type to `never`.
     Views: Record<string, never>;
     Functions: {
+      reserve_platform_autopay: { Args: { p_org: string; p_package: string; p_environment: string; p_actor: string }; Returns: BillingOperation };
+      prepare_platform_autopay_repricing: { Args: { p_operation: string }; Returns: BillingOperation };
+      confirm_platform_pricing_refund: { Args: { p_payment: string; p_provider_payment: string; p_amount: number; p_currency: string }; Returns: undefined };
+      reserve_platform_renewal_plan: { Args: { p_package: string; p_environment: string }; Returns: Record<string, unknown> };
+      claim_platform_renewal_plan: { Args: { p_package: string; p_version: string }; Returns: boolean };
+      finish_platform_renewal_plan: { Args: { p_package: string; p_version: string; p_provider_plan: string | null; p_failed?: boolean }; Returns: undefined };
+      claim_platform_autopay_price_changes: { Args: { p_environment: string; p_limit?: number }; Returns: BillingOperation[] };
+      claim_platform_billing_event: { Args: { p_event_id: string; p_type: string; p_payload: Record<string, unknown> }; Returns: { state: string; id?: string; token?: string } };
+      sync_platform_autopay: { Args: { p_operation: string; p_subscription: string; p_status: string; p_observed_at: string; p_next_at: string | null; p_method?: string | null; p_failed_at?: string | null; p_failure_code?: string | null; p_cancel_at_end?: boolean; p_reconciled?: boolean }; Returns: undefined };
+      settle_platform_recurring_charge: { Args: { p_operation: string; p_payment: string; p_invoice: string; p_order: string | null; p_amount: number; p_currency: string; p_start: string; p_end: string; p_paid_at: string; p_method: string | null }; Returns: string | null };
+      settle_platform_manual_payment: { Args: { p_payment: string; p_provider_payment: string | null; p_metadata: Record<string, unknown> | null }; Returns: { outcome: 'settled'; invoiceNumber: string | null; periodEnd: string; scheduled: boolean } | { outcome: 'already_settled' | 'not_found' } };
+
       mark_invitation_viewed: {
         Args: { p_invitation_id: string };
         Returns: undefined;

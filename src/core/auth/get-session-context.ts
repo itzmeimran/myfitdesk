@@ -11,6 +11,7 @@ import { isTransientDbError } from "@/core/db/retryable-error";
 import { hasActiveMembershipAccess } from "@/core/auth/membership-access";
 import { resolveBillingAccess, type BillingAccess, type SubscriptionRow } from "@/features/billing/access";
 import { DEFAULT_USER_PREFERENCES, type UserPreferences } from "@/features/preferences/queries";
+import { resolveMembersPageSize } from "@/features/preferences/member-page-size";
 import type { Database } from "@/core/db/database.types";
 
 type Organization = Database["public"]["Tables"]["organizations"]["Row"];
@@ -253,6 +254,7 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
         // applied it, which `select("*")` returns as undefined rather than
         // erroring. Defaults to visible, matching the card's old behaviour.
         hideFinancialAmounts: preferencesResult.data.hide_financial_amounts ?? false,
+        membersPageSize: resolveMembersPageSize(undefined, preferencesResult.data.members_page_size),
       }
     : DEFAULT_USER_PREFERENCES;
 

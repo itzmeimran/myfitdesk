@@ -12,6 +12,7 @@ import { todayIsoDate } from "@/core/dates/add-days";
 import { termEndDate } from "@/core/membership/renewal";
 import { formatMinor, toMinorUnits } from "@/core/money/format";
 import type { PlanRow } from "@/features/subscriptions/queries";
+import { DatePicker } from "@/components/DatePicker";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { RequiredMark } from "@/components/RequiredMark";
 import { Toggle } from "@/components/Toggle";
@@ -753,15 +754,16 @@ export function AddMemberForm({
       {hasPlans ? (
         <>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="flex flex-col gap-1.5">
+            <div className="flex flex-col gap-1.5">
               <FieldLabel>Start date</FieldLabel>
-              <input
-                type="date"
+              <DatePicker
+                ariaLabel="Start date"
+                size="field"
                 value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                className={fieldClass(false)}
+                today={todayIsoDate()}
+                onChange={(iso) => iso && setStartDate(iso)}
               />
-            </label>
+            </div>
             <div className="flex flex-col gap-1.5">
               <FieldLabel>Membership ends</FieldLabel>
               <div className="flex min-h-[42px] items-center bg-sand px-3 text-[13px] font-bold">

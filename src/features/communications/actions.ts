@@ -54,7 +54,6 @@ export async function listAllBranchMembersForBroadcast(): Promise<BroadcastAudie
       ctx.organization.id,
       ctx.currentBranch.id,
       ctx.currentBranch.timezone ?? ctx.organization.default_timezone,
-      ctx.organization.grace_period_days,
     );
     return { ok: true, members, truncated };
   } catch (error) {

@@ -5,12 +5,14 @@ import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
+import { DEFAULT_MEMBERS_PAGE_SIZE, isMembersPageSize } from "./member-page-size";
 
 const updateUserPreferencesSchema = z.object({
   bellShowExpiring: z.coerce.boolean(),
   bellShowPendingPayments: z.coerce.boolean(),
   showPlanUsageWidget: z.coerce.boolean(),
   hideFinancialAmounts: z.coerce.boolean(),
+  membersPageSize: z.coerce.number().int().refine(isMembersPageSize),
 });
 
 export type UpdateUserPreferencesState = { error: string | null };
@@ -46,6 +48,7 @@ export async function updateUserPreferences(
     bellShowPendingPayments: formData.get("bellShowPendingPayments") === "on",
     showPlanUsageWidget: formData.get("showPlanUsageWidget") === "on",
     hideFinancialAmounts: formData.get("hideFinancialAmounts") === "on",
+    membersPageSize: formData.get("membersPageSize") ?? DEFAULT_MEMBERS_PAGE_SIZE,
   });
 
   if (!parsed.success) {
@@ -62,22 +65,19 @@ export async function updateUserPreferences(
     show_plan_usage_widget: parsed.data.showPlanUsageWidget,
   };
 
-  let { error } = await supabase
+  const { error } = await supabase
     .from("user_preferences")
     .upsert(
-      { ...base, hide_financial_amounts: parsed.data.hideFinancialAmounts },
+      {
+        ...base,
+        hide_financial_amounts: parsed.data.hideFinancialAmounts,
+        members_page_size: parsed.data.membersPageSize,
+      },
       { onConflict: "user_id" },
     );
 
-  // Migration 0070 may not be applied yet. Writing the other four is the
-  // right answer there — failing the whole save over one column would make
-  // an unmigrated deployment unable to change any preference at all.
-  if (error && isMissingColumnError(error)) {
-    ({ error } = await supabase.from("user_preferences").upsert(base, { onConflict: "user_id" }));
-  }
-
   if (error) {
-    if (isMissingTableError(error)) {
+    if (isMissingTableError(error) || isMissingColumnError(error)) {
       return { error: "Preferences aren't available on this deployment yet." };
     }
     return { error: `Couldn't save your preferences: ${error.message}` };
