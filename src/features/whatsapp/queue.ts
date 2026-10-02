@@ -570,14 +570,11 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
       }
     }
 
-    // Credits are spent once, on the first attempt only — a retry reuses the
-    // same message id, so consumeWhatsAppCredits' own idempotency (keyed on
-    // message_id) would no-op anyway. Template validation above deliberately
-    // happens first so a configuration mismatch never costs the gym.
-    if (row.attempts === 0) {
-      const credit = await consumeWhatsAppCredits(supabase, row.organization_id, row.id, resolved.category);
-      if (!credit.ok) return credit.insufficientCredits ? skip(credit.error, true) : fail(credit.error);
-    }
+    // Transient retries reuse the outstanding debit. A manual retry after a
+    // terminal failure/refund creates a new debit. Always ask the database,
+    // rather than inferring whether payment exists from the attempt count.
+    const credit = await consumeWhatsAppCredits(supabase, row.organization_id, row.id, resolved.category);
+    if (!credit.ok) return credit.insufficientCredits ? skip(credit.error, true) : fail(credit.error);
 
     // The one template with an IMAGE header: build the receipt card and
     // upload it to Meta first, then send with both the resulting media id

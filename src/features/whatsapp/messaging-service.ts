@@ -338,7 +338,7 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
   try {
     const result = await callMeta(supabase, sender, resolved, input.recipientPhoneE164);
 
-    await supabase
+    const { data: advanced, error: advanceError } = await supabase
       .from("whatsapp_messages")
       .update({
         status: "sent",
@@ -346,25 +346,31 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
         sent_at: new Date().toISOString(),
         credits_used: rate,
       })
-      .eq("id", row.id);
+      .eq("id", row.id)
+      .in("status", ["queued", "processing"])
+      .select("id");
+    if (advanceError) console.error("Couldn't record the accepted WhatsApp message", advanceError.message);
+    if (!advanceError && !advanced?.length) {
+      // A callback can settle the message before the Graph response arrives.
+      // Keep that final status; the refund trigger also keeps credits at zero.
+      const { error: metadataError } = await supabase
+        .from("whatsapp_messages")
+        .update({ meta_message_id: result.metaMessageId, sent_at: new Date().toISOString(), credits_used: rate })
+        .eq("id", row.id);
+      if (metadataError) console.error("Couldn't record WhatsApp send metadata", metadataError.message);
+    }
 
     return { ok: true, messageId: result.metaMessageId };
   } catch (err) {
     const message = err instanceof MetaGraphError ? describeMetaError(err.code, err.message) : "Couldn't send this WhatsApp message.";
 
-    await supabase
-      .from("whatsapp_messages")
-      .update({
-        status: "failed",
-        failed_at: new Date().toISOString(),
-        error_code: err instanceof MetaGraphError && err.code !== undefined ? String(err.code) : null,
-        error_message: message,
-        // The credit was already spent above (a Meta failure after a
-        // confirmed deduction is not refunded — see credits.ts's own
-        // doc comment on why this app doesn't implement refunds).
-        credits_used: rate,
-      })
-      .eq("id", row.id);
+    const { recordWhatsAppSendFailure } = await import("@/core/whatsapp/record-send-failure");
+    await recordWhatsAppSendFailure({
+      organizationId: input.organizationId,
+      messageId: row.id,
+      errorCode: err instanceof MetaGraphError && err.code !== undefined ? String(err.code) : null,
+      errorMessage: message,
+    });
 
     return { ok: false, error: message };
   }

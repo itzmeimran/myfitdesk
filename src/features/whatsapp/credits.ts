@@ -83,7 +83,7 @@ export type ConsumeCreditsResult =
 
 /**
  * Atomically deducts one message's worth of credits, keyed to that
- * message's row id — a retry of the same message (same id) is a no-op, not
+ * message's row id — a retry with an outstanding debit is a no-op, not
  * a second deduction (spec requirement 9's "do not deduct credits multiple
  * times if a request is retried", and the race-condition requirement: the
  * balance row is locked for the duration of this call inside
@@ -95,12 +95,9 @@ export type ConsumeCreditsResult =
  * hasn't run the migration, so this is treated the same as "credits not
  * enforced on this deployment" rather than a hard failure.
  *
- * Deliberately no refund path: a credit is spent once, on the first attempt
- * for a given message id, regardless of whether Meta's call itself then
- * succeeds or fails. Refunding a failed send would need its own idempotent,
- * race-safe ledger entry for the same reasons consumption does — real
- * complexity for a case the spec doesn't ask for — so this app accepts the
- * simpler, honest rule: a send attempt costs a credit.
+ * Terminal failed/skipped messages are refunded atomically by migration
+ * 0099's database trigger. Transient retries retain their existing debit;
+ * a manual retry after a refund reserves credits again.
  */
 export async function consumeWhatsAppCredits(
   supabase: SupabaseClient<Database>,
@@ -200,7 +197,7 @@ export async function listWhatsAppCreditPackages(
 export type WhatsAppCreditTransaction = {
   id: string;
   delta: number;
-  reason: "purchase" | "consumption" | "adjustment";
+  reason: "purchase" | "consumption" | "adjustment" | "refund";
   balanceAfter: number;
   createdAt: string;
   /** The rupee amount actually paid, only present for a 'purchase' row

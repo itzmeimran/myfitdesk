@@ -1166,6 +1166,7 @@ export type Database = {
           locked_at: string | null;
           category: "utility" | "marketing" | "authentication";
           credits_used: number;
+          failed_meta_message_ids: string[];
           payload: Record<string, unknown> | null;
           origin: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "owner_notification" | "webhook_inbound";
           reminder_due_date: string | null;
@@ -1211,6 +1212,7 @@ export type Database = {
           locked_at?: string | null;
           category?: "utility" | "marketing" | "authentication";
           credits_used?: number;
+          failed_meta_message_ids?: string[];
           payload?: Record<string, unknown> | null;
           origin?: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "owner_notification" | "webhook_inbound";
           reminder_due_date?: string | null;
@@ -1261,9 +1263,10 @@ export type Database = {
           id: string;
           organization_id: string;
           delta: number;
-          reason: "purchase" | "consumption" | "adjustment";
+          reason: "purchase" | "consumption" | "adjustment" | "refund";
           message_id: string | null;
           purchase_id: string | null;
+          refunded_transaction_id: string | null;
           balance_after: number;
           created_by: string | null;
           created_at: string;
@@ -1272,9 +1275,10 @@ export type Database = {
           id?: string;
           organization_id: string;
           delta: number;
-          reason: "purchase" | "consumption" | "adjustment";
+          reason: "purchase" | "consumption" | "adjustment" | "refund";
           message_id?: string | null;
           purchase_id?: string | null;
+          refunded_transaction_id?: string | null;
           balance_after: number;
           created_by?: string | null;
         };

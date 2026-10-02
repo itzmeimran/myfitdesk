@@ -3,8 +3,9 @@ import type { WhatsAppCreditTransaction } from "@/features/whatsapp/credits";
 
 const REASON_LABEL: Record<WhatsAppCreditTransaction["reason"], string> = {
   purchase: "Credits purchased",
-  consumption: "Message sent",
+  consumption: "Message credits reserved",
   adjustment: "Adjustment",
+  refund: "Failed message credits refunded",
 };
 
 /**

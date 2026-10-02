@@ -269,6 +269,20 @@ await test("E2: an attempt that exhausts max_attempts fails instead of retrying 
   assert.equal(outcome.outcome, "failed", "the 5th attempt (max_attempts=5) must not schedule a 6th");
 });
 
+await test("E3: a manual retry after a refund reserves credits despite previous attempts", async () => {
+  const supabase = seed();
+  const row = { id: "msg-refunded-retry", ...queuedRow({ attempts: 1 }) };
+  seedQueuedMessage(supabase, row);
+  supabase.db.tables.whatsapp_credit_transactions = [
+    { id: "original-debit", organization_id: ORG, message_id: row.id, reason: "consumption", delta: -1 },
+    { id: "original-refund", organization_id: ORG, message_id: row.id, reason: "refund", delta: 1, refunded_transaction_id: "original-debit" },
+  ];
+  queueMetaSuccess("wamid.refunded-retry");
+  assert.equal((await dispatchQueuedWhatsAppMessage(supabase, row)).outcome, "sent");
+  assert.equal(supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG).balance, 99);
+  assert.equal(supabase.db.tables.whatsapp_credit_transactions.filter((t) => t.reason === "consumption").length, 2);
+});
+
 // ── F: duplicate cron execution (the enqueue-side dedupe) ───────────────────
 
 await test("F: enqueuing the same member/expiry-date reminder twice is a no-op the second time", async () => {
