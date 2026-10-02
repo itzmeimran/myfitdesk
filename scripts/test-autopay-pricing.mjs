@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { createFakeSupabase } from './lib/fake-supabase.mjs';
 Object.assign(process.env,{NEXT_PUBLIC_SUPABASE_URL:'https://test.invalid',NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'test',SUPABASE_SECRET_KEY:'test',
-  RAZORPAY_KEY_ID:'rzp_test_unit',RAZORPAY_KEY_SECRET:'secret',RAZORPAY_WEBHOOK_SECRET:'webhook',RAZORPAY_BILLING_ENVIRONMENT:'test',MYFITDESK_APP_BASE_URL:'https://dev.myfitdesk.app',CRON_SECRET:'test-cron'});
+  RAZORPAY_KEY_ID:'rzp_test_unit',RAZORPAY_KEY_SECRET:'secret',RAZORPAY_WEBHOOK_SECRET:'webhook',RAZORPAY_BILLING_ENVIRONMENT:'test',MYFITDESK_APP_BASE_URL:'https://dev.myfitdesk.app',CRON_SECRET:'test-cron',PLATFORM_AUTOPAY_ENABLED:'true'});
 let emails=0;let lastEmail;globalThis.__sendPriceEmail=input=>{emails++;lastEmail=input;return {ok:true};};
 const modules={
   '@/features/email/system-email':'export async function sendSystemEmail(input){return globalThis.__sendPriceEmail(input);}',

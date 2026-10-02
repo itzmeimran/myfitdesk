@@ -67,8 +67,9 @@ left join lateral public.plan_effective_price(p.id) eff on p.plan_id is not null
 where p.status = 'active' and p.is_purchasable
 order by p.sort_order, p.name, p.duration_days;
 
--- 3. Price-change worker. Expect one active */minute job and true DEV URL /
--- secret checks. These booleans reveal no secret values.
+-- 3. Price-change worker. After 0101 it uses the event dispatcher and is
+-- inactive when idle; an active calendar timer means a response check, retry,
+-- or future offer boundary is pending. These booleans reveal no secret values.
 select jobid, jobname, schedule, active
 from cron.job where jobname = 'reconcile-platform-autopay-prices';
 
@@ -176,7 +177,8 @@ select jsonb_build_object(
     'half_yearly', (select count(*) from configured where duration_days = 180 and ready),
     'annual', (select count(*) from configured where duration_days = 365 and ready)),
   'unconfigured_supported_cycles', (select count(*) from configured where not ready),
-  'price_worker_scheduled', exists(select 1 from cron.job where jobname = 'reconcile-platform-autopay-prices' and active and schedule = '* * * * *'),
+  'price_worker_configured', exists(select 1 from cron.job where jobname = 'reconcile-platform-autopay-prices'
+    and command = 'select app.dispatch_platform_autopay_prices();'),
   'dev_worker_base_url_matches', coalesce((select bool_or(decrypted_secret ~ '^https://dev[.]myfitdesk[.]app/?$')
     from vault.decrypted_secrets where name = 'myfitdesk_base_url'), false),
   'gym_uuid_supplied', current_setting('myfitdesk.verify_organization_id') <> '00000000-0000-0000-0000-000000000000',

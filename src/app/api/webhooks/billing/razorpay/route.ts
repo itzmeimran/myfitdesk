@@ -1,7 +1,7 @@
 import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { createHash } from "node:crypto";
 import { processRecurringWebhook } from "@/features/billing/recurring";
-import { getRecurringGateway } from "@/features/billing/server/platform-gateway";
+import { getRecurringSettlementGateway } from "@/features/billing/server/platform-gateway";
 import { safeBillingWebhookPayload } from "@/features/billing/webhook-payload";
 import { NextResponse } from "next/server";
 import { createServiceClient } from "@/core/db/service-client";
@@ -70,7 +70,7 @@ async function handlePOST(request: Request) {
     const nested = payload.payload as { payment?: { entity?: { invoice_id?: string } } } | undefined;
     let recurringHandled = false;
     if (!knownPlatformPayment && !knownCreditPurchase && (event.eventType.startsWith("subscription.") || nested?.payment?.entity?.invoice_id)) {
-      const { credentials: recurringCredentials, environment } = getRecurringGateway();
+      const { credentials: recurringCredentials, environment } = getRecurringSettlementGateway();
       recurringHandled = await processRecurringWebhook(supabase, recurringCredentials, environment, payload);
     }
     const platformPaymentId = recurringHandled ? null : knownPlatformPayment;

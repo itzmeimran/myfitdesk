@@ -39,6 +39,14 @@ export function isPlatformTestMode(): boolean {
 }
 
 export function getRecurringGateway() {
+  if (!serverEnv.PLATFORM_AUTOPAY_ENABLED) throw new Error("AutoPay is disabled on this deployment.");
+  return getRecurringSettlementGateway();
+}
+
+/** Verify/record genuine charges from previously authorized mandates even if
+ * enrollment is switched off. The rollout flag does not cancel provider-side
+ * mandates and must never cause a captured payment to disappear from billing. */
+export function getRecurringSettlementGateway() {
   const credentials = getPlatformGatewayCredentials();
   if (!credentials?.webhookSecret) throw new Error("AutoPay is not configured on this deployment.");
   const environment = resolveRecurringEnvironment(credentials.keyId, serverEnv.RAZORPAY_BILLING_ENVIRONMENT, process.env.VERCEL_ENV, serverEnv.SUPABASE_URL);

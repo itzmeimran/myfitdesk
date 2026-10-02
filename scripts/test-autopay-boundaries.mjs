@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { registerHooks } from 'node:module';
 
 Object.assign(process.env,{ NEXT_PUBLIC_SUPABASE_URL:'https://test.invalid', NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY:'test',
- SUPABASE_SECRET_KEY:'test',RAZORPAY_KEY_ID:'rzp_test_unit',RAZORPAY_KEY_SECRET:'test-secret',RAZORPAY_WEBHOOK_SECRET:'test-webhook',RAZORPAY_BILLING_ENVIRONMENT:'test' });
+ SUPABASE_SECRET_KEY:'test',RAZORPAY_KEY_ID:'rzp_test_unit',RAZORPAY_KEY_SECRET:'test-secret',RAZORPAY_WEBHOOK_SECRET:'test-webhook',RAZORPAY_BILLING_ENVIRONMENT:'test',PLATFORM_AUTOPAY_ENABLED:'true' });
 // Fake external boundaries only. Actual SQL and RLS are tested in test-autopay-db.
 const modules={
  '@/core/db/service-client':'export function createServiceClient(){ globalThis.__serviceCalls++; return globalThis.__service; }',
@@ -60,4 +60,14 @@ assert.ok((await actions.createAutoPay('browser-amount-599')).error);
 const sig=crypto.createHmac('sha256','test-secret').update('pay_test|sub_other').digest('hex');
 assert.match((await actions.verifyAutoPayAuthorization({paymentId:'pay_test',subscriptionId:'sub_other',signature:sig})).error,/could not be verified/);
 assert.ok(filters.some((f)=>f.table==='platform_billing_operations'&&f.key==='organization_id'&&f.value===org));
+const {serverEnv}=await import('../src/core/config/server.ts');
+serverEnv.PLATFORM_AUTOPAY_ENABLED=false;
+const disabledServiceCalls=globalThis.__serviceCalls;
+assert.match((await actions.createAutoPay(cycle)).error,/AutoPay is disabled/);
+assert.match((await actions.cancelAutoPay(false)).error,/AutoPay is disabled/);
+assert.match((await actions.refreshAutoPayStatus()).error,/AutoPay is disabled/);
+const validSignature=crypto.createHmac('sha256','test-secret').update('pay_test|sub_test').digest('hex');
+assert.match((await actions.verifyAutoPayAuthorization({paymentId:'pay_test',subscriptionId:'sub_test',signature:validSignature})).error,/AutoPay is disabled/);
+assert.equal(globalThis.__serviceCalls,disabledServiceCalls,'disabled owner actions must not use the service client');
+assert.equal((await POST(signed())).status,200,'existing signed charge/status events survive a rollout pause');
 console.log('AutoPay HTTP/action boundaries: invalid HMAC, inbox busy/done/retry, authorization-only callback, staff denial and server-derived tenant scope passed.');

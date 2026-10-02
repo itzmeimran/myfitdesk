@@ -96,6 +96,8 @@ const serverEnvSchema = z.object({
   RAZORPAY_KEY_ID: z.string().min(1).optional(),
   RAZORPAY_KEY_SECRET: z.string().min(1).optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().min(1).optional(),
+  // Explicit rollout switch. Missing means off, including on production.
+  PLATFORM_AUTOPAY_ENABLED: z.enum(["true", "false"]).default("false").transform((value) => value === "true"),
   RAZORPAY_BILLING_ENVIRONMENT: z.enum(["test", "live"]).optional(),
   // Cloudflare R2 — the second member-avatar storage backend, selected via
   // AVATAR_STORAGE_PROVIDER (see src/core/storage/avatar-storage.ts). All
@@ -207,6 +209,7 @@ const parsed = serverEnvSchema.safeParse({
   RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID,
   RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET,
   RAZORPAY_WEBHOOK_SECRET: process.env.RAZORPAY_WEBHOOK_SECRET,
+  PLATFORM_AUTOPAY_ENABLED: process.env.PLATFORM_AUTOPAY_ENABLED,
   RAZORPAY_BILLING_ENVIRONMENT: process.env.RAZORPAY_BILLING_ENVIRONMENT,
   R2_ACCOUNT_ID: process.env.R2_ACCOUNT_ID,
   R2_ACCESS_KEY_ID: process.env.R2_ACCESS_KEY_ID,
@@ -264,6 +267,7 @@ export const serverEnv = {
   RAZORPAY_KEY_ID: parsed.data.RAZORPAY_KEY_ID,
   RAZORPAY_KEY_SECRET: parsed.data.RAZORPAY_KEY_SECRET,
   RAZORPAY_WEBHOOK_SECRET: parsed.data.RAZORPAY_WEBHOOK_SECRET,
+  PLATFORM_AUTOPAY_ENABLED: parsed.data.PLATFORM_AUTOPAY_ENABLED,
   RAZORPAY_BILLING_ENVIRONMENT: parsed.data.RAZORPAY_BILLING_ENVIRONMENT,
   R2_ACCOUNT_ID: parsed.data.R2_ACCOUNT_ID,
   R2_ACCESS_KEY_ID: parsed.data.R2_ACCESS_KEY_ID,

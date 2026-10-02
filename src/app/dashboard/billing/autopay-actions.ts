@@ -115,8 +115,9 @@ async function currentOperation(service: ReturnType<typeof createServiceClient>,
 export async function verifyAutoPayAuthorization(input: { paymentId: string; subscriptionId: string; signature: string }) {
   try {
     const parsed = z.object({ paymentId: z.string().regex(/^pay_[A-Za-z0-9]+$/), subscriptionId: z.string().regex(/^sub_[A-Za-z0-9]+$/), signature: z.string().regex(/^[a-f0-9]{64}$/i) }).parse(input);
-    const ctx = await ownerContext(); const service = createServiceClient();
+    const ctx = await ownerContext();
     const { credentials, environment } = getRecurringGateway();
+    const service = createServiceClient();
     const op = await currentOperation(service, ctx.organization.id);
     if (op.provider_subscription_id !== parsed.subscriptionId || op.environment !== environment ||
       !razorpayClient.verifySubscriptionSignature(credentials, parsed.paymentId, op.provider_subscription_id, parsed.signature)) {
@@ -135,8 +136,9 @@ export async function verifyAutoPayAuthorization(input: { paymentId: string; sub
 }
 export async function refreshAutoPayStatus() {
   try {
-    const ctx = await ownerContext(); const service = createServiceClient();
+    const ctx = await ownerContext();
     const { credentials, environment } = getRecurringGateway();
+    const service = createServiceClient();
     const op = await currentOperation(service, ctx.organization.id);
     const checked = await prepareAutoPayPriceChange(service, op);
     if (checked.price_change_status) {
@@ -154,8 +156,9 @@ export async function refreshAutoPayStatus() {
 export async function cancelAutoPay(atPeriodEnd: boolean) {
   try {
     if (typeof atPeriodEnd !== "boolean") throw new Error("Invalid cancellation choice.");
-    const ctx = await ownerContext(); const service = createServiceClient();
+    const ctx = await ownerContext();
     const { credentials, environment } = getRecurringGateway();
+    const service = createServiceClient();
     const op = await currentOperation(service, ctx.organization.id);
     if (op.environment !== environment || !op.provider_subscription_id) throw new Error("Refresh AutoPay status before cancelling.");
     let remote = await razorpayClient.fetchSubscription(credentials, op.provider_subscription_id);

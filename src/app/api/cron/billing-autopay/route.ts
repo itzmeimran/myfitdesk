@@ -7,6 +7,7 @@ export const maxDuration = 300;
 async function handleGET(request: Request) {
   if (!serverEnv.CRON_SECRET) return NextResponse.json({ error: "Cron isn't configured." }, { status: 503 });
   if (request.headers.get("authorization") !== `Bearer ${serverEnv.CRON_SECRET}`) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!serverEnv.PLATFORM_AUTOPAY_ENABLED) return NextResponse.json({ skipped: "autopay_disabled" });
   try {
     const result = await reconcileAutoPayPrices(createServiceClient());
     return NextResponse.json(result, { status: result.failed ? 503 : 200 });
