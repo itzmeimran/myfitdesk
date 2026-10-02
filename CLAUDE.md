@@ -5797,6 +5797,45 @@ not guessed:
 - **Deliberately not built:** Edit on a scheduled broadcast (cancel and reschedule instead — the scheduler may claim it any minute); Plan/Branch/Payment-due member filters (no supported query behind them); delivered/read counts in list rows (they only exist per message).
 - **Verified** with `tsc`, `eslint`, the unit tests, and headless Chrome against a fixture harness (since deleted) at 375/768/1280. **Not verified:** a signed-in pass against live data, so the real send/schedule/cancel round trips and the run-detail query are unclicked.
 
+### Plans redesign, Members default 50, and Prod caught up on migrations (2026-10-02)
+
+- **Plans page** rebuilt from the supplied desktop design (`src/features/plans/`): header, one toolbar
+  (search, `FilterTabs`, group and sort `Select`s with a new optional leading `icon`), group sections with a
+  hairline rule, `PlanCard` (price, per-month figure from `pricing.ts`, Edit / Duplicate / Archive icons from
+  `sm` up and an `ActionMenu` that always carries all three), and an "Add plan to <group>" tile. Create, edit
+  and duplicate share one `PlanForm` (group chips with inline "New group", duration shortcuts + free days
+  cell, price, GST toggle, "Member pays" summary) inside `PlanFormDialog`. The card grid is `auto-fill`
+  rather than breakpoint columns because the dashboard content column changes width at every breakpoint.
+  `Sheet` gained `variant="dialog"` (bottom sheet on phones, centred modal from `md`, body scrolls, footer
+  stays); `DatePicker` gained `size="field"` and `openUp`. Old `CreatePlanForm`/`EditPlanForm`/
+  `EditPlanSheet`/`PlanActionsMenu` are gone.
+- **GST is added on top of a plan's price**, not included in it. The design's "Inclusive of GST" is therefore
+  shown as "Includes ₹X GST (N%)" on the total, never as a claim that the price already contains it.
+- **Record payment drawer**: Method, Package and "Which membership" use `Select`; the payment date uses
+  `DatePicker`. A custom membership posts an empty `planId` via a hidden input because `"__custom__"` is not a
+  value the server accepts. No native `<select>` or `<input type="date">` is left in that form.
+- **Members page default is 50** (`DEFAULT_MEMBERS_PAGE_SIZE`). `0100` added the per-user preference
+  (`user_preferences.members_page_size`, default 30); `0102` moved the column default to 50 and carries rows
+  still on 30. Applied on Prod and dev.
+- **Prod (`clbphruocsqsmklmrloq`) is now caught up through `0102`**, checked from the migration files
+  themselves rather than `list_migrations`: `0089`-`0093`, `0099`, the timestamped
+  `20260927`-`20261001` migrations, `0100`, `0102`, and the whole platform AutoPay chain `0095`, `0096`,
+  `0097`, `0098`, `0101` (run by the owner as `supabase/apply/0095_0101_prod_autopay_combined.sql`, one
+  transaction). `0090` is a data backfill with no landmark; verified by counting owners still eligible (0).
+  AutoPay on Prod is schema-only: 0 mandates, 0 billing operations, the dispatch cron job inactive, and the
+  app flag default-disabled, so nothing can charge anyone yet. `0097` also set half-yearly cycles on the 2
+  active 180-day packages. Prod still needs the AutoPay app code from `dev` deployed before it is usable.
+- **Verify scripts**: `supabase/apply/0100_0102_verify.sql` is one read-only PASS/FAIL table for `0100`,
+  `0101` and `0102`. A migration check that is too big to paste (`npm run check:migrations` is ~300 KB) can be
+  cut down to recent migrations by filtering its `values` rows.
+- **Tooling trap**: the auto-mode classifier refused `apply_migration` to Prod twice ("blind apply") when the
+  SQL was retyped by hand, even after the owner said to go ahead. Build a consolidated script from the real
+  migration files for the owner to run instead of retyping.
+- **Not verified**: the Plans screens and the payment drawer were driven in headless Chrome against fixture
+  data only (`.env.local` points at a placeholder Supabase), so create/edit/duplicate/archive round trips
+  against real plans are unclicked. `test:payment-flow` cannot run on this machine (Node loader assertion),
+  `test:billing-status` needs `--experimental-strip-types`, and `test:overview-alerts` needs real env values.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
