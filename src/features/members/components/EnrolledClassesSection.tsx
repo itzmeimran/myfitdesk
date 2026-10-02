@@ -28,12 +28,10 @@ export function EnrolledClassesSection({
   subscriptions,
   groupNames,
   todayIso,
-  gracePeriodDays,
 }: {
   subscriptions: SubscriptionRow[];
   groupNames: Map<string, string>;
   todayIso: string;
-  gracePeriodDays: number;
 }) {
   const byGroup = new Map<string, SubscriptionRow[]>();
   for (const s of subscriptions) {
@@ -64,7 +62,7 @@ export function EnrolledClassesSection({
       <div className="flex flex-col gap-2">
         {entries.map(({ groupId, groupName, terms, current }) => {
           const sub = current!;
-          const status = deriveMemberStatus(terms, todayIso, gracePeriodDays);
+          const status = deriveMemberStatus(terms, todayIso);
           return (
             <div key={groupId} className="flex flex-col gap-1.5 border-[1.5px] border-line p-3.5">
               <div className="flex items-start justify-between gap-2.5">

@@ -993,6 +993,7 @@ export type Database = {
           weekly_digest_opt_in: boolean;
           show_plan_usage_widget: boolean;
           hide_financial_amounts: boolean;
+          members_page_size: number;
           created_at: string;
           updated_at: string;
         };
@@ -1003,6 +1004,7 @@ export type Database = {
           weekly_digest_opt_in?: boolean;
           show_plan_usage_widget?: boolean;
           hide_financial_amounts?: boolean;
+          members_page_size?: number;
         };
         Update: Partial<Database["public"]["Tables"]["user_preferences"]["Insert"]>;
         Relationships: [];

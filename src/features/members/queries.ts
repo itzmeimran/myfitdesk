@@ -73,7 +73,6 @@ export async function listMembersWithStatus(
   branchId: string,
   todayIso: string,
   search?: string,
-  gracePeriodDays = 0,
 ): Promise<MembersWithStatusResult> {
   // Strip % so a search term can't inject its own ILIKE wildcard — the
   // literal %…% wrapper below is the only wildcarding this search does.
@@ -178,7 +177,7 @@ export async function listMembersWithStatus(
     members.map(async (m) => {
       const terms = termsByMember.get(m.id) ?? [];
       const sub = pickCurrentTerm(terms, todayIso);
-      const status = deriveMemberStatus(terms, todayIso, gracePeriodDays);
+      const status = deriveMemberStatus(terms, todayIso);
       const coverageEnd = membershipCoverageEndDate(terms, todayIso);
       return {
         id: m.id,

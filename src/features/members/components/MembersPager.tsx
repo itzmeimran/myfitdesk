@@ -4,8 +4,8 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { useNavigationPending } from "@/components/NavigationPending";
 import { PrevPageIcon, NextPageIcon, SpinnerIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
-
-const DEFAULT_PAGE_SIZES = [3, 5, 6, 10, 25];
+import { Select } from "@/components/Select";
+import { MEMBERS_PAGE_SIZES } from "@/features/preferences/member-page-size";
 
 /** Page-size select + prev/next, matching the design's pager. Hidden below
  * 3 results, same threshold the mockup uses. `pageSizes` defaults to the
@@ -16,7 +16,7 @@ export function MembersPager({
   page,
   pageSize,
   unit,
-  pageSizes = DEFAULT_PAGE_SIZES,
+  pageSizes = MEMBERS_PAGE_SIZES,
   alwaysShow = false,
 }: {
   total: number;
@@ -60,18 +60,14 @@ export function MembersPager({
         {busy ? <SpinnerIcon size={12} className="animate-spin" aria-hidden /> : null}
       </span>
       <span className="flex items-center gap-1">
-        <select
-          value={pageSize}
+        <Select
+          aria-label="Rows per page"
+          size="compact"
+          value={String(pageSize)}
           disabled={busy}
-          onChange={(e) => navigate(hrefWith({ pageSize: e.target.value, page: "1" }))}
-          className="border-none bg-transparent text-[10.5px] text-mute outline-none disabled:opacity-50"
-        >
-          {pageSizes.map((s) => (
-            <option key={s} value={s}>
-              Rows per page: {s}
-            </option>
-          ))}
-        </select>
+          onChange={(value) => navigate(hrefWith({ pageSize: value, page: "1" }))}
+          options={pageSizes.map((s) => ({ value: String(s), label: `${s} per page` }))}
+        />
         <button
           type="button"
           disabled={page <= 1 || busy}

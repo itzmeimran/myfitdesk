@@ -5,6 +5,8 @@ import { updateUserPreferences, type UpdateUserPreferencesState } from "@/featur
 import { Toggle } from "@/components/Toggle";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { SaveIcon } from "@/core/ui/icons";
+import { Select } from "@/components/Select";
+import { MEMBERS_PAGE_SIZES } from "../member-page-size";
 
 const initialState: UpdateUserPreferencesState = { error: null };
 
@@ -28,6 +30,7 @@ export function PreferencesForm({
   bellShowPendingPayments,
   showPlanUsageWidget,
   hideFinancialAmounts,
+  membersPageSize,
   canSeePendingPayments,
   canSeePlanUsage,
   canSeeFinancials,
@@ -36,6 +39,7 @@ export function PreferencesForm({
   bellShowPendingPayments: boolean;
   showPlanUsageWidget: boolean;
   hideFinancialAmounts: boolean;
+  membersPageSize: number;
   /** Trainers have no payment access at all (payments_select RLS) — showing
    * this toggle to one would control a section they can never see anyway. */
   canSeePendingPayments: boolean;
@@ -75,6 +79,18 @@ export function PreferencesForm({
         These are yours alone — signing in on another device keeps them, and changing them never
         affects a colleague&apos;s view.
       </p>
+
+      <div className="flex flex-col gap-2 border-[1.5px] border-line px-3 py-3">
+        <span className="text-[12px] font-bold text-ink">Members per page</span>
+        <p className="text-[11.5px] text-mute">Default number of records shown on the Members page.</p>
+        <Select
+          name="membersPageSize"
+          aria-label="Members per page"
+          defaultValue={String(membersPageSize)}
+          options={MEMBERS_PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))}
+          disabled={pending}
+        />
+      </div>
 
       <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
         <Toggle

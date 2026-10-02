@@ -145,7 +145,7 @@ export async function listExpiryWatchMembers(
       whatsAppSent: sentSubscriptionIds.has(current.id),
     };
 
-    if (daysFromToday < 0) {
+    if (daysFromToday <= 0) {
       if (-daysFromToday <= recentlyExpiredDays) result.recentlyExpired.push(row);
     } else if (daysFromToday <= upcomingDays) {
       result.expiringSoon.push(row);

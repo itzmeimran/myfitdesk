@@ -148,11 +148,8 @@ export type OverviewStats = {
  * legitimately occupies its date range.
  *
  * None of the counts in this file account for organizations.
- * grace_period_days (unlike deriveMembershipStatus and the cron's expired-
- * notice email, which both do) — whether a dashboard tile's "Active"/
- * "Expired" definition should shift with the grace period is a product
- * call, not a bug fix, so it was deliberately left alone here rather than
- * guessed at across five call sites.
+ * grace_period_days. Membership badges and counts use the expiry date;
+ * the cron's expired-notice email applies the grace period independently.
  *
  * All counts run through the caller's RLS-scoped client — a branch this
  * user can't see contributes nothing, same as any other query in the app.
