@@ -291,7 +291,7 @@ applied as of this pass (see "Not built yet" below for what that blocks).
   **Verified live**: cash payment posts `succeeded` immediately; UPI payment posts
   `pending_confirmation`; clicking Confirm as the owner flips it to `succeeded` with `confirmed_at`
   set (checked the raw DB row, not just the UI). Two form bugs found and fixed here — see below.
-- **Plans** (`src/features/plans/`, `/dashboard/plans`): list + owner-only create/archive against
+- **Plans** (`src/features/plans/`, `/dashboard/plans`; **UI superseded 2026-10-02 — see "Plans redesign, Members default 50, and Prod caught up" below**): list + owner-only create/archive against
   `membership_plans`. Archiving sets `status='archived'` (plans are never hard-deleted, per the
   catalogue/contract separation in plan.md §7.5). **Verified live**: created a Monthly/30-day/₹2,800
   plan, appeared immediately with an Archive action.
@@ -582,7 +582,7 @@ is built on it:
   don't. "Send welcome message" fires a real `wa.me` deep link after the member is created (no
   backend needed, same pattern as the Overview Remind links). No fabricated "joining fee" line —
   there's no such concept in the schema; the amount field is just editable.
-- **Create a plan** (`CreatePlanSheet.tsx`): thin sheet wrapper around the existing `CreatePlanForm`
+- **Create a plan** (`CreatePlanSheet.tsx`; **superseded 2026-10-02: now a button around `PlanFormDialog`/`PlanForm`, `CreatePlanForm` is deleted**): thin sheet wrapper around the existing `CreatePlanForm`
   (now takes an `onSuccess` callback instead of a bespoke wrapper div).
 - **Record a payment** (`RecordPaymentSheet.tsx`) and **Sell/renew a membership**
   (`SellMembershipSheet.tsx`): same wrapper pattern around the existing forms. The member-detail
@@ -1606,7 +1606,7 @@ that reference it), not a missing feature, and archiving already covers "stop of
   someone already bought. Allowed on a plan of any status, including `archived` — this only corrects
   the catalogue entry, independent of `archivePlan()`'s separate "is this offered for new sales"
   control.
-- **`EditPlanForm.tsx`/`EditPlanSheet.tsx`** (new, `src/features/plans/components/`): same
+- **`EditPlanForm.tsx`/`EditPlanSheet.tsx`** (**both deleted 2026-10-02 — edit now shares `PlanForm`/`PlanFormDialog`**; new when written, `src/features/plans/components/`): same
   Sheet-based pattern as `CreatePlanForm`/`CreatePlanSheet`, prefilled with the plan's current values
   (`list_price_minor` converted back to a rupee string via `(minor / 100).toFixed(2)` for the price
   input). An "Edit" button now sits next to each plan card's status pill on `/dashboard/plans`
