@@ -3,6 +3,21 @@ import { NextResponse } from "next/server";
 import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { requestPasswordReset } from "@/app/forgot-password/actions";
 import { resendConfirmationEmail, signUpForGym } from "@/app/signup/actions";
+import { z } from "zod";
+import { authenticatePassword } from "@/core/auth/password-sign-in";
+import { createMobileAuthClient } from "@/core/db/mobile-auth-client";
+import { publicEnv } from "@/core/config/public";
+import { toE164 } from "@/core/phone/normalize";
+import { OTP_INVALID, verifyWhatsAppOtp } from "@/core/auth/whatsapp-otp";
+
+const otpSchema = z.object({ phone: z.string().trim().min(5).max(32), otp: z.string().regex(/^\d{6}$/) });
+
+async function sessionResponse(client: ReturnType<typeof createMobileAuthClient>) {
+  const { data } = await client.auth.getSession();
+  if (!data.session) return response({ error: "Couldn't sign in. Try again." }, 500);
+  return response({ error: null, supabaseUrl: publicEnv.NEXT_PUBLIC_SUPABASE_URL,
+    session: { access_token: data.session.access_token, refresh_token: data.session.refresh_token } });
+}
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
 
@@ -32,6 +47,19 @@ async function handlePOST(request: Request, { params }: { params: Promise<{ flow
   form.append("client", "android");
 
   try {
+    if (flow === "sign-in") {
+      const client = createMobileAuthClient();
+      const result = await authenticatePassword({ email: body.email, password: body.password }, async () => client);
+      return result.signedIn ? sessionResponse(client) : response(result.state);
+    }
+    if (flow === "whatsapp-verify") {
+      const parsed = otpSchema.safeParse(body);
+      const phone = parsed.success ? toE164(parsed.data.phone) : null;
+      if (!parsed.success || !phone) return response({ error: OTP_INVALID }, 400);
+      const client = createMobileAuthClient();
+      const ok = await verifyWhatsAppOtp(phone, parsed.data.otp, client);
+      return ok ? sessionResponse(client) : response({ error: OTP_INVALID }, 400);
+    }
     if (flow === "signup") {
       for (const key of ["firstName", "lastName", "phone", "email", "password", "confirmPassword", "termsAccepted"] as const) {
         form.append(key, stringField(body, key));

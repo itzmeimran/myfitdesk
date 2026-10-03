@@ -17,12 +17,17 @@ import { AsyncLocalStorage } from "node:async_hooks";
  * carries. Next's `after()` snapshots async context, so work an action
  * schedules with it still sees the token.
  */
-const bearerTokenStore = new AsyncLocalStorage<string>();
+const bearerTokenStore = new AsyncLocalStorage<{ token: string; workspace?: string }>();
 
-export function runWithBearerToken<T>(token: string, fn: () => Promise<T>): Promise<T> {
-  return bearerTokenStore.run(token, fn);
+export function runWithBearerToken<T>(token: string, fn: () => Promise<T>, workspace?: string): Promise<T> {
+  return bearerTokenStore.run({ token, workspace }, fn);
 }
 
 export function currentBearerToken(): string | undefined {
-  return bearerTokenStore.getStore();
+  return bearerTokenStore.getStore()?.token;
+}
+
+/** Untrusted preference; getSessionContext validates it against active memberships. */
+export function currentBearerWorkspace(): string | undefined {
+  return bearerTokenStore.getStore()?.workspace;
 }

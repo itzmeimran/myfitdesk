@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/core/db/server-client";
-import { isMissingColumnError } from "@/core/db/missing-table";
+import { listWorkspaces } from "@/core/auth/workspaces";
 import { selectWorkspace } from "./actions";
 import { SubmitButton } from "@/components/SubmitButton";
 
@@ -9,31 +9,7 @@ export default async function SelectWorkspacePage() {
   const { data: claims } = await supabase.auth.getClaims();
   const userId = claims?.claims?.sub;
   if (!userId) redirect("/login");
-  let result = await supabase
-    .from("staff_memberships")
-    .select("organization_id, role, organization:organizations(name)")
-    .eq("user_id", userId)
-    .eq("access_status", "active")
-    .order("created_at");
-
-  // During a rolling deploy the app can be ahead of migration 0089. Retry
-  // without the new filter only when PostgREST confirms that the column is
-  // absent; every other query error remains visible, and a migrated schema
-  // still excludes disabled memberships in the database.
-  if (isMissingColumnError(result.error)) {
-    result = await supabase
-      .from("staff_memberships")
-      .select("organization_id, role, organization:organizations(name)")
-      .eq("user_id", userId)
-      .order("created_at");
-  }
-  if (result.error) throw new Error(`Failed to load workspaces: ${result.error.message}`);
-
-  const memberships = (result.data ?? []) as unknown as Array<{
-    organization_id: string;
-    role: "owner" | "staff" | "trainer";
-    organization: { name: string } | null;
-  }>;
+  const memberships = await listWorkspaces(userId);
   if (!memberships.length) redirect("/access-disabled");
 
   return (

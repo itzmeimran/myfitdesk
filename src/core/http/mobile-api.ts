@@ -24,6 +24,8 @@ import { createClient } from "@/core/db/server-client";
 
 export type MobileErrorCode =
   | "unauthenticated"
+  | "select_workspace"
+  | "access_disabled"
   | "no_membership"
   | "must_change_password"
   | "deactivated"
@@ -51,6 +53,8 @@ const SESSION_GATES: Record<string, { status: number; code: MobileErrorCode; err
     code: "must_change_password",
     error: "Set a new password before continuing.",
   },
+  "/select-workspace": { status: 403, code: "select_workspace", error: "Choose a workspace to continue." },
+  "/access-disabled": { status: 403, code: "access_disabled", error: "Your gym has disabled this team account." },
   "/account-deactivated": { status: 403, code: "deactivated", error: "This account has been deactivated." },
 };
 
@@ -82,7 +86,7 @@ export async function withMobileAuth(
       return mobileError(401, "unauthenticated", "Your session has expired. Sign in again.");
     }
     return handler(userId);
-  });
+  }, request.headers.get("x-myfitdesk-workspace") ?? undefined);
 }
 
 /**

@@ -1,6 +1,7 @@
 import { noteApiOrganization } from "@/core/perf/api-monitor";
 import "server-only";
 import { cache } from "react";
+import { currentBearerToken, currentBearerWorkspace } from "./bearer-session";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
@@ -207,7 +208,9 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
   // invite_pending/disabled rows once the column exists.
   const availableMemberships = memberships.filter(hasActiveMembershipAccess);
   if (availableMemberships.length === 0) redirect("/access-disabled");
-  const selectedOrganizationId = (await cookies()).get("myfitdesk-workspace")?.value;
+  const selectedOrganizationId = currentBearerToken()
+    ? currentBearerWorkspace()
+    : (await cookies()).get("myfitdesk-workspace")?.value;
   const membership = selectedOrganizationId
     ? availableMemberships.find((row) => row.organization_id === selectedOrganizationId)
     : availableMemberships.length === 1

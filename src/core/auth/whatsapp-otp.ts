@@ -92,7 +92,11 @@ export async function issueWhatsAppOtp(
   return "accepted";
 }
 
-export async function verifyWhatsAppOtp(phone: string, otp: string): Promise<boolean> {
+export async function verifyWhatsAppOtp(
+  phone: string,
+  otp: string,
+  authClient?: Awaited<ReturnType<typeof createClient>>,
+): Promise<boolean> {
   const service = createServiceClient();
   const { data: row } = await service
     .from("auth_otp_codes")
@@ -133,7 +137,7 @@ export async function verifyWhatsAppOtp(phone: string, otp: string): Promise<boo
   const { data: link, error: linkError } = await service.auth.admin.generateLink({ type: "magiclink", email });
   if (linkError || !link.properties.hashed_token) return false;
 
-  const supabase = await createClient();
+  const supabase = authClient ?? await createClient();
   const { error: sessionError } = await supabase.auth.verifyOtp({
     token_hash: link.properties.hashed_token,
     type: "magiclink",

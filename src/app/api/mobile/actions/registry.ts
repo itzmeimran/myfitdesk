@@ -1,4 +1,5 @@
 import "server-only";
+import { cancelAccountDeletion } from "@/app/account-deactivated/actions";
 import {
   createMember,
   deleteMember,
@@ -218,6 +219,7 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "account.updateOwnerName": formState(updateOwnerName, { error: null }),
   "account.changePassword": formState(changePassword, { error: null }),
   "account.requestDeletion": formState(requestAccountDeletion, { error: null }),
+  "account.cancelDeletion": args(cancelAccountDeletion),
   "preferences.update": formState(updateUserPreferences, { error: null }),
   "preferences.setHideFinancialAmounts": args(setHideFinancialAmounts),
 
