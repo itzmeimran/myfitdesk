@@ -86,6 +86,7 @@ import {
   recordAdjustment,
   recordPurchase,
   recordSale,
+  resolveInventoryReceiptUrls,
   resolveProductImageUrls,
   setProductStatus,
   updateProduct,
@@ -182,6 +183,7 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "inventory.recordSale": formState(recordSale, { error: null }),
   "inventory.recordAdjustment": formState(recordAdjustment, { error: null }),
   "inventory.resolveImageUrls": args(resolveProductImageUrls),
+  "inventory.resolveReceiptUrls": args(resolveInventoryReceiptUrls),
 
   // Payments
   "payments.record": formState(recordMemberPayment, { error: null }),

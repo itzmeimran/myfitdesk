@@ -23,6 +23,7 @@ import {
 import { processReceiptFile } from "@/core/storage/process-receipt-file";
 import {
   deleteExpenseReceiptObject,
+  getExpenseReceiptUrls,
   inventoryPurchaseReceiptKey,
   uploadExpenseReceipt,
 } from "@/core/storage/expense-receipt-storage";
@@ -135,6 +136,26 @@ export async function resolveProductImageUrls(productIds: string[]): Promise<Rec
     .in("id", ids);
   if (error) throw new Error(`Couldn't load product images: ${error.message}`);
   return getProductImageUrls(data ?? []);
+}
+
+/** Resolves signed receipt URLs for inventory purchases. The mobile client
+ * supplies purchase ids only; receipt keys stay server-side and every row is
+ * scoped to the authenticated organization and current branch. */
+export async function resolveInventoryReceiptUrls(purchaseIds: string[]): Promise<Record<string, string>> {
+  const ids = [...new Set(purchaseIds)].slice(0, 200);
+  if (ids.length === 0 || ids.some((id) => !z.string().uuid().safeParse(id).success)) return {};
+
+  const ctx = await getSessionContext();
+  if (!ctx.currentBranch || (ctx.role !== "owner" && ctx.role !== "staff")) return {};
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("inventory_purchases")
+    .select("id, receipt_path")
+    .eq("organization_id", ctx.organization.id)
+    .eq("branch_id", ctx.currentBranch.id)
+    .in("id", ids);
+  if (error) throw new Error(`Couldn't load purchase receipts: ${error.message}`);
+  return getExpenseReceiptUrls(supabase, ctx.organization.id, data ?? []);
 }
 
 /** Creates a product. An "opening stock" quantity (optional — most products
