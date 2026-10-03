@@ -91,7 +91,7 @@ export function OverviewSummary({
 
       <p className="max-w-xl text-[11.5px] leading-relaxed text-paper/60">
         {secondary.length > 0 ? `${secondary.join(" · ")}. ` : ""}
-        Sender mode: <strong className="font-bold text-paper/80">MyFitDesk</strong> — we send WhatsApp messages on your
+        <strong className="font-bold text-paper/80">MyFitDesk</strong> sends WhatsApp messages on your
         gym&apos;s behalf, billed against your credits.
       </p>
     </section>

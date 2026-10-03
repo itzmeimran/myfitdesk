@@ -1,4 +1,12 @@
 import "server-only";
+import { setWhatsAppAutomationPreference } from "@/features/whatsapp/actions";
+import { retryWhatsAppMessage } from "@/app/dashboard/whatsapp/retry-actions";
+import { createCommunicationGroup, updateCommunicationGroup, duplicateCommunicationGroup,
+  deleteCommunicationGroup, previewGroupWhatsAppBroadcast, startGroupWhatsAppBroadcast,
+  scheduleGroupWhatsAppBroadcast, cancelBroadcastCampaign } from "@/features/communications/broadcast-actions";
+import { getBroadcastRunDetail } from "@/features/communications/broadcast-run-actions";
+import { listAllBranchMembersForBroadcast, startBulkCommunication,
+  processBulkCommunicationBatch, saveBulkMessageTemplates } from "@/features/communications/actions";
 import { cancelAccountDeletion } from "@/app/account-deactivated/actions";
 import {
   createMember,
@@ -23,6 +31,7 @@ import {
   getAddMemberOptions,
   getMemberPaymentContextForPayment,
   searchMembersForPayment,
+  listRecentlyJoinedMembersForPayment,
 } from "@/features/payments/global-payment-actions";
 import { sendPaymentLink } from "@/features/payment-gateway/actions";
 import { createCheckoutOrder, verifyCheckoutPayment } from "@/features/payment-gateway/checkout-actions";
@@ -96,7 +105,7 @@ import {
  * Deliberately absent: sign-in/out and password reset (the app talks to
  * Supabase Auth directly), signup and forgot-password (unauthenticated — they
  * need their own rate-limited route when the app gets those screens), and
- * the WhatsApp / payment-gateway / webhook settings, which stay web-only.
+ * connection signup, credit checkout and webhook settings, which stay web-only.
  */
 
 export type MobileAction =
@@ -120,6 +129,22 @@ function args<A extends unknown[]>(action: (...a: A) => Promise<unknown>): Mobil
 }
 
 export const MOBILE_ACTIONS: Record<string, MobileAction> = {
+  // WhatsApp uses the same owner, billing, credit and template guards as the web.
+  "whatsapp.setAutomationPreference": args(setWhatsAppAutomationPreference),
+  "whatsapp.retryMessage": args(retryWhatsAppMessage),
+  "communications.listAllMembers": args(listAllBranchMembersForBroadcast),
+  "communications.createGroup": args(createCommunicationGroup),
+  "communications.updateGroup": args(updateCommunicationGroup),
+  "communications.duplicateGroup": args(duplicateCommunicationGroup),
+  "communications.deleteGroup": args(deleteCommunicationGroup),
+  "communications.previewBroadcast": args(previewGroupWhatsAppBroadcast),
+  "communications.startBroadcast": args(startGroupWhatsAppBroadcast),
+  "communications.scheduleBroadcast": args(scheduleGroupWhatsAppBroadcast),
+  "communications.cancelCampaign": args(cancelBroadcastCampaign),
+  "communications.runDetail": args(getBroadcastRunDetail),
+  "communications.startBulk": args(startBulkCommunication),
+  "communications.processBulkBatch": args(processBulkCommunicationBatch),
+  "communications.saveTemplates": formState(saveBulkMessageTemplates, { error: null }),
   // Members
   "members.create": formState(createMember, { error: null }),
   "members.update": formState(updateMember, { error: null }),
@@ -165,6 +190,7 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "payments.getRefundImpact": args(getRefundImpact),
   "payments.refund": form(refundPayment),
   "payments.searchMembers": args(searchMembersForPayment),
+  "payments.listRecentMembers": args(listRecentlyJoinedMembersForPayment),
   "payments.getMemberPaymentContext": args(getMemberPaymentContextForPayment),
   "payments.getAddMemberOptions": args(getAddMemberOptions),
   "payments.sendPaymentLink": args(sendPaymentLink),

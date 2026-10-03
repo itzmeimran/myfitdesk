@@ -12,6 +12,7 @@ import { Select } from "@/components/Select";
 import { FilterTabs } from "@/components/Tabs";
 import { SearchIcon, CancelIcon, FilterIcon, SortIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
+import { planTotalMinor } from "../pricing";
 
 type FilterKey = "active" | "archived" | "all";
 type GroupFilter = "all" | string;
@@ -26,12 +27,13 @@ const SORT_OPTIONS: { value: SortKey; label: string }[] = [
   { value: "members_desc", label: "Most members" },
 ];
 
-function comparePlans(a: PlanRow, b: PlanRow, sort: SortKey, usage: Record<string, number>): number {
+function comparePlans(a: PlanRow, b: PlanRow, sort: SortKey, usage: Record<string, number>, gstDefaultPercent: number | null): number {
+  const price = (p: PlanRow) => planTotalMinor(p.list_price_minor, p.gst_enabled, p.gst_percent, gstDefaultPercent);
   switch (sort) {
     case "price_asc":
-      return a.list_price_minor - b.list_price_minor;
+      return price(a) - price(b);
     case "price_desc":
-      return b.list_price_minor - a.list_price_minor;
+      return price(b) - price(a);
     case "duration_asc":
       return a.duration_days - b.duration_days;
     case "duration_desc":
@@ -117,10 +119,10 @@ export function PlansBoard({
       .filter((g) => groupFilter === "all" || g.id === groupFilter)
       .map((g) => ({
         group: g,
-        plans: [...(byGroup.get(g.id) ?? [])].sort((a, b) => comparePlans(a, b, sort, usage)),
+        plans: [...(byGroup.get(g.id) ?? [])].sort((a, b) => comparePlans(a, b, sort, usage, gstDefaultPercent)),
       }))
       .filter((s) => s.plans.length > 0);
-  }, [visible, groups, groupFilter, search, sort, usage]);
+  }, [visible, groups, groupFilter, search, sort, usage, gstDefaultPercent]);
 
   const groupOptions = [
     { value: "all", label: "All groups" },

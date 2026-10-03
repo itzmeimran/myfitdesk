@@ -247,9 +247,7 @@ async function OverviewStats({
         <WhatsAppCreditsCard
           balance={alertData.whatsappCredits}
           purchasedTotal={alertData.whatsappPurchasedTotal}
-          usedTotal={alertData.whatsappUsedTotal}
           mode={alertData.whatsappMode}
-          businessName={alertData.whatsappBusinessName}
           href="/dashboard/whatsapp"
         />
       ) : null}
@@ -517,7 +515,7 @@ export default async function OverviewPage({
           { table: "member_subscriptions", filter: `branch_id=eq.${branchId}` },
         ]}
       />
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex flex-col gap-1">
           <h1 className="font-display text-2xl tracking-[-0.025em]">{greeting}</h1>
           <p className="text-xs text-mute">{today}</p>
@@ -529,7 +527,7 @@ export default async function OverviewPage({
         <AddPaymentGlobalSheet
           canRecord={ctx.paymentPermissions.canRecord}
           label="New Payment"
-          className="flex-shrink-0 border-none bg-ink px-3 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-hi"
+          className="self-end flex-shrink-0 border-none bg-ink px-3 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-hi sm:self-auto"
         />
       </div>
 

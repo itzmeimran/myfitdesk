@@ -34,6 +34,7 @@ export function WhatsAppTabs({ activeTab }: { activeTab: WhatsAppTabId }) {
     // element in the page — at any width, not only on desktop.
     <NavTabs
       ariaLabel="WhatsApp sections"
+      singleLine
       className="-mx-4 -mt-6 md:-mx-8 md:-mt-9"
       tabs={WHATSAPP_TABS.map((tab) => ({
         id: tab.id,

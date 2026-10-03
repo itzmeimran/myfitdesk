@@ -20,10 +20,13 @@ export function ResendTeamInvitationForm({ membershipId }: { membershipId: strin
         <button
           type="submit"
           disabled={pending}
+          aria-label={pending ? "Sending invitation" : "Resend WhatsApp invite"}
           className="press-scale inline-flex items-center justify-center border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-ink hover:text-ink disabled:pointer-events-none disabled:opacity-60"
         >
           <ButtonLabel icon={SendIcon} pending={pending}>
-            {pending ? "Sending…" : "Resend WhatsApp Invite"}
+            {pending ? "Sending…" : (
+              <><span className="sm:hidden">Resend</span><span className="hidden sm:inline">Resend WhatsApp Invite</span></>
+            )}
           </ButtonLabel>
         </button>
       </form>

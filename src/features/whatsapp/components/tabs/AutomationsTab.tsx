@@ -6,7 +6,6 @@ import { getWhatsAppCreditRates } from "@/features/whatsapp/credits";
 import { resolveAutoNotificationState } from "@/features/whatsapp/auto-notifications";
 import { automationStatusLabel, STATUS_TONE_CLASS, STATUS_DOT_CLASS, type StatusTone } from "@/features/whatsapp/status-labels";
 import { WHATSAPP_TEMPLATES } from "@/features/whatsapp/templates";
-import { findManagedMappingForInternalKey } from "@/features/whatsapp/meta-managed-templates";
 import { nextDailyCronRunIso, WHATSAPP_REMINDERS_CRON_UTC, formatIst } from "@/features/whatsapp/cron-schedule";
 import { SectionHeading } from "@/components/SectionHeading";
 import {
@@ -17,7 +16,7 @@ import {
 
 } from "@/features/whatsapp/components/AutomationControls";
 import { DevelopmentTriggers } from "@/features/owner-notifications/components/DevelopmentTriggers";
-import { OWNER_NOTIFICATION_TEMPLATES, type OwnerNotificationType } from "@/features/owner-notifications/config";
+import { type OwnerNotificationType } from "@/features/owner-notifications/config";
 
 // Planned flows are product-roadmap information, not an action a gym owner
 // can take. The UI and rows stay implemented so this can be restored without
@@ -88,14 +87,6 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
   const ladderTemplate = WHATSAPP_TEMPLATES.membership_expiry;
   const expiredTemplate = WHATSAPP_TEMPLATES.membership_expired;
   const receiptTemplate = WHATSAPP_TEMPLATES.payment_success;
-  // Under MyFitDesk's managed sender (the only mode this UI currently
-  // offers — see OverviewTab.tsx), a payment receipt actually sends as the
-  // real approved Meta template, not the internal "payment_success" name —
-  // shown here so this card can't drift into naming a template that isn't
-  // what actually gets sent.
-  const receiptManagedMapping = findManagedMappingForInternalKey("payment_success");
-  const receiptMetaTemplateName = receiptManagedMapping?.metaTemplateName ?? receiptTemplate.name;
-
   const ladderActive = Boolean(integration?.expiryReminderEnabled) && automation.tone === "ok";
   const expiredActive = Boolean(integration?.expiredReminderEnabled) && automation.tone === "ok";
   const receiptActive = autoState.enabled && autoState.receiptsEnabled;
@@ -149,13 +140,11 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
               <ReminderDaysField initial={integration?.expiryReminderDays ?? 3} disabled={!masterOn} />
             </div>
           }
-          template={ladderTemplate.name}
-          category={ladderTemplate.category}
           credits={rates[ladderTemplate.category]}
           rows={[
-            { label: "Last scan", value: formatDateTime(integration?.lastReminderScanAt ?? null) },
-            { label: "Next scan", value: nextScan ? formatDateTime(nextScan) : "Not scheduled — reminders are off" },
-            { label: "Last messages queued", value: String(integration?.lastReminderQueued ?? 0) },
+            { label: "Last check", value: formatDateTime(integration?.lastReminderScanAt ?? null) },
+            { label: "Next check", value: nextScan ? formatDateTime(nextScan) : "Not scheduled — reminders are off" },
+            { label: "Last reminders prepared", value: String(integration?.lastReminderQueued ?? 0) },
             { label: "Skipped", value: String(integration?.lastReminderSkipped ?? 0) },
             { label: "Failed", value: String(failedCount), tone: failedCount > 0 ? "bad" : "ok" },
           ]}
@@ -177,10 +166,8 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
               disabled={!masterOn}
             />
           }
-          template={expiredTemplate.name}
-          category={expiredTemplate.category}
           credits={rates[expiredTemplate.category]}
-          rows={[{ label: "Last scan", value: formatDateTime(integration?.lastReminderScanAt ?? null) }]}
+          rows={[{ label: "Last check", value: formatDateTime(integration?.lastReminderScanAt ?? null) }]}
         />
       </div>
 
@@ -199,8 +186,6 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
               disabled={!masterOn}
             />
           }
-          template={receiptMetaTemplateName}
-          category={receiptTemplate.category}
           credits={rates[receiptTemplate.category]}
           rows={[{ label: "Last triggered", value: formatDateTime(lastReceiptAt) }]}
         />
@@ -288,7 +273,6 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
 }
 
 function OwnerFlowCard({
-  type,
   active,
   description,
   control,
@@ -302,7 +286,6 @@ function OwnerFlowCard({
   control?: ReactNode;
   latest?: { status: string; createdAt: string; errorCode: string | null };
 }) {
-  const template = OWNER_NOTIFICATION_TEMPLATES[type];
   return (
     <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -315,9 +298,7 @@ function OwnerFlowCard({
       <p className="text-[12px] leading-relaxed text-mute">{description}</p>
       {control ? <div className="border-y-[1.5px] border-line py-3">{control}</div> : null}
       <div className="grid grid-cols-2 gap-3 text-[11.5px] sm:grid-cols-3">
-        <Field label="Template" value={template.templateName} mono />
-        <Field label="Category" value="Read live from Meta" />
-        <Field label="Last queued" value={latest ? formatDateTime(latest.createdAt) : "Never yet"} />
+        <Field label="Last update" value={latest ? formatDateTime(latest.createdAt) : "Never yet"} />
         <Field label="Last state" value={latest?.status ?? "—"} />
         {latest?.errorCode ? <Field label="Skip / error" value={latest.errorCode} tone="warn" /> : null}
       </div>
@@ -330,8 +311,6 @@ function AutomationCard({
   enabledSwitch,
   description,
   control,
-  template,
-  category,
   credits,
   rows,
 }: {
@@ -340,8 +319,6 @@ function AutomationCard({
   description: string;
   /** The instant-save control(s) that turn this automation on or off. */
   control?: ReactNode;
-  template: string;
-  category: string;
   credits: number;
   rows: { label: string; value: string; tone?: StatusTone }[];
 }) {
@@ -361,10 +338,6 @@ function AutomationCard({
       </div>
       <p className="text-[12px] leading-relaxed text-mute">{description}</p>
       {control ? <div className="border-y-[1.5px] border-line py-3">{control}</div> : null}
-      <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11.5px] sm:grid-cols-3">
-        <Field label="Template" value={template} mono />
-        <Field label="Category" value={category} />
-      </div>
       <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-t-[1.5px] border-line pt-3 sm:grid-cols-3">
         {rows.map((r) => (
           <Field key={r.label} label={r.label} value={r.value} tone={r.tone} />

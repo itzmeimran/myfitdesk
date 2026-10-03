@@ -22,6 +22,8 @@ import { PendingLink } from "@/components/NavigationPending";
  * point, and every label in this app's two callers (WhatsApp's fixed 5
  * tabs, Financial Reports' catalog-defined report names) is short enough
  * to never need more than two lines at these column widths.
+ * `singleLine` keeps WhatsApp labels whole and lets the strip scroll when
+ * browser zoom or a narrow viewport requires more room.
  *
  * Each caller still owns its own outer negative-margin "cancel the page's
  * padding" classes via `className`, since sibling pages don't share the same
@@ -47,15 +49,17 @@ export function NavTabs({
   tabs,
   ariaLabel,
   className = "",
+  singleLine = false,
 }: {
   tabs: { id: string; label: string; href: string; active: boolean; pending: boolean }[];
   ariaLabel: string;
   className?: string;
+  singleLine?: boolean;
 }) {
   return (
     <nav
-      className={`sticky top-0 z-10 grid self-stretch bg-ink ${className}`}
-      style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
+      className={`sticky top-0 z-10 grid self-stretch bg-ink ${singleLine ? "overflow-x-auto" : ""} ${className}`}
+      style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(${singleLine ? "max-content" : "0"}, 1fr))` }}
       aria-label={ariaLabel}
     >
       {tabs.map((tab) => {
@@ -82,7 +86,7 @@ export function NavTabs({
             // A flex-column child is stretched to the parent's full
             // cross-axis (width) by default, giving it a real width to
             // wrap two lines within.
-            className={`flex min-w-0 flex-col items-center justify-center border-b-[3px] px-1 py-2.5 text-center text-[10.5px] leading-tight font-bold transition-colors md:border-b-[4px] md:px-2 md:py-3.5 md:text-[13px] ${
+            className={`flex min-w-0 flex-col items-center justify-center border-b-[3px] ${singleLine ? "min-h-[44px] px-0" : "px-1"} py-2.5 text-center text-[10.5px] leading-tight font-bold transition-colors md:border-b-[4px] md:px-2 md:py-3.5 md:text-[13px] ${
               underlined ? "border-hi bg-inkline/50 text-paper" : "border-transparent text-mute3 hover:text-paper"
             }`}
           >
@@ -104,7 +108,7 @@ export function NavTabs({
                 the neighbouring cell instead of onto a second line —
                 `overflow-wrap: break-word` gives it permission to break
                 mid-word as the fallback when that's the only way it fits. */}
-            <span className={`block w-full break-words transition-opacity ${loading ? "opacity-55" : "opacity-100"}`}>
+            <span className={`block w-full ${singleLine ? "whitespace-nowrap tracking-[-0.05px]" : "break-words"} transition-opacity ${loading ? "opacity-55" : "opacity-100"}`}>
               {tab.label}
             </span>
           </PendingLink>

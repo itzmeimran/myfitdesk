@@ -7,6 +7,7 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
 import { whatsappMessageStatusStyle } from "@/core/ui/status-style";
 import type { WhatsAppMessageRow } from "@/features/whatsapp/queries";
 import { STATUS_LABEL, ORIGIN_LABEL, CATEGORY_LABEL } from "@/features/whatsapp/message-labels";
+import { humanizeTemplateName } from "@/features/communications/broadcast-ui";
 import { retryWhatsAppMessage } from "@/app/dashboard/whatsapp/retry-actions";
 
 const SENDER_MODE_LABEL: Record<"own_waba" | "managed", string> = {
@@ -45,12 +46,10 @@ export function MessageDetailSheet({ message, children, className }: { message: 
           <div className="flex flex-col gap-3.5">
             <Row label="Recipient" value={message.memberName ?? "—"} />
             <Row label="Phone number" value={message.phoneNumberE164} mono />
-            <Row label="Template" value={message.templateName ?? "—"} />
-            {message.notificationType ? <Row label="Notification type" value={message.notificationType.replaceAll("_", " ")} /> : null}
-            {message.recipientRole ? <Row label="Recipient role" value={message.recipientRole} /> : null}
-            <Row label="Template category" value={CATEGORY_LABEL[message.category]} />
-            <Row label="Trigger source" value={ORIGIN_LABEL[message.origin]} />
-            <Row label="Sender mode" value={message.senderMode ? SENDER_MODE_LABEL[message.senderMode] : "Not yet recorded"} />
+            <Row label="Message" value={message.templateName ? humanizeTemplateName(message.templateName) : "WhatsApp message"} />
+            <Row label="Message type" value={CATEGORY_LABEL[message.category]} />
+            <Row label="Sent for" value={ORIGIN_LABEL[message.origin]} />
+            <Row label="Sent by" value={message.senderMode ? SENDER_MODE_LABEL[message.senderMode] : "Not yet recorded"} />
             <StatusRow status={message.status} />
             <div className="grid grid-cols-2 gap-3">
               <Row label="Created" value={formatTimestamp(message.createdAt)} />
@@ -59,21 +58,6 @@ export function MessageDetailSheet({ message, children, className }: { message: 
               <Row label="Read" value={formatTimestamp(message.readAt)} />
             </div>
             <Row label="Credits charged" value={`${message.creditsUsed} credit${message.creditsUsed === 1 ? "" : "s"}`} />
-            <Row label="Meta message ID" value={message.metaMessageId ?? "Not yet assigned"} mono />
-            <Row
-              label="Retry status"
-              value={
-                message.status === "failed" || message.status === "skipped"
-                  ? `Attempt ${message.attempts} of ${message.maxAttempts} — no further automatic retry.`
-                  : message.status === "processing" && isRetryable(message)
-                    ? "Still showing as sending after more than a minute — this may be stuck."
-                    : message.nextAttemptAt
-                      ? `Retrying automatically — next attempt ${formatTimestamp(message.nextAttemptAt)}.`
-                      : message.attempts > 1
-                        ? `Delivered after ${message.attempts} attempts.`
-                        : "Delivered on the first attempt."
-              }
-            />
             {message.status === "failed" || message.status === "skipped" ? (
               <div className="border-[1.5px] border-accent bg-accent/8 p-3">
                 <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-accent">Failure reason</span>

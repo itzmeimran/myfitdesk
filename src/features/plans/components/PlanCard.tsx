@@ -6,7 +6,7 @@ import { PlanFormDialog } from "./PlanFormDialog";
 import { ArchivePlanSheet } from "./ArchivePlanSheet";
 import { ActionMenu, type ActionMenuItem } from "@/components/ActionMenu";
 import { unarchivePlan } from "@/features/plans/actions";
-import { durationLabel, perMonthLabel } from "@/features/plans/pricing";
+import { durationLabel, perMonthLabel, planTotalMinor } from "@/features/plans/pricing";
 import { formatMinorTrimmed } from "@/core/money/format";
 import { ArchiveIcon, CalendarIcon, CopyIcon, EditIcon, MembersIcon, UnarchiveIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
@@ -42,6 +42,8 @@ export function PlanCard({
   gstDefaultPercent: number | null;
 }) {
   const archived = plan.status === "archived";
+  const totalMinor = planTotalMinor(plan.list_price_minor, plan.gst_enabled, plan.gst_percent, gstDefaultPercent);
+  const gstRate = plan.gst_enabled ? (plan.gst_percent ?? gstDefaultPercent) : null;
   const [editOpen, setEditOpen] = useState(false);
   const [duplicateOpen, setDuplicateOpen] = useState(false);
   const [archiveOpen, setArchiveOpen] = useState(false);
@@ -89,11 +91,14 @@ export function PlanCard({
 
         <div className="flex flex-col gap-1">
           <span className="font-display text-[28px] leading-none tracking-[-0.025em]">
-            {formatMinorTrimmed(plan.list_price_minor, plan.currency)}
+            {formatMinorTrimmed(totalMinor, plan.currency)}
           </span>
           <span className="text-[11.5px] text-mute">
-            {perMonthLabel(plan.list_price_minor, plan.duration_days, plan.currency)}
+            {perMonthLabel(totalMinor, plan.duration_days, plan.currency)}
           </span>
+          {gstRate !== null && gstRate > 0 ? (
+            <span className="text-[11.5px] text-mute2">Includes {gstRate}% GST</span>
+          ) : null}
         </div>
 
         <div className="mt-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-mute">

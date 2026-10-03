@@ -46,6 +46,11 @@ export function gstAmountMinor(priceMinor: number, gstPercent: number | null): n
   return Math.round((priceMinor * gstPercent) / 100);
 }
 
+/** The payable amount shown on cards; stored list prices remain before GST. */
+export function planTotalMinor(priceMinor: number, gstEnabled: boolean, gstPercent: number | null, gstDefaultPercent: number | null): number {
+  return priceMinor + (gstEnabled ? gstAmountMinor(priceMinor, gstPercent ?? gstDefaultPercent) : 0);
+}
+
 export function durationLabel(days: number): string {
   return `${days} day${days === 1 ? "" : "s"}`;
 }

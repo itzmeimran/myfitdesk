@@ -433,7 +433,7 @@ export function buildAttentionItems(signals: OverviewSignals): AttentionItem[] {
     items.push({
       id: "worker-stopped",
       tone: "bad",
-      title: backlog > 0 ? `${plural(backlog, "message")} stuck in the queue` : "Automatic sending isn't running",
+      title: backlog > 0 ? `${plural(backlog, "message")} waiting to send` : "Automatic sending isn't running",
       detail: `It last ran ${relativeTime(worker!.lastRunAt!, now)}.`,
       action: backlog > 0 ? { label: "View messages", href: historyHref("queued", null) } : null,
     });
@@ -546,9 +546,9 @@ export function buildSystemStatus(signals: OverviewSignals): SystemStatus {
   // 3 — queue
   let queueStep: SystemStatusStep;
   if (!queue) {
-    queueStep = { key: "queue", label: "Queue status unavailable", tone: "unknown", detail: "We couldn't check this just now." };
+    queueStep = { key: "queue", label: "Message status unavailable", tone: "unknown", detail: "We couldn't check this just now." };
   } else if (queue.backlog === 0) {
-    queueStep = { key: "queue", label: "Message queue clear", tone: "ok", detail: "Nothing waiting to send" };
+    queueStep = { key: "queue", label: "No messages waiting", tone: "ok", detail: "Nothing waiting to send" };
   } else if (workerIsStale(worker, now)) {
     queueStep = {
       key: "queue",

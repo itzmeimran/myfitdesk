@@ -18,6 +18,7 @@ import { RefreshIcon, RejectIcon } from "@/core/ui/icons";
 import { displayName, realName } from "@/core/text/display-name";
 import { statusPillClass } from "@/core/ui/status-style";
 import { formatE164ForDisplay } from "@/core/phone/normalize";
+import styles from "./staff.module.css";
 
 export default async function StaffPage({
   searchParams,
@@ -112,7 +113,7 @@ export default async function StaffPage({
   ] as const;
 
   return (
-    <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
+    <div className="flex min-w-0 flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex flex-col gap-1">
           <h1 className="font-display text-2xl tracking-[-0.025em]">Team Access</h1>
@@ -171,23 +172,31 @@ export default async function StaffPage({
               realName({ firstName: s.first_name, lastName: s.last_name }) ??
               (s.email ? displayName({ firstName: null, lastName: null, email: s.email }) : "Unnamed");
             return (
-              <div key={s.id} className="flex flex-wrap items-center justify-between gap-2.5 border-b border-line py-3">
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="truncate text-[13px] font-bold">{name}</span>
-                  <span className="truncate text-[10.5px] text-mute">
-                    {branchName(s.branch_id)}
-                    {s.phone_e164 ? ` · ${formatE164ForDisplay(s.phone_e164)}` : ""}
-                    {s.email && !s.email.endsWith("@staff.myfitdesk.internal") && name !== s.email ? ` · ${s.email}` : ""}
-                  </span>
+              <div key={s.id} className="flex min-w-0 flex-col gap-2.5 border-b border-line py-3">
+                <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="wrap-anywhere text-[13px] font-bold">{name}</span>
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[10.5px] text-mute">
+                      <span className="min-w-0 wrap-anywhere">{branchName(s.branch_id)}</span>
+                      {s.phone_e164 ? (
+                        <span className="whitespace-nowrap">· {formatE164ForDisplay(s.phone_e164)}</span>
+                      ) : null}
+                    </div>
+                    {s.email && !s.email.endsWith("@staff.myfitdesk.internal") && name !== s.email ? (
+                      <span className="wrap-anywhere text-[10.5px] text-mute">{s.email}</span>
+                    ) : null}
+                  </div>
+                  <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                    <span className="flex-shrink-0 bg-sand px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
+                      {s.role}
+                    </span>
+                    <span className={`flex-shrink-0 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(s.access_status === "invite_pending" ? "pending" : s.access_status)}`}>
+                      {s.access_status === "invite_pending" ? "Pending" : s.access_status}
+                    </span>
+                  </div>
                 </div>
-                <span className="flex-shrink-0 bg-sand px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] text-ink">
-                  {s.role}
-                </span>
-                <span className={`flex-shrink-0 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(s.access_status === "invite_pending" ? "pending" : s.access_status)}`}>
-                  {s.access_status === "invite_pending" ? "Pending" : s.access_status}
-                </span>
                 {isOwner && s.user_id !== ctx.userId ? (
-                  <div className="flex flex-shrink-0 flex-wrap items-center justify-end gap-2">
+                  <div className={styles.actions}>
                     <EditStaffMemberSheet
                       membershipId={s.id}
                       name={name}
@@ -211,10 +220,13 @@ export default async function StaffPage({
                       <input type="hidden" name="status" value={s.access_status === "disabled" ? "active" : "disabled"} />
                       <SubmitButton
                         icon={s.access_status === "disabled" ? RefreshIcon : RejectIcon}
+                        ariaLabel={s.access_status === "disabled" ? "Reactivate access" : "Disable access"}
                         pendingLabel="Updating…"
                         className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
                       >
-                        {s.access_status === "disabled" ? "Reactivate" : "Disable"}
+                        {s.access_status === "disabled" ? (
+                          <><span className="sm:hidden">Enable</span><span className="hidden sm:inline">Reactivate</span></>
+                        ) : "Disable"}
                       </SubmitButton>
                     </form>
                   </div>
@@ -236,29 +248,33 @@ export default async function StaffPage({
               {invitations.map((inv) => (
                 <div
                   key={inv.id}
-                  className="flex flex-wrap items-center justify-between gap-2.5 border-b border-line py-3"
+                  className="flex min-w-0 flex-col gap-2.5 border-b border-line py-3"
                 >
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="truncate text-[13px] font-bold">{inv.email}</span>
-                    <span className="text-[10.5px] text-mute">
-                      {inv.role} · {branchName(inv.branch_id)}
+                  <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="wrap-anywhere text-[13px] font-bold">{inv.email}</span>
+                      <span className="wrap-anywhere text-[10.5px] text-mute">
+                        {inv.role} · {branchName(inv.branch_id)}
+                      </span>
+                    </div>
+                    <span
+                      className={`flex-shrink-0 self-start px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(inv.status)}`}
+                    >
+                      {inv.status}
                     </span>
                   </div>
-                  <span
-                    className={`flex-shrink-0 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(inv.status)}`}
-                  >
-                    {inv.status}
-                  </span>
-                  <form action={revokeInvitation}>
-                    <input type="hidden" name="invitationId" value={inv.id} />
-                    <SubmitButton
-                      icon={RejectIcon}
-                      pendingLabel="Revoking…"
-                      className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
-                    >
-                      Revoke
-                    </SubmitButton>
-                  </form>
+                  <div className={styles.actions}>
+                    <form action={revokeInvitation}>
+                      <input type="hidden" name="invitationId" value={inv.id} />
+                      <SubmitButton
+                        icon={RejectIcon}
+                        pendingLabel="Revoking…"
+                        className="border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]"
+                      >
+                        Revoke
+                      </SubmitButton>
+                    </form>
+                  </div>
                 </div>
               ))}
             </div>

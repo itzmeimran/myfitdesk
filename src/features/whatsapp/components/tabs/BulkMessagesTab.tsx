@@ -46,7 +46,7 @@ type LoadResult = { ok: true; data: BulkMessagesData } | { ok: false; error: str
  * doesn't execute a child component the moment its JSX is written. Real
  * risk here is entirely in these awaited queries, so this is what the
  * try/catch actually needs to cover. */
-async function loadBulkMessagesData(
+export async function loadBulkMessagesData(
   organizationId: string,
   branchId: string,
   branchTimezone: string,
