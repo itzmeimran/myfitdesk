@@ -24,6 +24,7 @@ export type SessionContext = {
   email: string | null;
   firstName: string | null;
   lastName: string | null;
+  loginPhone?: string | null;
   organization: Organization;
   role: StaffMembership["role"];
   paymentPermissions: {
@@ -327,6 +328,7 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
     // The email is a claim on the verified token, so it needs no lookup.
     email: (claimsData?.claims?.email as string | undefined) ?? membership.email ?? null,
     firstName: membership.first_name,
+    loginPhone: membership.phone_e164,
     lastName: membership.last_name,
     organization,
     role: membership.role,

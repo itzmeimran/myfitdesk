@@ -1,4 +1,6 @@
 "use client";
+import { DatePicker } from "@/components/DatePicker";
+
 
 import { useState } from "react";
 import { PRODUCT_CATEGORIES } from "../categories";
@@ -117,7 +119,10 @@ export function ProductFieldset({
             className={`${fieldClass} normal-case tracking-normal`}
           />
         </label>
-        {showExpiry ? <label className={labelClass}>Expiry date<input name="expiryDate" type="date" defaultValue={defaults?.expiryDate} className={`${fieldClass} normal-case tracking-normal`} /></label> : null}
+        {showExpiry ? <label className={labelClass}>Expiry date<DatePicker name="expiryDate"
+defaultValue={defaults?.expiryDate}
+ariaLabel={"expiryDate"}
+size="field" /></label> : null}
       </div>
       <label className="flex items-center gap-2.5 border-[1.5px] border-line px-3 py-2.5 text-[12.5px] font-bold">
         <input

@@ -1,4 +1,6 @@
 "use client";
+import { Select } from "@/components/Select";
+
 
 import { useRef, useState } from "react";
 import Link from "next/link";
@@ -775,18 +777,12 @@ export function AddMemberForm({
           {branchTrainers.length > 0 ? (
             <label className="flex flex-col gap-1.5">
               <FieldLabel optional="optional, for personal coaching">Trainer</FieldLabel>
-              <select
-                value={trainerId}
-                onChange={(e) => setTrainerId(e.target.value)}
-                className={fieldClass(false)}
-              >
-                <option value="">No trainer</option>
-                {branchTrainers.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+              <Select value={String(trainerId)}
+onChange={(e) => setTrainerId(e)}
+aria-label={"Choose option"}
+options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((t) => (
+                  ({ value: String(t.id), label: String(t.name) })
+                )))]} />
             </label>
           ) : null}
 

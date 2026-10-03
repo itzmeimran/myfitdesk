@@ -27,6 +27,7 @@ export type SelectOption = { value: string; label: string; hint?: string };
  */
 export function Select({
   name,
+  id,
   options,
   defaultValue = "",
   value: controlledValue,
@@ -41,6 +42,7 @@ export function Select({
   icon: LeadingIcon,
 }: {
   name?: string;
+  id?: string;
   options: readonly SelectOption[];
   defaultValue?: string;
   value?: string;
@@ -231,6 +233,7 @@ export function Select({
   return (
     <div className={`relative flex flex-col gap-1 ${className}`}>
       <button
+        id={id}
         ref={triggerRef}
         type="button"
         role="combobox"

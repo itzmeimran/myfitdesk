@@ -1,4 +1,6 @@
 "use client";
+import { DatePicker } from "@/components/DatePicker";
+
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { createRecurringExpense, type RecurringExpenseFormState } from "../actions";
@@ -41,11 +43,16 @@ export function RecurringExpenseForm({ onSuccess }: { onSuccess?: () => void } =
       <div className="grid grid-cols-2 gap-2.5">
         <label className="flex flex-col gap-1 text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute">
           Starts
-          <input name="startDate" type="date" required className={`${fieldClass} normal-case tracking-normal`} />
+          <DatePicker name="startDate"
+required
+ariaLabel={"startDate"}
+size="field" />
         </label>
         <label className="flex flex-col gap-1 text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute">
           Ends (optional)
-          <input name="endDate" type="date" className={`${fieldClass} normal-case tracking-normal`} />
+          <DatePicker name="endDate"
+ariaLabel={"endDate"}
+size="field" />
         </label>
       </div>
       <input name="vendor" placeholder="Vendor / payee (optional)" className={fieldClass} />

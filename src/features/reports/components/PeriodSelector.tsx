@@ -1,4 +1,6 @@
 "use client";
+import { DatePicker } from "@/components/DatePicker";
+
 
 import { useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -183,29 +185,25 @@ export function PeriodSelector({
         <div className="flex flex-wrap items-end gap-2.5 border-[1.5px] border-line p-2.5">
           <label className="flex flex-col gap-1">
             <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">From</span>
-            <input
-              type="date"
-              value={draftStart}
-              max={draftEnd || todayIso}
-              onChange={(e) => {
-                setDraftStart(e.target.value);
-                applyCustom(e.target.value, draftEnd);
+            <DatePicker value={draftStart}
+max={draftEnd || todayIso}
+onChange={(e) => {
+                setDraftStart(e);
+                applyCustom(e, draftEnd);
               }}
-              className="min-h-[38px] border-[1.5px] border-line bg-paper px-2.5 text-[12px] focus:border-ink focus:outline-none"
-            />
+ariaLabel={"Choose date"}
+size="field" />
           </label>
           <label className="flex flex-col gap-1">
             <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">To</span>
-            <input
-              type="date"
-              value={draftEnd}
-              min={draftStart}
-              onChange={(e) => {
-                setDraftEnd(e.target.value);
-                applyCustom(draftStart, e.target.value);
+            <DatePicker value={draftEnd}
+min={draftStart}
+onChange={(e) => {
+                setDraftEnd(e);
+                applyCustom(draftStart, e);
               }}
-              className="min-h-[38px] border-[1.5px] border-line bg-paper px-2.5 text-[12px] focus:border-ink focus:outline-none"
-            />
+ariaLabel={"Choose date"}
+size="field" />
           </label>
           {rangeTooLong ? (
             <p className="text-[10.5px] text-accent">

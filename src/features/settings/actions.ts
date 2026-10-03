@@ -12,6 +12,7 @@ import { MAX, RANGE, emailField, gstPercentField, labelField, lineField } from "
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
 import { processLogoImage } from "@/core/storage/process-logo-image";
 import { gymLogoKey, uploadGymLogoObject, deleteGymLogoObject } from "@/core/storage/gym-logo-storage";
+import { verifySettingsPassword } from "./verify-password";
 
 // Gym identity fields (name, address/city/state/country/postal code) are
 // collected once — mandatorily, at onboarding — and locked afterward
@@ -48,6 +49,7 @@ const updateGymProfileSchema = z.object({
 export type UpdateGymProfileState = {
   fieldErrors: Record<string, string>;
   formError: string | null;
+  ok?: boolean;
 };
 
 export async function updateGymProfile(
@@ -117,6 +119,13 @@ export async function updateGymProfile(
     return { fieldErrors: {}, formError: "Only an owner can edit gym settings." };
   }
 
+  if (parsed.data.currency !== ctx.organization.default_currency) {
+    return { fieldErrors: {}, formError: "Contact support to change your gym's currency." };
+  }
+  if (!ctx.email || parsed.data.contactEmail !== ctx.email) {
+    return { fieldErrors: { contactEmail: "Use the email you signed in with." }, formError: null };
+  }
+
   const supabase = await createClient();
   // The owner's registration phone is also their WhatsApp sign-in identity.
   // Keep it aligned with the contact number they manage on this form. Scope
@@ -137,6 +146,8 @@ export async function updateGymProfile(
 
   const shouldSyncOwnerPhone = Boolean(contactPhoneE164 && ownerMembership.phone_e164 !== contactPhoneE164);
   if (shouldSyncOwnerPhone) {
+    const verificationError = await verifySettingsPassword(ctx.userId, ctx.email, String(formData.get("currentPassword") ?? ""));
+    if (verificationError) return { fieldErrors: { currentPassword: verificationError }, formError: null };
     const { error: ownerPhoneError } = await supabase
       .from("staff_memberships")
       .update({ phone_e164: contactPhoneE164 })
@@ -199,7 +210,7 @@ export async function updateGymProfile(
   }
 
   revalidatePath("/dashboard", "layout");
-  return { fieldErrors: {}, formError: null };
+  return { fieldErrors: {}, formError: null, ok: true };
 }
 
 export type ReplaceGymLogoState = { url: string | null; error: string | null };
@@ -360,7 +371,7 @@ const updateMembershipPolicySchema = z.object({
   weekStart: z.enum(["Monday", "Sunday"]),
 });
 
-export type UpdateMembershipPolicyState = { error: string | null };
+export type UpdateMembershipPolicyState = { error: string | null; ok?: boolean };
 
 export async function updateMembershipPolicy(
   _prev: UpdateMembershipPolicyState,
@@ -394,7 +405,8 @@ export async function updateMembershipPolicy(
   }
 
   revalidatePath("/dashboard/settings");
-  return { error: null };
+  revalidatePath("/dashboard", "layout");
+  return { error: null, ok: true };
 }
 
 const updateGstSettingsSchema = z.object({
@@ -402,7 +414,7 @@ const updateGstSettingsSchema = z.object({
   gstDefaultPercent: gstPercentField(),
 });
 
-export type UpdateGstSettingsState = { error: string | null };
+export type UpdateGstSettingsState = { error: string | null; ok?: boolean };
 
 /** GST OFF by default and never mandatory (Phase 4's own rule) — this only
  * sets the org-wide default percent a plan/product falls back to when it has
@@ -442,5 +454,6 @@ export async function updateGstSettings(
 
   revalidatePath("/dashboard/settings");
   revalidatePath("/dashboard/plans");
-  return { error: null };
+  revalidatePath("/dashboard", "layout");
+  return { error: null, ok: true };
 }

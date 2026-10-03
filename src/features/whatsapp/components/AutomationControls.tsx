@@ -2,6 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { Toggle } from "@/components/Toggle";
+import { TimePicker } from "@/components/TimePicker";
 import {
   setWhatsAppAutomationPreference,
   type SetWhatsAppAutomationPreferenceInput,
@@ -221,7 +222,7 @@ export function ReminderDaysField({ initial, disabled }: { initial: number; disa
   );
 }
 
-/** The daily brief's delivery time — saves on blur / Enter. */
+/** The daily brief's delivery time — explicitly save the custom time control. */
 export function DailyBriefTimeField({ initial }: { initial: string }) {
   const { raw, setRaw, status, commit } = useCommitOnBlur<string>(
     initial.slice(0, 5),
@@ -233,18 +234,9 @@ export function DailyBriefTimeField({ initial }: { initial: string }) {
   return (
     <label className="flex flex-col gap-1.5">
       <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Delivery time (IST)</span>
-      <span className="flex items-center gap-3">
-        <input
-          type="time"
-          value={raw}
-          onChange={(e) => setRaw(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") e.currentTarget.blur();
-          }}
-          aria-label="Daily brief delivery time"
-          className={`w-36 ${FIELD_CLASS}`}
-        />
+      <span className="flex flex-wrap items-center gap-3">
+        <TimePicker value={raw} onChange={setRaw} required ariaLabel="Daily brief delivery time" />
+        <button type="button" onClick={commit} disabled={status.kind === "saving"} className="min-h-[44px] border-[1.5px] border-line px-3 text-[12px] font-bold">Save time</button>
         <StatusText status={status} />
       </span>
       <span className="text-[10.5px] text-mute">Uses IST. One brief per calendar date.</span>

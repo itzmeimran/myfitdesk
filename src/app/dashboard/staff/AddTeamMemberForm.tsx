@@ -1,4 +1,6 @@
 "use client";
+import { Select } from "@/components/Select";
+
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { addTeamMember, type AddTeamMemberState } from "./actions";
@@ -37,21 +39,27 @@ export function AddTeamMemberForm({ branches, onSuccess }: { branches: Branch[];
         <input name="lastName" placeholder="Last name" className={FIELD} />
       </div>
       <div className="grid grid-cols-[88px_1fr] gap-2.5">
-        <select aria-label="Country code" defaultValue="+91" className={FIELD}><option value="+91">🇮🇳 +91</option></select>
+        <Select aria-label="Country code"
+defaultValue={String("+91")}
+options={[({ value: String("+91"), label: "🇮🇳 +91" })]} />
         <input name="phone" type="tel" inputMode="numeric" autoComplete="tel" placeholder="Mobile number *" required className={FIELD} />
       </div>
       <input name="email" type="email" autoComplete="email" placeholder="Email (optional)" className={FIELD} />
       <div className="grid grid-cols-2 gap-2.5">
-        <select name="role" value={role} onChange={(event) => setRole(event.target.value as typeof role)} className={FIELD}>
-          <option value="staff">Staff</option><option value="trainer">Trainer</option><option value="owner">Owner</option>
-        </select>
+        <Select name="role"
+value={String(role)}
+onChange={(event) => setRole(event as typeof role)}
+aria-label={"role"}
+options={[({ value: String("staff"), label: "Staff" }), ({ value: String("trainer"), label: "Trainer" }), ({ value: String("owner"), label: "Owner" })]} />
         {role === "owner" ? (
           <span className="flex items-center border-[1.5px] border-line px-3 text-[11px] text-mute">All branches</span>
         ) : (
-          <select name="branchId" required defaultValue="" className={FIELD}>
-            <option value="" disabled>Pick a branch *</option>
-            {branches.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-          </select>
+          <Select name="branchId"
+required
+defaultValue={String("")}
+aria-label={"branchId"}
+options={[...(branches.map((branch) => ({ value: String(branch.id), label: String(branch.name) })))]}
+placeholder={"Pick a branch *"} />
         )}
       </div>
       {state.error ? <p role="alert" className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">{state.error}</p> : null}

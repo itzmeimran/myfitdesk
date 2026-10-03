@@ -1,4 +1,6 @@
 "use client";
+import { Select } from "@/components/Select";
+
 
 import { useState } from "react";
 import { ReceiptSheet } from "./ReceiptSheet";
@@ -179,21 +181,15 @@ export function PaymentHistoryList({
             {start + 1}–{Math.min(start + pageSize, entries.length)} of {entries.length} payments
           </span>
           <div className="flex items-center gap-2">
-            <select
-              aria-label="Payments per page"
-              value={pageSize}
-              onChange={(e) => {
-                setPageSize(Number(e.target.value));
+            <Select aria-label="Payments per page"
+value={String(pageSize)}
+onChange={(e) => {
+                setPageSize(Number(e));
                 setPage(0);
               }}
-              className="border-none bg-transparent text-[11px] font-bold text-mute"
-            >
-              {PAGE_SIZES.map((size) => (
-                <option key={size} value={size}>
-                  {size} / page
-                </option>
-              ))}
-            </select>
+options={[...(PAGE_SIZES.map((size) => (
+                ({ value: String(size), label: [String(size), "/ page"].join(' ') })
+              )))]} />
             <button
               type="button"
               onClick={() => setPage((p) => Math.max(0, p - 1))}

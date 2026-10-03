@@ -72,7 +72,7 @@ import {
   updateReminderPreferences,
 } from "@/features/settings/actions";
 import { sendTestEmail } from "@/features/email/actions";
-import { changePassword, requestAccountDeletion, updateOwnerName } from "@/features/settings/account-actions";
+import { changePassword, requestAccountDeletion, updateOwnerName, signOutOtherDevices } from "@/features/settings/account-actions";
 import { setHideFinancialAmounts, updateUserPreferences } from "@/features/preferences/actions";
 import { loadMoreAuditLog } from "@/app/dashboard/audit-log/actions";
 import { createPackageOrder, createPlanOrder, verifyPackagePayment } from "@/app/dashboard/billing/actions";
@@ -244,6 +244,7 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "settings.sendTestEmail": args(sendTestEmail),
   "account.updateOwnerName": formState(updateOwnerName, { error: null }),
   "account.changePassword": formState(changePassword, { error: null }),
+  "account.signOutOtherDevices": args(signOutOtherDevices),
   "account.requestDeletion": formState(requestAccountDeletion, { error: null }),
   "account.cancelDeletion": args(cancelAccountDeletion),
   "preferences.update": formState(updateUserPreferences, { error: null }),

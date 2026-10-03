@@ -4,6 +4,7 @@ import { useActionState, useState } from "react";
 import { updateGstSettings, type UpdateGstSettingsState } from "@/features/settings/actions";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { SaveIcon } from "@/core/ui/icons";
+import { Toggle } from "@/components/Toggle";
 
 const initialState: UpdateGstSettingsState = { error: null };
 
@@ -25,19 +26,9 @@ export function GstSettingsForm({
   return (
     <form action={formAction} className="flex flex-col gap-3 border-[1.5px] border-line p-4">
       <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">GST</span>
-      <label className="flex items-center gap-2.5 text-[12.5px] font-bold">
-        <input
-          type="checkbox"
-          name="gstEnabled"
-          defaultChecked={gstEnabled}
-          onChange={(e) => setEnabled(e.target.checked)}
-          className="h-4 w-4"
-        />
-        Apply GST to this gym&apos;s memberships and products
-      </label>
+      <Toggle name="gstEnabled" checked={enabled} onChange={setEnabled} label="Use the gym's default GST rate" disabled={pending} />
       <p className="text-[11.5px] leading-relaxed text-mute">
-        Off by default. A plan or product can also set its own GST rate — this is only the default they fall back
-        to when they have GST on but no rate of their own.
+        Applies to GST-enabled plans and products without their own rate. Turning this off does not switch off GST on items with an explicit rate. Existing payments keep their recorded tax.
       </p>
 
       {enabled ? (
@@ -53,8 +44,9 @@ export function GstSettingsForm({
             className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] normal-case tracking-normal outline-none focus:border-ink"
           />
         </label>
-      ) : null}
+      ) : <input type="hidden" name="gstDefaultPercent" value={gstDefaultPercent} />}
 
+      {state.ok && !pending ? <p role="status" className="text-[12px] font-bold text-positive">GST settings saved.</p> : null}
       {state.error ? (
         <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
           {state.error}

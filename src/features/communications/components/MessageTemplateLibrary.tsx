@@ -1,4 +1,6 @@
 "use client";
+import { DatePicker } from "@/components/DatePicker";
+
 
 import { useMemo, useRef, useState } from "react";
 import { Sheet } from "@/components/Sheet";
@@ -243,18 +245,15 @@ function TemplateComposerSheet({
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {template.placeholders.map((key) =>
               isDatePlaceholder(key) ? (
-                <input
-                  key={key}
-                  type="date"
-                  value={dateDrafts[key] ?? ""}
-                  onChange={(e) => {
-                    const iso = e.target.value;
+                <DatePicker key={key}
+value={dateDrafts[key] ?? ""}
+onChange={(e) => {
+                    const iso = e;
                     setDateDrafts((prev) => ({ ...prev, [key]: iso }));
                     setValues((prev) => ({ ...prev, [key]: iso ? formatIsoDateForDisplay(iso) : "" }));
                   }}
-                  aria-label={placeholderLabel(key)}
-                  className={fieldClass}
-                />
+ariaLabel={placeholderLabel(key)}
+size="field" />
               ) : (
                 <input
                   key={key}

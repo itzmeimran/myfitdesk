@@ -51,7 +51,7 @@ export function ExportMembersButton({ branchId }: { branchId: string | null }) {
       pendingLabel="Exporting…"
       className="border-[1.5px] border-ink py-2.5 text-[12px] font-bold text-ink hover:bg-ink hover:text-paper"
     >
-      Export member data (CSV)
+      Export member list (CSV)
     </AsyncButton>
   );
 }

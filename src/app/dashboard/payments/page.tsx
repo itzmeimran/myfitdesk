@@ -33,6 +33,8 @@ import { todayIsoInTimeZone } from "@/core/membership/status";
 import { PageHeader } from "@/components/PageHeader";
 import { KpiBand } from "@/components/KpiBand";
 import { BTN_PRIMARY, BTN_SECONDARY } from "@/core/ui/button-styles";
+import { listUnresolvedGatewayEvents } from "@/features/settings/queries";
+import { GatewayEventsCard } from "@/features/settings/components/GatewayEventsCard";
 
 const PAGE_SIZES = [10, 25, 50, 100];
 
@@ -209,6 +211,7 @@ export default async function PaymentsPage({
   );
 
   const isOwner = ctx.role === "owner";
+  const gatewayEvents = isOwner ? await listUnresolvedGatewayEvents(supabase, ctx.organization.id) : [];
 
   // What the From/To calendars start on: only a *valid* applied custom range
   // (dateFilter is null for a malformed one, and already swapped a reversed
@@ -418,6 +421,7 @@ export default async function PaymentsPage({
 
   return (
     <div className="flex flex-col gap-6 px-4 py-6 md:gap-7 md:px-8 md:py-9">
+      <GatewayEventsCard events={gatewayEvents} />
       {/* A sale or renewal adds (or settles) a membership due without touching
           `payments` — so the dues list listens to subscriptions as well. */}
       <RealtimeRefresher

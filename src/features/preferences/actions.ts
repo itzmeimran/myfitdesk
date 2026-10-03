@@ -15,7 +15,7 @@ const updateUserPreferencesSchema = z.object({
   membersPageSize: z.coerce.number().int().refine(isMembersPageSize),
 });
 
-export type UpdateUserPreferencesState = { error: string | null };
+export type UpdateUserPreferencesState = { error: string | null; ok?: boolean };
 
 /** Every path that writes this table revalidates the same two places: the
  * Settings form itself, and the dashboard layout — the bell, the Overview
@@ -84,7 +84,7 @@ export async function updateUserPreferences(
   }
 
   revalidatePreferenceConsumers();
-  return { error: null };
+  return { error: null, ok: true };
 }
 
 /**

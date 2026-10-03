@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
-import { replaceGymLogo } from "@/features/settings/actions";
+import { replaceGymLogo, removeGymLogo } from "@/features/settings/actions";
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { UploadImageIcon } from "@/core/ui/icons";
@@ -44,6 +44,19 @@ export function GymLogoUpload({
   const [previewUrl, setPreviewUrl] = useState<string | null>(logoUrl);
 
   const initials = gymName.slice(0, 2).toUpperCase();
+
+  async function handleRemove() {
+    if (pending) return;
+    setPending(true);
+    try {
+      const result = await removeGymLogo();
+      if (result.error) { toast.error(result.error); return; }
+      setPreviewUrl(null);
+      toast.success("Logo removed.");
+      router.refresh();
+    } catch { toast.error("Couldn't remove this logo. Try again."); }
+    finally { setPending(false); }
+  }
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0] ?? null;
@@ -96,7 +109,7 @@ export function GymLogoUpload({
         <p className="text-[11px] text-mute2">
           Shown on receipts in place of the initials badge. PNG or JPG works best.
         </p>
-        <div className="mt-1 flex items-center gap-3">
+        <div className="mt-1 flex flex-wrap items-center gap-3">
           <button
             type="button"
             disabled={pending}
@@ -107,6 +120,7 @@ export function GymLogoUpload({
               {pending ? "Uploading…" : previewUrl ? "Replace logo" : "Upload logo"}
             </ButtonLabel>
           </button>
+          {previewUrl ? <button type="button" disabled={pending} onClick={handleRemove} className="min-h-[44px] text-[12px] font-bold text-accent underline disabled:opacity-60">Remove logo</button> : null}
         </div>
         <input
           ref={inputRef}

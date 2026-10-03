@@ -1,4 +1,7 @@
 "use client";
+import { Select } from "@/components/Select";
+import { DatePicker } from "@/components/DatePicker";
+
 
 import { useActionState, useState, type ReactNode } from "react";
 import {
@@ -120,11 +123,17 @@ export function PaymentManagementPanel({
             <input type="hidden" name="paymentId" value={paymentId} />
             <div className="grid grid-cols-2 gap-2">
               <input name="amountRupees" defaultValue={(amountMinor / 100).toFixed(2)} aria-label="Amount" required className={FIELD} />
-              <select name="method" defaultValue={method} aria-label="Payment method" className={FIELD}>
-                <option value="cash">Cash</option><option value="upi">UPI</option><option value="card">Card</option><option value="bank_transfer">Bank transfer</option><option value="cheque">Cheque</option><option value="other">Other offline</option>
-              </select>
+              <Select name="method"
+defaultValue={String(method)}
+aria-label="Payment method"
+options={[({ value: String("cash"), label: "Cash" }), ({ value: String("upi"), label: "UPI" }), ({ value: String("card"), label: "Card" }), ({ value: String("bank_transfer"), label: "Bank transfer" }), ({ value: String("cheque"), label: "Cheque" }), ({ value: String("other"), label: "Other offline" })]} />
             </div>
-            <input name="paidAtDate" type="date" defaultValue={dateInputValue(paidAt, timeZone)} max={dateInputValue(new Date().toISOString(), timeZone)} required className={FIELD} />
+            <DatePicker name="paidAtDate"
+defaultValue={dateInputValue(paidAt, timeZone)}
+max={dateInputValue(new Date().toISOString(), timeZone)}
+required
+ariaLabel={"paidAtDate"}
+size="field" />
             <input name="reference" defaultValue={reference ?? ""} placeholder="Reference (optional)" className={FIELD} />
             <input name="note" defaultValue={note ?? ""} placeholder="Note (optional)" className={FIELD} />
             <textarea name="reason" required minLength={3} placeholder="Reason for correction *" className={`${FIELD} min-h-20 resize-y`} />

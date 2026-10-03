@@ -1,4 +1,6 @@
 "use client";
+import { DatePicker } from "@/components/DatePicker";
+
 
 import { useRef, useState } from "react";
 import { EXPENSE_PAYMENT_METHODS, expenseCategoryOptions, isSalaryCategory } from "../categories";
@@ -96,7 +98,11 @@ export function ExpenseFieldset({
 
       <div className="grid grid-cols-2 gap-2.5">
         <input name="amountRupees" placeholder="Amount (₹) *" defaultValue={defaults?.amountRupees} required className={fieldClass} />
-        <input name="expenseDate" type="date" defaultValue={defaults?.expenseDate} required className={`${fieldClass} normal-case`} />
+        <DatePicker name="expenseDate"
+defaultValue={defaults?.expenseDate}
+required
+ariaLabel={"expenseDate"}
+size="field" />
       </div>
 
       <div className="grid grid-cols-2 gap-2.5">

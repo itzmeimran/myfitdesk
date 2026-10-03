@@ -7,6 +7,7 @@ import { createClient } from "@/core/db/server-client";
 import { sendEmail } from "@/features/email/email.service";
 import { passwordChangedEmail } from "@/features/email/templates";
 import { MAX, lineField, nameField, passwordField } from "@/core/validation/limits";
+import { verifySettingsPassword } from "./verify-password";
 
 const updateOwnerNameSchema = z.object({
   firstName: nameField("Enter your name."),
@@ -71,6 +72,7 @@ export async function updateOwnerName(
 
 const changePasswordSchema = z
   .object({
+    currentPassword: passwordField("Enter your current password.", 1),
     newPassword: passwordField("Use at least 8 characters."),
     confirmPassword: z.string().max(MAX.password),
   })
@@ -83,16 +85,15 @@ export type ChangePasswordState = { error: string | null; ok?: boolean };
 
 /**
  * Updates the signed-in user's own password. Uses the RLS-scoped server
- * client (operates on the caller's own session cookies via
- * supabase.auth.updateUser) — Supabase keeps the existing session valid
- * after a password change, so no separate re-authentication step is
- * needed, unlike a password *reset* flow.
+ * client after verifying the current password in an isolated auth client.
+ * Verification must not replace the session whose password we update.
  */
 export async function changePassword(
   _prev: ChangePasswordState,
   formData: FormData,
 ): Promise<ChangePasswordState> {
   const parsed = changePasswordSchema.safeParse({
+    currentPassword: formData.get("currentPassword"),
     newPassword: formData.get("newPassword"),
     confirmPassword: formData.get("confirmPassword"),
   });
@@ -102,6 +103,8 @@ export async function changePassword(
   }
 
   const ctx = await getSessionContext();
+  const verificationError = await verifySettingsPassword(ctx.userId, ctx.email, parsed.data.currentPassword);
+  if (verificationError) return { error: verificationError };
   const supabase = await createClient();
 
   const { error } = await supabase.auth.updateUser({ password: parsed.data.newPassword });
@@ -122,6 +125,13 @@ export async function changePassword(
   }
 
   return { error: null, ok: true };
+}
+
+export async function signOutOtherDevices(): Promise<{ error: string | null }> {
+  await getSessionContext();
+  const supabase = await createClient();
+  const { error } = await supabase.auth.signOut({ scope: "others" });
+  return { error: error ? "Couldn't sign out other devices. Try again shortly." : null };
 }
 
 const deleteAccountSchema = z.object({

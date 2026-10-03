@@ -138,6 +138,7 @@ export function PreferencesForm({
         </div>
       ) : null}
 
+      {state.ok && !pending ? <p role="status" className="text-[12px] font-bold text-positive">Preferences saved.</p> : null}
       {state.error ? (
         <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
           {state.error}

@@ -1,4 +1,6 @@
 "use client";
+import { DatePicker } from "@/components/DatePicker";
+
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -151,21 +153,17 @@ export function MembersAdvancedFilters({
             <div className="flex items-end gap-2">
               <label className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className={SUBFIELD_LABEL_CLASS}>From</span>
-                <input
-                  type="date"
-                  value={expiryFrom}
-                  onChange={(e) => setExpiryFrom(e.target.value)}
-                  className={DATE_INPUT_CLASS}
-                />
+                <DatePicker value={expiryFrom}
+onChange={(e) => setExpiryFrom(e)}
+ariaLabel={"Choose date"}
+size="field" />
               </label>
               <label className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className={SUBFIELD_LABEL_CLASS}>To</span>
-                <input
-                  type="date"
-                  value={expiryTo}
-                  onChange={(e) => setExpiryTo(e.target.value)}
-                  className={DATE_INPUT_CLASS}
-                />
+                <DatePicker value={expiryTo}
+onChange={(e) => setExpiryTo(e)}
+ariaLabel={"Choose date"}
+size="field" />
               </label>
             </div>
           </div>
@@ -175,21 +173,17 @@ export function MembersAdvancedFilters({
             <div className="flex items-end gap-2">
               <label className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className={SUBFIELD_LABEL_CLASS}>From</span>
-                <input
-                  type="date"
-                  value={joinFrom}
-                  onChange={(e) => setJoinFrom(e.target.value)}
-                  className={DATE_INPUT_CLASS}
-                />
+                <DatePicker value={joinFrom}
+onChange={(e) => setJoinFrom(e)}
+ariaLabel={"Choose date"}
+size="field" />
               </label>
               <label className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className={SUBFIELD_LABEL_CLASS}>To</span>
-                <input
-                  type="date"
-                  value={joinTo}
-                  onChange={(e) => setJoinTo(e.target.value)}
-                  className={DATE_INPUT_CLASS}
-                />
+                <DatePicker value={joinTo}
+onChange={(e) => setJoinTo(e)}
+ariaLabel={"Choose date"}
+size="field" />
               </label>
             </div>
           </div>

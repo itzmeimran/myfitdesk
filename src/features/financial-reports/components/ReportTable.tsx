@@ -1,4 +1,7 @@
 "use client";
+import { Select } from "@/components/Select";
+import { DatePicker } from "@/components/DatePicker";
+
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -132,24 +135,18 @@ export function ReportTable({ data }: { data: ReportTableData }) {
               <label className="sr-only" htmlFor="report-table-mobile-sort">
                 Sort by
               </label>
-              <select
-                id="report-table-mobile-sort"
-                value={sort?.key ?? ""}
-                onChange={(e) => {
-                  const key = e.target.value;
+              <Select id="report-table-mobile-sort"
+value={String(sort?.key ?? "")}
+onChange={(e) => {
+                  const key = e;
                   setSort(key ? { key, dir: "asc" } : null);
                 }}
-                className="min-h-[38px] max-w-[130px] border-[1.5px] border-line bg-paper px-2 text-[12px] font-bold text-mute focus:border-ink focus:outline-none"
-              >
-                <option value="">Sort by…</option>
-                {data.columns
+aria-label={"Choose option"}
+options={[({ value: String(""), label: "Sort by…" }), ...(data.columns
                   .filter((c) => c.label)
                   .map((c) => (
-                    <option key={c.key} value={c.key}>
-                      {c.label}
-                    </option>
-                  ))}
-              </select>
+                    ({ value: String(c.key), label: String(c.label) })
+                  )))]} />
               {sort ? (
                 <button
                   type="button"
@@ -183,21 +180,17 @@ export function ReportTable({ data }: { data: ReportTableData }) {
                     <div className="flex items-end gap-2.5">
                       <label className="flex flex-1 flex-col gap-1">
                         <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">From</span>
-                        <input
-                          type="date"
-                          value={dateFrom}
-                          onChange={(e) => setDateFrom(e.target.value)}
-                          className="min-h-[36px] w-full border-[1.5px] border-line bg-paper px-2 text-[12px] focus:border-ink focus:outline-none"
-                        />
+                        <DatePicker value={dateFrom}
+onChange={(e) => setDateFrom(e)}
+ariaLabel={"Choose date"}
+size="field" />
                       </label>
                       <label className="flex flex-1 flex-col gap-1">
                         <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">To</span>
-                        <input
-                          type="date"
-                          value={dateTo}
-                          onChange={(e) => setDateTo(e.target.value)}
-                          className="min-h-[36px] w-full border-[1.5px] border-line bg-paper px-2 text-[12px] focus:border-ink focus:outline-none"
-                        />
+                        <DatePicker value={dateTo}
+onChange={(e) => setDateTo(e)}
+ariaLabel={"Choose date"}
+size="field" />
                       </label>
                     </div>
                     <div className="flex justify-between gap-2">

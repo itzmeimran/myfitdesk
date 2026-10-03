@@ -32,17 +32,16 @@ export function MembershipPolicyForm({
   return (
     <form action={formAction} className="flex flex-col gap-3 border-[1.5px] border-line p-4">
       <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-        Membership policy
+        Membership &amp; reporting
       </span>
       <p className="text-[11.5px] leading-relaxed text-mute">
-        Groundwork for automatic status changes — nothing acts on these yet, there&apos;s no
-        scheduled job in this app.
+        Reminder grace days affect how overdue members are grouped for bulk reminders and when expired-member emails are sent. Membership validity and expiry badges stay based on the membership end date. Automatic WhatsApp expired notices use their own timing.
       </p>
 
       <input type="hidden" name="gracePeriodDays" value={grace} />
       <input type="hidden" name="weekStart" value={start} />
 
-      <span className="text-[11.5px] leading-relaxed text-mute">Grace period after expiry</span>
+      <span className="text-[12px] font-bold">Reminder grace days after expiry</span>
       <div className="flex gap-2">
         {GRACE_OPTIONS.map((g) => (
           <button key={g} type="button" onClick={() => setGrace(g)} className={segButton(grace === g)}>
@@ -52,6 +51,7 @@ export function MembershipPolicyForm({
       </div>
 
       <span className="mt-0.5 text-[11.5px] leading-relaxed text-mute">Week starts on</span>
+      <p className="text-[12px] leading-relaxed text-mute">Used by weekly reports and the Payments “This week” filter.</p>
       <div className="flex gap-2">
         {WEEK_START_OPTIONS.map((w) => (
           <button key={w} type="button" onClick={() => setStart(w)} className={segButton(start === w)}>
@@ -60,6 +60,7 @@ export function MembershipPolicyForm({
         ))}
       </div>
 
+      {state.ok && !pending ? <p role="status" className="text-[12px] font-bold text-positive">Policy saved.</p> : null}
       {state.error ? (
         <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
           {state.error}

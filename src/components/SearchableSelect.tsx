@@ -33,6 +33,7 @@ export function SearchableSelect({
   disabled,
   "aria-label": ariaLabel,
   className = "",
+  allowCustomValue = false,
 }: {
   name?: string;
   options: readonly SearchableSelectOption[];
@@ -48,6 +49,8 @@ export function SearchableSelect({
   disabled?: boolean;
   "aria-label"?: string;
   className?: string;
+  /** Cities and other open-ended lists can offer a typed value alongside suggestions. */
+  allowCustomValue?: boolean;
 }) {
   const isControlled = controlledValue !== undefined;
   const [innerValue, setInnerValue] = useState(defaultValue);
@@ -69,10 +72,12 @@ export function SearchableSelect({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return options;
-    return options.filter((o) => o.label.toLowerCase().includes(q));
-  }, [options, query]);
+    const matches = options.filter((o) => o.label.toLowerCase().includes(q));
+    if (allowCustomValue && !options.some((o) => o.value.toLowerCase() === q)) matches.push({ value: query.trim(), label: `Use “${query.trim()}”` });
+    return matches;
+  }, [options, query, allowCustomValue]);
 
-  const selected = options.find((o) => o.value === value) ?? null;
+  const selected = options.find((o) => o.value === value) ?? (allowCustomValue && value ? { value, label: value } : null);
 
   const commit = useCallback(
     (next: string) => {

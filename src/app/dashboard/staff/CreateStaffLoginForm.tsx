@@ -1,4 +1,6 @@
 "use client";
+import { Select } from "@/components/Select";
+
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { createStaffLogin, type CreateStaffLoginState } from "./actions";
@@ -91,31 +93,20 @@ export function CreateStaffLoginForm({ branches }: { branches: Branch[] }) {
       />
 
       <div className="grid grid-cols-2 gap-2.5">
-        <select
-          name="role"
-          value={role}
-          onChange={(e) => setRole(e.target.value as "staff" | "trainer")}
-          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-        >
-          <option value="staff">Staff</option>
-          <option value="trainer">Trainer</option>
-        </select>
+        <Select name="role"
+value={String(role)}
+onChange={(e) => setRole(e as "staff" | "trainer")}
+aria-label={"role"}
+options={[({ value: String("staff"), label: "Staff" }), ({ value: String("trainer"), label: "Trainer" })]} />
 
-        <select
-          name="branchId"
-          required
-          defaultValue=""
-          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-        >
-          <option value="" disabled>
-            Pick a branch *
-          </option>
-          {branches.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
+        <Select name="branchId"
+required
+defaultValue={String("")}
+aria-label={"branchId"}
+options={[...(branches.map((b) => (
+            ({ value: String(b.id), label: String(b.name) })
+          )))]}
+placeholder={"Pick a branch *"} />
       </div>
 
       {state.error ? (

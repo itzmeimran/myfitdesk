@@ -1,4 +1,7 @@
 "use client";
+import { Select } from "@/components/Select";
+import { DatePicker } from "@/components/DatePicker";
+
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { sellMembership, type SellMembershipState } from "@/features/subscriptions/actions";
@@ -85,19 +88,13 @@ export function SellMembershipForm({
         </div>
       ) : null}
 
-      <select
-        name="planId"
-        value={selectedPlanId}
-        onChange={(e) => setSelectedPlanId(e.target.value)}
-        className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-      >
-        <option value="">Custom membership</option>
-        {selectablePlans.map((p) => (
-          <option key={p.id} value={p.id}>
-            {p.name} — {p.duration_days}d
-          </option>
-        ))}
-      </select>
+      <Select name="planId"
+value={String(selectedPlanId)}
+onChange={(e) => setSelectedPlanId(e)}
+aria-label={"planId"}
+options={[({ value: String(""), label: "Custom membership" }), ...(selectablePlans.map((p) => (
+          ({ value: String(p.id), label: [String(p.name), "—", String(p.duration_days), "d"].join(' ') })
+        )))]} />
 
       {!selectedPlanId ? (
         <div className="grid grid-cols-2 gap-2.5">
@@ -124,13 +121,11 @@ export function SellMembershipForm({
             Start date
             <RequiredMark />
           </span>
-          <input
-            name="startDate"
-            type="date"
-            defaultValue={defaultStartDate ?? todayIsoDate()}
-            required
-            className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-          />
+          <DatePicker name="startDate"
+defaultValue={defaultStartDate ?? todayIsoDate()}
+required
+ariaLabel={"startDate"}
+size="field" />
           {chainedFromEndDate ? (
             <span className="text-[10.5px] leading-relaxed text-mute">
               Follows on from {formatIsoDateForDisplay(chainedFromEndDate)}, so no paid days are lost.

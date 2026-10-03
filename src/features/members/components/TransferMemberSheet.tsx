@@ -1,4 +1,6 @@
 "use client";
+import { Select } from "@/components/Select";
+
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -73,17 +75,12 @@ export function TransferMemberSheet({
 
           <label className="flex flex-col gap-1.5">
             <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Branch</span>
-            <select
-              name="branchId"
-              defaultValue={others[0].id}
-              className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-            >
-              {others.map((branch) => (
-                <option key={branch.id} value={branch.id}>
-                  {branch.name}
-                </option>
-              ))}
-            </select>
+            <Select name="branchId"
+defaultValue={String(others[0].id)}
+aria-label={"branchId"}
+options={[...(others.map((branch) => (
+                ({ value: String(branch.id), label: String(branch.name) })
+              )))]} />
           </label>
 
           {state.error ? (

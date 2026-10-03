@@ -30,6 +30,12 @@ export function ChangePasswordForm() {
       <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Change password</span>
 
       <label className="flex flex-col gap-1.5">
+        <span className="text-[12px] font-bold text-mute">Current password<RequiredMark /></span>
+        <PasswordField name="currentPassword" label="Current password" required autoComplete="current-password"
+          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink" />
+      </label>
+
+      <label className="flex flex-col gap-1.5">
         <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">
           New password
           <RequiredMark />

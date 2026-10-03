@@ -30,7 +30,7 @@ export function GatewayEventsCard({ events }: { events: UnresolvedGatewayEvent[]
   return (
     <div className="flex flex-col gap-3 border-[1.5px] border-accent p-4">
       <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-accent">
-        Payment events needing attention
+        Payment confirmations needing attention
       </span>
       <p className="text-[11.5px] leading-relaxed text-mute">
         {outstanding.length > 0
@@ -43,13 +43,12 @@ export function GatewayEventsCard({ events }: { events: UnresolvedGatewayEvent[]
         const error = errors[event.id];
         return (
           <div key={event.id} className="flex flex-col gap-1.5 border-[1.5px] border-line px-3 py-2.5">
-            <span className="text-[12px] font-bold">{event.eventType}</span>
+            <span className="text-[12px] font-bold">Payment confirmation</span>
             <span className="text-[11px] text-mute">
-              {event.provider} · {formatReceived(event.receivedAt)} ·{" "}
-              {event.attempts === 1 ? "1 attempt" : `${event.attempts} attempts`}
+              {event.provider === "razorpay" ? "Razorpay" : "PhonePe"} · {formatReceived(event.receivedAt)}
             </span>
             {event.processingError ? (
-              <span className="text-[11px] leading-relaxed text-accent">{event.processingError}</span>
+              <span className="text-[12px] leading-relaxed text-accent">We couldn't finish recording this payment. Check again or contact support.</span>
             ) : null}
             {note ? <span className="text-[11px] font-bold leading-relaxed">{note}</span> : null}
             {error ? <span className="text-[11px] leading-relaxed text-accent">{error}</span> : null}
@@ -60,7 +59,7 @@ export function GatewayEventsCard({ events }: { events: UnresolvedGatewayEvent[]
                 onClick={async () => {
                   const result = await retryGatewayEvent(event.id);
                   if (result.error) {
-                    setErrors((prev) => ({ ...prev, [event.id]: result.error! }));
+                    setErrors((prev) => ({ ...prev, [event.id]: "Couldn't confirm this payment yet. Contact support if it continues." }));
                     return;
                   }
                   setErrors((prev) => {
@@ -68,10 +67,10 @@ export function GatewayEventsCard({ events }: { events: UnresolvedGatewayEvent[]
                     delete next[event.id];
                     return next;
                   });
-                  setResolved((prev) => ({ ...prev, [event.id]: result.note ?? "Processed." }));
+                  setResolved((prev) => ({ ...prev, [event.id]: "Payment confirmation checked successfully." }));
                 }}
               >
-                Retry
+                Check again
               </AsyncButton>
             ) : null}
           </div>

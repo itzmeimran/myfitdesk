@@ -1,6 +1,7 @@
 "use client";
 
 import { Select } from "@/components/Select";
+import { useEffect, useRef, useState } from "react";
 
 const HOURS = Array.from({ length: 12 }, (_, i) => {
   const hour = i + 1;
@@ -34,17 +35,39 @@ function build(hour: number, minute: number, period: "AM" | "PM"): string {
  * Minutes step in fives, which is how people say a send time.
  */
 export function TimePicker({
-  value,
+  value: controlledValue,
+  defaultValue = "",
+  name,
+  required,
+  className = "",
   onChange,
   disabled,
   ariaLabel = "Time",
 }: {
   /** "HH:MM", 24-hour. */
-  value: string;
-  onChange: (time: string) => void;
+  value?: string;
+  defaultValue?: string;
+  name?: string;
+  required?: boolean;
+  className?: string;
+  onChange?: (time: string) => void;
   disabled?: boolean;
   ariaLabel?: string;
 }) {
+  const [innerValue, setInnerValue] = useState(defaultValue?.slice(0, 5) ?? "");
+  const value = controlledValue?.slice(0, 5) ?? innerValue;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const change = (time: string) => {
+    if (controlledValue === undefined) setInnerValue(time);
+    onChange?.(time);
+  };
+  useEffect(() => {
+    const form = inputRef.current?.form;
+    if (!form || controlledValue !== undefined) return;
+    const reset = () => setInnerValue(defaultValue?.slice(0, 5) ?? "");
+    form.addEventListener("reset", reset);
+    return () => form.removeEventListener("reset", reset);
+  }, [controlledValue, defaultValue]);
   const { hour, minute, period } = parse(value);
   // A minute that isn't a multiple of five can't come from this control but
   // could arrive as a default; keep it selectable rather than showing blank.
@@ -55,28 +78,32 @@ export function TimePicker({
       );
 
   return (
-    <div role="group" aria-label={ariaLabel} className="grid grid-cols-[1fr_1fr_88px] gap-2">
+    <div role="group" aria-label={ariaLabel} className={`min-w-0 ${className}`}>
+      {name || required ? <input ref={inputRef} type="text" className="sr-only" tabIndex={-1} aria-label={ariaLabel} name={name} value={value} onChange={() => {}} required={required} disabled={disabled} onInvalid={(event) => { event.preventDefault(); event.currentTarget.parentElement?.querySelector("button")?.focus(); }} /> : null}
+      <div className="grid min-w-0 grid-cols-[1fr_1fr_72px] gap-2">
       <Select
         aria-label={`${ariaLabel}: hour`}
         options={HOURS}
-        value={String(hour)}
+        value={value ? String(hour) : ""}
         disabled={disabled}
-        onChange={(next) => onChange(build(Number(next), minute, period))}
+        onChange={(next) => change(build(Number(next), minute, period))}
       />
       <Select
         aria-label={`${ariaLabel}: minute`}
         options={minuteOptions}
-        value={String(minute)}
+        value={value ? String(minute) : ""}
         disabled={disabled}
-        onChange={(next) => onChange(build(hour, Number(next), period))}
+        onChange={(next) => change(build(hour, Number(next), period))}
       />
       <Select
         aria-label={`${ariaLabel}: AM or PM`}
         options={PERIODS}
-        value={period}
+        value={value ? period : ""}
         disabled={disabled}
-        onChange={(next) => onChange(build(hour, minute, next as "AM" | "PM"))}
+        onChange={(next) => change(build(hour, minute, next as "AM" | "PM"))}
       />
+      </div>
+      {!required && value ? <button type="button" disabled={disabled} onClick={() => change("")} className="mt-1 min-h-[32px] text-[12px] font-bold text-mute underline">Clear time</button> : null}
     </div>
   );
 }

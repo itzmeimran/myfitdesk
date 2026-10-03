@@ -1,4 +1,6 @@
 "use client";
+import { Select } from "@/components/Select";
+
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -102,9 +104,10 @@ export function WhatsAppLoginPanel({ onUseEmail, returnTo }: { onUseEmail: () =>
           <label className="flex flex-col gap-1.5">
             <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Mobile number</span>
             <div className="grid grid-cols-[88px_1fr] gap-2">
-              <select aria-label="Country code" className={FIELD} defaultValue="+91" disabled={pending}>
-                <option value="+91">🇮🇳 +91</option>
-              </select>
+              <Select aria-label="Country code"
+defaultValue={String("+91")}
+disabled={pending}
+options={[({ value: String("+91"), label: "🇮🇳 +91" })]} />
               <input
                 type="tel"
                 inputMode="numeric"

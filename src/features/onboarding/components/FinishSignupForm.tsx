@@ -1,4 +1,7 @@
 "use client";
+import { Select } from "@/components/Select";
+import { SearchableSelect } from "@/components/SearchableSelect";
+
 
 import { useActionState, useRef, useState } from "react";
 import { completeGymSignup, type FinishSignupState } from "@/features/onboarding/actions";
@@ -225,24 +228,18 @@ export function FinishSignupForm({
             Country
             <RequiredMark />
           </span>
-          <select
-            name="country"
-            value={selectedCountry}
-            onChange={(e) => {
-              setSelectedCountry(e.target.value);
+          <Select name="country"
+value={String(selectedCountry)}
+onChange={(e) => {
+              setSelectedCountry(e);
               setSelectedState("");
               setSelectedCity("");
             }}
-            required
-            className={inputClass}
-          >
-            <option value="">Select country</option>
-            {Object.keys(GEO).map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
+required
+aria-label={"country"}
+options={[({ value: String(""), label: "Select country" }), ...(Object.keys(GEO).map((c) => (
+              ({ value: String(c), label: String(c) })
+            )))]} />
         </label>
 
         <div className="grid grid-cols-2 gap-2.5">
@@ -251,45 +248,37 @@ export function FinishSignupForm({
               State
               <RequiredMark />
             </span>
-            <select
-              name="state"
-              value={selectedState}
-              onChange={(e) => {
-                setSelectedState(e.target.value);
+            <Select name="state"
+value={String(selectedState)}
+onChange={(e) => {
+                setSelectedState(e);
                 setSelectedCity("");
               }}
-              disabled={!selectedCountry}
-              required
-              className={`${inputClass} disabled:opacity-50`}
-            >
-              <option value="">Select state</option>
-              {statesFor(selectedCountry).map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
+disabled={!selectedCountry}
+required
+aria-label={"state"}
+options={[({ value: String(""), label: "Select state" }), ...(statesFor(selectedCountry).map((s) => (
+                ({ value: String(s), label: String(s) })
+              )))]} />
           </label>
           <label className="flex flex-col gap-1.5">
             <span className={fieldLabelClass}>
               City
               <RequiredMark />
             </span>
-            <input
+            <SearchableSelect
               name="city"
-              list="onboarding-city-options"
+              aria-label="City"
+              allowCustomValue
+              options={citiesFor(selectedCountry, selectedState).map((c) => ({ value: c, label: c }))}
               value={selectedCity}
-              onChange={(e) => handleCityChange(e.target.value)}
+              onChange={handleCityChange}
               disabled={!selectedState}
               required
-              placeholder={selectedState ? "e.g. Kadapa" : "Select a state first"}
+              placeholder={selectedState ? "Choose or enter city" : "Select a state first"}
+              searchPlaceholder="Search or enter your city"
               className={`${inputClass} disabled:opacity-50`}
             />
-            <datalist id="onboarding-city-options">
-              {citiesFor(selectedCountry, selectedState).map((c) => (
-                <option key={c} value={c} />
-              ))}
-            </datalist>
           </label>
         </div>
 

@@ -1,11 +1,11 @@
 "use client";
+import { DatePicker } from "@/components/DatePicker";
+
 
 import { useState } from "react";
 import { Select } from "@/components/Select";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { ReferredByField } from "./ReferredByField";
-import { CalendarIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
 
 const fieldClass = "border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink";
 
@@ -39,17 +39,10 @@ function DateField({
     <label className="flex flex-col gap-1 text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute">
       {label}
       <div className="relative">
-        <CalendarIcon
-          size={ICON_SIZE.button}
-          aria-hidden
-          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute"
-        />
-        <input
-          name={name}
-          type="date"
-          defaultValue={defaultValue}
-          className={`${fieldClass} w-full pl-9 normal-case tracking-normal`}
-        />
+        <DatePicker name={name}
+defaultValue={defaultValue}
+ariaLabel={name}
+size="field" />
       </div>
     </label>
   );

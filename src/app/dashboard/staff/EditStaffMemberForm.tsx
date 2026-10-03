@@ -1,4 +1,6 @@
 "use client";
+import { Select } from "@/components/Select";
+
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { updateStaffMember, type UpdateStaffMemberState } from "./actions";
@@ -44,33 +46,21 @@ export function EditStaffMemberForm({
     <form action={formAction} className="flex flex-col gap-3">
       <input type="hidden" name="membershipId" value={membershipId} />
 
-      <select
-        name="role"
-        value={role}
-        onChange={(e) => setRole(e.target.value as "owner" | "staff" | "trainer")}
-        className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-      >
-        <option value="staff">Staff</option>
-        <option value="trainer">Trainer</option>
-        <option value="owner">Owner</option>
-      </select>
+      <Select name="role"
+value={String(role)}
+onChange={(e) => setRole(e as "owner" | "staff" | "trainer")}
+aria-label={"role"}
+options={[({ value: String("staff"), label: "Staff" }), ({ value: String("trainer"), label: "Trainer" }), ({ value: String("owner"), label: "Owner" })]} />
 
       {role !== "owner" ? (
-        <select
-          name="branchId"
-          required
-          defaultValue={defaultBranchId ?? ""}
-          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-        >
-          <option value="" disabled>
-            Pick a branch *
-          </option>
-          {branches.map((b) => (
-            <option key={b.id} value={b.id}>
-              {b.name}
-            </option>
-          ))}
-        </select>
+        <Select name="branchId"
+required
+defaultValue={String(defaultBranchId ?? "")}
+aria-label={"branchId"}
+options={[...(branches.map((b) => (
+            ({ value: String(b.id), label: String(b.name) })
+          )))]}
+placeholder={"Pick a branch *"} />
       ) : (
         <span className="flex items-center px-3 text-[11px] text-mute">Org-wide access</span>
       )}

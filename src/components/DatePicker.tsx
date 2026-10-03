@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { todayIsoDate } from "@/core/dates/add-days";
 import { CalendarIcon, NextPageIcon, PrevPageIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
@@ -16,7 +17,10 @@ const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
  * technology.
  */
 export function DatePicker({
-  value,
+  value: controlledValue,
+  defaultValue = "",
+  name,
+  required,
   onChange,
   min,
   max,
@@ -30,8 +34,11 @@ export function DatePicker({
   className = "",
 }: {
   /** ISO `YYYY-MM-DD`, or "" for "nothing chosen yet". */
-  value: string;
-  onChange: (date: string) => void;
+  value?: string;
+  defaultValue?: string;
+  name?: string;
+  required?: boolean;
+  onChange?: (date: string) => void;
   min?: string;
   max?: string;
   today?: string;
@@ -52,14 +59,51 @@ export function DatePicker({
   size?: "compact" | "field";
   className?: string;
 }) {
+  const [innerValue, setInnerValue] = useState(defaultValue);
+  const value = controlledValue ?? innerValue;
+  const inputRef = useRef<HTMLInputElement>(null);
+  function change(date: string) {
+    if (controlledValue === undefined) setInnerValue(date);
+    onChange?.(date);
+  }
+  useEffect(() => {
+    const form = inputRef.current?.form;
+    if (!form || controlledValue !== undefined) return;
+    const reset = () => setInnerValue(defaultValue);
+    form.addEventListener("reset", reset);
+    return () => form.removeEventListener("reset", reset);
+  }, [controlledValue, defaultValue]);
+  useEffect(() => {
+    const invalid = Boolean(value && ((min && value < min) || (max && value > max)));
+    inputRef.current?.setCustomValidity(invalid ? "Choose a date within the allowed range." : "");
+  }, [value, min, max]);
   const [open, setOpen] = useState(false);
   const [viewMonth, setViewMonth] = useState(() => initialMonth(value, today));
   const wrapRef = useRef<HTMLDivElement>(null);
+  const calendarRef = useRef<HTMLDivElement>(null);
+  const [position, setPosition] = useState<{ left: number; top?: number; bottom?: number; width: number; maxHeight: number } | null>(null);
+  const place = useCallback(() => {
+    const rect = wrapRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const width = Math.min(304, window.innerWidth - 32);
+    const below = window.innerHeight - rect.bottom - 16;
+    const above = rect.top - 16;
+    const up = openUp || (below < 360 && above > below);
+    setPosition({ left: Math.max(16, Math.min(rect.left + (align === "right" ? rect.width - width : 0), window.innerWidth - width - 16)), width,
+      ...(up ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6 }), maxHeight: Math.max(120, up ? above : below) });
+  }, [align, openUp]);
+  useLayoutEffect(() => {
+    if (!open) return;
+    place();
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => { window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+  }, [open, place]);
 
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) setOpen(false);
+      if (!wrapRef.current?.contains(event.target as Node) && !calendarRef.current?.contains(event.target as Node)) setOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") setOpen(false);
@@ -87,6 +131,7 @@ export function DatePicker({
 
   return (
     <div ref={wrapRef} className={`relative min-w-0 ${className}`}>
+      {name || required ? <input ref={inputRef} type="text" name={name} value={value} onChange={() => {}} required={required} disabled={disabled} tabIndex={-1} aria-label={ariaLabel} className="sr-only" onInvalid={(event) => { event.preventDefault(); setOpen(true); wrapRef.current?.querySelector("button")?.focus(); }} /> : null}
       <button
         type="button"
         disabled={disabled}
@@ -108,11 +153,13 @@ export function DatePicker({
         </span>
       </button>
 
-      {open ? (
+      {open && position ? createPortal(
         <div
+          ref={calendarRef}
           role="dialog"
           aria-label={ariaLabel}
-          className={`fade-in absolute ${align === "right" ? "right-0" : "left-0"} ${openUp ? "bottom-[calc(100%+6px)]" : "top-[calc(100%+6px)]"} z-30 w-[min(304px,calc(100vw-32px))] border-[1.5px] border-ink bg-paper p-3 shadow-[0_12px_34px_rgba(20,14,10,0.2)]`}
+          style={position}
+          className="fade-in fixed z-[100] overflow-y-auto border-[1.5px] border-ink bg-paper p-3 shadow-[0_12px_34px_rgba(20,14,10,0.2)]"
         >
           <div className="mb-2.5 flex items-center justify-between">
             <button
@@ -160,7 +207,7 @@ export function DatePicker({
                   aria-selected={isSelected}
                   aria-current={isToday ? "date" : undefined}
                   onClick={() => {
-                    onChange(cell);
+                    change(cell);
                     setOpen(false);
                   }}
                   className={`flex h-8 items-center justify-center text-[11px] font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink ${
@@ -177,6 +224,7 @@ export function DatePicker({
             })}
           </div>
 
+          {!required && value ? <button type="button" onClick={() => { change(""); setOpen(false); }} className="mt-2 min-h-[36px] text-[12px] font-bold text-mute underline">Clear date</button> : null}
           {today ? (
             <div className="mt-2.5 flex items-center justify-between border-t border-line pt-2.5">
               <span className="text-[9.5px] text-mute">Dates use your gym timezone</span>
@@ -184,7 +232,7 @@ export function DatePicker({
                 type="button"
                 disabled={value === today || Boolean((max && today > max) || (min && today < min))}
                 onClick={() => {
-                  onChange(today);
+                  change(today);
                   setOpen(false);
                 }}
                 className="text-[10.5px] font-bold text-accent hover:underline disabled:pointer-events-none disabled:text-mute3"
@@ -193,7 +241,7 @@ export function DatePicker({
               </button>
             </div>
           ) : null}
-        </div>
+        </div>, document.body
       ) : null}
     </div>
   );

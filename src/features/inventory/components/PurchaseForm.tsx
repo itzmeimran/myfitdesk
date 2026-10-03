@@ -1,4 +1,7 @@
 "use client";
+import { DatePicker } from "@/components/DatePicker";
+import { Select } from "@/components/Select";
+
 
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { recordPurchase, type PurchaseFormState } from "../actions";
@@ -55,8 +58,13 @@ export function PurchaseForm({ product, onSuccess }: { product: ProductRow; onSu
       </div>
       <label className={labelClass}>Supplier / Vendor<input name="supplier" placeholder="Optional supplier name" defaultValue={product.supplier ?? ""} className={`${fieldClass} normal-case tracking-normal`} /></label>
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        <label className={labelClass}>Purchase date *<input name="purchaseDate" type="date" required className={`${fieldClass} normal-case tracking-normal`} /></label>
-        <label className={labelClass}>Expiry date / batch expiry<input name="expiryDate" type="date" className={`${fieldClass} normal-case tracking-normal`} /></label>
+        <label className={labelClass}>Purchase date *<DatePicker name="purchaseDate"
+required
+ariaLabel={"purchaseDate"}
+size="field" /></label>
+        <label className={labelClass}>Expiry date / batch expiry<DatePicker name="expiryDate"
+ariaLabel={"expiryDate"}
+size="field" /></label>
       </div>
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         <label className={labelClass}>GST percentage<input name="gstPercent" type="number" inputMode="decimal" step="0.01" min="0" max="100" placeholder="Optional" value={gstPercent} onChange={(e) => setGstPercent(e.target.value)} className={`${fieldClass} normal-case tracking-normal`} /></label>
@@ -71,7 +79,10 @@ export function PurchaseForm({ product, onSuccess }: { product: ProductRow; onSu
         <input type="checkbox" name="recordExpense" checked={recordExpense} onChange={(e) => setRecordExpense(e.target.checked)} className="h-4 w-4" />
         Record {formatMinor(subtotalMinor + gstMinor, product.currency)} as inventory purchase expense
       </label>
-      {recordExpense ? <label className={labelClass}>Payment method<select name="paymentMethod" defaultValue="cash" className={`${fieldClass} normal-case tracking-normal`}>{METHODS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label> : null}
+      {recordExpense ? <label className={labelClass}>Payment method<Select name="paymentMethod"
+defaultValue={String("cash")}
+aria-label={"paymentMethod"}
+options={[...(METHODS.map(([value, label]) => ({ value: String(value), label: String(label) })))]} /></label> : null}
       <label className={labelClass}>Notes<textarea name="notes" placeholder="Optional purchase notes" rows={2} className={`${fieldClass} resize-none normal-case tracking-normal`} /></label>
       <div className="flex flex-col gap-1 border-[1.5px] border-line bg-sand/40 px-3 py-2.5 text-[11.5px]">
         <div className="flex justify-between"><span>Quantity</span><strong>{Number.isInteger(qty) && qty > 0 ? qty : 0}</strong></div>

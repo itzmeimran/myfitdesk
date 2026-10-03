@@ -1,4 +1,6 @@
 "use client";
+import { DatePicker } from "@/components/DatePicker";
+
 
 import { useActionState, useEffect, useRef } from "react";
 import { createProduct, type ProductFormState } from "../actions";
@@ -33,12 +35,16 @@ export function AddProductForm({ onSuccess }: { onSuccess?: () => void } = {}) {
           </label>
           <label className="flex flex-col gap-1 text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute">
             Purchase / received date
-            <input name="openingReceivedDate" type="date" className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] normal-case tracking-normal outline-none focus:border-ink" />
+            <DatePicker name="openingReceivedDate"
+ariaLabel={"openingReceivedDate"}
+size="field" />
           </label>
         </div>
         <label className="flex flex-col gap-1 text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute">
           Expiry date
-          <input name="expiryDate" type="date" className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] normal-case tracking-normal outline-none focus:border-ink" />
+          <DatePicker name="expiryDate"
+ariaLabel={"expiryDate"}
+size="field" />
         </label>
         <label className="flex flex-col gap-1 text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute">
           Notes

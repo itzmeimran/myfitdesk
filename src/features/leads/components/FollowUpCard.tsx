@@ -1,4 +1,6 @@
 "use client";
+import { DatePicker } from "@/components/DatePicker";
+
 
 import { useState } from "react";
 import { completeFollowUp, scheduleFollowUp } from "../actions";
@@ -96,13 +98,11 @@ export function FollowUpCard({ lead, todayIso = todayIsoDate() }: { lead: LeadRo
           className="flex flex-wrap items-center gap-2 border-t-[1.5px] border-line pt-3"
         >
           <input type="hidden" name="leadId" value={lead.id} />
-          <input
-            name="followUpDate"
-            type="date"
-            required
-            defaultValue={lead.follow_up_date ?? todayIso}
-            className="min-h-[38px] flex-1 border-[1.5px] border-line bg-paper px-3 text-[12.5px] outline-none focus:border-ink"
-          />
+          <DatePicker name="followUpDate"
+required
+defaultValue={lead.follow_up_date ?? todayIso}
+ariaLabel={"followUpDate"}
+size="field" />
           <SubmitButton
             pendingLabel="Saving…"
             className="min-h-[38px] flex-shrink-0 bg-ink px-3 text-[11px] font-bold uppercase tracking-[0.06em] text-paper hover:bg-accent"
