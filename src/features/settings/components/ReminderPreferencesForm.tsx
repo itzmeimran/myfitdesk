@@ -61,31 +61,8 @@ export function ReminderPreferencesForm({
         then.
       */}
 
-      {/*
-        Default Reminder Channel (WhatsApp/SMS) is temporarily hidden — SMS
-        has no approved DLT template configured yet and WhatsApp Business
-        messaging isn't connected for most gyms yet (see WhatsAppSettingsCard,
-        also hidden). Reminders still work via in-app + email above; this
-        picker chose between two channels neither of which can actually send
-        right now. Not deleted — the `defaultChannel` prop, the DB column,
-        and updateReminderPreferences all still round-trip it unchanged, so
-        re-enabling this is just uncommenting the block below once a channel
-        actually sends.
-
-      <label className="flex flex-col gap-1.5">
-        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-          Default reminder channel
-        </span>
-        <select
-          name="defaultChannel"
-          defaultValue={defaultChannel}
-          className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-        >
-          <option value="WhatsApp">WhatsApp</option>
-          <option value="SMS">SMS</option>
-        </select>
-      </label>
-      */}
+      {/* Channel preferences remain stored for compatibility. WhatsApp
+          automation controls live in the WhatsApp workspace. */}
 
       {state.error ? (
         <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">

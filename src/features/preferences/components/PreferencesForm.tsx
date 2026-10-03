@@ -97,8 +97,8 @@ export function PreferencesForm({
           name="bellShowExpiring"
           checked={expiring}
           onChange={setExpiring}
-          label="Show expiring memberships in the bell"
-          hint="The notifications sheet's list of members expiring this week."
+          label="Show expiring memberships in notifications"
+          hint="The Needs attention list of members expiring this week."
         />
       </div>
 
@@ -108,7 +108,7 @@ export function PreferencesForm({
             name="bellShowPendingPayments"
             checked={pendingPayments}
             onChange={setPendingPayments}
-            label="Show pending payments in the bell"
+            label="Show pending payments in notifications"
             hint="Payments still waiting on a UPI confirmation."
           />
         </div>

@@ -176,12 +176,12 @@ export function PaymentHistoryList({
       </div>
 
       {entries.length > 0 ? (
-        <div className="flex items-center justify-between gap-2.5 text-[11px] text-mute">
+        <div className="flex flex-wrap items-center justify-between gap-2.5 text-[11px] text-mute">
           <span>
             {start + 1}–{Math.min(start + pageSize, entries.length)} of {entries.length} payments
           </span>
           <div className="flex items-center gap-2">
-            <Select aria-label="Payments per page"
+            <Select aria-label="Payments per page" size="compact"
 value={String(pageSize)}
 onChange={(e) => {
                 setPageSize(Number(e));

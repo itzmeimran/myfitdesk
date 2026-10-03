@@ -62,14 +62,16 @@ export function DatePicker({
   const [innerValue, setInnerValue] = useState(defaultValue);
   const value = controlledValue ?? innerValue;
   const inputRef = useRef<HTMLInputElement>(null);
+  const [invalid, setInvalid] = useState(false);
   function change(date: string) {
+    setInvalid(false);
     if (controlledValue === undefined) setInnerValue(date);
     onChange?.(date);
   }
   useEffect(() => {
     const form = inputRef.current?.form;
     if (!form || controlledValue !== undefined) return;
-    const reset = () => setInnerValue(defaultValue);
+    const reset = () => { setInnerValue(defaultValue); setInvalid(false); setOpen(false); };
     form.addEventListener("reset", reset);
     return () => form.removeEventListener("reset", reset);
   }, [controlledValue, defaultValue]);
@@ -106,13 +108,18 @@ export function DatePicker({
       if (!wrapRef.current?.contains(event.target as Node) && !calendarRef.current?.contains(event.target as Node)) setOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        setOpen(false);
+        wrapRef.current?.querySelector("button")?.focus();
+      }
     };
     document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown, true);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown, true);
     };
   }, [open]);
 
@@ -130,19 +137,20 @@ export function DatePicker({
   const nextDisabled = Boolean(max && nextMonth > max.slice(0, 7));
 
   return (
-    <div ref={wrapRef} className={`relative min-w-0 ${className}`}>
-      {name || required ? <input ref={inputRef} type="text" name={name} value={value} onChange={() => {}} required={required} disabled={disabled} tabIndex={-1} aria-label={ariaLabel} className="sr-only" onInvalid={(event) => { event.preventDefault(); setOpen(true); wrapRef.current?.querySelector("button")?.focus(); }} /> : null}
+    <div ref={wrapRef} className={`relative min-w-0 normal-case tracking-normal ${className}`}>
+      {name || required ? <input ref={inputRef} type="text" name={name} value={value} onChange={() => {}} required={required} disabled={disabled} tabIndex={-1} aria-label={ariaLabel} className="sr-only" onInvalid={(event) => { event.preventDefault(); setInvalid(true); setOpen(true); wrapRef.current?.querySelector("button")?.focus(); }} /> : null}
       <button
         type="button"
         disabled={disabled}
         aria-label={value ? `${ariaLabel}: ${formatFullDate(value)}` : `${ariaLabel}: no date selected`}
         aria-haspopup="dialog"
         aria-expanded={open}
+        aria-invalid={invalid || undefined}
         onClick={toggle}
         className={`flex w-full min-w-0 items-center gap-2 border-[1.5px] bg-paper text-left transition-colors ${
           size === "field" ? "min-h-[42px] px-3" : "min-h-[36px] px-2.5"
         } hover:border-ink focus-visible:border-ink focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 ${
-          open ? "border-ink" : "border-line"
+          invalid ? "border-accent" : open ? "border-ink" : "border-line"
         }`}
       >
         <CalendarIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute" aria-hidden />
@@ -152,9 +160,11 @@ export function DatePicker({
           {value ? formatTriggerDate(value) : placeholder}
         </span>
       </button>
+      {invalid ? <p role="alert" className="mt-1 text-[12px] text-accent">{value ? "Choose a date within the allowed range." : "Choose a date."}</p> : null}
 
       {open && position ? createPortal(
         <div
+          data-form-control-popup=""
           ref={calendarRef}
           role="dialog"
           aria-label={ariaLabel}

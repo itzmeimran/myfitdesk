@@ -28,7 +28,7 @@ export default async function NotificationsPage({
   const supabase = await createClient();
   const branchId = ctx.currentBranch?.id ?? null;
   const tz = ctx.currentBranch?.timezone ?? ctx.organization.default_timezone;
-  const canSeePayments = canHandlePayments(ctx.role);
+  const canSeePayments = canHandlePayments(ctx.role) && ctx.preferences.bellShowPendingPayments;
   // Sending a reminder from this page is a real, credit-spending WhatsApp
   // API call (features/expiry-watch/actions.ts), same rule this app already
   // enforces on the Expiry Watch page itself: never available to a trainer.
@@ -39,7 +39,7 @@ export default async function NotificationsPage({
     (client) =>
       Promise.all([
         buildActivityPage(client, ctx.organization.id, { role: ctx.role, userId: ctx.userId }, branchId, tz, null),
-        getExpiringSoon(client, ctx.organization.id, branchId, tz),
+        ctx.preferences.bellShowExpiring ? getExpiringSoon(client, ctx.organization.id, branchId, tz) : Promise.resolve([]),
         canSeePayments
           ? listPendingConfirmationPayments(client, ctx.organization.id, branchId ?? "")
           : Promise.resolve([]),

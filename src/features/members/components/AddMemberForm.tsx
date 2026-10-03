@@ -779,7 +779,7 @@ export function AddMemberForm({
               <FieldLabel optional="optional, for personal coaching">Trainer</FieldLabel>
               <Select value={String(trainerId)}
 onChange={(e) => setTrainerId(e)}
-aria-label={"Choose option"}
+aria-label="Assigned trainer"
 options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((t) => (
                   ({ value: String(t.id), label: String(t.name) })
                 )))]} />

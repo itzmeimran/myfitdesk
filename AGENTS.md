@@ -44,6 +44,8 @@ The user confirmed on 2026-10-01 that MyFitDesk / FitDeskApp changes must be pus
 
 User preference confirmed 2026-10-01: Use the existing reusable `src/components/Select.tsx` for dropdowns so they follow the app's design and keyboard/portal behaviour. Do not introduce native `<select>` dropdowns or one-off replacements unless the user explicitly requests them.
 
+User preference confirmed 2026-10-03: Use shared custom controls throughout the application: `Select` (or `SearchableSelect` for searchable choices), `DatePicker` for dates and `TimePicker` for times. Extend these components when needed; keep form submission, validation, keyboard behavior and phone/tablet layouts consistent.
+
 ## WhatsApp owner screens
 
 User preference confirmed 2026-10-03: Hide technical details on both web and Android WhatsApp screens. Do not show operator diagnostics, raw template identifiers, Meta message IDs, webhook/worker/cron details or retry internals. Keep plain-language connection/delivery status, member-facing messages, credit costs and actionable owner controls.

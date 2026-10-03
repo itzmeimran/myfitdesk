@@ -191,7 +191,7 @@ onChange={(e) => {
                 setDraftStart(e);
                 applyCustom(e, draftEnd);
               }}
-ariaLabel={"Choose date"}
+ariaLabel="Report period from"
 size="field" />
           </label>
           <label className="flex flex-col gap-1">
@@ -202,7 +202,7 @@ onChange={(e) => {
                 setDraftEnd(e);
                 applyCustom(draftStart, e);
               }}
-ariaLabel={"Choose date"}
+ariaLabel="Report period to"
 size="field" />
           </label>
           {rangeTooLong ? (

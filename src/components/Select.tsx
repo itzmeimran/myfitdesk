@@ -231,7 +231,7 @@ export function Select({
   }
 
   return (
-    <div className={`relative flex flex-col gap-1 ${className}`}>
+    <div className={`relative min-w-0 flex flex-col gap-1 normal-case tracking-normal ${className}`}>
       <button
         id={id}
         ref={triggerRef}
@@ -270,6 +270,7 @@ export function Select({
         name={name}
         value={value}
         required={required}
+        disabled={disabled}
         onChange={() => {}}
         onInvalid={(e) => {
           e.preventDefault();
@@ -286,6 +287,7 @@ export function Select({
       {open && position
         ? createPortal(
             <ul
+              data-form-control-popup=""
               ref={listRef}
               id={listId}
               role="listbox"

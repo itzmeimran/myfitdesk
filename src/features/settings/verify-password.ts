@@ -13,6 +13,8 @@ export async function verifySettingsPassword(userId: string, email: string | nul
   try {
     const { data, error } = await verifier.auth.signInWithPassword({ email, password });
     return error || data.user?.id !== userId ? "Couldn't verify your current password. Check it and try again." : null;
+  } catch {
+    return "Couldn't verify your password right now. Try again shortly.";
   } finally {
     // This client owns only its temporary verification session.
     await verifier.auth.signOut({ scope: "local" }).catch(() => undefined);

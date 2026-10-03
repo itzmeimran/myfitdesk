@@ -67,6 +67,7 @@ export function MembersAdvancedFilters({
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest("[data-form-control-popup]")) return;
       if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
@@ -155,14 +156,14 @@ export function MembersAdvancedFilters({
                 <span className={SUBFIELD_LABEL_CLASS}>From</span>
                 <DatePicker value={expiryFrom}
 onChange={(e) => setExpiryFrom(e)}
-ariaLabel={"Choose date"}
+ariaLabel="Expiry from"
 size="field" />
               </label>
               <label className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className={SUBFIELD_LABEL_CLASS}>To</span>
                 <DatePicker value={expiryTo}
 onChange={(e) => setExpiryTo(e)}
-ariaLabel={"Choose date"}
+ariaLabel="Expiry to"
 size="field" />
               </label>
             </div>
@@ -175,14 +176,14 @@ size="field" />
                 <span className={SUBFIELD_LABEL_CLASS}>From</span>
                 <DatePicker value={joinFrom}
 onChange={(e) => setJoinFrom(e)}
-ariaLabel={"Choose date"}
+ariaLabel="Joining from"
 size="field" />
               </label>
               <label className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className={SUBFIELD_LABEL_CLASS}>To</span>
                 <DatePicker value={joinTo}
 onChange={(e) => setJoinTo(e)}
-ariaLabel={"Choose date"}
+ariaLabel="Joining to"
 size="field" />
               </label>
             </div>

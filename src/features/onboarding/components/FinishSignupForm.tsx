@@ -277,7 +277,6 @@ options={[({ value: String(""), label: "Select state" }), ...(statesFor(selected
               required
               placeholder={selectedState ? "Choose or enter city" : "Select a state first"}
               searchPlaceholder="Search or enter your city"
-              className={`${inputClass} disabled:opacity-50`}
             />
           </label>
         </div>

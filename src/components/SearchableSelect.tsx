@@ -214,6 +214,7 @@ export function SearchableSelect({
         name={name}
         value={value}
         required={required}
+        disabled={disabled}
         onChange={() => {}}
         onInvalid={(e) => {
           e.preventDefault();
@@ -229,7 +230,7 @@ export function SearchableSelect({
 
       {open && position
         ? createPortal(
-            <div
+            <div data-form-control-popup=""
               style={{
                 position: "fixed",
                 left: position.left,
@@ -262,7 +263,7 @@ export function SearchableSelect({
                 style={{ maxHeight: Math.max(80, position.maxHeight - 40) }}
                 className="overflow-y-auto overscroll-contain py-1"
               >
-                {options.length === 0 ? (
+                {options.length === 0 && filtered.length === 0 ? (
                   <li className="px-3 py-4 text-center text-[12px] text-mute">{emptyMessage}</li>
                 ) : filtered.length === 0 ? (
                   <li className="px-3 py-4 text-center text-[12px] text-mute">{noResultsMessage}</li>

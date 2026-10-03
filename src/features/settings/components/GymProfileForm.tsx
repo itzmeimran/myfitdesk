@@ -23,7 +23,7 @@ import {
 const initialState: UpdateGymProfileState = { fieldErrors: {}, formError: null };
 
 const inputClass = (hasError: boolean) =>
-  `border-[1.5px] px-3 py-2.5 text-[13px] font-body outline-none focus:border-ink ${
+  `min-w-0 w-full border-[1.5px] px-3 py-2.5 text-[13px] font-body outline-none focus:border-ink ${
     hasError ? "border-accent" : "border-line"
   } bg-paper text-ink`;
 
@@ -133,18 +133,18 @@ export function GymProfileForm({
         </label>
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5">
-        <label className="flex flex-col gap-1.5">
+      <div className="grid grid-cols-1 gap-4 md:col-span-2 md:grid-cols-2">
+        <label className="flex min-w-0 flex-col gap-1.5">
           <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Opens at</span>
           <TimePicker name="opensAt"
 defaultValue={opensAt ?? ""}
-ariaLabel={"opensAt"} />
+ariaLabel="Opening time" />
         </label>
         <label className="flex flex-col gap-1.5">
           <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Closes at</span>
           <TimePicker name="closesAt"
 defaultValue={closesAt ?? ""}
-ariaLabel={"closesAt"} />
+ariaLabel="Closing time" />
         </label>
       </div>
 
@@ -246,12 +246,11 @@ ariaLabel={"closesAt"} />
                 setSelectedCity("");
               }}
               required
-              className={inputClass(!!errors.country)}
             />
             {errors.country ? <span className="text-[10px] font-semibold text-accent">{errors.country}</span> : null}
           </label>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 gap-4 md:col-span-2 md:grid-cols-2">
             <label className="flex flex-col gap-1.5">
               <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
                 State
@@ -269,7 +268,6 @@ ariaLabel={"closesAt"} />
                 }}
                 disabled={!selectedCountry}
                 required
-                className={`${inputClass(!!errors.state)} disabled:opacity-50`}
               />
               {errors.state ? <span className="text-[10px] font-semibold text-accent">{errors.state}</span> : null}
             </label>
@@ -278,15 +276,8 @@ ariaLabel={"closesAt"} />
                 City
                 <RequiredMark />
               </span>
-              {/* P4.6: free text with suggestions, not a closed <select> — a
-                  state has a genuinely fixed, enumerable set of divisions, but
-                  a city list can never be exhaustive. The old strict dropdown
-                  meant a real gym in any town not on that short curated list
-                  (i.e. almost anywhere outside a handful of major cities)
-                  could not save a valid address at all. `citiesFor()` still
-                  feeds the datalist for convenience/autofill, but any typed
-                  value is accepted — see the matching relaxation server-side
-                  in updateGymProfile. */}
+              {/* Cities use searchable suggestions while accepting towns
+                  outside the curated list, matching server validation. */}
               <SearchableSelect
                 name="city"
                 aria-label="City"
@@ -298,7 +289,6 @@ ariaLabel={"closesAt"} />
                 required
                 placeholder={selectedState ? "Choose or enter city" : "Select a state first"}
                 searchPlaceholder="Search or enter your city"
-                className={`${inputClass(!!errors.city)} disabled:opacity-50`}
               />
               {errors.city ? <span className="text-[10px] font-semibold text-accent">{errors.city}</span> : null}
             </label>

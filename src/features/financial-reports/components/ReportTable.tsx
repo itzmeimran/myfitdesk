@@ -59,6 +59,7 @@ export function ReportTable({ data }: { data: ReportTableData }) {
   useEffect(() => {
     if (!filtersOpen) return;
     const onPointerDown = (e: PointerEvent) => {
+      if (e.target instanceof Element && e.target.closest("[data-form-control-popup]")) return;
       if (popoverRef.current && !popoverRef.current.contains(e.target as Node)) {
         setFiltersOpen(false);
       }
@@ -135,13 +136,13 @@ export function ReportTable({ data }: { data: ReportTableData }) {
               <label className="sr-only" htmlFor="report-table-mobile-sort">
                 Sort by
               </label>
-              <Select id="report-table-mobile-sort"
+              <Select id="report-table-mobile-sort" size="compact" className="max-w-[190px]"
 value={String(sort?.key ?? "")}
 onChange={(e) => {
                   const key = e;
                   setSort(key ? { key, dir: "asc" } : null);
                 }}
-aria-label={"Choose option"}
+aria-label="Sort report by"
 options={[({ value: String(""), label: "Sort by…" }), ...(data.columns
                   .filter((c) => c.label)
                   .map((c) => (
@@ -182,14 +183,14 @@ options={[({ value: String(""), label: "Sort by…" }), ...(data.columns
                         <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">From</span>
                         <DatePicker value={dateFrom}
 onChange={(e) => setDateFrom(e)}
-ariaLabel={"Choose date"}
+ariaLabel="Report date from"
 size="field" />
                       </label>
                       <label className="flex flex-1 flex-col gap-1">
                         <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">To</span>
                         <DatePicker value={dateTo}
 onChange={(e) => setDateTo(e)}
-ariaLabel={"Choose date"}
+ariaLabel="Report date to"
 size="field" />
                       </label>
                     </div>

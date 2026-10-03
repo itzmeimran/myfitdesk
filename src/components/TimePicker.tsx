@@ -57,14 +57,16 @@ export function TimePicker({
   const [innerValue, setInnerValue] = useState(defaultValue?.slice(0, 5) ?? "");
   const value = controlledValue?.slice(0, 5) ?? innerValue;
   const inputRef = useRef<HTMLInputElement>(null);
+  const [invalid, setInvalid] = useState(false);
   const change = (time: string) => {
+    setInvalid(false);
     if (controlledValue === undefined) setInnerValue(time);
     onChange?.(time);
   };
   useEffect(() => {
     const form = inputRef.current?.form;
     if (!form || controlledValue !== undefined) return;
-    const reset = () => setInnerValue(defaultValue?.slice(0, 5) ?? "");
+    const reset = () => { setInnerValue(defaultValue?.slice(0, 5) ?? ""); setInvalid(false); };
     form.addEventListener("reset", reset);
     return () => form.removeEventListener("reset", reset);
   }, [controlledValue, defaultValue]);
@@ -78,10 +80,11 @@ export function TimePicker({
       );
 
   return (
-    <div role="group" aria-label={ariaLabel} className={`min-w-0 ${className}`}>
-      {name || required ? <input ref={inputRef} type="text" className="sr-only" tabIndex={-1} aria-label={ariaLabel} name={name} value={value} onChange={() => {}} required={required} disabled={disabled} onInvalid={(event) => { event.preventDefault(); event.currentTarget.parentElement?.querySelector("button")?.focus(); }} /> : null}
+    <div role="group" aria-label={ariaLabel} aria-invalid={invalid || undefined} className={`min-w-0 normal-case tracking-normal ${className}`}>
+      {name || required ? <input ref={inputRef} type="text" className="sr-only" tabIndex={-1} aria-label={ariaLabel} name={name} value={value} onChange={() => {}} required={required} disabled={disabled} onInvalid={(event) => { event.preventDefault(); setInvalid(true); event.currentTarget.parentElement?.querySelector("button")?.focus(); }} /> : null}
       <div className="grid min-w-0 grid-cols-[1fr_1fr_72px] gap-2">
       <Select
+        placeholder="Hour"
         aria-label={`${ariaLabel}: hour`}
         options={HOURS}
         value={value ? String(hour) : ""}
@@ -89,6 +92,7 @@ export function TimePicker({
         onChange={(next) => change(build(Number(next), minute, period))}
       />
       <Select
+        placeholder="Min"
         aria-label={`${ariaLabel}: minute`}
         options={minuteOptions}
         value={value ? String(minute) : ""}
@@ -96,6 +100,7 @@ export function TimePicker({
         onChange={(next) => change(build(hour, Number(next), period))}
       />
       <Select
+        placeholder="AM/PM"
         aria-label={`${ariaLabel}: AM or PM`}
         options={PERIODS}
         value={value ? period : ""}
@@ -103,6 +108,7 @@ export function TimePicker({
         onChange={(next) => change(build(hour, minute, next as "AM" | "PM"))}
       />
       </div>
+      {invalid ? <p role="alert" className="mt-1 text-[12px] text-accent">Choose a time.</p> : null}
       {!required && value ? <button type="button" disabled={disabled} onClick={() => change("")} className="mt-1 min-h-[32px] text-[12px] font-bold text-mute underline">Clear time</button> : null}
     </div>
   );
