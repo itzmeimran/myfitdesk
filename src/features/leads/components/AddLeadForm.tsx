@@ -3,9 +3,8 @@
 import { useActionState, useEffect, useRef } from "react";
 import { createLead, type LeadFormState } from "../actions";
 import { LeadFieldset } from "./LeadFieldset";
-import { ButtonLabel } from "@/components/ButtonLabel";
-import { AddIcon, WarningIcon } from "@/core/ui/icons";
-import { BTN_PRIMARY } from "@/core/ui/button-styles";
+import { Button } from "@/components/Button";
+import { AddIcon, LeadsIcon, MembersIcon, WarningIcon } from "@/core/ui/icons";
 import { LEAD_STATUS_LABEL } from "../labels";
 
 const initialState: LeadFormState = { error: null };
@@ -63,41 +62,37 @@ export function AddLeadForm({
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <a
+            <Button
+              variant="secondary"
+              size="sm"
+              icon={state.duplicate.kind === "member" ? MembersIcon : LeadsIcon}
               href={
                 state.duplicate.kind === "member"
                   ? `/dashboard/members/${state.duplicate.id}`
                   : `/dashboard/leads/${state.duplicate.id}`
               }
               target="_blank"
-              rel="noreferrer"
-              className="press-scale flex min-h-[36px] items-center justify-center border-[1.5px] border-accent px-3 text-[11px] font-bold uppercase tracking-[0.06em] text-accent transition-colors hover:bg-accent hover:text-paper"
             >
               {state.duplicate.kind === "member" ? "View member" : "View lead"}
-            </a>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="text"
+              size="sm"
+              icon={AddIcon}
               onClick={() => {
                 if (confirmDuplicateRef.current) confirmDuplicateRef.current.value = "1";
                 formRef.current?.requestSubmit();
               }}
-              className="press-scale flex min-h-[36px] items-center justify-center px-3 text-[11px] font-bold uppercase tracking-[0.06em] text-accent underline transition-colors hover:text-ink"
             >
               Add anyway
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}
 
-      <button
-        type="submit"
-        disabled={pending}
-        className={`${BTN_PRIMARY} w-full min-h-[46px] py-3 text-[12px] uppercase tracking-[0.12em]`}
-      >
-        <ButtonLabel icon={AddIcon} pending={pending}>
-          {pending ? "Adding…" : "Add lead"}
-        </ButtonLabel>
-      </button>
+      <Button type="submit" variant="primary" fullWidth icon={AddIcon} pending={pending} pendingLabel="Adding…">
+        Add lead
+      </Button>
     </form>
   );
 }

@@ -1,11 +1,11 @@
 "use client";
+import { Button } from "@/components/Button";
 import { DatePicker } from "@/components/DatePicker";
 
 
 import { useActionState, useEffect, useRef } from "react";
 import { createProduct, type ProductFormState } from "../actions";
 import { ProductFieldset } from "./ProductFieldset";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { AddIcon } from "@/core/ui/icons";
 
 const initialState: ProductFormState = { error: null };
@@ -59,15 +59,7 @@ size="field" />
         </p>
       ) : null}
 
-      <button
-        type="submit"
-        disabled={pending}
-        className="flex min-h-[46px] items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
-      >
-        <ButtonLabel icon={AddIcon} pending={pending}>
-          {pending ? "Adding…" : "Add product"}
-        </ButtonLabel>
-      </button>
+      <Button type="submit" variant="primary" fullWidth icon={AddIcon} pending={pending} pendingLabel="Adding…">Add product</Button>
     </form>
   );
 }

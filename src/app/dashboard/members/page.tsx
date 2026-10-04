@@ -20,9 +20,8 @@ import { formatMinor } from "@/core/money/format";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { Highlight } from "@/components/Highlight";
 import { Avatar } from "@/components/Avatar";
-import { AddMemberIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
-import { BTN_PRIMARY, BTN_SECONDARY_SM } from "@/core/ui/button-styles";
+import { AddMemberIcon, ArchiveIcon } from "@/core/ui/icons";
+import { Button } from "@/components/Button";
 import { resolveMembersPageSize } from "@/features/preferences/member-page-size";
 
 const STATUSES: readonly string[] = ["Active", "Expiring", "Expired", "Frozen"];
@@ -214,13 +213,9 @@ export default async function MembersPage({
                 fail at members_insert RLS the moment it was submitted. */}
             {canManageMembers ? <ImportMembersSheet branchId={ctx.currentBranch.id} /> : null}
             {canManageMembers ? (
-              <Link
-                href={`/dashboard/members/new${branchSuffix}`}
-                className={BTN_PRIMARY}
-              >
-                <AddMemberIcon size={ICON_SIZE.button} aria-hidden />
+              <Button variant="primary" icon={AddMemberIcon} href={`/dashboard/members/new${branchSuffix}`}>
                 Add member
-              </Link>
+              </Button>
             ) : null}
           </>
         }
@@ -328,12 +323,15 @@ export default async function MembersPage({
         </>
       )}
 
-      <Link
+      <Button
+        variant="secondary"
+        size="sm"
+        icon={ArchiveIcon}
         href={`/dashboard/members/deleted${branchSuffix}`}
-        className={`${BTN_SECONDARY_SM} self-start`}
+        className="self-start"
       >
         Archived members ({deletedCount})
-      </Link>
+      </Button>
     </div>
   );
 }

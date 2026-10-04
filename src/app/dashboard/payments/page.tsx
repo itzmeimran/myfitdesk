@@ -32,7 +32,7 @@ import { PaymentDateRangeForm } from "@/features/payments/components/PaymentDate
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { PageHeader } from "@/components/PageHeader";
 import { KpiBand } from "@/components/KpiBand";
-import { BTN_PRIMARY, BTN_SECONDARY } from "@/core/ui/button-styles";
+import { Button } from "@/components/Button";
 import { listUnresolvedGatewayEvents } from "@/features/settings/queries";
 import { GatewayEventsCard } from "@/features/settings/components/GatewayEventsCard";
 
@@ -437,18 +437,19 @@ export default async function PaymentsPage({
         subtitle={periodSummary}
         actions={
           <>
-            <AddPaymentGlobalSheet canRecord={ctx.paymentPermissions.canRecord} label="Add payment" className={BTN_PRIMARY} />
+            <AddPaymentGlobalSheet canRecord={ctx.paymentPermissions.canRecord} label="Add payment" variant="primary" />
             {/* The one export this screen genuinely has: Financial Reports'
                 own Transaction Ledger CSV, which is the same payments plus
                 refunds and expenses. Owner-only, like that report itself. */}
             {isOwner ? (
-              <Link
+              <Button
+                variant="secondary"
+                icon={ExportIcon}
                 href={`/dashboard/reports/export?branch=${ctx.currentBranch.id}&cat=accounts&report=transaction-ledger`}
-                className={BTN_SECONDARY}
+                native
               >
-                <ExportIcon size={ICON_SIZE.button} aria-hidden />
                 Export
-              </Link>
+              </Button>
             ) : null}
           </>
         }

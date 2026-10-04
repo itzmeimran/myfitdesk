@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useState, useTransition } from "react";
 import type { PlanRow, PlanGroupRow } from "../queries";
 import { PlanFormDialog } from "./PlanFormDialog";
@@ -116,14 +117,9 @@ export function PlanCard({
       {isOwner ? (
         <>
           <div className="flex items-center justify-between gap-2 border-t border-line bg-sand/40 px-3 py-1.5">
-            <button
-              type="button"
-              onClick={() => setEditOpen(true)}
-              className="press-scale flex min-h-[34px] items-center gap-1.5 px-1.5 text-[12px] font-bold text-ink transition-colors hover:text-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
-            >
-              <EditIcon size={ICON_SIZE.button} aria-hidden />
+            <Button variant="text" size="sm" icon={EditIcon} onClick={() => setEditOpen(true)}>
               Edit
-            </button>
+            </Button>
             <div className="flex items-center gap-0.5">
               <button
                 type="button"

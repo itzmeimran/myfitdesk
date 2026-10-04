@@ -5836,6 +5836,75 @@ not guessed:
   against real plans are unclicked. `test:payment-flow` cannot run on this machine (Node loader assertion),
   `test:billing-status` needs `--experimental-strip-types`, and `test:overview-alerts` needs real env values.
 
+### Settings redesign, shared `Toggle` and `SegmentedControl` (2026-10-04, no migration)
+
+`/dashboard/settings` now follows the imported "MyFitDesk Settings" design: hairline-separated sections with
+the heading and explanation on the left and the controls on the right (`SettingsSection`, which stacks on a
+phone because it is `flex-wrap`, not breakpoint-driven). Same server actions and RLS as before.
+
+- **`src/components/Toggle.tsx` is the only on/off switch.** 64×28 track, square thumb, ON/OFF word inside; the
+  thumb slides, the track colour fades and the word cross-fades (transform/opacity/colour only). A real
+  `role="switch"`; the label row is the click target, and a bare switch gets an invisible 44px hit area. With
+  `name` it submits through a hidden input (`value` defaults to "on"). `density="comfortable"` is the Settings
+  type size. **Do not hand-roll a checkbox or ON/OFF button pair for a setting.** Converted: the three staff
+  payment permissions, GST on expenses/recurring expenses/products, "record as expense" on a purchase, and the
+  two AutoPay options. Acknowledgement checkboxes (cancel-and-sell, duplicate payment, large broadcast, terms)
+  and the multi-select rows stay checkboxes on purpose; they confirm something, they don't configure it.
+- **`src/components/SegmentedControl.tsx`** — 2–4 exclusive options with a sliding ink block, full width on a
+  phone, arrow-key navigation, optional hidden input. New `--track` token is the Toggle's off colour.
+- **Membership policy and GST are one form** (`MembershipTaxForm`, one Save). It calls `updateMembershipPolicy`
+  then `updateGstSettings`, so a GST failure is reported by name and never discards the policy half.
+  `MembershipPolicyForm`/`GstSettingsForm` are deleted. `GymProfileForm` gained a `gymCode` prop (Gym ID).
+- **Not built from the design: the floating "Unsaved changes" bar.** Each section keeps its own Save button;
+  several fields (Select, TimePicker) are uncontrolled, so dirty tracking would need a form-wide layer.
+- **Verified**: `tsc` and `eslint` clean; Toggle and SegmentedControl driven in the Browser pane (throwaway
+  route, since deleted) at 1280 and 375 — end states, label click, hidden inputs, zero horizontal overflow,
+  44px segmented targets. **Not verified**: the real signed-in Settings page (placeholder Supabase creds), and
+  the mid-animation frames (the hidden pane pauses animations).
+
+### Reusable `Button` (waves 1–2 of the button audit, no migration)
+
+A 2026-10-04 audit found 346 button-like elements, 81% hand-rolled. They are being moved onto one
+component, in waves. **Accent fill is the canonical primary** (owner decision).
+
+- **`src/components/Button.tsx`** — variants `primary` (accent), `secondary` (bordered), `text`,
+  `danger`; sizes `md` (44px) and `sm` (34px); `fullWidth`, `pending`/`pendingLabel`. Pass `href` and it
+  is a link with the same look (`native` for downloads, hash links and full-page loads). Defaults to
+  `type="button"`. `IconButton` is the square icon-only one (label required). Looks live in
+  `core/ui/button-styles.ts` (`buttonClasses()`); the old `BTN_*` constants are gone.
+- **Icon rule (owner, 2026-10-04): every button has an icon, and the icon matches its label.** The
+  type enforces the first half — `variant` set means `icon` is required. The second half is judgement:
+  pick from `@/core/ui/icons` by the action the label names (Save = disk, Cancel = X, Delete = bin,
+  Export = download, Back = left arrow), and add an alias there if none fits (`PauseIcon`/`PlayIcon`
+  were added for Activate/Deactivate). `ConfirmSheet`'s `icon` is required for the same reason.
+  Inline links inside a sentence ("Forgot password?", "Create an account") are links, not buttons.
+- **`className` on `Button` is layout only.** The repo has no `tailwind-merge`, and Tailwind v4
+  resolves conflicting utilities by CSS order, so a colour/height override never reliably wins. Use
+  `variant`/`size`. Components that render a button as a trigger (`AddProductSheet`, `SaleSheet`, …)
+  take `variant`/`size`/`fullWidth` (`ButtonStyleProps`), not a colour class.
+- `SubmitButton`/`AsyncButton` render `Button`. Without a `variant` they keep their old structural
+  classes only, so call sites that still bring their own look are unchanged until migrated.
+- **Wave 1** — every former `BTN_*` site: broadcast, inventory, expenses, leads, plans, payments,
+  members, WhatsApp overview. **Wave 2** — login, WhatsApp login, signup, verify-email,
+  forgot-password, onboarding, invite, account-deactivated, `ErrorState`, `error.tsx`,
+  `global-error.tsx` (inline-styled, since it has no Tailwind, but with the same accent and an icon),
+  `CameraCaptureSheet`.
+- **Wave 3** — members, payments (+ gateway), communications, WhatsApp, billing, plans, inventory,
+  expenses, leads, branches, reports/financial-reports, audit-log, notifications, onboarding forms,
+  subscriptions, and every `SubmitButton`/`AsyncButton` outside the held files (each now has a
+  `variant` and an icon). `Button` gained `iconPosition="end"` for a pager's "Next →".
+- **Left as-is on purpose:** toggles/chips/segmented choices (gender, branch, plan, payment method,
+  — but not lead status, which got icons: a current choice is `primary`, the rest `secondary`, via
+  `SubmitButton`'s `pressed`), menu items, rows/tiles/dropzones, icon-only controls, and controls on dark surfaces
+  (sidebar/drawer sign-out, `SwitchBranchButton`, member/lead header contact links).
+- **Still held (uncommitted work in the tree):** Settings (`app/dashboard/settings`,
+  `features/settings`), staff (`app/dashboard/staff`), `AutoPayPanel`, `RecurringExpenseForm`,
+  `PurchaseForm`, `SendTestEmailButton`, `PreferencesForm`, `GatewayEventsCard`.
+- **Trap:** a stale browser tab after the dev server's `.next` is cleared logs a hydration mismatch on
+  `<html className>` (font hashes changed) — hard-refresh, it is not a code bug.
+- **Trap:** never run `next build` while `next dev` is running in the same folder — they share
+  `.next`, and the dev server's cached modules go stale ("`buttonClasses` is not a function").
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

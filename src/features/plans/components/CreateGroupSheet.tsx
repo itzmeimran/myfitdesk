@@ -3,11 +3,9 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { createPlanGroup, type GroupFormState } from "@/features/plans/actions";
-import { ButtonLabel } from "@/components/ButtonLabel";
+import { Button } from "@/components/Button";
 import { useToast } from "@/components/Toast";
 import { AddIcon, FolderPlusIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
-import { BTN_SECONDARY } from "@/core/ui/button-styles";
 
 const initialState: GroupFormState = { error: null };
 
@@ -45,14 +43,9 @@ export function CreateGroupSheet({ onCreated }: { onCreated?: (groupId: string) 
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className={BTN_SECONDARY}
-      >
-        <FolderPlusIcon size={ICON_SIZE.button} aria-hidden />
+      <Button variant="secondary" icon={FolderPlusIcon} onClick={() => setOpen(true)}>
         New group
-      </button>
+      </Button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Groups" title="Create a group">
         <form ref={formRef} action={formAction} className="flex flex-col gap-3">
@@ -67,15 +60,9 @@ export function CreateGroupSheet({ onCreated }: { onCreated?: (groupId: string) 
               {state.error}
             </p>
           ) : null}
-          <button
-            type="submit"
-            disabled={pending}
-            className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
-          >
-            <ButtonLabel icon={AddIcon} pending={pending}>
-              {pending ? "Creating…" : "Create group"}
-            </ButtonLabel>
-          </button>
+          <Button type="submit" variant="primary" fullWidth icon={AddIcon} pending={pending} pendingLabel="Creating…">
+            Create group
+          </Button>
         </form>
       </Sheet>
     </>

@@ -4,8 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/Sheet";
 import { ConfirmIcon, SpinnerIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
-import { BTN_PRIMARY } from "@/core/ui/button-styles";
+import { Button } from "@/components/Button";
 import { AddMemberForm, type AddMemberResult } from "@/features/members/components/AddMemberForm";
 import { getAddMemberOptions, type AddMemberOptions } from "@/features/payments/global-payment-actions";
 import { convertLead } from "../actions";
@@ -81,14 +80,9 @@ export function ConvertLeadSheet({ lead, interestedPlanName }: { lead: LeadRow; 
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className={`${BTN_PRIMARY} min-h-[46px] flex-1`}
-      >
-        <ConfirmIcon size={ICON_SIZE.button} aria-hidden />
+      <Button variant="primary" icon={ConfirmIcon} onClick={() => setOpen(true)} className="flex-1">
         Convert to member
-      </button>
+      </Button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Convert lead" title={lead.name}>
         {contextLines.length > 0 ? (

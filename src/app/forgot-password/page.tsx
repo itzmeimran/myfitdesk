@@ -1,12 +1,11 @@
 "use client";
 
-import Link from "next/link";
 import { useActionState } from "react";
 import { requestPasswordReset, type RequestPasswordResetState } from "./actions";
 import { BrandLockup } from "@/core/brand/BrandLockup";
-import { ButtonLabel } from "@/components/ButtonLabel";
+import { Button } from "@/components/Button";
 import { RequiredMark } from "@/components/RequiredMark";
-import { SendIcon } from "@/core/ui/icons";
+import { BackIcon, SendIcon } from "@/core/ui/icons";
 
 const initialState: RequestPasswordResetState = { error: null, sent: false };
 
@@ -22,12 +21,9 @@ export default function ForgotPasswordPage() {
             If that email belongs to a MyFitDesk account, we&apos;ve sent a link to reset the password. It expires
             soon and can only be used once.
           </p>
-          <Link
-            href="/login"
-            className="text-[11px] font-bold uppercase tracking-[0.12em] text-mute underline underline-offset-2 transition hover:text-ink"
-          >
+          <Button variant="text" size="sm" icon={BackIcon} href="/login">
             Back to sign in
-          </Link>
+          </Button>
         </div>
       </div>
     );
@@ -66,23 +62,17 @@ export default function ForgotPasswordPage() {
             </p>
           ) : null}
 
-          <button
-            type="submit"
-            disabled={pending}
-            className="flex items-center justify-center mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
-          >
-            <ButtonLabel icon={SendIcon} pending={pending}>
-              {pending ? "Sending…" : "Send reset link"}
-            </ButtonLabel>
-          </button>
+          <Button type="submit" variant="primary" fullWidth icon={SendIcon} pending={pending} pendingLabel="Sending…" className="mt-1">
+            Send reset link
+          </Button>
 
           <p className="text-center text-[11px] font-medium text-mute3">
             Signed in with a username, not an email? Ask your gym owner to reset it for you.
           </p>
 
-          <Link href="/login" className="text-center text-[11px] font-medium text-mute transition-colors hover:text-ink">
+          <Button variant="text" size="sm" icon={BackIcon} href="/login" className="self-center">
             Back to sign in
-          </Link>
+          </Button>
         </form>
       </div>
     </div>

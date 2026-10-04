@@ -1,4 +1,5 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
+import { DoubleCheckIcon } from "@/core/ui/icons";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
 import { buildActivityPage } from "@/features/notifications/build-activity-page";
@@ -13,7 +14,7 @@ import { countUnreadNotifications } from "@/features/notifications/queries";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { formatMinor } from "@/core/money/format";
 import { SubmitButton } from "@/components/SubmitButton";
-import { ConfirmIcon, ReceiptIcon, WarningIcon } from "@/core/ui/icons";
+import { ReceiptIcon, WarningIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { NotificationsFeed } from "@/features/notifications/components/NotificationsFeed";
@@ -91,11 +92,7 @@ export default async function NotificationsPage({
         <h1 className="font-display text-2xl tracking-[-0.025em]">Notifications</h1>
         {unreadCount > 0 ? (
           <form action={markAllNotificationsRead}>
-            <SubmitButton
-              icon={ConfirmIcon}
-              pendingLabel="Marking…"
-              className="border-[1.5px] border-ink px-3 py-2 text-[11px] font-bold uppercase tracking-[0.08em] text-ink hover:bg-ink hover:text-hi"
-            >
+            <SubmitButton variant="secondary" size="sm" icon={DoubleCheckIcon} pendingLabel="Marking…">
               Mark all read
             </SubmitButton>
           </form>

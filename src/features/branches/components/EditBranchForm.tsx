@@ -1,8 +1,8 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useActionState, useEffect, useRef } from "react";
 import { updateBranch, type UpdateBranchState } from "@/features/branches/actions";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { SaveIcon } from "@/core/ui/icons";
 
 const initialState: UpdateBranchState = { error: null };
@@ -43,15 +43,7 @@ export function EditBranchForm({
         </p>
       ) : null}
 
-      <button
-        type="submit"
-        disabled={pending}
-        className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
-      >
-        <ButtonLabel icon={SaveIcon} pending={pending}>
-          {pending ? "Saving…" : "Save changes"}
-        </ButtonLabel>
-      </button>
+      <Button type="submit" variant="primary" fullWidth icon={SaveIcon} pending={pending} pendingLabel="Saving…">Save changes</Button>
     </form>
   );
 }

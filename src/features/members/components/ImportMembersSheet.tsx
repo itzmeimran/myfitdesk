@@ -1,10 +1,10 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/Sheet";
 import { ImportIcon, BackIcon, ConfirmIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
 import { parseCsv } from "@/core/csv/parse";
 import { toE164 } from "@/core/phone/normalize";
 import { bulkImportMembers, notifyCsvImportCompleted, type ImportRowResult } from "@/features/members/bulk-import-actions";
@@ -130,14 +130,9 @@ export function ImportMembersSheet({ branchId }: { branchId: string }) {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="press-scale flex flex-shrink-0 items-center justify-center gap-2 border-[1.5px] border-ink px-3 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition hover:bg-ink hover:text-hi"
-      >
-        <ImportIcon size={ICON_SIZE.button} aria-hidden />
+      <Button variant="secondary" icon={ImportIcon} onClick={() => setOpen(true)}>
         Import CSV
-      </button>
+      </Button>
 
       <Sheet open={open} onClose={close} eyebrow="Members" title="Import members">
         {stage === "pick" ? (
@@ -165,14 +160,9 @@ export function ImportMembersSheet({ branchId }: { branchId: string }) {
                 if (file) void handleFile(file);
               }}
             />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="flex items-center justify-center gap-2 bg-hi py-3 text-[13px] font-bold text-ink transition hover:bg-ink hover:text-hi"
-            >
-              <ImportIcon size={ICON_SIZE.button} aria-hidden />
+            <Button variant="primary" icon={ImportIcon} onClick={() => fileInputRef.current?.click()}>
               Choose CSV file
-            </button>
+            </Button>
           </div>
         ) : null}
 
@@ -204,23 +194,12 @@ export function ImportMembersSheet({ branchId }: { branchId: string }) {
               ))}
             </div>
             <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setStage("pick")}
-                className="flex flex-1 items-center justify-center gap-2 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
-              >
-                <BackIcon size={ICON_SIZE.button} aria-hidden />
+              <Button variant="secondary" icon={BackIcon} onClick={() => setStage("pick")} className="flex-1">
                 Back
-              </button>
-              <button
-                type="button"
-                disabled={validRows.length === 0}
-                onClick={handleImport}
-                className="flex flex-[2] items-center justify-center gap-2 bg-hi py-3 text-[13px] font-bold text-ink disabled:opacity-60"
-              >
-                <ImportIcon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />
+              </Button>
+              <Button variant="primary" icon={ImportIcon} disabled={validRows.length === 0} onClick={handleImport} className="flex-[2]">
                 Import {validRows.length} member{validRows.length === 1 ? "" : "s"}
-              </button>
+              </Button>
             </div>
           </div>
         ) : null}
@@ -265,14 +244,9 @@ export function ImportMembersSheet({ branchId }: { branchId: string }) {
                   ))}
               </div>
             ) : null}
-            <button
-              type="button"
-              onClick={close}
-              className="flex items-center justify-center gap-2 bg-ink py-3 text-[13px] font-bold text-hi"
-            >
-              <ConfirmIcon size={ICON_SIZE.button} aria-hidden />
+            <Button variant="primary" icon={ConfirmIcon} onClick={close}>
               Done
-            </button>
+            </Button>
           </div>
         ) : null}
       </Sheet>

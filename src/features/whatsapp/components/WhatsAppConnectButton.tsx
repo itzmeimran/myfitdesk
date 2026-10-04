@@ -1,10 +1,10 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { connectWhatsAppAccount } from "@/features/whatsapp/actions";
 import { loadFacebookSdk } from "@/features/whatsapp/facebook-sdk-script";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { ConnectIcon } from "@/core/ui/icons";
 
 type EmbeddedSignupSession = { wabaId: string; phoneNumberId: string };
@@ -130,16 +130,16 @@ export function WhatsAppConnectButton({ appId, configId }: { appId: string; conf
 
   return (
     <>
-      <button
-        type="button"
+      <Button
+        variant="primary"
+        fullWidth
+        icon={ConnectIcon}
         onClick={handleConnect}
-        disabled={!sdkReady || pending}
-        className="flex min-h-[46px] w-full items-center justify-center border-none bg-hi text-[13px] font-bold text-ink hover:bg-ink hover:text-paper disabled:pointer-events-none disabled:opacity-60"
+        pending={pending || !sdkReady}
+        pendingLabel={pending ? "Connecting…" : "Loading…"}
       >
-        <ButtonLabel icon={ConnectIcon} pending={pending || !sdkReady}>
-          {pending ? "Connecting…" : sdkReady ? "Connect WhatsApp" : "Loading…"}
-        </ButtonLabel>
-      </button>
+        Connect WhatsApp
+      </Button>
       {error ? <p className="text-[11.5px] font-semibold text-accent">{error}</p> : null}
     </>
   );

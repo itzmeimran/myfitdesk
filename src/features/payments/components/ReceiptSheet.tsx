@@ -1,9 +1,9 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useEffect, useMemo, useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { SubmitButton } from "@/components/SubmitButton";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import {
   ShareIcon,
   SendIcon,
@@ -537,41 +537,20 @@ export function ReceiptSheet({
                 manually below.
               </p>
             ) : null}
-            <button
-              type="button"
-              disabled={sharePending}
-              onClick={handleShare}
-              className="press-scale flex items-center justify-center border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink disabled:pointer-events-none disabled:opacity-60"
-            >
-              <ButtonLabel icon={ShareIcon} pending={sharePending}>
-                {sharePending ? "Preparing receipt…" : "Share via WhatsApp"}
-              </ButtonLabel>
-            </button>
+            <Button variant="secondary" icon={ShareIcon} onClick={handleShare} pending={sharePending} pendingLabel="Preparing receipt…">
+              Share via WhatsApp
+            </Button>
             {memberPhone ? (
               // Always available: this is a user-initiated WhatsApp share, not a
               // Cloud API message, so it costs no credits and never touches the
               // automatic-receipt row. Automatic delivery is a separate feature.
-              <button
-                type="button"
-                disabled={sendPending}
-                onClick={handleSendToMember}
-                className="press-scale flex items-center justify-center py-1 text-center text-[11.5px] font-bold text-accent underline underline-offset-2 disabled:pointer-events-none disabled:opacity-60"
-              >
-                <ButtonLabel icon={SendIcon} pending={sendPending}>
-                  {sendPending ? "Preparing receipt…" : "WhatsApp Member"}
-                </ButtonLabel>
-              </button>
+              <Button variant="text" size="sm" icon={SendIcon} onClick={handleSendToMember} pending={sendPending} pendingLabel="Preparing receipt…">
+                WhatsApp Member
+              </Button>
             ) : null}
-            <button
-              type="button"
-              disabled={downloadPending}
-              onClick={handleDownload}
-              className="press-scale flex items-center justify-center py-1 text-center text-[11.5px] font-bold text-mute underline underline-offset-2 disabled:pointer-events-none disabled:opacity-60"
-            >
-              <ButtonLabel icon={ExportIcon} pending={downloadPending}>
-                {downloadPending ? "Preparing receipt…" : "Download Receipt"}
-              </ButtonLabel>
-            </button>
+            <Button variant="text" size="sm" icon={ExportIcon} onClick={handleDownload} pending={downloadPending} pendingLabel="Preparing receipt…">
+              Download Receipt
+            </Button>
           </div>
         ) : (
           <p className="border-[1.5px] border-line bg-sand/40 px-3 py-2 text-[11.5px] text-mute">
@@ -593,16 +572,9 @@ export function ReceiptSheet({
 
         {status === "pending_confirmation" && gatewayConnected && paymentId ? (
           <div className="flex flex-col gap-1.5">
-            <button
-              type="button"
-              disabled={linkPending}
-              onClick={handleSendLink}
-              className="flex items-center justify-center bg-hi py-3 text-[13px] font-bold text-ink transition hover:bg-ink hover:text-hi disabled:opacity-60"
-            >
-              <ButtonLabel icon={PaymentLinkIcon} pending={linkPending}>
-                {linkPending ? "Sending…" : linkUrl ? "Send payment link again" : "Send payment link"}
-              </ButtonLabel>
-            </button>
+            <Button variant="primary" icon={PaymentLinkIcon} onClick={handleSendLink} pending={linkPending} pendingLabel="Sending…">
+              {linkUrl ? "Send payment link again" : "Send payment link"}
+            </Button>
             {linkError ? (
               <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
                 {linkError}
@@ -615,21 +587,13 @@ export function ReceiptSheet({
           <div className="flex gap-2">
             <form action={rejectAction} className="flex-1">
               <input type="hidden" name="paymentId" value={paymentId} />
-              <SubmitButton
-                icon={RejectIcon}
-                pendingLabel="Rejecting…"
-                className="w-full border-[1.5px] border-line py-3 text-[12.5px] font-bold text-mute transition hover:border-accent hover:text-accent"
-              >
+              <SubmitButton variant="danger" fullWidth icon={RejectIcon} pendingLabel="Rejecting…">
                 Reject
               </SubmitButton>
             </form>
             <form action={confirmAction} className="flex-[2]">
               <input type="hidden" name="paymentId" value={paymentId} />
-              <SubmitButton
-                icon={ConfirmIcon}
-                pendingLabel="Confirming…"
-                className="w-full bg-hi py-3 text-[13px] font-bold text-ink transition hover:bg-ink hover:text-hi"
-              >
+              <SubmitButton variant="primary" fullWidth icon={ConfirmIcon} pendingLabel="Confirming…">
                 Confirm payment
               </SubmitButton>
             </form>

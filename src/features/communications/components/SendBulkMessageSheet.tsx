@@ -1,11 +1,12 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/Sheet";
 import { useToast } from "@/components/Toast";
 import { AsyncButton } from "@/components/AsyncButton";
-import { SendIcon, WhatsAppIcon, SmsIcon, ConfirmIcon } from "@/core/ui/icons";
+import { SendIcon, WhatsAppIcon, SmsIcon, ConfirmIcon, CancelIcon, CardIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import type { BulkReminderCategory } from "@/core/membership/status";
 import { startBulkCommunication, processBulkCommunicationBatch } from "@/features/communications/actions";
@@ -156,13 +157,9 @@ export function SendBulkMessageSheet({
             No messaging channel is set up yet. Connect WhatsApp or configure an SMS template for this category in
             Settings, then come back here.
           </p>
-          <button
-            type="button"
-            onClick={onClose}
-            className="flex min-h-[44px] items-center justify-center border-[1.5px] border-ink text-[12.5px] font-bold text-ink hover:bg-ink hover:text-paper"
-          >
+          <Button variant="secondary" icon={CancelIcon} onClick={onClose}>
             Close
-          </button>
+          </Button>
         </div>
       ) : step === "confirm" ? (
         <div className="flex flex-col gap-3.5">
@@ -232,12 +229,9 @@ export function SendBulkMessageSheet({
               <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
                 Not enough WhatsApp credits to message everyone in this category. Recharge before sending.
               </p>
-              <a
-                href="/dashboard/whatsapp?tab=overview"
-                className="press-scale flex min-h-[44px] items-center justify-center border-[1.5px] border-ink text-[12.5px] font-bold text-ink hover:bg-ink hover:text-paper"
-              >
+              <Button variant="secondary" icon={CardIcon} href="/dashboard/whatsapp?tab=overview" native>
                 Recharge Credits
-              </a>
+              </Button>
             </div>
           ) : (
             <>
@@ -247,12 +241,7 @@ export function SendBulkMessageSheet({
                 </p>
               ) : null}
 
-              <AsyncButton
-                onClick={handleStart}
-                pendingLabel="Starting…"
-                icon={SendIcon}
-                className="min-h-[46px] w-full border-none bg-hi text-[13px] font-bold text-ink"
-              >
+              <AsyncButton onClick={handleStart} pendingLabel="Starting…" variant="primary" fullWidth icon={SendIcon}>
                 Send to {eligible} member{eligible === 1 ? "" : "s"}
               </AsyncButton>
             </>
@@ -320,14 +309,9 @@ function ProgressView({
       </div>
 
       {step === "done" ? (
-        <button
-          type="button"
-          onClick={onClose}
-          className="flex min-h-[46px] items-center justify-center gap-2 border-none bg-hi text-[13px] font-bold text-ink"
-        >
-          <ConfirmIcon size={ICON_SIZE.button} aria-hidden />
+        <Button variant="primary" icon={ConfirmIcon} onClick={onClose}>
           Done
-        </button>
+        </Button>
       ) : (
         <p className="text-center text-[11px] text-mute">Keep this open until sending finishes.</p>
       )}

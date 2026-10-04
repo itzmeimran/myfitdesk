@@ -1,8 +1,8 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { recordSale, type SaleFormState } from "../actions";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { SaleIcon, CashIcon, CardIcon } from "@/core/ui/icons";
 import { formatMinor, toMinorUnits } from "@/core/money/format";
 import { MemberPicker } from "./MemberPicker";
@@ -83,7 +83,7 @@ export function SaleForm({ product, onSuccess }: { product: ProductRow; onSucces
         </>
       )}
       {state.error ? <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">{state.error}</p> : null}
-      <button type="submit" disabled={pending || outOfStock || stockInvalid || discountInvalid} className="flex min-h-[46px] items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"><ButtonLabel icon={SaleIcon} pending={pending}>{pending ? "Recording sale…" : "Record sale"}</ButtonLabel></button>
+      <Button type="submit" variant="primary" fullWidth icon={SaleIcon} disabled={outOfStock || stockInvalid || discountInvalid} pending={pending} pendingLabel="Recording sale…">Record sale</Button>
     </form>
   );
 }

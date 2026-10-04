@@ -1,12 +1,11 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useEffect, useRef } from "react";
 import { useFormStatus } from "react-dom";
 import { Sheet } from "@/components/Sheet";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { archivePlan } from "@/features/plans/actions";
 import { ArchiveIcon, CancelIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
 
 /**
  * Archiving is the one destructive-*feeling* plan action (it stops the plan
@@ -40,14 +39,9 @@ export function ArchivePlanSheet({
 
       <form action={archivePlan} className="mt-3 flex gap-2">
         <input type="hidden" name="planId" value={planId} />
-        <button
-          type="button"
-          onClick={onClose}
-          className="flex flex-1 items-center justify-center gap-2 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
-        >
-          <CancelIcon size={ICON_SIZE.button} aria-hidden />
+        <Button variant="secondary" icon={CancelIcon} onClick={onClose} className="flex-1">
           Cancel
-        </button>
+        </Button>
         <ArchiveSubmit onDone={onClose} />
       </form>
     </Sheet>
@@ -63,14 +57,6 @@ function ArchiveSubmit({ onDone }: { onDone: () => void }) {
   }, [pending, onDone]);
 
   return (
-    <button
-      type="submit"
-      disabled={pending}
-      className="flex flex-1 items-center justify-center border-[1.5px] border-accent bg-transparent py-3 text-[12.5px] font-bold text-accent hover:bg-accent hover:text-paper disabled:pointer-events-none disabled:opacity-60"
-    >
-      <ButtonLabel icon={ArchiveIcon} pending={pending}>
-        {pending ? "Archiving…" : "Archive plan"}
-      </ButtonLabel>
-    </button>
+    <Button type="submit" variant="danger" icon={ArchiveIcon} pending={pending} pendingLabel="Archiving…" className="flex-1">Archive plan</Button>
   );
 }

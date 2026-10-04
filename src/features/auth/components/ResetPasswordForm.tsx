@@ -1,8 +1,8 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useActionState } from "react";
 import { resetPassword, type ResetPasswordState } from "@/features/auth/actions";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { RequiredMark } from "@/components/RequiredMark";
 import { PasswordField } from "@/components/PasswordField";
 import { PasswordIcon } from "@/core/ui/icons";
@@ -50,15 +50,7 @@ export function ResetPasswordForm() {
         </p>
       ) : null}
 
-      <button
-        type="submit"
-        disabled={pending}
-        className="flex items-center justify-center mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
-      >
-        <ButtonLabel icon={PasswordIcon} pending={pending}>
-          {pending ? "Saving…" : "Set new password"}
-        </ButtonLabel>
-      </button>
+      <Button type="submit" variant="primary" fullWidth icon={PasswordIcon} pending={pending} pendingLabel="Saving…">Set new password</Button>
     </form>
   );
 }

@@ -6,7 +6,7 @@ export type OwnerAppDestination = "dashboard" | "subscription" | "whatsapp_credi
 const DESTINATIONS: Record<OwnerAppDestination, string> = {
   dashboard: "/dashboard",
   subscription: "/dashboard/billing",
-  whatsapp_credits: "/dashboard/whatsapp?tab=credits",
+  whatsapp_credits: "/dashboard/whatsapp#buy-credits",
 };
 
 /**

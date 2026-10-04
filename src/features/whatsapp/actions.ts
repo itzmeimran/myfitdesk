@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
+import { getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
 import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
 import { encryptSecret } from "@/core/crypto/secret-box";
 import { randomInt } from "node:crypto";
@@ -324,6 +325,8 @@ function preferenceColumns(pref: z.infer<typeof preferenceSchema>) {
  *
  * Rules, all enforced here rather than in the UI (which only greys things out):
  *  - owner only;
+ *  - enabling requires a positive credit balance; the database also guards
+ *    against credits running out between this check and the save;
  *  - turning anything ON needs a way to send (own number or MyFitDesk's
  *    managed sender) — turning things OFF is always allowed, so a gym can
  *    always stop automation even if its connection later breaks;
@@ -352,6 +355,12 @@ export async function setWhatsAppAutomationPreference(
   const turningOn = typeof value === "boolean" ? value : true;
 
   if (turningOn) {
+    try {
+      const { balance } = await getWhatsAppCreditSummary(supabase, ctx.organization.id);
+      if (balance <= 0) return { error: "Add WhatsApp credits before turning on automation." };
+    } catch {
+      return { error: "Couldn't check your WhatsApp credits. Please try again." };
+    }
     const sender = await resolveWhatsAppSender(supabase, ctx.organization.id);
     if (sender.mode === "none") {
       return { error: "Connect WhatsApp, or ask MyFitDesk to enable managed sending, before turning this on." };
@@ -380,6 +389,9 @@ export async function setWhatsAppAutomationPreference(
     { onConflict: "organization_id" },
   );
   if (error) {
+    if (error.code === "23514" && error.message.includes("WhatsApp credits")) {
+      return { error: "Add WhatsApp credits before turning on automation." };
+    }
     if (isMissingColumnError(error)) return { error: "This setting isn't available on this deployment yet." };
     return { error: `Couldn't save this: ${error.message}` };
   }

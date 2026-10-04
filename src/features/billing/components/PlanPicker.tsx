@@ -1,5 +1,7 @@
 "use client";
 
+import { CalendarIcon, ConfirmIcon } from "@/core/ui/icons";
+import { Button } from "@/components/Button";
 import { useMemo, useState } from "react";
 import { formatMinor } from "@/core/money/format";
 import type { PlanWithCycles } from "@/features/billing/queries";
@@ -111,21 +113,13 @@ export function PlanPicker({
         isUpcoming,
         isFeatured,
         action: isUpcoming ? (
-          <button
-            type="button"
-            disabled
-            className="w-full border-[1.5px] border-ink bg-sand py-3 text-[12.5px] font-bold text-ink disabled:cursor-not-allowed"
-          >
+          <Button variant="secondary" fullWidth icon={CalendarIcon} disabled>
             Scheduled
-          </button>
+          </Button>
         ) : isCurrent && !canRenewCurrent && mode === "billing" ? (
-          <button
-            type="button"
-            disabled
-            className="w-full border-[1.5px] border-ink bg-sand py-3 text-[12.5px] font-bold text-ink disabled:cursor-not-allowed"
-          >
+          <Button variant="secondary" fullWidth icon={ConfirmIcon} disabled>
             Current plan
-          </button>
+          </Button>
         ) : (
           <PlanCheckoutButton
             cycleId={cycle.id}

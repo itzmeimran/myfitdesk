@@ -102,22 +102,14 @@ export default async function BranchesPage({
                   {archived ? (
                     <form action={unarchiveBranch} className="border-l-[1.5px] border-line">
                       <input type="hidden" name="branchId" value={b.id} />
-                      <SubmitButton
-                        icon={UnarchiveIcon}
-                        pendingLabel="Unarchiving…"
-                        className="press-scale min-h-[44px] w-full border-none text-[11.5px] font-bold text-mute transition-colors hover:bg-sand hover:text-ink"
-                      >
+                      <SubmitButton variant="text" fullWidth icon={UnarchiveIcon} pendingLabel="Unarchiving…">
                         Unarchive
                       </SubmitButton>
                     </form>
                   ) : (
                     <form action={archiveBranch} className="border-l-[1.5px] border-line">
                       <input type="hidden" name="branchId" value={b.id} />
-                      <SubmitButton
-                        icon={ArchiveIcon}
-                        pendingLabel="Archiving…"
-                        className="press-scale min-h-[44px] w-full border-none text-[11.5px] font-bold text-mute transition-colors hover:bg-accent/8 hover:text-accent"
-                      >
+                      <SubmitButton variant="text" fullWidth icon={ArchiveIcon} pendingLabel="Archiving…">
                         Archive
                       </SubmitButton>
                     </form>

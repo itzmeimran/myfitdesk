@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/Button";
+import { CardIcon } from "@/core/ui/icons";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
@@ -214,15 +216,19 @@ export function WhatsAppCreditCheckout({ packages }: { packages: WhatsAppCreditP
                 </div>
               </div>
 
-              <button
-                type="button"
-                disabled={pending}
+              <Button
+                variant="primary"
+                fullWidth
+                icon={CardIcon}
+                disabled={pending && buyingId !== pkg.id}
+                pending={pending && buyingId === pkg.id}
+                pendingLabel="Opening checkout…"
                 onClick={() => void handleBuy(pkg)}
                 aria-label={`Buy ${pkg.credits.toLocaleString("en-IN")} WhatsApp credits for ${formatMinor(pkg.priceMinor, pkg.currency)}`}
-                className="press-scale mt-auto flex min-h-[42px] w-full items-center justify-center gap-2 bg-accent text-[12.5px] font-bold text-on-accent transition-colors hover:bg-ink disabled:pointer-events-none disabled:opacity-60"
+                className="mt-auto"
               >
-                {pending && buyingId === pkg.id ? "Opening checkout…" : "Buy now"}
-              </button>
+                Buy now
+              </Button>
             </article>
           );
         })}

@@ -12,6 +12,7 @@
 
 import { useEffect } from "react";
 import { ErrorState } from "@/components/ErrorState";
+import { SignInIcon } from "@/core/ui/icons";
 
 export default function AppError({
   error,
@@ -33,6 +34,7 @@ export default function AppError({
         onRetry={reset}
         homeHref="/login"
         homeLabel="Go to sign in"
+        homeIcon={SignInIcon}
       />
     </main>
   );

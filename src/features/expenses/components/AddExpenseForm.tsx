@@ -1,10 +1,10 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useActionState, useEffect, useRef } from "react";
 import { todayIsoDate } from "@/core/dates/add-days";
 import { createExpense, type ExpenseFormState } from "../actions";
 import { ExpenseFieldset } from "./ExpenseFieldset";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { AddIcon } from "@/core/ui/icons";
 import type { SearchableSelectOption } from "@/components/SearchableSelect";
 
@@ -42,15 +42,7 @@ export function AddExpenseForm({
         </p>
       ) : null}
 
-      <button
-        type="submit"
-        disabled={pending}
-        className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
-      >
-        <ButtonLabel icon={AddIcon} pending={pending}>
-          {pending ? "Recording…" : "Record expense"}
-        </ButtonLabel>
-      </button>
+      <Button type="submit" variant="primary" fullWidth icon={AddIcon} pending={pending} pendingLabel="Recording…">Record expense</Button>
     </form>
   );
 }

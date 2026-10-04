@@ -1,4 +1,5 @@
 import { EmptyState } from "@/components/EmptyState";
+import { Button } from "@/components/Button";
 import { formatMinor } from "@/core/money/format";
 import { formatShare } from "@/features/reports/format";
 import { todayIsoInTimeZone } from "@/core/membership/status";
@@ -29,7 +30,6 @@ import { ReportPendingContent } from "@/features/financial-reports/components/Re
 import { ReportCategoryViewTracker } from "@/features/financial-reports/components/ReportCategoryViewTracker";
 import { ReportCategoryActivityBanner } from "@/features/financial-reports/components/ReportCategoryActivityBanner";
 import { CsvIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
 
 /**
  * Financial Reports — a categorized navigator over the money the Payments/
@@ -247,17 +247,9 @@ export default async function ReportsPage({
               logoUrl={ctx.organization.logo_url}
             />
           ) : (
-            <a
-              href={`/dashboard/reports/export?${exportParams.toString()}`}
-              className="flex min-h-[38px] flex-shrink-0 items-center justify-center gap-2 border-[1.5px] border-line px-3 text-[11px] font-bold text-mute transition-colors hover:border-ink hover:text-ink"
-            >
-              <CsvIcon
-                size={ICON_SIZE.button}
-                className="flex-shrink-0"
-                aria-hidden
-              />
+            <Button variant="secondary" size="sm" icon={CsvIcon} href={`/dashboard/reports/export?${exportParams.toString()}`} native>
               Export CSV
-            </a>
+            </Button>
           )}
         </div>
 

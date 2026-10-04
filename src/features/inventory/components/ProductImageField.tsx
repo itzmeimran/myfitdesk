@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useEffect, useRef, useState } from "react";
 import { DeleteIcon, InventoryIcon, UploadImageIcon } from "@/core/ui/icons";
 import {
@@ -154,13 +155,9 @@ export function ProductImageField({ existingUrl }: { existingUrl?: string | null
               />
             </label>
             {preview ? (
-              <button
-                type="button"
-                onClick={clear}
-                className="flex items-center gap-1.5 border-[1.5px] border-line px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent"
-              >
-                <DeleteIcon size={13} aria-hidden /> Remove
-              </button>
+              <Button variant="secondary" size="sm" icon={DeleteIcon} onClick={clear}>
+                Remove
+              </Button>
             ) : null}
           </div>
           <span className="text-[10.5px] text-mute">

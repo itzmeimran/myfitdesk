@@ -1,8 +1,8 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { recordAdjustment, type AdjustmentFormState } from "../actions";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { AdjustmentIcon } from "@/core/ui/icons";
 import type { ProductRow } from "../queries";
 
@@ -53,7 +53,7 @@ export function AdjustmentForm({ product, onSuccess }: { product: ProductRow; on
       <div className="grid grid-cols-3 gap-2 border-[1.5px] border-line bg-sand/40 px-3 py-2.5 text-center text-[11.5px]"><span className="flex flex-col"><small className="text-mute">Current stock</small><strong>{product.current_stock}</strong></span><span className="flex flex-col"><small className="text-mute">Adjustment</small><strong className={adjustment < 0 ? "text-accent" : adjustment > 0 ? "text-positive" : ""}>{adjustment > 0 ? "+" : ""}{adjustment}</strong></span><span className="flex flex-col"><small className="text-mute">New stock</small><strong>{Math.max(0, newStock)}</strong></span></div>
       {newStock < 0 ? <p className="text-[11px] font-medium text-accent">Only {product.current_stock} units are currently available.</p> : null}
       {state.error ? <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">{state.error}</p> : null}
-      <button type="submit" disabled={pending || newStock < 0 || adjustment === 0} className="flex min-h-[46px] items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"><ButtonLabel icon={AdjustmentIcon} pending={pending}>{pending ? "Saving adjustment…" : "Save adjustment"}</ButtonLabel></button>
+      <Button type="submit" variant="primary" fullWidth icon={AdjustmentIcon} disabled={newStock < 0 || adjustment === 0} pending={pending} pendingLabel="Saving adjustment…">Save adjustment</Button>
     </form>
   );
 }

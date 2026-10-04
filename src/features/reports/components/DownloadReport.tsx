@@ -1,9 +1,9 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { AsyncButton } from "@/components/AsyncButton";
 import { useToast } from "@/components/Toast";
 import { CsvIcon, PdfIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
 import type { FinancialReport } from "../types";
 
 /**
@@ -51,21 +51,12 @@ export function DownloadReport({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <AsyncButton
-        onClick={downloadPdf}
-        icon={PdfIcon}
-        pendingLabel="Preparing…"
-        className="min-h-[38px] bg-ink px-3.5 text-[11px] font-bold text-paper hover:bg-ink2"
-      >
+      <AsyncButton onClick={downloadPdf} variant="primary" size="sm" icon={PdfIcon} pendingLabel="Preparing…">
         Download report
       </AsyncButton>
-      <a
-        href={csvHref}
-        className="flex min-h-[38px] items-center justify-center gap-2 border-[1.5px] border-line px-3 text-[11px] font-bold text-mute transition-colors hover:border-ink hover:text-ink"
-      >
-        <CsvIcon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />
+      <Button variant="secondary" size="sm" icon={CsvIcon} href={csvHref} native>
         Export CSV
-      </a>
+      </Button>
     </div>
   );
 }

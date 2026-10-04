@@ -19,8 +19,8 @@ import {
 } from "@/features/whatsapp/server/sender-resolution";
 import type { WhatsAppMessageCategory } from "@/features/whatsapp/credits";
 import { buildDailyBrief } from "./daily-brief";
-import { isOwnerNotificationType, OWNER_NOTIFICATION_TEMPLATES, type OwnerNotificationType } from "./config";
-import { calendarDayDifference, localDateParts, ownerDisplayName, ownerTemplateParameter } from "./rules";
+import { DEFAULT_CREDIT_THRESHOLDS, isOwnerNotificationType, OWNER_NOTIFICATION_TEMPLATES, type OwnerNotificationType } from "./config";
+import { calendarDayDifference, currentCreditThreshold, localDateParts, ownerDisplayName, ownerTemplateParameter, whatsappCreditCycle } from "./rules";
 
 type Client = SupabaseClient<Database>;
 
@@ -50,6 +50,7 @@ export type OwnerNotificationSkipCode =
   | "SUBSCRIPTION_RENEWED"
   | "OWNER_ACTIVE"
   | "CREDITS_RECHARGED"
+  | "CREDIT_ALERT_SUPERSEDED"
   | "ACCOUNT_INELIGIBLE";
 
 export class OwnerNotificationSkipError extends Error {
@@ -282,16 +283,21 @@ async function buildValues(
   const expectedCycle = numberValue(payload, "creditCycle");
   const { data: balance } = await supabase
     .from("whatsapp_credit_balances")
-    .select("balance, purchased_total")
+    .select("balance, purchased_total, used_total")
     .eq("organization_id", row.organization_id)
     .maybeSingle();
   if (!balance || threshold === null || expectedCycle === null) {
     throw new OwnerNotificationSkipError("ACCOUNT_INELIGIBLE", "The WhatsApp credit wallet is unavailable.");
   }
-  if ((balance.purchased_total !== expectedCycle || balance.balance > threshold) && !simulation) {
+  if ((whatsappCreditCycle(balance) !== expectedCycle || balance.balance > threshold) && !simulation) {
     throw new OwnerNotificationSkipError("CREDITS_RECHARGED", "The WhatsApp credit balance was recharged after this alert was queued.");
   }
-  const thresholdStatus = threshold === 0 ? "No credits remaining — automated WhatsApp notifications may stop" : `Balance is at or below ${threshold} credits`;
+  if (!simulation && currentCreditThreshold(balance.balance, DEFAULT_CREDIT_THRESHOLDS) !== threshold) {
+    throw new OwnerNotificationSkipError("CREDIT_ALERT_SUPERSEDED", "A newer credit warning has replaced this one.");
+  }
+  const thresholdStatus = threshold === 0
+    ? "WhatsApp automation is off because your credits are exhausted. Recharge, then turn automation back on."
+    : `You have ${balance.balance} credits left. Recharge to keep member reminders and receipts going.`;
   return {
     ...common,
     credits_balance: String(balance.balance),

@@ -51,7 +51,7 @@ export function OverviewView({ data, timezone }: { data: OverviewData; timezone:
       <AttentionNeeded items={attention} allClear={allLoaded} />
 
       <div className="grid gap-6 md:grid-cols-2">
-        <AutomationsSummary summary={automationSummary} />
+        <AutomationsSummary summary={automationSummary} creditsExhausted={creditsData?.summary.balance === 0} />
         <CreditUsageBreakdown breakdown={breakdown} />
       </div>
 

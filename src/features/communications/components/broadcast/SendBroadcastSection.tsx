@@ -8,8 +8,7 @@ import { DatePicker } from "@/components/DatePicker";
 import { TimePicker } from "@/components/TimePicker";
 import { Badge } from "@/components/Badge";
 import { FilterTabs } from "@/components/Tabs";
-import { ButtonLabel } from "@/components/ButtonLabel";
-import { BTN_PRIMARY } from "@/core/ui/button-styles";
+import { Button } from "@/components/Button";
 import { NextIcon, WarningIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
@@ -489,17 +488,18 @@ export function SendBroadcastSection({
 
         {/* Review */}
         <div className="flex flex-col items-start gap-2.5">
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            icon={NextIcon}
             onClick={startReview}
-            disabled={Boolean(blocker) || checking}
+            disabled={Boolean(blocker)}
+            pending={checking}
+            pendingLabel="Checking…"
             aria-describedby={blocker ? blockerId : undefined}
-            className={`${BTN_PRIMARY} w-full sm:w-auto sm:min-w-[200px]`}
+            className="w-full sm:w-auto sm:min-w-[200px]"
           >
-            <ButtonLabel icon={NextIcon} pending={checking}>
-              {checking ? "Checking…" : "Review broadcast"}
-            </ButtonLabel>
-          </button>
+            Review broadcast
+          </Button>
           {blocker ? (
             <p id={blockerId} className="text-[11.5px] text-mute">
               {blocker}

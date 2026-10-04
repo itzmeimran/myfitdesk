@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 import {
   recordMemberPayment,
@@ -10,7 +11,6 @@ import type { MemberPaymentContext } from "@/features/payments/payment-context";
 import { termEndDate } from "@/core/membership/renewal";
 import { formatIsoDateForDisplay, todayIsoDate } from "@/core/dates/add-days";
 import { formatMinor, toMinorUnits } from "@/core/money/format";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { DatePicker } from "@/components/DatePicker";
 import { Select } from "@/components/Select";
 import { CardIcon } from "@/core/ui/icons";
@@ -619,28 +619,27 @@ export function RecordPaymentForm({
       {confirmedDuplicate ? <input type="hidden" name="confirmDuplicate" value="1" /> : null}
       {confirmedSupersede ? <input type="hidden" name="confirmSupersede" value="1" /> : null}
 
-      <button
+      <Button
         type="submit"
+        variant="primary"
+        fullWidth
+        icon={CardIcon}
         disabled={
-          pending ||
           blockedByFrozen ||
           (!!state.duplicateSuspected && !confirmedDuplicate) ||
           (toCancel.length > 0 && !confirmedSupersede)
         }
-        className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
+        pending={pending}
+        pendingLabel="Recording…"
       >
-        <ButtonLabel icon={CardIcon} pending={pending}>
-          {pending
-            ? "Recording…"
-            : toCancel.length > 0
-              ? "Confirm and record"
-              : state.duplicateSuspected
-                ? "Record anyway"
-                : target === "renew"
-                  ? "Record payment & renew"
-                  : "Record payment"}
-        </ButtonLabel>
-      </button>
+        {toCancel.length > 0
+          ? "Confirm and record"
+          : state.duplicateSuspected
+            ? "Record anyway"
+            : target === "renew"
+              ? "Record payment & renew"
+              : "Record payment"}
+      </Button>
     </form>
   );
 }

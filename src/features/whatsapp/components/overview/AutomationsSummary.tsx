@@ -1,6 +1,7 @@
-import { PendingLink } from "@/components/NavigationPending";
+import { Button } from "@/components/Button";
 import { SectionHeading } from "@/components/SectionHeading";
-import { BTN_SECONDARY_SM } from "@/core/ui/button-styles";
+import { SettingsIcon } from "@/core/ui/icons";
+import Link from "next/link";
 import type { AutomationSummary } from "../../overview-logic";
 
 /**
@@ -8,15 +9,15 @@ import type { AutomationSummary } from "../../overview-logic";
  * real configuration (see buildAutomationSummary): a flow that is switched off
  * or doesn't exist is simply not listed, and there is no made-up count.
  */
-export function AutomationsSummary({ summary }: { summary: AutomationSummary | null }) {
+export function AutomationsSummary({ summary, creditsExhausted = false }: { summary: AutomationSummary | null; creditsExhausted?: boolean }) {
   return (
     <div className="flex min-w-0 flex-col gap-3.5">
       <SectionHeading
         label="Automations"
         action={
-          <PendingLink href="/dashboard/whatsapp?tab=automations" className={BTN_SECONDARY_SM}>
+          <Button variant="secondary" size="sm" icon={SettingsIcon} href="/dashboard/whatsapp?tab=automations">
             Manage
-          </PendingLink>
+          </Button>
         }
       />
 
@@ -26,8 +27,7 @@ export function AutomationsSummary({ summary }: { summary: AutomationSummary | n
         </p>
       ) : summary.items.length === 0 ? (
         <p className="border-[1.5px] border-line px-3.5 py-3 text-[12px] leading-relaxed text-mute">
-          No automations are switched on. Turn them on in Manage to send expiry reminders and payment receipts
-          automatically.
+          {creditsExhausted ? "WhatsApp automation is off because you have no credits." : "No automations are switched on. Turn them on in Manage to send expiry reminders and payment receipts automatically."}
         </p>
       ) : (
         <div className="flex flex-col border-[1.5px] border-line">
@@ -47,6 +47,12 @@ export function AutomationsSummary({ summary }: { summary: AutomationSummary | n
           ))}
         </div>
       )}
+
+      {creditsExhausted ? (
+        <p className="text-[11.5px] leading-relaxed text-mute">
+          <Link href="#buy-credits" className="font-bold text-accent underline underline-offset-2">Get credits</Link> to use WhatsApp services, then turn automation back on in Manage.
+        </p>
+      ) : null}
 
       {summary?.next ? (
         <p className="text-[11.5px] text-mute">

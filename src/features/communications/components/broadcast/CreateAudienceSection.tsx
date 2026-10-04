@@ -7,9 +7,8 @@ import { Badge } from "@/components/Badge";
 import { ActionMenu } from "@/components/ActionMenu";
 import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { EmptyState } from "@/components/EmptyState";
-import { ButtonLabel } from "@/components/ButtonLabel";
-import { BTN_PRIMARY, BTN_SECONDARY, BTN_SECONDARY_SM } from "@/core/ui/button-styles";
-import { ConfirmIcon, CopyIcon, DeleteIcon, EditIcon, NextIcon, BackIcon, GroupsIcon } from "@/core/ui/icons";
+import { Button } from "@/components/Button";
+import { CancelIcon, ConfirmIcon, CopyIcon, DeleteIcon, EditIcon, NextIcon, BackIcon, GroupsIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import type { BroadcastMember, CommunicationGroup } from "@/features/communications/queries";
 import {
@@ -231,13 +230,13 @@ export function CreateAudienceSection({
               <p className="text-[11.5px] text-mute">Pick a name you&apos;ll recognise later. You choose the members next.</p>
             )}
             <div className="flex flex-wrap gap-2">
-              <button type="submit" className={BTN_PRIMARY}>
-                <ButtonLabel icon={NextIcon}>Continue</ButtonLabel>
-              </button>
+              <Button type="submit" variant="primary" icon={NextIcon}>
+                Continue
+              </Button>
               {editingId ? (
-                <button type="button" onClick={reset} className={BTN_SECONDARY}>
+                <Button variant="secondary" icon={CancelIcon} onClick={reset}>
                   Cancel
-                </button>
+                </Button>
               ) : null}
             </div>
           </form>
@@ -248,27 +247,23 @@ export function CreateAudienceSection({
                 <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute2">Audience</p>
                 <p className="truncate font-display text-[17px]">{name}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => setStep("name")}
-                className="py-2 text-[12px] font-bold text-accent underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
-              >
+              <Button variant="text" size="sm" icon={EditIcon} onClick={() => setStep("name")}>
                 Rename
-              </button>
+              </Button>
             </div>
             <AudienceMemberPicker members={members} truncated={membersTruncated} selected={selected} onChange={setSelected} />
             <div className="flex flex-wrap items-center gap-2">
-              <button type="button" onClick={() => setStep("name")} className={BTN_SECONDARY}>
-                <ButtonLabel icon={BackIcon}>Back</ButtonLabel>
-              </button>
-              <button type="button" disabled={selected.size === 0} onClick={() => setStep("review")} className={BTN_PRIMARY}>
-                <ButtonLabel icon={NextIcon}>Review audience</ButtonLabel>
-              </button>
+              <Button variant="secondary" icon={BackIcon} onClick={() => setStep("name")}>
+                Back
+              </Button>
+              <Button variant="primary" icon={NextIcon} disabled={selected.size === 0} onClick={() => setStep("review")}>
+                Review audience
+              </Button>
               {selected.size === 0 ? <span className="text-[11.5px] text-mute">Select at least one member.</span> : null}
               {editingId ? (
-                <button type="button" onClick={reset} className="ml-auto text-[12px] font-bold text-mute hover:text-ink">
+                <Button variant="text" size="sm" icon={CancelIcon} onClick={reset} className="ml-auto">
                   Cancel editing
-                </button>
+                </Button>
               ) : null}
             </div>
           </div>
@@ -292,14 +287,12 @@ export function CreateAudienceSection({
               </div>
             </dl>
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setStep("members")} disabled={saving} className={BTN_SECONDARY}>
-                <ButtonLabel icon={BackIcon}>Back</ButtonLabel>
-              </button>
-              <button type="button" onClick={save} disabled={saving} className={BTN_PRIMARY}>
-                <ButtonLabel icon={ConfirmIcon} pending={saving}>
-                  {saving ? "Saving…" : editingId ? "Save changes" : "Create audience"}
-                </ButtonLabel>
-              </button>
+              <Button variant="secondary" icon={BackIcon} onClick={() => setStep("members")} disabled={saving}>
+                Back
+              </Button>
+              <Button variant="primary" icon={ConfirmIcon} onClick={save} pending={saving} pendingLabel="Saving…">
+                {editingId ? "Save changes" : "Create audience"}
+              </Button>
             </div>
           </div>
         )}
@@ -335,24 +328,25 @@ export function CreateAudienceSection({
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={ConfirmIcon}
                       onClick={() => onUseAudience(group.id)}
                       aria-label={`Use ${group.name} for a broadcast`}
-                      className={BTN_SECONDARY_SM}
                     >
                       Use audience
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={EditIcon}
                       onClick={() => startEditing(group)}
                       aria-label={`Edit ${group.name}`}
                       disabled={busyId === group.id}
-                      className={BTN_SECONDARY_SM}
                     >
-                      <EditIcon size={ICON_SIZE.button} aria-hidden />
                       Edit
-                    </button>
+                    </Button>
                     <ActionMenu
                       label={`More actions for ${group.name}`}
                       disabled={busyId === group.id}

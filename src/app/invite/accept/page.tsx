@@ -1,10 +1,10 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import { createClient } from "@/core/db/server-client";
 import { signOut } from "@/features/auth/actions";
 import { AcceptInviteForm } from "./AcceptInviteForm";
 import { SubmitButton } from "@/components/SubmitButton";
-import { SignOutIcon } from "@/core/ui/icons";
+import { SignInIcon, SignOutIcon } from "@/core/ui/icons";
+import { Button } from "@/components/Button";
 
 function ExpiredInviteNotice() {
   return (
@@ -15,12 +15,9 @@ function ExpiredInviteNotice() {
         Ask whoever invited you to send a new invitation, or sign in if you already have an
         account.
       </p>
-      <Link
-        href="/login"
-        className="mt-1 border-[1.5px] border-ink px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.98]"
-      >
+      <Button variant="secondary" icon={SignInIcon} href="/login" className="mt-1">
         Go to sign in
-      </Link>
+      </Button>
     </div>
   );
 }
@@ -66,11 +63,7 @@ export default async function AcceptInvitePage() {
           one, or sign in with a different account.
         </p>
         <form action={signOut}>
-          <SubmitButton
-            icon={SignOutIcon}
-            pendingLabel="Signing out…"
-            className="mt-1 border-[1.5px] border-ink px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.98]"
-          >
+          <SubmitButton variant="secondary" icon={SignOutIcon} pendingLabel="Signing out…" className="mt-1">
             Sign out
           </SubmitButton>
         </form>

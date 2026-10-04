@@ -18,6 +18,7 @@ import {
   ownerNotificationKeys,
   subscriptionReminderStage,
   subscriptionReminderStatus,
+  whatsappCreditCycle,
 } from "./rules";
 
 type Client = SupabaseClient<Database>;
@@ -156,7 +157,7 @@ async function discoverOwnerNotificationsForSettings(
       .in("organization_id", organizationIds),
     supabase
       .from("whatsapp_credit_balances")
-      .select("organization_id, balance, purchased_total")
+      .select("organization_id, balance, purchased_total, used_total")
       .in("organization_id", organizationIds),
     supabase
       .from("owner_activity_state")
@@ -307,16 +308,13 @@ async function discoverOwnerNotificationsForSettings(
 
     if (wants("whatsapp_credits_low")) {
       if (!setting.low_credit_alerts_enabled) bump(summary, "AUTOMATION_DISABLED");
-      else if (accountExpired || !subscription || !balance) bump(summary, "ACCOUNT_INELIGIBLE");
+      else if (accountExpired || !subscription || !balance || whatsappCreditCycle(balance) === 0) bump(summary, "ACCOUNT_INELIGIBLE");
       else {
-        const thresholds = setting.low_credit_thresholds?.length
-          ? setting.low_credit_thresholds
-          : [...DEFAULT_CREDIT_THRESHOLDS];
-        const threshold = currentCreditThreshold(balance.balance, thresholds);
+        const threshold = currentCreditThreshold(balance.balance, DEFAULT_CREDIT_THRESHOLDS);
         if (threshold === null) bump(summary, "NOT_DUE");
         else {
           summary.candidates += 1;
-          const creditCycle = balance.purchased_total;
+          const creditCycle = whatsappCreditCycle(balance);
           const job = makeJob({
             type: "whatsapp_credits_low",
             organizationId: organization.id,

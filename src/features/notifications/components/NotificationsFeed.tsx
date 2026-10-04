@@ -1,5 +1,6 @@
 "use client";
 
+import { ChevronIcon } from "@/core/ui/icons";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { AsyncButton } from "@/components/AsyncButton";
@@ -189,11 +190,7 @@ export function NotificationsFeed({
       {loadError ? <p className="text-[11.5px] leading-relaxed text-accent">{loadError}</p> : null}
 
       {cursor !== null ? (
-        <AsyncButton
-          pendingLabel="Loading…"
-          className="self-center border-[1.5px] border-ink px-4 py-2 text-[11px] font-bold uppercase tracking-[0.1em] transition hover:bg-ink hover:text-hi"
-          onClick={handleLoadMore}
-        >
+        <AsyncButton variant="secondary" size="sm" icon={ChevronIcon} pendingLabel="Loading…" className="self-center" onClick={handleLoadMore}>
           Load more
         </AsyncButton>
       ) : entries.length > 0 && !q && filter === "all" ? (

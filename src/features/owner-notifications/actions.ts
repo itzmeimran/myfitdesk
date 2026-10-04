@@ -108,7 +108,7 @@ export async function triggerOwnerNotificationForDevelopment(
     .maybeSingle();
   const { data: balance } = await supabase
     .from("whatsapp_credit_balances")
-    .select("balance, purchased_total")
+    .select("balance, purchased_total, used_total")
     .eq("organization_id", ctx.organization.id)
     .maybeSingle();
 
@@ -135,7 +135,7 @@ export async function triggerOwnerNotificationForDevelopment(
   if (type === "whatsapp_credits_low") {
     Object.assign(payload, {
       threshold: 20,
-      creditCycle: balance?.purchased_total ?? 0,
+      creditCycle: balance ? Math.max(balance.purchased_total, balance.balance + balance.used_total) : 0,
       observedBalance: balance?.balance ?? 0,
     });
   }

@@ -3,26 +3,24 @@
 import { useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { SaleIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
+import { Button, type ButtonStyleProps } from "@/components/Button";
 import { SaleForm } from "./SaleForm";
 import type { ProductRow } from "../queries";
 
-const DEFAULT_TRIGGER =
-  "flex min-h-[46px] flex-1 items-center justify-center gap-2 border-[1.5px] border-line bg-transparent text-[12px] font-bold text-ink hover:border-ink";
-
-export function SaleSheet({ product, className }: { product: ProductRow; className?: string }) {
+export function SaleSheet({
+  product,
+  variant = "secondary",
+  size,
+  fullWidth,
+  className,
+}: ButtonStyleProps & { product: ProductRow }) {
   const [open, setOpen] = useState(false);
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className={className ?? DEFAULT_TRIGGER}
-      >
-        <SaleIcon size={ICON_SIZE.button} aria-hidden />
+      <Button variant={variant} size={size} fullWidth={fullWidth} className={className} icon={SaleIcon} onClick={() => setOpen(true)}>
         Sell
-      </button>
+      </Button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Stock out" title="Record a sale">
         <SaleForm product={product} onSuccess={() => setOpen(false)} />

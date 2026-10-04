@@ -1,4 +1,5 @@
 import { createClient } from "@/core/db/server-client";
+import { Button } from "@/components/Button";
 import {
   listBulkReminderCandidates,
   summarizeBulkCandidates,
@@ -19,7 +20,7 @@ import { WHATSAPP_TEMPLATES } from "@/features/whatsapp/templates";
 import { TemplatesEditor } from "@/features/communications/components/TemplatesEditor";
 import { BroadcastWorkspace } from "@/features/communications/components/broadcast/BroadcastWorkspace";
 import type { BulkReminderCategory } from "@/core/membership/status";
-import { WarningIcon } from "@/core/ui/icons";
+import { RefreshIcon, WarningIcon } from "@/core/ui/icons";
 import { EmptyState } from "@/components/EmptyState";
 import { SectionHeading } from "@/components/SectionHeading";
 import { getLiveWhatsAppTemplateCatalog, type LiveWhatsAppTemplate } from "@/features/whatsapp/live-templates";
@@ -139,12 +140,9 @@ export async function BulkMessagesTab({
         <WarningIcon size={26} className="text-accent" aria-hidden />
         <span className="font-display text-base">Broadcasts could not be loaded</span>
         <p className="max-w-sm text-[12px] text-mute">{result.error}</p>
-        <a
-          href="/dashboard/whatsapp?tab=bulk"
-          className="press-scale mt-1 flex min-h-[42px] items-center justify-center border-[1.5px] border-ink px-5 text-[12px] font-bold text-ink hover:bg-ink hover:text-paper"
-        >
+        <Button variant="secondary" icon={RefreshIcon} href="/dashboard/whatsapp?tab=bulk" native className="mt-1">
           Retry
-        </a>
+        </Button>
       </div>
     );
   }

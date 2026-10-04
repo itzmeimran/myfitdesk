@@ -3,9 +3,9 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { deleteProduct } from "../actions";
-import { ButtonLabel } from "@/components/ButtonLabel";
-import { DeleteIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
+import { Button } from "@/components/Button";
+import { IconButton } from "@/components/IconButton";
+import { CancelIcon, DeleteIcon } from "@/core/ui/icons";
 
 /** Permanent deletion is offered only for a zero-stock product with no
  * movements. The database repeats that check; anything historical is
@@ -14,7 +14,7 @@ export function DeleteProductButton({
   productId,
   productName,
   listHref,
-  className = "flex min-h-[38px] items-center gap-1.5 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-accent hover:text-accent active:scale-[0.97]",
+  className,
   iconOnly = false,
 }: {
   productId: string;
@@ -48,16 +48,12 @@ export function DeleteProductButton({
   }
 
   if (!confirming) {
-    return (
-      <button
-        type="button"
-        onClick={() => setConfirming(true)}
-        className={className}
-        aria-label={iconOnly ? `Delete ${productName}` : undefined}
-      >
-        <DeleteIcon size={ICON_SIZE.button} aria-hidden />
-        {iconOnly ? null : "Delete"}
-      </button>
+    return iconOnly ? (
+      <IconButton icon={DeleteIcon} label={`Delete ${productName}`} variant="danger" className={className} onClick={() => setConfirming(true)} />
+    ) : (
+      <Button variant="danger" size="sm" icon={DeleteIcon} className={className} onClick={() => setConfirming(true)}>
+        Delete
+      </Button>
     );
   }
 
@@ -69,27 +65,21 @@ export function DeleteProductButton({
       </p>
       {error ? <p className="text-[11.5px] font-medium text-accent">{error}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          onClick={onDelete}
-          disabled={pending}
-          className="flex items-center gap-1.5 bg-accent px-3 py-2 text-[10.5px] font-bold uppercase tracking-[0.08em] text-paper transition hover:bg-ink active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
-        >
-          <ButtonLabel icon={DeleteIcon} pending={pending}>
-            {pending ? "Deleting…" : "Permanently delete"}
-          </ButtonLabel>
-        </button>
-        <button
-          type="button"
+        <Button variant="primary" size="sm" icon={DeleteIcon} onClick={onDelete} pending={pending} pendingLabel="Deleting…">
+          Permanently delete
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={CancelIcon}
           onClick={() => {
             setConfirming(false);
             setError(null);
           }}
           disabled={pending}
-          className="border-[1.5px] border-line px-3 py-2 text-[10.5px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-ink hover:text-ink disabled:opacity-60"
         >
           Keep it
-        </button>
+        </Button>
       </div>
     </div>
   );

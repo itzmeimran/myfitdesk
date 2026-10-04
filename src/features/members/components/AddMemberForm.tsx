@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
 
 
@@ -21,9 +22,9 @@ import { Toggle } from "@/components/Toggle";
 import { Avatar } from "@/components/Avatar";
 import { CameraCaptureSheet } from "@/components/CameraCaptureSheet";
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL, ID_CARD_ACCEPT } from "@/core/storage/avatar-limits";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import {
   AddMemberIcon,
+  BackIcon,
   UploadImageIcon,
   CameraIcon,
   ConfirmIcon,
@@ -505,39 +506,21 @@ export function AddMemberForm({
           </p>
           <div className="mt-2 flex w-full flex-col gap-2">
             {welcomeUrl ? (
-              <a
-                href={welcomeUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="press-scale flex items-center justify-center gap-2 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
-              >
-                <WhatsAppIcon size={ICON_SIZE.button} aria-hidden />
+              <Button variant="secondary" icon={WhatsAppIcon} href={welcomeUrl} target="_blank">
                 Open welcome message
-              </a>
+              </Button>
             ) : null}
             {memberId ? (
-              <Link
-                href={`/dashboard/members/${memberId}${branchSuffix}`}
-                className="press-scale flex items-center justify-center gap-2 bg-ink py-3 text-[13px] font-bold text-hi"
-              >
-                <MembersIcon size={ICON_SIZE.button} aria-hidden />
+              <Button variant="primary" icon={MembersIcon} href={`/dashboard/members/${memberId}${branchSuffix}`}>
                 View profile
-              </Link>
+              </Button>
             ) : null}
-            <button
-              type="button"
-              onClick={resetForAnother}
-              className="press-scale flex items-center justify-center gap-2 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
-            >
-              <AddMemberIcon size={ICON_SIZE.button} aria-hidden />
+            <Button variant="secondary" icon={AddMemberIcon} onClick={resetForAnother}>
               Add another member
-            </button>
-            <Link
-              href={`/dashboard/members${branchSuffix}`}
-              className="py-1 text-[11.5px] font-bold text-accent transition-colors hover:text-ink"
-            >
+            </Button>
+            <Button variant="text" size="sm" icon={BackIcon} href={`/dashboard/members${branchSuffix}`}>
               Back to members
-            </Link>
+            </Button>
           </div>
         </div>
       </div>
@@ -550,22 +533,12 @@ export function AddMemberForm({
       <div className="flex flex-wrap items-center gap-3">
         <Avatar url={avatarPreviewUrl} name={fullName || "?"} size={52} />
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <button
-            type="button"
-            onClick={() => setAvatarCameraOpen(true)}
-            className="flex items-center gap-2 text-[11.5px] font-bold text-accent"
-          >
-            <CameraIcon size={ICON_SIZE.button} aria-hidden />
+          <Button variant="text" size="sm" icon={CameraIcon} onClick={() => setAvatarCameraOpen(true)}>
             Take photo
-          </button>
-          <button
-            type="button"
-            onClick={() => avatarInputRef.current?.click()}
-            className="flex items-center gap-2 text-[11.5px] font-bold text-accent"
-          >
-            <UploadImageIcon size={ICON_SIZE.button} aria-hidden />
+          </Button>
+          <Button variant="text" size="sm" icon={UploadImageIcon} onClick={() => avatarInputRef.current?.click()}>
             {avatarPreviewUrl ? "Change photo" : "Upload photo"}
-          </button>
+          </Button>
         </div>
         <input
           ref={avatarInputRef}
@@ -901,18 +874,16 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
         : `Add member · collect ${formatMinor(totalMinor, currency)}`;
 
   const submitButton = (
-    <button
+    <Button
       type="submit"
-      disabled={pending}
-      className="press-scale flex w-full items-center justify-center bg-hi py-3.5 text-[13px] font-bold text-ink disabled:pointer-events-none disabled:opacity-60"
+      variant="primary"
+      fullWidth
+      icon={!selectedPlan || method === "pay_later" ? AddMemberIcon : CardIcon}
+      pending={pending}
+      pendingLabel="Saving…"
     >
-      <ButtonLabel
-        icon={!selectedPlan || method === "pay_later" ? AddMemberIcon : CardIcon}
-        pending={pending}
-      >
-        {pending ? "Saving…" : submitLabel}
-      </ButtonLabel>
-    </button>
+      {submitLabel}
+    </Button>
   );
 
   const form = (
@@ -932,14 +903,9 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
           {summary}
           {errorBanner}
           <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => onCancel?.(currentResult(false))}
-              className="flex flex-1 items-center justify-center gap-2 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
-            >
-              <CancelIcon size={ICON_SIZE.button} aria-hidden />
+            <Button variant="secondary" icon={CancelIcon} onClick={() => onCancel?.(currentResult(false))} className="flex-1">
               Cancel
-            </button>
+            </Button>
             <div className="flex-[2]">{submitButton}</div>
           </div>
         </div>

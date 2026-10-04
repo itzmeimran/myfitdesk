@@ -5,9 +5,8 @@ import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/Sheet";
 import { markLeadLost } from "../actions";
 import { LOST_REASONS, type LostReasonValue } from "../labels";
-import { ButtonLabel } from "@/components/ButtonLabel";
+import { Button } from "@/components/Button";
 import { ConfirmIcon } from "@/core/ui/icons";
-import { BTN_PRIMARY } from "@/core/ui/button-styles";
 
 /**
  * Phase 6: "Lost" never flips straight from the status row — this opens
@@ -96,16 +95,9 @@ export function LostReasonSheet({
           </p>
         ) : null}
 
-        <button
-          type="button"
-          onClick={submit}
-          disabled={pending}
-          className={`${BTN_PRIMARY} w-full min-h-[46px] py-3 text-[12px] uppercase tracking-[0.12em]`}
-        >
-          <ButtonLabel icon={ConfirmIcon} pending={pending}>
-            {pending ? "Saving…" : "Mark lost"}
-          </ButtonLabel>
-        </button>
+        <Button variant="primary" fullWidth icon={ConfirmIcon} onClick={submit} pending={pending} pendingLabel="Saving…">
+          Mark lost
+        </Button>
       </div>
     </Sheet>
   );

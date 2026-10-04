@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
 import { DatePicker } from "@/components/DatePicker";
 
@@ -8,7 +9,6 @@ import { sellMembership, type SellMembershipState } from "@/features/subscriptio
 import type { PlanRow } from "@/features/subscriptions/queries";
 import { todayIsoDate, formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { formatMinor } from "@/core/money/format";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { RequiredMark } from "@/components/RequiredMark";
 import { RenewIcon } from "@/core/ui/icons";
 
@@ -203,15 +203,17 @@ size="field" />
           replayed request can't skip the confirmation. */}
       {confirmed ? <input type="hidden" name="confirmSupersede" value="1" /> : null}
 
-      <button
+      <Button
         type="submit"
-        disabled={pending || (toCancel.length > 0 && !confirmed)}
-        className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
+        variant="primary"
+        fullWidth
+        icon={RenewIcon}
+        disabled={toCancel.length > 0 && !confirmed}
+        pending={pending}
+        pendingLabel={pendingLabel}
       >
-        <ButtonLabel icon={RenewIcon} pending={pending}>
-          {pending ? pendingLabel : toCancel.length > 0 ? "Confirm and sell" : submitLabel}
-        </ButtonLabel>
-      </button>
+        {toCancel.length > 0 ? "Confirm and sell" : submitLabel}
+      </Button>
     </form>
   );
 }

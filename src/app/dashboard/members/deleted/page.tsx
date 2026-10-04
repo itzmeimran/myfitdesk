@@ -60,11 +60,7 @@ export default async function DeletedMembersPage({
               </div>
               <form action={restoreMember}>
                 <input type="hidden" name="memberId" value={m.id} />
-                <SubmitButton
-                  icon={RestoreIcon}
-                  pendingLabel="Restoring…"
-                  className="flex-shrink-0 border-[1.5px] border-ink px-3 py-2 text-[11px] font-bold uppercase tracking-[0.08em] text-ink transition hover:bg-ink hover:text-hi disabled:pointer-events-none disabled:opacity-60"
-                >
+                <SubmitButton variant="secondary" size="sm" icon={RestoreIcon} pendingLabel="Restoring…">
                   Restore
                 </SubmitButton>
               </form>

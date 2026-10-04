@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { Button } from "@/components/Button";
 import Link from "next/link";
 import { getSessionContext, type SessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
@@ -12,7 +13,7 @@ import {
   EMPTY_REVENUE,
 } from "@/features/dashboard/queries";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { NextIcon, WhatsAppIcon, CallIcon, RenewIcon, MembersIcon } from "@/core/ui/icons";
+import { NextIcon, WhatsAppIcon, CallIcon, RenewIcon, MembersIcon, AddMemberIcon } from "@/core/ui/icons";
 import { relativeDayLabel } from "@/features/expiry-watch/message";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { CollectedCard } from "@/features/dashboard/components/CollectedCard";
@@ -25,6 +26,8 @@ import { listNotifications } from "@/features/notifications/queries";
 import { getLeadsPipelineSnapshot, EMPTY_LEADS_PIPELINE } from "@/features/leads/queries";
 import { LeadsPipelineCard } from "@/features/leads/components/LeadsPipelineCard";
 import { WhatsAppCreditsCard } from "@/features/whatsapp/components/WhatsAppCreditsCard";
+import { hasWhatsAppCredits, whatsappCreditReminder } from "@/features/whatsapp/overview-credits";
+import { WhatsAppCreditReminder } from "@/features/whatsapp/components/WhatsAppCreditReminder";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { SkelBlock, SkelTileGrid, SkelRows } from "@/features/dashboard/components/Skeleton";
 import { displayName } from "@/core/text/display-name";
@@ -157,6 +160,12 @@ async function OverviewStats({
     branchSuffix,
     pendingPaymentsCount: revenue.pendingCount,
   });
+  const whatsappCredits = {
+    balance: alertData.whatsappCredits,
+    purchasedTotal: alertData.whatsappPurchasedTotal,
+    usedTotal: alertData.whatsappUsedTotal,
+  };
+  const creditReminder = whatsappCreditReminder(whatsappCredits, ctx.role);
 
   // Runs after the batch above rather than inside it: which payments need
   // enriching (member/amount/method/status) is only known once `activity`
@@ -205,6 +214,7 @@ async function OverviewStats({
   ];
   return (
     <>
+      <WhatsAppCreditReminder organizationId={ctx.organization.id} userId={ctx.userId} reminder={creditReminder} />
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {tiles.map((t) => (
           <Link
@@ -241,12 +251,12 @@ async function OverviewStats({
         <LeadsPipelineCard snapshot={leadsPipeline} href={`/dashboard/leads${branchSuffix}`} />
       ) : null}
 
-      {/* Only once this gym has actually bought WhatsApp credits — see the
-          component's own doc comment. */}
-      {alertData.whatsappPurchasedTotal > 0 ? (
+      {/* Granted trial credits and prior usage qualify too. */}
+      {showFinancials && hasWhatsAppCredits(whatsappCredits) ? (
         <WhatsAppCreditsCard
           balance={alertData.whatsappCredits}
           purchasedTotal={alertData.whatsappPurchasedTotal}
+          usedTotal={alertData.whatsappUsedTotal}
           mode={alertData.whatsappMode}
           href="/dashboard/whatsapp"
         />
@@ -258,12 +268,9 @@ async function OverviewStats({
           <p className="max-w-xs text-[13px] leading-relaxed text-mute">
             Add your first member to start tracking memberships, payments and renewals.
           </p>
-          <Link
-            href={`/dashboard/members${branchSuffix}`}
-            className="mt-1 border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98]"
-          >
+          <Button variant="primary" icon={AddMemberIcon} href={`/dashboard/members${branchSuffix}`} className="mt-1">
             Add a member
-          </Link>
+          </Button>
         </div>
       ) : (
         <>
@@ -513,6 +520,7 @@ export default async function OverviewPage({
         subscriptions={[
           { table: "payments", filter: `branch_id=eq.${branchId}` },
           { table: "member_subscriptions", filter: `branch_id=eq.${branchId}` },
+          { table: "whatsapp_credit_balances", filter: `organization_id=eq.${ctx.organization.id}` },
         ]}
       />
       <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -527,7 +535,9 @@ export default async function OverviewPage({
         <AddPaymentGlobalSheet
           canRecord={ctx.paymentPermissions.canRecord}
           label="New Payment"
-          className="self-end flex-shrink-0 border-none bg-ink px-3 py-2.5 text-[11px] font-bold uppercase tracking-[0.08em] text-hi sm:self-auto"
+          variant="primary"
+          size="sm"
+          className="self-end sm:self-auto"
         />
       </div>
 

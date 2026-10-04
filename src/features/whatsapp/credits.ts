@@ -79,7 +79,7 @@ export async function getWhatsAppCreditRates(supabase: SupabaseClient<Database>)
 
 export type ConsumeCreditsResult =
   | { ok: true; balance: number }
-  | { ok: false; error: string; insufficientCredits: boolean };
+  | { ok: false; error: string; insufficientCredits: boolean; automationDisabled?: boolean };
 
 /**
  * Atomically deducts one message's worth of credits, keyed to that
@@ -113,6 +113,9 @@ export async function consumeWhatsAppCredits(
 
   if (error) {
     if (isMissingFunctionError(error)) return { ok: true, balance: 0 };
+    if (error.code === "23514" && error.message.includes("WhatsApp automation is off")) {
+      return { ok: false, error: "WhatsApp automation is off. Add credits, then turn automation back on.", insufficientCredits: false, automationDisabled: true };
+    }
     if (error.message.includes("Insufficient WhatsApp credits")) {
       return {
         ok: false,

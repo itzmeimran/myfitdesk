@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { ConfirmIcon } from "@/core/ui/icons";
+import { Button } from "@/components/Button";
 import { getAutoPayView } from "@/features/billing/autopay-queries";
 import { AutoPayPanel } from "@/features/billing/components/AutoPayPanel";
 import { PageHeader } from "@/components/PageHeader";
@@ -514,9 +516,9 @@ export default async function BillingPage({
                       <BillingCheckoutButton packageId={renewalPackage.id} label="Renew plan" variant="primary" />
                     )
                   ) : (
-                    <button type="button" disabled className="w-full border-[1.5px] border-ink bg-sand py-3 text-[12.5px] font-bold text-ink">
+                    <Button variant="secondary" fullWidth icon={ConfirmIcon} disabled>
                       Current plan
-                    </button>
+                    </Button>
                   )}
                 </div>
               </div>

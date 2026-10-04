@@ -1,9 +1,8 @@
 "use client";
 
 import { Sheet } from "@/components/Sheet";
-import { ButtonLabel } from "@/components/ButtonLabel";
-import { BTN_DANGER, BTN_PRIMARY, BTN_SECONDARY } from "@/core/ui/button-styles";
-import type { IconType } from "@/core/ui/icons";
+import { Button } from "@/components/Button";
+import { CancelIcon, type IconType } from "@/core/ui/icons";
 
 /**
  * "Are you sure?" for an action that can't be quietly undone — deleting an
@@ -39,7 +38,8 @@ export function ConfirmSheet({
   pendingLabel: string;
   cancelLabel?: string;
   tone?: "danger" | "primary";
-  icon?: IconType;
+  /** The icon that matches `confirmLabel` — Delete is the bin, Cancel the X. */
+  icon: IconType;
   pending?: boolean;
   confirmDisabled?: boolean;
   onConfirm: () => void;
@@ -48,19 +48,26 @@ export function ConfirmSheet({
     <Sheet open={open} onClose={onClose} eyebrow={eyebrow} title={title}>
       <div className="text-[12.5px] leading-relaxed text-mute">{children}</div>
       <div className="mt-1 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <button type="button" onClick={onClose} disabled={pending} className={`${BTN_SECONDARY} sm:min-w-[120px]`}>
-          {cancelLabel}
-        </button>
-        <button
-          type="button"
-          onClick={onConfirm}
-          disabled={pending || confirmDisabled}
-          className={`${tone === "danger" ? BTN_DANGER : BTN_PRIMARY} sm:min-w-[150px]`}
+        <Button
+          variant="secondary"
+          icon={CancelIcon}
+          onClick={onClose}
+          disabled={pending}
+          className="sm:min-w-[120px]"
         >
-          <ButtonLabel icon={icon} pending={pending}>
-            {pending ? pendingLabel : confirmLabel}
-          </ButtonLabel>
-        </button>
+          {cancelLabel}
+        </Button>
+        <Button
+          variant={tone}
+          icon={icon}
+          onClick={onConfirm}
+          disabled={confirmDisabled}
+          pending={pending}
+          pendingLabel={pendingLabel}
+          className="sm:min-w-[150px]"
+        >
+          {confirmLabel}
+        </Button>
       </div>
     </Sheet>
   );

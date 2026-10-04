@@ -8,7 +8,6 @@ import { ExpensesBoard } from "@/features/expenses/components/ExpensesBoard";
 import { AddExpenseSheet } from "@/features/expenses/components/AddExpenseSheet";
 import { MonthNav } from "@/components/MonthNav";
 import { PageHeader } from "@/components/PageHeader";
-import { BTN_PRIMARY } from "@/core/ui/button-styles";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { isValidMonthIso, clampMonthIso, lastDayOfMonthIso, monthLabelFromIso } from "@/core/dates/month";
 import { listStaffDirectory } from "@/features/staff/queries";
@@ -100,7 +99,7 @@ export default async function ExpensesPage({
         subtitle={summary}
         actions={
           <>
-            <AddExpenseSheet label="Record expense" className={BTN_PRIMARY} staffOptions={staffOptions} />
+            <AddExpenseSheet label="Record expense" variant="primary" staffOptions={staffOptions} />
             <MonthNav monthIso={monthIso} maxMonthIso={currentMonthIso} hrefBase={base} ariaLabel="Expenses month" />
           </>
         }

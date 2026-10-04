@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "@/components/Button";
 import { DatePicker } from "@/components/DatePicker";
 
 
@@ -6,6 +7,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Select } from "@/components/Select";
 import { ICON_SIZE } from "@/core/ui/icon-size";
+import { CancelIcon, FilterIcon } from "@/core/ui/icons";
 
 const DATE_INPUT_CLASS =
   "min-h-[36px] w-full min-w-0 border-[1.5px] border-line bg-paper px-2 text-[12px] focus:border-ink focus:outline-none";
@@ -203,17 +205,12 @@ size="field" />
           ) : null}
 
           <div className="flex items-center justify-between gap-2 border-t border-line pt-3">
-            <button type="button" onClick={clearAll} className="text-[11px] font-bold text-mute hover:text-ink">
+            <Button variant="text" size="sm" icon={CancelIcon} onClick={clearAll}>
               Clear all
-            </button>
-            <button
-              type="button"
-              onClick={apply}
-              disabled={isPending}
-              className="bg-ink px-3 py-1.5 text-[11px] font-bold text-paper transition-colors hover:bg-accent disabled:opacity-60"
-            >
+            </Button>
+            <Button variant="primary" size="sm" icon={FilterIcon} onClick={apply} pending={isPending}>
               Apply filters
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}

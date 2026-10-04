@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
 import { DatePicker } from "@/components/DatePicker";
 
@@ -9,8 +10,7 @@ import {
   voidRecordedPayment,
   type ManagePaymentState,
 } from "@/features/payments/actions";
-import { ButtonLabel } from "@/components/ButtonLabel";
-import { EditIcon, RejectIcon } from "@/core/ui/icons";
+import { EditIcon, RejectIcon, SaveIcon } from "@/core/ui/icons";
 
 const initialState: ManagePaymentState = { error: null };
 
@@ -139,13 +139,9 @@ size="field" />
             <textarea name="reason" required minLength={3} placeholder="Reason for correction *" className={`${FIELD} min-h-20 resize-y`} />
             {editState.error ? <p className="fade-in text-[11.5px] font-medium text-accent">{editState.error}</p> : null}
             {editState.ok ? <p className="fade-in text-[11.5px] font-medium text-positive">Payment corrected. The previous values remain in the audit trail.</p> : null}
-            <button
-              type="submit"
-              disabled={editPending}
-              className="press-scale flex items-center justify-center bg-ink py-2.5 text-[12px] font-bold text-paper transition-colors duration-150 hover:bg-ink/85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:pointer-events-none disabled:opacity-60"
-            >
-              <ButtonLabel icon={EditIcon} pending={editPending}>{editPending ? "Saving…" : "Save correction"}</ButtonLabel>
-            </button>
+            <Button type="submit" variant="primary" icon={SaveIcon} pending={editPending} pendingLabel="Saving…">
+              Save correction
+            </Button>
           </form>
         </Collapsible>
       ) : null}
@@ -161,13 +157,9 @@ size="field" />
             <textarea name="reason" required minLength={3} placeholder="Reason for voiding *" className={`${FIELD} min-h-20 resize-y`} />
             {voidState.error ? <p className="fade-in text-[11.5px] font-medium text-accent">{voidState.error}</p> : null}
             {voidState.ok ? <p className="fade-in text-[11.5px] font-medium text-positive">Payment voided.</p> : null}
-            <button
-              type="submit"
-              disabled={voidPending}
-              className="press-scale flex items-center justify-center bg-accent py-2.5 text-[12px] font-bold text-paper transition-colors duration-150 hover:bg-accent/85 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-60"
-            >
-              <ButtonLabel icon={RejectIcon} pending={voidPending}>{voidPending ? "Voiding…" : "Void payment"}</ButtonLabel>
-            </button>
+            <Button type="submit" variant="danger" icon={RejectIcon} pending={voidPending} pendingLabel="Voiding…">
+              Void payment
+            </Button>
           </form>
         </Collapsible>
       ) : null}

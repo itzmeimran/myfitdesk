@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useMemo, useState } from "react";
 import { APP_TIME_ZONE, zonedDayIso } from "@/core/dates/timezone";
 import { AsyncButton } from "@/components/AsyncButton";
@@ -9,6 +10,7 @@ import { Select } from "@/components/Select";
 import { FOCUS_RING } from "@/core/ui/button-styles";
 import {
   AuditLogIcon,
+  CancelIcon,
   ChevronIcon,
   PaymentsIcon,
   PlansIcon,
@@ -222,17 +224,18 @@ export function AuditLogList({
             Showing <strong className="font-bold text-ink">{filtered.length}</strong> of {entries.length} loaded events
           </span>
           {filtersActive ? (
-            <button
-              type="button"
+            <Button
+              variant="text"
+              size="sm"
+              icon={CancelIcon}
               onClick={() => {
                 setQuery("");
                 setArea("all");
                 setAction("all");
               }}
-              className={`text-[11.5px] font-bold text-accent transition-colors hover:text-ink ${FOCUS_RING}`}
             >
               Clear filters
-            </button>
+            </Button>
           ) : null}
         </div>
       </div>
@@ -271,8 +274,10 @@ export function AuditLogList({
       {cursor !== null ? (
         <div className="flex flex-col items-center gap-2">
           <AsyncButton
+            variant="secondary"
+            size="sm"
+            icon={AuditLogIcon}
             pendingLabel="Loading…"
-            className="border-[1.5px] border-ink px-4 py-2 text-[11px] font-bold uppercase tracking-[0.1em] transition hover:bg-ink hover:text-hi"
             onClick={async () => {
               const result = await loadMoreAuditLog(cursor);
               if ("error" in result) {

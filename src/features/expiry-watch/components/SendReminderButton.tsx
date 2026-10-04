@@ -1,10 +1,10 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { sendExpiryWatchReminder } from "@/features/expiry-watch/actions";
 import { useToast } from "@/components/Toast";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { WhatsAppIcon, ConfirmIcon } from "@/core/ui/icons";
 
 /**
@@ -61,15 +61,8 @@ export function SendReminderButton({
   }
 
   return (
-    <button
-      type="button"
-      onClick={handleClick}
-      disabled={pending}
-      className="flex flex-shrink-0 items-center gap-1.5 border-[1.5px] border-ink px-3 py-2 text-[11px] font-bold text-ink transition-colors hover:bg-ink hover:text-paper disabled:pointer-events-none disabled:opacity-60"
-    >
-      <ButtonLabel icon={WhatsAppIcon} pending={pending}>
-        {pending ? "Sending…" : "Send"}
-      </ButtonLabel>
-    </button>
+    <Button variant="secondary" size="sm" icon={WhatsAppIcon} onClick={handleClick} pending={pending} pendingLabel="Sending…">
+      Send
+    </Button>
   );
 }

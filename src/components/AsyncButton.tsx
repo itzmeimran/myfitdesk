@@ -1,9 +1,8 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import type { IconType } from "@/core/ui/icons";
-import { FOCUS_RING } from "@/core/ui/button-styles";
-import { ButtonLabel } from "./ButtonLabel";
+import type { ButtonSize } from "@/core/ui/button-styles";
+import { Button, type ButtonLook } from "./Button";
 
 /**
  * Pending/disabled/prevent-double-submit for an *imperative* async call —
@@ -45,27 +44,34 @@ export function AsyncButton({
   children,
   disabled,
   type = "button",
-  icon,
-}: {
+  size,
+  fullWidth,
+  ...look
+}: ButtonLook & {
   onClick: () => Promise<void>;
   pendingLabel: string;
-  className: string;
+  /** Layout only once `variant` is set; the whole look until then. */
+  className?: string;
   children: React.ReactNode;
   disabled?: boolean;
   type?: "button" | "submit";
-  icon?: IconType;
+  size?: ButtonSize;
+  fullWidth?: boolean;
 }) {
   const { run, pending } = useAsyncAction(onClick);
   return (
-    <button
+    <Button
       type={type}
-      disabled={disabled || pending}
+      {...look}
+      size={size}
+      fullWidth={fullWidth}
+      pending={pending}
+      pendingLabel={pendingLabel}
+      disabled={disabled}
       onClick={() => run()}
-      className={`press-scale inline-flex items-center justify-center ${className} disabled:pointer-events-none disabled:opacity-60 ${FOCUS_RING}`}
+      className={className}
     >
-      <ButtonLabel icon={icon} pending={pending}>
-        {pending ? pendingLabel : children}
-      </ButtonLabel>
-    </button>
+      {children}
+    </Button>
   );
 }

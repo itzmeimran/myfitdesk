@@ -1,9 +1,8 @@
 "use client";
 
 import { useFormStatus } from "react-dom";
-import type { IconType } from "@/core/ui/icons";
-import { FOCUS_RING } from "@/core/ui/button-styles";
-import { ButtonLabel } from "./ButtonLabel";
+import type { ButtonSize } from "@/core/ui/button-styles";
+import { Button, type ButtonLook } from "./Button";
 
 /**
  * A submit button that shows its own pending state via `useFormStatus`,
@@ -12,42 +11,49 @@ import { ButtonLabel } from "./ButtonLabel";
  * out, archive, confirm/reject payment, revoke invitation. Must render as a
  * descendant of the `<form>` it belongs to.
  *
+ * It is `Button` plus `useFormStatus`: pass `variant`/`size` for the app's
+ * standard look. Call sites that haven't been migrated yet still pass their
+ * own `className` and no `variant`, and get the structural base only.
+ *
  * Pass `icon` (a semantic alias from `@/core/ui/icons`) to get the app's
  * standard "[icon] Label" treatment; the icon slot is swapped for a spinner
  * while pending, so the button keeps its icon column and doesn't reflow.
- *
- * Always `inline-flex items-center justify-center`, so the icon+label pair
- * stays centered inside the button regardless of how wide the button ends
- * up (a `w-full`/`flex-1` call site, a stretched grid cell, …) — this
- * doesn't rely on a browser's default `<button>` text-align. Call sites
- * should not repeat `flex`/`items-center`/`justify-center` in their own
- * `className`; just pass sizing/spacing/color classes.
  */
 export function SubmitButton({
   children,
   pendingLabel,
   className,
-  icon,
   ariaLabel,
-}: {
+  pressed,
+  size,
+  fullWidth,
+  ...look
+}: ButtonLook & {
   children: React.ReactNode;
   pendingLabel: string;
-  className: string;
-  icon?: IconType;
+  /** Layout only once `variant` is set; the whole look until then. */
+  className?: string;
   /** For an icon-only button, whose visible children are a glyph. */
   ariaLabel?: string;
+  /** For one of a set of choices, where exactly one is selected. */
+  pressed?: boolean;
+  size?: ButtonSize;
+  fullWidth?: boolean;
 }) {
   const { pending } = useFormStatus();
   return (
-    <button
+    <Button
       type="submit"
-      disabled={pending}
+      {...look}
+      size={size}
+      fullWidth={fullWidth}
+      pending={pending}
+      pendingLabel={pendingLabel}
       aria-label={ariaLabel}
-      className={`press-scale inline-flex items-center justify-center ${className} disabled:pointer-events-none disabled:opacity-60 ${FOCUS_RING}`}
+      aria-pressed={pressed}
+      className={className}
     >
-      <ButtonLabel icon={icon} pending={pending}>
-        {pending ? pendingLabel : children}
-      </ButtonLabel>
-    </button>
+      {children}
+    </Button>
   );
 }

@@ -13,7 +13,6 @@ import { SubmitButton } from "@/components/SubmitButton";
 import { SectionHeading } from "@/components/SectionHeading";
 import { KpiBand } from "@/components/KpiBand";
 import { formatMinor } from "@/core/money/format";
-import { BTN_PRIMARY, BTN_SECONDARY, BTN_ICON_DANGER } from "@/core/ui/button-styles";
 import {
   ArchiveIcon,
   UnarchiveIcon,
@@ -34,7 +33,6 @@ const TYPE_LABEL: Record<TransactionRow["transaction_type"], string> = {
 /** The three big buttons under the KPI band share one track, so each is the
  * same width and they wrap as whole buttons rather than stretching. */
 const ACTION_ROW = "grid grid-cols-1 gap-2.5 sm:grid-cols-[repeat(auto-fit,minmax(190px,1fr))]";
-const ACTION_BUTTON = "min-h-[52px] w-full text-[13px]";
 
 export function ProductDetailView({
   product,
@@ -123,23 +121,19 @@ export function ProductDetailView({
 
         {isOwner ? (
           <div className="flex flex-wrap items-center gap-2">
-            <EditProductSheet
-              product={product}
-              imageUrl={imageUrl}
-              className={`${BTN_SECONDARY} min-h-[38px] px-3.5 text-[12px]`}
-            />
+            <EditProductSheet product={product} imageUrl={imageUrl} variant="secondary" />
             <form action={setProductStatus}>
               <input type="hidden" name="productId" value={product.id} />
               <input type="hidden" name="status" value={product.status === "active" ? "inactive" : "active"} />
               <SubmitButton
+                variant="secondary"
                 icon={product.status === "active" ? ArchiveIcon : UnarchiveIcon}
                 pendingLabel={product.status === "active" ? "Archiving…" : "Restoring…"}
-                className={`${BTN_SECONDARY} min-h-[38px] px-3.5 text-[12px]`}
               >
                 {product.status === "active" ? "Archive" : "Restore"}
               </SubmitButton>
             </form>
-            {transactions.length === 0 && product.current_stock === 0 ? <DeleteProductButton productId={product.id} productName={product.name} listHref={`/dashboard/inventory${branchSuffix}`} className={`${BTN_ICON_DANGER} h-[38px] w-[38px]`} iconOnly /> : null}
+            {transactions.length === 0 && product.current_stock === 0 ? <DeleteProductButton productId={product.id} productName={product.name} listHref={`/dashboard/inventory${branchSuffix}`} iconOnly /> : null}
           </div>
         ) : null}
       </div>
@@ -174,14 +168,9 @@ export function ProductDetailView({
 
       {canSell || isOwner ? (
         <div className={ACTION_ROW}>
-          {canSell ? <SaleSheet product={product} className={`${BTN_PRIMARY} ${ACTION_BUTTON}`} /> : null}
-          {isOwner ? (
-            <PurchaseSheet
-              product={product}
-              className={`${BTN_SECONDARY} ${ACTION_BUTTON} border-ink hover:bg-ink hover:text-paper`}
-            />
-          ) : null}
-          {isOwner ? <AdjustmentSheet product={product} className={`${BTN_SECONDARY} ${ACTION_BUTTON}`} /> : null}
+          {canSell ? <SaleSheet product={product} variant="primary" fullWidth /> : null}
+          {isOwner ? <PurchaseSheet product={product} variant="secondary" fullWidth /> : null}
+          {isOwner ? <AdjustmentSheet product={product} variant="secondary" fullWidth /> : null}
         </div>
       ) : null}
 

@@ -5,7 +5,7 @@ import { resendConfirmationEmail, type ResendConfirmationState } from "@/app/sig
 import { signOut } from "@/features/auth/actions";
 import { OnboardingProgress } from "@/components/onboarding/OnboardingProgress";
 import { SubmitButton } from "@/components/SubmitButton";
-import { ButtonLabel } from "@/components/ButtonLabel";
+import { Button } from "@/components/Button";
 import { EmailIcon, RefreshIcon, SignOutIcon } from "@/core/ui/icons";
 
 const initialResendState: ResendConfirmationState = { error: null, resent: false };
@@ -75,19 +75,17 @@ export function VerifyEmailScreen({
           {email ? (
             <form action={resendAction} className="flex w-full flex-col items-center gap-2">
               <input type="hidden" name="email" value={email} />
-              <button
+              <Button
                 type="submit"
+                variant="text"
+                size="sm"
+                icon={RefreshIcon}
                 disabled={!canResend}
-                className="flex items-center justify-center text-[11px] font-bold uppercase tracking-[0.12em] text-ink underline decoration-mute3 underline-offset-2 transition hover:text-accent hover:decoration-accent disabled:pointer-events-none disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                pending={resendPending}
+                pendingLabel="Resending…"
               >
-                <ButtonLabel icon={RefreshIcon} pending={resendPending}>
-                  {resendPending
-                    ? "Resending…"
-                    : cooldown > 0
-                      ? `Resend available in ${cooldown}s`
-                      : "Resend email"}
-                </ButtonLabel>
-              </button>
+                {cooldown > 0 ? `Resend available in ${cooldown}s` : "Resend email"}
+              </Button>
               {resendState.resent ? (
                 <p className="text-[11.5px] font-medium text-mute" role="status">
                   Sent — check your inbox.
@@ -106,19 +104,11 @@ export function VerifyEmailScreen({
           </p>
 
           <div className="mt-2 flex w-full flex-col items-center gap-2 border-t-[1.5px] border-line pt-4">
-            <button
-              type="button"
-              onClick={onUseDifferentEmail}
-              className="text-[11px] font-medium text-mute underline decoration-mute3 underline-offset-2 transition hover:text-ink hover:decoration-ink"
-            >
+            <Button variant="text" size="sm" icon={EmailIcon} onClick={onUseDifferentEmail}>
               Use a different email
-            </button>
+            </Button>
             <form action={signOut}>
-              <SubmitButton
-                icon={SignOutIcon}
-                pendingLabel="Signing out…"
-                className="text-[11px] font-medium text-mute transition-colors hover:text-ink"
-              >
+              <SubmitButton variant="text" size="sm" icon={SignOutIcon} pendingLabel="Signing out…">
                 Sign out
               </SubmitButton>
             </form>

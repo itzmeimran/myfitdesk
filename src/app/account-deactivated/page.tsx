@@ -1,9 +1,9 @@
-import Link from "next/link";
 import { createClient } from "@/core/db/server-client";
 import { signOut } from "@/features/auth/actions";
 import { cancelAccountDeletion } from "./actions";
 import { SubmitButton } from "@/components/SubmitButton";
-import { RestoreIcon, SignOutIcon } from "@/core/ui/icons";
+import { BackIcon, RestoreIcon, SignOutIcon } from "@/core/ui/icons";
+import { Button } from "@/components/Button";
 
 /**
  * Reached whenever getSessionContext() sees deletion_requested_at set
@@ -38,31 +38,20 @@ export default async function AccountDeactivatedPage() {
             below.
           </p>
           <form action={cancelAccountDeletion}>
-            <SubmitButton
-              icon={RestoreIcon}
-              pendingLabel="Cancelling…"
-              className="mt-1 border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-hi transition hover:bg-paper hover:text-ink"
-            >
+            <SubmitButton variant="primary" icon={RestoreIcon} pendingLabel="Cancelling…" className="mt-1">
               Cancel deletion request
             </SubmitButton>
           </form>
           <form action={signOut}>
-            <SubmitButton
-              icon={SignOutIcon}
-              pendingLabel="Signing out…"
-              className="mt-1 border-[1.5px] border-line px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-mute transition hover:border-ink hover:text-ink"
-            >
+            <SubmitButton variant="secondary" icon={SignOutIcon} pendingLabel="Signing out…" className="mt-1">
               Sign out
             </SubmitButton>
           </form>
         </>
       ) : (
-        <Link
-          href="/login"
-          className="mt-1 border-[1.5px] border-ink px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-ink transition hover:bg-ink hover:text-hi"
-        >
+        <Button variant="secondary" icon={BackIcon} href="/login" className="mt-1">
           Back to sign in
-        </Link>
+        </Button>
       )}
     </div>
   );

@@ -1,11 +1,11 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { formatBillingDate } from "@/features/billing/access";
 import { getOrganizationSubscription } from "@/features/billing/queries";
 import { OnboardingProgress } from "@/components/onboarding/OnboardingProgress";
-import { ConfirmIcon } from "@/core/ui/icons";
+import { ConfirmIcon, OverviewIcon } from "@/core/ui/icons";
+import { Button } from "@/components/Button";
 
 /**
  * Screen 5 — "Setup Complete". Reached either from the subscription screen's
@@ -60,12 +60,9 @@ export default async function OnboardingCompletePage() {
             ) : null}
           </div>
 
-          <Link
-            href="/dashboard"
-            className="press-scale mt-1 flex w-full items-center justify-center bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink"
-          >
+          <Button variant="primary" fullWidth icon={OverviewIcon} href="/dashboard" className="mt-1">
             Go to dashboard
-          </Link>
+          </Button>
         </div>
       </div>
     </div>

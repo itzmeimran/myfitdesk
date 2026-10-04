@@ -6,7 +6,7 @@ import { Sheet } from "@/components/Sheet";
 import { SectionHeading } from "@/components/SectionHeading";
 import { AddIcon, SearchIcon, NextPageIcon, RefreshIcon, AddMemberIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
-import { ButtonLabel } from "@/components/ButtonLabel";
+import { Button, type ButtonStyleProps } from "@/components/Button";
 import { RecordPaymentForm } from "./RecordPaymentForm";
 import { AddMemberForm } from "@/features/members/components/AddMemberForm";
 import {
@@ -65,14 +65,16 @@ function asLocalPhoneDigits(query: string): string {
 export function AddPaymentGlobalSheet({
   canRecord,
   label = "Add payment",
-  className = "flex-shrink-0 border-none bg-ink px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.1em] text-hi",
+  className,
+  variant = "primary",
+  size,
+  fullWidth,
   stacked = false,
-}: {
+}: ButtonStyleProps & {
   /** Server-resolved capability. Renders nothing when the owner has not
    * granted this staff member permission. */
   canRecord: boolean;
   label?: string;
-  className?: string;
   /** Renders the trigger as icon-over-label instead of icon-beside-label —
    * for the bottom tab bar (P4.3's "New Payment" tab), which needs to look
    * like every other tab in that row rather than like a pill button. Same
@@ -184,14 +186,9 @@ export function AddPaymentGlobalSheet({
           <span className="text-[11px] font-bold leading-none">{label}</span>
         </button>
       ) : (
-        <button
-          type="button"
-          onClick={openSheet}
-          className={`press-scale flex items-center justify-center gap-2 ${className}`}
-        >
-          <AddIcon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />
+        <Button variant={variant} size={size} fullWidth={fullWidth} className={className} icon={AddIcon} onClick={openSheet}>
           {label}
-        </button>
+        </Button>
       )}
 
       {/* The real Add-member form, embedded in its own sheet rather than
@@ -299,16 +296,9 @@ export function AddPaymentGlobalSheet({
                   Nobody on this branch matches &ldquo;{trimmedQuery}&rdquo;. Add them, then take
                   the payment.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => void startAddMember()}
-                  disabled={loadingWizard}
-                  className="flex items-center justify-center gap-2 border-none bg-ink px-4 py-2.5 text-[12px] font-bold uppercase tracking-[0.1em] text-hi disabled:pointer-events-none disabled:opacity-60"
-                >
-                  <ButtonLabel icon={AddMemberIcon} pending={loadingWizard}>
-                    {loadingWizard ? "Opening…" : "Add new member"}
-                  </ButtonLabel>
-                </button>
+                <Button variant="primary" icon={AddMemberIcon} onClick={() => void startAddMember()} pending={loadingWizard} pendingLabel="Opening…">
+                  Add new member
+                </Button>
               </div>
             ) : (
               <div className="flex flex-1 flex-col gap-2.5">
@@ -358,18 +348,18 @@ export function AddPaymentGlobalSheet({
                 <span className="truncate text-[13px] font-bold">{selected.name}</span>
                 <span className="text-[10.5px] text-mute">{selected.phone ?? "no phone"}</span>
               </span>
-              <button
-                type="button"
+              <Button
+                variant="text"
+                size="sm"
+                icon={RefreshIcon}
                 onClick={() => {
                   setSelected(null);
                   setContext(null);
                   setContextError(null);
                 }}
-                className="flex flex-shrink-0 items-center gap-2 text-[11px] font-bold text-accent"
               >
-                <RefreshIcon size={ICON_SIZE.button} aria-hidden />
                 Change
-              </button>
+              </Button>
             </div>
             {context ? (
               <RecordPaymentForm

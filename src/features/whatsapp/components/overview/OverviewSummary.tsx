@@ -1,4 +1,6 @@
 import type { StatusTone } from "../../status-labels";
+import { CardIcon } from "@/core/ui/icons";
+import { Button } from "@/components/Button";
 import type { SystemStatusStep, CreditLevel } from "../../overview-logic";
 import { BUY_CREDITS_HREF } from "../../overview-logic";
 
@@ -75,12 +77,9 @@ export function OverviewSummary({
             </span>
           </div>
           {credits.level !== "healthy" ? (
-            <a
-              href={BUY_CREDITS_HREF}
-              className="press-scale flex min-h-[44px] items-center justify-center bg-accent px-5 text-[12.5px] font-bold text-paper transition-colors hover:bg-paper hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-paper"
-            >
+            <Button variant="primary" icon={CardIcon} href={BUY_CREDITS_HREF} native>
               Buy credits
-            </a>
+            </Button>
           ) : null}
         </div>
       ) : (

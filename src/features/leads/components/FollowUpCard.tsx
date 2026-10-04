@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "@/components/Button";
 import { DatePicker } from "@/components/DatePicker";
 
 
@@ -62,32 +63,18 @@ export function FollowUpCard({ lead, todayIso = todayIsoDate() }: { lead: LeadRo
           <div className="flex flex-shrink-0 gap-1.5">
             <form action={completeFollowUp}>
               <input type="hidden" name="leadId" value={lead.id} />
-              <SubmitButton
-                icon={ConfirmIcon}
-                pendingLabel="…"
-                className="min-h-[34px] border-[1.5px] border-line px-2.5 text-[10.5px] font-bold uppercase tracking-[0.06em] text-ink hover:border-ink"
-              >
+              <SubmitButton variant="secondary" size="sm" icon={ConfirmIcon} pendingLabel="…">
                 Mark complete
               </SubmitButton>
             </form>
-            <button
-              type="button"
-              onClick={() => setRescheduling((v) => !v)}
-              className="press-scale flex min-h-[34px] items-center gap-1.5 border-[1.5px] border-line px-2.5 text-[10.5px] font-bold uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink"
-            >
-              <RenewIcon size={12} aria-hidden />
+            <Button variant="secondary" size="sm" icon={RenewIcon} onClick={() => setRescheduling((v) => !v)}>
               Reschedule
-            </button>
+            </Button>
           </div>
         ) : (
-          <button
-            type="button"
-            onClick={() => setRescheduling((v) => !v)}
-            className="press-scale flex min-h-[34px] flex-shrink-0 items-center gap-1.5 border-[1.5px] border-line px-2.5 text-[10.5px] font-bold uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink"
-          >
-            <RenewIcon size={12} aria-hidden />
+          <Button variant="secondary" size="sm" icon={RenewIcon} onClick={() => setRescheduling((v) => !v)}>
             {lead.follow_up_date ? "Reschedule" : "Schedule"}
-          </button>
+          </Button>
         )}
       </div>
 
@@ -103,10 +90,7 @@ required
 defaultValue={lead.follow_up_date ?? todayIso}
 ariaLabel={"followUpDate"}
 size="field" />
-          <SubmitButton
-            pendingLabel="Saving…"
-            className="min-h-[38px] flex-shrink-0 bg-ink px-3 text-[11px] font-bold uppercase tracking-[0.06em] text-paper hover:bg-accent"
-          >
+          <SubmitButton variant="primary" size="sm" icon={ConfirmIcon} pendingLabel="Saving…">
             Confirm date
           </SubmitButton>
         </form>

@@ -49,11 +49,7 @@ export default async function SetPasswordPage() {
 
         <div className="px-6 pb-6">
           <form action={signOut}>
-            <SubmitButton
-              icon={SignOutIcon}
-              pendingLabel="Signing out…"
-              className="text-[11px] font-medium text-mute transition-colors hover:text-ink"
-            >
+            <SubmitButton variant="text" size="sm" icon={SignOutIcon} pendingLabel="Signing out…">
               Sign out
             </SubmitButton>
           </form>

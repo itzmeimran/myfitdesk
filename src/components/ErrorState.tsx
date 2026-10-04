@@ -17,7 +17,8 @@
  * that means nothing to a gym owner.
  */
 
-import Link from "next/link";
+import { Button } from "@/components/Button";
+import { OverviewIcon, RefreshIcon, type IconType } from "@/core/ui/icons";
 
 export function ErrorState({
   title,
@@ -26,6 +27,7 @@ export function ErrorState({
   onRetry,
   homeHref = "/dashboard",
   homeLabel = "Back to Overview",
+  homeIcon = OverviewIcon,
 }: {
   title: string;
   description: string;
@@ -34,6 +36,8 @@ export function ErrorState({
   onRetry?: () => void;
   homeHref?: string;
   homeLabel?: string;
+  /** The icon that matches `homeLabel`. */
+  homeIcon?: IconType;
 }) {
   return (
     <div className="flex flex-col items-center justify-center gap-5 px-4 py-16 text-center md:py-24">
@@ -51,20 +55,13 @@ export function ErrorState({
 
       <div className="flex w-full max-w-[260px] flex-col gap-2">
         {onRetry ? (
-          <button
-            type="button"
-            onClick={onRetry}
-            className="press-scale flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi"
-          >
+          <Button variant="primary" icon={RefreshIcon} onClick={onRetry}>
             Try again
-          </button>
+          </Button>
         ) : null}
-        <Link
-          href={homeHref}
-          className="press-scale flex items-center justify-center border-[1.5px] border-line bg-paper py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:border-ink"
-        >
+        <Button variant="secondary" icon={homeIcon} href={homeHref}>
           {homeLabel}
-        </Link>
+        </Button>
       </div>
 
       {digest ? (

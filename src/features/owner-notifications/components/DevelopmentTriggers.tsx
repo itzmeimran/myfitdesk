@@ -1,5 +1,7 @@
 "use client";
 
+import { SendIcon } from "@/core/ui/icons";
+import { Button } from "@/components/Button";
 import { useActionState } from "react";
 import {
   triggerOwnerNotificationForDevelopment,
@@ -14,9 +16,9 @@ function Trigger({ type, label }: { type: OwnerNotificationType; label: string }
   return (
     <form action={action} className="flex flex-col gap-1.5">
       <input type="hidden" name="notificationType" value={type} />
-      <button type="submit" disabled={pending} className="press-scale border-[1.5px] border-line px-3 py-2 text-[11px] font-bold hover:border-ink disabled:opacity-50">
-        {pending ? "Queueing…" : label}
-      </button>
+      <Button type="submit" variant="secondary" size="sm" icon={SendIcon} pending={pending} pendingLabel="Queueing…">
+        {label}
+      </Button>
       {state.error ? <span className="text-[10px] text-accent">{state.error}</span> : null}
       {state.queued ? <span className="text-[10px] text-positive">Queued for the worker.</span> : null}
     </form>

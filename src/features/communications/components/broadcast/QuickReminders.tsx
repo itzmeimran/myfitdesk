@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/Button";
+import { FailedIcon, PendingIcon, RenewIcon, type IconType } from "@/core/ui/icons";
 import { useState } from "react";
 import type { BulkReminderCategory } from "@/core/membership/status";
 import {
@@ -15,6 +17,13 @@ const CHIP_LABEL: Record<BulkReminderCategory, string> = {
   due: "Renewal due",
   expiring_soon: "Expiring soon",
   expired: "Expired",
+};
+
+/** The icon that matches each chip's wording. */
+const CHIP_ICON: Record<BulkReminderCategory, IconType> = {
+  due: RenewIcon,
+  expiring_soon: PendingIcon,
+  expired: FailedIcon,
 };
 
 /**
@@ -48,17 +57,18 @@ export function QuickReminders({
         {BULK_CATEGORIES.map((category) => {
           const total = counts[category].total;
           return (
-            <button
+            <Button
               key={category}
-              type="button"
+              variant="secondary"
+              size="sm"
+              icon={CHIP_ICON[category]}
               disabled={total === 0}
               onClick={() => setOpen(category)}
               aria-label={`${BULK_CATEGORY_LABELS[category]}: ${total} ${total === 1 ? "member" : "members"}. Send a reminder`}
-              className="press-scale flex min-h-[36px] items-center gap-2 border-[1.5px] border-line bg-paper px-3 text-[12px] font-bold text-ink transition-colors hover:border-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:pointer-events-none disabled:opacity-50"
             >
               {CHIP_LABEL[category]}
               <span className="font-semibold text-mute">· {total.toLocaleString("en-IN")}</span>
-            </button>
+            </Button>
           );
         })}
       </div>

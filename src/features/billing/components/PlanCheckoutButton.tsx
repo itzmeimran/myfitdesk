@@ -1,6 +1,8 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useState } from "react";
+import { CardIcon } from "@/core/ui/icons";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
 import { PaymentProcessingOverlay } from "@/components/PaymentProcessingOverlay";
@@ -159,18 +161,9 @@ export function PlanCheckoutButton({
             : "Please don't close this window or press back while we confirm it with Razorpay."
         }
       />
-      <button
-        type="button"
-        disabled={pending}
-        onClick={handleClick}
-        className={
-          variant === "primary"
-            ? "press-scale w-full bg-accent py-3 text-[13px] font-bold text-on-accent transition hover:bg-ink disabled:pointer-events-none disabled:opacity-60"
-            : "press-scale w-full border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink transition hover:bg-ink hover:text-sand disabled:pointer-events-none disabled:opacity-60"
-        }
-      >
-        {pending ? "Opening checkout…" : label}
-      </button>
+      <Button variant={variant} fullWidth icon={CardIcon} onClick={handleClick} pending={pending} pendingLabel="Opening checkout…">
+        {label}
+      </Button>
       {note ? <p className="px-1 text-[11.5px] font-medium text-mute">{note}</p> : null}
       {error ? (
         <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">

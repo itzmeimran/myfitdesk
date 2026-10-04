@@ -9,6 +9,8 @@ import { getWhatsAppIntegrationSummary } from "@/features/whatsapp/queries";
 import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
 import { resolveWhatsAppConnectionStatus, type WhatsAppConnectionMode } from "@/features/whatsapp/connection-status";
 import { canHandlePayments, canSeeFinancialReports, type Role } from "@/core/auth/permissions";
+import { hasWhatsAppCredits, LOW_WHATSAPP_CREDIT_THRESHOLD } from "@/features/whatsapp/overview-credits";
+export { LOW_WHATSAPP_CREDIT_THRESHOLD } from "@/features/whatsapp/overview-credits";
 
 /**
  * Overview's "Needs attention" strip.
@@ -90,20 +92,14 @@ export const EMPTY_ALERT_DATA: OverviewAlertData = {
   whatsappBusinessName: null,
 };
 
-/** Below this, a gym is close enough to running out that an automated
- * reminder run could be cut short mid-way — worth saying before it happens
- * rather than after. */
-export const LOW_WHATSAPP_CREDIT_THRESHOLD = 50;
-
 /**
  * Loads everything the strip needs, in parallel, for one branch.
  *
  * Role gating here mirrors the RLS on each source rather than re-deciding
- * it: inventory and leads are owner-or-staff (`inventory_products_select`,
- * `leads_select`, migration 0058), WhatsApp is owner-only. A role that
- * cannot read a source does not query it — so a trainer issues nothing at
- * all and gets an empty strip, rather than firing four queries that RLS
- * would filter to nothing anyway.
+ * it: inventory and leads are owner-or-staff; WhatsApp connection details
+ * are owner-only here. Credit availability is shared with all active team
+ * members for the gentle low-balance toast (migration 0103). Trainers only
+ * query credits, never inventory, leads or WhatsApp connection details.
  */
 export async function getOverviewAlertData(
   supabase: SupabaseClient<Database>,
@@ -113,20 +109,19 @@ export async function getOverviewAlertData(
   role: Role,
 ): Promise<OverviewAlertData> {
   const canSeeOperations = canHandlePayments(role);
-  if (!canSeeOperations) return EMPTY_ALERT_DATA;
 
   const todayIso = todayIsoInTimeZone(timeZone);
   const isOwner = canSeeFinancialReports(role);
 
   const [inventory, leadFollowUps, newLeads, whatsapp, credits, sender] = await Promise.all([
-    getInventoryAlertCounts(supabase, organizationId, branchId, timeZone),
-    countLeadFollowUpsDue(supabase, organizationId, branchId, todayIso),
-    countNewLeads(supabase, organizationId, branchId),
-    // The integration is checked, not just the balance: a gym that has never
-    // connected WhatsApp has a zero balance permanently and does not want to
-    // be told about it on every load for the rest of its life.
+    canSeeOperations ? getInventoryAlertCounts(supabase, organizationId, branchId, timeZone) : { lowStock: 0, expiringSoon: 0 },
+    canSeeOperations ? countLeadFollowUpsDue(supabase, organizationId, branchId, todayIso) : 0,
+    canSeeOperations ? countNewLeads(supabase, organizationId, branchId) : 0,
+    // Connection details stay owner-only. Credit reminders separately require
+    // a balance, purchase or prior usage so untouched gyms aren't nagged.
     isOwner ? getWhatsAppIntegrationSummary(supabase, organizationId).catch(() => null) : null,
-    isOwner ? getWhatsAppCreditSummary(supabase, organizationId).catch(() => null) : null,
+    // Credit availability is shared with the team; billing controls stay owner-only.
+    getWhatsAppCreditSummary(supabase, organizationId).catch(() => null),
     // The actual "can this gym send right now" answer — see
     // `resolveWhatsAppConnectionStatus`'s own doc comment for why the raw
     // integration status alone is not enough.
@@ -204,20 +199,16 @@ export function buildOverviewAlerts(
     });
   }
 
-  if (isOwner && !data.whatsappConnected && data.whatsappPurchasedTotal > 0) {
-    // The gym bought credits — it has genuinely engaged with WhatsApp
-    // billing — but nothing can actually send: no WABA of its own connected,
-    // and MyFitDesk's own managed number isn't configured on this
-    // deployment. Saying "Not connected" for this and saying it for a gym
-    // that's never touched WhatsApp at all are two very different problems;
-    // this is the one that costs real, already-spent money, so it is its
-    // own urgent row rather than folded into the generic case below.
+  if (isOwner && !data.whatsappConnected && hasWhatsAppCredits({
+    balance: data.whatsappCredits, purchasedTotal: data.whatsappPurchasedTotal, usedTotal: data.whatsappUsedTotal,
+  })) {
+    // Granted credits need working sending just as purchased credits do.
     alerts.push({
       id: "whatsapp-credits-stranded",
       tone: "urgent",
       count: null,
       label: "WhatsApp credits can't be used yet",
-      detail: `${data.whatsappCredits.toLocaleString("en-IN")} credits purchased, but sending isn't set up — nothing will go out.`,
+      detail: `${data.whatsappCredits.toLocaleString("en-IN")} credits remaining, but sending isn't set up — nothing will go out.`,
       href: "/dashboard/whatsapp",
     });
   } else if (isOwner && data.whatsappConnected && data.whatsappCredits === 0) {

@@ -76,6 +76,8 @@ export {
   LuArchive as ArchiveIcon,
   LuArchiveRestore as UnarchiveIcon,
   LuRotateCcw as RestoreIcon,
+  LuPause as PauseIcon,
+  LuPlay as PlayIcon,
 
   // Confirm / dismiss / submit
   LuCheck as ConfirmIcon,
@@ -83,6 +85,7 @@ export {
   LuSave as SaveIcon,
   LuLogIn as SignInIcon,
   LuLogOut as SignOutIcon,
+  LuMonitorSmartphone as DevicesIcon,
   LuBan as RejectIcon,
 
   // Movement

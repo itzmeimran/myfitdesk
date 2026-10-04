@@ -6,9 +6,8 @@ import { SectionHeading } from "@/components/SectionHeading";
 import { formatMinor } from "@/core/money/format";
 import { RecurringExpenseSheet } from "./RecurringExpenseSheet";
 import { nextChargeIso } from "../recurring-schedule";
-import { RecurringIcon } from "@/core/ui/icons";
+import { RecurringIcon, PauseIcon, PlayIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
-import { BTN_SECONDARY_SM } from "@/core/ui/button-styles";
 import type { RecurringExpenseRow } from "../queries";
 
 const FREQUENCY_LABEL: Record<RecurringExpenseRow["frequency"], string> = {
@@ -31,7 +30,7 @@ export function RecurringExpensesList({
     <section className="flex flex-col gap-3">
       <SectionHeading
         label="Recurring"
-        action={<RecurringExpenseSheet label="Add recurring" className={BTN_SECONDARY_SM} />}
+        action={<RecurringExpenseSheet label="Add recurring" variant="secondary" size="sm" />}
       />
       {recurringExpenses.length === 0 ? (
         <p className="border-[1.5px] border-line bg-paper px-4 py-8 text-center text-[12px] text-mute">
@@ -64,10 +63,10 @@ export function RecurringExpensesList({
                   <input type="hidden" name="recurringExpenseId" value={r.id} />
                   <input type="hidden" name="active" value={String(!r.active)} />
                   <SubmitButton
+                    variant="secondary"
+                    size="sm"
+                    icon={r.active ? PauseIcon : PlayIcon}
                     pendingLabel="Saving…"
-                    className={`${BTN_SECONDARY_SM} uppercase tracking-[0.08em] ${
-                      r.active ? "hover:border-accent hover:text-accent" : ""
-                    }`}
                   >
                     {r.active ? "Deactivate" : "Activate"}
                   </SubmitButton>

@@ -1,6 +1,8 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useRouter } from "next/navigation";
+import { BackIcon, PlayIcon } from "@/core/ui/icons";
 import { useState } from "react";
 import { activatePendingPackageNow } from "@/app/dashboard/billing/actions";
 import { PaymentProcessingOverlay } from "@/components/PaymentProcessingOverlay";
@@ -83,16 +85,17 @@ export function ActivateUpcomingPlanButton({
         }
       />
 
-      <button
-        type="button"
+      <Button
+        variant="secondary"
+        icon={PlayIcon}
         onClick={() => {
           setError(null);
           setOpen(true);
         }}
-        className="press-scale w-full border-[1.5px] border-ink bg-paper px-5 py-2.5 text-[12.5px] font-bold text-ink transition hover:bg-ink hover:text-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink sm:w-auto"
+        className="w-full sm:w-auto"
       >
         Activate now
-      </button>
+      </Button>
 
       <Sheet
         open={open}
@@ -115,22 +118,12 @@ export function ActivateUpcomingPlanButton({
         ) : null}
 
         <div className="grid gap-2 sm:grid-cols-2">
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => setOpen(false)}
-            className="min-h-11 border-[1.5px] border-ink px-4 text-[12.5px] font-bold text-ink transition hover:bg-sand disabled:opacity-50"
-          >
+          <Button variant="secondary" icon={BackIcon} disabled={pending} onClick={() => setOpen(false)}>
             Keep current period
-          </button>
-          <button
-            type="button"
-            disabled={pending}
-            onClick={activate}
-            className="min-h-11 bg-ink px-4 text-[12.5px] font-bold text-paper transition hover:bg-ink2 disabled:opacity-60"
-          >
-            {pending ? "Activating…" : `Activate ${packageName}`}
-          </button>
+          </Button>
+          <Button variant="primary" icon={PlayIcon} onClick={activate} pending={pending} pendingLabel="Activating…">
+            {`Activate ${packageName}`}
+          </Button>
         </div>
       </Sheet>
     </>

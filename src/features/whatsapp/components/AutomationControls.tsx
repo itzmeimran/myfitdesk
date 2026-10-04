@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/Button";
+import { SaveIcon } from "@/core/ui/icons";
 import { useRef, useState, useTransition } from "react";
 import { Toggle } from "@/components/Toggle";
 import { TimePicker } from "@/components/TimePicker";
@@ -236,7 +238,9 @@ export function DailyBriefTimeField({ initial }: { initial: string }) {
       <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Delivery time (IST)</span>
       <span className="flex flex-wrap items-center gap-3">
         <TimePicker value={raw} onChange={setRaw} required ariaLabel="Daily brief delivery time" />
-        <button type="button" onClick={commit} disabled={status.kind === "saving"} className="min-h-[44px] border-[1.5px] border-line px-3 text-[12px] font-bold">Save time</button>
+        <Button variant="secondary" icon={SaveIcon} onClick={commit} pending={status.kind === "saving"}>
+          Save time
+        </Button>
         <StatusText status={status} />
       </span>
       <span className="text-[10.5px] text-mute">Uses IST. One brief per calendar date.</span>

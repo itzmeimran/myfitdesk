@@ -9,11 +9,10 @@ import {
 } from "@/features/plans/actions";
 import type { PlanGroupRow } from "@/features/plans/queries";
 import { DURATION_PRESETS, durationLabel, gstAmountMinor, perMonthLabel } from "@/features/plans/pricing";
-import { ButtonLabel } from "@/components/ButtonLabel";
+import { Button } from "@/components/Button";
 import { RequiredMark } from "@/components/RequiredMark";
 import { Toggle } from "@/components/Toggle";
-import { BTN_PRIMARY, BTN_SECONDARY } from "@/core/ui/button-styles";
-import { AddIcon, ConfirmIcon, FolderIcon } from "@/core/ui/icons";
+import { AddIcon, CancelIcon, ConfirmIcon, FolderIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { formatMinorTrimmed, toMinorUnits } from "@/core/money/format";
 
@@ -223,25 +222,26 @@ export function PlanForm({
                   autoFocus
                   className={`${FIELD} flex-1`}
                 />
-                <button
-                  type="button"
-                  disabled={groupPending}
+                <Button
+                  variant="primary"
+                  icon={AddIcon}
                   onClick={() => void addGroup()}
-                  className={`${BTN_PRIMARY} min-h-[42px]`}
+                  pending={groupPending}
+                  pendingLabel="Adding…"
                 >
-                  {groupPending ? "Adding…" : "Add"}
-                </button>
-                <button
-                  type="button"
+                  Add
+                </Button>
+                <Button
+                  variant="secondary"
+                  icon={CancelIcon}
                   onClick={() => {
                     setAddingGroup(false);
                     setNewGroupName("");
                     setGroupError(null);
                   }}
-                  className={`${BTN_SECONDARY} min-h-[42px]`}
                 >
                   Cancel
-                </button>
+                </Button>
               </div>
               {groupError ? <span className="text-[11px] font-medium text-accent">{groupError}</span> : null}
             </div>
@@ -396,18 +396,20 @@ export function PlanForm({
           {groupName ? `Saves to ${groupName}` : "Choose a group"}
         </span>
         <div className="flex flex-1 gap-2 sm:flex-none">
-          <button type="button" onClick={onCancel} className={`${BTN_SECONDARY} flex-1 sm:flex-none`}>
+          <Button variant="secondary" icon={CancelIcon} onClick={onCancel} className="flex-1 sm:flex-none">
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
-            disabled={pending || !groupId}
-            className={`${BTN_PRIMARY} flex-1 sm:flex-none`}
+            variant="primary"
+            icon={ConfirmIcon}
+            disabled={!groupId}
+            pending={pending}
+            pendingLabel={mode === "edit" ? "Saving…" : "Creating…"}
+            className="flex-1 sm:flex-none"
           >
-            <ButtonLabel icon={ConfirmIcon} pending={pending}>
-              {mode === "edit" ? (pending ? "Saving…" : "Save changes") : pending ? "Creating…" : "Create plan"}
-            </ButtonLabel>
-          </button>
+            {mode === "edit" ? "Save changes" : "Create plan"}
+          </Button>
         </div>
       </div>
     </form>

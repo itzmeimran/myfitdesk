@@ -2,9 +2,8 @@
 
 import { useId, useState } from "react";
 import { Sheet } from "@/components/Sheet";
-import { ButtonLabel } from "@/components/ButtonLabel";
-import { BTN_PRIMARY, BTN_SECONDARY } from "@/core/ui/button-styles";
-import { SendIcon, WarningIcon, CalendarIcon } from "@/core/ui/icons";
+import { Button } from "@/components/Button";
+import { SendIcon, WarningIcon, CalendarIcon, BackIcon, AddIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import type { BroadcastPreviewResult } from "@/features/communications/broadcast-actions";
 import {
@@ -148,24 +147,25 @@ export function BroadcastReviewSheet({
       ) : null}
 
       <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-        <button type="button" onClick={onClose} disabled={sending} className={`${BTN_SECONDARY} sm:min-w-[110px]`}>
+        <Button variant="secondary" icon={BackIcon} onClick={onClose} disabled={sending} className="sm:min-w-[110px]">
           Back
-        </button>
+        </Button>
         {enoughCredits || scheduled ? (
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            icon={scheduled ? CalendarIcon : SendIcon}
             onClick={onSend}
-            disabled={sending || (needsConfirm && !confirmedLarge)}
-            className={`${BTN_PRIMARY} sm:min-w-[200px]`}
+            disabled={needsConfirm && !confirmedLarge}
+            pending={sending}
+            pendingLabel={scheduled ? "Scheduling…" : "Sending…"}
+            className="sm:min-w-[200px]"
           >
-            <ButtonLabel icon={scheduled ? CalendarIcon : SendIcon} pending={sending}>
-              {sending ? (scheduled ? "Scheduling…" : "Sending…") : ctaLabel}
-            </ButtonLabel>
-          </button>
+            {ctaLabel}
+          </Button>
         ) : (
-          <a href="/dashboard/whatsapp?tab=overview" className={`${BTN_PRIMARY} sm:min-w-[200px]`}>
+          <Button variant="primary" icon={AddIcon} href="/dashboard/whatsapp?tab=overview" native className="sm:min-w-[200px]">
             Add credits
-          </a>
+          </Button>
         )}
       </div>
     </Sheet>

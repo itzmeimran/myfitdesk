@@ -8,6 +8,7 @@ import { MessageHistoryTab, type MessageHistorySearchParams } from "@/features/w
 import { AutomationsTab } from "@/features/whatsapp/components/tabs/AutomationsTab";
 import { TemplatesTab } from "@/features/whatsapp/components/tabs/TemplatesTab";
 import { BulkMessagesTab } from "@/features/whatsapp/components/tabs/BulkMessagesTab";
+import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 
 /**
  * The WhatsApp module — Overview / Message History / Automations / Bulk
@@ -42,6 +43,10 @@ export default async function WhatsAppPage({
 
   return (
     <div className="flex flex-col gap-6 px-4 py-6 md:px-8 md:py-9">
+      <RealtimeRefresher subscriptions={[
+        { table: "whatsapp_credit_balances", filter: `organization_id=eq.${ctx.organization.id}` },
+        { table: "whatsapp_integrations", filter: `organization_id=eq.${ctx.organization.id}` },
+      ]} />
       <WhatsAppTabs activeTab={tab} />
       <PageHeader
         eyebrow="Operations"

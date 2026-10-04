@@ -1,12 +1,12 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { EditMemberForm } from "./EditMemberForm";
 import { MemberAvatarUpload } from "./MemberAvatarUpload";
 import { MemberIdCardUpload } from "./MemberIdCardUpload";
 import { EditIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
 
 export function EditMemberSheet({
   memberId,
@@ -55,14 +55,9 @@ export function EditMemberSheet({
   return (
     <>
       {!hideTrigger ? (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="press-scale flex min-h-[46px] flex-1 items-center justify-center gap-2 border-[1.5px] border-line text-[12px] font-bold uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-sand"
-        >
-          <EditIcon size={ICON_SIZE.button} aria-hidden />
+        <Button variant="secondary" icon={EditIcon} onClick={() => setOpen(true)} className="flex-1">
           Edit details
-        </button>
+        </Button>
       ) : null}
 
       {/* Keyed on the member being edited — belt-and-suspenders against any

@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
 import { DatePicker } from "@/components/DatePicker";
 
@@ -6,7 +7,7 @@ import { DatePicker } from "@/components/DatePicker";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useNavigationPending } from "@/components/NavigationPending";
-import { SearchIcon, PrevPageIcon, NextPageIcon, SpinnerIcon } from "@/core/ui/icons";
+import { SearchIcon, PrevPageIcon, NextPageIcon, CancelIcon, ConfirmIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import type { ReportTableColumn, ReportTableData } from "../types";
 
@@ -195,23 +196,20 @@ size="field" />
                       </label>
                     </div>
                     <div className="flex justify-between gap-2">
-                      <button
-                        type="button"
+                      <Button
+                        variant="text"
+                        size="sm"
+                        icon={CancelIcon}
                         onClick={() => {
                           setDateFrom("");
                           setDateTo("");
                         }}
-                        className="text-[11px] font-bold text-mute hover:text-ink"
                       >
                         Clear
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setFiltersOpen(false)}
-                        className="bg-ink px-3 py-1.5 text-[11px] font-bold text-paper"
-                      >
+                      </Button>
+                      <Button variant="primary" size="sm" icon={ConfirmIcon} onClick={() => setFiltersOpen(false)}>
                         Done
-                      </button>
+                      </Button>
                     </div>
                   </div>
                 ) : null}
@@ -483,41 +481,33 @@ function TablePager({
   // during the first would just queue another round trip.
   const paging = pendingHref === prevHref || pendingHref === nextHref;
 
-  const buttonClass =
-    "flex items-center gap-1.5 border-[1.5px] border-line px-2.5 py-1.5 text-[11.5px] font-bold text-mute transition-colors hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line disabled:hover:text-mute";
-
   return (
     <div className="flex items-center gap-2.5">
       <span className="text-[11px] text-mute">
         {from}–{to} of {total} {unit}
       </span>
       <span className="flex gap-1.5">
-        <button
-          type="button"
-          disabled={page <= 1 || paging}
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={PrevPageIcon}
+          disabled={page <= 1 || (paging && pendingHref !== prevHref)}
+          pending={pendingHref === prevHref}
           onClick={() => navigate(prevHref, { scroll: false })}
-          className={buttonClass}
         >
-          {pendingHref === prevHref ? (
-            <SpinnerIcon size={13} className="animate-spin" aria-hidden />
-          ) : (
-            <PrevPageIcon size={13} aria-hidden />
-          )}
           Previous
-        </button>
-        <button
-          type="button"
-          disabled={page >= pages || paging}
+        </Button>
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={NextPageIcon}
+          iconPosition="end"
+          disabled={page >= pages || (paging && pendingHref !== nextHref)}
+          pending={pendingHref === nextHref}
           onClick={() => navigate(nextHref, { scroll: false })}
-          className={buttonClass}
         >
           Next
-          {pendingHref === nextHref ? (
-            <SpinnerIcon size={13} className="animate-spin" aria-hidden />
-          ) : (
-            <NextPageIcon size={13} aria-hidden />
-          )}
-        </button>
+        </Button>
       </span>
     </div>
   );

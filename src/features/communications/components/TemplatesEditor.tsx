@@ -60,11 +60,7 @@ export function TemplatesEditor({ templates }: { templates: BulkMessageTemplates
         </p>
       ) : null}
 
-      <SubmitButton
-        pendingLabel="Saving…"
-        icon={SaveIcon}
-        className="min-h-[42px] self-start border-[1.5px] border-ink px-4 text-[12px] font-bold text-ink hover:bg-ink hover:text-paper"
-      >
+      <SubmitButton variant="secondary" icon={SaveIcon} pendingLabel="Saving…" className="self-start">
         Save templates
       </SubmitButton>
     </form>

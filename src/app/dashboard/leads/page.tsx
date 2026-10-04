@@ -9,7 +9,6 @@ import { listActivePlans } from "@/features/subscriptions/queries";
 import { listStaffDirectory } from "@/features/staff/queries";
 import { realName } from "@/core/text/display-name";
 import { PageHeader } from "@/components/PageHeader";
-import { BTN_PRIMARY } from "@/core/ui/button-styles";
 
 const VALID_STATUS_FILTERS = new Set<string>([
   "new",
@@ -61,7 +60,7 @@ export default async function LeadsPage({
       <PageHeader
         eyebrow="People"
         title="Leads"
-        actions={isOwnerOrStaff ? <AddLeadSheet plans={plansForForm} staff={staff} label="Add a lead" className={BTN_PRIMARY} /> : null}
+        actions={isOwnerOrStaff ? <AddLeadSheet plans={plansForForm} staff={staff} label="Add a lead" variant="primary" /> : null}
       />
       <LeadsBoard
         leads={leads}

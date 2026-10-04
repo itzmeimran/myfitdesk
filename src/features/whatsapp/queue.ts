@@ -574,6 +574,7 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
     // terminal failure/refund creates a new debit. Always ask the database,
     // rather than inferring whether payment exists from the attempt count.
     const credit = await consumeWhatsAppCredits(supabase, row.organization_id, row.id, resolved.category);
+    if (!credit.ok && credit.automationDisabled) return skip(credit.error, false, "AUTOMATION_DISABLED");
     if (!credit.ok) return credit.insufficientCredits ? skip(credit.error, true) : fail(credit.error);
 
     // The one template with an IMAGE header: build the receipt card and

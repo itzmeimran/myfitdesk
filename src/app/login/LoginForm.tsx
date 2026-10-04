@@ -6,7 +6,7 @@ import { signIn, type SignInState } from "@/features/auth/actions";
 import { resendConfirmationEmail, type ResendConfirmationState } from "@/app/signup/actions";
 import { LEGAL_CONTACT_EMAIL } from "@/app/(legal)/LegalPage";
 import { BrandLockup } from "@/core/brand/BrandLockup";
-import { ButtonLabel } from "@/components/ButtonLabel";
+import { Button } from "@/components/Button";
 import { RequiredMark } from "@/components/RequiredMark";
 import { PasswordField } from "@/components/PasswordField";
 import { SignInIcon, RefreshIcon, WarningIcon, WhatsAppIcon } from "@/core/ui/icons";
@@ -72,15 +72,17 @@ function UnverifiedEmailNotice({ email }: { email: string }) {
       </p>
       <form action={resendAction} className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
         <input type="hidden" name="email" value={email} />
-        <button
+        <Button
           type="submit"
+          variant="text"
+          size="sm"
+          icon={RefreshIcon}
           disabled={!canResend}
-          className="flex items-center justify-center text-[11px] font-bold uppercase tracking-[0.12em] text-ink underline decoration-mute3 underline-offset-2 transition hover:text-accent hover:decoration-accent disabled:pointer-events-none disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+          pending={resendPending}
+          pendingLabel="Sending…"
         >
-          <ButtonLabel icon={RefreshIcon} pending={resendPending}>
-            {resendPending ? "Sending…" : cooldown > 0 ? `Resend again in ${cooldown}s` : "Resend verification email"}
-          </ButtonLabel>
-        </button>
+          {cooldown > 0 ? `Resend again in ${cooldown}s` : "Resend verification email"}
+        </Button>
         {resendState.resent ? (
           <span className="text-[11px] font-medium text-mute">Sent — check your inbox and spam folder.</span>
         ) : null}
@@ -231,15 +233,9 @@ export function LoginForm({
             </p>
           ) : null}
 
-          <button
-            type="submit"
-            disabled={pending}
-            className="mt-1 flex w-full items-center justify-center bg-ink py-4 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          >
-            <ButtonLabel icon={SignInIcon} pending={pending}>
-              {pending ? "Signing in…" : "Sign in"}
-            </ButtonLabel>
-          </button>
+          <Button type="submit" variant="primary" fullWidth icon={SignInIcon} pending={pending} pendingLabel="Signing in…" className="mt-1">
+            Sign in
+          </Button>
 
           <div className="flex items-center gap-3" aria-hidden>
             <span className="h-px flex-1 bg-line" />
@@ -247,13 +243,9 @@ export function LoginForm({
             <span className="h-px flex-1 bg-line" />
           </div>
 
-          <button
-            type="button"
-            onClick={() => setWhatsAppMode(true)}
-            className="flex w-full items-center justify-center border-[1.5px] border-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-sand active:scale-[0.98]"
-          >
-            <ButtonLabel icon={WhatsAppIcon}>Continue with WhatsApp</ButtonLabel>
-          </button>
+          <Button variant="secondary" fullWidth icon={WhatsAppIcon} onClick={() => setWhatsAppMode(true)}>
+            Continue with WhatsApp
+          </Button>
 
           <p className="text-center text-[11px] font-medium text-mute">
             New gym?{" "}

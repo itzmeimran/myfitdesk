@@ -8,8 +8,8 @@ import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { EmptyState } from "@/components/EmptyState";
 import { Sheet } from "@/components/Sheet";
 import { FilterTabs } from "@/components/Tabs";
-import { BTN_SECONDARY, BTN_SECONDARY_SM } from "@/core/ui/button-styles";
-import { CancelIcon, CalendarIcon, NextIcon, WhatsAppIcon } from "@/core/ui/icons";
+import { Button } from "@/components/Button";
+import { CancelIcon, CalendarIcon, NextIcon, RefreshIcon, WhatsAppIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import type { BulkRunRow, BulkRunStatus, CommunicationGroup } from "@/features/communications/queries";
 import { cancelBroadcastCampaign } from "@/features/communications/broadcast-actions";
@@ -132,15 +132,15 @@ export function BroadcastActivitySection({
                       <span className="text-mute">· {pluralize(run.totalRecipients, "recipient")}</span>
                     </p>
                   </div>
-                  <button
-                    type="button"
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    icon={CancelIcon}
                     onClick={() => setCancelTarget(run)}
                     aria-label={`Cancel the ${runTitle(run)} broadcast`}
-                    className={BTN_SECONDARY_SM}
                   >
-                    <CancelIcon size={ICON_SIZE.button} aria-hidden />
                     Cancel
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
@@ -293,16 +293,16 @@ function RunDetailSheet({ run, audience, onClose }: { run: BulkRunRow; audience:
       ) : state.status === "error" ? (
         <div role="alert" className="flex flex-col items-start gap-2 border-[1.5px] border-accent bg-accent/8 px-3 py-3 text-[12px] text-accent">
           <p>{state.message}</p>
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            icon={RefreshIcon}
             onClick={() => {
               setState({ status: "loading" });
               setAttempt((n) => n + 1);
             }}
-            className={BTN_SECONDARY}
           >
             Try again
-          </button>
+          </Button>
         </div>
       ) : (
         <>

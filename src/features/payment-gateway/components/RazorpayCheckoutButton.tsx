@@ -1,12 +1,12 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
 import { PaymentProcessingOverlay } from "@/components/PaymentProcessingOverlay";
 import { usePaymentSettlement } from "@/features/payment-gateway/use-payment-settlement";
 import { createCheckoutOrder, verifyCheckoutPayment } from "@/features/payment-gateway/checkout-actions";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { CardIcon } from "@/core/ui/icons";
 
 import { loadCheckoutScript, type CheckoutResponse } from "@/features/payment-gateway/checkout-script";
@@ -158,16 +158,9 @@ export function RazorpayCheckoutButton({
             : "Please don't close this window or press back while we confirm it with Razorpay."
         }
       />
-      <button
-        type="button"
-        disabled={pending}
-        onClick={handleClick}
-        className="press-scale flex items-center justify-center bg-accent py-3 text-[13px] font-bold text-on-accent transition hover:bg-ink disabled:pointer-events-none disabled:opacity-60"
-      >
-        <ButtonLabel icon={CardIcon} pending={pending}>
-          {pending ? "Opening checkout…" : `Collect ${amountLabel} now`}
-        </ButtonLabel>
-      </button>
+      <Button variant="primary" icon={CardIcon} onClick={handleClick} pending={pending} pendingLabel="Opening checkout…">
+        {`Collect ${amountLabel} now`}
+      </Button>
       {note ? <p className="px-1 text-[11.5px] font-medium text-mute">{note}</p> : null}
       {error ? (
         <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">

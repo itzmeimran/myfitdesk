@@ -1,9 +1,9 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useState, useTransition } from "react";
 import { SubmitButton } from "@/components/SubmitButton";
-import { ButtonLabel } from "@/components/ButtonLabel";
-import { RestoreIcon, BackIcon } from "@/core/ui/icons";
+import { RestoreIcon, CancelIcon } from "@/core/ui/icons";
 import { formatMinor } from "@/core/money/format";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { getRefundImpact, type RefundImpact, type RefundMembershipDecision } from "@/features/payments/actions";
@@ -40,16 +40,9 @@ export function RefundPaymentPanel({
 
   if (!impact) {
     return (
-      <button
-        type="button"
-        onClick={open}
-        disabled={loading}
-        className="flex w-full items-center justify-center border-[1.5px] border-line py-3 text-[12.5px] font-bold text-mute transition hover:border-accent hover:text-accent disabled:pointer-events-none disabled:opacity-60"
-      >
-        <ButtonLabel icon={RestoreIcon} pending={loading}>
-          {loading ? "Checking…" : "Refund payment"}
-        </ButtonLabel>
-      </button>
+      <Button variant="secondary" fullWidth icon={RestoreIcon} onClick={open} pending={loading} pendingLabel="Checking…">
+        Refund payment
+      </Button>
     );
   }
 
@@ -140,19 +133,10 @@ export function RefundPaymentPanel({
       </p>
 
       <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => setImpact(null)}
-          className="flex flex-1 items-center justify-center gap-2 border-[1.5px] border-ink py-2.5 text-[12px] font-bold text-ink"
-        >
-          <BackIcon size={14} aria-hidden />
+        <Button variant="secondary" icon={CancelIcon} onClick={() => setImpact(null)} className="flex-1">
           Cancel
-        </button>
-        <SubmitButton
-          icon={RestoreIcon}
-          pendingLabel="Refunding…"
-          className="flex-[2] bg-ink py-2.5 text-[12.5px] font-bold text-hi transition hover:bg-accent"
-        >
+        </Button>
+        <SubmitButton variant="primary" icon={RestoreIcon} pendingLabel="Refunding…" className="flex-[2]">
           {decision === "revoke" && term ? "Refund and cancel" : "Refund payment"}
         </SubmitButton>
       </div>

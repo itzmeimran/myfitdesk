@@ -1,9 +1,9 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { updatePlanGroup, type GroupFormState } from "@/features/plans/actions";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { SaveIcon, EditIcon } from "@/core/ui/icons";
 
 const initialState: GroupFormState = { error: null };
@@ -50,14 +50,9 @@ export function EditGroupSheet({
   return (
     <>
       {!hideTrigger ? (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.08em] text-mute transition hover:text-ink"
-        >
-          <EditIcon size={12} aria-hidden />
+        <Button variant="text" size="sm" icon={EditIcon} onClick={() => setOpen(true)}>
           Edit group
-        </button>
+        </Button>
       ) : null}
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Group" title={name}>
@@ -75,15 +70,7 @@ export function EditGroupSheet({
               {state.error}
             </p>
           ) : null}
-          <button
-            type="submit"
-            disabled={pending}
-            className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
-          >
-            <ButtonLabel icon={SaveIcon} pending={pending}>
-              {pending ? "Saving…" : "Save changes"}
-            </ButtonLabel>
-          </button>
+          <Button type="submit" variant="primary" fullWidth icon={SaveIcon} pending={pending} pendingLabel="Saving…">Save changes</Button>
         </form>
       </Sheet>
     </>

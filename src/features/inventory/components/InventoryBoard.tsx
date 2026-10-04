@@ -244,10 +244,7 @@ export function InventoryBoard({
               }
               action={
                 products.length === 0 && isOwner ? (
-                  <AddProductSheet
-                    label="Add your first product"
-                    className="flex min-h-[42px] items-center justify-center gap-2 bg-hi px-4 text-[11px] font-bold uppercase tracking-[0.1em] text-ink"
-                  />
+                  <AddProductSheet label="Add your first product" variant="primary" />
                 ) : undefined
               }
             />

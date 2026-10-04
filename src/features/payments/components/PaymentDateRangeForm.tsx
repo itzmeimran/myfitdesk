@@ -1,10 +1,11 @@
 "use client";
 
+import { Button } from "@/components/Button";
+import { FilterIcon } from "@/core/ui/icons";
 import { useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { DatePicker } from "@/components/DatePicker";
 import { useNavigationPending } from "@/components/NavigationPending";
-import { SpinnerIcon } from "@/core/ui/icons";
 
 /**
  * The Transactions "custom range" control: two themed calendars (From / To)
@@ -75,15 +76,9 @@ export function PaymentDateRangeForm({
         placeholder="To date"
         align="right"
       />
-      <button
-        type="button"
-        onClick={apply}
-        disabled={!ready || unchanged || busy}
-        className="press-scale flex min-h-[36px] items-center justify-center gap-1.5 border-[1.5px] border-ink bg-ink px-3.5 text-[11.5px] font-bold text-paper transition-colors hover:bg-paper hover:text-ink disabled:pointer-events-none disabled:opacity-40"
-      >
-        {busy ? <SpinnerIcon size={12} className="animate-spin" aria-hidden /> : null}
+      <Button variant="primary" size="sm" icon={FilterIcon} onClick={apply} disabled={!ready || unchanged} pending={busy}>
         Apply
-      </button>
+      </Button>
     </div>
   );
 }

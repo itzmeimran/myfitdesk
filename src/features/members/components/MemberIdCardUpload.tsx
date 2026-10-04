@@ -1,14 +1,13 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
 import { replaceMemberIdCard, removeMemberIdCard } from "@/features/members/actions";
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL, ID_CARD_ACCEPT, isPdfPath } from "@/core/storage/avatar-limits";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { IdCardViewer } from "@/components/IdCardViewer";
 import { UploadImageIcon, DeleteIcon, CardIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
 
 /**
  * A member's optional second photo slot — an ID card — right next to the
@@ -124,26 +123,21 @@ export function MemberIdCardUpload({
       </span>
       <div className="flex flex-1 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <button
-            type="button"
-            disabled={pending}
+          <Button
+            variant="text"
+            size="sm"
+            icon={UploadImageIcon}
             onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-2 text-[11.5px] font-bold text-accent disabled:pointer-events-none disabled:opacity-60"
+            pending={pending}
+            pendingLabel="Uploading…"
           >
-            <ButtonLabel icon={UploadImageIcon} pending={pending}>
-              {pending ? "Uploading…" : previewUrl ? "Change ID card" : "Upload ID card"}
-            </ButtonLabel>
-          </button>
+            {previewUrl ? "Change ID card" : "Upload ID card"}
+          </Button>
         </div>
         {previewUrl && !pending ? (
-          <button
-            type="button"
-            onClick={handleRemove}
-            className="flex items-center gap-2 text-[11px] font-bold text-mute hover:text-accent"
-          >
-            <DeleteIcon size={ICON_SIZE.button} aria-hidden />
+          <Button variant="text" size="sm" icon={DeleteIcon} onClick={handleRemove} className="self-start">
             Remove ID card
-          </button>
+          </Button>
         ) : (
           <span className="text-[10.5px] text-mute">Optional</span>
         )}

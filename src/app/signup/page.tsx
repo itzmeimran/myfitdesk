@@ -5,8 +5,8 @@ import { useActionState, useState } from "react";
 import { signUpForGym, type SignUpState } from "./actions";
 import { VerifyEmailScreen } from "./components/VerifyEmailScreen";
 import { BrandLockup } from "@/core/brand/BrandLockup";
-import { ButtonLabel } from "@/components/ButtonLabel";
-import { AddIcon } from "@/core/ui/icons";
+import { Button } from "@/components/Button";
+import { AddMemberIcon } from "@/core/ui/icons";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { RequiredMark } from "@/components/RequiredMark";
 import { PasswordField } from "@/components/PasswordField";
@@ -194,15 +194,18 @@ export default function SignUpPage() {
               </p>
             ) : null}
 
-            <button
+            <Button
               type="submit"
-              disabled={pending || passwordsMismatch}
-              className="mt-1 flex w-full items-center justify-center bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              variant="primary"
+              fullWidth
+              icon={AddMemberIcon}
+              disabled={passwordsMismatch}
+              pending={pending}
+              pendingLabel="Creating account…"
+              className="mt-1"
             >
-              <ButtonLabel icon={AddIcon} pending={pending}>
-                {pending ? "Creating account…" : "Create account"}
-              </ButtonLabel>
-            </button>
+              Create account
+            </Button>
 
             <p className="text-center text-[11px] font-medium text-mute">
               Already have an account?{" "}

@@ -1,10 +1,10 @@
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import { createClient } from "@/core/db/server-client";
 import { signOut } from "@/features/auth/actions";
 import { FinishSignupForm } from "@/features/onboarding/components/FinishSignupForm";
 import { SubmitButton } from "@/components/SubmitButton";
-import { SignOutIcon } from "@/core/ui/icons";
+import { ConfirmIcon, SignOutIcon } from "@/core/ui/icons";
+import { Button } from "@/components/Button";
 import { OnboardingProgress } from "@/components/onboarding/OnboardingProgress";
 
 export default async function FinishSignupPage() {
@@ -44,12 +44,9 @@ export default async function FinishSignupPage() {
         <p className="max-w-sm text-[13px] leading-relaxed text-mute">
           {invitation.email} has been invited to join {invitation.organization_name_snapshot}.
         </p>
-        <Link
-          href="/invite/accept"
-          className="mt-1 border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-[0.1em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98]"
-        >
+        <Button variant="primary" icon={ConfirmIcon} href="/invite/accept" className="mt-1">
           Accept invitation
-        </Link>
+        </Button>
       </div>
     );
   }
@@ -93,11 +90,7 @@ export default async function FinishSignupPage() {
 
           <div className="px-6 pb-6 sm:px-7">
             <form action={signOut}>
-              <SubmitButton
-                icon={SignOutIcon}
-                pendingLabel="Signing out…"
-                className="text-[11px] font-medium text-mute transition-colors hover:text-ink"
-              >
+              <SubmitButton variant="text" size="sm" icon={SignOutIcon} pendingLabel="Signing out…">
                 Sign out
               </SubmitButton>
             </form>

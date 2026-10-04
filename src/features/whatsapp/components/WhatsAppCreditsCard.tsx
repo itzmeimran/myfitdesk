@@ -5,14 +5,15 @@ import type { WhatsAppConnectionMode } from "@/features/whatsapp/connection-stat
 import { creditUsage } from "@/features/whatsapp/credit-usage";
 
 /** Dashboard credit summary: usage fills in ink to 75%, then rust.
- * Shown once the gym has purchased credits; sender issues stay actionable. */
-export function WhatsAppCreditsCard({ balance, purchasedTotal, mode, href }: {
+ * Shown for granted or purchased credits and previous usage. */
+export function WhatsAppCreditsCard({ balance, purchasedTotal, usedTotal, mode, href }: {
   balance: number;
   purchasedTotal: number;
+  usedTotal: number;
   mode: WhatsAppConnectionMode;
   href: string;
 }) {
-  const usage = creditUsage(balance, purchasedTotal);
+  const usage = creditUsage(balance, purchasedTotal, usedTotal);
   const stranded = mode === "none";
   return (
     <Link href={href} className={`flex flex-col gap-3 border-[1.5px] bg-paper p-3.5 transition-colors hover:border-ink ${stranded ? "border-accent bg-accent/8" : "border-line"}`}>

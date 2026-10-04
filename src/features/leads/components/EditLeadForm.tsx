@@ -3,9 +3,8 @@
 import { useActionState, useEffect, useRef } from "react";
 import { updateLead, type LeadFormState } from "../actions";
 import { LeadFieldset } from "./LeadFieldset";
-import { ButtonLabel } from "@/components/ButtonLabel";
+import { Button } from "@/components/Button";
 import { SaveIcon } from "@/core/ui/icons";
-import { BTN_PRIMARY } from "@/core/ui/button-styles";
 import type { LeadRow } from "../queries";
 
 const initialState: LeadFormState = { error: null };
@@ -62,15 +61,9 @@ export function EditLeadForm({
         </p>
       ) : null}
 
-      <button
-        type="submit"
-        disabled={pending}
-        className={`${BTN_PRIMARY} w-full min-h-[46px] py-3 text-[12px] uppercase tracking-[0.12em]`}
-      >
-        <ButtonLabel icon={SaveIcon} pending={pending}>
-          {pending ? "Saving…" : "Save changes"}
-        </ButtonLabel>
-      </button>
+      <Button type="submit" variant="primary" fullWidth icon={SaveIcon} pending={pending} pendingLabel="Saving…">
+        Save changes
+      </Button>
     </form>
   );
 }

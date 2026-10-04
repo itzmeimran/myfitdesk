@@ -1,5 +1,7 @@
 "use client";
 
+import { RefreshIcon } from "@/core/ui/icons";
+
 /**
  * Last-resort boundary: this only renders when the *root layout itself*
  * fails, which means it replaces `layout.tsx` entirely and must supply its
@@ -68,18 +70,22 @@ export default function GlobalError({
             onClick={reset}
             style={{
               width: "100%",
-              padding: "12px",
+              minHeight: "44px",
+              padding: "0 20px",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "8px",
               border: "none",
               cursor: "pointer",
-              background: "#f2c14e",
-              color: "#1b1512",
-              fontSize: "12px",
+              background: "#bf3b15",
+              color: "#f7f2ea",
+              fontSize: "12.5px",
               fontWeight: 700,
-              textTransform: "uppercase",
-              letterSpacing: "0.12em",
               fontFamily: "inherit",
             }}
           >
+            <RefreshIcon size={15} aria-hidden />
             Try again
           </button>
 

@@ -1,10 +1,11 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useMemo, useState } from "react";
 import { FilterTabs } from "@/components/Tabs";
 import { EmptyState } from "@/components/EmptyState";
 import { Highlight } from "@/components/Highlight";
-import { CancelIcon, SearchIcon } from "@/core/ui/icons";
+import { CancelIcon, DoubleCheckIcon, SearchIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import type { BroadcastMember } from "@/features/communications/queries";
 import { INPUT_CLASS } from "./WorkspaceSection";
@@ -92,22 +93,18 @@ export function AudienceMemberPicker({
           {selected.size.toLocaleString("en-IN")} selected
         </p>
         <div className="flex items-center gap-4 text-[12px] font-bold">
-          <button
-            type="button"
+          <Button
+            variant="text"
+            size="sm"
+            icon={DoubleCheckIcon}
             onClick={selectAllVisible}
             disabled={selectableVisible.length === 0 || allVisibleSelected}
-            className="py-2 text-accent underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none disabled:pointer-events-none disabled:text-mute3 disabled:no-underline"
           >
             Select all{filter !== "all" || search.trim() ? ` shown (${selectableVisible.length})` : ` (${selectableVisible.length})`}
-          </button>
-          <button
-            type="button"
-            onClick={() => onChange(new Set())}
-            disabled={selected.size === 0}
-            className="py-2 text-mute underline-offset-2 hover:text-ink hover:underline focus-visible:underline focus-visible:outline-none disabled:pointer-events-none disabled:text-mute3 disabled:no-underline"
-          >
+          </Button>
+          <Button variant="text" size="sm" icon={CancelIcon} onClick={() => onChange(new Set())} disabled={selected.size === 0}>
             Clear
-          </button>
+          </Button>
         </div>
       </div>
 

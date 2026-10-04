@@ -1,9 +1,9 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useState } from "react";
 import { connectPaymentGateway, disconnectPaymentGateway } from "@/features/payment-gateway/actions";
 import type { PaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { ConnectIcon, DisconnectIcon } from "@/core/ui/icons";
 import { RequiredMark } from "@/components/RequiredMark";
 import { PasswordField } from "@/components/PasswordField";
@@ -164,16 +164,16 @@ export function PaymentGatewaySettingsCard({
                 </p>
               ) : null}
 
-              <button
-                type="button"
-                disabled={pending || !keyId.trim() || !keySecret.trim() || !webhookSecret.trim()}
+              <Button
+                variant="primary"
+                icon={ConnectIcon}
+                disabled={!keyId.trim() || !keySecret.trim() || !webhookSecret.trim()}
                 onClick={handleConnect}
-                className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink disabled:opacity-60"
+                pending={pending}
+                pendingLabel="Connecting…"
               >
-                <ButtonLabel icon={ConnectIcon} pending={pending}>
-                  {pending ? "Connecting…" : "Connect Razorpay"}
-                </ButtonLabel>
-              </button>
+                Connect Razorpay
+              </Button>
             </>
           )}
         </>
@@ -209,16 +209,9 @@ export function PaymentGatewaySettingsCard({
             </p>
           ) : null}
 
-          <button
-            type="button"
-            disabled={pending}
-            onClick={handleDisconnect}
-            className="flex items-center justify-center border-[1.5px] border-ink py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink disabled:opacity-60"
-          >
-            <ButtonLabel icon={DisconnectIcon} pending={pending}>
-              {pending ? "Disconnecting…" : "Disconnect"}
-            </ButtonLabel>
-          </button>
+          <Button variant="secondary" icon={DisconnectIcon} onClick={handleDisconnect} pending={pending} pendingLabel="Disconnecting…">
+            Disconnect
+          </Button>
         </>
       )}
     </div>

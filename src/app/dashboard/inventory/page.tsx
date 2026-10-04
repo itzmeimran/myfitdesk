@@ -6,7 +6,6 @@ import { listProducts, getInventoryDashboardStats, listBranchTransactions } from
 import { InventoryBoard } from "@/features/inventory/components/InventoryBoard";
 import { AddProductSheet } from "@/features/inventory/components/AddProductSheet";
 import { PageHeader } from "@/components/PageHeader";
-import { BTN_PRIMARY } from "@/core/ui/button-styles";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { addDaysToIsoDate } from "@/core/dates/add-days";
 import { getProductImageUrls } from "@/core/storage/product-image-storage";
@@ -89,5 +88,5 @@ function isOwnerActions(isOwner: boolean) {
   // Only an owner can create a product (`createProduct` re-checks the role
   // server-side either way), so a staff member gets a header with no actions
   // rather than a button that would be refused.
-  return isOwner ? <AddProductSheet label="Add product" className={BTN_PRIMARY} /> : null;
+  return isOwner ? <AddProductSheet label="Add product" variant="primary" /> : null;
 }

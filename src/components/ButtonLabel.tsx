@@ -22,21 +22,26 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
 export function ButtonLabel({
   icon: Icon,
   pending,
+  iconPosition = "start",
   children,
 }: {
   icon?: IconType;
   pending?: boolean;
+  /** `end` puts the icon after the label — for a pager's "Next →" only. */
+  iconPosition?: "start" | "end";
   children: React.ReactNode;
 }) {
   if (!Icon) return <>{children}</>;
+  const icon = pending ? (
+    <SpinnerIcon size={ICON_SIZE.button} className="flex-shrink-0 animate-spin" aria-hidden />
+  ) : (
+    <Icon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />
+  );
   return (
     <span className="inline-flex items-center justify-center gap-2">
-      {pending ? (
-        <SpinnerIcon size={ICON_SIZE.button} className="flex-shrink-0 animate-spin" aria-hidden />
-      ) : (
-        <Icon size={ICON_SIZE.button} className="flex-shrink-0" aria-hidden />
-      )}
+      {iconPosition === "start" ? icon : null}
       <span>{children}</span>
+      {iconPosition === "end" ? icon : null}
     </span>
   );
 }

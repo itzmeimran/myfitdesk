@@ -48,7 +48,8 @@ export const OWNER_NOTIFICATION_TEMPLATES: Record<OwnerNotificationType, OwnerNo
 };
 
 export const INACTIVITY_MILESTONES = [3, 7, 14] as const;
-export const DEFAULT_CREDIT_THRESHOLDS = [100, 50, 20, 0] as const;
+/** Three milestone messages per refill, with no daily repeats. */
+export const DEFAULT_CREDIT_THRESHOLDS = [50, 20, 0] as const;
 
 export function isOwnerNotificationType(value: string | null | undefined): value is OwnerNotificationType {
   return OWNER_NOTIFICATION_TYPES.includes(value as OwnerNotificationType);

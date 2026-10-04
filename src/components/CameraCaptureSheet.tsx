@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CancelIcon, RefreshIcon } from "@/core/ui/icons";
+import { Button } from "@/components/Button";
+import { CameraIcon, CancelIcon, ConfirmIcon, RefreshIcon } from "@/core/ui/icons";
 
 /**
  * A full-screen in-page camera, built on `getUserMedia` + a `<video>`
@@ -176,29 +177,17 @@ export function CameraCaptureSheet({
 
       <div className="flex items-center justify-center gap-6 p-6">
         {error ? (
-          <button
-            type="button"
-            onClick={handleClose}
-            className="press-scale bg-paper px-5 py-3 text-[12px] font-bold uppercase tracking-[0.1em] text-ink"
-          >
+          <Button variant="secondary" icon={CancelIcon} onClick={handleClose}>
             Close
-          </button>
+          </Button>
         ) : capturedUrl ? (
           <>
-            <button
-              type="button"
-              onClick={handleRetake}
-              className="press-scale border-[1.5px] border-paper/50 px-5 py-3 text-[12px] font-bold uppercase tracking-[0.1em] text-paper"
-            >
+            <Button variant="secondary" icon={CameraIcon} onClick={handleRetake}>
               Retake
-            </button>
-            <button
-              type="button"
-              onClick={handleUse}
-              className="press-scale bg-accent px-5 py-3 text-[12px] font-bold uppercase tracking-[0.1em] text-on-accent"
-            >
+            </Button>
+            <Button variant="primary" icon={ConfirmIcon} onClick={handleUse}>
               Use photo
-            </button>
+            </Button>
           </>
         ) : (
           <button

@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
 import { getWhatsAppIntegrationSummary, countReminderFailuresSince, getLastAutoReceiptAt } from "@/features/whatsapp/queries";
-import { getWhatsAppCreditRates } from "@/features/whatsapp/credits";
+import { getWhatsAppCreditRates, getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
 import { resolveAutoNotificationState } from "@/features/whatsapp/auto-notifications";
 import { automationStatusLabel, STATUS_TONE_CLASS, STATUS_DOT_CLASS, type StatusTone } from "@/features/whatsapp/status-labels";
 import { WHATSAPP_TEMPLATES } from "@/features/whatsapp/templates";
@@ -44,13 +45,14 @@ function formatDateTime(iso: string | null): string {
  */
 export async function AutomationsTab({ organizationId }: { organizationId: string }) {
   const supabase = await createClient();
-  const [integration, rates, autoState] = await withTransientRetry(
+  const [integration, rates, autoState, credits] = await withTransientRetry(
     supabase,
     (client) =>
       Promise.all([
         getWhatsAppIntegrationSummary(client, organizationId),
         getWhatsAppCreditRates(client),
         resolveAutoNotificationState(client, organizationId),
+        getWhatsAppCreditSummary(client, organizationId),
       ]),
     "dashboard/whatsapp/automations",
   );
@@ -90,7 +92,8 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
   const ladderActive = Boolean(integration?.expiryReminderEnabled) && automation.tone === "ok";
   const expiredActive = Boolean(integration?.expiredReminderEnabled) && automation.tone === "ok";
   const receiptActive = autoState.enabled && autoState.receiptsEnabled;
-  const masterOn = Boolean(integration?.autoNotificationsEnabled);
+  const noCredits = credits.balance <= 0;
+  const masterOn = !noCredits && Boolean(integration?.autoNotificationsEnabled);
   const receiptSwitchOn = masterOn && (integration?.receiptEnabled ?? true);
   const needsMaster = "Turn on “Send WhatsApp automatically” above first.";
 
@@ -109,16 +112,27 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
             member message costs credits. Changes save as soon as you make them.
           </p>
           <WhatsAppAutomationSwitch
+            key={`master:${masterOn}:${noCredits}`}
             prefKey="autoNotifications"
             initial={masterOn}
             label="Send WhatsApp automatically"
+            disabled={noCredits}
           />
+          {noCredits ? (
+            <p className="text-[11.5px] leading-relaxed text-mute">
+              WhatsApp automation is off because you have no credits. <Link href="/dashboard/whatsapp#buy-credits" className="font-bold text-accent underline underline-offset-2">Get credits</Link> to use WhatsApp services, then turn automation back on. Your reminder and receipt settings are saved.
+            </p>
+          ) : null}
           <p className={`flex items-center gap-2 text-[11.5px] font-semibold ${STATUS_TONE_CLASS[automation.tone]}`}>
             <span aria-hidden className={`h-2 w-2 flex-shrink-0 ${STATUS_DOT_CLASS[automation.tone]}`} />
             {automation.label} — {automation.detail}
           </p>
         </div>
       </div>
+
+      <p className="text-[11.5px] leading-relaxed text-mute">
+        We&apos;ll message the owner once at 50 credits, once at 20, and once when credits run out. No daily repeats. Purchases and granted credits start a new reminder cycle. These alerts don&apos;t use your gym&apos;s credits.
+      </p>
 
       {process.env.NODE_ENV !== "production" ? <DevelopmentTriggers /> : null}
 
@@ -248,7 +262,7 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
               label="Low WhatsApp credit alerts"
             />
           }
-          description="One alert per 100, 50, 20 and 0-credit band. Purchasing credits starts a new threshold cycle."
+          description="One alert at 50, 20 and 0 credits, with no daily repeats. Purchasing or receiving granted credits starts a new cycle."
           latest={latestOwnerNotification.get("whatsapp_credits_low")}
         />
       </div>

@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
 import { SearchableSelect } from "@/components/SearchableSelect";
 
@@ -6,7 +7,6 @@ import { SearchableSelect } from "@/components/SearchableSelect";
 import { useActionState, useRef, useState } from "react";
 import { completeGymSignup, type FinishSignupState } from "@/features/onboarding/actions";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { RequiredMark } from "@/components/RequiredMark";
 import { ConfirmIcon, UploadImageIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
@@ -312,15 +312,7 @@ options={[({ value: String(""), label: "Select state" }), ...(statesFor(selected
         </p>
       ) : null}
 
-      <button
-        type="submit"
-        disabled={pending}
-        className="flex items-center justify-center mt-1 w-full bg-ink py-3.5 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
-      >
-        <ButtonLabel icon={ConfirmIcon} pending={pending}>
-          {pending ? "Setting up…" : "Finish gym setup"}
-        </ButtonLabel>
-      </button>
+      <Button type="submit" variant="primary" fullWidth icon={ConfirmIcon} pending={pending} pendingLabel="Setting up…">Finish gym setup</Button>
     </form>
   );
 }

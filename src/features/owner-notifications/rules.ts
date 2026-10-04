@@ -64,12 +64,17 @@ export const ownerNotificationKeys = {
   inactivity(organizationId: string, ownerUserId: string, cycleStartedAt: string, milestone: number) {
     return `owner_inactivity:${organizationId}:${ownerUserId}:${cycleStartedAt}:${milestone}`;
   },
-  lowCredits(organizationId: string, purchasedTotal: number, threshold: number) {
-    return `whatsapp_credits_low:${organizationId}:${purchasedTotal}:${threshold}`;
+  lowCredits(organizationId: string, creditCycle: number, threshold: number) {
+    return `whatsapp_credits_low:${organizationId}:${creditCycle}:${threshold}`;
   },
 } as const;
 
-/** Most urgent current band only; prevents four alerts when a scheduler
+/** Net credits supplied: stable through consumption/refunds; grants reset it too. */
+export function whatsappCreditCycle(balance: { balance: number; purchased_total: number; used_total: number }): number {
+  return Math.max(balance.purchased_total, balance.balance + balance.used_total);
+}
+
+/** Most urgent current band only; prevents multiple alerts when a scheduler
  * first observes a balance that has already reached zero. */
 export function currentCreditThreshold(balance: number, thresholds: readonly number[]): number | null {
   const normalized = [...new Set(thresholds.filter((value) => Number.isInteger(value) && value >= 0))]

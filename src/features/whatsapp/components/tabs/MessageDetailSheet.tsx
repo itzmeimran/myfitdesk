@@ -1,5 +1,6 @@
 "use client";
 
+import { RefreshIcon } from "@/core/ui/icons";
 import { useState, type ReactNode } from "react";
 import { Sheet } from "@/components/Sheet";
 import { AsyncButton } from "@/components/AsyncButton";
@@ -69,7 +70,8 @@ export function MessageDetailSheet({ message, children, className }: { message: 
             {isRetryable(message) && !retrySucceeded ? (
               <div className="flex flex-col gap-1.5">
                 <AsyncButton
-                  className="min-h-[40px] border-[1.5px] border-ink px-4 text-[12px] font-bold uppercase tracking-[0.08em] text-ink transition-colors hover:bg-ink hover:text-paper"
+                  variant="secondary"
+                  icon={RefreshIcon}
                   pendingLabel="Retrying…"
                   onClick={async () => {
                     setRetryError(null);

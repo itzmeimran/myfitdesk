@@ -1,5 +1,7 @@
 "use client";
 import { Select } from "@/components/Select";
+import { Button } from "@/components/Button";
+import { CallIcon, EmailIcon, RefreshIcon, SendIcon, SignInIcon } from "@/core/ui/icons";
 
 
 import { useEffect, useRef, useState } from "react";
@@ -120,14 +122,17 @@ options={[({ value: String("+91"), label: "🇮🇳 +91" })]} />
               />
             </div>
           </label>
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            fullWidth
+            icon={SendIcon}
             onClick={sendCode}
-            disabled={pending || localPhone.replace(/\D/g, "").length !== 10}
-            className="flex w-full items-center justify-center bg-ink py-4 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink disabled:pointer-events-none disabled:opacity-60"
+            disabled={localPhone.replace(/\D/g, "").length !== 10}
+            pending={pending}
+            pendingLabel="Sending…"
           >
-            {pending ? "Sending…" : "Send OTP"}
-          </button>
+            Send OTP
+          </Button>
         </>
       ) : (
         <>
@@ -149,29 +154,32 @@ options={[({ value: String("+91"), label: "🇮🇳 +91" })]} />
               />
             ))}
           </div>
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            fullWidth
+            icon={SignInIcon}
             onClick={verifyCode}
-            disabled={pending || digits.some((digit) => !digit)}
-            className="flex w-full items-center justify-center bg-ink py-4 text-[12px] font-bold uppercase tracking-[0.14em] text-hi transition hover:bg-hi hover:text-ink disabled:pointer-events-none disabled:opacity-60"
+            disabled={digits.some((digit) => !digit)}
+            pending={pending}
+            pendingLabel="Verifying…"
           >
-            {pending ? "Verifying…" : "Verify & Sign In"}
-          </button>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold">
-            <button type="button" onClick={() => { setStep("phone"); setError(null); }} className="underline underline-offset-2">
+            Verify &amp; Sign In
+          </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Button variant="text" size="sm" icon={CallIcon} onClick={() => { setStep("phone"); setError(null); }}>
               Use another number
-            </button>
-            <button type="button" onClick={sendCode} disabled={pending || cooldown > 0} className="underline underline-offset-2 disabled:no-underline disabled:opacity-55">
+            </Button>
+            <Button variant="text" size="sm" icon={RefreshIcon} onClick={sendCode} disabled={pending || cooldown > 0}>
               {cooldown > 0 ? `Resend code in 00:${String(cooldown).padStart(2, "0")}` : "Resend code"}
-            </button>
+            </Button>
           </div>
         </>
       )}
 
       {error ? <p role="alert" className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">{error}</p> : null}
-      <button type="button" onClick={onUseEmail} className="text-center text-[11px] font-semibold text-mute underline underline-offset-2 hover:text-ink">
+      <Button variant="text" size="sm" icon={EmailIcon} onClick={onUseEmail} className="self-center">
         Use email or username instead
-      </button>
+      </Button>
     </div>
   );
 }

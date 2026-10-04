@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 import { AddIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
-import { BTN_PRIMARY } from "@/core/ui/button-styles";
+import { Button } from "@/components/Button";
 import { PlanFormDialog } from "./PlanFormDialog";
 import type { PlanGroupRow } from "@/features/plans/queries";
 
@@ -23,10 +22,9 @@ export function CreatePlanSheet({
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className={BTN_PRIMARY}>
-        <AddIcon size={ICON_SIZE.button} aria-hidden />
+      <Button variant="primary" icon={AddIcon} onClick={() => setOpen(true)}>
         {label}
-      </button>
+      </Button>
 
       <PlanFormDialog
         open={open}

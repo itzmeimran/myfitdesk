@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { getAutoPayView } from "@/features/billing/autopay-queries";
 import { AutoPayPanel } from "@/features/billing/components/AutoPayPanel";
 import { redirect } from "next/navigation";
@@ -11,6 +10,8 @@ import { isPlatformBillingConfigured } from "@/features/billing/server/platform-
 import { PackagePicker } from "@/features/billing/components/PackagePicker";
 import { PlanPicker } from "@/features/billing/components/PlanPicker";
 import { OnboardingProgress } from "@/components/onboarding/OnboardingProgress";
+import { Button } from "@/components/Button";
+import { NextIcon } from "@/core/ui/icons";
 
 // Formatted in the gym's own timezone, not the server's — see
 // formatBillingDate. `current_period_end` is a timestamptz, so an IST gym
@@ -103,12 +104,9 @@ export default async function OnboardingSubscriptionPage() {
         )}
 
         <div className="flex flex-col items-center gap-1.5">
-          <Link
-            href="/onboarding/complete"
-            className="press-scale w-full border-[1.5px] border-ink py-3 text-center text-[12px] font-bold uppercase tracking-[0.1em] text-ink transition hover:bg-ink hover:text-sand"
-          >
+          <Button variant="secondary" fullWidth icon={NextIcon} href="/onboarding/complete">
             Continue with my 14-day free trial
-          </Link>
+          </Button>
           <p className="text-[11px] text-mute3">No payment required during your trial.</p>
         </div>
       </div>

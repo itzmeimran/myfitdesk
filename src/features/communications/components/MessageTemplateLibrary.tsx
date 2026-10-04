@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "@/components/Button";
 import { DatePicker } from "@/components/DatePicker";
 
 
@@ -273,8 +274,10 @@ size="field" />
               {singleRendered}
             </div>
 
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              fullWidth
+              icon={copied ? ConfirmIcon : CopyIcon}
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(singleRendered);
@@ -285,11 +288,9 @@ size="field" />
                   // permission) — the text is still visible above to copy by hand.
                 }
               }}
-              className="press-scale flex min-h-[46px] w-full items-center justify-center gap-2 border-none bg-hi text-[13px] font-bold text-ink hover:bg-ink hover:text-paper"
             >
-              {copied ? <ConfirmIcon size={ICON_SIZE.button} aria-hidden /> : <CopyIcon size={ICON_SIZE.button} aria-hidden />}
               {copied ? "Copied" : "Copy message"}
-            </button>
+            </Button>
           </>
         ) : (
           <AudiencePicker
@@ -381,15 +382,9 @@ function AudiencePicker({
         </div>
       ) : null}
 
-      <button
-        type="button"
-        onClick={onAddAll}
-        disabled={loadingAll}
-        className="press-scale flex min-h-[40px] items-center justify-center gap-2 border-[1.5px] border-ink text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper disabled:pointer-events-none disabled:opacity-50"
-      >
-        <MembersIcon size={ICON_SIZE.button} aria-hidden />
-        {loadingAll ? "Loading…" : "Add all members on this branch"}
-      </button>
+      <Button variant="secondary" icon={MembersIcon} onClick={onAddAll} pending={loadingAll} pendingLabel="Loading…">
+        Add all members on this branch
+      </Button>
       {note ? <p className="text-[10.5px] text-mute">{note}</p> : null}
 
       {recipients.length === 0 ? (
@@ -412,8 +407,10 @@ function AudiencePicker({
             ))}
           </div>
 
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            fullWidth
+            icon={copiedAll ? ConfirmIcon : CopyIcon}
             onClick={() =>
               void copyText(
                 recipientMessages.map(({ recipient, message }) => `${recipient.name}\n${message}`).join("\n\n---\n\n"),
@@ -423,11 +420,9 @@ function AudiencePicker({
                 },
               )
             }
-            className="press-scale flex min-h-[46px] w-full items-center justify-center gap-2 border-none bg-hi text-[13px] font-bold text-ink hover:bg-ink hover:text-paper"
           >
-            {copiedAll ? <ConfirmIcon size={ICON_SIZE.button} aria-hidden /> : <CopyIcon size={ICON_SIZE.button} aria-hidden />}
             {copiedAll ? "Copied" : `Copy all ${recipients.length} messages`}
-          </button>
+          </Button>
 
           <div className="flex flex-col gap-1.5">
             {recipientMessages.map(({ recipient, message }) => {
@@ -440,33 +435,31 @@ function AudiencePicker({
                   </div>
                   <p className="whitespace-pre-wrap text-[11.5px] leading-relaxed text-mute2">{message}</p>
                   <div className="flex gap-1.5">
-                    <button
-                      type="button"
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={copiedId === recipient.id ? ConfirmIcon : CopyIcon}
                       onClick={() =>
                         void copyText(message, () => {
                           setCopiedId(recipient.id);
                           setTimeout(() => setCopiedId((id) => (id === recipient.id ? null : id)), 1500);
                         })
                       }
-                      className="press-scale flex flex-1 items-center justify-center gap-1.5 border-[1.5px] border-line px-2 py-1.5 text-[10.5px] font-bold hover:border-ink"
+                      className="flex-1"
                     >
-                      {copiedId === recipient.id ? (
-                        <ConfirmIcon size={12} aria-hidden />
-                      ) : (
-                        <CopyIcon size={12} aria-hidden />
-                      )}
                       {copiedId === recipient.id ? "Copied" : "Copy"}
-                    </button>
+                    </Button>
                     {digits ? (
-                      <a
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon={WhatsAppIcon}
                         href={`https://wa.me/${digits}?text=${encodeURIComponent(message)}`}
                         target="_blank"
-                        rel="noopener noreferrer"
-                        className="press-scale flex flex-1 items-center justify-center gap-1.5 border-[1.5px] border-line px-2 py-1.5 text-[10.5px] font-bold hover:border-ink"
+                        className="flex-1"
                       >
-                        <WhatsAppIcon size={12} aria-hidden />
                         Open WhatsApp
-                      </a>
+                      </Button>
                     ) : null}
                   </div>
                 </div>

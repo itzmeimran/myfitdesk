@@ -1,21 +1,27 @@
-import { PendingLink } from "@/components/NavigationPending";
-import { BTN_SECONDARY_SM } from "@/core/ui/button-styles";
+import { Button } from "@/components/Button";
+import { CardIcon, HistoryIcon, SettingsIcon, NextIcon, type IconType } from "@/core/ui/icons";
 import type { AttentionItem } from "../../overview-logic";
 
-/** `#anchor` links jump within this page; everything else is a real
- * navigation and goes through PendingLink for the shared loading feedback. */
+/** The icon that matches what each action does. */
+const ACTION_ICONS: Record<string, IconType> = {
+  "Buy credits": CardIcon,
+  "Manage automations": SettingsIcon,
+  "View messages": HistoryIcon,
+};
+
+/** `#anchor` links jump within this page (a plain anchor); everything else is
+ * a real navigation and goes through the shared loading feedback. */
 function ActionLink({ href, label }: { href: string; label: string }) {
-  if (href.startsWith("#")) {
-    return (
-      <a href={href} className={BTN_SECONDARY_SM}>
-        {label}
-      </a>
-    );
-  }
   return (
-    <PendingLink href={href} className={BTN_SECONDARY_SM}>
+    <Button
+      variant="secondary"
+      size="sm"
+      icon={ACTION_ICONS[label] ?? NextIcon}
+      href={href}
+      native={href.startsWith("#")}
+    >
       {label}
-    </PendingLink>
+    </Button>
   );
 }
 

@@ -1,13 +1,12 @@
 "use client";
+import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
 
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/Sheet";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { BranchesIcon, CancelIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
 import { transferMemberToBranch, type TransferMemberState } from "@/features/members/actions";
 
 const initialState: TransferMemberState = { error: null };
@@ -55,14 +54,9 @@ export function TransferMemberSheet({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="press-scale flex min-h-[46px] flex-1 items-center justify-center gap-2 border-[1.5px] border-line text-[12px] font-bold uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink hover:bg-sand"
-      >
-        <BranchesIcon size={ICON_SIZE.button} aria-hidden />
+      <Button variant="secondary" icon={BranchesIcon} onClick={() => setOpen(true)} className="flex-1">
         Move branch
-      </button>
+      </Button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Members" title="Move to another branch">
         <p className="text-[12.5px] leading-relaxed text-mute">
@@ -90,22 +84,12 @@ options={[...(others.map((branch) => (
           ) : null}
 
           <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="press-scale flex-1 border-[1.5px] border-line py-3 text-[12px] font-bold uppercase tracking-[0.12em]"
-            >
-              <ButtonLabel icon={CancelIcon}>Cancel</ButtonLabel>
-            </button>
-            <button
-              type="submit"
-              disabled={pending}
-              className="press-scale flex-1 bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi disabled:pointer-events-none disabled:opacity-60"
-            >
-              <ButtonLabel icon={BranchesIcon} pending={pending}>
-                {pending ? "Moving…" : "Move member"}
-              </ButtonLabel>
-            </button>
+            <Button variant="secondary" icon={CancelIcon} onClick={() => setOpen(false)} className="flex-1">
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" icon={BranchesIcon} pending={pending} pendingLabel="Moving…" className="flex-1">
+              Move member
+            </Button>
           </div>
         </form>
       </Sheet>
