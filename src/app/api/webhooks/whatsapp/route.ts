@@ -9,6 +9,8 @@ import {
   verifyWebhookSignature,
 } from "@/features/whatsapp/server/webhook";
 import type { Database } from "@/core/db/database.types";
+import { consumePlatformInbox } from './platform-inbox';
+import { timingSafeEqual } from 'node:crypto';
 
 type WhatsAppMessageUpdate = Database["public"]["Tables"]["whatsapp_messages"]["Update"];
 
@@ -43,7 +45,9 @@ async function handleGET(request: NextRequest) {
   const token = searchParams.get("hub.verify_token");
   const challenge = searchParams.get("hub.challenge");
 
-  if (mode === "subscribe" && token && serverEnv.META_VERIFY_TOKEN && token === serverEnv.META_VERIFY_TOKEN) {
+  const expected = Buffer.from(serverEnv.META_VERIFY_TOKEN ?? '');
+  const provided = Buffer.from(token ?? '');
+  if (mode === "subscribe" && expected.length > 0 && expected.length === provided.length && timingSafeEqual(expected, provided)) {
     return new NextResponse(challenge ?? "", { status: 200 });
   }
   return new NextResponse("Forbidden", { status: 403 });
@@ -73,6 +77,7 @@ async function handlePOST(request: NextRequest) {
   }
 
   const supabase = createServiceClient();
+  const platformInbox = await consumePlatformInbox(supabase, payload, statuses, serverEnv.WHATSAPP_MANAGED_PHONE_NUMBER_ID);
 
   const phoneNumberIds = [...new Set([...statuses, ...inbound].map((event) => event.phoneNumberId))];
   const { data: integrations } = await supabase
@@ -161,6 +166,7 @@ async function handlePOST(request: NextRequest) {
 
   let statusWriteFailed = false;
   for (const status of statuses) {
+    if (platformInbox.consumedStatuses.has(status.metaMessageId)) continue;
     const organizationId = resolveWebhookOrganizationId(status, orgIdByPhoneNumberId, orgIdByMetaMessageId);
     if (!organizationId) continue; // event for a phone number this app doesn't recognize — ignore
 
@@ -223,9 +229,8 @@ async function handlePOST(request: NextRequest) {
 
   for (const event of inbound) {
     const organizationId = orgIdByPhoneNumberId.get(event.phoneNumberId);
-    // A shared managed number cannot attribute a new inbound conversation to
-    // one tenant from phone_number_id alone. This app has no inbox today, so
-    // ignore it rather than guessing and leaking one gym's contact to another.
+    // Managed inbound events were consumed by the platform inbox above. Never
+    // guess a tenant from the shared number; own-WABA behavior stays unchanged.
     if (!organizationId) continue;
 
     // Records that contact happened, not the message body — no scheduled
@@ -247,7 +252,7 @@ async function handlePOST(request: NextRequest) {
     }
   }
 
-  if (statusWriteFailed) return new NextResponse("Retry status write", { status: 503 });
+  if (statusWriteFailed || platformInbox.writeFailed) return new NextResponse("Retry status write", { status: 503 });
   return NextResponse.json({ ok: true });
 }
 
