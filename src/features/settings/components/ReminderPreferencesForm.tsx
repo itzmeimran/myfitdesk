@@ -1,12 +1,12 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useActionState, useState } from "react";
 import {
   updateReminderPreferences,
   type UpdateReminderPreferencesState,
 } from "@/features/settings/actions";
 import { Toggle } from "@/components/Toggle";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { SaveIcon } from "@/core/ui/icons";
 
 const initialState: UpdateReminderPreferencesState = { error: null };
@@ -70,15 +70,7 @@ export function ReminderPreferencesForm({
         </p>
       ) : null}
 
-      <button
-        type="submit"
-        disabled={pending}
-        className="flex items-center justify-center press-scale bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi disabled:pointer-events-none disabled:opacity-60"
-      >
-        <ButtonLabel icon={SaveIcon} pending={pending}>
-          {pending ? "Saving…" : "Save reminder settings"}
-        </ButtonLabel>
-      </button>
+      <Button type="submit" variant="primary" fullWidth icon={SaveIcon} pending={pending} pendingLabel="Saving…">Save reminder settings</Button>
     </form>
   );
 }

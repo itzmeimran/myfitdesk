@@ -1,16 +1,16 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useActionState, useState } from "react";
 import {
   updateGstSettings,
   updateMembershipPolicy,
   type UpdateMembershipPolicyState,
 } from "@/features/settings/actions";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { Toggle } from "@/components/Toggle";
 import { SaveIcon } from "@/core/ui/icons";
-import { errorBox, fieldHint, fieldInput, fieldLabel, okText, primaryButton } from "./styles";
+import { errorBox, fieldHint, fieldInput, fieldLabel, okText } from "./styles";
 
 type State = UpdateMembershipPolicyState;
 
@@ -126,11 +126,7 @@ export function MembershipTaxForm({
         </p>
       ) : null}
 
-      <button type="submit" disabled={pending} className={primaryButton}>
-        <ButtonLabel icon={SaveIcon} pending={pending}>
-          {pending ? "Saving…" : "Save changes"}
-        </ButtonLabel>
-      </button>
+      <Button type="submit" variant="primary" fullWidth className="sm:w-auto sm:self-start" icon={SaveIcon} pending={pending} pendingLabel="Saving…">Save changes</Button>
     </form>
   );
 }

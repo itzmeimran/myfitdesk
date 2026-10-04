@@ -1,11 +1,12 @@
 "use client";
 
+import { Button } from "@/components/Button";
+import { DeleteIcon } from "@/core/ui/icons";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
 import { replaceGymLogo, removeGymLogo } from "@/features/settings/actions";
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { UploadImageIcon } from "@/core/ui/icons";
 
 /**
@@ -106,17 +107,14 @@ export function GymLogoUpload({
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-x-4">
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => inputRef.current?.click()}
-            className="flex min-h-[44px] items-center text-[14px] font-medium text-ink hover:text-accent disabled:pointer-events-none disabled:opacity-60"
-          >
-            <ButtonLabel icon={UploadImageIcon} pending={pending}>
-              {pending ? "Uploading…" : previewUrl ? "Replace logo" : "Upload logo"}
-            </ButtonLabel>
-          </button>
-          {previewUrl ? <button type="button" disabled={pending} onClick={handleRemove} className="min-h-[44px] text-[14px] text-mute hover:text-ink disabled:opacity-60">Remove</button> : null}
+          <Button variant="text" icon={UploadImageIcon} onClick={() => inputRef.current?.click()} pending={pending} pendingLabel="Uploading…">
+            {previewUrl ? "Replace logo" : "Upload logo"}
+          </Button>
+          {previewUrl ? (
+            <Button variant="text" icon={DeleteIcon} disabled={pending} onClick={handleRemove}>
+              Remove
+            </Button>
+          ) : null}
         </div>
         <p className="text-[13px] text-mute">Shown on receipts in place of the initials badge. PNG or JPG works best.</p>
         <input

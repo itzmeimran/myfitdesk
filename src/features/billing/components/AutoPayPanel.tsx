@@ -1,4 +1,6 @@
 "use client";
+import { Button } from "@/components/Button";
+import { BackIcon, ConnectIcon, DisconnectIcon, RefreshIcon } from "@/core/ui/icons";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/Sheet";
@@ -12,7 +14,6 @@ import { Toggle } from "@/components/Toggle";
 import type { AutoPayView } from "@/features/billing/autopay-queries";
 import { recurringMethodLabel, recurringStatusLabel, TERMINAL_RECURRING_STATUSES } from "../autopay-policy";
 
-const buttonClass = "min-h-11 border-[1.5px] border-ink px-4 py-2 text-[12.5px] font-bold text-ink transition hover:bg-ink hover:text-paper disabled:opacity-50";
 export function AutoPayPanel({ view, timeZone }: { view: AutoPayView; timeZone: string }) {
   const router = useRouter(); const toast = useToast();
   const [selected, setSelected] = useState(view.choices[0]?.id ?? "");
@@ -100,11 +101,11 @@ export function AutoPayPanel({ view, timeZone }: { view: AutoPayView; timeZone: 
             label: `${c.name} — ${formatMinor(c.amountMinor, c.currency)} / ${c.period}` }))} />
       </div>
       <p className="text-[12px] text-mute">{formatMinor(choice.amountMinor, choice.currency)} will be automatically charged on {firstAt} and then every {choice.period} until cancelled, for up to {choice.totalCount} billing cycles. Razorpay may require a small mandate authentication transaction; this does not buy a subscription period.</p>
-      <button className={buttonClass} disabled={busy} onClick={() => void enable()}>{busy ? "Opening Checkout…" : "Enable AutoPay"}</button>
+      <Button variant="primary" icon={ConnectIcon} onClick={() => void enable()} pending={busy} pendingLabel="Opening Checkout…">Enable AutoPay</Button>
     </> : !sub?.id && view.choices.length === 0 ? <p className="text-[12px] text-mute">AutoPay is not available for the current catalogue yet. Manual subscription payments remain available below.</p> : null}
     <div className="flex flex-wrap gap-2">
-      {(sub?.id || sub?.setupPending) ? <button className={buttonClass} disabled={busy} onClick={() => void run(refreshAutoPayStatus)}>Refresh status</button> : null}
-      {nonterminal ? <button className={buttonClass} disabled={busy} onClick={() => { setAtEnd(sub?.status === "active"); setCancelOpen(true); }}>Cancel AutoPay / Change plan</button> : null}
+      {(sub?.id || sub?.setupPending) ? <Button variant="secondary" icon={RefreshIcon} disabled={busy} onClick={() => void run(refreshAutoPayStatus)}>Refresh status</Button> : null}
+      {nonterminal ? <Button variant="danger" icon={DisconnectIcon} disabled={busy} onClick={() => { setAtEnd(sub?.status === "active"); setCancelOpen(true); }}>Cancel AutoPay / Change plan</Button> : null}
     </div>
     {nonterminal ? <p className="text-[11.5px] text-mute">To change plans, cancel this mandate first. Once Razorpay confirms cancellation and pending charges are reconciled, select a new plan and authorize a new mandate. Your payment history stays available.</p> : null}
     <div className="border-t border-line pt-3">
@@ -118,7 +119,7 @@ export function AutoPayPanel({ view, timeZone }: { view: AutoPayView; timeZone: 
       {sub?.status === "active" ? <Toggle checked={atEnd} disabled={busy} onChange={setAtEnd} label="Cancel at the end of this billing period" /> : null}
       {!atEnd ? <p className="text-[12px] text-mute">Cancel immediately to use manual payment or choose a new plan after charge reconciliation.</p> : null}
       {error ? <p role="alert" className="text-[12px] text-accent">{error}</p> : null}
-      <div className="flex gap-2"><button className={buttonClass} disabled={busy} onClick={() => setCancelOpen(false)}>Keep AutoPay</button><button className={buttonClass} disabled={busy} onClick={() => void run(() => cancelAutoPay(atEnd))}>{busy ? "Cancelling…" : "Confirm cancellation"}</button></div>
+      <div className="flex gap-2"><Button variant="secondary" icon={BackIcon} disabled={busy} onClick={() => setCancelOpen(false)}>Keep AutoPay</Button><Button variant="danger" icon={DisconnectIcon} onClick={() => void run(() => cancelAutoPay(atEnd))} pending={busy} pendingLabel="Cancelling…">Confirm cancellation</Button></div>
     </Sheet>
   </section>;
 }

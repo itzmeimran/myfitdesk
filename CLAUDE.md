@@ -5897,9 +5897,14 @@ component, in waves. **Accent fill is the canonical primary** (owner decision).
   — but not lead status, which got icons: a current choice is `primary`, the rest `secondary`, via
   `SubmitButton`'s `pressed`), menu items, rows/tiles/dropzones, icon-only controls, and controls on dark surfaces
   (sidebar/drawer sign-out, `SwitchBranchButton`, member/lead header contact links).
-- **Still held (uncommitted work in the tree):** Settings (`app/dashboard/settings`,
-  `features/settings`), staff (`app/dashboard/staff`), `AutoPayPanel`, `RecurringExpenseForm`,
-  `PurchaseForm`, `SendTestEmailButton`, `PreferencesForm`, `GatewayEventsCard`.
+- **Wave 4** — the files that were held for uncommitted work: Settings (forms, delete-account flow,
+  logo upload, export, test email), the Team/staff screens, `AutoPayPanel`, `RecurringExpenseForm`,
+  `PurchaseForm`, `PreferencesForm`, `GatewayEventsCard`. Settings saves are full width on a phone and
+  content-width from `sm` (`fullWidth` + `className="sm:w-auto sm:self-start"`). The staff page's custom
+  `button.btn/primary/ghost/danger` CSS was deleted; `staff.module.css` now only lays out `.actions`.
+- **Left as list rows by design (they already carry icons):** Settings' "Change password", "Other
+  devices", "Sign out" and the support links; the sidebar/drawer sign-out; `select-workspace`'s
+  per-gym cards; the icon-only delete in `ExpensesBoard`.
 - **Trap:** a stale browser tab after the dev server's `.next` is cleared logs a hydration mismatch on
   `<html className>` (font hashes changed) — hard-refresh, it is not a code bug.
 - **Trap:** never run `next build` while `next dev` is running in the same folder — they share

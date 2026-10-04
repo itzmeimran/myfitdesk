@@ -269,10 +269,11 @@ export default async function StaffPage({
                         <input type="hidden" name="membershipId" value={s.id} />
                         <input type="hidden" name="status" value={disabled ? "active" : "disabled"} />
                         <SubmitButton
+                          variant={disabled ? "secondary" : "danger"}
+                          size="sm"
                           icon={disabled ? RefreshIcon : RejectIcon}
                           ariaLabel={disabled ? "Reactivate access" : "Disable access"}
                           pendingLabel="Updating…"
-                          className={`${styles.btn} ${disabled ? `${styles.ghost} ${styles.spin}` : styles.danger}`}
                         >
                           {disabled ? "Reactivate" : "Disable"}
                         </SubmitButton>
@@ -312,11 +313,7 @@ export default async function StaffPage({
                     <div className={styles.actions}>
                       <form action={revokeInvitation}>
                         <input type="hidden" name="invitationId" value={inv.id} />
-                        <SubmitButton
-                          icon={RejectIcon}
-                          pendingLabel="Revoking…"
-                          className={`${styles.btn} ${styles.danger}`}
-                        >
+                        <SubmitButton variant="danger" size="sm" icon={RejectIcon} pendingLabel="Revoking…">
                           Revoke
                         </SubmitButton>
                       </form>

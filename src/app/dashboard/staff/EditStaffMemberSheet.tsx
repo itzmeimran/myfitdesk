@@ -1,12 +1,11 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { EditIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
 import { EditStaffMemberForm } from "./EditStaffMemberForm";
 import type { Database } from "@/core/db/database.types";
-import styles from "./staff.module.css";
 
 type Branch = Database["public"]["Tables"]["branches"]["Row"];
 
@@ -33,14 +32,9 @@ export function EditStaffMemberSheet({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className={`${styles.btn} ${styles.ghost}`}
-      >
-        <EditIcon size={ICON_SIZE.button} aria-hidden />
+      <Button variant="secondary" size="sm" icon={EditIcon} onClick={() => setOpen(true)}>
         Edit
-      </button>
+      </Button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow={name} title="Edit role">
         <EditStaffMemberForm

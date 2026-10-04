@@ -1,12 +1,12 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useActionState, useEffect, useRef } from "react";
 import { updateOwnerName, type UpdateOwnerNameState } from "@/features/settings/account-actions";
 import { useToast } from "@/components/Toast";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { RequiredMark } from "@/components/RequiredMark";
 import { SaveIcon } from "@/core/ui/icons";
-import { errorBox, fieldInput, fieldLabel, outlineButton } from "./styles";
+import { errorBox, fieldInput, fieldLabel } from "./styles";
 
 const initialState: UpdateOwnerNameState = { error: null };
 
@@ -55,11 +55,9 @@ export function OwnerNameForm({
         </p>
       ) : null}
 
-      <button type="submit" disabled={pending} className={outlineButton}>
-        <ButtonLabel icon={SaveIcon} pending={pending}>
-          {pending ? "Saving…" : "Save name"}
-        </ButtonLabel>
-      </button>
+      <Button type="submit" variant="secondary" fullWidth icon={SaveIcon} pending={pending} pendingLabel="Saving…" className="sm:w-auto sm:self-start">
+        Save name
+      </Button>
     </form>
   );
 }

@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
 
 
@@ -6,8 +7,6 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { createStaffLogin, type CreateStaffLoginState } from "./actions";
 import type { Database } from "@/core/db/database.types";
 import { CopyRow } from "@/components/CopyRow";
-import { ICON_SIZE } from "@/core/ui/icon-size";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { AddIcon } from "@/core/ui/icons";
 
 type Branch = Database["public"]["Tables"]["branches"]["Row"];
@@ -42,14 +41,9 @@ export function CreateStaffLoginForm({ branches }: { branches: Branch[] }) {
         <p className="text-[11px] leading-relaxed text-mute">
           They&apos;ll be asked to set their own password the first time they sign in.
         </p>
-        <button
-          type="button"
-          onClick={() => window.location.reload()}
-          className="flex items-center justify-center gap-2 border-[1.5px] border-line py-2.5 text-[11px] font-bold uppercase tracking-[0.1em] transition hover:border-ink active:scale-[0.97]"
-        >
-          <AddIcon size={ICON_SIZE.button} aria-hidden />
+        <Button variant="secondary" icon={AddIcon} onClick={() => window.location.reload()}>
           Create another
-        </button>
+        </Button>
       </div>
     );
   }
@@ -115,15 +109,7 @@ placeholder={"Pick a branch *"} />
         </p>
       ) : null}
 
-      <button
-        type="submit"
-        disabled={pending}
-        className="flex items-center justify-center bg-ink py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
-      >
-        <ButtonLabel icon={AddIcon} pending={pending}>
-          {pending ? "Creating…" : "Create login"}
-        </ButtonLabel>
-      </button>
+      <Button type="submit" variant="primary" fullWidth icon={AddIcon} pending={pending} pendingLabel="Creating…">Create login</Button>
     </form>
   );
 }

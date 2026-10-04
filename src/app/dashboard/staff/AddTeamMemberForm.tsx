@@ -1,10 +1,11 @@
 "use client";
+import { MembersIcon } from "@/core/ui/icons";
+import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
 
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { addTeamMember, type AddTeamMemberState } from "./actions";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { SendIcon } from "@/core/ui/icons";
 import type { Database } from "@/core/db/database.types";
 
@@ -27,7 +28,9 @@ export function AddTeamMemberForm({ branches, onSuccess }: { branches: Branch[];
       <div className="flex flex-col gap-3">
         <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-3 text-[12px] font-medium text-accent">{state.warning}</p>
         <p className="text-[11.5px] leading-relaxed text-mute">The pending account is saved. Use “Resend WhatsApp Invite” from the team list when delivery is available.</p>
-        <button type="button" onClick={onSuccess} className="bg-ink py-3 text-[11px] font-bold uppercase tracking-[0.1em] text-hi">View team member</button>
+        <Button variant="primary" fullWidth icon={MembersIcon} onClick={onSuccess}>
+          View team member
+        </Button>
       </div>
     );
   }
@@ -63,9 +66,7 @@ placeholder={"Pick a branch *"} />
         )}
       </div>
       {state.error ? <p role="alert" className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">{state.error}</p> : null}
-      <button type="submit" disabled={pending} className="flex items-center justify-center bg-ink py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-hi transition hover:bg-hi hover:text-ink disabled:opacity-60">
-        <ButtonLabel icon={SendIcon} pending={pending}>{pending ? "Adding…" : "Add & Send WhatsApp Invite"}</ButtonLabel>
-      </button>
+      <Button type="submit" variant="primary" fullWidth icon={SendIcon} pending={pending} pendingLabel="Adding…">Add & Send WhatsApp Invite</Button>
     </form>
   );
 }

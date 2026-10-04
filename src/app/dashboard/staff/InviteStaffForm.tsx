@@ -1,11 +1,11 @@
 "use client";
+import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
 
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { inviteStaff, type InviteStaffState } from "./actions";
 import type { Database } from "@/core/db/database.types";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { SendIcon } from "@/core/ui/icons";
 
 type Branch = Database["public"]["Tables"]["branches"]["Row"];
@@ -71,15 +71,7 @@ placeholder={"Pick a branch *"} />
         </p>
       ) : null}
 
-      <button
-        type="submit"
-        disabled={pending}
-        className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
-      >
-        <ButtonLabel icon={SendIcon} pending={pending}>
-          {pending ? "Sending…" : "Send invite"}
-        </ButtonLabel>
-      </button>
+      <Button type="submit" variant="primary" fullWidth icon={SendIcon} pending={pending} pendingLabel="Sending…">Send invite</Button>
     </form>
   );
 }

@@ -47,9 +47,11 @@ export function ExportMembersButton({ branchId }: { branchId: string | null }) {
     <AsyncButton
       onClick={handleExport}
       disabled={!branchId}
+      variant="secondary"
+      fullWidth
       icon={ExportIcon}
       pendingLabel="Exporting…"
-      className="min-h-[44px] w-full border-[1.5px] border-ink px-[18px] text-[14px] font-medium text-ink hover:bg-ink hover:text-paper sm:w-auto sm:self-start"
+      className="sm:w-auto sm:self-start"
     >
       Export member list (CSV)
     </AsyncButton>

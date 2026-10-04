@@ -1,13 +1,13 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { changePassword, type ChangePasswordState } from "@/features/settings/account-actions";
 import { useToast } from "@/components/Toast";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { RequiredMark } from "@/components/RequiredMark";
 import { PasswordField } from "@/components/PasswordField";
 import { PasswordIcon } from "@/core/ui/icons";
-import { errorBox, fieldInput, fieldLabel, primaryButton } from "./styles";
+import { errorBox, fieldInput, fieldLabel } from "./styles";
 
 const initialState: ChangePasswordState = { error: null };
 
@@ -83,11 +83,7 @@ export function ChangePasswordForm() {
             </p>
           ) : null}
 
-          <button type="submit" disabled={pending} className={primaryButton}>
-            <ButtonLabel icon={PasswordIcon} pending={pending}>
-              {pending ? "Updating…" : "Update password"}
-            </ButtonLabel>
-          </button>
+          <Button type="submit" variant="primary" fullWidth className="sm:w-auto sm:self-start" icon={PasswordIcon} pending={pending} pendingLabel="Updating…">Update password</Button>
         </form>
       </div>
     </div>

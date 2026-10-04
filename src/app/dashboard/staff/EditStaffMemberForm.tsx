@@ -1,11 +1,11 @@
 "use client";
+import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
 
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { updateStaffMember, type UpdateStaffMemberState } from "./actions";
 import type { Database } from "@/core/db/database.types";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { SaveIcon } from "@/core/ui/icons";
 import { Toggle } from "@/components/Toggle";
 
@@ -93,15 +93,7 @@ placeholder={"Pick a branch *"} />
         </p>
       ) : null}
 
-      <button
-        type="submit"
-        disabled={pending}
-        className="flex items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
-      >
-        <ButtonLabel icon={SaveIcon} pending={pending}>
-          {pending ? "Saving…" : "Save changes"}
-        </ButtonLabel>
-      </button>
+      <Button type="submit" variant="primary" fullWidth icon={SaveIcon} pending={pending} pendingLabel="Saving…">Save changes</Button>
     </form>
   );
 }

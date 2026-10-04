@@ -1,11 +1,10 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/Sheet";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { DeleteIcon, CancelIcon, NextIcon, BackIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
 import { requestAccountDeletion, type DeleteAccountState } from "@/features/settings/account-actions";
 import { RequiredMark } from "@/components/RequiredMark";
 import { PasswordField } from "@/components/PasswordField";
@@ -39,14 +38,9 @@ export function DeleteAccountSheet({ isOwner }: { isOwner: boolean }) {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="press-scale inline-flex min-h-[44px] w-full items-center justify-center gap-2 border-[1.5px] border-accent px-[18px] text-[14px] font-medium text-accent transition-colors hover:bg-accent hover:text-paper sm:w-auto"
-      >
-        <DeleteIcon size={ICON_SIZE.button} aria-hidden />
+      <Button variant="danger" fullWidth icon={DeleteIcon} onClick={() => setOpen(true)} className="sm:w-auto sm:self-start">
         {isOwner ? "Request deletion" : "Delete account"}
-      </button>
+      </Button>
 
       <Sheet open={open} onClose={close} eyebrow="Account" title="Delete account?">
         {step === 1 ? (
@@ -57,22 +51,12 @@ export function DeleteAccountSheet({ isOwner }: { isOwner: boolean }) {
                 : "This deactivates your own login, effective immediately. Your gym's other data isn't affected."}
             </p>
             <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={close}
-                className="flex flex-1 items-center justify-center gap-2 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
-              >
-                <CancelIcon size={ICON_SIZE.button} aria-hidden />
+              <Button variant="secondary" icon={CancelIcon} onClick={close} className="flex-1">
                 Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => setStep(2)}
-                className="flex flex-[2] items-center justify-center gap-2 border-[1.5px] border-accent bg-transparent py-3 text-[12.5px] font-bold text-accent hover:bg-accent hover:text-paper"
-              >
-                <NextIcon size={ICON_SIZE.button} aria-hidden />
+              </Button>
+              <Button variant="danger" icon={NextIcon} onClick={() => setStep(2)} className="flex-[2]">
                 Continue
-              </button>
+              </Button>
             </div>
           </div>
         ) : (
@@ -102,23 +86,12 @@ export function DeleteAccountSheet({ isOwner }: { isOwner: boolean }) {
             ) : null}
 
             <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setStep(1)}
-                className="flex flex-1 items-center justify-center gap-2 border-[1.5px] border-ink py-3 text-[12.5px] font-bold text-ink"
-              >
-                <BackIcon size={ICON_SIZE.button} aria-hidden />
+              <Button variant="secondary" icon={BackIcon} onClick={() => setStep(1)} className="flex-1">
                 Back
-              </button>
-              <button
-                type="submit"
-                disabled={pending}
-                className="flex flex-[2] items-center justify-center bg-accent py-3 text-[12.5px] font-bold text-paper disabled:opacity-60"
-              >
-                <ButtonLabel icon={DeleteIcon} pending={pending}>
-                  {pending ? "Deleting…" : "Confirm deletion"}
-                </ButtonLabel>
-              </button>
+              </Button>
+              <Button type="submit" variant="danger" icon={DeleteIcon} pending={pending} pendingLabel="Deleting…" className="flex-[2]">
+                Confirm deletion
+              </Button>
             </div>
           </form>
         )}

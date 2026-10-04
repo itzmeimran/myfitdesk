@@ -1,5 +1,6 @@
 "use client";
 
+import { RefreshIcon } from "@/core/ui/icons";
 import { useState } from "react";
 import { AsyncButton } from "@/components/AsyncButton";
 import { retryGatewayEvent } from "@/app/dashboard/settings/gateway-event-actions";
@@ -54,8 +55,11 @@ export function GatewayEventsCard({ events }: { events: UnresolvedGatewayEvent[]
             {error ? <span className="text-[11px] leading-relaxed text-accent">{error}</span> : null}
             {!note ? (
               <AsyncButton
+                variant="secondary"
+                size="sm"
+                icon={RefreshIcon}
                 pendingLabel="Retrying…"
-                className="press-scale mt-1 border-[1.5px] border-ink px-3 py-2 text-[11px] font-bold uppercase tracking-[0.1em] transition hover:bg-ink hover:text-paper"
+                className="mt-1"
                 onClick={async () => {
                   const result = await retryGatewayEvent(event.id);
                   if (result.error) {

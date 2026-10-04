@@ -1,11 +1,11 @@
 "use client";
+import { Button } from "@/components/Button";
 import { DatePicker } from "@/components/DatePicker";
 import { Select } from "@/components/Select";
 
 
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { recordPurchase, type PurchaseFormState } from "../actions";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { PurchaseIcon, UploadImageIcon } from "@/core/ui/icons";
 import { AVATAR_MAX_SIZE_LABEL, ID_CARD_ACCEPT } from "@/core/storage/avatar-limits";
 import { formatMinor, toMinorUnits } from "@/core/money/format";
@@ -91,9 +91,7 @@ options={[...(METHODS.map(([value, label]) => ({ value: String(value), label: St
         {gstMinor > 0 ? <div className="flex justify-between"><span>GST</span><strong>{formatMinor(gstMinor, product.currency)}</strong></div> : null}
       </div>
       {state.error ? <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">{state.error}</p> : null}
-      <button type="submit" disabled={pending} className="flex min-h-[46px] items-center justify-center bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60">
-        <ButtonLabel icon={PurchaseIcon} pending={pending}>{pending ? "Receiving stock…" : "Receive stock"}</ButtonLabel>
-      </button>
+      <Button type="submit" variant="primary" fullWidth icon={PurchaseIcon} pending={pending} pendingLabel="Receiving stock…">Receive stock</Button>
     </form>
   );
 }

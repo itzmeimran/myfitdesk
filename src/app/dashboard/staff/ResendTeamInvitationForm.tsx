@@ -1,13 +1,12 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useActionState } from "react";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { SendIcon } from "@/core/ui/icons";
 import {
   resendTeamInvitation,
   type ResendTeamInvitationState,
 } from "./actions";
-import styles from "./staff.module.css";
 
 const initialState: ResendTeamInvitationState = { error: null, sent: false };
 
@@ -18,18 +17,18 @@ export function ResendTeamInvitationForm({ membershipId }: { membershipId: strin
     <div className="flex flex-col items-end gap-1.5">
       <form action={action}>
         <input type="hidden" name="membershipId" value={membershipId} />
-        <button
+        <Button
           type="submit"
-          disabled={pending}
+          variant="secondary"
+          size="sm"
+          icon={SendIcon}
+          pending={pending}
+          pendingLabel="Sending…"
           aria-label={pending ? "Sending invitation" : "Resend WhatsApp invite"}
-          className={`${styles.btn} ${styles.ghost}`}
         >
-          <ButtonLabel icon={SendIcon} pending={pending}>
-            {pending ? "Sending…" : (
-              <><span className="sm:hidden">Resend</span><span className="hidden sm:inline">Resend WhatsApp Invite</span></>
-            )}
-          </ButtonLabel>
-        </button>
+          <span className="sm:hidden">Resend</span>
+          <span className="hidden sm:inline">Resend WhatsApp Invite</span>
+        </Button>
       </form>
       {state.error ? (
         <span role="alert" className="max-w-72 text-right text-[10px] font-medium leading-snug text-accent">

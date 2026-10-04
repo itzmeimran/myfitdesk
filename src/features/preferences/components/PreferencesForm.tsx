@@ -1,13 +1,13 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useActionState, useState } from "react";
 import { updateUserPreferences, type UpdateUserPreferencesState } from "@/features/preferences/actions";
 import { Toggle } from "@/components/Toggle";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { SaveIcon } from "@/core/ui/icons";
 import { Select } from "@/components/Select";
 import { MEMBERS_PAGE_SIZES } from "../member-page-size";
-import { errorBox, okText, primaryButton } from "@/features/settings/components/styles";
+import { errorBox, okText } from "@/features/settings/components/styles";
 
 const initialState: UpdateUserPreferencesState = { error: null };
 
@@ -138,11 +138,7 @@ export function PreferencesForm({
       {state.ok && !pending ? <p role="status" className={okText}>Preferences saved.</p> : null}
       {state.error ? <p role="alert" className={errorBox}>{state.error}</p> : null}
 
-      <button type="submit" disabled={pending} className={primaryButton}>
-        <ButtonLabel icon={SaveIcon} pending={pending}>
-          {pending ? "Saving…" : "Save preferences"}
-        </ButtonLabel>
-      </button>
+      <Button type="submit" variant="primary" fullWidth className="sm:w-auto sm:self-start" icon={SaveIcon} pending={pending} pendingLabel="Saving…">Save preferences</Button>
     </form>
   );
 }

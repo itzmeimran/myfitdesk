@@ -1,14 +1,12 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useActionState, useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { CopyRow } from "@/components/CopyRow";
 import { ConfirmIcon } from "@/core/ui/icons";
-import { ICON_SIZE } from "@/core/ui/icon-size";
 import { resetStaffLoginPassword, type ResetStaffLoginPasswordState } from "./actions";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { PasswordIcon } from "@/core/ui/icons";
-import styles from "./staff.module.css";
 
 const initialState: ResetStaffLoginPasswordState = { error: null, reset: null };
 
@@ -26,16 +24,10 @@ export function ResetStaffLoginPasswordSheet({ membershipId, name }: { membershi
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label="Reset password"
-        className={`${styles.btn} ${styles.ghost}`}
-      >
-        <PasswordIcon size={ICON_SIZE.button} aria-hidden />
+      <Button variant="secondary" size="sm" icon={PasswordIcon} onClick={() => setOpen(true)} aria-label="Reset password">
         <span className="sm:hidden">Password</span>
         <span className="hidden sm:inline">Reset password</span>
-      </button>
+      </Button>
 
       <Sheet open={open} onClose={close} eyebrow={name} title="Reset password">
         {state.reset ? (
@@ -49,14 +41,9 @@ export function ResetStaffLoginPasswordSheet({ membershipId, name }: { membershi
             <p className="text-[11px] leading-relaxed text-mute">
               They&apos;ll be asked to set their own password the next time they sign in.
             </p>
-            <button
-              type="button"
-              onClick={close}
-              className="flex items-center justify-center gap-2 border-[1.5px] border-line py-2.5 text-[11px] font-bold uppercase tracking-[0.1em] transition hover:border-ink active:scale-[0.97]"
-            >
-              <ConfirmIcon size={ICON_SIZE.button} aria-hidden />
+            <Button variant="primary" icon={ConfirmIcon} onClick={close}>
               Done
-            </button>
+            </Button>
           </div>
         ) : (
           <form action={formAction} className="flex flex-col gap-3">
@@ -72,15 +59,7 @@ export function ResetStaffLoginPasswordSheet({ membershipId, name }: { membershi
               </p>
             ) : null}
 
-            <button
-              type="submit"
-              disabled={pending}
-              className="flex items-center justify-center bg-accent py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-paper transition active:scale-[0.97] disabled:pointer-events-none disabled:opacity-60"
-            >
-              <ButtonLabel icon={PasswordIcon} pending={pending}>
-                {pending ? "Resetting…" : "Reset password"}
-              </ButtonLabel>
-            </button>
+            <Button type="submit" variant="primary" fullWidth icon={PasswordIcon} pending={pending} pendingLabel="Resetting…">Reset password</Button>
           </form>
         )}
       </Sheet>

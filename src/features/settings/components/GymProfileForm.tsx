@@ -1,9 +1,9 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useActionState, useState } from "react";
 import { updateGymProfile, type UpdateGymProfileState } from "@/features/settings/actions";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { RequiredMark } from "@/components/RequiredMark";
 import { SaveIcon } from "@/core/ui/icons";
 import { Select } from "@/components/Select";
@@ -18,7 +18,7 @@ import {
   stateCityForPincode,
   isValidIndianPincode,
 } from "@/features/settings/geo";
-import { errorBox, fieldHint, fieldInput, fieldLabel, fieldTextarea, okText, primaryButton } from "./styles";
+import { errorBox, fieldHint, fieldInput, fieldLabel, fieldTextarea, okText } from "./styles";
 
 const initialState: UpdateGymProfileState = { fieldErrors: {}, formError: null };
 
@@ -299,11 +299,7 @@ export function GymProfileForm({
       {formState.ok && !pending ? <p role="status" className={okText}>Gym profile saved.</p> : null}
       {formState.formError ? <p role="alert" className={errorBox}>{formState.formError}</p> : null}
 
-      <button type="submit" disabled={pending} className={primaryButton}>
-        <ButtonLabel icon={SaveIcon} pending={pending}>
-          {pending ? "Saving…" : "Save changes"}
-        </ButtonLabel>
-      </button>
+      <Button type="submit" variant="primary" fullWidth className="sm:w-auto sm:self-start" icon={SaveIcon} pending={pending} pendingLabel="Saving…">Save changes</Button>
     </form>
   );
 }

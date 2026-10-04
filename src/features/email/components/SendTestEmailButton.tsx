@@ -1,8 +1,8 @@
 "use client";
 
+import { Button } from "@/components/Button";
 import { useState } from "react";
 import { sendTestEmail } from "@/features/email/actions";
-import { ButtonLabel } from "@/components/ButtonLabel";
 import { EmailIcon } from "@/core/ui/icons";
 
 export function SendTestEmailButton() {
@@ -21,16 +21,17 @@ export function SendTestEmailButton() {
 
   return (
     <div className="flex flex-col gap-2">
-      <button
-        type="button"
+      <Button
+        variant="secondary"
+        fullWidth
+        icon={EmailIcon}
         onClick={handleClick}
-        disabled={pending}
-        className="flex min-h-[44px] w-full items-center justify-center border-[1.5px] border-ink bg-transparent px-[18px] text-[14px] font-medium text-ink hover:bg-ink hover:text-paper disabled:pointer-events-none disabled:opacity-60 sm:w-auto sm:self-start"
+        pending={pending}
+        pendingLabel="Sending…"
+        className="sm:w-auto sm:self-start"
       >
-        <ButtonLabel icon={EmailIcon} pending={pending}>
-          {pending ? "Sending…" : "Send test email"}
-        </ButtonLabel>
-      </button>
+        Send test email
+      </Button>
       {message ? (
         <p className={`text-[11.5px] font-semibold ${message.kind === "error" ? "text-accent" : "text-mute"}`}>
           {message.text}
