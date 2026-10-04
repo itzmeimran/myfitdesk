@@ -22,3 +22,8 @@ export function usernameToSyntheticEmail(username: string): string {
 export function isBareUsername(identifier: string): boolean {
   return !identifier.includes("@");
 }
+
+/** Internal identifiers support Auth but aren't contact addresses. */
+export function contactLoginEmail(email: string | null | undefined): string | null {
+  return email && !email.toLowerCase().endsWith(`@${STAFF_LOGIN_DOMAIN}`) ? email : null;
+}

@@ -6,6 +6,7 @@ import { listLeads, summarizeLeads, type LeadStatus } from "@/features/leads/que
 import { LeadsBoard } from "@/features/leads/components/LeadsBoard";
 import { AddLeadSheet } from "@/features/leads/components/AddLeadSheet";
 import { listActivePlans } from "@/features/subscriptions/queries";
+import { planChoiceLabel } from "@/features/subscriptions/plan-label";
 import { listStaffDirectory } from "@/features/staff/queries";
 import { realName } from "@/core/text/display-name";
 import { PageHeader } from "@/components/PageHeader";
@@ -52,7 +53,7 @@ export default async function LeadsPage({
     .filter((s) => (s.role === "owner" || s.role === "staff") && (s.branch_id === null || s.branch_id === ctx.currentBranch!.id))
     .map((s) => ({ id: s.id, name: realName({ firstName: s.first_name, lastName: s.last_name }) ?? "Unnamed" }));
 
-  const plansForForm = plans.map((p) => ({ id: p.id, name: p.name }));
+  const plansForForm = plans.map((p) => ({ id: p.id, name: planChoiceLabel(p.name, p.group_name) }));
   const branchSuffix = `?branch=${ctx.currentBranch.id}`;
 
   return (

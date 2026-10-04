@@ -72,10 +72,10 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     <SettingsSection id="preferences" title="Your preferences" description="Only affect your view, on every device. A colleague's view never changes.">
       <PreferencesForm {...ctx.preferences} canSeePendingPayments={canHandlePayments(ctx.role)} canSeePlanUsage={isOwner} canSeeFinancials={canSeeFinancialReports(ctx.role)} />
     </SettingsSection>
-    <SettingsSection id="account" title="Account" description={<span className="break-all">{ctx.email} · <span className="capitalize">{ctx.role}</span></span>}>
+    <SettingsSection id="account" title="Account" description={<span className="break-all">{ctx.email || ctx.loginPhone} · <span className="capitalize">{ctx.role}</span></span>}>
       {isOwner ? <OwnerNameForm firstName={ctx.firstName} lastName={ctx.lastName} /> : null}
       <div className="flex flex-col divide-y divide-line border-y border-line">
-        <ChangePasswordForm />
+        {ctx.email ? <ChangePasswordForm /> : <p className="py-4 text-[14px] text-mute">You sign in with a WhatsApp OTP. No password is needed.</p>}
         <OtherDevicesButton />
         <form action={signOut}>
           <SubmitButton icon={SignOutIcon} pendingLabel="Signing out…" className="min-h-[52px] w-full justify-start! gap-2.5 text-[15px]">Sign out</SubmitButton>
@@ -91,7 +91,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <a href="mailto:support@myfitdesk.app?subject=MyFitDesk%20support" className={row}><span>Contact support</span><span aria-hidden className="text-mute">→</span></a>
         {isOwner ? <a href="mailto:support@myfitdesk.app?subject=Gym%20details%20correction" className={row}><span>Request a gym details correction</span><span aria-hidden className="text-mute">→</span></a> : null}
       </div>
-      {isOwner ? <div className="flex flex-col gap-2">
+      {isOwner && ctx.email ? <div className="flex flex-col gap-2">
         <p className="text-[14px] text-mute">Check email delivery to your sign-in address.</p>
         <SendTestEmailButton />
       </div> : null}

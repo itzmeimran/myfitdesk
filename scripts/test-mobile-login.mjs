@@ -7,7 +7,7 @@ import "./test-server-hooks.mjs";
 
 const phone = "+919876543210", otp = "012345";
 const tokens = { access_token: "fixture-access", refresh_token: "fixture-refresh" };
-const fixture = globalThis.__mobileLoginFixture = { passwordError: null, row: null, consumed: true, activated: 0, failures: 0, cookiesUsed: 0, verifyError: null, gate: null, passwordCalls: [] };
+const fixture = globalThis.__mobileLoginFixture = { passwordError: null, row: null, consumed: true, activated: 0, failures: 0, cookiesUsed: 0, verifyError: null, gate: null, passwordCalls: [], activationAllowed: true, linkedId: null, createdUsers: [], otpMemberships: [], phoneInvitation: null, deliveryAllowed: false };
 fixture.native = { auth: {
   async signInWithPassword(input) { fixture.passwordCalls.push(input); return { data: { session: fixture.passwordError ? null : tokens }, error: fixture.passwordError }; },
   async getSession() { return { data: { session: tokens } }; },
@@ -20,14 +20,21 @@ fixture.cookie = { auth: {
 fixture.service = {
   from(table) {
     let update = false;
-    const query = { select() { return this; }, eq() { return this; }, is() { return this; }, lt() { return this; }, order() { return this; }, limit() { return this; },
+    const query = { select() { return this; }, eq(key,value) { if (table === "auth_otp_codes" && update && key === "id") fixture.invalidatedCode = value; return this; }, is() { return this; }, in() { return this; }, lt() { return this; }, gt() { return this; }, order() { return this; }, limit() { return this; },
       update() { update = true; if (table === "staff_memberships") fixture.activated++; return this; },
-      async maybeSingle() { return { data: update ? fixture.consumed ? { id: "otp" } : null : fixture.row }; },
+      async maybeSingle() { return { data: table === "staff_invitations" ? fixture.phoneInvitation : update ? fixture.consumed ? { id: "otp" } : null : fixture.row }; },
+      then(resolve,reject) { return Promise.resolve({data: table === "staff_memberships" ? fixture.otpMemberships : null,error:null}).then(resolve,reject); },
     };
     return query;
   },
-  async rpc() { fixture.failures++; },
+  async rpc(name) {
+    if (name === "complete_phone_login") { fixture.activated++; return { data: fixture.activationAllowed, error: null }; }
+    if (name === "link_gym_owner_phone_identity") return { data: fixture.linkedId, error: null };
+    if (name === "issue_auth_otp") { fixture.otpIssued = (fixture.otpIssued ?? 0) + 1; return { data: "new-code-id", error: null }; }
+    fixture.failures++;
+  },
   auth: { admin: {
+    async createUser(input) { fixture.createdUsers.push(input); fixture.linkedId = "owner-user"; return {data:{user:{id:fixture.linkedId}},error:null}; },
     async getUserById() { return { data: { user: { email: "staff@example.com" } }, error: null }; },
     async generateLink() { return { data: { properties: { hashed_token: "hash" } }, error: null }; },
   } },
@@ -37,9 +44,9 @@ const stubs = {
   "@/core/db/service-client": `export function createServiceClient() { return globalThis.__mobileLoginFixture.service; }`,
   "@/core/db/mobile-auth-client": `export function createMobileAuthClient() { return globalThis.__mobileLoginFixture.native; }`,
   "@/core/config/server": `export const serverEnv = { AUTH_OTP_PEPPER: "fixture-pepper" };`,
-  "@/core/config/public": `export const publicEnv = { NEXT_PUBLIC_SUPABASE_URL: "https://fixture.supabase.co" };`,
+  "@/core/config/public": `export const publicEnv = { NEXT_PUBLIC_SUPABASE_URL: "https://fixture.supabase.co", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "fixture-public" };`,
   "@/core/rate-limit": `export async function checkRateLimit() { return true; }`,
-  "@/features/whatsapp/system-messaging": `export async function sendLoginOtp() { throw new Error("Delivery forbidden in unit tests"); }`,
+  "@/features/whatsapp/system-messaging": `export async function sendLoginOtp() { if (!globalThis.__mobileLoginFixture.deliveryAllowed) throw new Error("Simulated delivery failure"); }`,
   "@/core/perf/api-monitor": `export const withApiMonitoring = fn => fn; export function noteApiOrganization() {}`,
   "@/app/signup/actions": `export async function signUpForGym() {} export async function resendConfirmationEmail() {}`,
   "@/app/forgot-password/actions": `export async function requestPasswordReset() {}`,
@@ -47,7 +54,7 @@ const stubs = {
   "@/core/auth/workspaces": `export async function listWorkspaces() { return [{ organization_id: "gym", role: "staff", organization: { name: "Gym" } }]; }`,
   "next/server": `export class NextResponse extends Response { static json(body, init) { return new NextResponse(JSON.stringify(body), { ...init, headers: { "Content-Type": "application/json", ...init?.headers } }); } }`,
   "next/navigation": `export function redirect(path) { throw globalThis.__mobileLoginFixture.redirect(path); }`,
-  "@supabase/supabase-js": `export function isAuthRetryableFetchError() { return false; }`,
+  "@supabase/supabase-js": `export function isAuthRetryableFetchError() { return false; } export function createClient() { return globalThis.__mobileLoginFixture.actor; }`,
 };
 registerHooks({
   resolve(specifier, context, next) {
@@ -59,7 +66,7 @@ registerHooks({
   load(url, context, next) { return url.startsWith("mobile-test:") ? { format: "module", source: stubs[url.slice(12)], shortCircuit: true } : next(url, context); },
 });
 const { authenticatePassword } = await import("../src/core/auth/password-sign-in.ts");
-const { verifyWhatsAppOtp } = await import("../src/core/auth/whatsapp-otp.ts");
+const { verifyWhatsAppOtp, issueWhatsAppOtp } = await import("../src/core/auth/whatsapp-otp.ts");
 const { currentBearerToken, currentBearerWorkspace, runWithBearerToken } = await import("../src/core/auth/bearer-session.ts");
 const { responseForThrown } = await import("../src/core/http/mobile-api.ts");
 const { POST } = await import("../src/app/api/mobile/auth/[flow]/route.ts");
@@ -92,6 +99,12 @@ fixture.row = validRow;
 assert.equal(await verifyWhatsAppOtp(phone, "999999", fixture.native), false); assert.equal(fixture.failures, 1);
 fixture.consumed = false; assert.equal(await verifyWhatsAppOtp(phone, otp, fixture.native), false);
 fixture.consumed = true;
+fixture.activationAllowed = false;
+const cookieAttempts = fixture.cookiesUsed;
+assert.equal(await verifyWhatsAppOtp(phone, otp), false);
+assert.equal(fixture.cookiesUsed, cookieAttempts, "Revoked/expired/disabled access must not receive a session");
+fixture.activationAllowed = true;
+fixture.activated = 0;
 assert.equal(await verifyWhatsAppOtp(phone, otp, fixture.native), true); assert.equal(fixture.cookiesUsed, 0); assert.equal(fixture.activated, 1);
 assert.deepEqual(fixture.redeemed, { token_hash: "hash", type: "magiclink" });
 assert.equal(await verifyWhatsAppOtp(phone, otp), true); assert.equal(fixture.cookiesUsed, 1);
@@ -133,4 +146,49 @@ fixture.db.staff_memberships.data = [{ ...membership("gym-one"), must_change_pas
 await assert.rejects(runWithBearerToken("fixture-access", () => getSessionContext()), error => error.digest.includes("/onboarding/set-password"));
 fixture.db.staff_memberships.data = [{ ...membership("gym-one"), deletion_requested_at: "requested" }];
 await assert.rejects(runWithBearerToken("fixture-access", () => getSessionContext()), error => error.digest.includes("/account-deactivated"));
-console.log("Mobile login: shared password policy, cookie/native OTP, invalid/expired/consumed codes, token transport, bearer isolation and all account gates PASS");
+fixture.phoneInvitation = { id: "phone-invitation",email: "owner.fixture@staff.myfitdesk.internal",invited_first_name: "Owner",invited_last_name: "Fixture" };
+fixture.deliveryAllowed = true;
+assert.equal(await issueWhatsAppOtp(phone,"fixture-ip"),"accepted");
+assert.equal(fixture.createdUsers.length,1);
+assert.deepEqual(fixture.createdUsers[0].app_metadata,{gym_owner_phone_invitation_id:"phone-invitation"});
+assert.equal(fixture.createdUsers[0].password,undefined,"Phone registration must not require a password");
+assert.equal(await issueWhatsAppOtp(phone,"fixture-ip"),"accepted");
+assert.equal(fixture.createdUsers.length,1,"Retry must reuse the server-linked identity");
+fixture.deliveryAllowed = false;
+assert.equal(await issueWhatsAppOtp(phone,"fixture-ip",{reportDeliveryFailure:true}),"unavailable");
+assert.equal(fixture.invalidatedCode,"new-code-id","Failed delivery consumes only its own code");
+assert.equal(await issueWhatsAppOtp(phone,"fixture-ip"),"accepted","Public delivery failures remain enumeration-safe");
+fixture.phoneInvitation = null;
+assert.equal(await issueWhatsAppOtp(phone,"fixture-ip"),"accepted","Unregistered numbers reveal no account information");
+assert.equal(await issueWhatsAppOtp(phone,"fixture-ip",{reportDeliveryFailure:true}),"unavailable");
+// Cross-app delivery must authorize the admin in the destination project
+// before provisioning an identity or sending a code.
+const invitationId = "00000000-0000-4000-8000-000000000010";
+fixture.actorAllowed = false;
+fixture.actor = {
+  auth: { async getUser(token) { return {data:{user:token === "fixture-admin-token" ? {id:"fixture-admin"} : null},error:null}; } },
+  async rpc(name) {
+    assert.equal(name,"admin_get_owner_phone_delivery");
+    return fixture.actorAllowed ? {data:{email:"owner.fixture@staff.myfitdesk.internal",phone,first_name:"Owner",last_name:"Fixture"},error:null}
+      : {data:null,error:{code:"42501"}};
+  },
+};
+const { POST: adminOtpPOST } = await import("../src/app/api/admin/gym-owner/phone-otp/route.ts");
+const adminRequest = (token, body = {invitationId}) => adminOtpPOST(new Request("https://fixture/api/admin/gym-owner/phone-otp",{
+  method:"POST",headers:token ? {Authorization:`Bearer ${token}`} : {},body:JSON.stringify(body),
+}));
+const issuedBefore = fixture.otpIssued;
+assert.equal((await adminRequest()).status,401);
+assert.equal((await adminRequest("wrong-project-token")).status,401);
+assert.equal((await adminRequest("fixture-admin-token")).status,403);
+assert.equal(fixture.otpIssued,issuedBefore,"Denied admins must not send codes");
+fixture.actorAllowed = true;
+fixture.deliveryAllowed = true;
+fixture.phoneInvitation = {id:invitationId,email:"owner.fixture@staff.myfitdesk.internal",invited_first_name:"Owner",invited_last_name:"Fixture"};
+const delivered = await adminRequest("fixture-admin-token");
+assert.equal(delivered.status,200);
+assert.equal(delivered.headers.get("Cache-Control"),"no-store");
+assert.deepEqual(await delivered.json(),{ok:true});
+fixture.deliveryAllowed = false;
+assert.equal((await adminRequest("fixture-admin-token")).status,503,"Admin delivery failures must be actionable");
+console.log("Mobile login: shared password policy, cookie/native OTP, invalid/expired/consumed codes, denied enrollment, owner identity provisioning/retry, delivery failure, token transport, bearer isolation and all account gates PASS");

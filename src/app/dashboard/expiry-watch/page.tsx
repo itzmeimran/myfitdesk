@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { EmptyState } from "@/components/EmptyState";
+import { Avatar } from "@/components/Avatar";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
@@ -236,18 +237,21 @@ function MemberRow({
 
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-3">
-      {/* The name block opens the member's profile — a lapsed member is
+      {/* The avatar and details open the member's profile — a lapsed member is
           usually a renewal waiting to happen, and this is where you start it. */}
       <Link
         href={`/dashboard/members/${member.memberId}?branch=${branchId}`}
         aria-label={`Open ${member.name || "member"}'s profile`}
-        className="group flex min-w-0 flex-1 basis-40 flex-col gap-0.5 transition-colors hover:text-accent"
+        className="group flex min-w-0 flex-1 basis-40 items-center gap-3 transition-colors hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"
       >
-        <span className="truncate text-[13px] font-bold group-hover:underline group-hover:underline-offset-2">
-          {member.name || "Unnamed member"}
-        </span>
-        <span className="text-[11px] text-mute">
-          {member.planName ?? "No plan"} · {endDateLabel} · {relativeDayLabel(member.daysFromToday)}
+        <Avatar url={member.avatarUrl} name={member.name || "Unnamed member"} size={36} preview={false} />
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="truncate text-[13px] font-bold group-hover:underline group-hover:underline-offset-2">
+            {member.name || "Unnamed member"}
+          </span>
+          <span className="text-[11px] text-mute">
+            {member.planName ?? "No plan"} · {endDateLabel} · {relativeDayLabel(member.daysFromToday)}
+          </span>
         </span>
       </Link>
 

@@ -10,6 +10,7 @@ import { isMissingTableError } from "@/core/db/missing-table";
 import { JWT_SKEW_RETRY_DELAYS_MS, delay } from "@/core/db/clock-skew";
 import { isTransientDbError } from "@/core/db/retryable-error";
 import { hasActiveMembershipAccess } from "@/core/auth/membership-access";
+import { contactLoginEmail } from "./staff-login";
 import { resolveBillingAccess, type BillingAccess, type SubscriptionRow } from "@/features/billing/access";
 import { DEFAULT_USER_PREFERENCES, type UserPreferences } from "@/features/preferences/queries";
 import { resolveMembersPageSize } from "@/features/preferences/member-page-size";
@@ -326,7 +327,7 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
   return {
     userId,
     // The email is a claim on the verified token, so it needs no lookup.
-    email: (claimsData?.claims?.email as string | undefined) ?? membership.email ?? null,
+    email: contactLoginEmail((claimsData?.claims?.email as string | undefined) ?? membership.email),
     firstName: membership.first_name,
     loginPhone: membership.phone_e164,
     lastName: membership.last_name,

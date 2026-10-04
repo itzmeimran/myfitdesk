@@ -186,6 +186,9 @@ export type Database = {
       };
       staff_invitations: {
         Row: {
+          invitation_channel: "email" | "whatsapp";
+          phone_auth_user_id: string | null;
+          phone_verified_at: string | null;
           id: string;
           organization_id: string;
           organization_name_snapshot: string;
@@ -232,6 +235,9 @@ export type Database = {
           invited_phone?: string | null;
           resend_count?: number;
           last_resent_at?: string | null;
+          invitation_channel?: "email" | "whatsapp";
+          phone_auth_user_id?: string | null;
+          phone_verified_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["staff_invitations"]["Insert"]>;
         Relationships: [];
@@ -2430,6 +2436,18 @@ export type Database = {
           p_limit: number;
           p_window_ms: number;
         };
+        Returns: boolean;
+      };
+      admin_get_owner_phone_delivery: {
+        Args: { p_invitation_id: string };
+        Returns: { email: string; phone: string; first_name: string | null; last_name: string | null };
+      };
+      link_gym_owner_phone_identity: {
+        Args: { p_invitation_id: string };
+        Returns: string | null;
+      };
+      complete_phone_login: {
+        Args: { p_user_id: string; p_phone: string };
         Returns: boolean;
       };
       issue_auth_otp: {

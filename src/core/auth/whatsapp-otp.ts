@@ -5,6 +5,7 @@ import { createClient } from "@/core/db/server-client";
 import { serverEnv } from "@/core/config/server";
 import { checkRateLimit } from "@/core/rate-limit";
 import { sendLoginOtp } from "@/features/whatsapp/system-messaging";
+import { ensureOwnerPhoneIdentity } from "./owner-phone-invitation";
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const OTP_RESEND_MS = 30 * 1000;
@@ -35,6 +36,7 @@ function safeHashMatch(expected: string, actual: string): boolean {
 export async function issueWhatsAppOtp(
   phone: string,
   clientAddress: string,
+  options: { reportDeliveryFailure?: boolean } = {},
 ): Promise<"accepted" | "rate_limited" | "unavailable"> {
   const phoneKey = rateKey(phone);
   const ipKey = rateKey(clientAddress || "unknown");
@@ -51,8 +53,7 @@ export async function issueWhatsAppOtp(
     .select("user_id")
     .eq("phone_e164", phone)
     .in("access_status", ["invite_pending", "active"])
-    .is("deletion_requested_at", null)
-    .limit(2);
+    .is("deletion_requested_at", null);
 
   if (membershipError) {
     // Most importantly, this makes an unapplied 0089 migration visible to
@@ -62,10 +63,24 @@ export async function issueWhatsAppOtp(
   }
 
   const userIds = [...new Set((memberships ?? []).map((row) => row.user_id))];
-  if (userIds.length !== 1) return "accepted";
+  if (userIds.length === 0) {
+    const { data: invitation, error: invitationError } = await service.from("staff_invitations")
+      .select("id, email, invited_first_name, invited_last_name")
+      .eq("invitation_channel", "whatsapp").eq("role", "owner").eq("invited_phone", phone)
+      .eq("status", "pending").gt("expires_at", new Date().toISOString()).maybeSingle();
+    if (invitationError) return "unavailable";
+    if (invitation) {
+      const userId = await ensureOwnerPhoneIdentity(invitation.id, {
+        email: invitation.email, first_name: invitation.invited_first_name, last_name: invitation.invited_last_name,
+      });
+      if (!userId) return "unavailable";
+      userIds.push(userId);
+    }
+  }
+  if (userIds.length !== 1) return options.reportDeliveryFailure ? "unavailable" : "accepted";
 
   const otp = String(randomInt(0, 1_000_000)).padStart(6, "0");
-  const { error } = await service.rpc("issue_auth_otp", {
+  const { data: codeId, error } = await service.rpc("issue_auth_otp", {
     p_user_id: userIds[0],
     p_phone_number: phone,
     p_otp_hash: otpHash(phone, otp),
@@ -86,8 +101,9 @@ export async function issueWhatsAppOtp(
     await service
       .from("auth_otp_codes")
       .update({ consumed_at: new Date().toISOString() })
-      .eq("phone_number", phone)
+      .eq("id", codeId!)
       .is("consumed_at", null);
+    if (options.reportDeliveryFailure) return "unavailable";
   }
   return "accepted";
 }
@@ -123,6 +139,7 @@ export async function verifyWhatsAppOtp(
     .eq("id", row.id)
     .is("consumed_at", null)
     .lt("attempt_count", row.max_attempts)
+    .gt("expires_at", consumedAt)
     .select("id")
     .maybeSingle();
   if (!consumed) return false;
@@ -137,19 +154,19 @@ export async function verifyWhatsAppOtp(
   const { data: link, error: linkError } = await service.auth.admin.generateLink({ type: "magiclink", email });
   if (linkError || !link.properties.hashed_token) return false;
 
+  // Recheck expiry, revoke and disabled access atomically before establishing
+  // a session. A valid code alone must never enroll a revoked invitation.
+  const { data: activated, error: activationError } = await service.rpc("complete_phone_login", {
+    p_user_id: row.user_id, p_phone: phone,
+  });
+  if (activationError || !activated) return false;
+
   const supabase = authClient ?? await createClient();
   const { error: sessionError } = await supabase.auth.verifyOtp({
     token_hash: link.properties.hashed_token,
     type: "magiclink",
   });
   if (sessionError) return false;
-
-  await service
-    .from("staff_memberships")
-    .update({ access_status: "active", activated_at: consumedAt })
-    .eq("user_id", row.user_id)
-    .eq("phone_e164", phone)
-    .eq("access_status", "invite_pending");
 
   return true;
 }

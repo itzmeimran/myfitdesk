@@ -31,7 +31,7 @@ const updateGymProfileSchema = z.object({
     .toUpperCase()
     .length(3, "Use a 3-letter currency code, e.g. INR."),
   contactPhone: lineField(MAX.phone).nullish(),
-  contactEmail: emailField().min(1, "Enter a contact email."),
+  contactEmail: z.union([emailField(), z.literal("")]),
   opensAt: lineField(8).nullish(),
   closesAt: lineField(8).nullish(),
   address: z
@@ -122,7 +122,7 @@ export async function updateGymProfile(
   if (parsed.data.currency !== ctx.organization.default_currency) {
     return { fieldErrors: {}, formError: "Contact support to change your gym's currency." };
   }
-  if (!ctx.email || parsed.data.contactEmail !== ctx.email) {
+  if (parsed.data.contactEmail !== (ctx.email ?? "")) {
     return { fieldErrors: { contactEmail: "Use the email you signed in with." }, formError: null };
   }
 
@@ -146,6 +146,9 @@ export async function updateGymProfile(
 
   const shouldSyncOwnerPhone = Boolean(contactPhoneE164 && ownerMembership.phone_e164 !== contactPhoneE164);
   if (shouldSyncOwnerPhone) {
+    if (!ctx.email) {
+      return { fieldErrors: { contactPhone: "Contact support to securely change your phone login number." }, formError: null };
+    }
     const verificationError = await verifySettingsPassword(ctx.userId, ctx.email, String(formData.get("currentPassword") ?? ""));
     if (verificationError) return { fieldErrors: { currentPassword: verificationError }, formError: null };
     const { error: ownerPhoneError } = await supabase
@@ -177,7 +180,7 @@ export async function updateGymProfile(
     default_timezone: APP_TIME_ZONE,
     default_currency: parsed.data.currency,
     contact_phone: contactPhoneE164,
-    contact_email: parsed.data.contactEmail,
+    contact_email: parsed.data.contactEmail || null,
     opens_at: parsed.data.opensAt || null,
     closes_at: parsed.data.closesAt || null,
   };

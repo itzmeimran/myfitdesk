@@ -5,6 +5,7 @@ import { deriveMemberStatus, pickCurrentTerm, daysBetweenIso, todayIsoInTimeZone
 import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
 import { getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
 import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
+import { getMemberAvatarUrls } from "@/core/storage/avatar-storage";
 
 /**
  * One member with a membership close enough to today to matter on the
@@ -16,6 +17,7 @@ export type ExpiryWatchMember = {
   memberId: string;
   subscriptionId: string;
   name: string;
+  avatarUrl: string | null;
   phone: string | null;
   planName: string | null;
   endDate: string;
@@ -61,7 +63,7 @@ export async function listExpiryWatchMembers(
 
   const { data: members, error: membersError } = await supabase
     .from("members")
-    .select("id, first_name, last_name, phone_e164")
+    .select("id, first_name, last_name, phone_e164, avatar_path, avatar_url")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .is("deleted_at", null);
@@ -138,6 +140,7 @@ export async function listExpiryWatchMembers(
       memberId: m.id,
       subscriptionId: current.id,
       name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
+      avatarUrl: null,
       phone: m.phone_e164,
       planName: current.plan_name_snapshot,
       endDate: current.end_date,
@@ -151,6 +154,16 @@ export async function listExpiryWatchMembers(
       result.expiringSoon.push(row);
     }
   }
+
+  // Resolve photos only for members shown in either expiry section.
+  const visibleMembers = [...result.recentlyExpired, ...result.expiringSoon];
+  const avatarPaths = new Map(members.map((m) => [m.id, m.avatar_path ?? m.avatar_url]));
+  const avatarUrls = await getMemberAvatarUrls(
+    supabase,
+    organizationId,
+    visibleMembers.map((m) => avatarPaths.get(m.memberId)),
+  );
+  visibleMembers.forEach((m, index) => { m.avatarUrl = avatarUrls[index]; });
 
   // Longest-overdue first — the ones who have gone longest without renewing.
   result.recentlyExpired.sort((a, b) => a.endDate.localeCompare(b.endDate));

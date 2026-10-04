@@ -19,11 +19,14 @@ export function Avatar({
   name,
   size = 36,
   dark = false,
+  preview = true,
 }: {
   url: string | null;
   name: string;
   size?: number;
   dark?: boolean;
+  /** Disable the photo lightbox when the avatar should follow its parent link. */
+  preview?: boolean;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -50,6 +53,17 @@ export function Avatar({
   const style = { width: size, height: size, fontSize: Math.max(10, size * 0.32) };
 
   if (url) {
+    if (!preview) {
+      return (
+        <img
+          src={url}
+          alt={name}
+          style={style}
+          className="flex-shrink-0 rounded-full border-[1.5px] border-ink object-cover"
+        />
+      );
+    }
+
     return (
       <>
         <span

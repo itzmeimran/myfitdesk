@@ -123,13 +123,13 @@ export function GymProfileForm({
           <span className={`${value} uppercase`}>{currency}</span>
         </div>
         <div className={`${field} col-span-full`}>
-          <span className={fieldLabel}>Sign-in email</span>
+          <span className={fieldLabel}>{contactEmail ? "Sign-in email" : "Sign-in method"}</span>
           {/* Always the signed-in owner's own account email — kept in the
               submitted FormData (a disabled input would be dropped, failing
               contactEmail's required-field check on every save), but shown
               as plain text since it can't be edited here. */}
           <input type="hidden" name="contactEmail" value={contactEmail ?? ""} />
-          <span className={`${value} break-all`}>{contactEmail}</span>
+          <span className={`${value} break-all`}>{contactEmail || "Phone · WhatsApp OTP"}</span>
           {errors.contactEmail ? (
             <span className="text-[13px] font-semibold text-accent">{errors.contactEmail}</span>
           ) : null}
@@ -288,7 +288,7 @@ export function GymProfileForm({
         ) : null}
       </div>
 
-      {loginPhoneChanged ? (
+      {loginPhoneChanged && contactEmail ? (
         <label className="flex flex-col gap-2 border-[1.5px] border-line p-4">
           <span className="text-[15px] font-medium">Confirm your sign-in number change</span>
           <p className={fieldHint}>Enter your current password before saving the new number.</p>
@@ -296,6 +296,7 @@ export function GymProfileForm({
           {errors.currentPassword ? <span role="alert" className="text-[13px] text-accent">{errors.currentPassword}</span> : null}
         </label>
       ) : null}
+      {loginPhoneChanged && !contactEmail ? <p className={fieldHint}>Contact support to securely change your phone login number.</p> : null}
       {formState.ok && !pending ? <p role="status" className={okText}>Gym profile saved.</p> : null}
       {formState.formError ? <p role="alert" className={errorBox}>{formState.formError}</p> : null}
 

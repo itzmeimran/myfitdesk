@@ -1,12 +1,13 @@
 "use client";
 import { Button } from "@/components/Button";
-import { Select } from "@/components/Select";
+import { SearchableSelect } from "@/components/SearchableSelect";
 import { DatePicker } from "@/components/DatePicker";
 
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { sellMembership, type SellMembershipState } from "@/features/subscriptions/actions";
 import type { PlanRow } from "@/features/subscriptions/queries";
+import { planChoiceLabel } from "@/features/subscriptions/plan-label";
 import { todayIsoDate, formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { formatMinor } from "@/core/money/format";
 import { RequiredMark } from "@/components/RequiredMark";
@@ -88,13 +89,23 @@ export function SellMembershipForm({
         </div>
       ) : null}
 
-      <Select name="planId"
-value={String(selectedPlanId)}
-onChange={(e) => setSelectedPlanId(e)}
-aria-label={"planId"}
-options={[({ value: String(""), label: "Custom membership" }), ...(selectablePlans.map((p) => (
-          ({ value: String(p.id), label: [String(p.name), "—", String(p.duration_days), "d"].join(' ') })
-        )))]} />
+      <SearchableSelect
+        name="planId"
+        value={selectedPlanId}
+        onChange={setSelectedPlanId}
+        aria-label="Package"
+        searchPlaceholder="Search plans or categories…"
+        noResultsMessage="No matching plans."
+        options={[
+          ...selectablePlans.map((p) => ({
+            value: p.id,
+            label: planChoiceLabel(p.name, p.group_name),
+            hint: `${p.duration_days} days`,
+            trailingText: formatMinor(p.list_price_minor, p.currency),
+          })),
+          { value: "", label: "Custom membership" },
+        ]}
+      />
 
       {!selectedPlanId ? (
         <div className="grid grid-cols-2 gap-2.5">

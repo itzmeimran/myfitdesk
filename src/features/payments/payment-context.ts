@@ -13,6 +13,7 @@ import { listPendingRenewalReservations } from "@/features/subscriptions/renewal
 export type PaymentPlanOption = {
   id: string;
   name: string;
+  groupName?: string | null;
   durationDays: number;
   listPriceMinor: number;
   currency: string;
@@ -173,6 +174,7 @@ export async function getMemberPaymentContext(
     plans: plans.map((p) => ({
       id: p.id,
       name: p.name,
+      groupName: p.group_name,
       durationDays: p.duration_days,
       listPriceMinor: p.list_price_minor,
       currency: p.currency,

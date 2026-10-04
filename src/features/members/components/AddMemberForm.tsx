@@ -1,6 +1,8 @@
 "use client";
 import { Button } from "@/components/Button";
+import { ButtonLabel } from "@/components/ButtonLabel";
 import { Select } from "@/components/Select";
+import { SearchableSelect } from "@/components/SearchableSelect";
 
 
 import { useRef, useState } from "react";
@@ -15,6 +17,7 @@ import { todayIsoDate } from "@/core/dates/add-days";
 import { termEndDate } from "@/core/membership/renewal";
 import { formatMinor, toMinorUnits } from "@/core/money/format";
 import type { PlanRow } from "@/features/subscriptions/queries";
+import { planChoiceLabel } from "@/features/subscriptions/plan-label";
 import { DatePicker } from "@/components/DatePicker";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { RequiredMark } from "@/components/RequiredMark";
@@ -31,7 +34,8 @@ import {
   CardIcon,
   CancelIcon,
   MembersIcon,
-  WhatsAppIcon,
+  MaleIcon,
+  FemaleIcon,
 } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
@@ -48,7 +52,6 @@ const METHODS = [
   { value: "cash", label: "Cash" },
   { value: "upi", label: "UPI" },
   { value: "card", label: "Card" },
-  { value: "pay_later", label: "Pay later" },
 ] as const;
 
 const emptyWithPaymentState: SellMembershipWithPaymentState = { error: null };
@@ -70,12 +73,6 @@ const inputClass =
 
 function fieldClass(invalid: boolean): string {
   return `${inputClass} ${invalid ? "border-accent" : "border-line"}`;
-}
-
-function welcomeWhatsAppUrl(firstName: string, localPhone: string): string {
-  const digits = localPhone.replace(/\D/g, "").slice(-10);
-  const text = `Hi ${firstName}, welcome! We'll share your plan and payment details shortly.`;
-  return `https://wa.me/91${digits}?text=${encodeURIComponent(text)}`;
 }
 
 function Section({
@@ -132,7 +129,7 @@ function FieldLabel({
  *      failure never discards them and a retry reuses `memberId` rather than
  *      creating a duplicate.
  *   2. `sellMembershipWithPayment` — one combined call that sells the
- *      membership and records the payment (skipped entirely for "Pay later").
+ *      membership and records the payment when a plan is available.
  * Each action is called imperatively rather than bound to a `<form action>`,
  * so this component calls `router.refresh()` itself and wraps every call in
  * try/catch/finally — a thrown error (dropped connection, unhandled server
@@ -174,7 +171,7 @@ export function AddMemberForm({
    * branch/group's plan, or one since archived). */
   prefillPlanId?: string;
   /** Fired once the flow succeeds, with whatever it actually achieved.
-   * `paymentRecorded` is false when "Pay later" was chosen. */
+   * `paymentRecorded` is false when no plan was available to sell. */
   onCompleted?: (result: AddMemberResult) => void;
   /** Sheet variant only: the user backed out. Carries the member if one was
    * already created — a member created a moment ago exists whether or not
@@ -189,7 +186,6 @@ export function AddMemberForm({
   const [fullName, setFullName] = useState(prefillName);
   const [phone, setPhone] = useState(prefillPhone);
   const [email, setEmail] = useState(prefillEmail);
-  const [sendWelcome, setSendWelcome] = useState(false);
   const [gender, setGender] = useState<"male" | "female" | null>(prefillGender);
   const [branchId, setBranchId] = useState(defaultBranchId);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
@@ -203,8 +199,6 @@ export function AddMemberForm({
 
   const [memberId, setMemberId] = useState<string | null>(null);
   const [doneName, setDoneName] = useState("");
-  const [welcomeUrl, setWelcomeUrl] = useState<string | null>(null);
-  const welcomeOpenedRef = useRef(false);
 
   const [planId, setPlanId] = useState(() => (plans.some((p) => p.id === prefillPlanId) ? prefillPlanId : ""));
   const [startDate, setStartDate] = useState(todayIsoDate());
@@ -296,6 +290,7 @@ export function AddMemberForm({
             : joiningFeeRef.current;
     target?.scrollIntoView({ block: "center", behavior: "smooth" });
     if (target instanceof HTMLInputElement) target.focus({ preventScroll: true });
+    if (field === "planId") planRef.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
   }
 
   function currentResult(paymentRecorded: boolean): AddMemberResult | null {
@@ -314,7 +309,6 @@ export function AddMemberForm({
     setFullName("");
     setPhone("");
     setEmail("");
-    setSendWelcome(false);
     setGender(null);
     setBranchId(defaultBranchId);
     setAvatarFile(null);
@@ -324,8 +318,6 @@ export function AddMemberForm({
     setIdCardName(null);
     setMemberId(null);
     setDoneName("");
-    setWelcomeUrl(null);
-    welcomeOpenedRef.current = false;
     setPlanId("");
     setStartDate(todayIsoDate());
     setTrainerId("");
@@ -361,18 +353,6 @@ export function AddMemberForm({
 
     setError(null);
     setInvalidField(null);
-    // Mobile browsers only allow a new tab to be created directly inside
-    // the user's submit gesture. Reserve it before the first await, then
-    // navigate it only after the member really exists. The success screen
-    // also renders the same URL as a normal link in case a popup blocker
-    // still refuses this window.
-    const shouldOpenWelcome = sendWelcome && !memberId && !welcomeOpenedRef.current;
-    const welcomeWindow = shouldOpenWelcome ? window.open("", "_blank") : null;
-    if (welcomeWindow) {
-      welcomeWindow.opener = null;
-      welcomeWindow.document.title = "Opening WhatsApp…";
-      welcomeWindow.document.body.textContent = "Saving the member before opening WhatsApp…";
-    }
     setPending(true);
     try {
       // Step 1 of the old wizard. Skipped on a retry after a later failure —
@@ -391,21 +371,12 @@ export function AddMemberForm({
         if (gender) fd.set("gender", gender);
         const result = await createMember({ error: null }, fd);
         if (result.error || !result.memberId) {
-          welcomeWindow?.close();
           setError(result.error ?? "Couldn't add this member.");
           return;
         }
         createdId = result.memberId;
         setMemberId(createdId);
         setDoneName(trimmedName);
-
-        if (shouldOpenWelcome) {
-          const firstName = trimmedName.split(/\s+/)[0] ?? trimmedName;
-          const url = welcomeWhatsAppUrl(firstName, phone);
-          setWelcomeUrl(url);
-          welcomeOpenedRef.current = true;
-          if (welcomeWindow && !welcomeWindow.closed) welcomeWindow.location.replace(url);
-        }
 
         // Uploaded only now that a real member id exists (replaceMemberAvatar
         // needs one, for both the storage path and the ownership check). The
@@ -449,10 +420,8 @@ export function AddMemberForm({
       fd.set("priceRupees", (selectedPlan.list_price_minor / 100).toFixed(2));
       fd.set("paymentIdempotencyKey", paymentIdempotencyKey);
       if (trainerId) fd.set("trainerId", trainerId);
-      if (method !== "pay_later") {
-        fd.set("paymentMethod", method);
-        fd.set("amountRupees", totalRupees);
-      }
+      fd.set("paymentMethod", method);
+      fd.set("amountRupees", totalRupees);
       const result = await sellMembershipWithPayment(emptyWithPaymentState, fd);
       if (result.error) {
         setError(result.error);
@@ -468,7 +437,6 @@ export function AddMemberForm({
         paymentRecorded: paid,
       });
     } catch {
-      if (!welcomeOpenedRef.current) welcomeWindow?.close();
       setError(
         memberId
           ? "Couldn't record the membership/payment — check your connection and try again."
@@ -505,11 +473,6 @@ export function AddMemberForm({
               : "Member added — sell them a membership any time from their profile."}
           </p>
           <div className="mt-2 flex w-full flex-col gap-2">
-            {welcomeUrl ? (
-              <Button variant="secondary" icon={WhatsAppIcon} href={welcomeUrl} target="_blank">
-                Open welcome message
-              </Button>
-            ) : null}
             {memberId ? (
               <Button variant="primary" icon={MembersIcon} href={`/dashboard/members/${memberId}${branchSuffix}`}>
                 View profile
@@ -575,11 +538,11 @@ export function AddMemberForm({
               role="radio"
               aria-checked={gender === g}
               onClick={() => setGender(gender === g ? null : g)}
-              className={`min-h-[40px] flex-1 border-[1.5px] px-3 text-[11.5px] font-bold capitalize ${
+              className={`flex min-h-[40px] flex-1 items-center justify-center border-[1.5px] px-3 text-center text-[11.5px] font-bold capitalize ${
                 gender === g ? "border-ink bg-ink text-paper" : "border-line bg-paper text-ink"
               }`}
             >
-              {g}
+              <ButtonLabel icon={g === "male" ? MaleIcon : FemaleIcon}>{g}</ButtonLabel>
             </button>
           ))}
         </div>
@@ -647,14 +610,6 @@ export function AddMemberForm({
           className={fieldClass(false)}
         />
       </label>
-      <div className="border-t border-line pt-3">
-        <Toggle
-          checked={sendWelcome}
-          onChange={setSendWelcome}
-          label="Send welcome message"
-          hint="Opens WhatsApp after the member is saved"
-        />
-      </div>
     </Section>
   );
 
@@ -689,47 +644,37 @@ export function AddMemberForm({
 
       <div ref={planRef} className="flex flex-col gap-1.5">
         <FieldLabel required={hasPlans}>Choose a plan</FieldLabel>
-        <div className="flex flex-col gap-1.5">
-          {plans.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => {
-                setPlanId(p.id);
-                if (invalidField === "planId") setInvalidField(null);
-              }}
-              aria-pressed={p.id === planId}
-              className={`flex items-center gap-3 border-[1.5px] px-3.5 py-2.5 text-left ${
-                p.id === planId
-                  ? "border-ink bg-ink text-paper"
-                  : invalidField === "planId"
-                    ? "border-accent"
-                    : "border-line"
-              }`}
-            >
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-[13px] font-bold">{p.name}</span>
-                <span className={`text-[10.5px] ${p.id === planId ? "text-mute3" : "text-mute"}`}>
-                  {p.duration_days} days
-                </span>
-              </span>
-              <span className="font-display text-[15px] tracking-[-0.02em]">
-                {formatMinor(p.list_price_minor, p.currency)}
-              </span>
-            </button>
-          ))}
-          {!hasPlans ? (
-            <p className="border-[1.5px] border-line px-3.5 py-4 text-center text-[12px] text-mute">
-              No active plans yet — add one from Plans, or come back to sell a membership later.
-            </p>
-          ) : null}
-        </div>
+        {hasPlans ? (
+          <SearchableSelect
+            aria-label="Choose a plan"
+            value={planId}
+            onChange={(id) => {
+              setPlanId(id);
+              if (invalidField === "planId") setInvalidField(null);
+            }}
+            placeholder="Select a plan"
+            searchPlaceholder="Search plans or categories…"
+            noResultsMessage="No matching plans."
+            invalid={invalidField === "planId"}
+            requiredMessage="Choose a plan."
+            options={plans.map((p) => ({
+              value: p.id,
+              label: planChoiceLabel(p.name, p.group_name),
+              hint: `${p.duration_days} days`,
+              trailingText: formatMinor(p.list_price_minor, p.currency),
+            }))}
+          />
+        ) : (
+          <p className="border-[1.5px] border-line px-3.5 py-4 text-center text-[12px] text-mute">
+            No active plans yet — add one from Plans, or come back to sell a membership later.
+          </p>
+        )}
       </div>
 
       {hasPlans ? (
         <>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="flex flex-col gap-1.5">
+          <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] gap-3">
+            <div className="flex min-w-0 flex-col gap-1.5">
               <FieldLabel>Start date</FieldLabel>
               <DatePicker
                 ariaLabel="Start date"
@@ -739,9 +684,9 @@ export function AddMemberForm({
                 onChange={(iso) => iso && setStartDate(iso)}
               />
             </div>
-            <div className="flex flex-col gap-1.5">
+            <div className="flex min-w-0 flex-col gap-1.5">
               <FieldLabel>Membership ends</FieldLabel>
-              <div className="flex min-h-[42px] items-center bg-sand px-3 text-[13px] font-bold">
+              <div className="flex min-h-[42px] min-w-0 items-center break-words bg-sand px-3 py-2 text-[13px] font-bold">
                 {previewEnd ? formatIsoDate(previewEnd) : "Pick a plan first"}
               </div>
             </div>
@@ -788,7 +733,7 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
   );
 
   const payment = hasPlans ? (
-    <Section title="Payment" hint="What is being collected today. Choose “Pay later” to add the member and collect afterwards.">
+    <Section title="Payment" hint="What is being collected today. Choose how the member is paying.">
       <div className="flex flex-col gap-2.5 bg-ink p-4 text-paper">
         <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-hi">Amount due</span>
         <span className="font-display text-[28px] tracking-[-0.02em]">
@@ -796,9 +741,9 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
         </span>
         <div className="flex flex-col gap-1 border-t border-inkline pt-2.5 text-[12px]">
           {selectedPlan ? (
-            <div className="flex items-center justify-between text-mute3">
-              <span>{selectedPlan.name} plan</span>
-              <span>{formatMinor(planPriceMinor, currency)}</span>
+            <div className="flex items-center justify-between gap-3 text-mute3">
+              <span className="min-w-0 break-words">{planChoiceLabel(selectedPlan.name, selectedPlan.group_name)}</span>
+              <span className="shrink-0">{formatMinor(planPriceMinor, currency)}</span>
             </div>
           ) : (
             // Not "Plan plan · ₹0.00" — a breakdown line for a plan nobody
@@ -840,7 +785,7 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
     { k: "Branch", v: branches.find((b) => b.id === branchId)?.name ?? "—" },
     {
       k: "Plan",
-      v: selectedPlan ? `${selectedPlan.name} · ${formatMinor(planPriceMinor, currency)}` : "—",
+      v: selectedPlan ? `${planChoiceLabel(selectedPlan.name, selectedPlan.group_name)} · ${formatMinor(planPriceMinor, currency)}` : "—",
     },
     {
       k: "Period",
@@ -869,16 +814,14 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
   const submitLabel =
     !hasPlans || !selectedPlan
       ? "Add member"
-      : method === "pay_later"
-        ? "Add member, collect later"
-        : `Add member · collect ${formatMinor(totalMinor, currency)}`;
+      : `Add member · collect ${formatMinor(totalMinor, currency)}`;
 
   const submitButton = (
     <Button
       type="submit"
       variant="primary"
       fullWidth
-      icon={!selectedPlan || method === "pay_later" ? AddMemberIcon : CardIcon}
+      icon={!selectedPlan ? AddMemberIcon : CardIcon}
       pending={pending}
       pendingLabel="Saving…"
     >

@@ -1,11 +1,12 @@
 "use client";
 
 import { Button } from "@/components/Button";
+import { ButtonLabel } from "@/components/ButtonLabel";
 import { useActionState, useEffect, useRef, useState } from "react";
 import { updateMember, type UpdateMemberState } from "@/features/members/actions";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { RequiredMark } from "@/components/RequiredMark";
-import { SaveIcon } from "@/core/ui/icons";
+import { SaveIcon, MaleIcon, FemaleIcon } from "@/core/ui/icons";
 
 const initialState: UpdateMemberState = { error: null };
 
@@ -131,11 +132,11 @@ export function EditMemberForm({
               role="radio"
               aria-checked={genderValue === g}
               onClick={() => setGenderValue(genderValue === g ? null : g)}
-              className={`min-h-[40px] flex-1 border-[1.5px] px-3 text-[11.5px] font-bold capitalize ${
+              className={`flex min-h-[40px] flex-1 items-center justify-center border-[1.5px] px-3 text-center text-[11.5px] font-bold capitalize ${
                 genderValue === g ? "border-ink bg-ink text-paper" : "border-line bg-paper text-ink"
               }`}
             >
-              {g}
+              <ButtonLabel icon={g === "male" ? MaleIcon : FemaleIcon}>{g}</ButtonLabel>
             </button>
           ))}
         </div>

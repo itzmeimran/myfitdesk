@@ -224,7 +224,7 @@ export function AddPaymentGlobalSheet({
                 close();
                 return;
               }
-              // "Pay later": drop back here with the new member selected, so
+              // No payment recorded: return with the new member selected, so
               // the payment can be taken without searching for them again.
               // memberCode isn't known here (createMember's own return
               // doesn't carry it) and isn't shown anywhere past this point —

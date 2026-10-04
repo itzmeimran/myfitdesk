@@ -6,6 +6,7 @@ import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { getLead, listLeadActivities } from "@/features/leads/queries";
 import { LeadDetailView } from "@/features/leads/components/LeadDetailView";
 import { listActivePlans } from "@/features/subscriptions/queries";
+import { planChoiceLabel } from "@/features/subscriptions/plan-label";
 import { listStaffDirectory } from "@/features/staff/queries";
 import { realName } from "@/core/text/display-name";
 import { todayIsoInTimeZone } from "@/core/membership/status";
@@ -67,7 +68,7 @@ export default async function LeadDetailPage({
     <div className="flex flex-col gap-5 px-4 py-5 md:px-8 md:py-8">
       <LeadDetailView
         lead={lead}
-        plans={plans.map((p) => ({ id: p.id, name: p.name }))}
+        plans={plans.map((p) => ({ id: p.id, name: planChoiceLabel(p.name, p.group_name) }))}
         staff={staff}
         assignedStaffName={assignedStaffName}
         interestedPlanName={interestedPlanName}

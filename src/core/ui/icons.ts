@@ -1,5 +1,8 @@
 "use client";
 
+import { createElement } from "react";
+import { IconBase, type IconType } from "react-icons";
+
 /**
  * The application's single icon vocabulary.
  *
@@ -141,3 +144,19 @@ export {
   LuCircleAlert as FailedIcon,
   LuInfo as InfoIcon,
 } from "react-icons/lu";
+
+// Gender symbols use the same 24px, rounded 2px strokes as the Lucide icons.
+// The bundled Lucide family does not expose Mars or Venus icons yet.
+export const MaleIcon: IconType = (props) => createElement(
+  IconBase,
+  { ...props, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" },
+  createElement("circle", { cx: 10, cy: 14, r: 5 }),
+  createElement("path", { d: "M13.5 10.5 21 3M15 3h6v6" }),
+);
+
+export const FemaleIcon: IconType = (props) => createElement(
+  IconBase,
+  { ...props, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" },
+  createElement("circle", { cx: 12, cy: 8, r: 5 }),
+  createElement("path", { d: "M12 13v8M9 18h6" }),
+);

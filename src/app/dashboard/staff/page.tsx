@@ -116,6 +116,105 @@ export default async function StaffPage({
     { active: 0, invite_pending: 0, disabled: 0 },
   );
 
+  // WhatsApp invitations are pending memberships; email invitations live
+  // separately. Show both in the pending section, with one consistent count.
+  const pendingPeople = people.filter((person) => person.access_status === "invite_pending");
+  const currentPeople = people.filter((person) => person.access_status !== "invite_pending");
+  const pendingInvitationCount = pendingPeople.length + invitations.length;
+  accessCounts.invite_pending = pendingInvitationCount;
+
+  const renderPerson = (s: (typeof people)[number]) => {
+    // A non-owner's rows carry no email now (M-15), and
+    // displayName's fallbacks assume one — with nothing to work
+    // from it returns "there", which is not a person's name. So
+    // prefer the real name, fall back to the email-derived form
+    // only when there IS an email, and say "Unnamed" otherwise.
+    const name =
+      realName({ firstName: s.first_name, lastName: s.last_name }) ??
+      (s.email ? displayName({ firstName: null, lastName: null, email: s.email }) : "Unnamed");
+    const showEmail = s.email && !s.email.endsWith("@staff.myfitdesk.internal") && name !== s.email;
+    const disabled = s.access_status === "disabled";
+    const canManage = isOwner && s.user_id !== ctx.userId;
+    return (
+      <div
+        key={s.id}
+        className="flex min-w-0 flex-col gap-3 border-b border-line py-5 md:flex-row md:items-center md:gap-4"
+      >
+        <div className={`flex min-w-0 flex-1 items-center gap-4 transition-opacity ${disabled ? "opacity-60" : ""}`}>
+          <div
+            aria-hidden
+            className="flex h-10 w-10 flex-shrink-0 items-center justify-center bg-sand font-display text-[15px]"
+          >
+            {name.charAt(0).toUpperCase()}
+          </div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+              <span className="wrap-anywhere text-[16px] font-bold">{name}</span>
+              <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-mute">{s.role}</span>
+            </div>
+            <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[13.5px] text-mute">
+              <span className="min-w-0 wrap-anywhere">{branchName(s.branch_id)}</span>
+              {s.phone_e164 ? (
+                <a href={`tel:${s.phone_e164}`} className={`whitespace-nowrap ${LINK_CLASS}`}>
+                  {formatE164ForDisplay(s.phone_e164)}
+                </a>
+              ) : null}
+              {showEmail ? (
+                <a href={`mailto:${s.email}`} className={LINK_CLASS}>
+                  {s.email}
+                </a>
+              ) : null}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 md:flex-shrink-0 md:justify-end">
+          <span
+            className={`flex items-center gap-[7px] text-[13px] ${disabled ? "text-mute2" : "text-ink"}`}
+          >
+            <span aria-hidden className={`h-[7px] w-[7px] rounded-full ${DOT_CLASS[s.access_status]}`} />
+            {STATUS_LABEL[s.access_status]}
+          </span>
+          {canManage ? (
+            <div className={styles.actions}>
+              <EditStaffMemberSheet
+                membershipId={s.id}
+                name={name}
+                role={s.role}
+                branchId={s.branch_id}
+                canRecordPayments={s.can_record_payments}
+                canEditPayments={s.can_edit_payments}
+                canVoidPayments={s.can_void_payments}
+                // Include this person's current branch even if it's
+                // since been archived, so editing their role doesn't
+                // silently drop or swap their existing assignment —
+                // an owner who wants to move them off it still can.
+                branches={ctx.branches.filter((b) => b.status === "active" || b.id === s.branch_id)}
+              />
+              {s.username ? <ResetStaffLoginPasswordSheet membershipId={s.id} name={name} /> : null}
+              {s.access_status === "invite_pending" ? (
+                <ResendTeamInvitationForm membershipId={s.id} />
+              ) : null}
+              <form action={setTeamAccessStatus}>
+                <input type="hidden" name="membershipId" value={s.id} />
+                <input type="hidden" name="status" value={disabled ? "active" : "disabled"} />
+                <SubmitButton
+                  variant={disabled ? "secondary" : "danger"}
+                  size="sm"
+                  icon={disabled ? RefreshIcon : RejectIcon}
+                  ariaLabel={disabled ? "Reactivate access" : "Disable access"}
+                  pendingLabel="Updating…"
+                >
+                  {disabled ? "Reactivate" : "Disable"}
+                </SubmitButton>
+              </form>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  };
+
   const ROLE_INFO = [
     {
       role: "owner",
@@ -190,109 +289,20 @@ export default async function StaffPage({
       </section>
 
       <section className="flex flex-col">
-        <SectionTitle title="People" count={people.length} />
+        <SectionTitle title="People" count={currentPeople.length} />
 
         <div className="flex flex-col">
-          {people.map((s) => {
-            // A non-owner's rows carry no email now (M-15), and
-            // displayName's fallbacks assume one — with nothing to work
-            // from it returns "there", which is not a person's name. So
-            // prefer the real name, fall back to the email-derived form
-            // only when there IS an email, and say "Unnamed" otherwise.
-            const name =
-              realName({ firstName: s.first_name, lastName: s.last_name }) ??
-              (s.email ? displayName({ firstName: null, lastName: null, email: s.email }) : "Unnamed");
-            const showEmail = s.email && !s.email.endsWith("@staff.myfitdesk.internal") && name !== s.email;
-            const disabled = s.access_status === "disabled";
-            const canManage = isOwner && s.user_id !== ctx.userId;
-            return (
-              <div
-                key={s.id}
-                className="flex min-w-0 flex-col gap-3 border-b border-line py-5 md:flex-row md:items-center md:gap-4"
-              >
-                <div className={`flex min-w-0 flex-1 items-center gap-4 transition-opacity ${disabled ? "opacity-60" : ""}`}>
-                  <div
-                    aria-hidden
-                    className="flex h-10 w-10 flex-shrink-0 items-center justify-center bg-sand font-display text-[15px]"
-                  >
-                    {name.charAt(0).toUpperCase()}
-                  </div>
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                      <span className="wrap-anywhere text-[16px] font-bold">{name}</span>
-                      <span className="text-[11px] font-medium uppercase tracking-[0.08em] text-mute">{s.role}</span>
-                    </div>
-                    <div className="flex flex-wrap gap-x-3.5 gap-y-1 text-[13.5px] text-mute">
-                      <span className="min-w-0 wrap-anywhere">{branchName(s.branch_id)}</span>
-                      {s.phone_e164 ? (
-                        <a href={`tel:${s.phone_e164}`} className={`whitespace-nowrap ${LINK_CLASS}`}>
-                          {formatE164ForDisplay(s.phone_e164)}
-                        </a>
-                      ) : null}
-                      {showEmail ? (
-                        <a href={`mailto:${s.email}`} className={LINK_CLASS}>
-                          {s.email}
-                        </a>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 md:flex-shrink-0 md:justify-end">
-                  <span
-                    className={`flex items-center gap-[7px] text-[13px] ${disabled ? "text-mute2" : "text-ink"}`}
-                  >
-                    <span aria-hidden className={`h-[7px] w-[7px] rounded-full ${DOT_CLASS[s.access_status]}`} />
-                    {STATUS_LABEL[s.access_status]}
-                  </span>
-                  {canManage ? (
-                    <div className={styles.actions}>
-                      <EditStaffMemberSheet
-                        membershipId={s.id}
-                        name={name}
-                        role={s.role}
-                        branchId={s.branch_id}
-                        canRecordPayments={s.can_record_payments}
-                        canEditPayments={s.can_edit_payments}
-                        canVoidPayments={s.can_void_payments}
-                        // Include this person's current branch even if it's
-                        // since been archived, so editing their role doesn't
-                        // silently drop or swap their existing assignment —
-                        // an owner who wants to move them off it still can.
-                        branches={ctx.branches.filter((b) => b.status === "active" || b.id === s.branch_id)}
-                      />
-                      {s.username ? <ResetStaffLoginPasswordSheet membershipId={s.id} name={name} /> : null}
-                      {s.access_status === "invite_pending" ? (
-                        <ResendTeamInvitationForm membershipId={s.id} />
-                      ) : null}
-                      <form action={setTeamAccessStatus}>
-                        <input type="hidden" name="membershipId" value={s.id} />
-                        <input type="hidden" name="status" value={disabled ? "active" : "disabled"} />
-                        <SubmitButton
-                          variant={disabled ? "secondary" : "danger"}
-                          size="sm"
-                          icon={disabled ? RefreshIcon : RejectIcon}
-                          ariaLabel={disabled ? "Reactivate access" : "Disable access"}
-                          pendingLabel="Updating…"
-                        >
-                          {disabled ? "Reactivate" : "Disable"}
-                        </SubmitButton>
-                      </form>
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-            );
-          })}
+          {currentPeople.map(renderPerson)}
         </div>
       </section>
 
       {isOwner ? (
         <section className="flex flex-col">
-          <SectionTitle title="Pending invitations" count={invitations.length} />
+          <SectionTitle title="Pending invitations" count={pendingInvitationCount} />
 
-          {invitations.length > 0 ? (
+          {pendingInvitationCount > 0 ? (
             <div className="flex flex-col">
+              {pendingPeople.map(renderPerson)}
               {invitations.map((inv) => (
                 <div
                   key={inv.id}

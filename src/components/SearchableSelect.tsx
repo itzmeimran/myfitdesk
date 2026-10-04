@@ -4,7 +4,13 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from "react-dom";
 import { ChevronIcon, ConfirmIcon, SearchIcon } from "@/core/ui/icons";
 
-export type SearchableSelectOption = { value: string; label: string; hint?: string };
+export type SearchableSelectOption = {
+  value: string;
+  label: string;
+  hint?: string;
+  /** A short value, such as a price, aligned at the right of the option and trigger. */
+  trailingText?: string;
+};
 
 /**
  * A filter-as-you-type sibling of `Select.tsx`, for a list too long to
@@ -30,6 +36,7 @@ export function SearchableSelect({
   noResultsMessage = "No matches.",
   required,
   requiredMessage = "Choose an option.",
+  invalid: externalInvalid = false,
   disabled,
   "aria-label": ariaLabel,
   className = "",
@@ -46,6 +53,7 @@ export function SearchableSelect({
   noResultsMessage?: string;
   required?: boolean;
   requiredMessage?: string;
+  invalid?: boolean;
   disabled?: boolean;
   "aria-label"?: string;
   className?: string;
@@ -63,6 +71,7 @@ export function SearchableSelect({
   const [position, setPosition] = useState<{ left: number; width: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
 
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const hiddenInputRef = useRef<HTMLInputElement>(null);
@@ -77,7 +86,8 @@ export function SearchableSelect({
     return matches;
   }, [options, query, allowCustomValue]);
 
-  const selected = options.find((o) => o.value === value) ?? (allowCustomValue && value ? { value, label: value } : null);
+  const selected: SearchableSelectOption | null = options.find((o) => o.value === value) ?? (allowCustomValue && value ? { value, label: value } : null);
+  const hasInvalid = invalid || externalInvalid;
 
   const commit = useCallback(
     (next: string) => {
@@ -132,7 +142,7 @@ export function SearchableSelect({
     if (!open) return;
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Node;
-      if (triggerRef.current?.contains(target) || listRef.current?.contains(target)) return;
+      if (triggerRef.current?.contains(target) || popupRef.current?.contains(target)) return;
       setOpen(false);
     };
     document.addEventListener("pointerdown", onPointerDown);
@@ -183,11 +193,15 @@ export function SearchableSelect({
         setOpen(false);
         triggerRef.current?.focus();
         return;
+      case "Tab":
+        setOpen(false);
+        triggerRef.current?.focus();
+        return;
     }
   }
 
   return (
-    <div className={`relative flex flex-col gap-1 ${className}`}>
+    <div className={`relative min-w-0 flex flex-col gap-1 font-body font-normal normal-case tracking-normal ${className}`}>
       <button
         ref={triggerRef}
         type="button"
@@ -196,16 +210,25 @@ export function SearchableSelect({
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-label={ariaLabel ?? placeholder}
-        aria-invalid={invalid || undefined}
+        aria-invalid={hasInvalid || undefined}
         disabled={disabled}
         onClick={() => (open ? setOpen(false) : openList())}
-        className={`flex min-h-[42px] w-full items-center justify-between gap-2 border-[1.5px] bg-paper px-3 py-2.5 text-left text-[13px] outline-none transition-colors disabled:opacity-60 ${
-          invalid ? "border-accent" : open ? "border-ink" : "border-line hover:border-mute3 focus-visible:border-ink"
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            openList();
+          }
+        }}
+        className={`flex min-h-[42px] w-full items-center justify-between gap-2 border-[1.5px] bg-paper px-3 py-2.5 text-left text-[14px] leading-5 outline-none transition-colors disabled:opacity-60 ${
+          hasInvalid ? "border-accent" : open ? "border-ink" : "border-line hover:border-mute3 focus-visible:border-ink"
         }`}
       >
-        <span className={`min-w-0 truncate ${selected ? "text-ink" : "text-mute"}`}>
+        <span className={`min-w-0 flex-1 break-words ${selected ? "font-semibold text-ink" : "font-normal text-mute"}`}>
           {selected ? selected.label : placeholder}
         </span>
+        {selected?.trailingText ? (
+          <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-ink">{selected.trailingText}</span>
+        ) : null}
         <ChevronIcon size={15} aria-hidden className={`flex-shrink-0 text-mute transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 
@@ -226,11 +249,12 @@ export function SearchableSelect({
         className="pointer-events-none absolute bottom-0 left-0 h-px w-px opacity-0"
       />
 
-      {invalid ? <span className="text-[11px] font-medium text-accent">{requiredMessage}</span> : null}
+      {hasInvalid ? <span className="text-[11px] font-medium text-accent">{requiredMessage}</span> : null}
 
       {open && position
         ? createPortal(
             <div data-form-control-popup=""
+              ref={popupRef}
               style={{
                 position: "fixed",
                 left: position.left,
@@ -238,7 +262,7 @@ export function SearchableSelect({
                 top: position.top,
                 bottom: position.bottom,
               }}
-              className="fade-in z-[55] flex flex-col border-[1.5px] border-ink bg-paper shadow-[0_10px_28px_-12px_rgba(27,21,18,0.45)]"
+              className="fade-in z-[55] flex flex-col border-[1.5px] border-ink bg-paper font-body font-normal normal-case tracking-normal antialiased shadow-[0_10px_28px_-12px_rgba(27,21,18,0.45)]"
             >
               <div className="flex items-center gap-2 border-b-[1.5px] border-line px-2.5 py-2">
                 <SearchIcon size={14} aria-hidden className="flex-shrink-0 text-mute" />
@@ -252,7 +276,12 @@ export function SearchableSelect({
                   onKeyDown={onSearchKeyDown}
                   placeholder={searchPlaceholder}
                   aria-label={searchPlaceholder}
-                  className="min-w-0 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-mute3"
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded={open}
+                  aria-controls={listId}
+                  aria-activedescendant={activeIndex >= 0 && activeIndex < filtered.length ? optionId(activeIndex) : undefined}
+                  className="min-w-0 flex-1 bg-transparent text-[14px] leading-5 outline-none placeholder:text-mute"
                 />
               </div>
               <ul
@@ -281,15 +310,20 @@ export function SearchableSelect({
                         onPointerDown={(e) => e.preventDefault()}
                         onPointerMove={() => setActiveIndex(i)}
                         onClick={() => pick(i)}
-                        className={`flex min-h-[40px] cursor-pointer items-center justify-between gap-3 px-3 py-2 text-[13px] ${
+                        className={`flex min-h-[44px] cursor-pointer items-center justify-between gap-3 px-3 py-2.5 text-[14px] leading-5 ${
                           isActive ? "bg-sand" : ""
-                        } ${isSelected ? "font-bold" : ""}`}
+                        }`}
                       >
-                        <span className="flex min-w-0 flex-col">
-                          <span className="truncate">{option.label}</span>
-                          {option.hint ? <span className="text-[10.5px] font-normal text-mute">{option.hint}</span> : null}
+                        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <span className="break-words font-semibold text-ink">{option.label}</span>
+                          {option.hint ? <span className="break-words text-[12px] font-normal leading-5 text-mute">{option.hint}</span> : null}
                         </span>
-                        {isSelected ? <ConfirmIcon size={14} aria-hidden className="flex-shrink-0 text-accent" /> : null}
+                        {option.trailingText || isSelected ? (
+                          <span className="inline-flex shrink-0 items-center gap-2">
+                            {isSelected ? <ConfirmIcon size={14} aria-hidden className="flex-shrink-0 text-accent" /> : null}
+                            {option.trailingText ? <span className="whitespace-nowrap font-semibold tabular-nums text-ink">{option.trailingText}</span> : null}
+                          </span>
+                        ) : null}
                       </li>
                     );
                   })

@@ -8,11 +8,13 @@ import {
 } from "@/features/payments/actions";
 import type { PaymentTarget } from "@/features/payments/payment-target";
 import type { MemberPaymentContext } from "@/features/payments/payment-context";
+import { planChoiceLabel } from "@/features/subscriptions/plan-label";
 import { termEndDate } from "@/core/membership/renewal";
 import { formatIsoDateForDisplay, todayIsoDate } from "@/core/dates/add-days";
 import { formatMinor, toMinorUnits } from "@/core/money/format";
 import { DatePicker } from "@/components/DatePicker";
 import { Select } from "@/components/Select";
+import { SearchableSelect } from "@/components/SearchableSelect";
 import { CardIcon } from "@/core/ui/icons";
 
 const initialState: RecordMemberPaymentState = { error: null };
@@ -350,15 +352,18 @@ export function RecordPaymentForm({
             {/* The dropdown's own value is never submitted: a custom
                 membership posts an empty planId, which is not a value the
                 dropdown can hold. */}
-            <Select
+            <SearchableSelect
               aria-label="Package"
+              searchPlaceholder="Search plans or categories…"
+              noResultsMessage="No matching plans."
               value={planId}
               onChange={setPlanId}
               options={[
                 ...context.plans.map((p) => ({
                   value: p.id,
-                  label: p.name,
-                  hint: `${p.durationDays} days · ${formatMinor(p.listPriceMinor, p.currency)}`,
+                  label: planChoiceLabel(p.name, p.groupName),
+                  hint: `${p.durationDays} days`,
+                  trailingText: formatMinor(p.listPriceMinor, p.currency),
                 })),
                 { value: CUSTOM_PLAN, label: "Custom membership", hint: "Set your own name, length and price" },
               ]}

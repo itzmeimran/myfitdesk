@@ -4,6 +4,7 @@ import { DatePicker } from "@/components/DatePicker";
 
 import { useState } from "react";
 import { Select } from "@/components/Select";
+import { SearchableSelect } from "@/components/SearchableSelect";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { ReferredByField } from "./ReferredByField";
 
@@ -141,12 +142,14 @@ export function LeadFieldset({
         </div>
 
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-          <Select
+          <SearchableSelect
             name="interestedPlanId"
             options={plans.map((p) => ({ value: p.id, label: p.name }))}
             defaultValue={defaults?.interestedPlanId ?? ""}
             placeholder="Interested plan"
             aria-label="Interested plan"
+            searchPlaceholder="Search plans or categories…"
+            noResultsMessage="No matching plans."
           />
           <input
             name="interestedService"
