@@ -42,10 +42,10 @@ export function DeleteAccountSheet({ isOwner }: { isOwner: boolean }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex items-center gap-2 text-[11.5px] font-bold text-accent underline underline-offset-2"
+        className="press-scale inline-flex min-h-[44px] w-full items-center justify-center gap-2 border-[1.5px] border-accent px-[18px] text-[14px] font-medium text-accent transition-colors hover:bg-accent hover:text-paper sm:w-auto"
       >
         <DeleteIcon size={ICON_SIZE.button} aria-hidden />
-        Delete account
+        {isOwner ? "Request deletion" : "Delete account"}
       </button>
 
       <Sheet open={open} onClose={close} eyebrow="Account" title="Delete account?">

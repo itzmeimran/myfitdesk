@@ -96,32 +96,29 @@ export function GymLogoUpload({
   }
 
   return (
-    <div className="flex items-center gap-3.5 border-[1.5px] border-line p-4">
-      <span className="flex h-14 w-14 flex-shrink-0 items-center justify-center overflow-hidden border-[1.5px] border-ink bg-ink text-[16px] font-bold text-hi">
+    <div className="flex items-center gap-4">
+      <span className="flex h-14 w-14 flex-shrink-0 items-center justify-center overflow-hidden bg-ink text-[18px] font-bold text-hi">
         {previewUrl ? (
           <img src={previewUrl} alt={`${gymName} logo`} className="h-full w-full object-contain bg-paper" />
         ) : (
           initials
         )}
       </span>
-      <div className="flex flex-1 flex-col gap-1">
-        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Gym logo</span>
-        <p className="text-[11px] text-mute2">
-          Shown on receipts in place of the initials badge. PNG or JPG works best.
-        </p>
-        <div className="mt-1 flex flex-wrap items-center gap-3">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <div className="flex flex-wrap items-center gap-x-4">
           <button
             type="button"
             disabled={pending}
             onClick={() => inputRef.current?.click()}
-            className="flex items-center text-[11.5px] font-bold text-accent disabled:pointer-events-none disabled:opacity-60"
+            className="flex min-h-[44px] items-center text-[14px] font-medium text-ink hover:text-accent disabled:pointer-events-none disabled:opacity-60"
           >
             <ButtonLabel icon={UploadImageIcon} pending={pending}>
               {pending ? "Uploading…" : previewUrl ? "Replace logo" : "Upload logo"}
             </ButtonLabel>
           </button>
-          {previewUrl ? <button type="button" disabled={pending} onClick={handleRemove} className="min-h-[44px] text-[12px] font-bold text-accent underline disabled:opacity-60">Remove logo</button> : null}
+          {previewUrl ? <button type="button" disabled={pending} onClick={handleRemove} className="min-h-[44px] text-[14px] text-mute hover:text-ink disabled:opacity-60">Remove</button> : null}
         </div>
+        <p className="text-[13px] text-mute">Shown on receipts in place of the initials badge. PNG or JPG works best.</p>
         <input
           ref={inputRef}
           type="file"

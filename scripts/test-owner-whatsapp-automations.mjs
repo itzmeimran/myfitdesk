@@ -9,6 +9,7 @@ process.env.SUPABASE_SECRET_KEY ??= "sb_secret_test";
 process.env.WHATSAPP_MANAGED_WABA_ID ??= "managed-waba-test";
 process.env.WHATSAPP_MANAGED_PHONE_NUMBER_ID ??= "managed-phone-test";
 process.env.WHATSAPP_MANAGED_ACCESS_TOKEN ??= "managed-token-test";
+process.env.MYFITDESK_APP_BASE_URL ??= "https://dev.myfitdesk.app";
 
 import assert from "node:assert/strict";
 import { createFakeSupabase } from "./lib/fake-supabase.mjs";
@@ -23,11 +24,14 @@ const {
   ownerTemplateParameter,
   subscriptionReminderStage,
   subscriptionReminderStatus,
+  whatsappCreditCycle,
 } = await import("@/features/owner-notifications/rules");
 const { buildDailyBrief, buildTodaySummary, buildYesterdaySummary } = await import("@/features/owner-notifications/daily-brief");
 const { addDaysIso } = await import("@/core/membership/status");
 const { startOfZonedDayUtcIso } = await import("@/core/dates/timezone");
 const { dispatchOwnerNotificationToMeta, OwnerNotificationSkipError } = await import("@/features/owner-notifications/dispatch");
+const { discoverOwnerNotifications } = await import("@/features/owner-notifications/discovery");
+const { DEFAULT_CREDIT_THRESHOLDS } = await import("@/features/owner-notifications/config");
 const { parseWhatsAppWebhookPayload } = await import("@/features/whatsapp/server/webhook");
 
 function test(name, fn) {
@@ -316,6 +320,70 @@ await asyncTest("recharge suppresses an old credit-cycle alert", async () => {
     dispatchSeed(),
     queuedRow("whatsapp_credits_low", { threshold: 20, creditCycle: 400 }),
   ));
+});
+
+test("grant cycles stay stable through spending/refunds and reset on a grant", () => {
+  assert.deepEqual(DEFAULT_CREDIT_THRESHOLDS, [50, 20, 0]);
+  assert.equal(currentCreditThreshold(51, DEFAULT_CREDIT_THRESHOLDS), null);
+  assert.equal(currentCreditThreshold(50, DEFAULT_CREDIT_THRESHOLDS), 50);
+  assert.equal(whatsappCreditCycle({ balance: 135, purchased_total: 0, used_total: 365 }), 500);
+  assert.equal(whatsappCreditCycle({ balance: 50, purchased_total: 0, used_total: 450 }), 500);
+  assert.equal(whatsappCreditCycle({ balance: 55, purchased_total: 0, used_total: 445 }), 500);
+  assert.equal(whatsappCreditCycle({ balance: 150, purchased_total: 0, used_total: 450 }), 600);
+});
+
+await asyncTest("only the latest warning sends, and the zero-credit warning costs nothing", async () => {
+  liveTemplateStatus = "APPROVED";
+  liveTemplateBody = "{{1}} {{2}} {{3}} {{4}}";
+  const seed = dispatchSeed({ whatsapp_credit_balances: [{ organization_id: "org-a", balance: 0, purchased_total: 0, used_total: 500 }] });
+  await expectSkip("CREDIT_ALERT_SUPERSEDED", () => dispatchOwnerNotificationToMeta(seed,
+    queuedRow("whatsapp_credits_low", { threshold: 50, creditCycle: 500 })));
+  const before = sentMessageCount;
+  const result = await dispatchOwnerNotificationToMeta(seed, queuedRow("whatsapp_credits_low", { threshold: 0, creditCycle: 500 }));
+  assert.ok(result.metaMessageId);
+  assert.equal(sentMessageCount, before + 1);
+  assert.equal(seed.db.tables.whatsapp_credit_balances[0].balance, 0);
+  assert.match(JSON.stringify(lastSendRequestBody), /automation is off/);
+  assert.match(JSON.stringify(lastSendRequestBody), /Recharge/);
+  liveTemplateBody = "Owner update";
+});
+
+await asyncTest("discovery queues at most three milestone alerts and re-arms after granted credits", async () => {
+  const org = { id: "org-a", name: "Iron Yard", default_timezone: "Asia/Kolkata", deletion_requested_at: null };
+  const seed = dispatchSeed({
+    owner_whatsapp_automation_settings: [{ organization_id: "org-a", organizations: org, low_credit_alerts_enabled: true, daily_brief_time: "06:00:00" }],
+    organization_subscriptions: [{ organization_id: "org-a", status: "trialing", current_period_end: "2027-01-01T00:00:00Z" }],
+    whatsapp_credit_balances: [{ organization_id: "org-a", balance: 51, purchased_total: 0, used_total: 449 }],
+  });
+  const keys = new Set();
+  const jobs = [];
+  seed.rpc = async (name, args) => {
+    assert.equal(name, "enqueue_owner_whatsapp_notifications");
+    let added = 0;
+    for (const job of args.p_jobs) {
+      if (keys.has(job.idempotency_key)) continue;
+      keys.add(job.idempotency_key); jobs.push(job); added += 1;
+    }
+    return { data: added, error: null };
+  };
+  const discover = () => discoverOwnerNotifications(seed, { now: new Date("2026-10-04T00:00:00Z"), onlyType: "whatsapp_credits_low" });
+  const wallet = seed.db.tables.whatsapp_credit_balances[0];
+  assert.equal((await discover()).queued, 0);
+  for (const balance of [50, 20, 0]) {
+    wallet.balance = balance; wallet.used_total = 500 - balance;
+    assert.equal((await discover()).queued, 1);
+    assert.equal((await discover()).queued, 0);
+  }
+  assert.deepEqual(jobs.map(j => j.payload.threshold), [50, 20, 0]);
+  assert.ok(jobs.every(j => j.deep_link === "https://dev.myfitdesk.app/dashboard/whatsapp#buy-credits"));
+  wallet.balance = 100;
+  assert.equal((await discover()).queued, 0);
+  wallet.balance = 50; wallet.used_total = 550;
+  assert.equal((await discover()).queued, 1);
+  assert.equal(jobs.at(-1).payload.creditCycle, 600);
+  assert.equal((await discover()).queued, 0);
+  wallet.balance = 0; wallet.used_total = 0;
+  assert.equal((await discover()).queued, 0);
 });
 
 await asyncTest("expired subscriptions suppress inactivity reminders", async () => {

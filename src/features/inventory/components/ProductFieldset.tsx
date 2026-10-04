@@ -7,6 +7,7 @@ import { PRODUCT_CATEGORIES } from "../categories";
 import { Select } from "@/components/Select";
 import { ProductImageField } from "./ProductImageField";
 import { formatMinor, toMinorUnits } from "@/core/money/format";
+import { Toggle } from "@/components/Toggle";
 
 const fieldClass =
   "border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink";
@@ -124,16 +125,9 @@ defaultValue={defaults?.expiryDate}
 ariaLabel={"expiryDate"}
 size="field" /></label> : null}
       </div>
-      <label className="flex items-center gap-2.5 border-[1.5px] border-line px-3 py-2.5 text-[12.5px] font-bold">
-        <input
-          type="checkbox"
-          name="gstEnabled"
-          defaultChecked={gstEnabled}
-          onChange={(e) => setGstEnabled(e.target.checked)}
-          className="h-4 w-4"
-        />
-        Apply GST to this product
-      </label>
+      <div className="border-[1.5px] border-line px-3 py-2">
+        <Toggle name="gstEnabled" checked={gstEnabled} onChange={setGstEnabled} label="Apply GST to this product" />
+      </div>
       {gstEnabled ? (
         <label className={labelClass}>
           GST percentage

@@ -8,6 +8,7 @@ import { Select } from "@/components/Select";
 import { SearchableSelect, type SearchableSelectOption } from "@/components/SearchableSelect";
 import { ID_CARD_ACCEPT, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
 import { CardIcon, UploadImageIcon } from "@/core/ui/icons";
+import { Toggle } from "@/components/Toggle";
 
 const fieldClass = "border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink";
 
@@ -178,16 +179,9 @@ size="field" />
         {removeReceipt ? <input type="hidden" name="removeReceipt" value="on" /> : null}
       </div>
 
-      <label className="flex items-center gap-2.5 border-[1.5px] border-line px-3 py-2.5 text-[12.5px] font-bold">
-        <input
-          type="checkbox"
-          name="gstEnabled"
-          defaultChecked={gstEnabled}
-          onChange={(e) => setGstEnabled(e.target.checked)}
-          className="h-4 w-4"
-        />
-        This expense includes GST
-      </label>
+      <div className="border-[1.5px] border-line px-3 py-2">
+        <Toggle name="gstEnabled" checked={gstEnabled} onChange={setGstEnabled} label="This expense includes GST" />
+      </div>
       {gstEnabled ? (
         <input
           name="gstPercent"

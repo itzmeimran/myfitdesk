@@ -49,7 +49,7 @@ export function ExportMembersButton({ branchId }: { branchId: string | null }) {
       disabled={!branchId}
       icon={ExportIcon}
       pendingLabel="Exporting…"
-      className="border-[1.5px] border-ink py-2.5 text-[12px] font-bold text-ink hover:bg-ink hover:text-paper"
+      className="min-h-[44px] w-full border-[1.5px] border-ink px-[18px] text-[14px] font-medium text-ink hover:bg-ink hover:text-paper sm:w-auto sm:self-start"
     >
       Export member list (CSV)
     </AsyncButton>

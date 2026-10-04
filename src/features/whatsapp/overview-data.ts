@@ -143,8 +143,8 @@ export async function loadOverviewData(organizationId: string, timeZone: string)
         .maybeSingle();
       if (error) throw new Error(error.message);
       // No row yet means the defaults the Automations tab already shows:
-      // the brief on, at 08:00.
-      return { enabled: data?.daily_brief_enabled ?? true, time: data?.daily_brief_time ?? "08:00:00" };
+      // the brief on, at 06:00 IST (the column default).
+      return { enabled: data?.daily_brief_enabled ?? true, time: data?.daily_brief_time ?? "06:00:00" };
     }),
   ]);
 

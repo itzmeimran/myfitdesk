@@ -25,7 +25,7 @@ export function SendTestEmailButton() {
         type="button"
         onClick={handleClick}
         disabled={pending}
-        className="flex min-h-[40px] w-full items-center justify-center border-[1.5px] border-ink bg-transparent text-[12px] font-bold text-ink hover:bg-ink hover:text-paper disabled:pointer-events-none disabled:opacity-60"
+        className="flex min-h-[44px] w-full items-center justify-center border-[1.5px] border-ink bg-transparent px-[18px] text-[14px] font-medium text-ink hover:bg-ink hover:text-paper disabled:pointer-events-none disabled:opacity-60 sm:w-auto sm:self-start"
       >
         <ButtonLabel icon={EmailIcon} pending={pending}>
           {pending ? "Sending…" : "Send test email"}

@@ -2,9 +2,8 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import {
-  pickCurrentTerm,
   deriveMemberStatus,
-  deriveBulkReminderCategory,
+  resolveBulkReminderTarget,
   todayIsoInTimeZone,
   type BulkReminderCategory,
   type MembershipStatus,
@@ -78,20 +77,20 @@ export async function listBulkReminderCandidates(
 
   for (const m of members) {
     const terms = termsByMember.get(m.id) ?? [];
-    const current = pickCurrentTerm(terms, todayIso);
     // A paid continuation means the old row is historical, even though it
-    // is still the term in use today. Do not put that member back into an
-    // expiry-message batch after they have renewed.
-    if (deriveMemberStatus(terms, todayIso) === "Active") continue;
-    const category = deriveBulkReminderCategory(current, todayIso, gracePeriodDays);
-    if (!category) continue;
+    // is still the term in use today — resolveBulkReminderTarget follows the
+    // chain, so a renewed member is neither re-messaged as expired nor sent
+    // the old row's date.
+    const target = resolveBulkReminderTarget(terms, todayIso, gracePeriodDays);
+    if (!target) continue;
+    const { term: current, category } = target;
     result[category].push({
       memberId: m.id,
-      subscriptionId: current?.id ?? null,
+      subscriptionId: current.id,
       name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
       phone: m.phone_e164,
-      planName: current?.plan_name_snapshot ?? null,
-      endDate: current?.end_date ?? null,
+      planName: current.plan_name_snapshot ?? null,
+      endDate: current.end_date,
       whatsappOptedOut: m.whatsapp_opt_out ?? false,
     });
   }

@@ -1,6 +1,4 @@
 "use client";
-import { TimePicker } from "@/components/TimePicker";
-
 
 import { useActionState, useState } from "react";
 import { updateGymProfile, type UpdateGymProfileState } from "@/features/settings/actions";
@@ -9,6 +7,7 @@ import { ButtonLabel } from "@/components/ButtonLabel";
 import { RequiredMark } from "@/components/RequiredMark";
 import { SaveIcon } from "@/core/ui/icons";
 import { Select } from "@/components/Select";
+import { TimePicker } from "@/components/TimePicker";
 import { PasswordField } from "@/components/PasswordField";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import {
@@ -19,15 +18,19 @@ import {
   stateCityForPincode,
   isValidIndianPincode,
 } from "@/features/settings/geo";
+import { errorBox, fieldHint, fieldInput, fieldLabel, fieldTextarea, okText, primaryButton } from "./styles";
 
 const initialState: UpdateGymProfileState = { fieldErrors: {}, formError: null };
 
-const inputClass = (hasError: boolean) =>
-  `min-w-0 w-full border-[1.5px] px-3 py-2.5 text-[13px] font-body outline-none focus:border-ink ${
-    hasError ? "border-accent" : "border-line"
-  } bg-paper text-ink`;
+const inputClass = fieldInput;
+const value = "text-[15px] text-ink [text-wrap:pretty]";
+const field = "flex min-w-0 flex-col gap-1";
+/** Auto-fit so the same markup is one column on a phone and two or more on a
+ * wider screen, with no breakpoint to maintain. */
+const grid = "grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] gap-x-6 gap-y-4";
 
 export function GymProfileForm({
+  gymCode,
   name,
   currency,
   contactPhone,
@@ -41,6 +44,7 @@ export function GymProfileForm({
   city,
   postalCode,
 }: {
+  gymCode: string;
   name: string;
   timezone: string;
   currency: string;
@@ -74,9 +78,6 @@ export function GymProfileForm({
   // still has these columns null and can fill them in once, right here.
   const addressLocked = Boolean(address);
   const geoLocked = Boolean(country && state && city && postalCode);
-  const lockedNote = (
-    <a href="mailto:support@myfitdesk.app?subject=Gym%20details%20correction" className="text-[12px] text-accent underline underline-offset-2">Set during onboarding · Request correction</a>
-  );
 
   function handleCityChange(nextCity: string) {
     setSelectedCity(nextCity);
@@ -96,163 +97,133 @@ export function GymProfileForm({
     }
   }
 
+  const fullAddress = [address, geoLocked ? `${city}, ${state}, ${country} · ${postalCode}` : null]
+    .filter(Boolean)
+    .join("\n");
+
   return (
-    <form action={formAction} className="flex flex-col gap-3 border-[1.5px] border-line p-4">
-      <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-        Gym profile
-      </span>
-
-      <div className="grid min-w-0 grid-cols-1 items-start gap-4 md:grid-cols-2">
-
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Gym name</span>
-        <p className={`${inputClass(false)} text-mute2`}>{name}</p>
-        {lockedNote}
-      </div>
-
-      <div className="grid grid-cols-2 gap-2.5">
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-            Timezone
-          </span>
-          <span className="py-2.5 text-[13px]">Indian Standard Time (IST) · UTC+05:30</span>
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-            Currency
-          </span>
-          <input
-            name="currency"
-            defaultValue={currency}
-            readOnly
-            aria-readonly="true"
-            required
-            maxLength={3}
-            className={`${inputClass(!!errors.currency)} uppercase text-mute2`}
-          />
-        </label>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 md:col-span-2 md:grid-cols-2">
-        <label className="flex min-w-0 flex-col gap-1.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Opens at</span>
-          <TimePicker name="opensAt"
-defaultValue={opensAt ?? ""}
-ariaLabel="Opening time" />
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Closes at</span>
-          <TimePicker name="closesAt"
-defaultValue={closesAt ?? ""}
-ariaLabel="Closing time" />
-        </label>
-      </div>
-
-      <label className="flex flex-col gap-1.5">
-        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Contact number</span>
-        <PhoneInputIN
-          name="contactPhone"
-          defaultValue={contactPhone ?? ""}
-          value={phone}
-          onChange={setPhone}
-          prefixClassName={`flex flex-shrink-0 items-center border-[1.5px] border-r-0 px-3 text-[13px] font-bold text-mute2 ${
-            errors.contactPhone ? "border-accent" : "border-line"
-          } bg-sand`}
-          inputClassName={inputClass(!!errors.contactPhone)}
-        />
-        {errors.contactPhone ? (
-          <span className="text-[10px] font-semibold text-accent">{errors.contactPhone}</span>
-        ) : (
-          <span className="text-[12px] leading-relaxed text-mute">Changing this number also changes your WhatsApp sign-in number. Clearing the gym contact leaves your sign-in number unchanged.</span>
-        )}
-      </label>
-
-      <label className="flex flex-col gap-1.5">
-        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Email</span>
-        {/* Always the signed-in owner's own account (sign-in) email, never
-            a separately-typed business address — read-only, not merely
-            disabled: a `disabled` input is excluded from form submission
-            entirely, which would fail `contactEmail`'s required-field
-            validation on every save of any *other* field on this form.
-            `readOnly` keeps it in the submitted FormData (so every save
-            re-confirms `organizations.contact_email` stays this account's
-            email) while blocking any edit. */}
-        <input
-          type="email"
-          name="contactEmail"
-          value={contactEmail ?? ""}
-          readOnly
-          required
-          aria-readonly="true"
-          className={`${inputClass(!!errors.contactEmail)} cursor-not-allowed text-mute2`}
-        />
-        <span className="text-[10px] text-mute">The email you signed in with — this can&apos;t be changed here.</span>
-        {errors.contactEmail ? (
-          <span className="text-[10px] font-semibold text-accent">{errors.contactEmail}</span>
+    <form action={formAction} className="flex flex-col gap-6">
+      {/* Locked identity details — set during onboarding. */}
+      <div className={grid}>
+        <div className={field}>
+          <span className={fieldLabel}>Gym name</span>
+          <span className={value}>{name}</span>
+        </div>
+        <div className={field}>
+          <span className={fieldLabel}>Gym ID</span>
+          <span className={`${value} font-medium tracking-[0.04em]`}>{gymCode}</span>
+        </div>
+        <div className={field}>
+          <span className={fieldLabel}>Timezone</span>
+          <span className={value}>IST · UTC+05:30</span>
+        </div>
+        <div className={field}>
+          <span className={fieldLabel}>Currency</span>
+          <input type="hidden" name="currency" value={currency} />
+          <span className={`${value} uppercase`}>{currency}</span>
+        </div>
+        <div className={`${field} col-span-full`}>
+          <span className={fieldLabel}>Sign-in email</span>
+          {/* Always the signed-in owner's own account email — kept in the
+              submitted FormData (a disabled input would be dropped, failing
+              contactEmail's required-field check on every save), but shown
+              as plain text since it can't be edited here. */}
+          <input type="hidden" name="contactEmail" value={contactEmail ?? ""} />
+          <span className={`${value} break-all`}>{contactEmail}</span>
+          {errors.contactEmail ? (
+            <span className="text-[13px] font-semibold text-accent">{errors.contactEmail}</span>
+          ) : null}
+        </div>
+        {addressLocked || geoLocked ? (
+          <div className={`${field} col-span-full`}>
+            <span className={fieldLabel}>Address</span>
+            <span className={`${value} whitespace-pre-line`}>{fullAddress}</span>
+          </div>
         ) : null}
-      </label>
+        {addressLocked || geoLocked ? (
+          <a
+            href="mailto:support@myfitdesk.app?subject=Gym%20details%20correction"
+            className="col-span-full inline-flex min-h-[44px] w-fit items-center text-[13px] text-accent underline-offset-2 hover:underline"
+          >
+            Set during onboarding · Request a correction
+          </a>
+        ) : null}
+      </div>
 
-      <div className="flex flex-col gap-1.5">
-        <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-          Street address
-          {addressLocked ? null : <RequiredMark />}
-        </span>
-        {addressLocked ? (
-          <>
-            <p className={`${inputClass(false)} whitespace-pre-line text-mute2`}>{address}</p>
-            {lockedNote}
-          </>
-        ) : (
-          <>
+      <div className={grid}>
+        <label className="flex min-w-0 flex-col gap-1.5">
+          <span className={fieldLabel}>Opens at</span>
+          <TimePicker name="opensAt" defaultValue={opensAt ?? ""} ariaLabel="Opening time" />
+        </label>
+        <label className="flex min-w-0 flex-col gap-1.5">
+          <span className={fieldLabel}>Closes at</span>
+          <TimePicker name="closesAt" defaultValue={closesAt ?? ""} ariaLabel="Closing time" />
+        </label>
+
+        <label className="col-span-full flex min-w-0 flex-col gap-1.5">
+          <span className={fieldLabel}>Contact number</span>
+          <PhoneInputIN
+            name="contactPhone"
+            defaultValue={contactPhone ?? ""}
+            value={phone}
+            onChange={setPhone}
+            prefixClassName={`flex h-11 flex-shrink-0 items-center border-[1.5px] border-r-0 px-3 text-[15px] text-mute ${
+              errors.contactPhone ? "border-accent" : "border-line"
+            } bg-sand`}
+            inputClassName={inputClass(!!errors.contactPhone)}
+          />
+          {errors.contactPhone ? (
+            <span className="text-[13px] font-semibold text-accent">{errors.contactPhone}</span>
+          ) : (
+            <span className={fieldHint}>
+              Also your WhatsApp sign-in number. Changing it changes that sign-in; clearing the gym contact leaves your sign-in number unchanged.
+            </span>
+          )}
+        </label>
+
+        {/* Gyms that onboarded before identity locking can still fill these in once. */}
+        {!addressLocked ? (
+          <label className="col-span-full flex min-w-0 flex-col gap-1.5">
+            <span className={fieldLabel}>
+              Street address
+              <RequiredMark />
+            </span>
             <textarea
               name="address"
               rows={2}
               defaultValue={address ?? ""}
               placeholder="2nd Floor, 100 Ft Road, Indiranagar"
               required
-              className={`${inputClass(!!errors.address)} resize-none leading-relaxed`}
+              className={fieldTextarea(!!errors.address)}
             />
-            {errors.address ? <span className="text-[10px] font-semibold text-accent">{errors.address}</span> : null}
-          </>
-        )}
-      </div>
-
-      {geoLocked ? (
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-            Country / state / city / postal code
-          </span>
-          <p className={`${inputClass(false)} text-mute2`}>
-            {city}, {state}, {country} · {postalCode}
-          </p>
-          {lockedNote}
-        </div>
-      ) : (
-        <>
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-              Country
-              <RequiredMark />
-            </span>
-            <Select
-              name="country"
-              aria-label="Country"
-              placeholder="Select country"
-              options={Object.keys(GEO).map((c) => ({ value: c, label: c }))}
-              value={selectedCountry}
-              onChange={(value) => {
-                setSelectedCountry(value);
-                setSelectedState("");
-                setSelectedCity("");
-              }}
-              required
-            />
-            {errors.country ? <span className="text-[10px] font-semibold text-accent">{errors.country}</span> : null}
+            {errors.address ? <span className="text-[13px] font-semibold text-accent">{errors.address}</span> : null}
           </label>
+        ) : null}
 
-          <div className="grid grid-cols-1 gap-4 md:col-span-2 md:grid-cols-2">
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+        {!geoLocked ? (
+          <>
+            <label className="col-span-full flex min-w-0 flex-col gap-1.5">
+              <span className={fieldLabel}>
+                Country
+                <RequiredMark />
+              </span>
+              <Select
+                name="country"
+                aria-label="Country"
+                placeholder="Select country"
+                options={Object.keys(GEO).map((c) => ({ value: c, label: c }))}
+                value={selectedCountry}
+                onChange={(next) => {
+                  setSelectedCountry(next);
+                  setSelectedState("");
+                  setSelectedCity("");
+                }}
+                required
+              />
+              {errors.country ? <span className="text-[13px] font-semibold text-accent">{errors.country}</span> : null}
+            </label>
+            <label className="flex min-w-0 flex-col gap-1.5">
+              <span className={fieldLabel}>
                 State
                 <RequiredMark />
               </span>
@@ -260,24 +231,24 @@ ariaLabel="Closing time" />
                 name="state"
                 aria-label="State"
                 placeholder="Select state"
-                options={statesFor(selectedCountry).map((s) => ({ value: s, label: s }))}
+                options={statesFor(selectedCountry).map((st) => ({ value: st, label: st }))}
                 value={selectedState}
-                onChange={(value) => {
-                  setSelectedState(value);
+                onChange={(next) => {
+                  setSelectedState(next);
                   setSelectedCity("");
                 }}
                 disabled={!selectedCountry}
                 required
               />
-              {errors.state ? <span className="text-[10px] font-semibold text-accent">{errors.state}</span> : null}
+              {errors.state ? <span className="text-[13px] font-semibold text-accent">{errors.state}</span> : null}
             </label>
-            <label className="flex flex-col gap-1.5">
-              <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+            <label className="flex min-w-0 flex-col gap-1.5">
+              <span className={fieldLabel}>
                 City
                 <RequiredMark />
               </span>
-              {/* Cities use searchable suggestions while accepting towns
-                  outside the curated list, matching server validation. */}
+              {/* Searchable suggestions that still accept towns outside the
+                  curated list, matching server validation. */}
               <SearchableSelect
                 name="city"
                 aria-label="City"
@@ -290,58 +261,47 @@ ariaLabel="Closing time" />
                 placeholder={selectedState ? "Choose or enter city" : "Select a state first"}
                 searchPlaceholder="Search or enter your city"
               />
-              {errors.city ? <span className="text-[10px] font-semibold text-accent">{errors.city}</span> : null}
+              {errors.city ? <span className="text-[13px] font-semibold text-accent">{errors.city}</span> : null}
             </label>
-          </div>
-
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
-              Postal code
-              <RequiredMark />
-            </span>
-            <input
-              name="postalCode"
-              value={pincode}
-              onChange={(e) => handlePincodeChange(e.target.value)}
-              inputMode="numeric"
-              maxLength={6}
-              placeholder="560038"
-              required
-              className={`${inputClass(!!errors.postalCode || (pincode.length === 6 && !isValidIndianPincode(pincode)))} tracking-[0.08em]`}
-            />
-            {errors.postalCode ? (
-              <span className="text-[10px] font-semibold text-accent">{errors.postalCode}</span>
-            ) : pincode.length === 6 && !isValidIndianPincode(pincode) && selectedCountry === "India" ? (
-              <span className="text-[10px] font-semibold text-accent">That doesn&apos;t look like a valid PIN code.</span>
-            ) : null}
-          </label>
-        </>
-      )}
-
+            <label className="flex min-w-0 flex-col gap-1.5">
+              <span className={fieldLabel}>
+                Postal code
+                <RequiredMark />
+              </span>
+              <input
+                name="postalCode"
+                value={pincode}
+                onChange={(e) => handlePincodeChange(e.target.value)}
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="560038"
+                required
+                className={`${inputClass(!!errors.postalCode || (pincode.length === 6 && !isValidIndianPincode(pincode)))} tracking-[0.08em]`}
+              />
+              {errors.postalCode ? (
+                <span className="text-[13px] font-semibold text-accent">{errors.postalCode}</span>
+              ) : pincode.length === 6 && !isValidIndianPincode(pincode) && selectedCountry === "India" ? (
+                <span className="text-[13px] font-semibold text-accent">That doesn&apos;t look like a valid PIN code.</span>
+              ) : null}
+            </label>
+          </>
+        ) : null}
       </div>
 
       {loginPhoneChanged ? (
-        <label className="flex flex-col gap-2 border-[1.5px] border-line p-3">
-          <span className="text-[12px] font-bold">Confirm your sign-in number change</span>
-          <p className="text-[12px] leading-relaxed text-mute">Enter your current password before saving the new number.</p>
+        <label className="flex flex-col gap-2 border-[1.5px] border-line p-4">
+          <span className="text-[15px] font-medium">Confirm your sign-in number change</span>
+          <p className={fieldHint}>Enter your current password before saving the new number.</p>
           <PasswordField name="currentPassword" label="Current password" required autoComplete="current-password" className={inputClass(!!errors.currentPassword)} />
-          {errors.currentPassword ? <span role="alert" className="text-[12px] text-accent">{errors.currentPassword}</span> : null}
+          {errors.currentPassword ? <span role="alert" className="text-[13px] text-accent">{errors.currentPassword}</span> : null}
         </label>
       ) : null}
-      {formState.ok && !pending ? <p role="status" className="text-[12px] font-bold text-positive">Gym profile saved.</p> : null}
-      {formState.formError ? (
-        <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
-          {formState.formError}
-        </p>
-      ) : null}
+      {formState.ok && !pending ? <p role="status" className={okText}>Gym profile saved.</p> : null}
+      {formState.formError ? <p role="alert" className={errorBox}>{formState.formError}</p> : null}
 
-      <button
-        type="submit"
-        disabled={pending}
-        className="flex items-center justify-center mt-0.5 border-[1.5px] border-ink bg-ink py-2.5 text-[12px] font-bold uppercase tracking-[0.12em] text-hi transition hover:bg-hi hover:text-ink active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
-      >
+      <button type="submit" disabled={pending} className={primaryButton}>
         <ButtonLabel icon={SaveIcon} pending={pending}>
-          {pending ? "Saving…" : "Save profile"}
+          {pending ? "Saving…" : "Save changes"}
         </ButtonLabel>
       </button>
     </form>

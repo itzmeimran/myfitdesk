@@ -274,3 +274,28 @@ export function deriveBulkReminderCategory(
   }
   return status === "Expiring" ? "expiring_soon" : null;
 }
+
+/**
+ * Bulk-reminder bucket for a *member*, resolved from every term they hold.
+ *
+ * `deriveBulkReminderCategory` alone looks at one row, so a member whose
+ * current row ends today but who has paid for a chained continuation was
+ * judged on the old row and landed in "expired" while the Members list (which
+ * follows the chain through `deriveMemberStatus`) called them Expiring or
+ * Active. The returned `term` carries the coverage-adjusted end date, so the
+ * date in the message is the one the member actually expires on.
+ */
+export function resolveBulkReminderTarget<T extends TermLike>(
+  subs: T[],
+  todayIso: string,
+  gracePeriodDays = 0,
+): { term: T; category: BulkReminderCategory } | null {
+  const current = pickCurrentTerm(subs, todayIso);
+  if (!current) return null;
+  if (deriveMemberStatus(subs, todayIso) === "Active") return null;
+
+  const coverageEnd = membershipCoverageEndDate(subs, todayIso);
+  const term = coverageEnd && coverageEnd > current.end_date ? { ...current, end_date: coverageEnd } : current;
+  const category = deriveBulkReminderCategory(term, todayIso, gracePeriodDays);
+  return category ? { term, category } : null;
+}

@@ -7,10 +7,17 @@ import { updateStaffMember, type UpdateStaffMemberState } from "./actions";
 import type { Database } from "@/core/db/database.types";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { SaveIcon } from "@/core/ui/icons";
+import { Toggle } from "@/components/Toggle";
 
 type Branch = Database["public"]["Tables"]["branches"]["Row"];
 
 const initialState: UpdateStaffMemberState = { error: null };
+
+/** One payment permission — submits "1" while on, which `updateStaffMember` reads. */
+function PermissionToggle({ name, label, defaultChecked }: { name: string; label: string; defaultChecked: boolean }) {
+  const [on, setOn] = useState(defaultChecked);
+  return <Toggle name={name} value="1" checked={on} onChange={setOn} label={label} />;
+}
 
 export function EditStaffMemberForm({
   membershipId,
@@ -75,16 +82,7 @@ placeholder={"Pick a branch *"} />
             ["canEditPayments", "Edit recorded payments", defaultCanEditPayments],
             ["canVoidPayments", "Void payments", defaultCanVoidPayments],
           ].map(([name, label, checked]) => (
-            <label key={String(name)} className="flex items-center gap-2 text-[12px] text-ink">
-              <input
-                type="checkbox"
-                name={String(name)}
-                value="1"
-                defaultChecked={Boolean(checked)}
-                className="h-3.5 w-3.5 accent-[var(--accent)]"
-              />
-              {String(label)}
-            </label>
+            <PermissionToggle key={String(name)} name={String(name)} label={String(label)} defaultChecked={Boolean(checked)} />
           ))}
         </fieldset>
       ) : null}

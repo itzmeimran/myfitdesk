@@ -1,13 +1,18 @@
 "use client";
 
 import { createContext, useCallback, useContext, useRef, useState } from "react";
+import Link from "next/link";
+import { Button } from "@/components/Button";
+import { CancelIcon } from "@/core/ui/icons";
 
-type ToastVariant = "success" | "error";
-type ToastItem = { id: number; message: string; variant: ToastVariant };
+type ToastVariant = "success" | "error" | "reminder";
+type ToastAction = { label: string; href: string };
+type ToastItem = { id: number; message: string; variant: ToastVariant; action?: ToastAction };
 
 type ToastContextValue = {
   success: (message: string) => void;
   error: (message: string) => void;
+  reminder: (message: string, action?: ToastAction) => void;
 };
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -30,10 +35,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const push = useCallback(
-    (message: string, variant: ToastVariant) => {
+    (message: string, variant: ToastVariant, action?: ToastAction) => {
       const id = nextId.current++;
-      setToasts((current) => [...current, { id, message, variant }]);
-      window.setTimeout(() => dismiss(id), AUTO_DISMISS_MS);
+      setToasts((current) => [...current, { id, message, variant, action }]);
+      window.setTimeout(() => dismiss(id), variant === "reminder" ? 12000 : AUTO_DISMISS_MS);
     },
     [dismiss],
   );
@@ -41,6 +46,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const value: ToastContextValue = {
     success: useCallback((message: string) => push(message, "success"), [push]),
     error: useCallback((message: string) => push(message, "error"), [push]),
+    reminder: useCallback((message: string, action?: ToastAction) => push(message, "reminder", action), [push]),
   };
 
   return (
@@ -54,12 +60,20 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           <div
             key={t.id}
             role="status"
-            onClick={() => dismiss(t.id)}
-            className={`toast-in pointer-events-auto w-full max-w-sm cursor-pointer border-[1.5px] px-4 py-3 text-[12.5px] font-bold shadow-lg ${
-              t.variant === "success" ? "border-ink bg-ink text-hi" : "border-accent bg-accent/8 text-accent"
+            onClick={t.variant === "reminder" ? undefined : () => dismiss(t.id)}
+            className={`toast-in pointer-events-auto w-full max-w-sm border-[1.5px] px-4 py-3 text-[12.5px] font-bold shadow-lg ${t.variant === "reminder" ? "" : "cursor-pointer"} ${
+              t.variant === "success" ? "border-ink bg-ink text-hi" : t.variant === "reminder" ? "border-line bg-paper text-ink" : "border-accent bg-accent/8 text-accent"
             }`}
           >
             {t.message}
+            {t.action ? (
+              <Link href={t.action.href} onClick={() => dismiss(t.id)} className="mt-2 block w-fit text-accent underline underline-offset-2">
+                {t.action.label} →
+              </Link>
+            ) : null}
+            {t.variant === "reminder" ? (
+              <Button variant="text" size="sm" icon={CancelIcon} onClick={() => dismiss(t.id)} className="mt-2">Dismiss reminder</Button>
+            ) : null}
           </div>
         ))}
       </div>

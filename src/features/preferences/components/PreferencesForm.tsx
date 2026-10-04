@@ -7,6 +7,7 @@ import { ButtonLabel } from "@/components/ButtonLabel";
 import { SaveIcon } from "@/core/ui/icons";
 import { Select } from "@/components/Select";
 import { MEMBERS_PAGE_SIZES } from "../member-page-size";
+import { errorBox, okText, primaryButton } from "@/features/settings/components/styles";
 
 const initialState: UpdateUserPreferencesState = { error: null };
 
@@ -58,7 +59,7 @@ export function PreferencesForm({
   const [hideAmounts, setHideAmounts] = useState(hideFinancialAmounts);
 
   return (
-    <form action={formAction} className="flex flex-col gap-3 border-[1.5px] border-line p-4">
+    <form action={formAction} className="flex flex-col gap-6">
       {/* Fields hidden from a role that can't see the thing they control
           still round-trip their existing value, rather than silently
           flipping to false the moment a trainer saves this form. */}
@@ -72,84 +73,72 @@ export function PreferencesForm({
         <input type="hidden" name="hideFinancialAmounts" value="on" />
       ) : null}
 
-      <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
-        Personal preferences
-      </span>
-      <p className="text-[11.5px] leading-relaxed text-mute">
-        These are yours alone — signing in on another device keeps them, and changing them never
-        affects a colleague&apos;s view.
-      </p>
-
-      <div className="flex flex-col gap-2 border-[1.5px] border-line px-3 py-3">
-        <span className="text-[12px] font-bold text-ink">Members per page</span>
-        <p className="text-[11.5px] text-mute">Default number of records shown on the Members page.</p>
-        <Select
-          name="membersPageSize"
-          aria-label="Members per page"
-          defaultValue={String(membersPageSize)}
-          options={MEMBERS_PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))}
-          disabled={pending}
-        />
-      </div>
-
-      <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
-        <Toggle
-          name="bellShowExpiring"
-          checked={expiring}
-          onChange={setExpiring}
-          label="Show expiring memberships in notifications"
-          hint="The Needs attention list of members expiring this week."
-        />
-      </div>
-
-      {canSeePendingPayments ? (
-        <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
-          <Toggle
-            name="bellShowPendingPayments"
-            checked={pendingPayments}
-            onChange={setPendingPayments}
-            label="Show pending payments in notifications"
-            hint="Payments still waiting on a UPI confirmation."
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="text-[15px] font-medium">Members per page</span>
+          <span className="text-[13px] text-mute">On the Members list.</span>
+        </div>
+        <div className="w-full sm:w-40 sm:flex-none">
+          <Select
+            name="membersPageSize"
+            aria-label="Members per page"
+            defaultValue={String(membersPageSize)}
+            options={MEMBERS_PAGE_SIZES.map((size) => ({ value: String(size), label: String(size) }))}
+            disabled={pending}
           />
         </div>
+      </div>
+
+      <Toggle
+        name="bellShowExpiring"
+        density="comfortable"
+        checked={expiring}
+        onChange={setExpiring}
+        disabled={pending}
+        label="Expiring memberships in the bell"
+        hint="The Needs attention list of members expiring this week."
+      />
+
+      {canSeePendingPayments ? (
+        <Toggle
+          name="bellShowPendingPayments"
+          density="comfortable"
+          checked={pendingPayments}
+          onChange={setPendingPayments}
+          disabled={pending}
+          label="Pending payments in the bell"
+          hint="Payments still waiting on a UPI confirmation."
+        />
       ) : null}
 
       {canSeePlanUsage ? (
-        <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
-          <Toggle
-            name="showPlanUsageWidget"
-            checked={planUsage}
-            onChange={setPlanUsage}
-            label="Show plan usage on Overview"
-            hint="A compact members/staff/validity summary. Full detail always stays on Subscription."
-          />
-        </div>
+        <Toggle
+          name="showPlanUsageWidget"
+          density="comfortable"
+          checked={planUsage}
+          onChange={setPlanUsage}
+          disabled={pending}
+          label="Plan usage on Overview"
+          hint="A compact members, staff and validity summary. Full detail always stays on Subscription."
+        />
       ) : null}
 
       {canSeeFinancials ? (
-        <div className="flex items-center justify-between gap-3 border-[1.5px] border-line px-3 py-3">
-          <Toggle
-            name="hideFinancialAmounts"
-            checked={hideAmounts}
-            onChange={setHideAmounts}
-            label="Hide money figures on Overview"
-            hint="Masks the Collected card's amounts. The eye button on that card changes this too, and the choice now sticks across reloads."
-          />
-        </div>
+        <Toggle
+          name="hideFinancialAmounts"
+          density="comfortable"
+          checked={hideAmounts}
+          onChange={setHideAmounts}
+          disabled={pending}
+          label="Hide money figures on Overview"
+          hint="Masks the Collected card's amounts. The eye button on that card changes this too."
+        />
       ) : null}
 
-      {state.ok && !pending ? <p role="status" className="text-[12px] font-bold text-positive">Preferences saved.</p> : null}
-      {state.error ? (
-        <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
-          {state.error}
-        </p>
-      ) : null}
+      {state.ok && !pending ? <p role="status" className={okText}>Preferences saved.</p> : null}
+      {state.error ? <p role="alert" className={errorBox}>{state.error}</p> : null}
 
-      <button
-        type="submit"
-        disabled={pending}
-        className="flex items-center justify-center press-scale bg-hi py-3 text-[12px] font-bold uppercase tracking-[0.12em] text-ink transition hover:bg-ink hover:text-hi disabled:pointer-events-none disabled:opacity-60"
-      >
+      <button type="submit" disabled={pending} className={primaryButton}>
         <ButtonLabel icon={SaveIcon} pending={pending}>
           {pending ? "Saving…" : "Save preferences"}
         </ButtonLabel>

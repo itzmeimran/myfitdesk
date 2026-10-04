@@ -16,6 +16,8 @@
   --accent: #bf3b15;
   --hi: #f2c14e;
   --inkline: #3c332c;
+  /* Off-state track of the shared Toggle switch. */
+  --track: #d9cebf;
   /* Imported with the Payment Receipt design (Claude Design project
      "Payment receipt redesign", terracotta palette) — its --c-ink-2,
      --c-placeholder, --c-on-secondary and --c-on-primary. The rest of that
@@ -57,6 +59,7 @@
   --color-accent: var(--accent);
   --color-hi: var(--hi);
   --color-inkline: var(--inkline);
+  --color-track: var(--track);
   --color-ink2: var(--ink2);
   --color-faint: var(--faint);
   --color-on-hi: var(--on-hi);

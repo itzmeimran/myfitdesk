@@ -507,7 +507,9 @@ export async function countUpcomingMemberExpiries(
     .eq("organization_id", organizationId)
     .eq("status", "active")
     .is("deleted_at", null)
-    .gte("end_date", todayIso)
+    // Strictly after today: the expiry day itself is already "Expired" (see
+    // deriveMembershipStatus) and the reminder ladder never has a rung on it.
+    .gt("end_date", todayIso)
     .lte("end_date", addDaysIso(todayIso, Math.max(1, Math.trunc(days))))
     .is("members.deleted_at", null)
     .eq("members.status", "active")

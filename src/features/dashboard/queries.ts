@@ -8,7 +8,6 @@ import {
   daysBetweenIso,
   deriveMemberStatus,
   EXPIRING_SOON_DAYS,
-  LIVE_TERM_STATUSES,
   todayIsoInTimeZone,
 } from "@/core/membership/status";
 
@@ -519,32 +518,49 @@ export async function getLapsedSummary(
   if (!branchId) return { total: 0, last30Days: 0 };
 
   const todayStr = todayIsoInTimeZone(timezone);
-  const cutoff = addDaysIso(todayStr, -30);
   const terms = await fetchScopedTerms(supabase, organizationId, [branchId]);
+  return summarizeLapsed(terms, todayStr);
+}
 
-  const live = new Set<string>();
+/**
+ * Who counts as lapsed, decided by the same per-group `deriveMemberStatus`
+ * `tallyMembership` uses — so this card's `total` cannot disagree with the
+ * Expired tile. It used to run its own "is this term live?" check with
+ * `end_date >= today`, which still treats the expiry day as live: a member
+ * whose term ended today was Expired in the tile and missing here.
+ */
+export function summarizeLapsed(terms: ScopedTermRow[], todayStr: string): LapsedSummary {
+  const cutoff = addDaysIso(todayStr, -30);
+
+  const byMember = new Map<string, ScopedTermRow[]>();
   for (const t of terms) {
-    if (
-      (LIVE_TERM_STATUSES as readonly string[]).includes(t.status) &&
-      t.start_date <= todayStr &&
-      t.end_date >= todayStr
-    ) {
-      live.add(t.member_id);
-    }
+    const list = byMember.get(t.member_id);
+    if (list) list.push(t);
+    else byMember.set(t.member_id, [t]);
   }
 
-  const lapsedEnd = new Map<string, string>();
-  for (const t of terms) {
-    const lapsed =
-      t.status === "expired" ||
-      ((LIVE_TERM_STATUSES as readonly string[]).includes(t.status) && t.end_date < todayStr);
-    if (!lapsed || live.has(t.member_id)) continue;
-    const prev = lapsedEnd.get(t.member_id);
-    if (!prev || t.end_date > prev) lapsedEnd.set(t.member_id, t.end_date);
-  }
-
+  let total = 0;
   let last30Days = 0;
-  for (const end of lapsedEnd.values()) if (end >= cutoff) last30Days += 1;
+  for (const memberTerms of byMember.values()) {
+    const byGroup = new Map<string, ScopedTermRow[]>();
+    for (const t of memberTerms) {
+      const list = byGroup.get(t.group_id);
+      if (list) list.push(t);
+      else byGroup.set(t.group_id, [t]);
+    }
+    const statuses = [...byGroup.values()].map((groupTerms) => deriveMemberStatus(groupTerms, todayStr));
+    const hasLive = statuses.some((s) => s === "Active" || s === "Expiring" || s === "Frozen");
+    if (hasLive || !statuses.includes("Expired")) continue;
 
-  return { total: lapsedEnd.size, last30Days };
+    // When they lapsed: the latest end among terms that have actually run out.
+    let lapsedOn: string | null = null;
+    for (const t of memberTerms) {
+      const ranOut = t.status === "expired" || t.end_date <= todayStr;
+      if (ranOut && (!lapsedOn || t.end_date > lapsedOn)) lapsedOn = t.end_date;
+    }
+    total += 1;
+    if (lapsedOn && lapsedOn >= cutoff) last30Days += 1;
+  }
+
+  return { total, last30Days };
 }

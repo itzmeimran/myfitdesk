@@ -10,6 +10,7 @@ import { PurchaseIcon, UploadImageIcon } from "@/core/ui/icons";
 import { AVATAR_MAX_SIZE_LABEL, ID_CARD_ACCEPT } from "@/core/storage/avatar-limits";
 import { formatMinor, toMinorUnits } from "@/core/money/format";
 import type { ProductRow } from "../queries";
+import { Toggle } from "@/components/Toggle";
 
 const initialState: PurchaseFormState = { error: null };
 const fieldClass = "border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink";
@@ -75,10 +76,9 @@ size="field" /></label>
         <span className="flex min-w-0 flex-1 flex-col"><strong className="truncate">{receiptName ?? "Bill / receipt (optional)"}</strong><span className="text-[10.5px] text-mute">JPG, PNG, WebP or PDF · up to {AVATAR_MAX_SIZE_LABEL}</span></span>
         <input type="file" name="receipt" accept={ID_CARD_ACCEPT} className="hidden" onChange={(e) => setReceiptName(e.target.files?.[0]?.name ?? null)} />
       </label>
-      <label className="flex items-center gap-2.5 border-[1.5px] border-line px-3 py-2.5 text-[12.5px] font-bold">
-        <input type="checkbox" name="recordExpense" checked={recordExpense} onChange={(e) => setRecordExpense(e.target.checked)} className="h-4 w-4" />
-        Record {formatMinor(subtotalMinor + gstMinor, product.currency)} as inventory purchase expense
-      </label>
+      <div className="border-[1.5px] border-line px-3 py-2">
+        <Toggle name="recordExpense" checked={recordExpense} onChange={setRecordExpense} label={`Record ${formatMinor(subtotalMinor + gstMinor, product.currency)} as inventory purchase expense`} />
+      </div>
       {recordExpense ? <label className={labelClass}>Payment method<Select name="paymentMethod"
 defaultValue={String("cash")}
 aria-label={"paymentMethod"}

@@ -8,6 +8,7 @@ import { PaymentProcessingOverlay } from "@/components/PaymentProcessingOverlay"
 import { formatMinor } from "@/core/money/format";
 import { loadCheckoutScript, type CheckoutResponse } from "@/features/payment-gateway/checkout-script";
 import { createAutoPay, verifyAutoPayAuthorization, cancelAutoPay, refreshAutoPayStatus, setSaasWhatsAppReceipts } from "@/app/dashboard/billing/autopay-actions";
+import { Toggle } from "@/components/Toggle";
 import type { AutoPayView } from "@/features/billing/autopay-queries";
 import { recurringMethodLabel, recurringStatusLabel, TERMINAL_RECURRING_STATUSES } from "../autopay-policy";
 
@@ -106,16 +107,15 @@ export function AutoPayPanel({ view, timeZone }: { view: AutoPayView; timeZone: 
       {nonterminal ? <button className={buttonClass} disabled={busy} onClick={() => { setAtEnd(sub?.status === "active"); setCancelOpen(true); }}>Cancel AutoPay / Change plan</button> : null}
     </div>
     {nonterminal ? <p className="text-[11.5px] text-mute">To change plans, cancel this mandate first. Once Razorpay confirms cancellation and pending charges are reconciled, select a new plan and authorize a new mandate. Your payment history stays available.</p> : null}
-    <label className="flex items-start gap-2 border-t border-line pt-3 text-[12px] text-mute">
-      <input type="checkbox" className="mt-0.5" checked={view.receiptsEnabled} disabled={busy} onChange={(event) => void run(() => setSaasWhatsAppReceipts(event.target.checked))} />
-      Send MyFitDesk payment receipts to the primary owner&apos;s WhatsApp number.
-    </label>
+    <div className="border-t border-line pt-3">
+      <Toggle checked={view.receiptsEnabled} disabled={busy} onChange={(next) => void run(() => setSaasWhatsAppReceipts(next))} label="Send MyFitDesk payment receipts to the primary owner's WhatsApp number." />
+    </div>
     {note ? <p role="status" className="text-[12px] text-mute">{note}</p> : null}
     {error ? <p role="alert" className="border-[1.5px] border-accent bg-accent/8 p-3 text-[12px] text-accent">{error}</p> : null}
     <PaymentProcessingOverlay open={verifying} title="Verifying mandate authorization…" detail="Your subscription dates will update only when Razorpay confirms a genuine charge." />
     <Sheet open={cancelOpen} onClose={() => { if (!busy) setCancelOpen(false); }} eyebrow="Manage AutoPay" title="Cancel AutoPay?">
       <p className="text-[12.5px] text-mute">Your gym keeps its already-paid access until {fmt(sub?.currentEnd)} under the existing access rules. Future automatic debits stop once Razorpay confirms cancellation.</p>
-      {sub?.status === "active" ? <label className="flex gap-2 text-[12.5px]"><input type="checkbox" checked={atEnd} disabled={busy} onChange={(event) => setAtEnd(event.target.checked)} /> Cancel at the end of this billing period</label> : null}
+      {sub?.status === "active" ? <Toggle checked={atEnd} disabled={busy} onChange={setAtEnd} label="Cancel at the end of this billing period" /> : null}
       {!atEnd ? <p className="text-[12px] text-mute">Cancel immediately to use manual payment or choose a new plan after charge reconciliation.</p> : null}
       {error ? <p role="alert" className="text-[12px] text-accent">{error}</p> : null}
       <div className="flex gap-2"><button className={buttonClass} disabled={busy} onClick={() => setCancelOpen(false)}>Keep AutoPay</button><button className={buttonClass} disabled={busy} onClick={() => void run(() => cancelAutoPay(atEnd))}>{busy ? "Cancelling…" : "Confirm cancellation"}</button></div>

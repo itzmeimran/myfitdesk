@@ -8,6 +8,7 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
 import { resetStaffLoginPassword, type ResetStaffLoginPasswordState } from "./actions";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { PasswordIcon } from "@/core/ui/icons";
+import styles from "./staff.module.css";
 
 const initialState: ResetStaffLoginPasswordState = { error: null, reset: null };
 
@@ -29,7 +30,7 @@ export function ResetStaffLoginPasswordSheet({ membershipId, name }: { membershi
         type="button"
         onClick={() => setOpen(true)}
         aria-label="Reset password"
-        className="flex flex-shrink-0 items-center justify-center gap-2 border-[1.5px] border-line px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-mute transition hover:border-ink hover:text-ink active:scale-[0.97]"
+        className={`${styles.btn} ${styles.ghost}`}
       >
         <PasswordIcon size={ICON_SIZE.button} aria-hidden />
         <span className="sm:hidden">Password</span>

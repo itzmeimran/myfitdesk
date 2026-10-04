@@ -6,13 +6,14 @@ import { useToast } from "@/components/Toast";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { RequiredMark } from "@/components/RequiredMark";
 import { SaveIcon } from "@/core/ui/icons";
+import { errorBox, fieldInput, fieldLabel, outlineButton } from "./styles";
 
 const initialState: UpdateOwnerNameState = { error: null };
 
 /** P4.7 — the owner's own name, editable from Settings. Sits in the
  * Account section rather than the gym-profile card: this is *who signs
  * in*, not a fact about the gym, the same distinction the email/role
- * fields right below it already draw. */
+ * fields right next to it already draw. */
 export function OwnerNameForm({
   firstName,
   lastName,
@@ -21,7 +22,6 @@ export function OwnerNameForm({
   lastName: string | null;
 }) {
   const [state, formAction, pending] = useActionState(updateOwnerName, initialState);
-  const formRef = useRef<HTMLFormElement>(null);
   const wasPending = useRef(false);
   const toast = useToast();
 
@@ -34,41 +34,28 @@ export function OwnerNameForm({
   }, [pending, state.ok]);
 
   return (
-    <form ref={formRef} action={formAction} className="flex flex-col gap-2.5">
-      <div className="grid grid-cols-2 gap-2.5">
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">
+    <form action={formAction} className="flex flex-col gap-4">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] gap-x-6 gap-y-4">
+        <label className="flex min-w-0 flex-col gap-1.5">
+          <span className={fieldLabel}>
             First name
             <RequiredMark />
           </span>
-          <input
-            name="firstName"
-            defaultValue={firstName ?? ""}
-            required
-            className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-          />
+          <input name="firstName" defaultValue={firstName ?? ""} required className={fieldInput()} />
         </label>
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Last name</span>
-          <input
-            name="lastName"
-            defaultValue={lastName ?? ""}
-            className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-          />
+        <label className="flex min-w-0 flex-col gap-1.5">
+          <span className={fieldLabel}>Last name</span>
+          <input name="lastName" defaultValue={lastName ?? ""} placeholder="Optional" className={fieldInput()} />
         </label>
       </div>
 
       {state.error ? (
-        <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
+        <p role="alert" className={errorBox}>
           {state.error}
         </p>
       ) : null}
 
-      <button
-        type="submit"
-        disabled={pending}
-        className="press-scale flex items-center justify-center border-[1.5px] border-ink py-2.5 text-[12px] font-bold text-ink transition hover:bg-ink hover:text-sand disabled:pointer-events-none disabled:opacity-60"
-      >
+      <button type="submit" disabled={pending} className={outlineButton}>
         <ButtonLabel icon={SaveIcon} pending={pending}>
           {pending ? "Saving…" : "Save name"}
         </ButtonLabel>

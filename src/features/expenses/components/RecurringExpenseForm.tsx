@@ -8,6 +8,7 @@ import { RECURRING_FREQUENCIES, expenseCategoryOptions } from "../categories";
 import { Select } from "@/components/Select";
 import { ButtonLabel } from "@/components/ButtonLabel";
 import { RecurringIcon } from "@/core/ui/icons";
+import { Toggle } from "@/components/Toggle";
 
 const initialState: RecurringExpenseFormState = { error: null };
 const fieldClass = "border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink";
@@ -58,15 +59,9 @@ size="field" />
       <input name="vendor" placeholder="Vendor / payee (optional)" className={fieldClass} />
       <input name="description" placeholder="Description (optional)" className={fieldClass} />
 
-      <label className="flex items-center gap-2.5 border-[1.5px] border-line px-3 py-2.5 text-[12.5px] font-bold">
-        <input
-          type="checkbox"
-          name="gstEnabled"
-          onChange={(e) => setGstEnabled(e.target.checked)}
-          className="h-4 w-4"
-        />
-        Includes GST
-      </label>
+      <div className="border-[1.5px] border-line px-3 py-2">
+        <Toggle name="gstEnabled" checked={gstEnabled} onChange={setGstEnabled} label="Includes GST" />
+      </div>
       {gstEnabled ? (
         <input name="gstPercent" type="number" step="0.01" min="0" max="100" placeholder="GST % (e.g. 18)" className={fieldClass} />
       ) : null}
