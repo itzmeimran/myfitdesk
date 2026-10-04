@@ -1,11 +1,12 @@
 "use client";
+import { Select } from "@/components/Select";
 import { Button } from "@/components/Button";
 import { CallIcon, EmailIcon, RefreshIcon, SendIcon, SignInIcon } from "@/core/ui/icons";
 
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { formatE164ForDisplay, toE164 } from "@/core/phone/normalize";
+import { formatE164ForDisplay } from "@/core/phone/normalize";
 import { safeDashboardReturnTo } from "@/core/auth/return-to";
 
 const FIELD =
@@ -20,7 +21,7 @@ export function WhatsAppLoginPanel({ onUseEmail, returnTo }: { onUseEmail: () =>
   const [error, setError] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
   const refs = useRef<Array<HTMLInputElement | null>>([]);
-  const phone = toE164(localPhone);
+  const phone = `+91${localPhone.replace(/\D/g, "")}`;
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -29,7 +30,6 @@ export function WhatsAppLoginPanel({ onUseEmail, returnTo }: { onUseEmail: () =>
   }, [cooldown]);
 
   async function sendCode() {
-    if (pending || !phone) return;
     setPending(true);
     setError(null);
     try {
@@ -53,7 +53,7 @@ export function WhatsAppLoginPanel({ onUseEmail, returnTo }: { onUseEmail: () =>
 
   async function verifyCode() {
     const otp = digits.join("");
-    if (pending || !phone || otp.length !== 6) return;
+    if (otp.length !== 6) return;
     setPending(true);
     setError(null);
     try {
@@ -96,8 +96,8 @@ export function WhatsAppLoginPanel({ onUseEmail, returnTo }: { onUseEmail: () =>
         </h2>
         <p className="text-[11.5px] leading-relaxed text-mute">
           {step === "phone"
-            ? "Use the mobile number registered for your gym owner or team access. No password needed."
-            : `Enter the 6-digit WhatsApp code for ${formatE164ForDisplay(phone ?? localPhone).replace(/(\d{2})\s\d{4}/, "$1 ••••")}.`}
+            ? "Use the mobile number your gym registered for your team access."
+            : `If this number has MyFitDesk access, a 6-digit code was sent to ${formatE164ForDisplay(phone).replace(/(\d{2})\s\d{4}/, "$1 ••••")}.`}
         </p>
       </div>
 
@@ -105,33 +105,33 @@ export function WhatsAppLoginPanel({ onUseEmail, returnTo }: { onUseEmail: () =>
         <>
           <label className="flex flex-col gap-1.5">
             <span className="text-[9px] font-bold uppercase tracking-[0.14em] text-mute">Mobile number</span>
+            <div className="grid grid-cols-[88px_1fr] gap-2">
+              <Select aria-label="Country code"
+defaultValue={String("+91")}
+disabled={pending}
+options={[({ value: String("+91"), label: "🇮🇳 +91" })]} />
               <input
                 type="tel"
                 inputMode="numeric"
-                autoComplete="tel"
+                autoComplete="tel-national"
                 value={localPhone}
-                onChange={(event) => setLocalPhone(event.target.value)}
-                maxLength={32}
-                placeholder="98765 43210 or +91 98765 43210"
+                onChange={(event) => setLocalPhone(event.target.value.replace(/\D/g, "").slice(0, 10))}
+                placeholder="98765 43210"
                 className={FIELD}
                 disabled={pending}
               />
-            <span className="text-[11px] text-mute">For numbers outside India, include + and the country code.</span>
+            </div>
           </label>
           <Button
             variant="primary"
             fullWidth
             icon={SendIcon}
             onClick={sendCode}
-            disabled={!phone || pending}
+            disabled={localPhone.replace(/\D/g, "").length !== 10}
             pending={pending}
             pendingLabel="Sending…"
           >
             Send OTP
-          </Button>
-          <Button variant="text" size="sm" icon={SignInIcon} disabled={!phone || pending}
-            onClick={() => { setStep("otp"); setError(null); requestAnimationFrame(() => refs.current[0]?.focus()); }}>
-            I already have a code
           </Button>
         </>
       ) : (
@@ -166,7 +166,7 @@ export function WhatsAppLoginPanel({ onUseEmail, returnTo }: { onUseEmail: () =>
             Verify &amp; Sign In
           </Button>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Button variant="text" size="sm" icon={CallIcon} disabled={pending} onClick={() => { setStep("phone"); setError(null); }}>
+            <Button variant="text" size="sm" icon={CallIcon} onClick={() => { setStep("phone"); setError(null); }}>
               Use another number
             </Button>
             <Button variant="text" size="sm" icon={RefreshIcon} onClick={sendCode} disabled={pending || cooldown > 0}>
@@ -177,7 +177,7 @@ export function WhatsAppLoginPanel({ onUseEmail, returnTo }: { onUseEmail: () =>
       )}
 
       {error ? <p role="alert" className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">{error}</p> : null}
-      <Button variant="text" size="sm" icon={EmailIcon} disabled={pending} onClick={onUseEmail} className="self-center">
+      <Button variant="text" size="sm" icon={EmailIcon} onClick={onUseEmail} className="self-center">
         Use email or username instead
       </Button>
     </div>

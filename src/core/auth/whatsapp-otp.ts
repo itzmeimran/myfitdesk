@@ -5,7 +5,6 @@ import { createClient } from "@/core/db/server-client";
 import { serverEnv } from "@/core/config/server";
 import { checkRateLimit } from "@/core/rate-limit";
 import { sendLoginOtp } from "@/features/whatsapp/system-messaging";
-import { ensureOwnerPhoneIdentity } from "./owner-phone-invitation";
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const OTP_RESEND_MS = 30 * 1000;
@@ -63,20 +62,6 @@ export async function issueWhatsAppOtp(
   }
 
   const userIds = [...new Set((memberships ?? []).map((row) => row.user_id))];
-  if (userIds.length === 0) {
-    const { data: invitation, error: invitationError } = await service.from("staff_invitations")
-      .select("id, email, invited_first_name, invited_last_name")
-      .eq("invitation_channel", "whatsapp").eq("role", "owner").eq("invited_phone", phone)
-      .eq("status", "pending").gt("expires_at", new Date().toISOString()).maybeSingle();
-    if (invitationError) return "unavailable";
-    if (invitation) {
-      const userId = await ensureOwnerPhoneIdentity(invitation.id, {
-        email: invitation.email, first_name: invitation.invited_first_name, last_name: invitation.invited_last_name,
-      });
-      if (!userId) return "unavailable";
-      userIds.push(userId);
-    }
-  }
   if (userIds.length !== 1) return options.reportDeliveryFailure ? "unavailable" : "accepted";
 
   const otp = String(randomInt(0, 1_000_000)).padStart(6, "0");
@@ -154,12 +139,17 @@ export async function verifyWhatsAppOtp(
   const { data: link, error: linkError } = await service.auth.admin.generateLink({ type: "magiclink", email });
   if (linkError || !link.properties.hashed_token) return false;
 
-  // Recheck expiry, revoke and disabled access atomically before establishing
-  // a session. A valid code alone must never enroll a revoked invitation.
-  const { data: activated, error: activationError } = await service.rpc("complete_phone_login", {
-    p_user_id: row.user_id, p_phone: phone,
-  });
-  if (activationError || !activated) return false;
+  // Recheck access before establishing a session: a code issued earlier must
+  // not sign in someone whose access was disabled or removed since.
+  const { data: access, error: accessError } = await service
+    .from("staff_memberships")
+    .select("id")
+    .eq("user_id", row.user_id)
+    .eq("phone_e164", phone)
+    .in("access_status", ["invite_pending", "active"])
+    .is("deletion_requested_at", null)
+    .limit(1);
+  if (accessError || !access?.length) return false;
 
   const supabase = authClient ?? await createClient();
   const { error: sessionError } = await supabase.auth.verifyOtp({
@@ -167,6 +157,13 @@ export async function verifyWhatsAppOtp(
     type: "magiclink",
   });
   if (sessionError) return false;
+
+  await service
+    .from("staff_memberships")
+    .update({ access_status: "active", activated_at: consumedAt })
+    .eq("user_id", row.user_id)
+    .eq("phone_e164", phone)
+    .eq("access_status", "invite_pending");
 
   return true;
 }
