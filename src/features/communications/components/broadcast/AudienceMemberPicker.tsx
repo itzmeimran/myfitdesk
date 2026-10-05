@@ -20,7 +20,12 @@ const STATUS_LABEL: Record<string, string> = {
   "No plan": "No plan",
 };
 
-/** "+919876543210" → "+91 98765 43210"; anything else is shown as stored. */
+/** "2026-10-07" → "7 Oct". The date is a plain calendar day, so format it in UTC. */
+function formatStartDate(isoDate: string): string {
+  return new Date(isoDate).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" });
+}
+
+/** "+919876543210" →"+91 98765 43210"; anything else is shown as stored. */
 function formatPhone(phone: string): string {
   const match = /^\+91(\d{5})(\d{5})$/.exec(phone);
   return match ? `+91 ${match[1]} ${match[2]}` : phone;
@@ -176,7 +181,7 @@ export function AudienceMemberPicker({
                     </span>
                   </span>
                   <span className="flex flex-shrink-0 flex-col items-end gap-0.5 text-right">
-                    <span className="text-[11px] font-semibold text-mute">{STATUS_LABEL[member.status] ?? member.status}</span>
+                    <span className="text-[11px] font-semibold text-mute">{member.startsOn ? `Starts ${formatStartDate(member.startsOn)}` : (STATUS_LABEL[member.status] ?? member.status)}</span>
                     {!reachable ? (
                       <span className="text-[10px] font-bold text-accent">
                         {member.optedOut ? "Opted out" : "Can't receive WhatsApp"}

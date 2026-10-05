@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import {
+  bookedStartDate,
   deriveMemberStatus,
   resolveBulkReminderTarget,
   todayIsoInTimeZone,
@@ -172,6 +173,9 @@ export type BroadcastMember = {
   phone: string | null;
   /** Derived the same way the Members list and Overview tiles derive it. */
   status: MembershipStatus;
+  /** Start date of a paid term that hasn't begun, when that is why `status`
+   * reads "No plan" — lets the picker say "Starts 7 Oct". Null otherwise. */
+  startsOn: string | null;
   /** migration 0075 — never messaged on WhatsApp while true. */
   optedOut: boolean;
 };
@@ -294,13 +298,17 @@ export async function listBranchMembersForBroadcast(
   }
 
   const today = todayIsoInTimeZone(timezone);
-  const members = rows.map((m) => ({
-    id: m.id,
-    name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
-    phone: m.phone_e164,
-    status: deriveMemberStatus(termsByMember.get(m.id) ?? [], today),
-    optedOut: m.whatsapp_opt_out ?? false,
-  }));
+  const members = rows.map((m) => {
+    const terms = termsByMember.get(m.id) ?? [];
+    return {
+      id: m.id,
+      name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
+      phone: m.phone_e164,
+      status: deriveMemberStatus(terms, today),
+      startsOn: bookedStartDate(terms, today),
+      optedOut: m.whatsapp_opt_out ?? false,
+    };
+  });
 
   return { members, truncated: members.length >= MAX_BROADCAST_MEMBERS };
 }

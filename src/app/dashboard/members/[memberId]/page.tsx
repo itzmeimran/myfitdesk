@@ -214,6 +214,10 @@ export default async function MemberDetailPage({
           return daysLeft <= 0 ? "Expires today" : daysLeft === 1 ? "Expires tomorrow" : `Expires in ${daysLeft} days`;
         }
         if (membershipStatus === "Frozen") return "Paused — the clock is stopped";
+        if (bookedStart) {
+          const daysUntil = daysBetweenIso(todayIso, bookedStart);
+          return daysUntil === 1 ? "Starts tomorrow" : `Starts in ${daysUntil} days`;
+        }
         return null;
       })()
     : null;
