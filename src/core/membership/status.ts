@@ -187,6 +187,19 @@ export function deriveMembershipStatus(
   return sub.end_date <= cutoff ? "Expiring" : "Active";
 }
 
+/**
+ * The start date of a paid term that hasn't begun yet, when that is why the
+ * member reads "No plan" — otherwise null. Lets a screen say "Starts 7 Oct"
+ * rather than "No plan" next to a plan, a price and a period that are all
+ * plainly there. The derived status itself is unchanged, so counts, filters
+ * and reminders still treat the member as holding no membership today.
+ */
+export function bookedStartDate(subs: TermLike[], todayIso: string): string | null {
+  if (deriveMemberStatus(subs, todayIso) !== "No plan") return null;
+  const current = pickCurrentTerm(subs, todayIso);
+  return current?.start_date && current.start_date > todayIso ? current.start_date : null;
+}
+
 /** Status for a member from their full set of terms — resolves which term
  * counts first, so callers can't disagree about that. */
 export function deriveMemberStatus(

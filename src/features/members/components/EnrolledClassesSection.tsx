@@ -1,5 +1,5 @@
 import { formatMinor } from "@/core/money/format";
-import { deriveMemberStatus, pickCurrentTerm } from "@/core/membership/status";
+import { bookedStartDate, deriveMemberStatus, pickCurrentTerm } from "@/core/membership/status";
 import { statusPillClass } from "@/core/ui/status-style";
 import type { SubscriptionRow } from "@/features/subscriptions/queries";
 
@@ -63,6 +63,7 @@ export function EnrolledClassesSection({
         {entries.map(({ groupId, groupName, terms, current }) => {
           const sub = current!;
           const status = deriveMemberStatus(terms, todayIso);
+          const bookedStart = bookedStartDate(terms, todayIso);
           return (
             <div key={groupId} className="flex flex-col gap-1.5 border-[1.5px] border-line p-3.5">
               <div className="flex items-start justify-between gap-2.5">
@@ -75,7 +76,7 @@ export function EnrolledClassesSection({
                 <span
                   className={`flex-shrink-0 px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(status)}`}
                 >
-                  {status}
+                  {bookedStart ? `Starts ${formatIsoDate(bookedStart)}` : status}
                 </span>
               </div>
               <div className="flex items-center justify-between text-[11.5px] text-mute">

@@ -35,6 +35,7 @@ import { formatMinor } from "@/core/money/format";
 import { formatE164ForDisplay } from "@/core/phone/normalize";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import {
+  bookedStartDate,
   deriveMemberStatus,
   membershipCoverageEndDate,
   pickCurrentTerm,
@@ -184,6 +185,7 @@ export default async function MemberDetailPage({
   const joinedFullLabel = formatIsoDate(member.joined_on, true);
 
   const membershipStatus = deriveMemberStatus(subscriptions, todayIso);
+  const bookedStart = bookedStartDate(subscriptions, todayIso);
   const coverageEnd = membershipCoverageEndDate(subscriptions, todayIso);
   // Mirrors the members_update RLS policy (owner + staff, not trainer) — see
   // CLAUDE.md's roles decision on why trainers stay read-only on members.
@@ -345,7 +347,7 @@ export default async function MemberDetailPage({
             <span
               className={`inline-flex min-h-7 items-center whitespace-nowrap px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ring-1 ring-inset ring-paper/20 ${statusPillClass(membershipStatus)}`}
             >
-              {membershipStatus}
+              {bookedStart ? `Starts ${formatIsoDate(bookedStart, false)}` : membershipStatus}
             </span>
             <MemberDetailMenu
               memberId={member.id}
