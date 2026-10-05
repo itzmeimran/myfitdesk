@@ -9,7 +9,9 @@ import { TimePicker } from "@/components/TimePicker";
 import { Badge } from "@/components/Badge";
 import { FilterTabs } from "@/components/Tabs";
 import { Button } from "@/components/Button";
-import { NextIcon, WarningIcon } from "@/core/ui/icons";
+import { AsyncButton } from "@/components/AsyncButton";
+import { NextIcon, RefreshIcon, WarningIcon } from "@/core/ui/icons";
+import { refreshWhatsAppMessageTemplates } from "@/features/whatsapp/template-catalog-actions";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { zonedDayIso } from "@/core/dates/timezone";
@@ -322,7 +324,21 @@ export function SendBroadcastSection({
 
         {/* Message */}
         <div className="flex flex-col gap-2">
-          <FieldLabel>Message</FieldLabel>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <FieldLabel>Message</FieldLabel>
+            <AsyncButton variant="text" size="sm" icon={RefreshIcon} pendingLabel="Refreshing messages…"
+              onClick={async () => {
+                try {
+                  const result = await refreshWhatsAppMessageTemplates();
+                  if (result.error) { toast.error(result.error); return; }
+                  resetReviewState();
+                } catch {
+                  toast.error("We couldn't refresh your messages. Try again shortly.");
+                }
+              }}>
+              Refresh messages
+            </AsyncButton>
+          </div>
           {templateError ? (
             <div role="alert" className="flex gap-2 border-[1.5px] border-accent bg-accent/8 px-3 py-2.5 text-[12px] text-accent">
               <WarningIcon size={ICON_SIZE.nav} aria-hidden className="mt-px flex-shrink-0" />
@@ -335,7 +351,7 @@ export function SendBroadcastSection({
             </div>
           ) : templates.length === 0 ? (
             <p className="border-[1.5px] border-line px-3 py-3 text-[12px] text-mute">
-              No WhatsApp message templates were found. Create and get one approved in WhatsApp Manager, then refresh this page.
+              No WhatsApp message templates were found. Create and get one approved in WhatsApp Manager, then choose Refresh messages.
             </p>
           ) : (
             <>

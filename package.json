@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "test:whatsapp-template-cache": "node --import ./scripts/test-server-hooks.mjs --import ./scripts/whatsapp-test-hooks.mjs scripts/test-whatsapp-template-cache.mjs",
     "test:dashboard-activity": "node --import ./scripts/test-server-hooks.mjs scripts/test-dashboard-activity.mjs",
     "test:member-status-pagination": "node --import ./scripts/test-server-hooks.mjs scripts/test-member-status-pagination.mjs",
     "test:whatsapp-refunds": "node scripts/test-whatsapp-refunds-db.mjs",

@@ -30,7 +30,18 @@ const STUBS = {
     }
     export async function headers() { return new Map(); }
   `,
-  "stub:next-cache": "export function revalidatePath() {}\nexport function revalidateTag() {}",
+  "stub:next-cache": `
+    export function revalidatePath() {}
+    export function revalidateTag() {}
+    export function updateTag(tag) { globalThis.__testUpdateTag?.(tag); }
+    export function refresh() { globalThis.__testRouterRefresh?.(); }
+    export function unstable_cache(...args) {
+      // Most server tests never use display caching. Cache-specific checks
+      // supply Next's real implementation with an isolated cache backend.
+      if (!globalThis.__testUnstableCache) throw new Error("Install a test cache before using unstable_cache.");
+      return globalThis.__testUnstableCache(...args);
+    }
+  `,
   "stub:next-server": `
     export const __afterCallbacks = [];
     export function after(fn) { __afterCallbacks.push(fn); }

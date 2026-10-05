@@ -55,14 +55,16 @@ export async function loadBulkMessagesData(
 ): Promise<LoadResult> {
   try {
     const supabase = await createClient();
-    const [candidatesByCategory, templates, availability, activity, groups, memberAudience, liveCatalog] = await Promise.all([
+    const [candidatesByCategory, templates, availability, activity, groups, memberAudience, liveCatalog, { balance }, utilityRate] = await Promise.all([
       listBulkReminderCandidates(supabase, organizationId, branchId, branchTimezone, gracePeriodDays),
       getBulkMessageTemplates(supabase, organizationId),
       getChannelAvailability(supabase, organizationId),
       listBroadcastActivity(supabase, organizationId, branchId),
       listCommunicationGroups(supabase, organizationId, branchId),
       listBranchMembersForBroadcast(supabase, organizationId, branchId, branchTimezone),
-      getLiveWhatsAppTemplateCatalog(supabase, organizationId),
+      getLiveWhatsAppTemplateCatalog(supabase, organizationId, { cached: true }),
+      getWhatsAppCreditSummary(supabase, organizationId),
+      getWhatsAppCreditRate(supabase, WHATSAPP_TEMPLATES.membership_due.category),
     ]);
 
     const counts = Object.fromEntries(
@@ -71,11 +73,6 @@ export async function loadBulkMessagesData(
         summarizeBulkCandidates(candidatesByCategory[category]),
       ]),
     ) as Record<BulkReminderCategory, BulkCategoryCounts>;
-
-    const [{ balance }, utilityRate] = await Promise.all([
-      getWhatsAppCreditSummary(supabase, organizationId),
-      getWhatsAppCreditRate(supabase, WHATSAPP_TEMPLATES.membership_due.category),
-    ]);
 
     return {
       ok: true,

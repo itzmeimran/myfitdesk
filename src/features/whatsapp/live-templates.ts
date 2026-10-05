@@ -8,6 +8,7 @@ import {
   type WhatsAppTemplateMetadata,
 } from "@/features/whatsapp/server/graph-client";
 import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
+import { cachedTemplateCatalog } from "./template-catalog-cache";
 
 export type LiveWhatsAppTemplate = {
   id: string | null;
@@ -50,11 +51,12 @@ function hasUnsupportedParameters(template: WhatsAppTemplateMetadata): boolean {
   });
 }
 
-/** Fetches Meta directly on every call; callers should render the returned
- * fetchedAt timestamp rather than implying a stored/manual approval state. */
+/** Send/schedule checks stay live by default. Display callers can opt into
+ * the persistent catalog cache without caching their RLS/sender resolution. */
 export async function getLiveWhatsAppTemplateCatalog(
   supabase: SupabaseClient<Database>,
   organizationId: string,
+  options: { cached?: boolean } = {},
 ): Promise<LiveTemplateCatalog> {
   const fetchedAt = new Date().toISOString();
   const sender = await resolveWhatsAppSender(supabase, organizationId);
@@ -69,12 +71,22 @@ export async function getLiveWhatsAppTemplateCatalog(
   }
 
   try {
-    const templates = await listWhatsAppTemplates(sender.wabaId, sender.accessToken);
+    const wabaId = sender.wabaId;
+    const accessToken = sender.accessToken;
+    // Errors must throw inside the cache loader: caching an error result
+    // would replace a working catalog during a temporary Meta outage.
+    const load = async () => ({
+      templates: await listWhatsAppTemplates(wabaId, accessToken),
+      fetchedAt: new Date().toISOString(),
+    });
+    const loaded = options.cached
+      ? await cachedTemplateCatalog(wabaId, accessToken, load)
+      : await load();
     return {
       ok: true,
       senderMode: sender.mode,
-      fetchedAt,
-      templates: templates
+      fetchedAt: loaded.fetchedAt,
+      templates: loaded.templates
         .map((template) => {
           const parameterNames = getTemplateBodyParameterNames(template);
           const parameterCount =
