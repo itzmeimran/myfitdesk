@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "test:dashboard-activity": "node --import ./scripts/test-server-hooks.mjs scripts/test-dashboard-activity.mjs",
     "test:member-status-pagination": "node --import ./scripts/test-server-hooks.mjs scripts/test-member-status-pagination.mjs",
     "test:whatsapp-refunds": "node scripts/test-whatsapp-refunds-db.mjs",
     "test:whatsapp-credit-history": "node --import ./scripts/test-server-hooks.mjs scripts/test-whatsapp-credit-history.mjs",

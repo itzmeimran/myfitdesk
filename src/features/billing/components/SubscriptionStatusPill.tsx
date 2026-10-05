@@ -3,8 +3,9 @@ import { billingStatusPill, type BillingAccess } from "@/features/billing/access
 
 /**
  * The MyFitDesk account's own subscription state, in the dashboard header
- * beside the notifications bell — so "is my account active, and until
- * when?" is answerable from every screen without opening Subscription.
+ * beside the notifications bell. Healthy paid accounts keep this on
+ * desktop; mobile owners can check Subscription from the existing menu.
+ * Renewal warnings, trials and expired accounts remain visible everywhere.
  *
  * This is the **account** subscription (the gym paying MyFitDesk), not a
  * gym member's membership. The Overview tiles — Active Memberships, Total
@@ -46,7 +47,7 @@ export function SubscriptionStatusPill({
       href="/dashboard/billing"
       // The whole pill is the target, not just its text: it is a block-level
       // flex row, so padding and the gap between halves are clickable too.
-      className={`flex h-[34px] flex-shrink-0 items-center gap-1.5 border-[1.5px] px-2.5 text-[11px] font-bold leading-none outline-offset-2 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink ${tone}`}
+      className={`${pill.tone === "neutral" && pill.label === "Active" ? "hidden md:flex" : "flex"} h-[34px] flex-shrink-0 items-center gap-1.5 border-[1.5px] px-2.5 text-[11px] font-bold leading-none outline-offset-2 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink ${tone}`}
       // The detail half is dropped on a narrow header (below `sm`), so the
       // full sentence stays reachable on hover and long-press.
       title={pill.title}

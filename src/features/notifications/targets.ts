@@ -16,6 +16,7 @@ export type NotificationLinkContext = {
   /** For grouping.ts: a payment notification's `entity_id` -> that
    * payment's `subscription_id`, when it has one. */
   paymentSubscriptionId: PaymentSubscriptionMap;
+  memberBySubscriptionId: ReadonlyMap<string, string>;
 };
 
 /**
@@ -85,7 +86,7 @@ export async function resolveNotificationLinks(
     if (target) hrefByNotificationId.set(row.id, target);
   }
 
-  return { hrefByNotificationId, paymentSubscriptionId };
+  return { hrefByNotificationId, paymentSubscriptionId, memberBySubscriptionId };
 }
 
 function resolveOneTarget(

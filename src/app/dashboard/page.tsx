@@ -450,9 +450,8 @@ async function OverviewStats({
             </div>
           ) : null}
 
-          {/* Last: informational, not actionable — everything above it is
-              something to do. Read state is shown, never written, so landing
-              on Overview cannot clear a colleague's badge (migration 0024). */}
+          {/* Opening an activity marks its source notifications read for this
+              viewer only. Landing on Overview leaves read state untouched. */}
           <RecentActivity items={recentActivity} href={`/dashboard/notifications${branchSuffix}`} />
         </>
       )}

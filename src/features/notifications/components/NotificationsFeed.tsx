@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { AsyncButton } from "@/components/AsyncButton";
 import { EmptyState } from "@/components/EmptyState";
-import { SearchIcon, NextPageIcon } from "@/core/ui/icons";
+import { SearchIcon, NextPageIcon, RefreshIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { NOTIFICATION_ICONS, NOTIFICATION_ICON_FALLBACK } from "@/features/notifications/notification-icons";
 import type { NotificationType } from "@/features/notifications/create-notification";
@@ -209,7 +209,8 @@ function ActivityRow({
   unread: boolean;
   onOpen: () => void;
 }) {
-  const Icon = NOTIFICATION_ICONS[item.type as NotificationType] ?? NOTIFICATION_ICON_FALLBACK;
+  const Icon = item.title === "Membership renewed" ? RefreshIcon
+    : NOTIFICATION_ICONS[item.type as NotificationType] ?? NOTIFICATION_ICON_FALLBACK;
 
   const content = (
     <>
@@ -230,7 +231,7 @@ function ActivityRow({
           <span className="line-clamp-2 break-words text-[11px] text-mute">{item.subtitle}</span>
         ) : null}
         {item.secondaryLabel ? (
-          <span className="truncate text-[10px] text-mute2">+ {item.secondaryLabel}</span>
+          <span className="break-words text-[10px] text-mute">{item.secondaryLabel}</span>
         ) : null}
       </span>
       <span className="flex flex-shrink-0 flex-col items-end gap-1">
