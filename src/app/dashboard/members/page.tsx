@@ -297,14 +297,11 @@ export default async function MembersPage({
                     <span
                       className={`px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(m.status)}`}
                     >
-                      {m.status}
+                      {m.startsOn
+                        ? `Starts ${new Date(m.startsOn).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" })}`
+                        : m.status}
                     </span>
-                    {m.startsOn ? (
-                      <span className="whitespace-nowrap text-[10px] text-mute">
-                        starts{" "}
-                        {new Date(m.startsOn).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" })}
-                      </span>
-                    ) : m.endsOn ? (
+                    {m.startsOn ? null : m.endsOn ? (
                       <span className="whitespace-nowrap text-[10px] text-mute">
                         {m.status === "Expired" ? "ended" : "ends"}{" "}
                         {new Date(m.endsOn).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" })}
