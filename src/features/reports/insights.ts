@@ -27,7 +27,7 @@ import type { FinancialReport, Insight } from "./types";
  * than a second dashboard.
  */
 
-const MAX_INSIGHTS = 5;
+const MAX_INSIGHTS = 6;
 
 /** A change this small is noise on a month's takings, not a trend worth a
  * sentence. */
@@ -40,6 +40,39 @@ function pct(value: number): string {
 
 function share(fraction: number): string {
   return `${Math.round(fraction * 100)}%`;
+}
+
+/** Lower number = more worth an owner's attention. Money still owed and the
+ * bottom line outrank restating a share the cards already show, so a busy
+ * report cannot crowd them out of the capped list. */
+const INSIGHT_PRIORITY: Record<string, number> = {
+  receivables: 0,
+  pending: 0,
+  "net-profit": 1,
+  "revenue-change": 1,
+  "expense-change": 2,
+  "gst-collected": 2,
+  "product-sales": 3,
+  "product-discounts": 3,
+  "platform-costs": 3,
+};
+const DEFAULT_PRIORITY = 4;
+
+/** Keeps the MAX_INSIGHTS most important, in their original reading order. */
+function pickInsights(insights: Insight[]): Insight[] {
+  if (insights.length <= MAX_INSIGHTS) return insights;
+  const keep = new Set(
+    insights
+      .map((insight, index) => ({ insight, index }))
+      .sort(
+        (a, b) =>
+          (INSIGHT_PRIORITY[a.insight.id] ?? DEFAULT_PRIORITY) -
+            (INSIGHT_PRIORITY[b.insight.id] ?? DEFAULT_PRIORITY) || a.index - b.index,
+      )
+      .slice(0, MAX_INSIGHTS)
+      .map((entry) => entry.insight),
+  );
+  return insights.filter((insight) => keep.has(insight));
 }
 
 export function buildInsights(
@@ -169,6 +202,22 @@ export function buildInsights(
     });
   }
 
+  // --- sold but not yet paid ---------------------------------------------
+  // Revenue only counts money that has landed, so a "pay later" or part-paid
+  // sale is invisible there until it is collected — this is where it shows.
+  const receivables = report.receivables;
+  if (receivables && receivables.balanceDueMinor > 0) {
+    insights.push({
+      id: "receivables",
+      tone: "negative",
+      text: `${money(receivables.balanceDueMinor)} is still unpaid on ${receivables.termsWithBalance} of the ${
+        receivables.termsSold
+      } membership${receivables.termsSold === 1 ? "" : "s"} that started in ${period.label} (${money(
+        receivables.collectedMinor,
+      )} of ${money(receivables.soldMinor)} collected so far).`,
+    });
+  }
+
   // --- branch concentration --------------------------------------------
   const branches = report.branches.filter((b) => b.amountMinor > 0);
   if (report.scope.isAllBranches && branches.length >= 2) {
@@ -203,6 +252,13 @@ export function buildInsights(
         product.transactions === 1 ? "" : "s"
       }, at a gross profit of ${money(product.grossProfitMinor)} after ${money(product.cogsMinor)} in cost of goods.`,
     });
+    if (product.discountMinor > 0) {
+      insights.push({
+        id: "product-discounts",
+        tone: "neutral",
+        text: `${money(product.discountMinor)} in discounts was given on product sales this period.`,
+      });
+    }
   }
 
   // --- expense change -----------------------------------------------------
@@ -245,7 +301,14 @@ export function buildInsights(
         profitability.netProfitMinor >= 0
           ? `After cost of goods and operating expenses, net profit for ${period.label} was ${money(
               profitability.netProfitMinor,
-            )}.`
+            )}${
+              profitability.netComparison.percentChange !== null &&
+              Math.abs(profitability.netComparison.percentChange) >= MATERIAL_CHANGE_PERCENT
+                ? `, ${profitability.netComparison.direction === "up" ? "up" : "down"} ${pct(
+                    Math.abs(profitability.netComparison.percentChange),
+                  )} on ${period.previous.label}`
+                : ""
+            }.`
           : `Operating expenses and cost of goods exceeded revenue for ${period.label} by ${money(
               Math.abs(profitability.netProfitMinor),
             )}.`,
@@ -257,9 +320,25 @@ export function buildInsights(
     insights.push({
       id: "gst-collected",
       tone: "neutral",
-      text: `${money(report.gst.collectedMinor)} of the revenue recorded this period is GST, not income — kept separate from the figures above.`,
+      text:
+        report.gst.paidMinor > 0
+          ? `${money(report.gst.collectedMinor)} collected this period is GST, not income. After ${money(
+              report.gst.paidMinor,
+            )} of GST paid on purchases and expenses, ${money(Math.abs(report.gst.netMinor))} is ${
+              report.gst.netMinor >= 0 ? "payable" : "recoverable"
+            }.`
+          : `${money(report.gst.collectedMinor)} of the revenue recorded this period is GST, not income — kept separate from the figures above.`,
     });
   }
 
-  return insights.slice(0, MAX_INSIGHTS);
+  // --- what MyFitDesk itself cost -----------------------------------------
+  if (report.platformCosts && report.platformCosts.totalMinor > 0) {
+    insights.push({
+      id: "platform-costs",
+      tone: "neutral",
+      text: `${money(report.platformCosts.totalMinor)} was paid to MyFitDesk this period (subscription and WhatsApp credits). It is not deducted from profit above — record it as an expense if you want it to be.`,
+    });
+  }
+
+  return pickInsights(insights);
 }

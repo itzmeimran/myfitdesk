@@ -48,6 +48,11 @@ export type TrendPoint = {
   transactions: number;
   membershipMinor: number;
   otherMinor: number;
+  /** Product sales collected in the bucket (GST included, after discount) —
+   * from inventory_sales, not payments. */
+  productMinor: number;
+  /** Recorded expenses in the bucket, net of GST. */
+  expensesMinor: number;
   /** Same-index bucket of the previous period, when one exists. */
   previousRevenueMinor: number | null;
   previousLabel: string | null;
@@ -69,6 +74,15 @@ export type StatusSlice = BreakdownSlice & {
 };
 
 export type BranchSlice = BreakdownSlice & { id: string };
+
+/** One product's contribution in the period (top sellers). Names only — no
+ * product ids leave queries.ts. */
+export type ProductSlice = {
+  name: string;
+  revenueMinor: number;
+  units: number;
+  profitMinor: number;
+};
 
 export type MembershipMetrics = {
   revenueMinor: number;
@@ -113,6 +127,15 @@ export type ProductMetrics = {
   transactions: number;
   averageMinor: number;
   comparison: Comparison;
+  /** What customers actually paid for products: net revenue plus GST, after
+   * discount (sum of inventory_sales.final_amount_minor). The figure that is
+   * comparable with `revenue.totalMinor`, which also includes GST. */
+  collectedMinor: number;
+  /** Discount given across the period's product sales. */
+  discountMinor: number;
+  gstMinor: number;
+  /** Top five products by net revenue. */
+  topProducts: ProductSlice[];
 };
 
 /** Operating expenses in the period — from `expenses` (migration 0058).
@@ -132,6 +155,14 @@ export type ExpenseMetrics = {
   transactions: number;
   byCategory: BreakdownSlice[];
   comparison: Comparison;
+  /** GST paid on expenses (migration 0058's `gst_amount_minor`), excluding
+   * the "Inventory Purchase" category — a purchase's GST is already counted
+   * from `inventory_purchases`, and an expense recorded alongside it would
+   * count it a second time. */
+  gstPaidMinor: number;
+  /** Entries the recurring-expense cron generated, vs entered by hand. */
+  recurringMinor: number;
+  recurringCount: number;
 };
 
 /** GST collected (memberships + product sales) vs. paid (on inventory
@@ -143,6 +174,13 @@ export type GstSummary = {
   collectedOnProductsMinor: number;
   collectedMinor: number;
   paidOnPurchasesMinor: number;
+  /** GST paid on recorded expenses — input tax that used to be missing from
+   * this summary entirely. */
+  paidOnExpensesMinor: number;
+  /** Purchases + expenses. */
+  paidMinor: number;
+  /** Collected minus paid — what is owed to (or recoverable from) the tax
+   * authority on the figures this gym recorded. */
   netMinor: number;
 };
 
@@ -165,6 +203,34 @@ export type Profitability = {
   grossProfitMinor: number;
   operatingExpensesMinor: number;
   netProfitMinor: number;
+  /** Net profit against the previous period, computed the same way. The
+   * percentage is null whenever the previous figure is zero or a loss — a
+   * percentage "change" from a negative base reads as the opposite of what
+   * happened. */
+  netComparison: Comparison;
+};
+
+/** Memberships sold in the period against what has actually been collected
+ * for them — the accrual view the payments-only revenue figure cannot give.
+ * "Pay later" and part-paid sales are invisible to revenue until the money
+ * lands; this is where they show up. Uses the same `agreed price − succeeded
+ * payments` rule as a member's own outstanding balance, so the two agree. */
+export type ReceivablesSummary = {
+  termsSold: number;
+  soldMinor: number;
+  collectedMinor: number;
+  balanceDueMinor: number;
+  termsWithBalance: number;
+};
+
+/** What the gym paid MyFitDesk in the period (subscription + WhatsApp
+ * credits). Organization-wide, never split by branch. A memo line only —
+ * NOT subtracted from profit, because an owner may already have recorded
+ * the same spend as an expense. */
+export type PlatformCosts = {
+  subscriptionMinor: number;
+  whatsappCreditsMinor: number;
+  totalMinor: number;
 };
 
 export type ReportScope = {
@@ -222,8 +288,24 @@ export type FinancialReport = {
   /** Current stock snapshot — not period-bound, see InventorySnapshot. */
   inventory: InventorySnapshot | null;
   profitability: Profitability;
+  /** Memberships + other payments (net of refunds) AND product sales, all
+   * GST-inclusive — "everything customers paid", which `revenue` alone is
+   * not once the gym sells products. Equals `revenue.netMinor` when it has
+   * none. */
+  combined: {
+    paymentsNetMinor: number;
+    productMinor: number;
+    totalMinor: number;
+    comparison: Comparison;
+  };
+  receivables: ReceivablesSummary | null;
+  platformCosts: PlatformCosts | null;
   trend: TrendPoint[];
   sources: BreakdownSlice[];
+  /** Membership revenue by plan group (Main Gym, Zumba, …). */
+  groups: BreakdownSlice[];
+  /** Payments by who recorded them; online/system settlements are one slice. */
+  collectors: BreakdownSlice[];
   plans: BreakdownSlice[];
   methods: BreakdownSlice[];
   statuses: StatusSlice[];

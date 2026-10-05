@@ -29,7 +29,7 @@ import { ReportTabs } from "@/features/financial-reports/components/ReportTabs";
 import { ReportPendingContent } from "@/features/financial-reports/components/ReportPendingContent";
 import { ReportCategoryViewTracker } from "@/features/financial-reports/components/ReportCategoryViewTracker";
 import { ReportCategoryActivityBanner } from "@/features/financial-reports/components/ReportCategoryActivityBanner";
-import { CsvIcon } from "@/core/ui/icons";
+import { ExportIcon } from "@/core/ui/icons";
 
 /**
  * Financial Reports — a categorized navigator over the money the Payments/
@@ -247,7 +247,7 @@ export default async function ReportsPage({
               logoUrl={ctx.organization.logo_url}
             />
           ) : (
-            <Button variant="secondary" size="sm" icon={CsvIcon} href={`/dashboard/reports/export?${exportParams.toString()}`} native>
+            <Button variant="secondary" size="sm" icon={ExportIcon} href={`/dashboard/reports/export?${exportParams.toString()}`} native>
               Export CSV
             </Button>
           )}
@@ -428,19 +428,80 @@ export default async function ReportsPage({
                         <SummaryCard
                           label="Net profit"
                           value={money(report.profitability.netProfitMinor)}
+                          comparison={report.profitability.netComparison}
+                          comparisonLabel={report.period.previous.label}
                           emphasis
                         />
                       </div>
-                      {report.gst.collectedMinor > 0 ||
-                      report.gst.paidOnPurchasesMinor > 0 ? (
+                      {report.gst.collectedMinor > 0 || report.gst.paidMinor > 0 ? (
                         <p className="text-[11px] leading-relaxed text-mute">
                           GST collected {money(report.gst.collectedMinor)} · GST
-                          paid on purchases{" "}
-                          {money(report.gst.paidOnPurchasesMinor)} · net{" "}
+                          paid on purchases and expenses{" "}
+                          {money(report.gst.paidMinor)} · net{" "}
                           {money(report.gst.netMinor)} — kept separate from
                           revenue and expenses above.
                         </p>
                       ) : null}
+                      {report.expenses.recurringCount > 0 ? (
+                        <p className="text-[11px] leading-relaxed text-mute">
+                          {money(report.expenses.recurringMinor)} of expenses (
+                          {report.expenses.recurringCount} entr
+                          {report.expenses.recurringCount === 1 ? "y" : "ies"})
+                          were generated automatically from recurring expenses.
+                        </p>
+                      ) : null}
+                      {report.platformCosts ? (
+                        <p className="text-[11px] leading-relaxed text-mute">
+                          Paid to MyFitDesk this period:{" "}
+                          {money(report.platformCosts.totalMinor)} (subscription{" "}
+                          {money(report.platformCosts.subscriptionMinor)}, WhatsApp
+                          credits{" "}
+                          {money(report.platformCosts.whatsappCreditsMinor)}) —
+                          across the whole gym, not deducted from profit above.
+                          Record it as an expense if you want it counted.
+                        </p>
+                      ) : null}
+                    </section>
+                  ) : null}
+
+                  {report.receivables ? (
+                    <section className="flex flex-col gap-2.5">
+                      <div className="flex items-center gap-3">
+                        <h2 className="whitespace-nowrap text-[10px] font-bold uppercase tracking-[0.13em] text-mute">
+                          Memberships sold vs collected
+                        </h2>
+                        <span className="h-px flex-1 bg-line" aria-hidden />
+                        {report.receivables.balanceDueMinor > 0 ? (
+                          <span className="whitespace-nowrap bg-hi px-2.5 py-1 text-[10.5px] font-bold text-ink">
+                            {report.receivables.termsWithBalance} with a balance due
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                        <SummaryCard
+                          label="Memberships started"
+                          value={String(report.receivables.termsSold)}
+                          hint="Starting in this period, however they were paid for."
+                        />
+                        <SummaryCard
+                          label="Sold for"
+                          value={money(report.receivables.soldMinor)}
+                        />
+                        <SummaryCard
+                          label="Collected so far"
+                          value={money(report.receivables.collectedMinor)}
+                          hint="Includes money received after this period."
+                        />
+                        <SummaryCard
+                          label="Balance due"
+                          value={money(report.receivables.balanceDueMinor)}
+                          hint={
+                            report.receivables.balanceDueMinor === 0
+                              ? "Everything sold has been paid for."
+                              : "Not in revenue until it is paid."
+                          }
+                        />
+                      </div>
                     </section>
                   ) : null}
 
@@ -468,7 +529,59 @@ export default async function ReportsPage({
                           label="Average sale"
                           value={money(report.product.averageMinor)}
                         />
+                        <SummaryCard
+                          label="Collected from sales"
+                          value={money(report.product.collectedMinor)}
+                          hint="After discount, GST included."
+                        />
+                        <SummaryCard
+                          label="Discounts given"
+                          value={money(report.product.discountMinor)}
+                        />
+                        <SummaryCard
+                          label="GST on products"
+                          value={money(report.product.gstMinor)}
+                        />
+                        <SummaryCard
+                          label="Product gross profit"
+                          value={money(report.product.grossProfitMinor)}
+                          hint={`After ${money(report.product.cogsMinor)} cost of goods.`}
+                        />
                       </div>
+                      {report.product.topProducts.length > 0 ? (
+                        <div className="overflow-x-auto border border-line">
+                          <table className="w-full min-w-[420px] text-left text-[12px]">
+                            <caption className="sr-only">Top products by revenue</caption>
+                            <thead className="bg-sand/40 text-[10px] font-bold uppercase tracking-[0.12em] text-mute">
+                              <tr>
+                                <th scope="col" className="px-3 py-2">Top products</th>
+                                <th scope="col" className="px-3 py-2 text-right">Units</th>
+                                <th scope="col" className="px-3 py-2 text-right">Revenue</th>
+                                <th scope="col" className="px-3 py-2 text-right">Profit</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {report.product.topProducts.map((p) => (
+                                <tr key={p.name} className="border-t border-line">
+                                  <td className="px-3 py-2 font-bold">{p.name}</td>
+                                  <td className="px-3 py-2 text-right tabular-nums">{p.units}</td>
+                                  <td className="px-3 py-2 text-right tabular-nums">{money(p.revenueMinor)}</td>
+                                  <td className="px-3 py-2 text-right tabular-nums">{money(p.profitMinor)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : null}
+                      <p className="text-[11px] leading-relaxed text-mute">
+                        Together with memberships and other payments, everything
+                        customers paid this period comes to{" "}
+                        <span className="font-bold text-ink">
+                          {money(report.combined.totalMinor)}
+                        </span>
+                        . Revenue above counts payments only; product sales are
+                        recorded separately in Inventory.
+                      </p>
                     </section>
                   ) : null}
 
@@ -520,12 +633,12 @@ export default async function ReportsPage({
                     <BreakdownChart
                       eyebrow="Revenue breakdown"
                       title="Where the revenue came from"
-                      description="Memberships against everything else recorded on this branch."
+                      description="Memberships, other payments and product sales recorded on this branch."
                       slices={report.sources}
                       currency={report.currency}
-                      totalLabel="Total revenue"
+                      totalLabel="Total collected"
                       emptyMessage="No revenue to break down in this period."
-                      footnote="This gym doesn't record add-ons or product sales, so anything not tied to a membership is grouped as “Other payments”."
+                      footnote="Payments not tied to a membership are grouped as “Other payments”. Product sales are taken from Inventory, GST included."
                     />
 
                     {membership && membership.transactions > 0 ? (
@@ -549,7 +662,7 @@ export default async function ReportsPage({
                     <BreakdownChart
                       eyebrow="Payment methods"
                       title="How members paid"
-                      description="Successful payments only."
+                      description="Successful payments and product sales."
                       slices={report.methods}
                       currency={report.currency}
                       totalLabel="Collected"
@@ -570,6 +683,30 @@ export default async function ReportsPage({
                             ? `Showing the top 6 of ${report.plans.length} plans — the full list is in the CSV export.`
                             : undefined
                         }
+                      />
+                    ) : null}
+
+                    {report.groups.length > 1 ? (
+                      <BreakdownChart
+                        eyebrow="Plan groups"
+                        title="Revenue by group"
+                        description="Membership revenue by the group each plan was sold under."
+                        slices={report.groups}
+                        currency={report.currency}
+                        totalLabel="Membership revenue"
+                        emptyMessage="No membership payments in this period."
+                      />
+                    ) : null}
+
+                    {report.collectors.length > 1 ? (
+                      <BreakdownChart
+                        eyebrow="Team"
+                        title="Collected by"
+                        description="Successful payments by who recorded them. Online payments have no recorder."
+                        slices={report.collectors}
+                        currency={report.currency}
+                        totalLabel="Collected"
+                        emptyMessage="No successful payments in this period."
                       />
                     ) : null}
 
@@ -604,8 +741,10 @@ export default async function ReportsPage({
                   </div>
 
                   <p className="text-[10.5px] leading-relaxed text-mute2">
-                    Revenue counts payments recorded as succeeded. Dates and
-                    daily boundaries are evaluated in {report.timeZone}
+                    Revenue counts payments recorded as succeeded; product sales
+                    come from Inventory and expenses from Expenses. Pending,
+                    rejected and refunded payments are reported separately.
+                    Dates and daily boundaries are evaluated in {report.timeZone}
                     {report.scope.isAllBranches && visibleBranches.length > 1
                       ? " — your gym's default timezone, since a consolidated report spans branches that may keep different ones."
                       : "."}

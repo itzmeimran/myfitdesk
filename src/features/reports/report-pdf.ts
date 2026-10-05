@@ -215,6 +215,28 @@ function drawSummary(doc: Doc, report: FinancialReport, startY: number): number 
       )} across ${report.other.transactions} payment${report.other.transactions === 1 ? "" : "s"}`,
     );
   }
+  if (report.product) {
+    lines.push(
+      `Product sales collected: ${formatMoneyCode(report.product.collectedMinor, report.currency)} (after discount, GST included) · everything customers paid, memberships and products together: ${formatMoneyCode(
+        report.combined.totalMinor,
+        report.currency,
+      )}`,
+    );
+  }
+  if (report.receivables) {
+    lines.push(
+      `Memberships started in this period: ${report.receivables.termsSold} sold for ${formatMoneyCode(
+        report.receivables.soldMinor,
+        report.currency,
+      )}, ${formatMoneyCode(report.receivables.collectedMinor, report.currency)} collected so far${
+        report.receivables.balanceDueMinor > 0
+          ? ` · balance due ${formatMoneyCode(report.receivables.balanceDueMinor, report.currency)} on ${
+              report.receivables.termsWithBalance
+            }`
+          : ""
+      }`,
+    );
+  }
   if (report.outstanding.pendingCount > 0) {
     lines.push(
       `Awaiting confirmation (not counted above): ${formatMoneyCode(
@@ -250,11 +272,15 @@ function drawProfitability(doc: Doc, report: FinancialReport, startY: number, cu
   let y = ensureSpace(doc, startY, 140, cursor);
   y = sectionTitle(doc, "Cost & profitability", y);
 
-  const cards: { label: string; value: string }[] = [
+  const cards: { label: string; value: string; note?: string }[] = [
     { label: "COST OF GOODS SOLD", value: formatMoneyCode(report.product?.cogsMinor ?? 0, report.currency) },
     { label: "OPERATING EXPENSES", value: formatMoneyCode(report.profitability.operatingExpensesMinor, report.currency) },
     { label: "GROSS PROFIT", value: formatMoneyCode(report.profitability.grossProfitMinor, report.currency) },
-    { label: "NET PROFIT", value: formatMoneyCode(report.profitability.netProfitMinor, report.currency) },
+    {
+      label: "NET PROFIT",
+      value: formatMoneyCode(report.profitability.netProfitMinor, report.currency),
+      note: changeNote(report.profitability.netComparison.percentChange, report.period.previous.label),
+    },
   ];
 
   const cardWidth = (CONTENT - 24) / 4;
@@ -270,6 +296,12 @@ function drawProfitability(doc: Doc, report: FinancialReport, startY: number, cu
     doc.setFontSize(13);
     doc.setTextColor(...INK);
     doc.text(truncate(doc, card.value, cardWidth - 16, 13), x + 8, y + 34);
+    if (card.note) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(6.5);
+      doc.setTextColor(...MUTE);
+      doc.text(truncate(doc, card.note, cardWidth - 16, 6.5), x + 8, y + 45);
+    }
   });
   y += 64;
 
@@ -280,6 +312,10 @@ function drawProfitability(doc: Doc, report: FinancialReport, startY: number, cu
         report.product.unitsSold
       } unit${report.product.unitsSold === 1 ? "" : "s"} sold in ${report.product.transactions} sale${
         report.product.transactions === 1 ? "" : "s"
+      }${
+        report.product.discountMinor > 0
+          ? ` · ${formatMoneyCode(report.product.discountMinor, report.currency)} discount given`
+          : ""
       }`,
     );
   }
@@ -294,12 +330,30 @@ function drawProfitability(doc: Doc, report: FinancialReport, startY: number, cu
       }`,
     );
   }
-  if (report.gst.collectedMinor > 0 || report.gst.paidOnPurchasesMinor > 0) {
+  if (report.expenses.recurringCount > 0) {
     lines.push(
-      `GST collected: ${formatMoneyCode(report.gst.collectedMinor, report.currency)} · GST paid on purchases: ${formatMoneyCode(
-        report.gst.paidOnPurchasesMinor,
+      `${formatMoneyCode(report.expenses.recurringMinor, report.currency)} of expenses (${
+        report.expenses.recurringCount
+      } entr${report.expenses.recurringCount === 1 ? "y" : "ies"}) were generated automatically from recurring expenses`,
+    );
+  }
+  if (report.gst.collectedMinor > 0 || report.gst.paidMinor > 0) {
+    lines.push(
+      `GST collected: ${formatMoneyCode(report.gst.collectedMinor, report.currency)} · GST paid on purchases and expenses: ${formatMoneyCode(
+        report.gst.paidMinor,
         report.currency,
       )} · net ${formatMoneyCode(report.gst.netMinor, report.currency)}`,
+    );
+  }
+  if (report.platformCosts) {
+    lines.push(
+      `Paid to MyFitDesk this period: ${formatMoneyCode(report.platformCosts.totalMinor, report.currency)} (subscription ${formatMoneyCode(
+        report.platformCosts.subscriptionMinor,
+        report.currency,
+      )}, WhatsApp credits ${formatMoneyCode(
+        report.platformCosts.whatsappCreditsMinor,
+        report.currency,
+      )}) — whole gym, not deducted from profit above`,
     );
   }
   if (report.inventory) {
@@ -330,6 +384,22 @@ function drawProfitability(doc: Doc, report: FinancialReport, startY: number, cu
       report.expenses.byCategory
         .slice(0, 8)
         .map((c) => [c.label, String(c.count), formatMoneyCode(c.amountMinor, report.currency), formatShare(c.share)]),
+      y,
+    );
+  }
+
+  if (report.product && report.product.topProducts.length > 0) {
+    y = ensureSpace(doc, y + 8, 100, cursor);
+    y = sectionTitle(doc, "Top products", y);
+    y = drawTable(
+      doc,
+      ["Product", "Units", "Revenue", "Gross profit"],
+      report.product.topProducts.map((p) => [
+        p.name,
+        String(p.units),
+        formatMoneyCode(p.revenueMinor, report.currency),
+        formatMoneyCode(p.profitMinor, report.currency),
+      ]),
       y,
     );
   }
@@ -445,6 +515,18 @@ function drawBreakdowns(doc: Doc, report: FinancialReport, startY: number, curso
     );
   }
 
+  if (report.groups.length > 1) {
+    y = ensureSpace(doc, y + 6, 90, cursor);
+    y = sectionTitle(doc, "Membership revenue by group", y);
+    y = drawBarGroup(
+      doc,
+      report,
+      y,
+      report.groups.slice(0, 8),
+      "No membership payments in this period.",
+    );
+  }
+
   return y;
 }
 
@@ -539,6 +621,22 @@ function drawTables(doc: Doc, report: FinancialReport, startY: number, cursor: C
       ]),
       y,
       report.statuses.map((s) => STATUS_COLOR[s.key] ?? CHART_REFERENCE),
+    );
+  }
+
+  if (report.collectors.length > 1) {
+    y = ensureSpace(doc, y, 100, cursor);
+    y = sectionTitle(doc, "Collected by", y);
+    y = drawTable(
+      doc,
+      ["Recorded by", "Payments", "Collected", "Share"],
+      report.collectors.slice(0, 10).map((c) => [
+        c.label,
+        String(c.count),
+        formatMoneyCode(c.amountMinor, report.currency),
+        formatShare(c.share),
+      ]),
+      y,
     );
   }
 
@@ -643,7 +741,7 @@ function drawScopeNote(doc: Doc, report: FinancialReport, cursor: Cursor) {
   const hasCostData = report.expenses.transactions > 0 || report.product !== null;
   const notes = [
     `Scope: ${report.scope.label}. Dates and daily boundaries are evaluated in ${report.timeZone}.`,
-    "Revenue counts payments recorded as succeeded. Payments awaiting confirmation, rejected payments and refunds are reported separately and are not included in revenue totals.",
+    "Revenue counts payments recorded as succeeded. Payments awaiting confirmation, rejected payments and refunds are reported separately and are not included in revenue totals. Product sales come from Inventory and expenses from Expenses; membership revenue includes any GST charged on it.",
     hasCostData
       ? "Gross and net profit are computed from this gym's own recorded product cost of goods and operating expenses — not an estimate. A category not recorded here is not included."
       : "No product sales or expenses were recorded for this gym in the periods shown, so this report covers recorded revenue only — not profit, margin or cash flow.",

@@ -170,9 +170,41 @@ async function handleGET(request: NextRequest) {
           "",
           `${report.outstanding.pendingCount} payment(s)`,
         ],
+        ...(report.product
+          ? [
+              [
+                "Product sales collected (after discount, GST included)",
+                money(report.product.collectedMinor),
+                "",
+                "",
+              ],
+              [
+                "Total collected incl. product sales (net of refunds)",
+                money(report.combined.totalMinor),
+                money(report.combined.comparison.previousMinor),
+                money(report.combined.comparison.differenceMinor),
+              ],
+            ]
+          : []),
       ],
     ),
   );
+
+  if (report.receivables) {
+    lines.push(
+      ...section(
+        "Memberships sold vs collected (memberships that started in this period)",
+        ["Metric", "Value"],
+        [
+          ["Memberships started", report.receivables.termsSold],
+          ["Sold for", money(report.receivables.soldMinor)],
+          ["Collected so far (includes money received after this period)", money(report.receivables.collectedMinor)],
+          ["Balance due", money(report.receivables.balanceDueMinor)],
+          ["Memberships with a balance due", report.receivables.termsWithBalance],
+        ],
+      ),
+    );
+  }
 
   if (report.membership) {
     lines.push(
@@ -204,9 +236,21 @@ async function handleGET(request: NextRequest) {
           ["Units sold", report.product.unitsSold],
           ["Sales", report.product.transactions],
           ["Average sale", money(report.product.averageMinor)],
+          ["Collected from sales (after discount, GST included)", money(report.product.collectedMinor)],
+          ["Discounts given", money(report.product.discountMinor)],
+          ["GST on product sales", money(report.product.gstMinor)],
         ],
       ),
     );
+    if (report.product.topProducts.length > 0) {
+      lines.push(
+        ...section(
+          "Top products",
+          ["Product", "Units", "Revenue (net of GST)", "Gross profit"],
+          report.product.topProducts.map((p) => [p.name, p.units, money(p.revenueMinor), money(p.profitMinor)]),
+        ),
+      );
+    }
   }
 
   if (report.expenses.transactions > 0) {
@@ -218,6 +262,8 @@ async function handleGET(request: NextRequest) {
           ["Total recorded expenses", money(report.expenses.totalMinor)],
           ["Operating expenses (excludes \"Inventory Purchase\" category)", money(report.expenses.operatingMinor)],
           ["Entries", report.expenses.transactions],
+          ["Generated from recurring expenses", `${money(report.expenses.recurringMinor)} (${report.expenses.recurringCount} entries)`],
+          ["GST paid on expenses (excludes Inventory Purchase)", money(report.expenses.gstPaidMinor)],
         ],
       ),
     );
@@ -234,17 +280,21 @@ async function handleGET(request: NextRequest) {
     lines.push(
       ...section(
         "Profitability",
-        ["Metric", "Value"],
+        ["Metric", "This period", "Previous period"],
         [
-          ["Gross profit", money(report.profitability.grossProfitMinor)],
-          ["Operating expenses", money(report.profitability.operatingExpensesMinor)],
-          ["Net profit", money(report.profitability.netProfitMinor)],
+          ["Gross profit", money(report.profitability.grossProfitMinor), ""],
+          ["Operating expenses", money(report.profitability.operatingExpensesMinor), ""],
+          [
+            "Net profit",
+            money(report.profitability.netProfitMinor),
+            money(report.profitability.netComparison.previousMinor),
+          ],
         ],
       ),
     );
   }
 
-  if (report.gst.collectedMinor > 0 || report.gst.paidOnPurchasesMinor > 0) {
+  if (report.gst.collectedMinor > 0 || report.gst.paidMinor > 0) {
     lines.push(
       ...section(
         "GST",
@@ -253,8 +303,10 @@ async function handleGET(request: NextRequest) {
           ["GST collected on memberships", money(report.gst.collectedOnMembershipsMinor)],
           ["GST collected on products", money(report.gst.collectedOnProductsMinor)],
           ["Total GST collected", money(report.gst.collectedMinor)],
-          ["GST paid on purchases", money(report.gst.paidOnPurchasesMinor)],
-          ["Net GST", money(report.gst.netMinor)],
+          ["GST paid on inventory purchases", money(report.gst.paidOnPurchasesMinor)],
+          ["GST paid on expenses", money(report.gst.paidOnExpensesMinor)],
+          ["Total GST paid", money(report.gst.paidMinor)],
+          ["Net GST (collected less paid)", money(report.gst.netMinor)],
         ],
       ),
     );
@@ -276,16 +328,41 @@ async function handleGET(request: NextRequest) {
     );
   }
 
+  if (report.platformCosts) {
+    lines.push(
+      ...section(
+        "Paid to MyFitDesk (whole gym, not deducted from profit)",
+        ["Item", "Amount"],
+        [
+          ["Subscription", money(report.platformCosts.subscriptionMinor)],
+          ["WhatsApp credits", money(report.platformCosts.whatsappCreditsMinor)],
+          ["Total", money(report.platformCosts.totalMinor)],
+        ],
+      ),
+    );
+  }
+
   lines.push(
     ...section(
       `Revenue by ${report.period.granularity}`,
-      ["Period", "Revenue", "Payments", "Membership revenue", "Other revenue", "Previous period revenue"],
+      [
+        "Period",
+        "Revenue",
+        "Payments",
+        "Membership revenue",
+        "Other revenue",
+        "Product sales",
+        "Expenses (net of GST)",
+        "Previous period revenue",
+      ],
       report.trend.map((point) => [
         point.fullLabel,
         money(point.revenueMinor),
         point.transactions,
         money(point.membershipMinor),
         money(point.otherMinor),
+        money(point.productMinor),
+        money(point.expensesMinor),
         point.previousRevenueMinor === null ? "" : money(point.previousRevenueMinor),
       ]),
     ),
@@ -293,8 +370,8 @@ async function handleGET(request: NextRequest) {
 
   lines.push(
     ...section(
-      "Revenue by source",
-      ["Source", "Revenue", "Share", "Payments"],
+      "Revenue by source (product sales are GST-inclusive, from Inventory)",
+      ["Source", "Revenue", "Share", "Payments / sales"],
       report.sources.map((s) => [s.label, money(s.amountMinor), formatShare(s.share), s.count]),
     ),
   );
@@ -309,10 +386,30 @@ async function handleGET(request: NextRequest) {
     );
   }
 
+  if (report.groups.length > 0) {
+    lines.push(
+      ...section(
+        "Membership revenue by group",
+        ["Group", "Revenue", "Share of membership revenue", "Payments"],
+        report.groups.map((g) => [g.label, money(g.amountMinor), formatShare(g.share), g.count]),
+      ),
+    );
+  }
+
+  if (report.collectors.length > 0) {
+    lines.push(
+      ...section(
+        "Collected by",
+        ["Recorded by", "Collected", "Share", "Payments"],
+        report.collectors.map((c) => [c.label, money(c.amountMinor), formatShare(c.share), c.count]),
+      ),
+    );
+  }
+
   lines.push(
     ...section(
-      "Revenue by payment method",
-      ["Method", "Revenue", "Share", "Payments"],
+      "Revenue by payment method (payments and product sales)",
+      ["Method", "Revenue", "Share", "Payments / sales"],
       report.methods.map((m) => [m.label, money(m.amountMinor), formatShare(m.share), m.count]),
     ),
   );
