@@ -371,7 +371,12 @@ async function writeMembershipAtomically(
     if (error || !data?.subscription_id || !data?.payment_id) {
       // Never fall back to separate writes: a missing migration must fail
       // before leaving a membership without its requested payment.
-      return { error: "Couldn't save the membership and payment together. Please try again or contact support." };
+      // Surface the database's own reason: this used to be a bare catch-all
+      // that made a real failure (a rejected retry key, a missing column)
+      // indistinguishable from a transient one.
+      const reason = error ? ` (${[error.code, error.message].filter(Boolean).join(": ")})` : "";
+      console.error("sell_membership_with_payment_write failed", error);
+      return { error: `Couldn't save the membership and payment together${reason}. Please try again or contact support.` };
     }
     return { error: null, subscriptionId: data.subscription_id, paymentId: data.payment_id, replayed: data.replayed };
   }
