@@ -74,6 +74,7 @@ export function DeleteMemberSheet({
 
         <form action={formAction} className="flex flex-col gap-3">
           <input type="hidden" name="memberId" value={memberId} />
+          <input type="hidden" name="redirectTo" value={`/dashboard/members?branch=${branchId}`} />
 
           {state.error ? (
             <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">

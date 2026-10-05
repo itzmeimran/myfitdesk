@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
@@ -846,6 +847,22 @@ export async function deleteMember(
   revalidatePath("/dashboard/notifications");
   revalidatePath("/dashboard/whatsapp");
   revalidatePath("/dashboard/expiry-watch");
+
+  // The web form is submitted from the member's own page, which is now a 404.
+  // Revalidating re-renders the current route before any client-side
+  // navigation can run, so the user saw "page not found" for a successful
+  // archive. Redirecting from the action replaces that re-render. Only an
+  // internal members path is honoured, and callers that don't send one (the
+  // mobile API) keep getting the plain `{ ok: true }` result.
+  const redirectTo = formData.get("redirectTo");
+  if (
+    typeof redirectTo === "string" &&
+    redirectTo.startsWith("/dashboard/members") &&
+    !redirectTo.startsWith("//") &&
+    !redirectTo.includes("\\")
+  ) {
+    redirect(redirectTo);
+  }
 
   return { error: null, ok: true };
 }
