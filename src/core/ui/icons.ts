@@ -98,7 +98,10 @@ export {
   LuChevronRight as NextPageIcon,
 
   // Data in / out
-  LuDownload as ExportIcon,
+  // Download = a file coming to the device (arrow into a tray); Export = data
+  // leaving the app as a file (arrow out of a document). Two verbs, two icons.
+  LuDownload as DownloadIcon,
+  LuFileOutput as ExportIcon,
   LuUpload as ImportIcon,
   LuSearch as SearchIcon,
   LuListFilter as FilterIcon,
@@ -130,8 +133,6 @@ export {
   LuTrendingDown as TrendDownIcon,
   LuMinus as TrendFlatIcon,
   LuLightbulb as InsightIcon,
-  LuFileDown as PdfIcon,
-  LuFileSpreadsheet as CsvIcon,
 
   // Status / affordances
   LuEye as ShowIcon,

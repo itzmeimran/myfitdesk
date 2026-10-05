@@ -10,7 +10,7 @@ import {
   PaymentLinkIcon,
   RejectIcon,
   ConfirmIcon,
-  ExportIcon,
+  DownloadIcon,
 } from "@/core/ui/icons";
 import { useToast } from "@/components/Toast";
 import { sendPaymentLink } from "@/features/payment-gateway/actions";
@@ -548,7 +548,7 @@ export function ReceiptSheet({
                 WhatsApp Member
               </Button>
             ) : null}
-            <Button variant="text" size="sm" icon={ExportIcon} onClick={handleDownload} pending={downloadPending} pendingLabel="Preparing receipt…">
+            <Button variant="text" size="sm" icon={DownloadIcon} onClick={handleDownload} pending={downloadPending} pendingLabel="Preparing receipt…">
               Download Receipt
             </Button>
           </div>

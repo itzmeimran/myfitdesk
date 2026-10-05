@@ -9,7 +9,7 @@ import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
 import { formatMinor } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { ExportIcon, SubscriptionIcon } from "@/core/ui/icons";
+import { DownloadIcon, SubscriptionIcon } from "@/core/ui/icons";
 import type { BillingAccess } from "@/features/billing/access";
 import { ActivateUpcomingPlanButton } from "@/features/billing/components/ActivateUpcomingPlanButton";
 import { BillingCheckoutButton } from "@/features/billing/components/BillingCheckoutButton";
@@ -255,7 +255,7 @@ function BillingHistory({
                     <span className="text-right">
                       {entry.invoiceNumber && entry.status === "succeeded" ? (
                         <a href={invoiceHref} className="inline-flex items-center gap-1.5 font-bold text-ink underline decoration-line underline-offset-4 hover:decoration-ink">
-                          <ExportIcon size={13} aria-hidden /> Download
+                          <DownloadIcon size={13} aria-hidden /> Download
                         </a>
                       ) : (
                         <span className="text-mute">—</span>
@@ -284,7 +284,7 @@ function BillingHistory({
                       <span className="text-[14px] font-bold tabular-nums text-ink">{formatMinor(entry.amountMinor, entry.currency)}</span>
                       {entry.invoiceNumber && entry.status === "succeeded" ? (
                         <a href={invoiceHref} className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-ink underline decoration-line underline-offset-4 hover:decoration-ink">
-                          <ExportIcon size={13} aria-hidden /> Invoice
+                          <DownloadIcon size={13} aria-hidden /> Invoice
                         </a>
                       ) : null}
                     </div>

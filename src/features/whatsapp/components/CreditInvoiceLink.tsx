@@ -1,4 +1,4 @@
-import { ExportIcon } from "@/core/ui/icons";
+import { DownloadIcon } from "@/core/ui/icons";
 
 /**
  * Download the invoice (PDF) for one settled WhatsApp credit purchase.
@@ -12,7 +12,7 @@ export function CreditInvoiceLink({ purchaseId }: { purchaseId: string }) {
       href={`/api/whatsapp-credit-invoices/${purchaseId}`}
       className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-bold text-ink underline decoration-line underline-offset-4 hover:decoration-ink"
     >
-      <ExportIcon size={12} aria-hidden /> Download invoice
+      <DownloadIcon size={12} aria-hidden /> Download invoice
     </a>
   );
 }

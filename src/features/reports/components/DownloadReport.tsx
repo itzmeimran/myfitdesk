@@ -3,7 +3,7 @@
 import { Button } from "@/components/Button";
 import { AsyncButton } from "@/components/AsyncButton";
 import { useToast } from "@/components/Toast";
-import { CsvIcon, PdfIcon } from "@/core/ui/icons";
+import { DownloadIcon, ExportIcon } from "@/core/ui/icons";
 import type { FinancialReport } from "../types";
 
 /**
@@ -51,10 +51,10 @@ export function DownloadReport({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <AsyncButton onClick={downloadPdf} variant="primary" size="sm" icon={PdfIcon} pendingLabel="Preparing…">
+      <AsyncButton onClick={downloadPdf} variant="primary" size="sm" icon={DownloadIcon} pendingLabel="Preparing…">
         Download report
       </AsyncButton>
-      <Button variant="secondary" size="sm" icon={CsvIcon} href={csvHref} native>
+      <Button variant="secondary" size="sm" icon={ExportIcon} href={csvHref} native>
         Export CSV
       </Button>
     </div>
