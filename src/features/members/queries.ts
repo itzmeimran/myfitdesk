@@ -38,6 +38,8 @@ export type MemberListItem = {
   status: "Active" | "Expiring" | "Expired" | "Frozen" | "No plan";
   planName: string | null;
   endsOn: string | null;
+  /** Start date of a booked term that hasn't begun yet; null otherwise. */
+  startsOn: string | null;
   /** The date this member joined the gym (`members.joined_on`) — drives the
    * "Joining date range" filter and the "Newest/Oldest added" sort. */
   joinedOn: string;
@@ -191,6 +193,9 @@ export async function listMembersWithStatus(
         // expiry — showing "Active" beside the old term's tomorrow-date
         // would be internally contradictory.
         endsOn: coverageEnd ?? sub?.end_date ?? null,
+        // A paid term that hasn't begun: the member reads "No plan" today, so
+        // say when it starts rather than leave it looking like a missing sale.
+        startsOn: sub?.start_date && sub.start_date > todayIso ? sub.start_date : null,
         joinedOn: m.joined_on,
         avatarUrl: await getMemberAvatarUrl(supabase, organizationId, m.avatar_path ?? m.avatar_url),
         subscriptionId: sub?.id ?? null,

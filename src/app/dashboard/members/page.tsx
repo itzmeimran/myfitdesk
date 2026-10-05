@@ -299,7 +299,12 @@ export default async function MembersPage({
                     >
                       {m.status}
                     </span>
-                    {m.endsOn ? (
+                    {m.startsOn ? (
+                      <span className="whitespace-nowrap text-[10px] text-mute">
+                        starts{" "}
+                        {new Date(m.startsOn).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" })}
+                      </span>
+                    ) : m.endsOn ? (
                       <span className="whitespace-nowrap text-[10px] text-mute">
                         {m.status === "Expired" ? "ended" : "ends"}{" "}
                         {new Date(m.endsOn).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" })}

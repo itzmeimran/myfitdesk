@@ -207,7 +207,10 @@ export function AddMemberForm({
   const [joiningFeeRupees, setJoiningFeeRupees] = useState("");
 
   const [method, setMethod] = useState<(typeof METHODS)[number]["value"]>("cash");
-  const [paymentIdempotencyKey] = useState(() => crypto.randomUUID());
+  // One key per member being added: a retry of the same submission replays,
+  // but "Add another member" must mint a new one (resetForAnother) or the
+  // server refuses the next sale as "a different or voided payment".
+  const [paymentIdempotencyKey, setPaymentIdempotencyKey] = useState(() => crypto.randomUUID());
 
   const [done, setDone] = useState<null | { subscriptionId: string | null; paid: boolean }>(null);
 
@@ -324,6 +327,7 @@ export function AddMemberForm({
     setJoiningFeeOn(false);
     setJoiningFeeRupees("");
     setMethod("cash");
+    setPaymentIdempotencyKey(crypto.randomUUID());
     setDone(null);
   }
 
