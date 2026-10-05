@@ -183,27 +183,19 @@ export function PeriodSelector({
 
       {periodKind === "custom" ? (
         <div className="flex flex-wrap items-end gap-2.5 border-[1.5px] border-line p-2.5">
-          <label className="flex flex-col gap-1">
-            <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">From</span>
-            <DatePicker value={draftStart}
-max={draftEnd || todayIso}
-onChange={(e) => {
-                setDraftStart(e);
-                applyCustom(e, draftEnd);
+          <label className="flex w-full flex-col gap-1 sm:w-[260px]">
+            <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">Date range</span>
+            <DatePicker mode="range" required
+              rangeValue={{ from: draftStart, to: draftEnd }}
+              onRangeChange={(range) => {
+                setDraftStart(range.from);
+                setDraftEnd(range.to);
+                applyCustom(range.from, range.to);
               }}
-ariaLabel="Report period from"
-size="field" />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-mute">To</span>
-            <DatePicker value={draftEnd}
-min={draftStart}
-onChange={(e) => {
-                setDraftEnd(e);
-                applyCustom(draftStart, e);
-              }}
-ariaLabel="Report period to"
-size="field" />
+              today={todayIso}
+              ariaLabel="Report period range"
+              placeholder="Select date range"
+              size="field" />
           </label>
           {rangeTooLong ? (
             <p className="text-[10.5px] text-accent">

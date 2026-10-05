@@ -179,22 +179,15 @@ options={[({ value: String(""), label: "Sort by…" }), ...(data.columns
                     <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-mute">
                       Filter by date
                     </span>
-                    <div className="flex items-end gap-2.5">
-                      <label className="flex flex-1 flex-col gap-1">
-                        <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">From</span>
-                        <DatePicker value={dateFrom}
-onChange={(e) => setDateFrom(e)}
-ariaLabel="Report date from"
-size="field" />
-                      </label>
-                      <label className="flex flex-1 flex-col gap-1">
-                        <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">To</span>
-                        <DatePicker value={dateTo}
-onChange={(e) => setDateTo(e)}
-ariaLabel="Report date to"
-size="field" />
-                      </label>
-                    </div>
+                    <DatePicker mode="range"
+                      rangeValue={{ from: dateFrom, to: dateTo }}
+                      onRangeChange={(range) => {
+                        setDateFrom(range.from);
+                        setDateTo(range.to);
+                      }}
+                      ariaLabel="Report date range"
+                      placeholder="Select date range"
+                      size="field" />
                     <div className="flex justify-between gap-2">
                       <Button
                         variant="text"

@@ -12,7 +12,6 @@ import { CancelIcon, FilterIcon } from "@/core/ui/icons";
 const DATE_INPUT_CLASS =
   "min-h-[36px] w-full min-w-0 border-[1.5px] border-line bg-paper px-2 text-[12px] focus:border-ink focus:outline-none";
 const FIELD_LABEL_CLASS = "text-[9.5px] font-bold uppercase tracking-[0.1em] text-mute";
-const SUBFIELD_LABEL_CLASS = "text-[9px] font-bold uppercase tracking-[0.1em] text-mute";
 
 /**
  * The compact "Filters" popover — everything that isn't the Status dropdown:
@@ -153,42 +152,22 @@ export function MembersAdvancedFilters({
 
           <div className="flex flex-col gap-1">
             <span className={FIELD_LABEL_CLASS}>Expiry date range</span>
-            <div className="flex items-end gap-2">
-              <label className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className={SUBFIELD_LABEL_CLASS}>From</span>
-                <DatePicker value={expiryFrom}
-onChange={(e) => setExpiryFrom(e)}
-ariaLabel="Expiry from"
-size="field" />
-              </label>
-              <label className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className={SUBFIELD_LABEL_CLASS}>To</span>
-                <DatePicker value={expiryTo}
-onChange={(e) => setExpiryTo(e)}
-ariaLabel="Expiry to"
-size="field" />
-              </label>
-            </div>
+            <DatePicker mode="range"
+              rangeValue={{ from: expiryFrom, to: expiryTo }}
+              onRangeChange={(range) => { setExpiryFrom(range.from); setExpiryTo(range.to); }}
+              ariaLabel="Expiry date range"
+              placeholder="Select expiry range"
+              size="field" />
           </div>
 
           <div className="flex flex-col gap-1">
             <span className={FIELD_LABEL_CLASS}>Joining date range</span>
-            <div className="flex items-end gap-2">
-              <label className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className={SUBFIELD_LABEL_CLASS}>From</span>
-                <DatePicker value={joinFrom}
-onChange={(e) => setJoinFrom(e)}
-ariaLabel="Joining from"
-size="field" />
-              </label>
-              <label className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className={SUBFIELD_LABEL_CLASS}>To</span>
-                <DatePicker value={joinTo}
-onChange={(e) => setJoinTo(e)}
-ariaLabel="Joining to"
-size="field" />
-              </label>
-            </div>
+            <DatePicker mode="range"
+              rangeValue={{ from: joinFrom, to: joinTo }}
+              onRangeChange={(range) => { setJoinFrom(range.from); setJoinTo(range.to); }}
+              ariaLabel="Joining date range"
+              placeholder="Select joining range"
+              size="field" />
           </div>
 
           {showPaymentFilter ? (

@@ -29,7 +29,7 @@ export function DatePicker({
   today,
   disabled = false,
   ariaLabel = "Choose date",
-  placeholder = "Select date",
+  placeholder,
   align = "left",
   openUp = false,
   size = "compact",
@@ -67,7 +67,9 @@ export function DatePicker({
   mode?: "single" | "range";
   rangeValue?: DateRange;
   defaultRangeValue?: DateRange;
-  /** Fires only once both range endpoints have been chosen. */
+  /** Range mode: fires when the person presses Apply with both endpoints
+   * chosen (or with nothing chosen, on an optional picker, to clear it) —
+   * never while a range is only half picked. */
   onRangeChange?: (range: DateRange) => void;
 }) {
   const [innerValue, setInnerValue] = useState(defaultValue);
@@ -75,8 +77,14 @@ export function DatePicker({
   const isRange = mode === "range";
   const [innerRange, setInnerRange] = useState(defaultRangeValue);
   const range = rangeValue ?? innerRange;
-  const [rangeStart, setRangeStart] = useState<string | null>(null);
+  // The range being picked, not yet applied. `from` without `to` means the
+  // start is chosen and the end is still awaited. It lives apart from the
+  // committed `range` so the calendar can stay open on a finished selection
+  // — the person gets to see it, adjust it or clear it — and only Apply
+  // commits.
+  const [draft, setDraft] = useState<DateRange>(EMPTY_RANGE);
   const [hoverDate, setHoverDate] = useState<string | null>(null);
+  const awaitingEnd = isRange && Boolean(draft.from && !draft.to);
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const selectedValue = isRange ? range.from : value;
@@ -96,16 +104,25 @@ export function DatePicker({
       wrapRef.current?.querySelector("button")?.focus();
       return;
     }
-    if (!rangeStart) {
-      setRangeStart(date);
+    // A click on a finished (or empty) draft starts a new range; the next
+    // click completes it. Either way the calendar stays open.
+    if (!awaitingEnd) {
+      setDraft({ from: date, to: "" });
       setHoverDate(date);
       return;
     }
-    const next = date < rangeStart ? { from: date, to: rangeStart } : { from: rangeStart, to: date };
+    setDraft(date < draft.from ? { from: date, to: draft.from } : { from: draft.from, to: date });
+    setHoverDate(null);
+  }
+  function clearDraft() {
+    setDraft(EMPTY_RANGE);
+    setHoverDate(null);
+  }
+  function applyRange() {
+    if (awaitingEnd) return;
     setInvalid(false);
-    if (rangeValue === undefined) setInnerRange(next);
-    onRangeChange?.(next);
-    setRangeStart(null);
+    if (rangeValue === undefined) setInnerRange(draft);
+    onRangeChange?.(draft);
     setHoverDate(null);
     setOpen(false);
     wrapRef.current?.querySelector("button")?.focus();
@@ -113,7 +130,7 @@ export function DatePicker({
   useEffect(() => {
     const form = inputRef.current?.form;
     if (!form || (isRange ? rangeValue !== undefined : controlledValue !== undefined)) return;
-    const reset = () => { setInnerValue(defaultValue); setInnerRange(defaultRangeValue); setRangeStart(null); setInvalid(false); setOpen(false); };
+    const reset = () => { setInnerValue(defaultValue); setInnerRange(defaultRangeValue); setDraft(EMPTY_RANGE); setInvalid(false); setOpen(false); };
     form.addEventListener("reset", reset);
     return () => form.removeEventListener("reset", reset);
   }, [controlledValue, defaultValue, isRange, rangeValue, defaultRangeValue]);
@@ -169,7 +186,8 @@ export function DatePicker({
     setOpen((current) => {
       if (!current) {
         setViewMonth(initialMonth(selectedValue, today));
-        setRangeStart(null);
+        // Reopening shows the applied range, ready to adjust.
+        setDraft(isRange ? { from: range.from, to: range.to } : EMPTY_RANGE);
         setHoverDate(null);
       }
       return !current;
@@ -181,9 +199,15 @@ export function DatePicker({
   const nextMonth = shiftMonth(viewMonth, 1);
   const prevDisabled = Boolean(min && prevMonth < min.slice(0, 7));
   const nextDisabled = Boolean(max && nextMonth > max.slice(0, 7));
-  const draftEnd = hoverDate ?? rangeStart;
-  const rangeFrom = rangeStart && draftEnd ? (rangeStart < draftEnd ? rangeStart : draftEnd) : range.from;
-  const rangeTo = rangeStart && draftEnd ? (rangeStart > draftEnd ? rangeStart : draftEnd) : range.to;
+  // While the end is awaited, the highlight follows the pointer; otherwise it
+  // is the draft exactly as picked.
+  const previewEnd = awaitingEnd ? (hoverDate ?? draft.from) : draft.to;
+  const rangeFrom = awaitingEnd ? (draft.from < previewEnd ? draft.from : previewEnd) : draft.from;
+  const rangeTo = awaitingEnd ? (draft.from > previewEnd ? draft.from : previewEnd) : draft.to;
+  const draftComplete = Boolean(draft.from && draft.to);
+  const draftDays = draftComplete ? Math.round((Date.parse(draft.to) - Date.parse(draft.from)) / 86_400_000) + 1 : 0;
+  // An optional picker may be applied empty, which removes the applied range.
+  const canApply = draftComplete || (!required && !awaitingEnd && !draft.from && Boolean(range.from));
 
   return (
     <div ref={wrapRef} className={`relative min-w-0 normal-case tracking-normal ${className}`}>
@@ -207,7 +231,7 @@ export function DatePicker({
         <span
           className={`min-w-0 flex-1 truncate font-semibold ${size === "field" ? "text-[13px]" : "text-[11.5px]"} ${displayValue ? "text-ink" : "text-mute2"}`}
         >
-          {displayValue || placeholder}
+          {displayValue || placeholder || (isRange ? "Select date range" : "Select date")}
         </span>
       </button>
       {invalid ? <p role="alert" className="mt-1 text-[12px] text-accent">{isRange ? "Choose a complete range within the allowed dates." : value ? "Choose a date within the allowed range." : "Choose a date."}</p> : null}
@@ -243,7 +267,12 @@ export function DatePicker({
             </button>
           </div>
 
-          {isRange ? <p aria-live="polite" className="mb-2 text-[11px] text-mute">{rangeStart ? `Start: ${formatTriggerDate(rangeStart)}. Choose the end date.` : "Choose a start date, then an end date."}</p> : null}
+          {isRange ? <p aria-live="polite" className="mb-2 text-[11px] text-mute">
+            {awaitingEnd ? `Start: ${formatTriggerDate(draft.from)}. Choose the end date.`
+              : draftComplete ? <><span className="font-bold text-ink">{formatTriggerDate(draft.from)} – {formatTriggerDate(draft.to)}</span> · {draftDays} {draftDays === 1 ? "day" : "days"}</>
+              : canApply ? "No dates selected. Apply to remove the range."
+              : "Choose a start date, then an end date."}
+          </p> : null}
           <div className="grid grid-cols-7 border-b border-line pb-1.5" aria-hidden>
             {WEEKDAYS.map((day) => (
               <span key={day} className="text-center text-[8.5px] font-bold uppercase tracking-[0.08em] text-mute2">
@@ -270,8 +299,8 @@ export function DatePicker({
                   aria-selected={isSelected}
                   aria-current={isToday ? "date" : undefined}
                   onClick={() => chooseDate(cell)}
-                  onPointerEnter={() => { if (isRange && rangeStart) setHoverDate(cell); }}
-                  onFocus={() => { if (isRange && rangeStart) setHoverDate(cell); }}
+                  onPointerEnter={() => { if (awaitingEnd) setHoverDate(cell); }}
+                  onFocus={() => { if (awaitingEnd) setHoverDate(cell); }}
                   className={`flex h-8 items-center justify-center text-[11px] font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink ${
                     isEndpoint ? "bg-accent text-paper"
                       : inRange ? "bg-accent/15 text-ink"
@@ -288,15 +317,21 @@ export function DatePicker({
             })}
           </div>
 
-          {!required && selectedValue ? <button type="button" onClick={() => {
-            if (isRange) {
-              const empty = { from: "", to: "" };
-              if (rangeValue === undefined) setInnerRange(empty);
-              onRangeChange?.(empty);
-              setRangeStart(null);
-            } else change("");
+          {isRange ? (
+            <div className="mt-2.5 flex items-center justify-between gap-2">
+              <button type="button" disabled={!draft.from} onClick={clearDraft}
+                className="min-h-[36px] text-[12px] font-bold text-mute underline disabled:pointer-events-none disabled:no-underline disabled:opacity-40">
+                Clear selection
+              </button>
+              <button type="button" disabled={!canApply} onClick={applyRange}
+                className="press-scale min-h-[36px] border-[1.5px] border-accent bg-accent px-4 text-[12px] font-bold text-paper transition-colors hover:bg-accent/90 disabled:pointer-events-none disabled:border-line disabled:bg-sand disabled:text-mute3">
+                Apply
+              </button>
+            </div>
+          ) : !required && selectedValue ? <button type="button" onClick={() => {
+            change("");
             setOpen(false);
-          }} className="mt-2 min-h-[36px] text-[12px] font-bold text-mute underline">{isRange ? "Clear range" : "Clear date"}</button> : null}
+          }} className="mt-2 min-h-[36px] text-[12px] font-bold text-mute underline">Clear date</button> : null}
           {today ? (
             <div className="mt-2.5 flex items-center justify-between border-t border-line pt-2.5">
               <span className="text-[9.5px] text-mute">Dates use your gym timezone</span>
