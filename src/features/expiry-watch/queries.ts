@@ -41,8 +41,8 @@ export type ExpiryWatchLists = {
  * exact same resolver the Members list and Overview tiles use) lapsed
  * within the last `recentlyExpiredDays` days, or is still live and ending
  * within the next `upcomingDays` — this page's own pair of fixed windows,
- * deliberately independent of the org's grace period and of
- * EXPIRING_SOON_DAYS (see core/membership/status.ts).
+ * independent of the org's grace period. The upcoming window matches
+ * the Overview's EXPIRING_SOON_DAYS (see core/membership/status.ts).
  *
  * "Without renewal" falls out of `pickCurrentTerm` for free: a member who
  * has already renewed has a live (or booked) later term, which
@@ -66,6 +66,7 @@ export async function listExpiryWatchMembers(
     .select("id, first_name, last_name, phone_e164, avatar_path, avatar_url")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
+    .eq("status", "active")
     .is("deleted_at", null);
   if (membersError) throw new Error(`Failed to load members: ${membersError.message}`);
   if (!members || members.length === 0) return result;

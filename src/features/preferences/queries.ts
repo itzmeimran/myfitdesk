@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { isMissingTableError } from "@/core/db/missing-table";
 import { DEFAULT_MEMBERS_PAGE_SIZE, resolveMembersPageSize } from "./member-page-size";
+import { DEFAULT_WHATSAPP_HISTORY_PAGE_SIZE, resolveWhatsAppHistoryPageSize } from "./whatsapp-page-size";
 
 export type UserPreferences = {
   bellShowExpiring: boolean;
@@ -13,6 +14,7 @@ export type UserPreferences = {
    * already allowed to see, and never grants access to ones they aren't. */
   hideFinancialAmounts: boolean;
   membersPageSize: number;
+  whatsappHistoryPageSize: number;
 };
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
@@ -21,6 +23,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   showPlanUsageWidget: true,
   hideFinancialAmounts: false,
   membersPageSize: DEFAULT_MEMBERS_PAGE_SIZE,
+  whatsappHistoryPageSize: DEFAULT_WHATSAPP_HISTORY_PAGE_SIZE,
 };
 
 /**
@@ -63,5 +66,6 @@ export async function getUserPreferences(
     // this row to a fallback that would throw all five away.
     hideFinancialAmounts: data.hide_financial_amounts ?? false,
     membersPageSize: resolveMembersPageSize(undefined, data.members_page_size),
+    whatsappHistoryPageSize: resolveWhatsAppHistoryPageSize(data.whatsapp_history_page_size),
   };
 }

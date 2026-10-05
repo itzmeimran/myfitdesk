@@ -5,6 +5,7 @@ import { createClient } from "@/core/db/server-client";
 import { serverEnv } from "@/core/config/server";
 import { checkRateLimit } from "@/core/rate-limit";
 import { sendLoginOtp } from "@/features/whatsapp/system-messaging";
+import { MetaGraphError } from "@/features/whatsapp/server/graph-client";
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const OTP_RESEND_MS = 30 * 1000;
@@ -82,6 +83,12 @@ export async function issueWhatsAppOtp(
     // Never include the phone or OTP in this log.
     console.error("[auth] WhatsApp OTP delivery failed", {
       errorType: cause instanceof Error ? cause.name : "UnknownError",
+      // Meta's code/subcode and message (e.g. an expired token or a paused
+      // template) or our own config error. These never carry the recipient
+      // number or the code, and without them every failure looks identical.
+      metaCode: cause instanceof MetaGraphError ? cause.code : undefined,
+      metaSubcode: cause instanceof MetaGraphError ? cause.errorSubcode : undefined,
+      reason: cause instanceof Error ? cause.message.slice(0, 300) : undefined,
     });
     await service
       .from("auth_otp_codes")

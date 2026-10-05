@@ -20,6 +20,8 @@ export async function sendSystemEmail(input: {
   subject: string;
   html: string;
   text?: string;
+  /** Files to attach — e.g. the invoice PDF on a billing receipt. */
+  attachments?: Array<{ filename: string; content: Buffer; contentType: string }>;
 }): Promise<SendSystemEmailResult> {
   try {
     const transporter = getTransporter();
@@ -31,6 +33,7 @@ export async function sendSystemEmail(input: {
       subject: input.subject,
       html: input.html,
       text: input.text,
+      ...(input.attachments?.length ? { attachments: input.attachments } : {}),
     });
     return { ok: true };
   } catch (err) {

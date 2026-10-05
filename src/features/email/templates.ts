@@ -951,6 +951,62 @@ export function platformReceiptEmail({
   return { subject, html, text };
 }
 
+/**
+ * Receipt for a WhatsApp credit purchase — a gym owner paying MyFitDesk, so
+ * like platformReceiptEmail() it goes out through sendSystemEmail() (no
+ * tenant-scoped email_log row to write) and carries the invoice as a PDF
+ * attachment. `attached` says whether the PDF is actually on the message, so
+ * the copy never promises an attachment that is not there.
+ */
+export function whatsappCreditReceiptEmail({
+  ownerName,
+  gymName,
+  credits,
+  amount,
+  invoiceNumber,
+  paidAt,
+  balance,
+  attached,
+}: {
+  ownerName: string;
+  gymName: string;
+  credits: string;
+  amount: string;
+  invoiceNumber: string | null;
+  paidAt: string;
+  balance: string | null;
+  attached: boolean;
+}): RenderedEmail {
+  const subject = invoiceNumber
+    ? `Receipt ${invoiceNumber} — ${credits} WhatsApp credits`
+    : `Payment receipt — ${credits} WhatsApp credits`;
+  const rows: Array<[string, string]> = [
+    ["Gym", gymName],
+    ["Credits added", credits],
+    ["Amount paid", amount],
+    ["Payment date", paidAt],
+  ];
+  if (invoiceNumber) rows.splice(1, 0, ["Invoice no.", invoiceNumber]);
+  if (balance) rows.push(["Credit balance", balance]);
+  rows.push(["Status", "Paid · Credits added"]);
+  const attachNote = attached ? " Your invoice is attached to this email as a PDF." : "";
+
+  const html = layout({
+    title: subject,
+    headerLabel: "Billing receipt",
+    eyebrow: "Payment received",
+    heading: `${credits} WhatsApp credits added`,
+    previewText: `We've received your payment of ${amount}. ${credits} WhatsApp credits are now in your account.`,
+    footerNote: "This is an automated billing receipt from MyFitDesk.",
+    bodyHtml: `
+      <p style="margin:0 0 14px;">Hi ${escapeHtml(ownerName)},</p>
+      <p style="margin:0;">Thanks for your payment — <strong style="color:#1b1512;">${escapeHtml(credits)} WhatsApp credits</strong> have been added to ${escapeHtml(gymName)}'s account and are ready to use.${attachNote}</p>
+      ${infoTable(rows)}`,
+  });
+  const text = `Hi ${ownerName},\n\nThanks for your payment — ${credits} WhatsApp credits have been added to ${gymName}'s account and are ready to use.${attachNote}\n\n${rows.map(([label, value]) => `${label}: ${value}`).join("\n")}${textFooter(undefined, "This is an automated billing receipt from MyFitDesk.")}`;
+  return { subject, html, text };
+}
+
 /** Sent by src/app/signup/actions.ts via sendSystemEmail() — the branded
  * replacement for Supabase's own "Confirm signup" email (see that file's
  * comment for why Supabase's own dashboard-templated email couldn't be

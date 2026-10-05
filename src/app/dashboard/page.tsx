@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { Button } from "@/components/Button";
 import Link from "next/link";
 import { getSessionContext, type SessionContext } from "@/core/auth/get-session-context";
+import { listMembershipDues } from "@/features/payments/membership-dues";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
 import {
@@ -113,7 +114,7 @@ async function OverviewStats({
   // gating comment) — a trainer session issues neither.
   const canSeeLeads = canHandlePayments(ctx.role);
 
-  const [stats, revenue, branchStrip, expiringSoon, lapsed, planUsage, alertData, expenses, activity, leadsPipeline] =
+  const [stats, revenue, branchStrip, expiringSoon, lapsed, planUsage, alertData, expenses, activity, leadsPipeline, membershipDues] =
     await withTransientRetry(
       supabase,
       (client) =>
@@ -146,6 +147,9 @@ async function OverviewStats({
           canSeeLeads
             ? getLeadsPipelineSnapshot(client, ctx.organization.id, branchId)
             : Promise.resolve(EMPTY_LEADS_PIPELINE),
+          showFinancials
+            ? listMembershipDues(client, ctx.organization.id, branchId, "owner")
+            : Promise.resolve([]),
         ]),
       "dashboard: OverviewStats",
     );
@@ -280,6 +284,8 @@ async function OverviewStats({
             currency={revenue.currency}
             pendingMinor={revenue.pendingMinor}
             pendingCount={revenue.pendingCount}
+            dueMinor={membershipDues.reduce((sum, row) => sum + row.dueMinor, 0)}
+            dueCount={membershipDues.length}
             refundedMinor={revenue.refundedMinor}
             spentMinor={expenses.totalMinor}
             expenseCount={expenses.transactions}

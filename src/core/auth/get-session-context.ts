@@ -14,6 +14,7 @@ import { contactLoginEmail } from "./staff-login";
 import { resolveBillingAccess, type BillingAccess, type SubscriptionRow } from "@/features/billing/access";
 import { DEFAULT_USER_PREFERENCES, type UserPreferences } from "@/features/preferences/queries";
 import { resolveMembersPageSize } from "@/features/preferences/member-page-size";
+import { resolveWhatsAppHistoryPageSize } from "@/features/preferences/whatsapp-page-size";
 import type { Database } from "@/core/db/database.types";
 
 type Organization = Database["public"]["Tables"]["organizations"]["Row"];
@@ -260,6 +261,7 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
         // erroring. Defaults to visible, matching the card's old behaviour.
         hideFinancialAmounts: preferencesResult.data.hide_financial_amounts ?? false,
         membersPageSize: resolveMembersPageSize(undefined, preferencesResult.data.members_page_size),
+        whatsappHistoryPageSize: resolveWhatsAppHistoryPageSize(preferencesResult.data.whatsapp_history_page_size),
       }
     : DEFAULT_USER_PREFERENCES;
 
@@ -345,4 +347,11 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
   };
 }
 
-export const getSessionContext = cache(getSessionContextUncached);
+const cachedSessionContext = cache(getSessionContextUncached);
+
+export function getSessionContext(requestedBranchId?: string): Promise<SessionContext> {
+  // React distinguishes cache(fn)() from cache(fn)(undefined). Normalize
+  // the layout's no-argument call and a page's missing branch parameter so
+  // they share the same session lookup within one render.
+  return cachedSessionContext(requestedBranchId);
+}

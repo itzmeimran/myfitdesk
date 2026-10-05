@@ -68,21 +68,22 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // wrong" / "Go to sign in" screen reported on Members, WhatsApp Credits,
   // and occasionally other pages: it was never those pages specifically,
   // it was this shared layout underneath all of them.
-  const unreadNotifications = await withTransientRetry(
-    supabase,
-    (client) => countUnreadNotifications(client, ctx.organization.id),
-    "dashboard/layout: countUnreadNotifications",
-  );
   // Only an owner ever sees the Financial Reports nav group (nav-items.ts:
   // roles: ["owner"]) — skip the round trip entirely for staff/trainer.
-  const reportBadges =
+  const [unreadNotifications, reportBadges] = await Promise.all([
+    withTransientRetry(
+      supabase,
+      (client) => countUnreadNotifications(client, ctx.organization.id),
+      "dashboard/layout: countUnreadNotifications",
+    ),
     ctx.role === "owner"
-      ? await withTransientRetry(
+      ? withTransientRetry(
           supabase,
           (client) => getReportCategoryBadges(client, ctx.organization.id),
           "dashboard/layout: getReportCategoryBadges",
         )
-      : ZERO_REPORT_BADGES;
+      : Promise.resolve(ZERO_REPORT_BADGES),
+  ]);
 
   return (
     <ToastProvider>

@@ -7,6 +7,7 @@ import { Toggle } from "@/components/Toggle";
 import { SaveIcon } from "@/core/ui/icons";
 import { Select } from "@/components/Select";
 import { MEMBERS_PAGE_SIZES } from "../member-page-size";
+import { MAX_WHATSAPP_HISTORY_PAGE_SIZE } from "../whatsapp-page-size";
 import { errorBox, okText } from "@/features/settings/components/styles";
 
 const initialState: UpdateUserPreferencesState = { error: null };
@@ -32,6 +33,7 @@ export function PreferencesForm({
   showPlanUsageWidget,
   hideFinancialAmounts,
   membersPageSize,
+  whatsappHistoryPageSize,
   canSeePendingPayments,
   canSeePlanUsage,
   canSeeFinancials,
@@ -41,6 +43,7 @@ export function PreferencesForm({
   showPlanUsageWidget: boolean;
   hideFinancialAmounts: boolean;
   membersPageSize: number;
+  whatsappHistoryPageSize: number;
   /** Trainers have no payment access at all (payments_select RLS) — showing
    * this toggle to one would control a section they can never see anyway. */
   canSeePendingPayments: boolean;
@@ -88,6 +91,18 @@ export function PreferencesForm({
           />
         </div>
       </div>
+
+      {canSeePlanUsage ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
+          <div className="flex min-w-0 flex-col gap-1">
+            <label htmlFor="whatsapp-history-page-size" className="text-[15px] font-medium">WhatsApp records per page</label>
+            <span className="text-[13px] text-mute">Messages, credit ledger and purchase records in WhatsApp History. Saved across your devices.</span>
+          </div>
+          <input id="whatsapp-history-page-size" name="whatsappHistoryPageSize" type="number" min={1}
+            max={MAX_WHATSAPP_HISTORY_PAGE_SIZE} step={1} required defaultValue={whatsappHistoryPageSize} disabled={pending}
+            className="min-h-[42px] w-full border-[1.5px] border-line bg-paper px-3 text-[13px] font-semibold focus:border-ink focus:outline-none sm:w-40 sm:flex-none" />
+        </div>
+      ) : <input type="hidden" name="whatsappHistoryPageSize" value={whatsappHistoryPageSize} />}
 
       <Toggle
         name="bellShowExpiring"

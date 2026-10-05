@@ -9,6 +9,14 @@ import { daysBetweenIso, todayIsoInTimeZone } from "@/core/membership/status";
 import { AMOUNT_OUT_OF_RANGE, isAcceptableAmountMinor } from "@/core/validation/limits";
 import { isMissingFunctionError } from "@/core/db/missing-table";
 import { recordMembershipCreated } from "@/features/subscriptions/membership-created-effects";
+import type { PaymentMethod } from "@/features/payments/record-payment-core";
+
+type CollectedPayment = {
+  amountMinor: number;
+  method: PaymentMethod;
+  reference: string | null;
+  idempotencyKey: string;
+};
 
 export type SellMembershipInput = {
   memberId: string;
@@ -28,6 +36,8 @@ export type SellMembershipInput = {
    * second call carrying this flag goes through. Required rather than
    * defaulted, so a new call site has to decide deliberately. */
   confirmSupersede: boolean;
+  /** Save the initial payment and membership in one database transaction. */
+  collectedPayment?: CollectedPayment;
 };
 
 /** A term that selling this membership would cancel outright. Every field is
@@ -59,6 +69,9 @@ export type SellMembershipResult =
       agreedPriceMinor: number;
       currency: string;
       planNameSnapshot: string;
+      branchId: string;
+      paymentId?: string;
+      replayed?: boolean;
     };
 
 /**
@@ -78,6 +91,9 @@ export async function sellMembershipCore(
   }
   if (!isAcceptableAmountMinor(agreedPriceMinor)) {
     return { error: AMOUNT_OUT_OF_RANGE };
+  }
+  if (input.collectedPayment && (!isAcceptableAmountMinor(input.collectedPayment.amountMinor) || input.collectedPayment.amountMinor <= 0)) {
+    return { error: "Enter a valid payment amount greater than zero." };
   }
 
   // Always file the term under the *member's own* branch, not whichever
@@ -209,7 +225,19 @@ export async function sellMembershipCore(
     return { error: `Couldn't check the current membership: ${existingError.message}` };
   }
 
-  const superseded = overlapping ?? [];
+  // A retry after a committed response was lost must reach the atomic RPC,
+  // which validates the complete request before returning the same receipt.
+  let recordedSubscriptionId: string | null = null;
+  if (input.collectedPayment) {
+    const { data: previous, error: previousError } = await supabase.from("payments")
+      .select("subscription_id")
+      .eq("organization_id", ctx.organization.id)
+      .eq("idempotency_key", input.collectedPayment.idempotencyKey)
+      .maybeSingle();
+    if (previousError) return { error: "Couldn't check whether this payment was already recorded. Please try again." };
+    recordedSubscriptionId = previous?.subscription_id ?? null;
+  }
+  const superseded = (overlapping ?? []).filter((term) => term.id !== recordedSubscriptionId);
 
   // Stop and describe what would be lost, unless the caller has already been
   // shown it and said yes. Nothing has been written at this point.
@@ -247,13 +275,14 @@ export async function sellMembershipCore(
     groupId,
     supersededIds,
     supersededPriorStatus: superseded.map((s) => s.status),
+    collectedPayment: input.collectedPayment,
   });
 
   if (write.error !== null) {
     return { error: write.error };
   }
 
-  await recordMembershipCreated(supabase, {
+  if (!write.replayed) await recordMembershipCreated(supabase, {
     organizationId: ctx.organization.id,
     gymName: ctx.organization.name,
     branchId,
@@ -269,7 +298,7 @@ export async function sellMembershipCore(
     organization: ctx.organization,
   });
 
-  return { error: null, subscriptionId: write.subscriptionId, endDate, agreedPriceMinor, currency, planNameSnapshot };
+  return { error: null, subscriptionId: write.subscriptionId, endDate, agreedPriceMinor, currency, planNameSnapshot, branchId, paymentId: write.paymentId, replayed: write.replayed };
 }
 
 type AtomicWriteInput = {
@@ -290,9 +319,10 @@ type AtomicWriteInput = {
   /** Parallel to `supersededIds` — each term's status before this call, only
    * used by the pre-`0056` fallback path's manual restore-on-failure. */
   supersededPriorStatus: ("active" | "frozen" | "expired" | "cancelled")[];
+  collectedPayment?: CollectedPayment;
 };
 
-type AtomicWriteResult = { error: null; subscriptionId: string } | { error: string; subscriptionId?: undefined };
+type AtomicWriteResult = { error: null; subscriptionId: string; paymentId?: string; replayed?: boolean } | { error: string; subscriptionId?: undefined };
 
 /**
  * The actual "cancel what's superseded, insert the new term" write — audit
@@ -313,7 +343,7 @@ async function writeMembershipAtomically(
   supabase: SupabaseClient<Database>,
   input: AtomicWriteInput,
 ): Promise<AtomicWriteResult> {
-  const { data, error } = await supabase.rpc("sell_membership_write", {
+  const args = {
     p_organization_id: input.organizationId,
     p_member_id: input.memberId,
     p_branch_id: input.branchId,
@@ -328,7 +358,25 @@ async function writeMembershipAtomically(
     p_trainer_id: input.trainerId,
     p_group_id: input.groupId,
     p_superseded_ids: input.supersededIds,
-  });
+  };
+
+  if (input.collectedPayment) {
+    const { data, error } = await supabase.rpc("sell_membership_with_payment_write", {
+      ...args,
+      p_payment_amount_minor: input.collectedPayment.amountMinor,
+      p_payment_method: input.collectedPayment.method,
+      p_payment_reference: input.collectedPayment.reference,
+      p_payment_idempotency_key: input.collectedPayment.idempotencyKey,
+    });
+    if (error || !data?.subscription_id || !data?.payment_id) {
+      // Never fall back to separate writes: a missing migration must fail
+      // before leaving a membership without its requested payment.
+      return { error: "Couldn't save the membership and payment together. Please try again or contact support." };
+    }
+    return { error: null, subscriptionId: data.subscription_id, paymentId: data.payment_id, replayed: data.replayed };
+  }
+
+  const { data, error } = await supabase.rpc("sell_membership_write", args);
 
   if (!error) {
     return { error: null, subscriptionId: data };

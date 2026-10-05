@@ -5,9 +5,13 @@ import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { sellMembershipCore } from "@/features/subscriptions/sell-membership-core";
-import { recordPaymentCore, PAYMENT_METHODS } from "@/features/payments/record-payment-core";
+import { PAYMENT_METHODS } from "@/features/payments/record-payment-core";
+import { recordPaymentEffects } from "@/features/payments/record-payment-effects";
 import { MAX, RANGE, lineField, moneyInputField } from "@/core/validation/limits";
 import { canRecordPayments } from "@/core/auth/permissions";
+import { billingWriteError } from "@/core/auth/billing-guard";
+import { toMinorUnits } from "@/core/money/format";
+import { isAcceptableAmountMinor } from "@/core/validation/limits";
 
 const sellWithPaymentSchema = z
   .object({
@@ -19,12 +23,18 @@ const sellWithPaymentSchema = z
     planName: lineField(MAX.label).nullish(),
     durationDays: z.string().nullish(),
     trainerId: z.string().uuid().nullish().or(z.literal("")),
-    // Null/omitted when the member picked "Pay later" in the wizard.
-    paymentMethod: z.enum(PAYMENT_METHODS).nullish(),
+    paymentMethod: z.enum(PAYMENT_METHODS, { error: "Choose a payment method." }),
     paymentReference: lineField(MAX.line).nullish(),
+    amountRupees: z.string().nullish(),
     paymentIdempotencyKey: z.string().uuid(),
   })
   .superRefine((val, ctx) => {
+    // Reject an incomplete payment before selling a membership. A missing
+    // amount must never silently fall back to the membership price.
+    const amount = toMinorUnits(val.amountRupees ?? "");
+    if (amount === null || amount <= 0 || !isAcceptableAmountMinor(amount)) {
+      ctx.addIssue({ code: "custom", path: ["amountRupees"], message: "Enter a valid payment amount greater than zero." });
+    }
     if (!val.planId) {
       if (!val.planName?.trim()) {
         ctx.addIssue({ code: "custom", path: ["planName"], message: "Name this membership." });
@@ -53,7 +63,7 @@ export type SellMembershipWithPaymentState = {
 };
 
 /**
- * Combines sellMembershipCore + recordPaymentCore behind one
+ * Saves a paid membership and its payment in one transaction behind one
  * getSessionContext() resolution and one round trip, for the Add-Member
  * wizard's "Plan & start" + "Payment" steps — see CLAUDE.md's Add-Member
  * performance note (this collapses what was 2 of the wizard's 3 round
@@ -77,6 +87,7 @@ export async function sellMembershipWithPayment(
     trainerId: formData.get("trainerId"),
     paymentMethod: formData.get("paymentMethod"),
     paymentReference: formData.get("paymentReference"),
+    amountRupees: formData.get("amountRupees"),
     paymentIdempotencyKey: formData.get("paymentIdempotencyKey"),
   });
 
@@ -85,6 +96,8 @@ export async function sellMembershipWithPayment(
   }
 
   const ctx = await getSessionContext();
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
   // Mirrors subscriptions_insert/payments_insert RLS (both is_owner_or_staff)
   // — this combines sellMembershipCore and recordPaymentCore, and a trainer
   // may write to neither (trainer-roles audit #6). members/actions.ts and
@@ -93,7 +106,7 @@ export async function sellMembershipWithPayment(
   if (ctx.role === "trainer") {
     return { error: "Only an owner or staff member can sell a membership or record a payment." };
   }
-  if (parsed.data.paymentMethod && !canRecordPayments(ctx)) {
+  if (!canRecordPayments(ctx)) {
     return { error: "You don't have permission to record payments." };
   }
   const supabase = await createClient();
@@ -113,6 +126,12 @@ export async function sellMembershipWithPayment(
     // did overlap, the guard below turns it into a visible error instead of
     // silently destroying it.
     confirmSupersede: false,
+    collectedPayment: {
+      amountMinor: toMinorUnits(parsed.data.amountRupees!)!,
+      method: parsed.data.paymentMethod,
+      reference: parsed.data.paymentReference?.trim() || null,
+      idempotencyKey: parsed.data.paymentIdempotencyKey,
+    },
   });
 
   if (sellResult.error !== null) {
@@ -129,36 +148,14 @@ export async function sellMembershipWithPayment(
     };
   }
 
-  let paymentRecorded = false;
-  if (parsed.data.paymentMethod) {
-    const amountRupees = formData.get("amountRupees");
-    const paymentResult = await recordPaymentCore(supabase, ctx, {
-      memberId: parsed.data.memberId,
-      subscriptionId: sellResult.subscriptionId,
-      amountRupees: typeof amountRupees === "string" && amountRupees ? amountRupees : parsed.data.priceRupees,
-      method: parsed.data.paymentMethod,
-      reference: parsed.data.paymentReference ?? null,
-      // The Add-Member wizard has just created this member and sold them a
-      // membership in the same flow, so there is no earlier payment for them
-      // that a duplicate check could match. Skipping it also keeps the
-      // wizard's single "Done" step from needing a confirmation branch it has
-      // no UI for.
-      confirmDuplicate: true,
-      idempotencyKey: parsed.data.paymentIdempotencyKey,
+  const paymentRecorded = !!sellResult.paymentId;
+  if (sellResult.paymentId && !sellResult.replayed) {
+    await recordPaymentEffects(supabase, ctx, {
+      paymentId: sellResult.paymentId,
+      branchId: sellResult.branchId,
+      amountMinor: toMinorUnits(parsed.data.amountRupees!)!,
+      currency: sellResult.currency,
     });
-
-    if (paymentResult.error) {
-      // The membership itself was sold successfully — don't lose that
-      // progress over a payment-recording failure; surface it so the
-      // wizard can let the owner record the payment separately instead.
-      return {
-        error: `Membership sold, but the payment couldn't be recorded: ${paymentResult.error}`,
-        subscriptionId: sellResult.subscriptionId,
-        endDate: sellResult.endDate,
-        paymentRecorded: false,
-      };
-    }
-    paymentRecorded = true;
   }
 
   revalidatePath(`/dashboard/members/${parsed.data.memberId}`);

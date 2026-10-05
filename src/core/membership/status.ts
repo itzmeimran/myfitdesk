@@ -30,10 +30,8 @@ export const RECENTLY_EXPIRED_DAYS = 1;
  * comment. */
 export const RECENTLY_EXPIRED_DISPLAY_DAYS = 30;
 
-/** How many days out a still-live membership counts as "expiring" on the
- * Expiry Watch page — a tighter, more urgent window than `EXPIRING_SOON_DAYS`
- * (which drives the Overview tile and its 7-day list). */
-export const UPCOMING_EXPIRY_WATCH_DAYS = 3;
+/** Expiry Watch and the Overview tile show the same upcoming window. */
+export const UPCOMING_EXPIRY_WATCH_DAYS = EXPIRING_SOON_DAYS;
 
 /** Statuses whose `end_date` still describes a real term the member holds.
  * `cancelled` terms are superseded (see sellMembership) and never counted;

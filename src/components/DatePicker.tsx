@@ -7,9 +7,11 @@ import { CalendarIcon, NextPageIcon, PrevPageIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
 const WEEKDAYS = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"];
+export type DateRange = { from: string; to: string };
+const EMPTY_RANGE: DateRange = { from: "", to: "" };
 
 /**
- * A compact single-day picker drawn entirely with the app's Clay & Rust
+ * A compact day or range picker drawn entirely with the app's Clay & Rust
  * tokens. Native date inputs hand their popup to the operating system, so
  * their calendar cannot match the rest of the product; this component keeps
  * the trigger, month navigation, day grid and focus states in one visual
@@ -32,6 +34,10 @@ export function DatePicker({
   openUp = false,
   size = "compact",
   className = "",
+  mode = "single",
+  rangeValue,
+  defaultRangeValue = EMPTY_RANGE,
+  onRangeChange,
 }: {
   /** ISO `YYYY-MM-DD`, or "" for "nothing chosen yet". */
   value?: string;
@@ -58,9 +64,24 @@ export function DatePicker({
    * (`Select`'s default, 42px) so the two line up side by side. */
   size?: "compact" | "field";
   className?: string;
+  mode?: "single" | "range";
+  rangeValue?: DateRange;
+  defaultRangeValue?: DateRange;
+  /** Fires only once both range endpoints have been chosen. */
+  onRangeChange?: (range: DateRange) => void;
 }) {
   const [innerValue, setInnerValue] = useState(defaultValue);
   const value = controlledValue ?? innerValue;
+  const isRange = mode === "range";
+  const [innerRange, setInnerRange] = useState(defaultRangeValue);
+  const range = rangeValue ?? innerRange;
+  const [rangeStart, setRangeStart] = useState<string | null>(null);
+  const [hoverDate, setHoverDate] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const selectedValue = isRange ? range.from : value;
+  const displayValue = isRange && range.from && range.to ? `${formatTriggerDate(range.from)} – ${formatTriggerDate(range.to)}`
+    : !isRange && value ? formatTriggerDate(value) : "";
   const inputRef = useRef<HTMLInputElement>(null);
   const [invalid, setInvalid] = useState(false);
   function change(date: string) {
@@ -68,20 +89,41 @@ export function DatePicker({
     if (controlledValue === undefined) setInnerValue(date);
     onChange?.(date);
   }
+  function chooseDate(date: string) {
+    if (!isRange) {
+      change(date);
+      setOpen(false);
+      wrapRef.current?.querySelector("button")?.focus();
+      return;
+    }
+    if (!rangeStart) {
+      setRangeStart(date);
+      setHoverDate(date);
+      return;
+    }
+    const next = date < rangeStart ? { from: date, to: rangeStart } : { from: rangeStart, to: date };
+    setInvalid(false);
+    if (rangeValue === undefined) setInnerRange(next);
+    onRangeChange?.(next);
+    setRangeStart(null);
+    setHoverDate(null);
+    setOpen(false);
+    wrapRef.current?.querySelector("button")?.focus();
+  }
   useEffect(() => {
     const form = inputRef.current?.form;
-    if (!form || controlledValue !== undefined) return;
-    const reset = () => { setInnerValue(defaultValue); setInvalid(false); setOpen(false); };
+    if (!form || (isRange ? rangeValue !== undefined : controlledValue !== undefined)) return;
+    const reset = () => { setInnerValue(defaultValue); setInnerRange(defaultRangeValue); setRangeStart(null); setInvalid(false); setOpen(false); };
     form.addEventListener("reset", reset);
     return () => form.removeEventListener("reset", reset);
-  }, [controlledValue, defaultValue]);
+  }, [controlledValue, defaultValue, isRange, rangeValue, defaultRangeValue]);
   useEffect(() => {
-    const invalid = Boolean(value && ((min && value < min) || (max && value > max)));
+    const values = isRange ? [range.from, range.to] : [value];
+    const invalid = values.some((date) => Boolean(date && ((min && date < min) || (max && date > max))))
+      || (isRange && Boolean(range.from && range.to && range.from > range.to));
     inputRef.current?.setCustomValidity(invalid ? "Choose a date within the allowed range." : "");
-  }, [value, min, max]);
-  const [open, setOpen] = useState(false);
-  const [viewMonth, setViewMonth] = useState(() => initialMonth(value, today));
-  const wrapRef = useRef<HTMLDivElement>(null);
+  }, [value, min, max, isRange, range.from, range.to]);
+  const [viewMonth, setViewMonth] = useState(() => initialMonth(selectedValue, today));
   const calendarRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ left: number; top?: number; bottom?: number; width: number; maxHeight: number } | null>(null);
   const place = useCallback(() => {
@@ -125,7 +167,11 @@ export function DatePicker({
 
   function toggle() {
     setOpen((current) => {
-      if (!current) setViewMonth(initialMonth(value, today));
+      if (!current) {
+        setViewMonth(initialMonth(selectedValue, today));
+        setRangeStart(null);
+        setHoverDate(null);
+      }
       return !current;
     });
   }
@@ -135,14 +181,18 @@ export function DatePicker({
   const nextMonth = shiftMonth(viewMonth, 1);
   const prevDisabled = Boolean(min && prevMonth < min.slice(0, 7));
   const nextDisabled = Boolean(max && nextMonth > max.slice(0, 7));
+  const draftEnd = hoverDate ?? rangeStart;
+  const rangeFrom = rangeStart && draftEnd ? (rangeStart < draftEnd ? rangeStart : draftEnd) : range.from;
+  const rangeTo = rangeStart && draftEnd ? (rangeStart > draftEnd ? rangeStart : draftEnd) : range.to;
 
   return (
     <div ref={wrapRef} className={`relative min-w-0 normal-case tracking-normal ${className}`}>
-      {name || required ? <input ref={inputRef} type="text" name={name} value={value} onChange={() => {}} required={required} disabled={disabled} tabIndex={-1} aria-label={ariaLabel} className="sr-only" onInvalid={(event) => { event.preventDefault(); setInvalid(true); setOpen(true); wrapRef.current?.querySelector("button")?.focus(); }} /> : null}
+      {name || required ? <input ref={inputRef} type="text" name={isRange && name ? `${name}_from` : name} value={selectedValue} onChange={() => {}} required={required} disabled={disabled} tabIndex={-1} aria-label={ariaLabel} className="sr-only" onInvalid={(event) => { event.preventDefault(); setInvalid(true); setOpen(true); wrapRef.current?.querySelector("button")?.focus(); }} /> : null}
+      {isRange && (name || required) ? <input type="text" name={name ? `${name}_to` : undefined} value={range.to} onChange={() => {}} required={required} disabled={disabled} tabIndex={-1} aria-label={`${ariaLabel} end`} className="sr-only" onInvalid={(event) => { event.preventDefault(); setInvalid(true); setOpen(true); wrapRef.current?.querySelector("button")?.focus(); }} /> : null}
       <button
         type="button"
         disabled={disabled}
-        aria-label={value ? `${ariaLabel}: ${formatFullDate(value)}` : `${ariaLabel}: no date selected`}
+        aria-label={isRange ? `${ariaLabel}: ${displayValue || "no range selected"}` : value ? `${ariaLabel}: ${formatFullDate(value)}` : `${ariaLabel}: no date selected`}
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-invalid={invalid || undefined}
@@ -155,12 +205,12 @@ export function DatePicker({
       >
         <CalendarIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute" aria-hidden />
         <span
-          className={`min-w-0 flex-1 truncate font-semibold ${size === "field" ? "text-[13px]" : "text-[11.5px]"} ${value ? "text-ink" : "text-mute2"}`}
+          className={`min-w-0 flex-1 truncate font-semibold ${size === "field" ? "text-[13px]" : "text-[11.5px]"} ${displayValue ? "text-ink" : "text-mute2"}`}
         >
-          {value ? formatTriggerDate(value) : placeholder}
+          {displayValue || placeholder}
         </span>
       </button>
-      {invalid ? <p role="alert" className="mt-1 text-[12px] text-accent">{value ? "Choose a date within the allowed range." : "Choose a date."}</p> : null}
+      {invalid ? <p role="alert" className="mt-1 text-[12px] text-accent">{isRange ? "Choose a complete range within the allowed dates." : value ? "Choose a date within the allowed range." : "Choose a date."}</p> : null}
 
       {open && position ? createPortal(
         <div
@@ -193,6 +243,7 @@ export function DatePicker({
             </button>
           </div>
 
+          {isRange ? <p aria-live="polite" className="mb-2 text-[11px] text-mute">{rangeStart ? `Start: ${formatTriggerDate(rangeStart)}. Choose the end date.` : "Choose a start date, then an end date."}</p> : null}
           <div className="grid grid-cols-7 border-b border-line pb-1.5" aria-hidden>
             {WEEKDAYS.map((day) => (
               <span key={day} className="text-center text-[8.5px] font-bold uppercase tracking-[0.08em] text-mute2">
@@ -204,7 +255,9 @@ export function DatePicker({
           <div className="mt-1.5 grid grid-cols-7 gap-0.5" role="grid">
             {monthCells.map((cell, index) => {
               if (!cell) return <span key={`blank-${index}`} aria-hidden className="h-8" />;
-              const isSelected = cell === value;
+              const isEndpoint = isRange && (cell === rangeFrom || cell === rangeTo);
+              const inRange = isRange && Boolean(rangeFrom && rangeTo && cell >= rangeFrom && cell <= rangeTo);
+              const isSelected = isRange ? inRange : cell === value;
               const isToday = cell === today;
               const isDisabled = Boolean((max && cell > max) || (min && cell < min));
               return (
@@ -213,15 +266,16 @@ export function DatePicker({
                   type="button"
                   role="gridcell"
                   disabled={isDisabled}
-                  aria-label={formatFullDate(cell)}
+                  aria-label={`${formatFullDate(cell)}${isRange && cell === rangeFrom ? ", range start" : ""}${isRange && cell === rangeTo ? ", range end" : ""}`}
                   aria-selected={isSelected}
                   aria-current={isToday ? "date" : undefined}
-                  onClick={() => {
-                    change(cell);
-                    setOpen(false);
-                  }}
+                  onClick={() => chooseDate(cell)}
+                  onPointerEnter={() => { if (isRange && rangeStart) setHoverDate(cell); }}
+                  onFocus={() => { if (isRange && rangeStart) setHoverDate(cell); }}
                   className={`flex h-8 items-center justify-center text-[11px] font-bold transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ink ${
-                    isSelected
+                    isEndpoint ? "bg-accent text-paper"
+                      : inRange ? "bg-accent/15 text-ink"
+                      : isSelected
                       ? "bg-ink text-paper"
                       : isToday
                         ? "border-[1.5px] border-accent text-accent hover:bg-accent/8"
@@ -234,16 +288,23 @@ export function DatePicker({
             })}
           </div>
 
-          {!required && value ? <button type="button" onClick={() => { change(""); setOpen(false); }} className="mt-2 min-h-[36px] text-[12px] font-bold text-mute underline">Clear date</button> : null}
+          {!required && selectedValue ? <button type="button" onClick={() => {
+            if (isRange) {
+              const empty = { from: "", to: "" };
+              if (rangeValue === undefined) setInnerRange(empty);
+              onRangeChange?.(empty);
+              setRangeStart(null);
+            } else change("");
+            setOpen(false);
+          }} className="mt-2 min-h-[36px] text-[12px] font-bold text-mute underline">{isRange ? "Clear range" : "Clear date"}</button> : null}
           {today ? (
             <div className="mt-2.5 flex items-center justify-between border-t border-line pt-2.5">
               <span className="text-[9.5px] text-mute">Dates use your gym timezone</span>
               <button
                 type="button"
-                disabled={value === today || Boolean((max && today > max) || (min && today < min))}
+                disabled={(!isRange && value === today) || Boolean((max && today > max) || (min && today < min))}
                 onClick={() => {
-                  change(today);
-                  setOpen(false);
+                  chooseDate(today);
                 }}
                 className="text-[10.5px] font-bold text-accent hover:underline disabled:pointer-events-none disabled:text-mute3"
               >

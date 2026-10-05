@@ -1,5 +1,6 @@
 import { SectionHeading } from "@/components/SectionHeading";
 import type { CreditBreakdownRow } from "../../overview-logic";
+import Link from "next/link";
 
 /**
  * Where this month's credits went, by kind of message. Derived from the same
@@ -50,6 +51,8 @@ export function CreditUsageBreakdown({
           ))}
         </ul>
       )}
+      <Link href="/dashboard/whatsapp?tab=history&record=credits&period=this_month"
+        className="self-start text-[11px] font-semibold text-accent underline underline-offset-2">View credit ledger</Link>
     </div>
   );
 }

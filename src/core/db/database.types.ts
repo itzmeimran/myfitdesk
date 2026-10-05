@@ -1002,6 +1002,7 @@ export type Database = {
           show_plan_usage_widget: boolean;
           hide_financial_amounts: boolean;
           members_page_size: number;
+          whatsapp_history_page_size: number;
           created_at: string;
           updated_at: string;
         };
@@ -1013,6 +1014,7 @@ export type Database = {
           show_plan_usage_widget?: boolean;
           hide_financial_amounts?: boolean;
           members_page_size?: number;
+          whatsapp_history_page_size?: number;
         };
         Update: Partial<Database["public"]["Tables"]["user_preferences"]["Insert"]>;
         Relationships: [];
@@ -1352,6 +1354,9 @@ export type Database = {
           provider_metadata: Record<string, unknown> | null;
           initiated_by: string | null;
           paid_at: string | null;
+          /** migration 0106 — MFD-YYYY-NNNNN, from the platform invoice sequence. */
+          invoice_number: string | null;
+          receipt_claimed_at: string | null;
           created_at: string;
         };
         Insert: {
@@ -1368,6 +1373,8 @@ export type Database = {
           provider_metadata?: Record<string, unknown> | null;
           initiated_by?: string | null;
           paid_at?: string | null;
+          invoice_number?: string | null;
+          receipt_claimed_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["whatsapp_credit_purchases"]["Insert"]>;
         Relationships: [];
@@ -2291,6 +2298,16 @@ export type Database = {
         };
         Returns: string;
       };
+      /** migration 0104 — initial paid membership, with atomic receipt and retries. */
+      sell_membership_with_payment_write: {
+        Args: Database["public"]["Functions"]["sell_membership_write"]["Args"] & {
+          p_payment_amount_minor: number;
+          p_payment_method: string;
+          p_payment_reference: string | null;
+          p_payment_idempotency_key: string;
+        };
+        Returns: { subscription_id: string; payment_id: string; replayed: boolean };
+      };
       /** migration 0067 — pass an explicit group id straight through, or
        * get-or-create the gym's own "General" default group when none is
        * given. */
@@ -2337,6 +2354,12 @@ export type Database = {
           p_amount: number;
         };
         Returns: number;
+      };
+      /** migration 0106 — numbers a succeeded credit purchase from the platform
+       * invoice sequence (idempotent); service role only. */
+      attach_whatsapp_credit_invoice: {
+        Args: { p_purchase_id: string };
+        Returns: string | null;
       };
       /** migration 0065 — service_role only. Status-guarded settlement for
        * a real, Razorpay-verified WhatsApp credit purchase: flips the

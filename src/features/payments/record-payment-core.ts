@@ -1,13 +1,10 @@
 import "server-only";
-import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SessionContext } from "@/core/auth/get-session-context";
 import type { Database } from "@/core/db/database.types";
 import { toMinorUnits } from "@/core/money/format";
-import { attachInvoiceNumber } from "@/features/payments/invoice-number";
-import { deliverPaymentReceipt } from "@/features/payments/receipt-delivery";
+import { recordPaymentEffects } from "@/features/payments/record-payment-effects";
 import { resolvePaidAtInstant } from "@/features/payments/paid-at";
-import { createNotification } from "@/features/notifications/create-notification";
 import { formatMinor } from "@/core/money/format";
 import { AMOUNT_OUT_OF_RANGE, isAcceptableAmountMinor } from "@/core/validation/limits";
 import {
@@ -111,10 +108,8 @@ export type RecordPaymentResult = {
 const DUPLICATE_WINDOW_MINUTES = 15;
 
 /**
- * The actual "insert a payment row" logic, shared by the standalone
- * `recordPayment` action and the combined `sellMembershipWithPayment`
- * action (Add-Member wizard) so the wizard doesn't have to pay for
- * `getSessionContext()` twice to record one payment.
+ * Records a standalone payment. Paid Add-Member sales use the atomic
+ * membership/payment RPC instead, followed by the shared receipt effects.
  */
 export async function recordPaymentCore(
   supabase: SupabaseClient<Database>,
@@ -257,22 +252,29 @@ export async function recordPaymentCore(
   // exceed. Re-checked server-side even though the form already suggests and
   // soft-caps this, since the client can always be bypassed.
   if (!input.renewalIntent && input.subscriptionId) {
-    const { data: term } = await supabase
+    const { data: term, error: termError } = await supabase
       .from("member_subscriptions")
       .select("agreed_price_minor")
       .eq("organization_id", ctx.organization.id)
       .eq("id", input.subscriptionId)
+      .eq("member_id", input.memberId)
+      .is("deleted_at", null)
+      .in("status", ["active", "frozen", "expired"])
       .maybeSingle();
-    if (term) {
-      const { data: paidSoFar } = await supabase.rpc("subscription_paid_minor", {
-        p_subscription_id: input.subscriptionId,
-      });
-      const outstanding = Math.max(0, term.agreed_price_minor - (paidSoFar ?? 0));
-      if (amountMinor > outstanding) {
-        return {
-          error: `Only ${formatMinor(outstanding, currency)} is still owed on this membership — enter that amount or less.`,
-        };
-      }
+    if (termError || !term) {
+      return { error: "Couldn't verify this membership. Reload the member's profile before recording a payment." };
+    }
+    const { data: paidSoFar, error: paidError } = await supabase.rpc("subscription_paid_minor", {
+      p_subscription_id: input.subscriptionId,
+    });
+    if (paidError || paidSoFar === null) {
+      return { error: "Couldn't verify the outstanding balance. Please try again." };
+    }
+    const outstanding = Math.max(0, term.agreed_price_minor - paidSoFar);
+    if (amountMinor > outstanding) {
+      return {
+        error: `Only ${formatMinor(outstanding, currency)} is still owed on this membership — enter that amount or less.`,
+      };
     }
   }
 
@@ -342,25 +344,7 @@ export async function recordPaymentCore(
     return { error: `Couldn't record this payment: ${error.message}` };
   }
 
-  // Numbered only once the row exists — allocating first is what left
-  // gaps in the sequence whenever the insert failed (audit M-1).
-  await attachInvoiceNumber(supabase, data.id, ctx.organization.name);
-
-  await createNotification(supabase, {
-    organizationId: ctx.organization.id,
-    branchId,
-    type: "payment_received",
-    title: "Payment recorded",
-    description: formatMinor(amountMinor, currency),
-    entityType: "payment",
-    entityId: data.id,
-    createdBy: ctx.userId,
-  });
-
-  const organizationId = ctx.organization.id;
-  const gymName = ctx.organization.name;
-  const paymentId = data.id;
-  after(() => deliverPaymentReceipt(supabase, { organizationId, gymName, paymentId }));
+  await recordPaymentEffects(supabase, ctx, { paymentId: data.id, branchId, amountMinor, currency });
 
   return { error: null, paymentId: data.id, membership };
 }

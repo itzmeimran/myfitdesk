@@ -6,6 +6,7 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
 import { DEFAULT_MEMBERS_PAGE_SIZE, isMembersPageSize } from "./member-page-size";
+import { isWhatsAppHistoryPageSize, resolveWhatsAppHistoryPageSize } from "./whatsapp-page-size";
 
 const updateUserPreferencesSchema = z.object({
   bellShowExpiring: z.coerce.boolean(),
@@ -13,6 +14,7 @@ const updateUserPreferencesSchema = z.object({
   showPlanUsageWidget: z.coerce.boolean(),
   hideFinancialAmounts: z.coerce.boolean(),
   membersPageSize: z.coerce.number().int().refine(isMembersPageSize),
+  whatsappHistoryPageSize: z.coerce.number().int().refine(isWhatsAppHistoryPageSize),
 });
 
 export type UpdateUserPreferencesState = { error: string | null; ok?: boolean };
@@ -43,19 +45,21 @@ export async function updateUserPreferences(
   _prev: UpdateUserPreferencesState,
   formData: FormData,
 ): Promise<UpdateUserPreferencesState> {
+  const ctx = await getSessionContext();
   const parsed = updateUserPreferencesSchema.safeParse({
     bellShowExpiring: formData.get("bellShowExpiring") === "on",
     bellShowPendingPayments: formData.get("bellShowPendingPayments") === "on",
     showPlanUsageWidget: formData.get("showPlanUsageWidget") === "on",
     hideFinancialAmounts: formData.get("hideFinancialAmounts") === "on",
     membersPageSize: formData.get("membersPageSize") ?? DEFAULT_MEMBERS_PAGE_SIZE,
+    // Older mobile forms do not send this new preference; preserve it.
+    whatsappHistoryPageSize: formData.get("whatsappHistoryPageSize") ?? resolveWhatsAppHistoryPageSize(ctx.preferences.whatsappHistoryPageSize),
   });
 
   if (!parsed.success) {
     return { error: "Check the form and try again." };
   }
 
-  const ctx = await getSessionContext();
   const supabase = await createClient();
 
   const base = {
@@ -72,6 +76,7 @@ export async function updateUserPreferences(
         ...base,
         hide_financial_amounts: parsed.data.hideFinancialAmounts,
         members_page_size: parsed.data.membersPageSize,
+        whatsapp_history_page_size: parsed.data.whatsappHistoryPageSize,
       },
       { onConflict: "user_id" },
     );

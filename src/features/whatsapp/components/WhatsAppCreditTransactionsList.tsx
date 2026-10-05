@@ -1,9 +1,10 @@
 import { formatMinor } from "@/core/money/format";
 import type { WhatsAppCreditTransaction } from "@/features/whatsapp/credits";
+import { CreditInvoiceLink } from "./CreditInvoiceLink";
 
 const REASON_LABEL: Record<WhatsAppCreditTransaction["reason"], string> = {
   purchase: "Credits purchased",
-  consumption: "Message credits reserved",
+  consumption: "Message credits used",
   adjustment: "Adjustment",
   refund: "Failed message credits refunded",
 };
@@ -15,9 +16,11 @@ const REASON_LABEL: Record<WhatsAppCreditTransaction["reason"], string> = {
  * a bank statement does: money/credits IN (a purchase, or a positive
  * adjustment) vs. credits OUT (a message consuming the balance).
  */
-export function WhatsAppCreditTransactionsList({ transactions }: { transactions: WhatsAppCreditTransaction[] }) {
+export function WhatsAppCreditTransactionsList({ transactions, emptyMessage = "No WhatsApp credit activity yet." }: {
+  transactions: WhatsAppCreditTransaction[]; emptyMessage?: string;
+}) {
   if (transactions.length === 0) {
-    return <p className="border-[1.5px] border-line px-3 py-4 text-center text-[12px] text-mute">No WhatsApp credit activity yet.</p>;
+    return <p className="border-[1.5px] border-line px-3 py-4 text-center text-[12px] text-mute">{emptyMessage}</p>;
   }
 
   return (
@@ -38,6 +41,7 @@ export function WhatsAppCreditTransactionsList({ transactions }: { transactions:
                 })}
                 {tx.amountMinor !== null ? ` · ${formatMinor(tx.amountMinor, tx.currency ?? "INR")}` : ""}
               </span>
+              {tx.purchaseId ? <CreditInvoiceLink purchaseId={tx.purchaseId} /> : null}
             </div>
             <div className="flex flex-shrink-0 flex-col items-end gap-0.5">
               <span

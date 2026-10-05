@@ -33,6 +33,8 @@ The user confirmed on 2026-10-01 that this repository uses serial migration numb
 - `0097` is assigned to half-yearly platform AutoPay (monthly interval 6). Do not reuse it; leave already-applied 0095/0096 unchanged.
 - `0098` is assigned to platform AutoPay service-role schema permissions. Inspect migrations and apply scripts before allocating further numbers.
 - `0101` is assigned to event-driven platform AutoPay dispatch and idle timer shutdown. Do not reuse it; inspect migrations and apply scripts before allocating further numbers.
+- `0105` is assigned to the personal WhatsApp History page-size preference. Do not reuse it; inspect migrations and apply scripts before allocating further numbers.
+- `0104` is assigned to atomic initial membership/payment recording. Do not reuse it; inspect migrations and apply scripts before allocating further numbers.
 - Update test/documentation references and delivered SQL copies when renaming an unapplied migration. Do not rename already-applied historical migrations or edit remote migration history as part of a naming cleanup.
 - Supabase CLI generates timestamp names by default; rename a newly generated, unapplied file to the repository's serial convention before handing it off. Check prerequisites when a folder contains historical timestamp exceptions.
 

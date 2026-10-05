@@ -30,7 +30,7 @@ import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 export default async function WhatsAppPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; branch?: string } & MessageHistorySearchParams>;
+  searchParams: Promise<{ tab?: string; branch?: string; purchasePage?: string } & MessageHistorySearchParams>;
 }) {
   const params = await searchParams;
   const ctx = await getSessionContext(resolveBranchParam(params));
@@ -55,12 +55,14 @@ export default async function WhatsAppPage({
       />
 
       {tab === "overview" ? (
-        <OverviewTab organizationId={ctx.organization.id} timezone={ctx.organization.default_timezone} />
+        <OverviewTab organizationId={ctx.organization.id} timezone={ctx.organization.default_timezone}
+          purchasePage={Math.max(1, Number.parseInt(params.purchasePage ?? "1", 10) || 1)} />
       ) : tab === "history" ? (
         <MessageHistoryTab
           organizationId={ctx.organization.id}
           timeZone={ctx.organization.default_timezone}
           params={params}
+          preferredPageSize={ctx.preferences.whatsappHistoryPageSize}
         />
       ) : tab === "automations" ? (
         <AutomationsTab organizationId={ctx.organization.id} />

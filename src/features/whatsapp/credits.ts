@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { isMissingColumnError, isMissingFunctionError, isMissingTableError } from "@/core/db/missing-table";
+import { scheduleWhatsAppCreditReceipt } from "@/features/whatsapp/credit-receipt";
 
 export type WhatsAppMessageCategory = "utility" | "marketing" | "authentication";
 
@@ -208,6 +209,9 @@ export type WhatsAppCreditTransaction = {
    * consumption/adjustment row, which has no money behind it. */
   amountMinor: number | null;
   currency: string | null;
+  /** The settled purchase behind a 'purchase' row — what the invoice
+   * download is keyed on. Null for every other kind of row. */
+  purchaseId: string | null;
 };
 
 /** The credit ledger, newest first — what the WhatsApp settings page shows
@@ -223,7 +227,7 @@ export async function listWhatsAppCreditTransactions(
 ): Promise<WhatsAppCreditTransaction[]> {
   const { data, error } = await supabase
     .from("whatsapp_credit_transactions")
-    .select("id, delta, reason, balance_after, created_at, whatsapp_credit_purchases(amount_minor, currency)")
+    .select("id, delta, reason, balance_after, created_at, purchase_id, whatsapp_credit_purchases(amount_minor, currency)")
     .eq("organization_id", organizationId)
     .order("created_at", { ascending: false })
     .limit(limit);
@@ -245,6 +249,7 @@ export async function listWhatsAppCreditTransactions(
       createdAt: row.created_at,
       amountMinor: purchase?.amount_minor ?? null,
       currency: purchase?.currency ?? null,
+      purchaseId: row.reason === "purchase" ? row.purchase_id : null,
     };
   });
 }
@@ -297,6 +302,11 @@ export async function settleWhatsAppCreditPurchase(
       .maybeSingle();
     return existing ? { outcome: "already_settled" } : { outcome: "not_found" };
   }
+
+  // Email the owner their receipt, with the invoice attached. Scheduled for
+  // after the response, claimed at-most-once, and it never throws — see
+  // credit-receipt.ts.
+  await scheduleWhatsAppCreditReceipt(supabase, input.purchaseId, row.balance ?? null);
 
   return { outcome: "settled", balance: row.balance ?? 0, credits: row.credits ?? 0 };
 }

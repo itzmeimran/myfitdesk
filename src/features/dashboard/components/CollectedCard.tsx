@@ -69,6 +69,8 @@ export function CollectedCard({
   currency,
   pendingMinor,
   pendingCount,
+  dueMinor,
+  dueCount,
   refundedMinor,
   spentMinor,
   expenseCount,
@@ -80,6 +82,8 @@ export function CollectedCard({
   currency: string;
   pendingMinor: number;
   pendingCount: number;
+  dueMinor: number;
+  dueCount: number;
   /** Already subtracted from `collectedMinor`; shown so a month that moved
    * because of a refund says so instead of quietly shrinking. */
   refundedMinor: number;
@@ -92,9 +96,8 @@ export function CollectedCard({
   reportsHref: string;
   /** This viewer's saved preference (migration 0070), not a fresh default. */
   initialHidden: boolean;
-  /** P3.3: "Chase dues" opens the Payments screen already filtered to
-   * `pending_confirmation` rows (`?dues=1`), not the full transaction
-   * history — see the Payments page's `duesOnly` handling. */
+  /** "Chase dues" opens unpaid memberships and payments awaiting
+   * confirmation (`?dues=1`) on the Payments screen. */
   duesHref: string;
 }) {
   const [hidden, setHidden] = useState(initialHidden);
@@ -107,10 +110,12 @@ export function CollectedCard({
     });
   };
 
-  const hasDues = pendingCount > 0;
-  const pendingText = hasDues
-    ? `${hidden ? MASK : formatMinor(pendingMinor, currency)} pending · ${pendingCount} payment${pendingCount === 1 ? "" : "s"}`
-    : null;
+  const hasDues = dueCount > 0 || pendingCount > 0;
+  const pendingText = dueCount > 0
+    ? `${hidden ? MASK : formatMinor(dueMinor, currency)} due · ${dueCount} membership${dueCount === 1 ? "" : "s"}`
+    : pendingCount > 0
+      ? `${hidden ? MASK : formatMinor(pendingMinor, currency)} awaiting confirmation · ${pendingCount} payment${pendingCount === 1 ? "" : "s"}`
+      : null;
 
   const hasExpenses = expenseCount > 0;
   const netMinor = collectedMinor - spentMinor;
