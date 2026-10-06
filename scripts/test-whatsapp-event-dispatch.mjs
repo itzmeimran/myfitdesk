@@ -258,7 +258,14 @@ assert.equal((await stats(orgB)).sent,0,'aggregate cannot reveal another tenant'
 assert.equal((await row('select whatsapp_queue_health($1) health',[orgA])).health.backlog,1);
 assert.equal((await row('select whatsapp_queue_health($1) health',[orgB])).health.backlog,0,'queue health observes the same RLS');
 await exec('reset role');
-await exec(readFileSync(new URL('../supabase/apply/0108_verify.sql',import.meta.url),'utf8'));
+const verification = (await db.query(readFileSync(new URL('../supabase/apply/0108_verify.sql',import.meta.url),'utf8'))).rows[0].verification;
+assert.equal(verification.scheduled_jobs.length,4,'all scheduled jobs appear in one verification result');
+assert.equal(verification.dispatch_state.length,3,'all dispatch lanes appear in one verification result');
+assert.equal(verification.triggers.length,6);
+assert.equal(verification.private_table_security.length,2);
+assert(verification.private_table_security.every(table=>table.relrowsecurity));
+assert.equal(verification.permissions.length,7);
+assert.equal(new Set(verification.indexes.map(index=>index.indexname)).size,verification.indexes.length,'indexes are listed once');
 await exec(readFileSync(new URL('../supabase/apply/0108_rollback_dispatch.sql',import.meta.url),'utf8'));
 assert.equal((await row("select count(*) n from cron.job where active and schedule='* * * * *'")).n,3);
 await exec(readFileSync(new URL('../supabase/apply/0108_resume_dispatch.sql',import.meta.url),'utf8'));
