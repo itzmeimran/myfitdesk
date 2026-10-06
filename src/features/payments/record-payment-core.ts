@@ -212,9 +212,15 @@ export async function recordPaymentCore(
   // Cash, UPI, card and bank transfer therefore all create the term now.
   // Gateway-created rows use a separate workflow and may still be pending.
   let createdSubscriptionId: string | null = null;
+  let supersededByRenewal: { id: string; priorStatus: "active" | "frozen" | "expired" | "cancelled" }[] = [];
   let membership: RecordPaymentResult["membership"];
 
   if (input.renewalIntent) {
+    // Checked BEFORE the term exists, so an over-sized amount never leaves a
+    // membership (or a cancelled one) behind to clean up.
+    const capError = await renewalAmountCapError(supabase, ctx, input.renewalIntent, amountMinor, currency);
+    if (capError) return { error: capError };
+
     const intent = input.renewalIntent;
     const renewal = await renewMembershipCore(supabase, ctx, {
       memberId: input.memberId,
@@ -235,6 +241,7 @@ export async function recordPaymentCore(
     }
 
     createdSubscriptionId = renewal.subscriptionId;
+    supersededByRenewal = renewal.supersededTerms;
     membership = {
       state: "created",
       subscriptionId: renewal.subscriptionId,
@@ -331,6 +338,22 @@ export async function recordPaymentCore(
         };
       }
     }
+    // "Switch now" cancelled live terms to make room for the one just
+    // removed. Without the payment those days were given up for nothing, so
+    // they go back — after the new term is gone, or the two would overlap.
+    if (supersededByRenewal.length > 0) {
+      const restored = await restoreSupersededTerms(supabase, ctx.organization.id, supersededByRenewal);
+      if (!restored) {
+        console.error(
+          `recordPaymentCore: couldn't restore memberships ${supersededByRenewal.map((t) => t.id).join(", ")} for member ${input.memberId} after a failed payment insert`,
+        );
+        return {
+          error:
+            `Couldn't record this payment (${error.message}), and the member's previous membership couldn't be put back automatically. ` +
+            "Check their memberships before trying again — they may currently have none.",
+        };
+      }
+    }
     if (error.code === "23505") {
       const { data: alreadyRecorded } = await supabase
         .from("payments")
@@ -347,4 +370,70 @@ export async function recordPaymentCore(
   await recordPaymentEffects(supabase, ctx, { paymentId: data.id, branchId, amountMinor, currency });
 
   return { error: null, paymentId: data.id, membership };
+}
+
+/**
+ * A renewal can't collect more than the membership costs: the package price,
+ * plus GST when the plan charges it. The form enforces this too; this is the
+ * copy a client can't bypass. A payment toward an existing term is capped
+ * separately below (against that term's outstanding balance), and an untied
+ * payment has no total to exceed.
+ *
+ * Stays silent whenever the ceiling can't be established — a price that
+ * doesn't parse (sellMembershipCore rejects those with a better message), a
+ * free membership, or a plan lookup that failed — rather than refusing money
+ * on the strength of a figure this function isn't sure of.
+ */
+async function renewalAmountCapError(
+  supabase: SupabaseClient<Database>,
+  ctx: SessionContext,
+  intent: PaymentRenewalIntent,
+  amountMinor: number,
+  currency: string,
+): Promise<string | null> {
+  const priceMinor = toMinorUnits(intent.priceRupees);
+  if (priceMinor === null || priceMinor <= 0) return null;
+
+  let gstMinor = 0;
+  if (intent.planId) {
+    const { data: plan, error } = await supabase
+      .from("membership_plans")
+      .select("gst_enabled, gst_percent")
+      .eq("organization_id", ctx.organization.id)
+      .eq("id", intent.planId)
+      .maybeSingle();
+    if (error) return null;
+    if (plan?.gst_enabled) {
+      const percent = Number(plan.gst_percent ?? ctx.organization.gst_default_percent ?? 0);
+      if (Number.isFinite(percent) && percent > 0) gstMinor = Math.round((priceMinor * percent) / 100);
+    }
+  }
+
+  const payableMinor = priceMinor + gstMinor;
+  if (amountMinor > payableMinor) {
+    return `Only ${formatMinor(payableMinor, currency)} is payable for this membership — enter that amount or less.`;
+  }
+  return null;
+}
+
+/** Puts terms that a failed renewal cancelled back to the status they had.
+ * Only touches a row that is still `cancelled`, so it can never overwrite a
+ * change somebody else made in the meantime. True when every one came back. */
+async function restoreSupersededTerms(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  terms: { id: string; priorStatus: "active" | "frozen" | "expired" | "cancelled" }[],
+): Promise<boolean> {
+  let allRestored = true;
+  for (const term of terms) {
+    const { data, error } = await supabase
+      .from("member_subscriptions")
+      .update({ status: term.priorStatus })
+      .eq("organization_id", organizationId)
+      .eq("id", term.id)
+      .eq("status", "cancelled")
+      .select("id");
+    if (error || !data || data.length === 0) allRestored = false;
+  }
+  return allRestored;
 }

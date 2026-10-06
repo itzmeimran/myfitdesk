@@ -14,6 +14,9 @@ export type PaymentPlanOption = {
   id: string;
   name: string;
   groupName?: string | null;
+  /** The plan group a term of this plan lands in — what scopes "Switch
+   * immediately" (a Zumba term is never ended by a Main Gym switch). */
+  groupId?: string | null;
   durationDays: number;
   listPriceMinor: number;
   currency: string;
@@ -29,6 +32,7 @@ export type PaymentTermOption = {
   id: string;
   planId: string | null;
   planName: string;
+  groupId?: string | null;
   startDate: string;
   endDate: string;
   status: string;
@@ -142,6 +146,7 @@ export async function getMemberPaymentContext(
       id: s.id,
       planId: s.plan_id,
       planName: s.plan_name_snapshot,
+      groupId: s.group_id,
       startDate: s.start_date,
       endDate: s.end_date,
       status: s.status,
@@ -175,6 +180,7 @@ export async function getMemberPaymentContext(
       id: p.id,
       name: p.name,
       groupName: p.group_name,
+      groupId: p.group_id,
       durationDays: p.duration_days,
       listPriceMinor: p.list_price_minor,
       currency: p.currency,

@@ -72,6 +72,10 @@ export type SellMembershipResult =
       branchId: string;
       paymentId?: string;
       replayed?: boolean;
+      /** Terms this sale cancelled, with the status each one had, so a caller
+       * that goes on to fail (the payment insert behind a renewal) can put
+       * them back. Empty when nothing was superseded. */
+      supersededTerms: { id: string; priorStatus: "active" | "frozen" | "expired" | "cancelled" }[];
     };
 
 /**
@@ -259,6 +263,10 @@ export async function sellMembershipCore(
   }
 
   const supersededIds = superseded.map((s) => s.id);
+  // Read BEFORE the write: this is what a caller needs to put each term back
+  // if something later fails, and it must be the status the term had, not
+  // whatever it holds once this sale has cancelled it.
+  const supersededTerms = superseded.map((s) => ({ id: s.id, priorStatus: s.status }));
   const write = await writeMembershipAtomically(supabase, {
     organizationId: ctx.organization.id,
     memberId: input.memberId,
@@ -298,7 +306,18 @@ export async function sellMembershipCore(
     organization: ctx.organization,
   });
 
-  return { error: null, subscriptionId: write.subscriptionId, endDate, agreedPriceMinor, currency, planNameSnapshot, branchId, paymentId: write.paymentId, replayed: write.replayed };
+  return {
+    error: null,
+    subscriptionId: write.subscriptionId,
+    endDate,
+    agreedPriceMinor,
+    currency,
+    planNameSnapshot,
+    branchId,
+    paymentId: write.paymentId,
+    replayed: write.replayed,
+    supersededTerms,
+  };
 }
 
 type AtomicWriteInput = {

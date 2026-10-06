@@ -495,6 +495,89 @@ await test("renewMembershipCore never trusts a client-supplied start date while 
   assert.equal(result.basis, "extend");
 });
 
+// ── Audit: switch-now compensation and the renewal amount cap ─────────────
+
+const cashRenewal = (amountRupees, intent = {}) => ({
+  memberId: MEMBER,
+  subscriptionId: null,
+  amountRupees,
+  method: "cash",
+  reference: null,
+  paidAtDate: TODAY,
+  confirmDuplicate: true,
+  renewalIntent: renewalIntent(intent),
+});
+
+await test("a failed payment insert after switch-now puts the cancelled membership back", async () => {
+  const supabase = seed({ terms: [liveTerm(TODAY, addDays(TODAY, 29))] });
+  supabase.db.failNextInsert.payments = { code: "XX000", message: "connection lost" };
+
+  const result = await recordPaymentCore(supabase, ctx, cashRenewal("2800.00", { mode: "now", confirmSupersede: true }));
+
+  assert.match(result.error ?? "", /connection lost/);
+  // The new term is gone AND the one it displaced is live again: the member
+  // is exactly where they started, with no payment recorded.
+  assert.equal(supabase.db.tables.payments.length, 0);
+  assert.equal(supabase.db.tables.member_subscriptions.length, 1);
+  assert.equal(supabase.db.tables.member_subscriptions[0].id, "sub-live");
+  assert.equal(supabase.db.tables.member_subscriptions[0].status, "active");
+});
+
+await test("a restore only touches a term that is still cancelled", async () => {
+  const supabase = seed({ terms: [liveTerm(TODAY, addDays(TODAY, 29), { status: "frozen" })] });
+  supabase.db.failNextInsert.payments = { code: "XX000", message: "connection lost" };
+  // A frozen term blocks chaining but not switch-now; it must come back frozen, not active.
+  const result = await recordPaymentCore(supabase, ctx, cashRenewal("2800.00", { mode: "now", confirmSupersede: true }));
+  assert.match(result.error ?? "", /connection lost/);
+  assert.equal(supabase.db.tables.member_subscriptions[0].status, "frozen");
+});
+
+await test("a renewal cannot collect more than the package price, and writes nothing", async () => {
+  const end = addDays(TODAY, 10);
+  const supabase = seed({ terms: [liveTerm(addDays(TODAY, -19), end)] });
+  const result = await recordPaymentCore(supabase, ctx, cashRenewal("2801.00"));
+  assert.match(result.error ?? "", /Only .*2,800.* is payable/);
+  assert.equal(supabase.db.tables.payments.length, 0);
+  assert.equal(supabase.db.tables.member_subscriptions.length, 1);
+});
+
+await test("an over-sized switch-now amount is refused before anything is cancelled", async () => {
+  const supabase = seed({ terms: [liveTerm(TODAY, addDays(TODAY, 29))] });
+  const result = await recordPaymentCore(supabase, ctx, cashRenewal("9000.00", { mode: "now", confirmSupersede: true }));
+  assert.match(result.error ?? "", /is payable/);
+  assert.equal(supabase.db.tables.member_subscriptions[0].status, "active");
+  assert.equal(supabase.db.tables.payments.length, 0);
+});
+
+await test("a part payment on a renewal is accepted and buys the whole term", async () => {
+  const end = addDays(TODAY, 10);
+  const supabase = seed({ terms: [liveTerm(addDays(TODAY, -19), end)] });
+  const result = await recordPaymentCore(supabase, ctx, cashRenewal("1000.00"));
+  assert.equal(result.error, null);
+  assert.equal(result.membership.state, "created");
+  assert.equal(supabase.db.tables.payments[0].amount_minor, 100000);
+  const created = supabase.db.tables.member_subscriptions.find((t) => t.id === result.membership.subscriptionId);
+  assert.equal(created.agreed_price_minor, 280000);
+});
+
+await test("a GST plan's ceiling is price + GST, and not a paisa more", async () => {
+  const end = addDays(TODAY, 10);
+  const build = () => {
+    const supabase = seed({ terms: [liveTerm(addDays(TODAY, -19), end)] });
+    Object.assign(supabase.db.tables.membership_plans[0], { gst_enabled: true, gst_percent: 18 });
+    return supabase;
+  };
+  // 2800 + 18% = 3304
+  const ok = build();
+  const accepted = await recordPaymentCore(ok, ctx, cashRenewal("3304.00"));
+  assert.equal(accepted.error, null);
+
+  const over = build();
+  const refused = await recordPaymentCore(over, ctx, cashRenewal("3304.01"));
+  assert.match(refused.error ?? "", /3,304.* is payable/);
+  assert.equal(over.db.tables.payments.length, 0);
+});
+
 // ── Report ────────────────────────────────────────────────────────────────
 
 for (const { name, error } of failures) {

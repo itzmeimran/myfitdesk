@@ -5910,6 +5910,44 @@ component, in waves. **Accent fill is the canonical primary** (owner decision).
 - **Trap:** never run `next build` while `next dev` is running in the same folder — they share
   `.next`, and the dev server's cached modules go stale ("`buttonClasses` is not a function").
 
+### Add Payment flow audit and rebuild (2026-10-06, no migration)
+
+`RecordPaymentForm` (used by the member page's "Record payment" and the global "Add payment" sheet) was
+audited and rebuilt; the server action's signature is unchanged, so the Android `payments.record` route is
+unaffected.
+
+- **Rules live in `features/payments/payment-form-logic.ts`** (pure, tested: `npm run test:payment-form`,
+  51 tests) - validation, per-method reference fields, balance maths, CTA/summary wording, and what a
+  "Switch immediately" would end. Components only render its output. The server still re-checks everything.
+- **One member card** (with "Change" when reached via global search), a compact current-membership block,
+  and a payment-purpose list that disables "Pay existing membership" when nothing is owing
+  ("Fully paid - no balance due"). Cancelled terms are no longer offered as payable.
+- **Amount block**: package price (+GST), editable "Amount received", live balance. Refuses empty, <=0,
+  malformed, and more than payable. "Use full X" resets to the suggestion (and re-enables the GST breakdown).
+- **Reference field depends on method**: none for cash; required for UPI, bank transfer and cheque; optional
+  for card/other. **Web form only** - the server does not require one because the Android app calls the same
+  action without it.
+- **Switch immediately never submits on this screen's say-so.** The first submit goes with no consent and
+  writes nothing; the server answers with exactly which memberships would end, shown in a dialog; only
+  "Confirm switch" sends the consenting request. Consent is tied to that server response and to the
+  package/date/mode, so it cannot outlive the submission it was given for.
+- **Server (`record-payment-core.ts`)**: a renewal's amount is capped at package price + GST *before* any
+  membership is created; and if the payment insert fails after a switch-now, the cancelled terms are restored
+  (after the just-created term is deleted). `sellMembershipCore`/`renewMembershipCore` now return
+  `supersededTerms` for this. Still compensation, **not** one transaction - see the concerns below.
+- `Sheet`: Escape now closes only the topmost open sheet (a confirmation stacked on a form used to close both).
+- **Open concerns, deliberately not changed**: (1) renewal + payment is not atomic - a Postgres function like
+  `sell_membership_with_payment_write` (0104) extended for supersede/paid_at/GST would be; (2) the "membership
+  created" notification/email fires before the payment insert, so a failed payment can leave one behind;
+  (3) balance on a GST plan is computed against the ex-GST agreed price, so GST on a later balance payment is
+  not handled; (4) 4 tests in `test:payment-flow` (end-date expectations) are stale since the cut-to-cut date
+  commit. That suite also cannot start on this machine's Node 22.17 (supabase-js loader crash); it was run
+  here with a scratch hook that stubs `@supabase/supabase-js` and `@supabase/ssr`.
+- **Verified**: tsc, eslint (0 errors), 51/51 form-logic tests, 17/21 flow tests (the 6 added here pass; the 4
+  failures are the stale ones above), and the form driven in the Browser pane against fixture contexts at
+  1280, 768 and 375 (no overflow; full switch round trip with a fake action; double-submit burst = one
+  submission). **Not verified**: a real signed-in session writing real payments, and `next build`.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

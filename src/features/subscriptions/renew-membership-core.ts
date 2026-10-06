@@ -60,6 +60,8 @@ export type RenewMembershipResult =
       agreedPriceMinor: number;
       currency: string;
       planNameSnapshot: string;
+      /** Terms a `now` renewal cancelled — see SellMembershipResult. */
+      supersededTerms: { id: string; priorStatus: "active" | "frozen" | "expired" | "cancelled" }[];
     };
 
 /**
@@ -161,6 +163,7 @@ export async function renewMembershipCore(
     agreedPriceMinor: result.agreedPriceMinor,
     currency: result.currency,
     planNameSnapshot: result.planNameSnapshot,
+    supersededTerms: result.supersededTerms,
   };
 }
 

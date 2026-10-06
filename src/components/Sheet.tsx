@@ -4,6 +4,11 @@ import { useEffect, useRef } from "react";
 import { CancelIcon, NextIcon, type IconType } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
+/** Open sheets, oldest first. Escape closes only the last one, so a
+ * confirmation stacked on top of a form dismisses itself rather than also
+ * throwing away the form underneath. */
+const openSheetStack: object[] = [];
+
 /** The design's bottom-sheet primitive: a dark backdrop + a panel sliding up
  * from the screen bottom, with an eyebrow/title header and a close button.
  * Every modal-style flow in the app (Create plan, Renew, Remind, Receipt,
@@ -36,13 +41,17 @@ export function Sheet({
   // sheet's own panel stays scrollable via its `overflow-y-auto` below.
   useEffect(() => {
     if (!open) return;
+    const token = {};
+    openSheetStack.push(token);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && openSheetStack[openSheetStack.length - 1] === token) onClose();
     };
     document.addEventListener("keydown", handleKeyDown);
     return () => {
+      const at = openSheetStack.indexOf(token);
+      if (at !== -1) openSheetStack.splice(at, 1);
       document.body.style.overflow = previousOverflow;
       document.removeEventListener("keydown", handleKeyDown);
     };

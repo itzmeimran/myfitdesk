@@ -254,7 +254,7 @@ export function AddPaymentGlobalSheet({
         open={open && !wizardOpen}
         onClose={close}
         eyebrow="Payment"
-        title={selected ? selected.name : "Add payment"}
+        title="Add payment"
         maxHeightClassName="max-h-[92%]"
       >
         {!selected ? (
@@ -343,36 +343,39 @@ export function AddPaymentGlobalSheet({
           <p className="py-6 text-center text-[12px] text-mute">Loading…</p>
         ) : (
           <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2.5 border-[1.5px] border-line px-3 py-2.5">
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="truncate text-[13px] font-bold">{selected.name}</span>
-                <span className="text-[10.5px] text-mute">{selected.phone ?? "no phone"}</span>
-              </span>
-              <Button
-                variant="text"
-                size="sm"
-                icon={RefreshIcon}
-                onClick={() => {
+            {context ? (
+              <RecordPaymentForm
+                context={context}
+                // The form's own member card carries "Change" — there is one
+                // card for the member, not this sheet's plus the form's.
+                onChangeMember={() => {
                   setSelected(null);
                   setContext(null);
                   setContextError(null);
                 }}
-              >
-                Change
-              </Button>
-            </div>
-            {context ? (
-              <RecordPaymentForm
-                context={context}
                 onSuccess={() => {
                   router.refresh();
                   close();
                 }}
               />
             ) : (
-              <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
-                {contextError ?? "Couldn't load this member."}
-              </p>
+              <div className="flex flex-col items-start gap-2">
+                <p className="w-full border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
+                  {contextError ?? "Couldn't load this member."}
+                </p>
+                <Button
+                  variant="text"
+                  size="sm"
+                  icon={RefreshIcon}
+                  onClick={() => {
+                    setSelected(null);
+                    setContext(null);
+                    setContextError(null);
+                  }}
+                >
+                  Choose another member
+                </Button>
+              </div>
             )}
           </div>
         )}
