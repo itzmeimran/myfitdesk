@@ -10,7 +10,7 @@ export type RealtimeInvalidationSubscription = { table: string; filter: string }
  * Subscribes to one or more tables' changes (RLS-scoped, via the browser
  * client — same access a user already has) and refreshes the current route
  * when something changes, so a payment/membership recorded from another tab
- * or device shows up without a manual reload. Debounced slightly so a burst
+ * or device shows up without a manual reload. Coalesced so a burst
  * of changes (e.g. a CSV import, or two tables changing in the same
  * transaction) triggers one refresh, not several.
  *
@@ -42,6 +42,23 @@ export function useRealtimeInvalidation(subscriptions: RealtimeInvalidationSubsc
     const supabase = createClient();
     let channel: ReturnType<typeof supabase.channel> | null = null;
     let cancelled = false;
+    let dirty = false;
+    let nextRefreshAt = 0;
+    const scheduleRefresh = () => {
+      if (cancelled || !dirty || document.visibilityState !== "visible" || debounceRef.current) return;
+      // An active campaign/import can emit hundreds of row changes. Keep the
+      // page live at most once per 5s, with a quick first update. Hidden tabs
+      // keep a dirty flag and refresh once when the user returns.
+      debounceRef.current = setTimeout(() => {
+        debounceRef.current = null;
+        if (cancelled || document.visibilityState !== "visible") return;
+        dirty = false;
+        nextRefreshAt = Date.now() + 5_000;
+        router.refresh();
+      }, Math.max(400, nextRefreshAt - Date.now()));
+    };
+    const onVisible = () => scheduleRefresh();
+    document.addEventListener("visibilitychange", onVisible);
 
     // The realtime socket's auth token is resolved from the session via an
     // async callback, not available the instant the client is constructed.
@@ -60,8 +77,8 @@ export function useRealtimeInvalidation(subscriptions: RealtimeInvalidationSubsc
       const topic = `rt:${key}`;
       let built = supabase.channel(topic);
       const onChange = () => {
-        if (debounceRef.current) clearTimeout(debounceRef.current);
-        debounceRef.current = setTimeout(() => router.refresh(), 400);
+        dirty = true;
+        scheduleRefresh();
       };
       for (const { table, filter } of subscriptions) {
         built = built.on("postgres_changes", { event: "*", schema: "public", table, filter }, onChange);
@@ -72,6 +89,8 @@ export function useRealtimeInvalidation(subscriptions: RealtimeInvalidationSubsc
     return () => {
       cancelled = true;
       if (debounceRef.current) clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+      document.removeEventListener("visibilitychange", onVisible);
       if (channel) void supabase.removeChannel(channel);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` stands in for `subscriptions`

@@ -33,9 +33,8 @@ export const RECENT_FAILURE_WINDOW_HOURS = 72;
  * (amber). */
 export const MANY_FAILURES = 3;
 
-/** The queue worker is invoked every minute by pg_cron (migration 0085), so
- * a quarter of an hour of silence is fifteen missed runs — a real outage,
- * not jitter. */
+/** Warn about silence only while messages are waiting. Idle workers need no
+ * heartbeat in the event-driven architecture (0108). */
 export const QUEUE_WORKER_STALE_MS = 15 * 60_000;
 
 /** The expiry discovery scan runs once a day; 30h is a full day plus slack
@@ -331,8 +330,8 @@ export type OverviewSignals = {
     /** YYYY-MM-DD in the gym's timezone — where History should open. */
     lastFailedDate: string | null;
   } | null;
-  queue: { backlog: number } | null;
-  /** Platform-wide per-minute worker. */
+  queue: { backlog: number; oldestDueAt?: string | null } | null;
+  /** Platform-wide worker, invoked when there is due work. */
   worker: { lastRunAt: string | null } | null;
   /** `expected` = the gym has a scheduled expiry reminder switched on. */
   expiryScan: { expected: boolean; lastRunAt: string | null } | null;
@@ -360,6 +359,16 @@ function historyHref(status: string, date: string | null): string {
 export function workerIsStale(worker: OverviewSignals["worker"], now: Date): boolean {
   const age = ageMs(worker?.lastRunAt ?? null, now);
   return age !== null && age > QUEUE_WORKER_STALE_MS;
+}
+
+function queueIsStalled(queue: OverviewSignals["queue"], worker: OverviewSignals["worker"], now: Date): boolean {
+  if (!queue || queue.backlog === 0) return false;
+  if (queue.oldestDueAt !== undefined) {
+    const age = ageMs(queue.oldestDueAt, now);
+    return age !== null && age > QUEUE_WORKER_STALE_MS;
+  }
+  // Before 0108, use the available legacy heartbeat signal.
+  return workerIsStale(worker, now);
 }
 
 function scanIsOverdue(scan: OverviewSignals["expiryScan"], now: Date): boolean {
@@ -428,13 +437,13 @@ export function buildAttentionItems(signals: OverviewSignals): AttentionItem[] {
     });
   }
 
-  if (connected && workerIsStale(worker, now)) {
+  if (connected && queueIsStalled(queue, worker, now)) {
     const backlog = queue?.backlog ?? 0;
     items.push({
       id: "worker-stopped",
       tone: "bad",
       title: backlog > 0 ? `${plural(backlog, "message")} waiting to send` : "Automatic sending isn't running",
-      detail: `It last ran ${relativeTime(worker!.lastRunAt!, now)}.`,
+      detail: "Messages are taking longer than expected to send.",
       action: backlog > 0 ? { label: "View messages", href: historyHref("queued", null) } : null,
     });
   }
@@ -532,15 +541,15 @@ export function buildSystemStatus(signals: OverviewSignals): SystemStatus {
     };
   } else if (!worker || !worker.lastRunAt) {
     automationStep = { key: "automation", label: "Automation ready", tone: "unknown", detail: "Waiting for the first automatic check." };
-  } else if (workerIsStale(worker, now)) {
+  } else if (queueIsStalled(queue, worker, now)) {
     automationStep = {
       key: "automation",
       label: "Automation not running",
       tone: "bad",
-      detail: `Last checked ${relativeTime(worker.lastRunAt, now)}.`,
+      detail: "Messages are taking longer than expected to send.",
     };
   } else {
-    automationStep = { key: "automation", label: "Automation running", tone: "ok", detail: `Last checked ${relativeTime(worker.lastRunAt, now)}` };
+    automationStep = { key: "automation", label: "Automation ready", tone: "ok", detail: "Messages send when they are due." };
   }
 
   // 3 — queue
@@ -549,13 +558,15 @@ export function buildSystemStatus(signals: OverviewSignals): SystemStatus {
     queueStep = { key: "queue", label: "Message status unavailable", tone: "unknown", detail: "We couldn't check this just now." };
   } else if (queue.backlog === 0) {
     queueStep = { key: "queue", label: "No messages waiting", tone: "ok", detail: "Nothing waiting to send" };
-  } else if (workerIsStale(worker, now)) {
+  } else if (queueIsStalled(queue, worker, now)) {
     queueStep = {
       key: "queue",
       label: "Messages stuck",
       tone: "bad",
-      detail: `${plural(queue.backlog, "message")} waiting — sending hasn't run since ${relativeTime(worker!.lastRunAt!, now)}.`,
+      detail: `${plural(queue.backlog, "message")} taking longer than expected to send.`,
     };
+  } else if (queue.oldestDueAt && Date.parse(queue.oldestDueAt) > now.getTime()) {
+    queueStep = { key: "queue", label: "Messages waiting", tone: "ok", detail: "Messages will send when they are due." };
   } else if (worker?.lastRunAt) {
     queueStep = { key: "queue", label: "Messages sending", tone: "ok", detail: `${plural(queue.backlog, "message")} on the way` };
   } else {

@@ -3,7 +3,7 @@ import { DoubleCheckIcon } from "@/core/ui/icons";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
 import { buildActivityPage } from "@/features/notifications/build-activity-page";
-import { getExpiringSoon, getRevenueSummary, EMPTY_REVENUE } from "@/features/dashboard/queries";
+import { getExpiringSoon } from "@/features/dashboard/queries";
 import { canHandlePayments } from "@/core/auth/permissions";
 import { listPendingConfirmationPayments } from "@/features/payments/queries";
 import { getExpiryWatchAutomationSummary } from "@/features/expiry-watch/queries";
@@ -35,7 +35,7 @@ export default async function NotificationsPage({
   // enforces on the Expiry Watch page itself: never available to a trainer.
   const canSendReminders = ctx.role !== "trainer";
 
-  const [activityPage, expiring, pendingPayments, revenue, unreadCount] = await withTransientRetry(
+  const [activityPage, expiring, pendingPayments, unreadCount] = await withTransientRetry(
     supabase,
     (client) =>
       Promise.all([
@@ -44,9 +44,6 @@ export default async function NotificationsPage({
         canSeePayments
           ? listPendingConfirmationPayments(client, ctx.organization.id, branchId ?? "")
           : Promise.resolve([]),
-        canSeePayments
-          ? getRevenueSummary(client, ctx.organization.id, branchId, tz)
-          : Promise.resolve(EMPTY_REVENUE),
         // The org-wide count (same one the header bell shows), not just what's
         // unread on this page's first 20 rows — a "Mark all read" button that
         // hides itself just because the newest page happens to be all-read
@@ -77,7 +74,7 @@ export default async function NotificationsPage({
 
   const branchSuffix = branchId ? `?branch=${branchId}` : "";
   const branchParamSeparator = branchId ? "&" : "?";
-  const needsAttentionCount = expiring.length + (canSeePayments ? revenue.pendingCount : 0);
+  const needsAttentionCount = expiring.length + pendingPayments.length;
 
   return (
     <div className="flex flex-col gap-6 px-4 py-5 md:px-8 md:py-8">

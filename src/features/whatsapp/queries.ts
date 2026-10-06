@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { isMissingTableError, isMissingColumnError } from "@/core/db/missing-table";
+import { isMissingTableError, isMissingColumnError, isMissingFunctionError } from "@/core/db/missing-table";
 import { startOfZonedDayUtcIso } from "@/core/dates/timezone";
 import { addDaysIso, todayIsoInTimeZone } from "@/core/membership/status";
 import { findRenewedTermKeys } from "@/features/subscriptions/renewed-members";
@@ -422,6 +422,15 @@ export async function getWhatsAppQueueBacklog(
   return count ?? 0;
 }
 
+/** Include when the oldest job was actually due, so idle time, future work
+ * and retry cooldowns cannot masquerade as a delivery outage. */
+export async function getWhatsAppQueueHealth(supabase: SupabaseClient<Database>, organizationId: string) {
+  const { data, error } = await supabase.rpc("whatsapp_queue_health", { p_organization_id: organizationId });
+  if (!error && data) return data;
+  if (error && isMissingFunctionError(error)) return { backlog: await getWhatsAppQueueBacklog(supabase, organizationId) };
+  throw new Error(`Failed to load WhatsApp queue status: ${error?.message ?? "No status returned"}`);
+}
+
 export type { MonthlyMessageStats as WhatsAppMonthlyStats } from "./overview-logic";
 
 /** PostgREST caps a response at 1,000 rows regardless of what is asked for,
@@ -455,6 +464,17 @@ export async function getWhatsAppMonthlyStats(
   const monthStartMs = Date.parse(monthStartIso);
   const failureWindowStartMs = now.getTime() - RECENT_FAILURE_WINDOW_HOURS * 60 * 60_000;
   const scanFromIso = new Date(Math.min(monthStartMs, failureWindowStartMs)).toISOString();
+
+  const { data: totals, error: totalsError } = await supabase.rpc("whatsapp_monthly_statistics", {
+    p_organization_id: organizationId,
+    p_month_start: monthStartIso,
+    p_failure_start: new Date(failureWindowStartMs).toISOString(),
+  });
+  if (!totalsError && totals) return totals;
+  if (!totalsError || !isMissingFunctionError(totalsError)) {
+    throw new Error(`Failed to load this month's WhatsApp stats: ${totalsError?.message ?? "No aggregate returned"}`);
+  }
+  // Code-first rollout compatibility while the database still lacks 0108.
 
   const rows: OverviewMessageRow[] = [];
   let truncated = false;

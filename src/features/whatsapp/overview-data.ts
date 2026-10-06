@@ -8,7 +8,7 @@ import {
   getWhatsAppIntegrationSummary,
   getWhatsAppMonthlyStats,
   getWhatsAppPlatformStatus,
-  getWhatsAppQueueBacklog,
+  getWhatsAppQueueHealth,
   type WhatsAppIntegrationSummary,
   type WhatsAppPlatformStatus,
 } from "@/features/whatsapp/queries";
@@ -48,6 +48,7 @@ export type OverviewStatusData = {
   sender: ResolvedWhatsAppSender;
   platformStatus: WhatsAppPlatformStatus;
   backlog: number;
+  oldestDueAt?: string | null;
   autoState: AutoNotificationState;
   connection: WhatsAppConnectionStatus;
 };
@@ -95,17 +96,17 @@ export async function loadOverviewData(organizationId: string, timeZone: string)
       withTransientRetry(
         supabase,
         async (client): Promise<OverviewStatusData> => {
-          const [integration, platformStatus, backlog, autoState, sender] = await Promise.all([
+          const [integration, platformStatus, queue, autoState, sender] = await Promise.all([
             getWhatsAppIntegrationSummary(client, organizationId),
             getWhatsAppPlatformStatus(client),
-            getWhatsAppQueueBacklog(client, organizationId),
+            getWhatsAppQueueHealth(client, organizationId),
             resolveAutoNotificationState(client, organizationId),
             resolveWhatsAppSender(client, organizationId),
           ]);
           return {
             integration,
             platformStatus,
-            backlog,
+            ...queue,
             autoState,
             sender,
             connection: resolveWhatsAppConnectionStatus(integration, sender),

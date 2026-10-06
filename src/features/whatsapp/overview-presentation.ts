@@ -48,7 +48,7 @@ export function buildOverviewPresentation(data: OverviewData, timezone: string) 
             lastFailedDate: statsData.lastFailedAt ? zonedDayIso(statsData.lastFailedAt, timezone) : null,
           }
         : null,
-    queue: statusData ? { backlog: statusData.backlog } : null,
+    queue: statusData ? { backlog: statusData.backlog, oldestDueAt: statusData.oldestDueAt } : null,
     worker: statusData ? { lastRunAt: statusData.platformStatus?.lastQueueDrainAt ?? null } : null,
     expiryScan: statusData
       ? {

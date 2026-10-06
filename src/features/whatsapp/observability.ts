@@ -52,6 +52,7 @@ export async function recordReminderCronRun(supabase: Client, organizationsConsi
 }
 
 export async function recordQueueDrain(supabase: Client, drain: DrainQueueSummary): Promise<void> {
+  if (drain.batches === 0) return;
   await upsertPlatformStatus(supabase, {
     last_queue_drain_at: new Date().toISOString(),
     last_queue_drain_sent: drain.sent,

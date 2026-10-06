@@ -11,8 +11,8 @@ import { expandClaimedBroadcastCampaign } from "@/features/communications/campai
  * revolves around: a gym owner's "send this at 7pm" is only ever a row in
  * bulk_communication_runs (status='scheduled', scheduled_at=<UTC instant>) —
  * never a cron job of their own. This route is the only thing that ever
- * looks for due rows, and it is triggered by Supabase's own pg_cron every
- * minute (see the `process-whatsapp-scheduled-campaigns` job in 0085), not
+ * looks for due rows, and it is triggered by Supabase's earliest-due timer
+ * (see 0108's `process-whatsapp-scheduled-campaigns` job), not
  * by Vercel — Vercel Hobby cron cannot run more than once a day per entry,
  * which is the entire reason this moved to pg_cron + pg_net in the first
  * place.
@@ -43,6 +43,7 @@ async function handleGET(request: NextRequest) {
   }
 
   const supabase = createServiceClient();
+  const started = performance.now();
 
   const { data: claimed, error: claimError } = await supabase.rpc("claim_due_broadcast_campaigns", {
     p_limit: DEFAULT_LIMIT,
@@ -71,7 +72,10 @@ async function handleGET(request: NextRequest) {
       });
     } else if (outcome.outcome === "retry") {
       summary.retried += 1;
-      const { error: releaseError } = await supabase.rpc("release_broadcast_campaign_claim", { p_run_id: run.id });
+      const { error: releaseError } = await supabase.rpc("release_broadcast_campaign_claim", {
+        p_run_id: run.id,
+        ...(outcome.waitingForAudience ? { p_retry_at: new Date(Date.now() + 5 * 60_000).toISOString() } : {}),
+      });
       if (releaseError && !isMissingFunctionError(releaseError)) {
         console.error("Couldn't release a WhatsApp campaign claim for retry", { campaignId: run.id, error: releaseError.message });
       }
@@ -81,7 +85,8 @@ async function handleGET(request: NextRequest) {
       const { error: failError } = await supabase
         .from("bulk_communication_runs")
         .update({ status: "failed", error_message: outcome.error, completed_at: new Date().toISOString() })
-        .eq("id", run.id);
+        .eq("id", run.id)
+        .eq("status", "queuing");
       if (failError) {
         console.error("Couldn't record a scheduled WhatsApp campaign as failed", { campaignId: run.id, error: failError.message });
       }
@@ -89,6 +94,11 @@ async function handleGET(request: NextRequest) {
     }
   }
 
+  if (summary.claimed > 0) console.info("[WhatsApp Campaign Worker]", {
+    jobsFound: summary.claimed, jobsProcessed: summary.queued,
+    failed: summary.failed, retrying: summary.retried,
+    executionTimeMs: Math.round(performance.now() - started),
+  });
   return NextResponse.json(summary);
 }
 

@@ -4,6 +4,7 @@ import type { Database } from "@/core/db/database.types";
 import { getLiveWhatsAppTemplateCatalog } from "@/features/whatsapp/live-templates";
 import { getWhatsAppCreditRate, getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
 import { buildBroadcastVariables } from "@/features/communications/broadcast-template";
+import { isMissingFunctionError } from "@/core/db/missing-table";
 
 /**
  * Turns a scheduled campaign the database has already atomically claimed
@@ -31,7 +32,7 @@ type CampaignRow = Database["public"]["Tables"]["bulk_communication_runs"]["Row"
 export type ExpandOutcome =
   | { outcome: "queued"; total: number; skipped: number }
   | { outcome: "failed"; error: string }
-  | { outcome: "retry"; error: string };
+  | { outcome: "retry"; error: string; waitingForAudience?: boolean };
 
 export async function expandClaimedBroadcastCampaign(supabase: Client, run: CampaignRow): Promise<ExpandOutcome> {
   if (run.audience_type !== "group" || !run.group_id) {
@@ -126,28 +127,21 @@ export async function expandClaimedBroadcastCampaign(supabase: Client, run: Camp
     .neq("id", run.id)
     .maybeSingle();
   if (conflicting) {
-    return { outcome: "retry", error: "Another campaign to this same audience is still sending." };
+    return { outcome: "retry", error: "Another campaign to this same audience is still sending.", waitingForAudience: true };
   }
 
   const values = (run.template_parameters ?? {}) as Record<string, string>;
   const gymName = org?.name ?? "MyFitDesk";
   const branchName = branch?.name ?? "";
 
-  const { data: recipientRows, error: recipientError } = await supabase
-    .from("bulk_communication_recipients")
-    .insert(
-      eligible.map((member) => ({
-        run_id: run.id,
-        organization_id: run.organization_id,
-        member_id: member.id,
-        member_name: `${member.first_name} ${member.last_name ?? ""}`.trim(),
-        phone_e164: member.phone_e164,
-      })),
-    )
-    .select("id, member_id");
-  if (recipientError || !recipientRows) {
-    return { outcome: "retry", error: `Couldn't queue recipients: ${recipientError?.message ?? "unknown error"}` };
-  }
+  const recipientRows = eligible.map((member) => ({
+    id: crypto.randomUUID(),
+    run_id: run.id,
+    organization_id: run.organization_id,
+    member_id: member.id,
+    member_name: `${member.first_name} ${member.last_name ?? ""}`.trim(),
+    phone_e164: member.phone_e164,
+  }));
 
   const memberById = new Map(eligible.map((member) => [member.id, member]));
   const messageRows: Database["public"]["Tables"]["whatsapp_messages"]["Insert"][] = [];
@@ -160,7 +154,6 @@ export async function expandClaimedBroadcastCampaign(supabase: Client, run: Camp
       // schedule-time validation (scheduleGroupWhatsAppBroadcast) missed
       // something structural — treat the whole campaign as failed rather
       // than silently sending a partial audience with broken variables.
-      await supabase.from("bulk_communication_recipients").delete().eq("run_id", run.id);
       return { outcome: "failed", error: variables.error };
     }
     messageRows.push({
@@ -187,6 +180,24 @@ export async function expandClaimedBroadcastCampaign(supabase: Client, run: Camp
     });
   }
 
+  const { data: queued, error: atomicError } = await supabase.rpc("queue_claimed_whatsapp_campaign", {
+    p_run_id: run.id, p_recipients: recipientRows, p_messages: messageRows,
+    p_skipped: skipped, p_required_credits: requiredCredits,
+  });
+  if (!atomicError) {
+    if (queued === "retry") return { outcome: "retry", error: "Another campaign to this audience is still sending.", waitingForAudience: true };
+    if (queued !== "queued") return { outcome: "failed", error: "This campaign is no longer waiting to send." };
+    return { outcome: "queued", total: eligible.length, skipped };
+  }
+  if (!isMissingFunctionError(atomicError)) {
+    // A lost RPC response can still mean the transaction committed. Release
+    // only 'queuing' below; an already-running run must never be rebuilt.
+    return { outcome: "retry", error: `Couldn't publish this campaign: ${atomicError.message}` };
+  }
+
+  // Code-first deployment compatibility until 0108 reaches this database.
+  const { error: recipientError } = await supabase.from("bulk_communication_recipients").insert(recipientRows);
+  if (recipientError) return { outcome: "retry", error: `Couldn't queue recipients: ${recipientError.message}` };
   const { error: queueError } = await supabase.from("whatsapp_messages").insert(messageRows);
   if (queueError) {
     await supabase
@@ -212,7 +223,8 @@ export async function expandClaimedBroadcastCampaign(supabase: Client, run: Camp
       skipped_no_phone_count: skipped,
       credits_required: requiredCredits,
     })
-    .eq("id", run.id);
+    .eq("id", run.id)
+    .eq("status", "queuing");
   if (activateError) {
     console.error("Broadcast campaign's messages were queued but its status row couldn't be flipped to 'running'", {
       runId: run.id,

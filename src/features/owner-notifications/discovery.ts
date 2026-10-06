@@ -86,6 +86,7 @@ export type OwnerNotificationDiscoverySummary = {
 type DiscoveryOptions = {
   now?: Date;
   organizationId?: string;
+  organizationIds?: string[];
   onlyType?: OwnerNotificationType;
   forceDeliveryWindow?: boolean;
 };
@@ -336,7 +337,7 @@ async function discoverOwnerNotificationsForSettings(
     if (error) throw new Error(`Couldn't enqueue owner WhatsApp notifications: ${error.message}`);
     summary.queued = inserted ?? 0;
     summary.duplicate = jobs.length - summary.queued;
-    console.info("[owner-whatsapp] notification discovery completed", {
+    if (summary.queued > 0) console.info("[owner-whatsapp] notification discovery completed", {
       organizations: summary.organizations,
       candidates: summary.candidates,
       queued: summary.queued,
@@ -387,6 +388,10 @@ export async function discoverOwnerNotifications(
       .order("organization_id", { ascending: true })
       .range(offset, offset + DISCOVERY_PAGE_SIZE - 1);
     if (options.organizationId) settingsQuery = settingsQuery.eq("organization_id", options.organizationId);
+    if (options.organizationIds) {
+      if (options.organizationIds.length === 0) return total;
+      settingsQuery = settingsQuery.in("organization_id", options.organizationIds);
+    }
 
     const { data, error } = await settingsQuery;
     if (error) throw new Error(`Couldn't load owner automation settings: ${error.message}`);
@@ -399,7 +404,7 @@ export async function discoverOwnerNotifications(
     offset += DISCOVERY_PAGE_SIZE;
   }
 
-  console.info("[owner-whatsapp] paginated discovery completed", {
+  if (total.queued > 0) console.info("[owner-whatsapp] paginated discovery completed", {
     organizations: total.organizations,
     candidates: total.candidates,
     queued: total.queued,

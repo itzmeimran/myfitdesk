@@ -50,7 +50,7 @@ export async function retryWhatsAppMessage(messageId: string): Promise<RetryWhat
   const { data: row, error: loadError } = await service
     .from("whatsapp_messages")
     .select(
-      "id, organization_id, member_id, payment_id, phone_number_e164, template_name, template_key, category, attempts, max_attempts, payload, status, locked_at, direction",
+      "id, organization_id, member_id, payment_id, subscription_id, phone_number_e164, template_name, template_key, category, attempts, max_attempts, payload, status, locked_at, direction, origin, bulk_run_id, bulk_recipient_id, recipient_user_id, notification_type, scheduled_for, idempotency_key, deep_link, web_fallback_url",
     )
     .eq("id", parsed.data)
     .maybeSingle();
@@ -67,12 +67,8 @@ export async function retryWhatsAppMessage(messageId: string): Promise<RetryWhat
   if (row.status === "queued") {
     return { error: "This message is already queued and will be retried automatically." };
   }
-  // A row genuinely mid-flight (locked in the last minute) is left alone —
-  // retrying it here too would risk two concurrent dispatches sending the
-  // same member the same message twice. Anything older than that is either
-  // truly stuck (locked_at set, request died) or was never locked at all
-  // (the bug this action exists to route around for existing rows).
-  if (row.status === "processing" && row.locked_at && Date.now() - new Date(row.locked_at).getTime() < 60_000) {
+  // Match the queue's 15-minute callback reconciliation lease.
+  if (row.status === "processing" && row.locked_at && Date.now() - new Date(row.locked_at).getTime() < 15 * 60_000) {
     return { error: "This message is still sending — try again in a moment." };
   }
 
@@ -80,20 +76,27 @@ export async function retryWhatsAppMessage(messageId: string): Promise<RetryWhat
   // "the UPDATE itself is the claim" pattern — a second concurrent click (two
   // tabs) that loses this race gets 0 rows back and does nothing, rather
   // than both dispatching and sending the member the message twice.
-  const { data: claimed } = await service
+  let claim = service
     .from("whatsapp_messages")
     .update({
       status: "processing", locked_at: new Date().toISOString(),
+      attempts: 0, next_attempt_at: null,
       meta_message_id: null, sent_at: null, failed_at: null,
       error_code: null, error_message: null,
     })
     .eq("id", row.id)
-    .in("status", ["processing", "failed", "skipped"])
+    .eq("organization_id", ctx.organization.id)
+    .eq("status", row.status);
+  // Compare the observed lease atomically: two clicks reading the same stale
+  // 'processing' row cannot both replace its lease and send it.
+  claim = row.locked_at ? claim.eq("locked_at", row.locked_at) : claim.is("locked_at", null);
+  const { data: claimed } = await claim
     .select("id")
     .maybeSingle();
   if (!claimed) return { error: "This message is already being retried." };
 
   const queueRow: QueuedMessageRow = {
+    ...row,
     id: row.id,
     organization_id: row.organization_id,
     member_id: row.member_id,
@@ -102,7 +105,7 @@ export async function retryWhatsAppMessage(messageId: string): Promise<RetryWhat
     template_name: row.template_name,
     template_key: row.template_key,
     category: row.category,
-    attempts: row.attempts,
+    attempts: 0,
     max_attempts: row.max_attempts,
     payload: row.payload as Record<string, unknown> | null,
   };

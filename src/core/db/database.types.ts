@@ -842,6 +842,8 @@ export type Database = {
           failed_count: number;
           skipped_no_phone_count: number;
           status: "draft" | "scheduled" | "queuing" | "running" | "completed" | "partially_failed" | "failed" | "cancelled";
+          /** 0108 — finite transient campaign preparation retry budget. */
+          expansion_failures: number;
           created_at: string;
           completed_at: string | null;
           /** migration 0085 — null for an immediate ("send now") run. */
@@ -875,6 +877,7 @@ export type Database = {
           failed_count?: number;
           skipped_no_phone_count?: number;
           status?: "draft" | "scheduled" | "queuing" | "running" | "completed" | "partially_failed" | "failed" | "cancelled";
+          expansion_failures?: number;
           completed_at?: string | null;
           scheduled_at?: string | null;
           timezone?: string;
@@ -2214,6 +2217,34 @@ export type Database = {
       enqueue_owner_whatsapp_notifications: {
         Args: { p_jobs: Record<string, unknown>[] };
         Returns: number;
+      };
+      /** 0108 — service-only due discovery claims and versioned completion. */
+      claim_due_owner_whatsapp_organizations: {
+        Args: { p_limit?: number };
+        Returns: { organization_id: string; claim_token: string; daily_due: boolean }[];
+      };
+      queue_claimed_whatsapp_campaign: {
+        Args: {
+          p_run_id: string; p_recipients: Record<string, unknown>[];
+          p_messages: Record<string, unknown>[]; p_skipped: number; p_required_credits: number;
+        };
+        Returns: string;
+      };
+      whatsapp_monthly_statistics: {
+        Args: { p_organization_id: string; p_month_start: string; p_failure_start: string };
+        Returns: {
+          sent: number; delivered: number; read: number; failed: number; pending: number;
+          notSent: number; creditsUsed: number; creditsByOrigin: Record<string, number>;
+          recentFailures: number; lastFailedAt: string | null; truncated: boolean;
+        };
+      };
+      whatsapp_queue_health: {
+        Args: { p_organization_id: string };
+        Returns: { backlog: number; oldestDueAt: string | null };
+      };
+      finish_owner_whatsapp_organizations: {
+        Args: { p_claims: { organization_id: string; claim_token: string }[]; p_success: boolean };
+        Returns: undefined;
       };
       /** migration 0061 — one row per Financial Reports category, each
        * counting real activity since the caller's own last-viewed mark

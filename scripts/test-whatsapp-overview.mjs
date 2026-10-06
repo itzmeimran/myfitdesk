@@ -307,12 +307,12 @@ test("attention: failed messages — one is amber, a pattern is red, and the lin
   assert.equal(url.searchParams.get("status"), "failed");
   assert.equal(url.searchParams.get("date"), "2026-09-29");
 });
-test("attention: a stale worker with a backlog is 'stuck', without one it is 'not running'; a fresh worker is neither", () => {
+test("attention: a stale worker warns with a backlog, while an idle worker is healthy", () => {
   const stuck = buildAttentionItems(signals({ worker: { lastRunAt: ago(2 * HOUR) }, queue: { backlog: 4 } }));
   assert.equal(stuck[0].id, "worker-stopped");
-  assert.match(stuck[0].title, /4 messages stuck in the queue/);
+  assert.match(stuck[0].title, /4 messages waiting to send/);
   const idle = buildAttentionItems(signals({ worker: { lastRunAt: ago(2 * HOUR) }, queue: { backlog: 0 } }));
-  assert.match(idle[0].title, /isn't running/);
+  assert.deepEqual(idle, [], "idle event-driven workers need no heartbeat");
   assert.deepEqual(buildAttentionItems(signals({ worker: { lastRunAt: ago(14 * MIN) }, queue: { backlog: 4 } })), []);
   assert.deepEqual(buildAttentionItems(signals({ worker: { lastRunAt: null }, queue: { backlog: 4 } })), [], "never-recorded is unknown, not a fault");
 });
@@ -321,6 +321,16 @@ test("attention: an overdue expiry scan is raised only when reminders are actual
   assert.equal(overdue[0].id, "scan-overdue");
   assert.deepEqual(buildAttentionItems(signals({ expiryScan: { expected: false, lastRunAt: ago(400 * HOUR) } })), []);
   assert.deepEqual(buildAttentionItems(signals({ expiryScan: { expected: true, lastRunAt: ago(29 * HOUR) } })), []);
+});
+test("attention: future jobs and new due work do not inherit an idle worker outage", () => {
+  const oldWorker = { lastRunAt: ago(3 * HOUR) };
+  for (const oldestDueAt of [new Date(NOW.getTime()+HOUR).toISOString(), ago(MIN)]) {
+    assert.deepEqual(buildAttentionItems(signals({worker:oldWorker,queue:{backlog:1,oldestDueAt}})),[]);
+  }
+});
+test("attention: overdue tenant work is detected even if another tenant's worker just ran", () => {
+  const attention = buildAttentionItems(signals({queue:{backlog:2,oldestDueAt:ago(30*MIN)}}));
+  assert.equal(attention[0].id,'worker-stopped');
 });
 test("attention: a webhook subscription error is amber and explains the consequence", () => {
   const out = buildAttentionItems(signals({ delivery: { lastEventAt: null, subscriptionError: "Invalid token" } }));
@@ -347,7 +357,7 @@ test("status: a healthy system is four greens and says so", () => {
   assert.equal(s.overall, "ok");
   assert.equal(s.summary, "Everything is working normally");
   assert.equal(step(s, "connection").detail, "MyFitDesk shared number is active");
-  assert.equal(step(s, "automation").detail, "Last checked just now");
+  assert.equal(step(s, "automation").detail, "Messages send when they are due.");
   assert.equal(step(s, "queue").detail, "Nothing waiting to send");
 });
 test("status: nothing is green by default — a brand-new gym reads grey where there is no evidence", () => {
@@ -389,7 +399,8 @@ test("status: own WABA mode names the business", () => {
 test("status: automation — off is amber, out of credits is red, worker silent is red, overdue scan is red", () => {
   assert.equal(step(buildSystemStatus(signals({ automation: { enabled: false, blockedReason: "disabled" } })), "automation").tone, "warn");
   assert.equal(step(buildSystemStatus(signals({ automation: { enabled: false, blockedReason: "no_credits" } })), "automation").tone, "bad");
-  assert.equal(step(buildSystemStatus(signals({ worker: { lastRunAt: ago(3 * HOUR) } })), "automation").tone, "bad");
+  assert.equal(step(buildSystemStatus(signals({ worker: { lastRunAt: ago(3 * HOUR) }, queue: { backlog: 4 } })), "automation").tone, "bad");
+  assert.equal(step(buildSystemStatus(signals({ worker: { lastRunAt: ago(3 * HOUR) } })), "automation").tone, "ok");
   assert.equal(step(buildSystemStatus(signals({ expiryScan: { expected: true, lastRunAt: ago(50 * HOUR) } })), "automation").label, "Expiry check overdue");
 });
 test("status: queue — backlog with a live worker is fine, with a dead worker is red, with no worker record is amber", () => {

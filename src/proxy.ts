@@ -104,5 +104,10 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|webp)$).*)"],
+  // API handlers enforce their own auth (session, bearer or webhook signature).
+  // Only page routes needing cookie refresh/redirects enter this proxy.
+  matcher: [
+    "/dashboard/:path*", "/login/:path*", "/signup/:path*",
+    "/onboarding/:path*", "/select-workspace", "/access-disabled", "/account-deactivated",
+  ],
 };

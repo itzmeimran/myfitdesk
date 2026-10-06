@@ -13,7 +13,7 @@ import { recordQueueDrain } from "@/features/whatsapp/observability";
  * WHATSAPP_QUEUE_MAX_BATCHES_PER_RUN can be worked down without waiting for
  * the next daily reminder-discovery run.
  *
- * Supabase pg_cron invokes this worker every minute (migration 0085). The
+ * Committed queue changes and due-time wakes invoke this worker (0108). The
  * route is intentionally idempotent: an empty queue is a fast no-op, and
  * concurrent calls cannot double-process the same row (see
  * claimWhatsAppQueueBatch).
@@ -41,11 +41,21 @@ async function handleGET(request: NextRequest) {
   }
 
   const supabase = createServiceClient();
+  const started = performance.now();
   const summary = await drainWhatsAppQueue(supabase, {
     batchSize: serverEnv.WHATSAPP_QUEUE_BATCH_SIZE ?? DEFAULT_BATCH_SIZE,
     maxBatches: serverEnv.WHATSAPP_QUEUE_MAX_BATCHES_PER_RUN ?? DEFAULT_MAX_BATCHES_PER_RUN,
+    maxDurationMs: 240_000,
   });
   await recordQueueDrain(supabase, summary);
+  if (summary.batches > 0) console.info("[WhatsApp Worker]", {
+    jobsFound: summary.claimed,
+    jobsProcessed: summary.sent + summary.failed + summary.retrying + summary.skipped,
+    failed: summary.failed,
+    retrying: summary.retrying,
+    rateLimited: summary.rateLimited,
+    executionTimeMs: Math.round(performance.now() - started),
+  });
 
   return NextResponse.json(summary);
 }

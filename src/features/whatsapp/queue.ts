@@ -202,7 +202,10 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
   // to 'queued' with no attempt recorded, so the next batch (this run or
   // the next) picks it back up exactly as it was.
   if (!(await checkRateLimit(`whatsapp:send:${row.organization_id}`, 30, 60 * 1000))) {
-    await supabase.from("whatsapp_messages").update({ status: "queued" }).eq("id", row.id);
+    await supabase.from("whatsapp_messages").update({
+      status: "queued", locked_at: null,
+      next_attempt_at: new Date(Date.now() + 60_000).toISOString(),
+    }).eq("id", row.id);
     if (row.bulk_recipient_id) {
       await supabase.from("bulk_communication_recipients").update({ status: "pending", claimed_at: null }).eq("id", row.bulk_recipient_id);
     }
@@ -265,10 +268,12 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
   };
 
   const retry = async (error: string, errorCode: string | null, delayMs = computeBackoffMs(attemptNumber)): Promise<DispatchOutcome> => {
+    // Preflight failures also consume the retry budget; they must not loop forever.
+    if (attemptNumber >= row.max_attempts) return fail(error, errorCode);
     const nextAttemptAt = new Date(Date.now() + delayMs).toISOString();
     await supabase
       .from("whatsapp_messages")
-      .update({ status: "queued", attempts: attemptNumber, next_attempt_at: nextAttemptAt, error_code: errorCode, error_message: error })
+      .update({ status: "queued", locked_at: null, attempts: attemptNumber, next_attempt_at: nextAttemptAt, error_code: errorCode, error_message: error })
       .eq("id", row.id);
     await finishBulkRecipient("pending");
     return { outcome: "retrying", nextAttemptAt };
@@ -695,6 +700,7 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
 }
 
 export type DrainQueueSummary = {
+  claimed: number;
   sent: number;
   retrying: number;
   failed: number;
@@ -716,9 +722,11 @@ export type DrainQueueSummary = {
  */
 export async function drainWhatsAppQueue(
   supabase: Client,
-  options: { batchSize: number; maxBatches: number },
+  options: { batchSize: number; maxBatches: number; maxDurationMs?: number },
 ): Promise<DrainQueueSummary> {
-  const summary: DrainQueueSummary = { sent: 0, retrying: 0, failed: 0, skipped: 0, rateLimited: 0, batches: 0 };
+  const summary: DrainQueueSummary = { claimed: 0, sent: 0, retrying: 0, failed: 0, skipped: 0, rateLimited: 0, batches: 0 };
+  const started = performance.now();
+  const outOfTime = () => options.maxDurationMs !== undefined && performance.now() - started >= options.maxDurationMs;
   // An org that has just run out of credits would otherwise have every one of
   // its remaining rows claimed, round-tripped to the credit function and
   // skipped, one at a time. The first refusal is enough to know the rest of
@@ -727,16 +735,33 @@ export async function drainWhatsAppQueue(
   const creditExhausted = new Set<string>();
 
   for (let i = 0; i < options.maxBatches; i += 1) {
+    if (outOfTime()) break;
     const batch = await claimWhatsAppQueueBatch(supabase, options.batchSize);
     if (batch.length === 0) break;
     summary.batches += 1;
+    summary.claimed += batch.length;
 
     let rateLimitedInBatch = 0;
-    for (const row of batch) {
-      if (creditExhausted.has(row.organization_id)) {
+    let creditBlockedInBatch = 0;
+    for (const [index, row] of batch.entries()) {
+      if (outOfTime()) {
+        // Release only the unattempted remainder. Never wait for the stale
+        // send lease to recover work this worker knows it did not start.
+        const { error } = await supabase.from("whatsapp_messages").update({
+          status: "queued", locked_at: null,
+          next_attempt_at: new Date(Date.now() + 60_000).toISOString(),
+        }).in("id", batch.slice(index).map((entry) => entry.id)).eq("status", "processing");
+        if (error) throw new Error(`Couldn't release unattempted queue rows: ${error.message}`);
+        break;
+      }
+      if (row.origin !== "owner_notification" && creditExhausted.has(row.organization_id)) {
         // Put it back exactly as it was — not skipped, not attempted, so the
         // next run (after a credit purchase, say) picks it up untouched.
-        await supabase.from("whatsapp_messages").update({ status: "queued", locked_at: null }).eq("id", row.id);
+        await supabase.from("whatsapp_messages").update({
+          status: "queued", locked_at: null,
+          next_attempt_at: new Date(Date.now() + 60_000).toISOString(),
+        }).eq("id", row.id);
+        creditBlockedInBatch += 1;
         continue;
       }
       const outcome = await dispatchQueuedWhatsAppMessage(supabase, row);
@@ -744,7 +769,10 @@ export async function drainWhatsAppQueue(
       else if (outcome.outcome === "retrying") summary.retrying += 1;
       else if (outcome.outcome === "skipped") {
         summary.skipped += 1;
-        if (outcome.insufficientCredits) creditExhausted.add(row.organization_id);
+        if (outcome.insufficientCredits) {
+          creditExhausted.add(row.organization_id);
+          creditBlockedInBatch += 1;
+        }
       } else if (outcome.outcome === "rate_limited") {
         summary.rateLimited += 1;
         rateLimitedInBatch += 1;
@@ -755,7 +783,7 @@ export async function drainWhatsAppQueue(
     // budget for the current window is exhausted — further batches would
     // just spin without making progress, so stop rather than burn the
     // remaining maxBatches for nothing.
-    if (rateLimitedInBatch === batch.length) break;
+    if (rateLimitedInBatch + creditBlockedInBatch === batch.length) break;
   }
 
   return summary;

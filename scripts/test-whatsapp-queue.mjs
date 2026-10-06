@@ -544,6 +544,8 @@ await test("rate-limited sends go back to 'queued' untouched, not 'failed'", asy
   assert.equal(outcome.outcome, "rate_limited");
   const stored = supabase.db.tables.whatsapp_messages.find((m) => m.id === "msg-rl");
   assert.equal(stored.status, "queued");
+  assert.equal(stored.locked_at, null);
+  assert.ok(Date.parse(stored.next_attempt_at) >= Date.now() + 55_000, "rate limit schedules a cooldown instead of immediate reclaim");
   assert.equal(stored.attempts, 0, "a rate-limited attempt must not count against max_attempts");
   assert.equal(metaCallCount, 0);
 });

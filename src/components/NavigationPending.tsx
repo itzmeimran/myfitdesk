@@ -109,6 +109,7 @@ export function PendingLink({
   onClick,
   scroll,
   target,
+  prefetch = false,
   ...rest
 }: Omit<ComponentProps<typeof Link>, "href"> & { href: string }) {
   const { navigate } = useNavigationPending();
@@ -118,6 +119,7 @@ export function PendingLink({
       href={href}
       target={target}
       scroll={scroll}
+      prefetch={prefetch}
       {...rest}
       onClick={(e) => {
         onClick?.(e);

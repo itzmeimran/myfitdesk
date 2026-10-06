@@ -58,6 +58,14 @@ function addDays(iso, days) {
   return d.toISOString().slice(0, 10);
 }
 
+// Monthly renewals keep the calendar expiry date, clamped at month-end.
+// Compute the expectation independently of the application's date helper.
+function nextCalendarMonth(iso) {
+  const [year, month, day] = iso.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(year, month, Math.min(day, lastDay))).toISOString().slice(0, 10);
+}
+
 /** A gym with one member, one plan, and optionally one live term. */
 function seed({ terms = [], payments = [] } = {}) {
   return createFakeSupabase({
@@ -133,7 +141,7 @@ await test("a cash renewal extends the live term instead of destroying it", asyn
   assert.equal(result.error, null);
   assert.equal(result.membership?.state, "created");
   assert.equal(result.membership?.startDate, addDays(end, 1));
-  assert.equal(result.membership?.endDate, addDays(end, 30));
+  assert.equal(result.membership?.endDate, nextCalendarMonth(end));
 
   // The live term is untouched — not cancelled, not shortened.
   const live = supabase.db.tables.member_subscriptions.find((s) => s.id === "sub-live");
@@ -166,9 +174,9 @@ await test("three cash renewals stack rather than colliding", async () => {
     ends.push(result.membership.endDate);
   }
   assert.equal(supabase.db.tables.member_subscriptions.length, 4);
-  assert.equal(ends[0], addDays(TODAY, 59));
-  assert.equal(ends[1], addDays(TODAY, 89));
-  assert.equal(ends[2], addDays(TODAY, 119));
+  const firstExpiry = nextCalendarMonth(addDays(TODAY, 29));
+  const secondExpiry = nextCalendarMonth(firstExpiry);
+  assert.deepEqual(ends, [firstExpiry, secondExpiry, nextCalendarMonth(secondExpiry)]);
   // Revenue is three separate payments, not one overwritten row.
   assert.equal(supabase.db.tables.payments.length, 3);
   assert.equal(
@@ -192,7 +200,7 @@ await test("an expired member's payment starts a fresh term from the payment dat
   assert.equal(result.error, null);
   // Never back-fills the two-month gap.
   assert.equal(result.membership.startDate, TODAY);
-  assert.equal(result.membership.endDate, addDays(TODAY, 29));
+  assert.equal(result.membership.endDate, nextCalendarMonth(TODAY));
 });
 
 await test("switch-now refuses to cancel a live term unsighted, then does it once confirmed", async () => {
@@ -469,7 +477,7 @@ await test("a manual UPI renewal is immediately part of membership context", asy
   assert.equal(context.pendingRenewal, null);
   assert.equal(context.terms.length, 2);
   // The next renewal is placed after the term that UPI created immediately.
-  assert.equal(context.renewal.startDate, addDays(end, 31));
+  assert.equal(context.renewal.startDate, addDays(nextCalendarMonth(end), 1));
 });
 
 // ── renewMembershipCore on its own ────────────────────────────────────────
