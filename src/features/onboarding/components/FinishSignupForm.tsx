@@ -5,7 +5,8 @@ import { SearchableSelect } from "@/components/SearchableSelect";
 import onboardingStyles from "@/components/onboarding/OnboardingForm.module.css";
 
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { isRedirectError } from "next/dist/client/components/redirect-error";
 import { completeGymSignup, type FinishSignupState } from "@/features/onboarding/actions";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { RequiredMark } from "@/components/RequiredMark";
@@ -37,7 +38,19 @@ export function FinishSignupForm({
   defaultLastName: string;
   defaultPhone: string;
 }) {
-  const [state, formAction, pending] = useActionState(completeGymSignup, initialState);
+  const [state, formAction, pending] = useActionState(
+    async (previous: FinishSignupState, formData: FormData): Promise<FinishSignupState> => {
+      try {
+        return await completeGymSignup(previous, formData);
+      } catch (error) {
+        if (isRedirectError(error)) throw error;
+        return { error: "Couldn't finish gym setup. Please try again. If this keeps happening, sign out and sign in again." };
+      }
+    },
+    initialState,
+  );
+  const formRef = useRef<HTMLFormElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
   const [logoName, setLogoName] = useState<string | null>(null);
   const [logoError, setLogoError] = useState<string | null>(null);
@@ -50,6 +63,23 @@ export function FinishSignupForm({
   const [selectedState, setSelectedState] = useState("");
   const [selectedCity, setSelectedCity] = useState("");
   const [pincode, setPincode] = useState("");
+
+  useEffect(() => {
+    // React resets forms even when a resolved action returns an error, and
+    // suppresses React event handlers during that commit. A native listener
+    // preserves all entered fields and the optional file; success redirects.
+    const form = formRef.current;
+    const preserveValues = (event: Event) => event.preventDefault();
+    form?.addEventListener("reset", preserveValues);
+    return () => form?.removeEventListener("reset", preserveValues);
+  }, []);
+
+  useEffect(() => {
+    if (!pending && state.error) {
+      errorRef.current?.focus();
+      errorRef.current?.scrollIntoView({ block: "nearest" });
+    }
+  }, [pending, state]);
 
   function handleLogoChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0] ?? null;
@@ -102,7 +132,11 @@ export function FinishSignupForm({
   }
 
   return (
-    <form action={formAction} encType="multipart/form-data" className={`${onboardingStyles.form} flex flex-col gap-6 p-6`}>
+    <form
+      ref={formRef}
+      action={formAction}
+      className={`${onboardingStyles.form} flex flex-col gap-6 p-6`}
+    >
       <div className="flex flex-col gap-4">
         <span className={sectionLabelClass}>Gym details</span>
 
@@ -178,6 +212,9 @@ export function FinishSignupForm({
             prefixClassName="flex flex-shrink-0 items-center border-[1.5px] border-r-0 border-ink bg-sand px-3 text-sm font-bold text-mute"
             inputClassName={`min-w-0 flex-1 ${inputClass}`}
           />
+          <span className="text-[10.5px] text-mute3">
+            Use a number for this account. If left blank, we use the gym contact phone for your login.
+          </span>
         </label>
 
         <label className="flex flex-col gap-1.5">
@@ -187,6 +224,7 @@ export function FinishSignupForm({
           </span>
           <PhoneInputIN
             name="contactPhone"
+            required
             value={gymPhone}
             onChange={(digits) => {
               setGymPhone(digits);
@@ -309,7 +347,7 @@ options={[({ value: String(""), label: "Select state" }), ...(statesFor(selected
       </div>
 
       {state.error ? (
-        <p role="alert" className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
+        <p ref={errorRef} role="alert" tabIndex={-1} className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent outline-none">
           {state.error}
         </p>
       ) : null}
