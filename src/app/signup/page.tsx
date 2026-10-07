@@ -11,6 +11,7 @@ import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { RequiredMark } from "@/components/RequiredMark";
 import { PasswordField } from "@/components/PasswordField";
 import { OnboardingProgress } from "@/components/onboarding/OnboardingProgress";
+import onboardingStyles from "@/components/onboarding/OnboardingForm.module.css";
 
 const initialState: SignUpState = { error: null, needsEmailConfirmation: false, email: null };
 
@@ -68,7 +69,7 @@ export default function SignUpPage() {
             </p>
           </div>
 
-          <form action={formAction} aria-busy={pending} className="flex flex-col gap-4 p-6 sm:p-7">
+          <form action={formAction} aria-busy={pending} className={`${onboardingStyles.form} flex flex-col gap-4 p-6 sm:p-7`}>
             <div className="grid grid-cols-2 gap-2.5">
               <label className="flex flex-col gap-1.5">
                 <span className={fieldLabelClass}>

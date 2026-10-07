@@ -1,0 +1,33 @@
+/*
+ * Focus on the onboarding/signup fields is shown by the border turning rust —
+ * nothing else. No outline or ring: a ring on top of the border change read as
+ * two competing highlights. Every control here already sets `outline-none`;
+ * it is repeated so no browser default can bring a ring back.
+ */
+.form :is(
+  input:not([type="hidden"]):not([type="checkbox"]):not([type="file"]):not([type="tel"]):not([tabindex="-1"]),
+  textarea,
+  button[role="combobox"],
+  [data-field-control]
+):focus,
+.form button[role="combobox"][aria-expanded="true"] {
+  border-color: var(--accent);
+  outline: none;
+}
+
+/* The phone field is a prefix box + number input side by side: the prefix
+   follows the input so the whole field reads as one rust-bordered control. */
+.form div:has(> input[type="tel"]:focus) > span {
+  border-color: var(--accent);
+}
+
+.form input[type="tel"]:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+/* A checkbox has no border to recolour, so keyboard focus keeps its ring. */
+.form input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

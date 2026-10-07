@@ -2,6 +2,7 @@
 import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
 import { SearchableSelect } from "@/components/SearchableSelect";
+import onboardingStyles from "@/components/onboarding/OnboardingForm.module.css";
 
 
 import { useActionState, useEffect, useRef, useState } from "react";
@@ -134,7 +135,7 @@ export function FinishSignupForm({
     <form
       ref={formRef}
       action={formAction}
-      className="flex flex-col gap-6 p-6"
+      className={`${onboardingStyles.form} flex flex-col gap-6 p-6`}
     >
       <div className="flex flex-col gap-4">
         <span className={sectionLabelClass}>Gym details</span>
@@ -178,6 +179,7 @@ export function FinishSignupForm({
           </span>
           <button
             type="button"
+            data-field-control
             onClick={() => logoInputRef.current?.click()}
             className="flex min-h-[52px] w-full items-center gap-3 border-[1.5px] border-dashed border-ink px-3.5 py-3 text-left"
           >
