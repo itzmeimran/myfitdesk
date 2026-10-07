@@ -9,15 +9,15 @@ import { BillingCheckoutButton } from "@/features/billing/components/BillingChec
 import {
   derivePriceDisplay,
   featuredIndexFor,
-  PeriodToggle,
   PricingGrid,
   type PricingCardData,
+  type PricingOption,
 } from "@/features/billing/components/PricingCards";
 
 /**
  * A package's `code` carries its tier and period as `<tier>_monthly` /
  * `<tier>_yearly` (migrations 0031/0033) — stripping the period suffix is
- * what lets the Monthly/Yearly toggle below find "the other period" for the
+ * what lets the Monthly/Yearly tabs below find "the other period" for the
  * same tier, without a separate grouping column.
  */
 function tierKeyOf(code: string): string {
@@ -26,26 +26,28 @@ function tierKeyOf(code: string): string {
 
 type Period = "monthly" | "yearly";
 
+const PERIOD_LABEL: Record<Period, string> = { monthly: "Monthly", yearly: "Yearly" };
+
 /**
  * The Monthly/Yearly package picker shared by /dashboard/billing and
  * /onboarding/subscription — one tier per card (Starter/Growth/Pro), priced
- * for whichever period is toggled.
+ * for whichever period is selected.
  *
- * The card, the toggle and the grid all come from PricingCards, which this
- * shares with PlanPicker; this component only decides which packages exist,
- * how they group into tiers, and what the button on each one says. In
+ * The card, its period tabs and the grid all come from PricingCards, which
+ * this shares with PlanPicker; this component only decides which packages
+ * exist, how they group into tiers, and what the button on each one says. In
  * particular the grid is sized from the number of tiers actually on offer
  * (see `pricingGridClass`) — the catalogue really does vary between one, two
- * and three active packages, and this used to be a hardcoded three-column
- * grid that left an empty column whenever fewer than three were published.
+ * and three active packages.
  *
  * There is deliberately no ✓/— feature comparison: every tier's `features`
  * list is identical (migration 0031) and only the limits differ, so every
  * feature always shows ✓, never a fabricated "not included" dash.
  *
- * Toggling is purely a display choice over the already-fetched `packages` —
- * no extra fetch, since the yearly variant of every tier is already in the
- * same active-packages list (see PlatformPackage/listActivePackages).
+ * Switching period is purely a display choice over the already-fetched
+ * `packages` — no extra fetch, since the yearly variant of every tier is
+ * already in the same active-packages list (see PlatformPackage/
+ * listActivePackages).
  */
 export function PackagePicker({
   packages,
@@ -63,8 +65,7 @@ export function PackagePicker({
   /** Which screen this picker is on, which is the only thing that differs
    * between the two: onboarding shows one identical solid CTA per card and
    * moves on to the dashboard once a package activates, while the billing
-   * page labels the subscribed tier "Renew", outlines the non-featured
-   * cards, and stays put after renewing.
+   * page labels the subscribed tier "Renew" and stays put after renewing.
    *
    * This is deliberately a plain string rather than the `renderAction`
    * render-prop it replaces. Both call sites are Server Components, and a
@@ -102,107 +103,90 @@ export function PackagePicker({
   const featuredIndex =
     positionalFeaturedIndex === -1 ? -1 : namedFeaturedIndex !== -1 ? namedFeaturedIndex : positionalFeaturedIndex;
 
-  const hasYearlyOption = tiers.some((t) => t.monthly && t.yearly);
   const [period, setPeriod] = useState<Period>("monthly");
 
-  // A representative saving to show on the toggle itself — the discount is
-  // the same 10x-monthly formula for every tier (see migration 0033), so
-  // the first tier with both periods is a fair stand-in rather than
-  // recomputing per card.
-  const savingsPercent = useMemo(() => {
-    const pair = tiers.find((t) => t.monthly && t.yearly);
-    if (!pair?.monthly || !pair.yearly) return null;
-    const fullYearAtMonthlyRate = pair.monthly.priceMinor * 12;
-    if (fullYearAtMonthlyRate <= 0) return null;
-    const percent = Math.round((1 - pair.yearly.priceMinor / fullYearAtMonthlyRate) * 100);
-    return percent > 0 ? percent : null;
-  }, [tiers]);
-
   const cards: PricingCardData[] = tiers.flatMap((tier, index) => {
-    const p = tier[period] ?? tier.monthly ?? tier.yearly;
-    if (!p) return [];
-    const isCurrent = currentPackageId != null && currentPackageId === p.id;
-    const isUpcoming = upcomingPackageId != null && upcomingPackageId === p.id;
+    const first = tier.monthly ?? tier.yearly;
+    if (!first) return [];
     const isFeatured = index === featuredIndex;
 
-    // The regular reference rate is this tier's own monthly price — a yearly
-    // tier's price is set independently by an admin, not derived from it, so
-    // the saving has to be measured against the tier's actual monthly price,
-    // not assumed. No monthly variant published for this tier -> nothing to
-    // compare against, and no saving is shown rather than a guessed one.
-    const monthsInTerm = p.durationDays > 0 ? Math.round(p.durationDays / 30) : 1;
-    const regularTotalMinor =
-      tier.monthly && p.billingPeriod !== "monthly" ? tier.monthly.priceMinor * monthsInTerm : null;
-    const pricing = derivePriceDisplay({
-      effectiveTotalMinor: p.priceMinor,
-      regularTotalMinor,
-      durationDays: p.durationDays,
-      currency: p.currency,
-      fallbackPeriodLabel: p.billingPeriod === "yearly" ? "year" : "month",
+    const options: PricingOption[] = (["monthly", "yearly"] as const).flatMap((periodKey) => {
+      const p = tier[periodKey];
+      if (!p) return [];
+      const isCurrent = currentPackageId != null && currentPackageId === p.id;
+      const isUpcoming = upcomingPackageId != null && upcomingPackageId === p.id;
+
+      // The regular reference rate is this tier's own monthly price — a yearly
+      // tier's price is set independently by an admin, not derived from it, so
+      // the saving has to be measured against the tier's actual monthly price,
+      // not assumed. No monthly variant published for this tier -> nothing to
+      // compare against, and no saving is shown rather than a guessed one.
+      const monthsInTerm = p.durationDays > 0 ? Math.round(p.durationDays / 30) : 1;
+      const regularTotalMinor =
+        tier.monthly && p.billingPeriod !== "monthly" ? tier.monthly.priceMinor * monthsInTerm : null;
+      const pricing = derivePriceDisplay({
+        effectiveTotalMinor: p.priceMinor,
+        regularTotalMinor,
+        durationDays: p.durationDays,
+        currency: p.currency,
+        fallbackPeriodLabel: p.billingPeriod === "yearly" ? "year" : "month",
+      });
+
+      return [
+        {
+          value: periodKey,
+          label: PERIOD_LABEL[periodKey],
+          ...pricing,
+          isCurrent,
+          isUpcoming,
+          action: isUpcoming ? (
+            <Button variant="secondary" fullWidth icon={CalendarIcon} disabled>
+              Scheduled
+            </Button>
+          ) : isCurrent && !canRenewCurrent && mode === "billing" ? (
+            <Button variant="secondary" fullWidth icon={ConfirmIcon} disabled>
+              Current plan
+            </Button>
+          ) : (
+            <BillingCheckoutButton
+              packageId={p.id}
+              label={
+                mode === "onboarding"
+                  ? // Payment happens immediately on this screen — the CTA says
+                    // so rather than a generic "Choose", per the spec's own
+                    // rule that wording must match actual business behavior.
+                    `Subscribe for ${formatMinor(p.priceMinor, p.currency)}`
+                  : isCurrent
+                    ? `Renew ${PERIOD_LABEL[periodKey]}`
+                    : currentPackageId
+                      ? `Switch to ${PERIOD_LABEL[periodKey]}`
+                      : `Choose ${PERIOD_LABEL[periodKey]}`
+              }
+              // The featured card's background is ink, so the ink button would
+              // be invisible on it — it takes the accent fill instead.
+              variant={isFeatured ? "primary" : "ink"}
+              activatedHref={mode === "onboarding" ? "/onboarding/complete" : undefined}
+            />
+          ),
+        },
+      ];
     });
 
     return [
       {
-        key: tierKeyOf(p.code),
-        name: p.name,
-        description: p.description,
-        priceLabel: pricing.priceLabel,
-        periodLabel: pricing.periodLabel,
-        durationDays: p.durationDays,
-        termBreakdownLabel: pricing.termBreakdownLabel,
-        savingsBadge: pricing.savingsBadge,
-        features: p.features,
-        isCurrent,
-        isUpcoming,
+        key: tierKeyOf(first.code),
+        name: first.name,
+        description: first.description,
+        features: first.features,
         isFeatured,
-        action: isUpcoming ? (
-          <Button variant="secondary" fullWidth icon={CalendarIcon} disabled>
-            Scheduled
-          </Button>
-        ) : isCurrent && !canRenewCurrent && mode === "billing" ? (
-          <Button variant="secondary" fullWidth icon={ConfirmIcon} disabled>
-            Current plan
-          </Button>
-        ) : (
-          <BillingCheckoutButton
-            packageId={p.id}
-            label={
-              mode === "onboarding"
-                ? // Payment happens immediately on this screen — the CTA says
-                  // so rather than a generic "Choose", per the spec's own
-                  // rule that wording must match actual business behavior.
-                  `Subscribe for ${formatMinor(p.priceMinor, p.currency)}`
-                : isCurrent
-                  ? "Renew plan"
-                  : currentPackageId
-                    ? "Switch to this plan"
-                    : "Choose plan"
-            }
-            // The featured card's background is ink, so an outline button
-            // would be invisible on it — it always gets the solid fill, as
-            // does the tier the org is already on.
-            variant={mode === "onboarding" || isCurrent || isFeatured ? "primary" : "secondary"}
-            activatedHref={mode === "onboarding" ? "/onboarding/complete" : undefined}
-          />
-        ),
+        options,
       },
     ];
   });
 
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
-      {hasYearlyOption ? (
-        <PeriodToggle
-          options={[
-            { value: "monthly", label: "Monthly" },
-            { value: "yearly", label: `Yearly${savingsPercent ? ` · save ${savingsPercent}%` : ""}` },
-          ]}
-          value={period}
-          onChange={(next) => setPeriod(next as Period)}
-        />
-      ) : null}
-
-      <PricingGrid cards={cards} />
+      <PricingGrid cards={cards} period={period} onPeriodChange={(next) => setPeriod(next as Period)} />
     </div>
   );
 }

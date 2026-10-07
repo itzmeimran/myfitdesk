@@ -9,10 +9,10 @@ import { PlanCheckoutButton } from "@/features/billing/components/PlanCheckoutBu
 import {
   derivePriceDisplay,
   featuredIndexFor,
-  PeriodToggle,
   periodNoun,
   PricingGrid,
   type PricingCardData,
+  type PricingOption,
 } from "@/features/billing/components/PricingCards";
 
 /**
@@ -22,16 +22,16 @@ import {
  * component rather than a PackagePicker rewrite: PackagePicker's
  * `{monthly?, yearly?}` grouping is hard-keyed to exactly two periods and
  * genuinely cannot hold a third (e.g. "Quarterly") — see this component's
- * own cycle toggle below, which handles an arbitrary admin-defined set.
- * Everything the two DO share — the card, the toggle chrome and the
+ * own cycle tabs below, which handle an arbitrary admin-defined set.
+ * Everything the two DO share — the card, its period tabs and the
  * count-driven grid — comes from PricingCards rather than being built twice.
  *
  * Each plan can offer a different set of billing cycles (a "Business" plan
  * might have Monthly/Quarterly/Annual while a "Studio" plan only has
- * Monthly/Annual) — the toggle shows the union of every label seen across
- * all plans, and a plan that doesn't have the selected cycle falls back to
- * its first one, mirroring PackagePicker's own `tier.monthly ?? tier.yearly`
- * fallback for the same situation.
+ * Monthly/Annual) — the shared selection is the union of every label seen
+ * across all plans, and a plan that doesn't have the selected cycle falls
+ * back to its first one, mirroring PackagePicker's own `tier.monthly ??
+ * tier.yearly` fallback for the same situation.
  */
 export function PlanPicker({
   plans,
@@ -64,54 +64,35 @@ export function PlanPicker({
   const featuredIndex = featuredIndexFor(plans.length);
 
   const cards: PricingCardData[] = plans.flatMap((plan, index) => {
-    const cycle = plan.cycles.find((c) => c.billingPeriod === period) ?? plan.cycles[0];
-    if (!cycle) return [];
-    const isCurrent = currentPackageId != null && currentPackageId === cycle.id;
-    const isUpcoming = upcomingPackageId != null && upcomingPackageId === cycle.id;
+    if (plan.cycles.length === 0) return [];
     const isFeatured = index === featuredIndex;
-    const offer = cycle.offer;
-    const effectiveTotalMinor = offer ? offer.effectivePriceMinor : cycle.priceMinor;
 
-    // A cycle's own `priceMinor` IS the regular monthly rate times its term
-    // (the one-package/many-terms model derives it that way — see the
-    // admin app's `terms.ts`), so it's already the right "regular total" to
-    // compare against without hunting for a separate monthly cycle. A term
-    // longer than a month shows the real total plus its per-month breakdown
-    // and a rupee/percent savings badge instead — so for that case the
-    // plain strike-through/"% OFF" pill (which would otherwise compare a
-    // one-month figure against a whole-term total) is left off in favor of
-    // `termBreakdownLabel`/`savingsBadge` below.
-    const months = cycle.durationDays > 0 ? Math.round(cycle.durationDays / 30) : 1;
-    const isMonthlyTerm = months <= 1;
-    const pricing = derivePriceDisplay({
-      effectiveTotalMinor,
-      regularTotalMinor: cycle.priceMinor,
-      durationDays: cycle.durationDays,
-      currency: cycle.currency,
-      fallbackPeriodLabel: periodNoun(cycle.billingPeriod),
-    });
+    const options: PricingOption[] = plan.cycles.map((cycle) => {
+      const isCurrent = currentPackageId != null && currentPackageId === cycle.id;
+      const isUpcoming = upcomingPackageId != null && upcomingPackageId === cycle.id;
+      const offer = cycle.offer;
+      const effectiveTotalMinor = offer ? offer.effectivePriceMinor : cycle.priceMinor;
 
-    return [
-      {
-        key: plan.id,
-        name: plan.name,
-        description: plan.description,
-        priceLabel: pricing.priceLabel,
-        strikePriceLabel: isMonthlyTerm && offer ? formatMinor(cycle.priceMinor, cycle.currency) : null,
-        offerLabel:
-          isMonthlyTerm && offer
-            ? offer.discountType === "percent"
-              ? `${offer.discountValue}% OFF`
-              : `${formatMinor(offer.discountValue, cycle.currency)} OFF`
-            : null,
-        periodLabel: pricing.periodLabel,
+      // A cycle's own `priceMinor` IS the regular monthly rate times its term
+      // (the one-package/many-terms model derives it that way — see the
+      // admin app's `terms.ts`), so it's already the right "regular total" to
+      // compare against without hunting for a separate monthly cycle: any
+      // offer on top of it shows as a struck-through regular price, a
+      // percentage badge and the rupee saving.
+      const pricing = derivePriceDisplay({
+        effectiveTotalMinor,
+        regularTotalMinor: cycle.priceMinor,
         durationDays: cycle.durationDays,
-        termBreakdownLabel: pricing.termBreakdownLabel,
-        savingsBadge: pricing.savingsBadge,
-        features: plan.features,
+        currency: cycle.currency,
+        fallbackPeriodLabel: periodNoun(cycle.billingPeriod),
+      });
+
+      return {
+        value: cycle.billingPeriod,
+        label: cycle.billingPeriod,
+        ...pricing,
         isCurrent,
         isUpcoming,
-        isFeatured,
         action: isUpcoming ? (
           <Button variant="secondary" fullWidth icon={CalendarIcon} disabled>
             Scheduled
@@ -127,30 +108,35 @@ export function PlanPicker({
               mode === "onboarding"
                 ? // Payment happens immediately here too — see PackagePicker's
                   // identical reasoning.
-                  `Subscribe for ${formatMinor(offer ? offer.effectivePriceMinor : cycle.priceMinor, cycle.currency)}`
+                  `Subscribe for ${formatMinor(effectiveTotalMinor, cycle.currency)}`
                 : isCurrent
-                  ? "Renew plan"
+                  ? `Renew ${cycle.billingPeriod}`
                   : currentPackageId
-                    ? "Switch to this plan"
-                    : "Choose plan"
+                    ? `Switch to ${cycle.billingPeriod}`
+                    : `Choose ${cycle.billingPeriod}`
             }
-            variant={mode === "onboarding" || isCurrent || isFeatured ? "primary" : "secondary"}
+            variant={isFeatured ? "primary" : "ink"}
             activatedHref={mode === "onboarding" ? "/onboarding/complete" : undefined}
           />
         ),
+      };
+    });
+
+    return [
+      {
+        key: plan.id,
+        name: plan.name,
+        description: plan.description,
+        features: plan.features,
+        isFeatured,
+        options,
       },
     ];
   });
 
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
-      <PeriodToggle
-        options={periods.map((p) => ({ value: p, label: p }))}
-        value={period}
-        onChange={setPeriod}
-      />
-
-      <PricingGrid cards={cards} />
+      <PricingGrid cards={cards} period={period} onPeriodChange={setPeriod} />
     </div>
   );
 }
