@@ -14,7 +14,7 @@ export function WhatsAppCreditsCard({ balance, purchasedTotal, usedTotal, mode, 
   href: string;
 }) {
   const usage = creditUsage(balance, purchasedTotal, usedTotal);
-  const stranded = mode === "none";
+  const stranded = mode === "none" && balance > 0;
   return (
     <Link href={href} className={`flex flex-col gap-3 border-[1.5px] bg-paper p-3.5 transition-colors hover:border-ink ${stranded ? "border-accent bg-accent/8" : "border-line"}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -32,8 +32,7 @@ export function WhatsAppCreditsCard({ balance, purchasedTotal, usedTotal, mode, 
         <span className="text-[12.5px] text-mute">Credits remaining</span>
         <span className="ml-auto text-right text-[13px] font-bold tabular-nums">{usage.remaining.toLocaleString("en-IN")} / {usage.total.toLocaleString("en-IN")}</span>
       </div>
-      {stranded ? <p className="text-[10.5px] font-bold text-accent">Sending isn’t set up yet. Open WhatsApp to fix it.</p>
-        : usage.remaining === 0 ? <p className="text-[12.5px] text-accent">Add credits to keep sending.</p> : null}
+      {stranded ? <p className="text-[10.5px] font-bold text-accent">Sending isn’t set up yet. Open WhatsApp to fix it.</p> : null}
     </Link>
   );
 }

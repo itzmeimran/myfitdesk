@@ -121,23 +121,15 @@ test("a gym that never connected WhatsApp is never nagged about its zero balance
   assert.deepEqual(ids({ whatsappConnected: false, whatsappCredits: 0 }), []);
 });
 
-test("connected with no credits is urgent, and states the consequence", () => {
-  const a = row("whatsapp-credits-empty", { whatsappConnected: true, whatsappCredits: 0 });
-  assert.equal(a.tone, "urgent");
-  // A state, not a quantity — "0" as a leading figure reads like a count of
-  // things needing attention.
-  assert.equal(a.count, null);
-  assert.match(a.detail, /will not send/i);
-  assert.equal(a.href, "/dashboard/whatsapp");
+test("a managed sender does not nag a new gym with no credit activity", () => {
+  assert.deepEqual(ids({ whatsappConnected: true, whatsappCredits: 0 }), []);
 });
 
-test("connected and low is a quieter warning carrying the balance", () => {
-  const a = row("whatsapp-credits-low", {
+test("low credits use a brief reminder instead of a persistent alert", () => {
+  assert.deepEqual(ids({
     whatsappConnected: true,
     whatsappCredits: LOW_WHATSAPP_CREDIT_THRESHOLD,
-  });
-  assert.equal(a.tone, "attention");
-  assert.equal(a.count, LOW_WHATSAPP_CREDIT_THRESHOLD);
+  }), []);
 });
 
 test("one credit above the threshold produces no row", () => {
@@ -147,16 +139,17 @@ test("one credit above the threshold produces no row", () => {
   );
 });
 
-test("empty and low are mutually exclusive — a zero balance is never both", () => {
-  const got = ids({ whatsappConnected: true, whatsappCredits: 0 });
-  assert.deepEqual(got, ["whatsapp-credits-empty"]);
+test("previous credit users don't get a permanent zero-balance warning", () => {
+  for (const whatsappConnected of [true, false]) {
+    assert.deepEqual(ids({ whatsappConnected, whatsappCredits: 0, whatsappPurchasedTotal: 500, whatsappUsedTotal: 500 }), []);
+  }
 });
 
-test("one credit left reads in the singular", () => {
-  assert.equal(
-    row("whatsapp-credits-low", { whatsappConnected: true, whatsappCredits: 1 }).label,
-    "WhatsApp credit left",
-  );
+test("a positive balance still warns when sending needs setup", () => {
+  const a = row("whatsapp-credits-stranded", { whatsappConnected: false, whatsappCredits: 135 });
+  assert.equal(a.tone, "urgent");
+  assert.match(a.detail, /135 credits remaining/);
+  assert.equal(a.href, "/dashboard/whatsapp");
 });
 
 test("WhatsApp alerts do not reach staff — the integration is owner-only", () => {
@@ -185,7 +178,7 @@ test("lead follow-ups pluralise their verb too", () => {
   assert.equal(row("lead-follow-ups", { leadFollowUps: 1 }).label, "lead needs a follow-up");
   assert.equal(row("lead-follow-ups", { leadFollowUps: 6 }).label, "leads need a follow-up");
   assert.equal(row("lead-follow-ups", { leadFollowUps: 6 }).count, 6);
-  assert.equal(row("lead-follow-ups", { leadFollowUps: 6 }).href, `/dashboard/leads${BRANCH}`);
+  assert.equal(row("lead-follow-ups", { leadFollowUps: 6 }).href, `/dashboard/leads${BRANCH}&status=due_follow_up`);
 });
 
 test("stock and lead alerts DO reach staff — both sources are owner-or-staff", () => {
@@ -208,7 +201,6 @@ test("rows are ordered by what it costs to ignore them", () => {
   );
   assert.deepEqual(got, [
     "pending-payments",
-    "whatsapp-credits-empty",
     "low-stock",
     "expiring-stock",
     "lead-follow-ups",
@@ -220,7 +212,7 @@ test("every row carries a label, a detail, an href and the branch scope", () => 
     { lowStock: 1, expiringStock: 1, leadFollowUps: 1, whatsappConnected: true, whatsappCredits: 2 },
     { pendingPaymentsCount: 1 },
   );
-  assert.equal(all.length, 5);
+  assert.equal(all.length, 4);
   for (const a of all) {
     assert.ok(a.label.length > 0, `${a.id} has a label`);
     assert.ok(a.detail.length > 0, `${a.id} has a detail`);

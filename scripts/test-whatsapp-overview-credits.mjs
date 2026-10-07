@@ -1,10 +1,11 @@
 // Run: node --import ./scripts/test-server-hooks.mjs scripts/test-whatsapp-overview-credits.mjs
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { createFakeSupabase } from "./lib/fake-supabase.mjs";
 process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://test.supabase.co";
 process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??= "sb_publishable_test";
 process.env.SUPABASE_SECRET_KEY ??= "sb_secret_test";
-const { hasWhatsAppCredits, whatsappCreditReminder } = await import("@/features/whatsapp/overview-credits");
+const { hasWhatsAppCredits, whatsappCreditReminder, claimWhatsAppCreditReminder } = await import("@/features/whatsapp/overview-credits");
 const { creditUsage } = await import("@/features/whatsapp/credit-usage");
 const { getWhatsAppCreditSummary } = await import("@/features/whatsapp/credits");
 const { buildOverviewAlerts, EMPTY_ALERT_DATA } = await import("@/features/dashboard/alerts");
@@ -40,10 +41,63 @@ assert.equal(alerts[0].id, "whatsapp-credits-stranded");
 assert.match(alerts[0].detail, /135 credits remaining/);
 assert.doesNotMatch(alerts[0].detail, /purchased/);
 
+// Persist across visits, branch switches and decreasing low balances. A
+// separate empty stage is allowed once; only a new grant/purchase re-arms it.
+const saved = new Map();
+const storage = {
+  getItem: (key) => saved.get(key) ?? null,
+  setItem: (key, value) => saved.set(key, value),
+};
+const funded = { balance: 50, purchasedTotal: 500, usedTotal: 450 };
+const low = whatsappCreditReminder(funded, "owner");
+assert.equal(claimWhatsAppCreditReminder(storage, "gym-a:owner-a", low), true);
+assert.equal(claimWhatsAppCreditReminder(storage, "gym-a:owner-a", low), false);
+assert.equal(claimWhatsAppCreditReminder(storage, "gym-a:owner-a", whatsappCreditReminder({ ...funded, balance: 5, usedTotal: 495 }, "owner")), false);
+const empty = whatsappCreditReminder({ ...funded, balance: 0, usedTotal: 500 }, "owner");
+assert.equal(claimWhatsAppCreditReminder(storage, "gym-a:owner-a", empty), true);
+assert.equal(claimWhatsAppCreditReminder(storage, "gym-a:owner-a", empty), false);
+// A different tab or mounted component reads the same persistent records.
+const revisitedStorage = { ...storage };
+assert.equal(claimWhatsAppCreditReminder(revisitedStorage, "gym-a:owner-a", empty), false);
+assert.equal(claimWhatsAppCreditReminder(storage, "gym-a:owner-b", empty), true);
+assert.equal(claimWhatsAppCreditReminder(storage, "gym-b:owner-a", empty), true);
+const afterRefill = { balance: 50, purchasedTotal: 1000, usedTotal: 950 };
+assert.equal(claimWhatsAppCreditReminder(storage, "gym-a:owner-a", whatsappCreditReminder(afterRefill, "owner")), true);
+assert.equal(claimWhatsAppCreditReminder(storage, "gym-a:owner-a", whatsappCreditReminder({ ...afterRefill, balance: 0, usedTotal: 1000 }, "owner")), true);
+assert.equal(claimWhatsAppCreditReminder(storage, "gym-a:owner-a", whatsappCreditReminder({ ...afterRefill, balance: 0, usedTotal: 1000 }, "owner")), false);
+
+// The neutral balance card keeps the number accessible without another
+// permanent recharge prompt or a setup warning for an empty account.
+const React = await import("react");
+const { renderToStaticMarkup } = await import("react-dom/server");
+// Render the card outside Next's router runtime with a plain anchor shim.
+const linkHook = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "next/link") return { url: "stub:credit-card-link", shortCircuit: true };
+    return nextResolve(specifier, context.parentURL === "stub:credit-card-link" ? { ...context, parentURL: import.meta.url } : context);
+  },
+  load(url, context, nextLoad) {
+    if (url === "stub:credit-card-link") return {
+      format: "module", shortCircuit: true,
+      source: 'import { createElement } from "react"; export default function Link(props) { return createElement("a", props); }',
+    };
+    return nextLoad(url, context);
+  },
+});
+const { WhatsAppCreditsCard } = await import("@/features/whatsapp/components/WhatsAppCreditsCard");
+linkHook.deregister();
+for (const mode of ["none", "managed"]) {
+  const html = renderToStaticMarkup(React.createElement(WhatsAppCreditsCard, {
+    balance: 0, purchasedTotal: 500, usedTotal: 500, mode, href: "/dashboard/whatsapp",
+  }));
+  assert.match(html, /Credits remaining/);
+  assert.doesNotMatch(html, /Add credits|Fix this|Sending isn’t set up|bg-accent\/8/);
+}
+
 const db = createFakeSupabase({ whatsapp_credit_balances: [
   { organization_id: "gym-a", balance: 135, purchased_total: 0, used_total: 365 },
   { organization_id: "gym-b", balance: 900, purchased_total: 1000, used_total: 100 },
 ] });
 assert.deepEqual(await getWhatsAppCreditSummary(db, "gym-a"), granted);
 assert.deepEqual(await getWhatsAppCreditSummary(db, "gym-missing"), { balance: 0, purchasedTotal: 0, usedTotal: 0 });
-console.log("WhatsApp overview credits: grants, usage, inclusive 50-credit threshold, all roles and org-scoped query passed.");
+console.log("WhatsApp overview credits: adoption, all roles, brief reminders once per refill across visits, neutral empty cards and org-scoped query passed.");

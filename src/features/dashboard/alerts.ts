@@ -9,7 +9,6 @@ import { getWhatsAppIntegrationSummary } from "@/features/whatsapp/queries";
 import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
 import { resolveWhatsAppConnectionStatus, type WhatsAppConnectionMode } from "@/features/whatsapp/connection-status";
 import { canHandlePayments, canSeeFinancialReports, type Role } from "@/core/auth/permissions";
-import { hasWhatsAppCredits, LOW_WHATSAPP_CREDIT_THRESHOLD } from "@/features/whatsapp/overview-credits";
 export { LOW_WHATSAPP_CREDIT_THRESHOLD } from "@/features/whatsapp/overview-credits";
 
 /**
@@ -39,7 +38,7 @@ export type OverviewAlert = {
   id: string;
   tone: OverviewAlertTone;
   /** The count that makes this actionable, rendered as the leading figure.
-   * Null for a state rather than a quantity (WhatsApp credits exhausted). */
+   * Null for a state rather than a quantity (WhatsApp sending setup). */
   count: number | null;
   label: string;
   detail: string;
@@ -199,9 +198,10 @@ export function buildOverviewAlerts(
     });
   }
 
-  if (isOwner && !data.whatsappConnected && hasWhatsAppCredits({
-    balance: data.whatsappCredits, purchasedTotal: data.whatsappPurchasedTotal, usedTotal: data.whatsappUsedTotal,
-  })) {
+  // A zero balance isn't a task to pin to the dashboard. Low/empty credit
+  // reminders are brief, dismissible toasts, remembered across visits.
+  // Setup only needs attention when there are actual credits to use.
+  if (isOwner && !data.whatsappConnected && data.whatsappCredits > 0) {
     // Granted credits need working sending just as purchased credits do.
     alerts.push({
       id: "whatsapp-credits-stranded",
@@ -209,24 +209,6 @@ export function buildOverviewAlerts(
       count: null,
       label: "WhatsApp credits can't be used yet",
       detail: `${data.whatsappCredits.toLocaleString("en-IN")} credits remaining, but sending isn't set up — nothing will go out.`,
-      href: "/dashboard/whatsapp",
-    });
-  } else if (isOwner && data.whatsappConnected && data.whatsappCredits === 0) {
-    alerts.push({
-      id: "whatsapp-credits-empty",
-      tone: "urgent",
-      count: null,
-      label: "WhatsApp credits exhausted",
-      detail: "Reminders and receipts will not send until you top up.",
-      href: "/dashboard/whatsapp",
-    });
-  } else if (isOwner && data.whatsappConnected && data.whatsappCredits <= LOW_WHATSAPP_CREDIT_THRESHOLD) {
-    alerts.push({
-      id: "whatsapp-credits-low",
-      tone: "attention",
-      count: data.whatsappCredits,
-      label: `WhatsApp ${plural(data.whatsappCredits, "credit", "credits")} left`,
-      detail: "Enough for a few more sends. Top up before the next reminder run.",
       href: "/dashboard/whatsapp",
     });
   }
