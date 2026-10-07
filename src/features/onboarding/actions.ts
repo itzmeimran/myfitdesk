@@ -134,7 +134,17 @@ export async function completeGymSignup(
       orgId = data;
       break;
     }
-    if (error.code !== "23505") {
+    // Only a generated organization slug can be fixed by trying again.
+    // Other unique violations (such as a phone linked to another login)
+    // need their own message, otherwise the retry hides the actual cause.
+    const isSlugCollision =
+      error.code === "23505" && error.message.includes('"organizations_slug_key"');
+    if (!isSlugCollision) {
+      if (error.code === "23505" && error.message === "This mobile number is already linked to another login.") {
+        return {
+          error: "This owner phone number is already linked to another account. Sign in to that account, or enter a different owner phone number. If owner phone is blank, we use the gym contact phone.",
+        };
+      }
       return { error: error.message };
     }
   }
