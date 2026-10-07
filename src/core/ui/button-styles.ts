@@ -24,7 +24,7 @@
  * outside a button's own 1.5px border instead of overlapping it. */
 export const FOCUS_RING = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
 
-export type ButtonVariant = "primary" | "secondary" | "text" | "danger";
+export type ButtonVariant = "primary" | "secondary" | "text" | "danger" | "ink";
 export type ButtonSize = "md" | "sm";
 
 /** What `SubmitButton`/`AsyncButton` always had: centred icon + label, the
@@ -51,6 +51,12 @@ const VARIANT: Record<ButtonVariant, Record<ButtonSize, string>> = {
   secondary: {
     md: "border-[1.5px] border-line bg-paper px-4 text-ink hover:border-ink",
     sm: "border-[1.5px] border-line bg-paper px-3 text-mute hover:border-ink hover:text-ink",
+  },
+  /** Ink fill with the highlight-yellow label — the subscription card's
+   * "Choose a plan" action, which has to read as the card's one decision. */
+  ink: {
+    md: "border-none bg-ink px-5 text-hi hover:bg-accent hover:text-paper",
+    sm: "border-none bg-ink px-3.5 text-hi hover:bg-accent hover:text-paper",
   },
   danger: {
     md: "border-[1.5px] border-accent/40 bg-transparent px-4 text-accent hover:bg-accent/8",

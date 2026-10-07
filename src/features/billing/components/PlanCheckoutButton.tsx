@@ -2,7 +2,8 @@
 
 import { Button } from "@/components/Button";
 import { useState } from "react";
-import { CardIcon } from "@/core/ui/icons";
+import { NextIcon } from "@/core/ui/icons";
+import type { ButtonVariant } from "@/core/ui/button-styles";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
 import { PaymentProcessingOverlay } from "@/components/PaymentProcessingOverlay";
@@ -31,7 +32,7 @@ export function PlanCheckoutButton({
 }: {
   cycleId: string;
   label: string;
-  variant?: "primary" | "secondary";
+  variant?: ButtonVariant;
   activatedHref?: string;
 }) {
   const router = useRouter();
@@ -161,7 +162,7 @@ export function PlanCheckoutButton({
             : "Please don't close this window or press back while we confirm it with Razorpay."
         }
       />
-      <Button variant={variant} fullWidth icon={CardIcon} onClick={handleClick} pending={pending} pendingLabel="Opening checkout…">
+      <Button variant={variant} fullWidth icon={NextIcon} iconPosition="end" onClick={handleClick} pending={pending} pendingLabel="Opening checkout…">
         {label}
       </Button>
       {note ? <p className="px-1 text-[11.5px] font-medium text-mute">{note}</p> : null}
