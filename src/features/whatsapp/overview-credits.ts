@@ -17,7 +17,23 @@ export function whatsappCreditReminder(summary: WhatsAppCreditSummary, role: Rol
     : `Your gym has ${balance} WhatsApp ${summary.balance === 1 ? "credit" : "credits"} left.`;
   return {
     level: exhausted ? "empty" : "low",
+    // Purchases and grants increase this lifetime total. Ordinary sends,
+    // refunds and branch changes mustn't restart the reminder cycle.
+    cycle: String(summary.purchasedTotal),
     message: `${message} ${role === "owner" ? "Recharge to keep reminders and receipts going." : "Please ask the owner to recharge."}`,
     action: role === "owner" ? { label: "Recharge credits", href: "/dashboard/whatsapp#buy-credits" } : undefined,
   };
+}
+
+/** Keep only the latest cycle per level, rather than growing browser storage
+ * with every purchase. Separate levels allow one low and one empty notice. */
+export function claimWhatsAppCreditReminder(
+  storage: Pick<Storage, "getItem" | "setItem">,
+  viewerKey: string,
+  reminder: Pick<NonNullable<ReturnType<typeof whatsappCreditReminder>>, "level" | "cycle">,
+): boolean {
+  const key = `whatsapp-credit-reminder:v2:${viewerKey}:${reminder.level}`;
+  if (storage.getItem(key) === reminder.cycle) return false;
+  storage.setItem(key, reminder.cycle);
+  return true;
 }
