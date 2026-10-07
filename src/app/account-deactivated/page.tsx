@@ -4,6 +4,7 @@ import { cancelAccountDeletion } from "./actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { BackIcon, RestoreIcon, SignOutIcon } from "@/core/ui/icons";
 import { Button } from "@/components/Button";
+import { getRecoveryMembership } from "./recovery-membership";
 
 /**
  * Reached whenever getSessionContext() sees deletion_requested_at set
@@ -23,6 +24,11 @@ export default async function AccountDeactivatedPage() {
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  const membership = user ? await getRecoveryMembership(supabase, user.id) : null;
+  const deletionResult = membership ? await supabase.rpc("gym_deletion_status", { p_organization_id: membership.organization_id }) : { data: null, error: null };
+  const deletion = deletionResult.data;
+  const canCancel = membership && (membership.role === "owner" ? !deletionResult.error && (!deletion || deletion.canRestore) : Boolean(membership.deletion_requested_at));
+  const deadline = deletion ? new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }).format(new Date(deletion.purgeAfter)) : null;
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center gap-3 px-6 text-center">
@@ -30,10 +36,11 @@ export default async function AccountDeactivatedPage() {
       <p className="max-w-sm text-[13px] leading-relaxed text-mute">
         This account&apos;s deletion was requested and it has been deactivated.
       </p>
+      {deadline ? <p className="max-w-sm text-[13px] leading-relaxed text-mute">{deletion?.canRestore ? `Your gym can be restored until ${deadline} IST. After that, permanent deletion begins automatically.` : "The gym's recovery window has ended. Permanent cleanup is in progress."}</p> : null}
 
       {user ? (
         <>
-          <p className="max-w-sm text-[13px] leading-relaxed text-mute">
+          {canCancel ? <><p className="max-w-sm text-[13px] leading-relaxed text-mute">
             If this wasn&apos;t you, or you&apos;ve changed your mind, you can cancel the request
             below.
           </p>
@@ -42,6 +49,8 @@ export default async function AccountDeactivatedPage() {
               Cancel deletion request
             </SubmitButton>
           </form>
+          </> : <p className="max-w-sm text-[13px] text-mute">{membership?.role === "owner" && deletionResult.error ? "Contact support to check this deletion request." : "Only the gym owner or platform admin can restore a gym during its recovery window."}</p>}
+          {!membership ? <Button variant="secondary" icon={BackIcon} href="/select-workspace">Choose gym workspace</Button> : null}
           <form action={signOut}>
             <SubmitButton variant="secondary" icon={SignOutIcon} pendingLabel="Signing out…" className="mt-1">
               Sign out

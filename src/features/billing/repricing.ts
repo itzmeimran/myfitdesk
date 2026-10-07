@@ -115,6 +115,8 @@ export async function reconcileAutoPayPrices(client: Client) {
   if (error) throw new Error(error.message);
   let completed = 0; let failed = 0;
   for (const op of operations ?? []) {
+    const isolation = await client.from("organizations").select("deletion_requested_at").eq("id", op.organization_id).maybeSingle();
+    if (isolation.error || !isolation.data || isolation.data.deletion_requested_at) continue;
     try { await reconcileAutoPayPriceChange(client, op); completed++; }
     catch { failed++; }
     finally {
