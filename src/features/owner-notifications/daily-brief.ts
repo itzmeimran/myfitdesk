@@ -73,7 +73,7 @@ export function buildYesterdaySummary(input: {
   if (input.refundsMinor && input.refundsMinor > 0) lines.push(`↩️ Refunds: ${formatMoney(input.refundsMinor, input.currency)}`);
   if (input.newMembers > 0) lines.push(`👤 New members: ${input.newMembers}`);
   if (input.renewals > 0) lines.push(`🔄 Membership renewals: ${input.renewals}`);
-  if (input.productSalesMinor > 0) lines.push(`🛍 Product sales: ${formatMoney(input.productSalesMinor, input.currency)}`);
+  if (input.productSalesMinor !== 0) lines.push(`🛍 Net product sales: ${formatMoney(input.productSalesMinor, input.currency)}`);
   if (input.expensesMinor > 0) lines.push(`💸 Expenses: ${formatMoney(input.expensesMinor, input.currency)}`);
   if (input.newLeads > 0) lines.push(`🎯 New leads: ${input.newLeads}`);
   if (input.leadsConverted > 0) lines.push(`✅ Leads converted: ${input.leadsConverted}`);
@@ -125,7 +125,7 @@ export async function buildDailyBrief(
   };
   const expiredCutoff = addDaysIso(input.localDate, -RECENTLY_EXPIRED_DISPLAY_DAYS);
 
-  const [payments, refunds, legacyRefunds, members, terms, sales, expenses, newLeads, convertedLeads, followUps, lowStock] =
+  const [payments, refunds, legacyRefunds, members, terms, sales, expenses, newLeads, convertedLeads, followUps, lowStock, productRefunds] =
     await Promise.all([
       readAll((from, to) => supabase.from("payments")
         .select("amount_minor, currency", { count: "exact" })
@@ -174,6 +174,7 @@ export async function buildDailyBrief(
         .select("current_stock, low_stock_threshold", { count: "exact" })
         .eq("organization_id", input.organizationId).eq("status", "active").is("deleted_at", null)
         .order("id").range(from, to), "inventory"),
+      readAll((from, to) => supabase.from("inventory_returns").select("refund_amount_minor,currency", { count: "exact" }).eq("organization_id", input.organizationId).eq("return_date", yesterday).order("id").range(from, to), "product refunds"),
     ]);
 
   const memberById = new Map(members.map((member) => [member.id, member]));
@@ -233,7 +234,7 @@ export async function buildDailyBrief(
       refundsMinor: sumMoney([...refunds, ...legacyRefunds], (row) => row.amount_minor),
       newMembers: members.filter((member) => wasYesterday(member.created_at)).length,
       renewals: renewalCount,
-      productSalesMinor: sumMoney(sales, (row) => row.final_amount_minor),
+      productSalesMinor: sumMoney(sales, (row) => row.final_amount_minor) - sumMoney(productRefunds, (row) => row.refund_amount_minor),
       expensesMinor: sumMoney(expenses, (row) => row.total_amount_minor),
       newLeads: exactCount(newLeads, "new leads"),
       leadsConverted: exactCount(convertedLeads, "converted leads"),

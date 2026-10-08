@@ -18,7 +18,7 @@ export function SaleSheet({
 
   return (
     <>
-      <Button variant={variant} size={size} fullWidth={fullWidth} className={className} icon={SaleIcon} onClick={() => setOpen(true)}>
+      <Button variant={variant} size={size} fullWidth={fullWidth} className={className} icon={SaleIcon} disabled={product.status !== "active" || product.sellable_stock <= 0} onClick={() => setOpen(true)}>
         Sell
       </Button>
 

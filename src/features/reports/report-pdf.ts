@@ -114,7 +114,7 @@ function drawCoverBand(doc: Doc, report: FinancialReport, logoDataUrl: string | 
   // The one sentence this document must never be read without. Only a gym
   // actually using Expenses/Inventory (migration 0058) has a real profit
   // figure behind it — see hasCostData's own reasoning in insights.ts.
-  const hasCostData = report.expenses.transactions > 0 || report.product !== null;
+  const hasCostData = report.expenses.transactions > 0 || report.product !== null || (report.profitability.inventoryLossMinor ?? 0) > 0;
   doc.setFillColor(...SAND);
   doc.rect(0, 132, PAGE.width, 22, "F");
   doc.setTextColor(...MUTE);
@@ -266,7 +266,7 @@ function drawSummary(doc: Doc, report: FinancialReport, startY: number): number 
  * `hasCostData` gate insights.ts uses so the PDF and the on-screen insights
  * can't disagree about whether this gym "has" cost data. */
 function drawProfitability(doc: Doc, report: FinancialReport, startY: number, cursor: Cursor): number {
-  const hasCostData = report.expenses.transactions > 0 || report.product !== null;
+  const hasCostData = report.expenses.transactions > 0 || report.product !== null || (report.profitability.inventoryLossMinor ?? 0) > 0;
   if (!hasCostData) return startY;
 
   let y = ensureSpace(doc, startY, 140, cursor);
@@ -345,6 +345,7 @@ function drawProfitability(doc: Doc, report: FinancialReport, startY: number, cu
       )} · net ${formatMoneyCode(report.gst.netMinor, report.currency)}`,
     );
   }
+  if (report.profitability.inventoryLossMinor) lines.push(`Inventory losses and count corrections: ${formatMoneyCode(report.profitability.inventoryLossMinor, report.currency)}, deducted from net profit`);
   if (report.platformCosts) {
     lines.push(
       `Paid to MyFitDesk this period: ${formatMoneyCode(report.platformCosts.totalMinor, report.currency)} (subscription ${formatMoneyCode(
@@ -738,7 +739,7 @@ function drawScopeNote(doc: Doc, report: FinancialReport, cursor: Cursor) {
   doc.setFont("helvetica", "normal");
   doc.setFontSize(7.5);
   doc.setTextColor(...MUTE);
-  const hasCostData = report.expenses.transactions > 0 || report.product !== null;
+  const hasCostData = report.expenses.transactions > 0 || report.product !== null || (report.profitability.inventoryLossMinor ?? 0) > 0;
   const notes = [
     `Scope: ${report.scope.label}. Dates and daily boundaries are evaluated in ${report.timeZone}.`,
     "Revenue counts payments recorded as succeeded. Payments awaiting confirmation, rejected payments and refunds are reported separately and are not included in revenue totals. Product sales come from Inventory and expenses from Expenses; membership revenue includes any GST charged on it.",

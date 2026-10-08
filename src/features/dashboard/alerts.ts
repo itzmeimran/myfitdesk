@@ -52,6 +52,7 @@ export type OverviewAlert = {
 export type OverviewAlertData = {
   lowStock: number;
   expiringStock: number;
+  expiredStock?: number;
   leadFollowUps: number;
   /** Leads sitting at `status='new'` — never yet contacted, and with no
    * follow-up date of their own to ever surface in `leadFollowUps`. A
@@ -81,6 +82,7 @@ export type OverviewAlertData = {
 export const EMPTY_ALERT_DATA: OverviewAlertData = {
   lowStock: 0,
   expiringStock: 0,
+  expiredStock: 0,
   leadFollowUps: 0,
   newLeads: 0,
   whatsappConnected: false,
@@ -113,7 +115,7 @@ export async function getOverviewAlertData(
   const isOwner = canSeeFinancialReports(role);
 
   const [inventory, leadFollowUps, newLeads, whatsapp, credits, sender] = await Promise.all([
-    canSeeOperations ? getInventoryAlertCounts(supabase, organizationId, branchId, timeZone) : { lowStock: 0, expiringSoon: 0 },
+    canSeeOperations ? getInventoryAlertCounts(supabase, organizationId, branchId) : { lowStock: 0, expiringSoon: 0, expired: 0 },
     canSeeOperations ? countLeadFollowUpsDue(supabase, organizationId, branchId, todayIso) : 0,
     canSeeOperations ? countNewLeads(supabase, organizationId, branchId) : 0,
     // Connection details stay owner-only. Credit reminders separately require
@@ -142,6 +144,7 @@ export async function getOverviewAlertData(
   return {
     lowStock: inventory.lowStock,
     expiringStock: inventory.expiringSoon,
+    expiredStock: inventory.expired,
     leadFollowUps,
     newLeads,
     whatsappConnected: connection.canSend,
@@ -220,8 +223,12 @@ export function buildOverviewAlerts(
       count: data.lowStock,
       label: `${plural(data.lowStock, "product", "products")} low on stock`,
       detail: "At or below the reorder level you set.",
-      href: `/dashboard/inventory${branchSuffix}`,
+      href: `/dashboard/inventory${branchSuffix}&filter=attention`,
     });
+  }
+
+  if ((data.expiredStock ?? 0) > 0) {
+    alerts.push({ id: "expired-stock", tone: "attention", count: data.expiredStock!, label: `${plural(data.expiredStock!, "product has", "products have")} expired stock`, detail: "Excluded from sales. Choose the affected batch to write it off.", href: `/dashboard/inventory${branchSuffix}&filter=expired` });
   }
 
   if (data.expiringStock > 0) {
@@ -230,8 +237,8 @@ export function buildOverviewAlerts(
       tone: "attention",
       count: data.expiringStock,
       label: `${plural(data.expiringStock, "product expires", "products expire")} within 30 days`,
-      detail: "Sell or write off before it becomes a loss.",
-      href: `/dashboard/inventory${branchSuffix}`,
+      detail: "Review remaining batches before they expire.",
+      href: `/dashboard/inventory${branchSuffix}&filter=expiring`,
     });
   }
 

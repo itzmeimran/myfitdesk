@@ -11,12 +11,13 @@ await db.exec(`
   create table members (id text primary key, organization_id text, first_name text, last_name text, phone_e164 text, status text default 'active', created_at timestamptz, deleted_at timestamptz);
   create table member_subscriptions (id text primary key, organization_id text, member_id text, group_id text default 'gym', start_date date, end_date date, status text default 'active', plan_name_snapshot text default 'Gym', created_at timestamptz, deleted_at timestamptz);
   create table inventory_sales (id text primary key, organization_id text, currency text default 'INR', final_amount_minor bigint, sale_date date);
+  create table inventory_returns (id text primary key, organization_id text, currency text default 'INR', refund_amount_minor bigint, return_date date);
   create table expenses (id text primary key, organization_id text, currency text default 'INR', total_amount_minor bigint, expense_date date);
   create table leads (id text primary key, organization_id text, created_at timestamptz, converted_at timestamptz, status text default 'new', follow_up_date date, follow_up_completed_at timestamptz);
   create table inventory_products (id text primary key, organization_id text, current_stock integer, low_stock_threshold integer, status text default 'active', deleted_at timestamptz);
 `);
 
-const tables = ["payments", "members", "member_subscriptions", "inventory_sales", "expenses", "leads", "inventory_products"];
+const tables = ["payments", "members", "member_subscriptions", "inventory_sales", "inventory_returns", "expenses", "leads", "inventory_products"];
 let rowCap = 1000;
 let failure = () => false;
 let missingCount = false;
@@ -69,7 +70,7 @@ const client = new PostgrestClient("https://brief-test.supabase.co/rest/v1", {
     const head = init.method === "HEAD";
     const columns = parsed.searchParams.get("select");
     assert.match(columns, /^[a-z0-9_,]+$/);
-    const dateColumns = new Set(["start_date", "end_date", "sale_date", "expense_date", "follow_up_date"]);
+    const dateColumns = new Set(["start_date", "end_date", "sale_date", "return_date", "expense_date", "follow_up_date"]);
     const selected = columns.split(",").map((column) => dateColumns.has(column) ? `${column}::text as ${column}` : column).join(",");
     const limit = Math.min(Number(parsed.searchParams.get("limit") ?? rowCap), rowCap);
     const { rows } = head || (truncate && offset > 0) ? { rows: [] } : await db.query(
@@ -130,7 +131,7 @@ try {
     assert.match(brief.yesterdaySummary, /Payments received: 3/);
     assert.match(brief.yesterdaySummary, /Refunds: ₹50\.75/);
     assert.match(brief.yesterdaySummary, /New members: 1/);
-    assert.match(brief.yesterdaySummary, /Product sales: ₹123\.45/);
+    assert.match(brief.yesterdaySummary, /Net product sales: ₹123\.45/);
     assert.match(brief.yesterdaySummary, /Expenses: ₹55\.55/);
     assert.match(brief.yesterdaySummary, /New leads: 1/);
     assert.match(brief.yesterdaySummary, /Leads converted: 1/);
@@ -201,6 +202,7 @@ try {
         term(`${r.id}-classes-old`, r.id, { group_id: "classes", start_date: "2026-08-01", end_date: "2026-08-31", created_at: "2026-08-01T00:00:00Z" }),
         term(`${r.id}-classes-renewal`, r.id, { group_id: "classes", end_date: "2026-10-01", created_at: during })]),
       inventory_sales: rows.map((r) => ({ ...r, sale_date: "2026-10-01", final_amount_minor: 100 })),
+      inventory_returns: rows.map((r) => ({ ...r, return_date: "2026-10-01", refund_amount_minor: 1 })),
       expenses: rows.map((r) => ({ ...r, expense_date: "2026-10-01", total_amount_minor: 100 })),
       leads: rows.map((r) => ({ ...r, created_at: during, converted_at: during, follow_up_date: "2026-10-02", status: "follow_up" })),
       inventory_products: rows.map((r) => ({ ...r, current_stock: 0, low_stock_threshold: 0 })),
@@ -211,7 +213,7 @@ try {
     assert.match(brief.yesterdaySummary, /Payments received: 1007/);
     assert.match(brief.yesterdaySummary, /New members: 1007/);
     assert.match(brief.yesterdaySummary, /Membership renewals: 1007/);
-    assert.match(brief.yesterdaySummary, /Product sales: ₹1,007/);
+    assert.match(brief.yesterdaySummary, /Net product sales: ₹996\.93/);
     assert.match(brief.yesterdaySummary, /Expenses: ₹1,007/);
     assert.match(brief.yesterdaySummary, /New leads: 1007/);
     assert.match(brief.yesterdaySummary, /Leads converted: 1007/);
@@ -220,8 +222,13 @@ try {
     assert.match(brief.todaySummary, /Lead follow-ups due: 1007/);
     assert.match(brief.todaySummary, /Low inventory alerts: 1007/);
     assert.ok(requests.some((r) => r.table === "payments" && r.offset === 949));
-    for (const table of ["members", "member_subscriptions", "inventory_sales", "expenses", "inventory_products"])
+    for (const table of ["members", "member_subscriptions", "inventory_sales", "inventory_returns", "expenses", "inventory_products"])
       assert.ok(requests.some((r) => r.table === table && r.offset > 0), `${table} must paginate`);
+  });
+
+  await test("product refunds reduce net sales on their own return date", async () => {
+    await seed({ inventory_sales: [{ id: "sale", final_amount_minor: 12000, sale_date: "2026-10-01" }], inventory_returns: [{ id: "refund", refund_amount_minor: 4000, return_date: "2026-10-01" }, { id: "other-date", refund_amount_minor: 2000, return_date: "2026-10-02" }, { id: "other-gym", organization_id: "org-b", refund_amount_minor: 9000, return_date: "2026-10-01" }] });
+    assert.match((await buildDailyBrief(client, input)).yesterdaySummary, /Net product sales: ₹80/);
   });
 
   await test("missing counts, later-page failures, truncation and changing counts block the brief", async () => {

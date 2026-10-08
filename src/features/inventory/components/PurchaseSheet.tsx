@@ -19,7 +19,7 @@ export function PurchaseSheet({
   return (
     <>
       <Button variant={variant} size={size} fullWidth={fullWidth} className={className} icon={PurchaseIcon} onClick={() => setOpen(true)}>
-        Purchase
+        Receive stock
       </Button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Stock in" title="Record a purchase">

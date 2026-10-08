@@ -193,6 +193,7 @@ export type InventorySnapshot = {
   valueMinor: number;
   lowStockCount: number;
   expiringCount: number;
+  expiredCount?: number;
 };
 
 /** Revenue minus COGS minus operating expenses — computed once, here,
@@ -200,6 +201,7 @@ export type InventorySnapshot = {
  * exact drift this app has been burned by before with duplicated
  * calculations). Every input is already net of GST. */
 export type Profitability = {
+  inventoryLossMinor?: number;
   grossProfitMinor: number;
   operatingExpensesMinor: number;
   netProfitMinor: number;
