@@ -4,10 +4,9 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
 import { listDeletedMembers } from "@/features/members/queries";
-import { restoreMember } from "@/features/members/actions";
+import { RestoreMemberButton } from "@/features/members/components/RestoreMemberButton";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { SubmitButton } from "@/components/SubmitButton";
-import { RestoreIcon, BackIcon } from "@/core/ui/icons";
+import { BackIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
 export default async function DeletedMembersPage({
@@ -21,6 +20,18 @@ export default async function DeletedMembersPage({
   if (!ctx.currentBranch) {
     return (
       <div className="px-4 py-10 text-center text-sm text-mute">No branch to list members for yet.</div>
+    );
+  }
+
+  // Archived members are restorable only by owner or staff (members_update
+  // RLS, restoreMember). The Members list hides the link for a trainer, but
+  // the route is reachable by URL, and rendering Restore buttons that can only
+  // refuse is a dead end — same convention as members/new/page.tsx.
+  if (ctx.role === "trainer") {
+    return (
+      <div className="px-4 py-10">
+        <EmptyState title="Owner or staff only" body="Only an owner or staff member can see archived members." />
+      </div>
     );
   }
 
@@ -58,12 +69,7 @@ export default async function DeletedMembersPage({
                   {new Date(m.deletedAt).toLocaleDateString("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" })}
                 </span>
               </div>
-              <form action={restoreMember}>
-                <input type="hidden" name="memberId" value={m.id} />
-                <SubmitButton variant="secondary" size="sm" icon={RestoreIcon} pendingLabel="Restoring…">
-                  Restore
-                </SubmitButton>
-              </form>
+              <RestoreMemberButton memberId={m.id} />
             </div>
           ))}
         </div>

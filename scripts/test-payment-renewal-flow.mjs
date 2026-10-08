@@ -22,6 +22,7 @@ import { createFakeSupabase } from "./lib/fake-supabase.mjs";
 const { recordPaymentCore: recordPaymentCoreImpl } = await import("@/features/payments/record-payment-core");
 const { renewMembershipCore } = await import("@/features/subscriptions/renew-membership-core");
 const { getMemberPaymentContext } = await import("@/features/payments/payment-context");
+const { materialiseRenewalIntent } = await import("@/features/subscriptions/renewal-intent");
 
 const ORG = "org-1";
 const BRANCH = "branch-1";
@@ -584,6 +585,149 @@ await test("a GST plan's ceiling is price + GST, and not a paisa more", async ()
   const refused = await recordPaymentCore(over, ctx, cashRenewal("3304.01"));
   assert.match(refused.error ?? "", /3,304.* is payable/);
   assert.equal(over.db.tables.payments.length, 0);
+});
+
+// ── A renewal keeps the member's trainer ─────────────────────────────────
+//
+// trainer_id is picked once, on the Add-member form; every later term is a new
+// row and no renewal path had a trainer to pass, so the assignment used to
+// vanish the first time a member renewed.
+
+const TRAINER = "staff-trainer-1";
+const TRAINER_2 = "staff-trainer-2";
+const trainerRow = (id, overrides = {}) => ({
+  id,
+  user_id: `u-${id}`,
+  first_name: "Coach",
+  last_name: id,
+  role: "trainer",
+  branch_id: BRANCH,
+  ...overrides,
+});
+const withDirectory = (supabase, directory = [trainerRow(TRAINER)]) => {
+  supabase.db.rpcResults.org_staff_directory = directory;
+  return supabase;
+};
+const trainerOf = (supabase, id) =>
+  supabase.db.tables.member_subscriptions.find((t) => t.id === id)?.trainer_id ?? null;
+const renewFor = (supabase, overrides = {}) =>
+  renewMembershipCore(supabase, ctx, { memberId: MEMBER, ...renewalIntent(overrides) });
+const liveWithTrainer = (trainer, extra = {}) =>
+  liveTerm(addDays(TODAY, -6), addDays(TODAY, 23), { trainer_id: trainer, ...extra });
+
+await test("a cash renewal keeps the trainer the member already has", async () => {
+  const supabase = withDirectory(seed({ terms: [liveWithTrainer(TRAINER)] }));
+  const result = await recordPaymentCore(supabase, ctx, cashRenewal("2800.00"));
+  assert.equal(result.error, null);
+  assert.equal(trainerOf(supabase, result.membership.subscriptionId), TRAINER);
+});
+
+await test("an explicit trainer on the sale wins over the inherited one", async () => {
+  const supabase = withDirectory(seed({ terms: [liveWithTrainer(TRAINER)] }), [
+    trainerRow(TRAINER),
+    trainerRow(TRAINER_2),
+  ]);
+  const result = await renewFor(supabase, { trainerId: TRAINER_2 });
+  assert.equal(result.error, null);
+  assert.equal(trainerOf(supabase, result.subscriptionId), TRAINER_2);
+});
+
+await test("terms already renewed without a trainer don't bake the loss in: the latest term WITH one is used", async () => {
+  // Data already in the wild: term 1 had the trainer, the renewal after it lost it.
+  const supabase = withDirectory(
+    seed({
+      terms: [
+        liveTerm(addDays(TODAY, -66), addDays(TODAY, -37), { id: "sub-1", status: "expired", trainer_id: TRAINER }),
+        liveTerm(addDays(TODAY, -36), addDays(TODAY, 23), { id: "sub-2", trainer_id: null }),
+      ],
+    }),
+  );
+  const result = await renewFor(supabase);
+  assert.equal(result.error, null);
+  assert.equal(trainerOf(supabase, result.subscriptionId), TRAINER);
+});
+
+await test("of several terms with a trainer, the latest one's trainer wins", async () => {
+  // Older term listed LAST so insertion order cannot make this pass.
+  const supabase = withDirectory(
+    seed({
+      terms: [
+        liveTerm(addDays(TODAY, -36), addDays(TODAY, 23), { id: "sub-2", trainer_id: TRAINER }),
+        liveTerm(addDays(TODAY, -66), addDays(TODAY, -37), { id: "sub-1", status: "expired", trainer_id: TRAINER_2 }),
+      ],
+    }),
+    [trainerRow(TRAINER), trainerRow(TRAINER_2)],
+  );
+  const result = await renewFor(supabase);
+  assert.equal(trainerOf(supabase, result.subscriptionId), TRAINER);
+});
+
+await test("a trainer re-roled to staff, or moved to another branch, is not carried over", async () => {
+  for (const overrides of [{ role: "staff" }, { branch_id: "branch-2" }]) {
+    const supabase = withDirectory(seed({ terms: [liveWithTrainer(TRAINER)] }), [trainerRow(TRAINER, overrides)]);
+    const result = await renewFor(supabase);
+    assert.equal(result.error, null);
+    assert.equal(trainerOf(supabase, result.subscriptionId), null, JSON.stringify(overrides));
+  }
+});
+
+await test("a removed trainer (null after on-delete-set-null) leaves the renewal without one", async () => {
+  const supabase = withDirectory(seed({ terms: [liveWithTrainer(null)] }));
+  const result = await renewFor(supabase);
+  assert.equal(result.error, null);
+  assert.equal(trainerOf(supabase, result.subscriptionId), null);
+});
+
+await test("a trainer is carried within a group only, never across groups", async () => {
+  const supabase = withDirectory(seed({ terms: [liveWithTrainer(TRAINER, { group_id: "group-zumba" })] }));
+  const result = await renewFor(supabase);
+  assert.equal(result.error, null);
+  assert.notEqual(
+    supabase.db.tables.member_subscriptions.find((t) => t.id === result.subscriptionId).group_id,
+    "group-zumba",
+  );
+  assert.equal(trainerOf(supabase, result.subscriptionId), null);
+});
+
+await test("an unreadable staff directory never blocks the renewal", async () => {
+  const supabase = seed({ terms: [liveWithTrainer(TRAINER)] });
+  const realRpc = supabase.rpc.bind(supabase);
+  supabase.rpc = async (name, args) =>
+    name === "org_staff_directory" ? { data: null, error: { message: "directory down" } } : realRpc(name, args);
+  const result = await renewFor(supabase);
+  assert.equal(result.error, null);
+  assert.equal(trainerOf(supabase, result.subscriptionId), null);
+});
+
+await test("a gateway renewal that settles later (parked intent) keeps the trainer too", async () => {
+  const end = addDays(TODAY, 23);
+  const supabase = withDirectory(seed({ terms: [liveWithTrainer(TRAINER, { id: "sub-live" })] }));
+  // A pending gateway payment carries the renewal on the row; the term is
+  // only created once the gateway confirms the money (materialiseRenewalIntent).
+  supabase.db.tables.payments.push({
+    id: "pay-parked",
+    organization_id: ORG,
+    member_id: MEMBER,
+    branch_id: BRANCH,
+    currency: "INR",
+    status: "succeeded",
+    subscription_id: null,
+    renewal_plan_id: PLAN,
+    renewal_plan_name: "Monthly",
+    renewal_duration_days: 30,
+    renewal_start_date: addDays(end, 1),
+    renewal_price_minor: 280000,
+    renewal_group_id: null,
+  });
+  const done = await materialiseRenewalIntent(supabase, {
+    organizationId: ORG,
+    gymName: "Iron Yard",
+    paymentId: "pay-parked",
+  });
+  assert.equal(done.outcome, "created", JSON.stringify(done));
+  const created = supabase.db.tables.member_subscriptions.find((x) => x.id !== "sub-live");
+  assert.equal(created.start_date, addDays(end, 1));
+  assert.equal(created.trainer_id, TRAINER);
 });
 
 // ── Report ────────────────────────────────────────────────────────────────
