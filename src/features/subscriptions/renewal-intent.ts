@@ -7,6 +7,7 @@ import { termEndDate } from "@/core/membership/renewal";
 import { recordMembershipCreated } from "@/features/subscriptions/membership-created-effects";
 import { resolveTargetGroupId } from "@/features/subscriptions/renew-membership-core";
 import { findFollowedTermEnd } from "@/features/subscriptions/renewal-placement";
+import { resolveCarriedOverTrainerId } from "@/features/subscriptions/trainer-carry-over";
 
 /**
  * What a payment is buying, resolved to the snapshot that will be written
@@ -206,6 +207,16 @@ export async function materialiseRenewalIntent(
     if (plan) listPriceMinor = plan.list_price_minor;
   }
 
+  // The parked intent has no trainer column, and adding one would only copy
+  // what the member's history already says: keep the trainer they have in this
+  // group, as an immediate renewal does (see trainer-carry-over.ts).
+  const trainerId = await resolveCarriedOverTrainerId(supabase, {
+    organizationId: input.organizationId,
+    memberId: payment.member_id,
+    groupId,
+    branchId: payment.branch_id,
+  });
+
   const { data: created, error: insertError } = await supabase
     .from("member_subscriptions")
     .insert({
@@ -220,6 +231,7 @@ export async function materialiseRenewalIntent(
       list_price_minor: listPriceMinor,
       currency: payment.currency,
       group_id: groupId,
+      trainer_id: trainerId,
     })
     .select("id")
     .single();

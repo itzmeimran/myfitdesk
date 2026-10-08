@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
-import { getSessionContext } from "@/core/auth/get-session-context";
+import { getSessionContext, type SessionContext } from "@/core/auth/get-session-context";
 import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing-guard";
 import { checkRateLimit } from "@/core/rate-limit";
 import { planLimitError } from "@/features/billing/limits";
@@ -867,16 +867,21 @@ export async function deleteMember(
   return { error: null, ok: true };
 }
 
-/** Undoes deleteMember — clears deleted_at and puts the member back to
+/**
+ * Undoes deleteMember — clears deleted_at and puts the member back to
  * "active" so every read path (which all filter deleted_at is null) picks
  * them back up. Their payment/membership history was never touched by the
- * soft-delete in the first place. */
-export async function restoreMember(formData: FormData): Promise<void> {
-  const memberId = z.string().uuid().parse(formData.get("memberId"));
-  const ctx = await getSessionContext();
-  assertBillingWriteAccess(ctx);
+ * soft-delete in the first place.
+ *
+ * Returns the message to show rather than throwing. The web form used to bind
+ * a throwing action straight to a `<form>`, so any refusal (a trainer, a
+ * phone number now held by someone else) escaped to `dashboard/error.tsx`,
+ * which retries twice behind a skeleton before showing a generic error card —
+ * an apparent hang for what is an ordinary, explainable "no".
+ */
+async function restoreMemberCore(ctx: SessionContext, memberId: string): Promise<string | null> {
   if (ctx.role === "trainer") {
-    throw new Error("Only an owner or staff member can restore members.");
+    return "Only an owner or staff member can restore members.";
   }
 
   const supabase = await createClient();
@@ -907,9 +912,9 @@ export async function restoreMember(formData: FormData): Promise<void> {
 
     if (clash) {
       const clashName = [clash.first_name, clash.last_name].filter(Boolean).join(" ").trim();
-      throw new Error(
+      return (
         `That mobile number is now on ${clashName || "another member"}'s record. ` +
-          "Change one of the two numbers, then restore.",
+        "Change one of the two numbers, then restore."
       );
     }
   }
@@ -925,11 +930,9 @@ export async function restoreMember(formData: FormData): Promise<void> {
     // or a member added between the check and this write — still lands
     // here, and a raw constraint name is not an answer.
     if (error.code === "23505") {
-      throw new Error(
-        "That mobile number belongs to another member now. Change one of the two numbers, then restore.",
-      );
+      return "That mobile number belongs to another member now. Change one of the two numbers, then restore.";
     }
-    throw new Error(`Couldn't restore this member: ${error.message}`);
+    return `Couldn't restore this member: ${error.message}`;
   }
 
   revalidatePath("/dashboard/members");
@@ -940,6 +943,35 @@ export async function restoreMember(formData: FormData): Promise<void> {
   revalidatePath("/dashboard/notifications");
   revalidatePath("/dashboard/whatsapp");
   revalidatePath("/dashboard/expiry-watch");
+  return null;
+}
+
+export type RestoreMemberState = { error: string | null };
+
+/** The web form's restore: every refusal comes back as `{ error }` so the
+ * button can show it in place (`RestoreMemberButton`). */
+export async function restoreMemberAction(
+  _prev: RestoreMemberState,
+  formData: FormData,
+): Promise<RestoreMemberState> {
+  const parsed = z.string().uuid().safeParse(formData.get("memberId"));
+  if (!parsed.success) return { error: "Couldn't tell which member to restore." };
+
+  const ctx = await getSessionContext();
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+
+  return { error: await restoreMemberCore(ctx, parsed.data) };
+}
+
+/** Throwing variant, kept for the mobile API (`members.restore`), where a
+ * thrown Error is already turned into a 422 `{ error, code: "failed" }`. */
+export async function restoreMember(formData: FormData): Promise<void> {
+  const memberId = z.string().uuid().parse(formData.get("memberId"));
+  const ctx = await getSessionContext();
+  assertBillingWriteAccess(ctx);
+  const error = await restoreMemberCore(ctx, memberId);
+  if (error) throw new Error(error);
 }
 
 const sendRenewalReminderSmsSchema = z.object({

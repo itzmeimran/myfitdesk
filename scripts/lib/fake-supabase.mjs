@@ -99,7 +99,10 @@ class Query {
   lt(column, value) {
     return this.#push((row) => row[column] != null && row[column] < value);
   }
-  order() {
+  /** Real ordering (stable, nulls last). It was a no-op, which made any
+   * "the latest row wins" assertion pass or fail on insertion order alone. */
+  order(column, options) {
+    (this.orderBy ??= []).push({ column, ascending: options?.ascending !== false });
     return this;
   }
   limit(n) {
@@ -294,6 +297,19 @@ class Query {
     }
 
     let rows = this.#matching();
+    if (this.orderBy?.length) {
+      rows = [...rows].sort((a, b) => {
+        for (const { column, ascending } of this.orderBy) {
+          const x = a[column];
+          const y = b[column];
+          if (x === y) continue;
+          if (x == null) return 1;
+          if (y == null) return -1;
+          return (x < y ? -1 : 1) * (ascending ? 1 : -1);
+        }
+        return 0;
+      });
+    }
     const count = rows.length;
     if (this.limitCount != null) rows = rows.slice(0, this.limitCount);
     if (this.rangeFrom != null) rows = rows.slice(this.rangeFrom, this.rangeTo + 1);

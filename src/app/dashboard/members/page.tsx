@@ -326,15 +326,19 @@ export default async function MembersPage({
         </>
       )}
 
-      <Button
-        variant="secondary"
-        size="sm"
-        icon={ArchiveIcon}
-        href={`/dashboard/members/deleted${branchSuffix}`}
-        className="self-start"
-      >
-        Archived members ({deletedCount})
-      </Button>
+      {/* The archive is owner/staff only (members/deleted gates a trainer
+          out), so the link is hidden rather than leading to a dead end. */}
+      {canManageMembers ? (
+        <Button
+          variant="secondary"
+          size="sm"
+          icon={ArchiveIcon}
+          href={`/dashboard/members/deleted${branchSuffix}`}
+          className="self-start"
+        >
+          Archived members ({deletedCount})
+        </Button>
+      ) : null}
     </div>
   );
 }

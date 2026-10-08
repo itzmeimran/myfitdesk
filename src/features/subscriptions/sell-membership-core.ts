@@ -9,6 +9,7 @@ import { daysBetweenIso, todayIsoInTimeZone } from "@/core/membership/status";
 import { AMOUNT_OUT_OF_RANGE, isAcceptableAmountMinor } from "@/core/validation/limits";
 import { isMissingFunctionError } from "@/core/db/missing-table";
 import { recordMembershipCreated } from "@/features/subscriptions/membership-created-effects";
+import { resolveCarriedOverTrainerId } from "@/features/subscriptions/trainer-carry-over";
 import type { PaymentMethod } from "@/features/payments/record-payment-core";
 
 type CollectedPayment = {
@@ -262,6 +263,23 @@ export async function sellMembershipCore(
     };
   }
 
+  // Renewals and plan changes never have a trainer to pass (only the
+  // Add-member form picks one), so left alone every new term would drop the
+  // member's trainer. An explicit choice always wins; otherwise keep the one
+  // this member already has in this group. Skipped for the initial sale
+  // (`collectedPayment`), where there is no history to inherit from. Read
+  // BEFORE the write so a "switch now" still sees the term it cancels.
+  const trainerId =
+    input.trainerId ??
+    (input.collectedPayment
+      ? null
+      : await resolveCarriedOverTrainerId(supabase, {
+          organizationId: ctx.organization.id,
+          memberId: input.memberId,
+          groupId,
+          branchId,
+        }));
+
   const supersededIds = superseded.map((s) => s.id);
   // Read BEFORE the write: this is what a caller needs to put each term back
   // if something later fails, and it must be the status the term had, not
@@ -279,7 +297,7 @@ export async function sellMembershipCore(
     listPriceMinor,
     currency,
     priceOverrideReason,
-    trainerId: input.trainerId,
+    trainerId,
     groupId,
     supersededIds,
     supersededPriorStatus: superseded.map((s) => s.status),
