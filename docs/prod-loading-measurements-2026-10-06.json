@@ -1,0 +1,356 @@
+{
+  "auditedAt": "2026-10-06T11:04:50.75Z",
+  "origin": "https://www.myfitdesk.app",
+  "project": "clbphruocsqsmklmrloq",
+  "measurements": [
+    {
+      "label": "public-login",
+      "status": 200,
+      "ttfbMs": 512,
+      "totalMs": 523,
+      "decodedBytes": 14657,
+      "encoding": "br",
+      "cache": "MISS",
+      "region": "bom1::bom1",
+      "redirect": null,
+      "applicationError": false
+    },
+    {
+      "label": "password-auth-transport",
+      "status": 200,
+      "totalMs": 488,
+      "success": true
+    },
+    {
+      "label": "first:/dashboard",
+      "status": 200,
+      "ttfbMs": 560,
+      "totalMs": 1089,
+      "decodedBytes": 100017,
+      "encoding": "br",
+      "cache": "MISS",
+      "region": "bom1::bom1",
+      "redirect": null,
+      "applicationError": false
+    },
+    {
+      "label": "first:/dashboard/members",
+      "status": 200,
+      "ttfbMs": 393,
+      "totalMs": 1024,
+      "decodedBytes": 153367,
+      "encoding": "br",
+      "cache": "MISS",
+      "region": "bom1::bom1",
+      "redirect": null,
+      "applicationError": false
+    },
+    {
+      "label": "first:/dashboard/payments",
+      "status": 200,
+      "ttfbMs": 434,
+      "totalMs": 787,
+      "decodedBytes": 96740,
+      "encoding": "br",
+      "cache": "MISS",
+      "region": "bom1::bom1",
+      "redirect": null,
+      "applicationError": false
+    },
+    {
+      "label": "first:/dashboard/whatsapp",
+      "status": 200,
+      "ttfbMs": 362,
+      "totalMs": 711,
+      "decodedBytes": 112654,
+      "encoding": "br",
+      "cache": "MISS",
+      "region": "bom1::bom1",
+      "redirect": null,
+      "applicationError": false
+    },
+    {
+      "label": "first:/dashboard/settings",
+      "status": 200,
+      "ttfbMs": 367,
+      "totalMs": 393,
+      "decodedBytes": 121094,
+      "encoding": "br",
+      "cache": "MISS",
+      "region": "bom1::bom1",
+      "redirect": null,
+      "applicationError": false
+    },
+    {
+      "label": "first:/dashboard/reports",
+      "status": 200,
+      "ttfbMs": 291,
+      "totalMs": 868,
+      "decodedBytes": 177857,
+      "encoding": "br",
+      "cache": "MISS",
+      "region": "bom1::bom1",
+      "redirect": null,
+      "applicationError": false
+    },
+    {
+      "label": "first:/dashboard/notifications",
+      "status": 200,
+      "ttfbMs": 435,
+      "totalMs": 754,
+      "decodedBytes": 81700,
+      "encoding": "br",
+      "cache": "MISS",
+      "region": "bom1::bom1",
+      "redirect": null,
+      "applicationError": false
+    },
+    {
+      "label": "repeat:/dashboard",
+      "status": 200,
+      "ttfbMs": 374,
+      "totalMs": 1289,
+      "decodedBytes": 100017,
+      "encoding": "br",
+      "cache": "MISS",
+      "region": "bom1::bom1",
+      "redirect": null,
+      "applicationError": false
+    },
+    {
+      "label": "repeat:/dashboard/members",
+      "status": 200,
+      "ttfbMs": 329,
+      "totalMs": 911,
+      "decodedBytes": 153367,
+      "encoding": "br",
+      "cache": "MISS",
+      "region": "bom1::bom1",
+      "redirect": null,
+      "applicationError": false
+    },
+    {
+      "label": "repeat:/dashboard/payments",
+      "status": 200,
+      "ttfbMs": 341,
+      "totalMs": 738,
+      "decodedBytes": 96740,
+      "encoding": "br",
+      "cache": "MISS",
+      "region": "bom1::bom1",
+      "redirect": null,
+      "applicationError": false
+    },
+    {
+      "label": "repeat:/dashboard/whatsapp",
+      "status": 200,
+      "ttfbMs": 318,
+      "totalMs": 659,
+      "decodedBytes": 112654,
+      "encoding": "br",
+      "cache": "MISS",
+      "region": "bom1::bom1",
+      "redirect": null,
+      "applicationError": false
+    }
+  ],
+  "assets": [
+    {
+      "path": "/_next/static/immutable/chunks/25kq36a0ckc_6.css",
+      "status": 200,
+      "sampleTotalMs": 147,
+      "cache": "HIT",
+      "encoding": "br",
+      "compressedBytes": 15515
+    },
+    {
+      "path": "/_next/static/immutable/chunks/3nzrxkekfjz3r.js",
+      "status": 200,
+      "sampleTotalMs": 52,
+      "cache": "HIT",
+      "encoding": "br",
+      "compressedBytes": 7632
+    },
+    {
+      "path": "/_next/static/immutable/chunks/2ie8efzokfr_3.js",
+      "status": 200,
+      "sampleTotalMs": 489,
+      "cache": "MISS",
+      "encoding": "br",
+      "compressedBytes": 45772
+    },
+    {
+      "path": "/_next/static/immutable/chunks/3hqcyx79imz28.js",
+      "status": 200,
+      "sampleTotalMs": 77,
+      "cache": "HIT",
+      "encoding": "br",
+      "compressedBytes": 74238
+    },
+    {
+      "path": "/_next/static/immutable/chunks/turbopack-0yb5bk37et3gc.js",
+      "status": 200,
+      "sampleTotalMs": 48,
+      "cache": "HIT",
+      "encoding": "br",
+      "compressedBytes": 4309
+    },
+    {
+      "path": "/_next/static/immutable/chunks/0x-9rc1bm-510.js",
+      "status": 200,
+      "sampleTotalMs": 300,
+      "cache": "MISS",
+      "encoding": "br",
+      "compressedBytes": 3705
+    },
+    {
+      "path": "/_next/static/immutable/chunks/3fgrv-l2x7-tj.js",
+      "status": 200,
+      "sampleTotalMs": 44,
+      "cache": "HIT",
+      "encoding": "br",
+      "compressedBytes": 6040
+    },
+    {
+      "path": "/_next/static/immutable/chunks/0vtr1r77o2jfl.js",
+      "status": 200,
+      "sampleTotalMs": 56,
+      "cache": "HIT",
+      "encoding": "br",
+      "compressedBytes": 5886
+    },
+    {
+      "path": "/_next/static/immutable/chunks/2atlahj7zpr63.js",
+      "status": 200,
+      "sampleTotalMs": 43,
+      "cache": "HIT",
+      "encoding": "br",
+      "compressedBytes": 5792
+    },
+    {
+      "path": "/_next/static/immutable/chunks/0wy00w8w_15cq.js",
+      "status": 200,
+      "sampleTotalMs": 91,
+      "cache": "HIT",
+      "encoding": "br",
+      "compressedBytes": 926
+    },
+    {
+      "path": "/_next/static/immutable/chunks/02wvor-dlux-w.js",
+      "status": 200,
+      "sampleTotalMs": 310,
+      "cache": "MISS",
+      "encoding": null,
+      "compressedBytes": 285
+    },
+    {
+      "path": "/_next/static/immutable/chunks/02wlz3rl1-hmj.js",
+      "status": 200,
+      "sampleTotalMs": 134,
+      "cache": "HIT",
+      "encoding": "br",
+      "compressedBytes": 21865
+    },
+    {
+      "path": "/_next/static/immutable/chunks/1giq94nj-9aa5.js",
+      "status": 200,
+      "sampleTotalMs": 53,
+      "cache": "HIT",
+      "encoding": "br",
+      "compressedBytes": 10285
+    },
+    {
+      "path": "/_next/static/immutable/chunks/39aege5nxgehh.js",
+      "status": 200,
+      "sampleTotalMs": 417,
+      "cache": "MISS",
+      "encoding": "br",
+      "compressedBytes": 29950
+    },
+    {
+      "path": "/_next/static/immutable/chunks/33ldloawe5ez5.js",
+      "status": 200,
+      "sampleTotalMs": 658,
+      "cache": "MISS",
+      "encoding": "br",
+      "compressedBytes": 155175
+    },
+    {
+      "path": "/_next/static/immutable/chunks/331rys8euz7gx.js",
+      "status": 200,
+      "sampleTotalMs": 54,
+      "cache": "HIT",
+      "encoding": "br",
+      "compressedBytes": 8865
+    },
+    {
+      "path": "/_next/static/immutable/chunks/2-8jfy3gdmla_.js",
+      "status": 200,
+      "sampleTotalMs": 49,
+      "cache": "HIT",
+      "encoding": "br",
+      "compressedBytes": 3549
+    },
+    {
+      "path": "/_next/static/immutable/chunks/0c0hxoamwjsbw.js",
+      "status": 200,
+      "sampleTotalMs": 437,
+      "cache": "MISS",
+      "encoding": "br",
+      "compressedBytes": 39797
+    }
+  ],
+  "initialPass": [
+    {
+      "label": "public-login",
+      "totalMs": 490,
+      "ttfbMs": 475,
+      "status": 200
+    },
+    {
+      "label": "password-auth-transport",
+      "totalMs": 2214,
+      "status": 200,
+      "success": true
+    },
+    {
+      "label": "/dashboard",
+      "totalMs": 1409,
+      "ttfbMs": 991,
+      "status": 200
+    },
+    {
+      "label": "/dashboard/members",
+      "error": "ECONNRESET",
+      "attribution": "undetermined"
+    }
+  ],
+  "browserObservations": [
+    {
+      "navigation": "settings-to-members",
+      "observedHeadingMs": 1115
+    },
+    {
+      "navigation": "transactions-to-overview",
+      "stillLoadingAfterApproximatelyMs": 4000,
+      "exactCompletionMs": null,
+      "eventuallyCompleted": true
+    },
+    {
+      "navigation": "overview-to-transactions-repeat",
+      "observedHeadingMs": 1810
+    },
+    {
+      "navigation": "transactions-to-overview-repeat",
+      "observedHeadingMs": 725
+    }
+  ],
+  "limits": [
+    "Small serial sample; no load test or historical browser baseline.",
+    "HTTP completion excludes browser hydration, image/font loading and interaction readiness.",
+    "Browser heading observations include automation overhead and are not Web Vitals.",
+    "Password timing uses the existing mobile auth transport and shared authentication policy, not a full web login measurement.",
+    "Compressed asset bytes were measured separately; fonts, images, later route chunks and RSC responses are excluded.",
+    "No persisted query spans in production over the queried 24-hour window; root cause of the slow browser transition is unconfirmed."
+  ]
+}
