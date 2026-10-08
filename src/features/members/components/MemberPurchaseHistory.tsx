@@ -83,6 +83,7 @@ export function MemberPurchaseHistory({
                   <span className="truncate text-[10.5px] text-mute">
                     {p.category ? `${productCategoryLabel(p.category)} · ` : ""}
                     {formatIsoDate(p.saleDate)}
+                    {p.returnedQuantity > 0 ? ` · ${p.returnedQuantity} returned, ${formatMinor(p.refundedMinor, p.currency)} refunded` : ""}
                     {p.discountMinor > 0 ? ` · ${formatMinor(p.discountMinor, p.currency)} off` : ""}
                   </span>
                 </div>
@@ -100,7 +101,7 @@ export function MemberPurchaseHistory({
 
           <div className="flex items-center justify-between border-t border-line pt-2.5">
             <span className="text-[11.5px] text-mute">
-              Total product purchases
+              Net product purchases after refunds
               {totalDiscountMinor > 0 ? ` (${formatMinor(totalDiscountMinor, currency)} saved)` : ""}
             </span>
             <span className="text-[12.5px] font-bold">{formatMinor(totalFinalMinor, currency)}</span>

@@ -165,7 +165,15 @@ test("low stock counts and pluralises", () => {
   assert.equal(row("low-stock", { lowStock: 1 }).label, "product low on stock");
   assert.equal(row("low-stock", { lowStock: 4 }).label, "products low on stock");
   assert.equal(row("low-stock", { lowStock: 4 }).count, 4);
-  assert.equal(row("low-stock", { lowStock: 4 }).href, `/dashboard/inventory${BRANCH}`);
+  assert.equal(row("low-stock", { lowStock: 4 }).href, `/dashboard/inventory${BRANCH}&filter=attention`);
+});
+
+test("expired stock alerts link to write-offs and reach staff", () => {
+  const alert = row("expired-stock", { expiredStock: 2 });
+  assert.equal(alert.count, 2);
+  assert.equal(alert.href, `/dashboard/inventory${BRANCH}&filter=expired`);
+  assert.match(alert.detail, /Excluded from sales/);
+  assert.ok(ids({ expiredStock: 2 }, { role: "staff" }).includes("expired-stock"));
 });
 
 test("expiring stock pluralises its verb, not just its noun", () => {

@@ -18,6 +18,8 @@ export function MembersPager({
   unit,
   pageSizes = MEMBERS_PAGE_SIZES,
   alwaysShow = false,
+  pageParam = "page",
+  pageSizeParam = "pageSize",
 }: {
   total: number;
   page: number;
@@ -30,6 +32,8 @@ export function MembersPager({
    * visible so it's clear the list is complete, and the controls are already
    * there the moment it grows. */
   alwaysShow?: boolean;
+  pageParam?: string;
+  pageSizeParam?: string;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -49,8 +53,8 @@ export function MembersPager({
     for (const [key, value] of Object.entries(next)) params.set(key, value);
     return `${pathname}?${params.toString()}`;
   }
-  const prevHref = hrefWith({ page: String(Math.max(1, page - 1)) });
-  const nextHref = hrefWith({ page: String(Math.min(pages, page + 1)) });
+  const prevHref = hrefWith({ [pageParam]: String(Math.max(1, page - 1)) });
+  const nextHref = hrefWith({ [pageParam]: String(Math.min(pages, page + 1)) });
   const busy = pendingHref !== null && pendingHref.split("?")[0] === pathname;
 
   return (
@@ -65,7 +69,7 @@ export function MembersPager({
           size="compact"
           value={String(pageSize)}
           disabled={busy}
-          onChange={(value) => navigate(hrefWith({ pageSize: value, page: "1" }))}
+          onChange={(value) => navigate(hrefWith({ [pageSizeParam]: value, [pageParam]: "1" }))}
           options={pageSizes.map((s) => ({ value: String(s), label: `${s} per page` }))}
         />
         <button

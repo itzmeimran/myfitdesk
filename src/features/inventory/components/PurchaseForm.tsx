@@ -1,10 +1,13 @@
 "use client";
+import { prepareInventorySubmission } from "../submission";
+import { todayIsoInTimeZone } from "@/core/membership/status";
+import { useToast } from "@/components/Toast";
 import { Button } from "@/components/Button";
 import { DatePicker } from "@/components/DatePicker";
 import { Select } from "@/components/Select";
 
 
-import { useActionState, useEffect, useId, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { recordPurchase, type PurchaseFormState } from "../actions";
 import { PurchaseIcon, UploadImageIcon } from "@/core/ui/icons";
 import { AVATAR_MAX_SIZE_LABEL, ID_CARD_ACCEPT } from "@/core/storage/avatar-limits";
@@ -20,10 +23,9 @@ const METHODS = [["cash", "Cash"], ["upi", "UPI"], ["card", "Card"], ["bank_tran
 export function PurchaseForm({ product, onSuccess }: { product: ProductRow; onSuccess?: () => void }) {
   const [state, formAction, pending] = useActionState(recordPurchase, initialState);
   const formRef = useRef<HTMLFormElement>(null);
+  const toast = useToast();
+  const today = todayIsoInTimeZone("Asia/Kolkata");
   const wasPending = useRef(false);
-  const reactId = useId();
-  const [submission, setSubmission] = useState(0);
-  const idempotencyKey = `purchase:${product.id}:${reactId}:${submission}`;
   const [quantity, setQuantity] = useState("");
   const [unitCost, setUnitCost] = useState((product.purchase_price_minor / 100).toFixed(2));
   const [gstPercent, setGstPercent] = useState(product.gst_enabled && product.gst_percent !== null ? String(product.gst_percent) : "");
@@ -37,21 +39,23 @@ export function PurchaseForm({ product, onSuccess }: { product: ProductRow; onSu
 
   useEffect(() => {
     if (wasPending.current && !pending && !state.error) {
+      if (state.warning) toast.reminder(state.warning, { label: "Purchase history", href: `/dashboard/inventory/${product.id}?branch=${product.branch_id}` });
+      else toast.success("Stock and purchase recorded.");
       formRef.current?.reset();
       setQuantity("");
       setUnitCost((product.purchase_price_minor / 100).toFixed(2));
       setGstPercent(product.gst_enabled && product.gst_percent !== null ? String(product.gst_percent) : "");
       setReceiptName(null);
-      setSubmission((value) => value + 1);
       onSuccess?.();
     }
     wasPending.current = pending;
-  }, [pending, state.error, onSuccess, product]);
+  }, [pending, state.error, onSuccess, product, toast, state.warning]);
 
   return (
-    <form ref={formRef} action={formAction} className="flex flex-col gap-3">
+    <form ref={formRef} action={formAction} onSubmit={(event) => prepareInventorySubmission(event.currentTarget)} className="flex flex-col gap-3">
       <input type="hidden" name="productId" value={product.id} />
-      <input type="hidden" name="idempotencyKey" value={idempotencyKey} />
+      <input type="hidden" name="idempotencyKey" defaultValue="" />
+      <p className="text-[11px] font-bold">{product.name}</p>
       <p className="text-[11px] text-mute">Currently {product.current_stock} units in stock · average cost {formatMinor(product.average_cost_minor, product.currency)}.</p>
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         <label className={labelClass}>Quantity received *<input name="quantity" type="number" inputMode="numeric" min="1" max="100000" required value={quantity} onChange={(e) => setQuantity(e.target.value)} className={`${fieldClass} normal-case tracking-normal`} /></label>
@@ -59,7 +63,7 @@ export function PurchaseForm({ product, onSuccess }: { product: ProductRow; onSu
       </div>
       <label className={labelClass}>Supplier / Vendor<input name="supplier" placeholder="Optional supplier name" defaultValue={product.supplier ?? ""} className={`${fieldClass} normal-case tracking-normal`} /></label>
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        <label className={labelClass}>Purchase date *<DatePicker name="purchaseDate"
+        <label className={labelClass}>Purchase date *<DatePicker name="purchaseDate" defaultValue={today} max={today}
 required
 ariaLabel={"purchaseDate"}
 size="field" /></label>

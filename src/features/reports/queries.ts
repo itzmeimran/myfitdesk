@@ -1,8 +1,9 @@
 import "server-only";
+import { inventoryFinancialEntries, inventoryLossMinor } from "@/features/inventory/financial-entries";
+import { listProducts } from "@/features/inventory/queries";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { addDaysIso } from "@/core/membership/status";
-import { todayIsoDate } from "@/core/dates/add-days";
 import { startOfZonedDayUtcIso, zonedDayIso } from "@/core/dates/timezone";
 import { isMissingTableError } from "@/core/db/missing-table";
 import { realName } from "@/core/text/display-name";
@@ -192,19 +193,7 @@ function fetchInventorySalesInRange(
   fromIso: string,
   toIso: string,
 ): Promise<InventorySaleSlim[]> {
-  return fetchAllRows<InventorySaleSlim>("product sales", (from, to) =>
-    supabase
-      .from("inventory_sales")
-      .select(
-        "product_id, base_amount_minor, final_amount_minor, discount_minor, total_cost_minor, gst_amount_minor, quantity, payment_method, sale_date",
-      )
-      .eq("organization_id", organizationId)
-      .in("branch_id", branchIds)
-      .gte("sale_date", fromIso)
-      .lte("sale_date", toIso)
-      .order("id", { ascending: true })
-      .range(from, to),
-  );
+  return inventoryFinancialEntries(supabase, organizationId, branchIds, fromIso, toIso);
 }
 
 type InventoryPurchaseSlim = { gst_amount_minor: number; total_cost_minor: number };
@@ -271,36 +260,16 @@ async function fetchInventorySnapshot(
   organizationId: string,
   branchIds: string[],
 ): Promise<InventorySnapshot | null> {
-  const data = await fetchAllRows<{
-    current_stock: number;
-    average_cost_minor: number;
-    low_stock_threshold: number;
-    expiry_date: string | null;
-    status: string;
-  }>("the inventory snapshot", (from, to) =>
-    supabase
-      .from("inventory_products")
-      .select("current_stock, average_cost_minor, low_stock_threshold, expiry_date, status")
-      .eq("organization_id", organizationId)
-      .in("branch_id", branchIds)
-      .is("deleted_at", null)
-      .order("id", { ascending: true })
-      .range(from, to),
-  );
+  const data = (await Promise.all(branchIds.map((branchId) => listProducts(supabase, organizationId, branchId, "all")))).flat();
   if (data.length === 0) return null;
-
-  const active = data.filter((p) => p.status === "active");
-  const todayIso = todayIsoDate();
-  const horizonIso = addDaysIso(todayIso, 30);
-
+  const active = data.filter((product) => product.status === "active");
   return {
-    totalProducts: active.length,
-    totalQuantity: active.reduce((sum, p) => sum + p.current_stock, 0),
-    valueMinor: active.reduce((sum, p) => sum + p.current_stock * p.average_cost_minor, 0),
-    lowStockCount: active.filter((p) => p.current_stock <= p.low_stock_threshold).length,
-    expiringCount: active.filter(
-      (p) => p.expiry_date !== null && p.expiry_date <= horizonIso && p.expiry_date >= todayIso,
-    ).length,
+    totalProducts: data.length,
+    totalQuantity: data.reduce((sum, product) => sum + product.current_stock, 0),
+    valueMinor: data.reduce((sum, product) => sum + product.current_stock * product.average_cost_minor, 0),
+    lowStockCount: active.filter((product) => product.sellable_stock <= product.low_stock_threshold).length,
+    expiringCount: data.filter((product) => product.expiring_stock > 0).length,
+    expiredCount: data.filter((product) => product.expired_stock > 0).length,
   };
 }
 
@@ -655,6 +624,8 @@ export async function getFinancialReport(
     purchasesCurrent,
     inventorySnapshot,
     platformCosts,
+    inventoryLossCurrent,
+    inventoryLossPrevious,
   ] = await Promise.all([
     fetchInventorySalesInRange(supabase, organizationId, branchIds, period.startDate, period.endDate),
     fetchInventorySalesInRange(
@@ -675,6 +646,8 @@ export async function getFinancialReport(
     fetchInventoryPurchasesInRange(supabase, organizationId, branchIds, period.startDate, period.endDate),
     fetchInventorySnapshot(supabase, organizationId, branchIds),
     fetchPlatformCosts(supabase, organizationId, current.fromInstant, current.toInstantExclusive),
+    inventoryLossMinor(supabase, organizationId, branchIds, current.fromInstant, current.toInstantExclusive),
+    inventoryLossMinor(supabase, organizationId, branchIds, previous.fromInstant, previous.toInstantExclusive),
   ]);
 
   // ---- who and what the memberships were sold under -------------------
@@ -739,8 +712,8 @@ export async function getFinancialReport(
           cogsMinor: productCogsMinor,
           grossProfitMinor: productRevenueMinor - productCogsMinor,
           unitsSold: sumOf(productSalesCurrent, (s) => s.quantity),
-          transactions: productSalesCurrent.length,
-          averageMinor: averageMinor(productRevenueMinor, productSalesCurrent.length),
+          transactions: productSalesCurrent.filter((sale) => sale.quantity > 0).length,
+          averageMinor: averageMinor(productRevenueMinor, productSalesCurrent.filter((sale) => sale.quantity > 0).length),
           comparison: compare(productRevenueMinor, previousProductRevenueMinor),
           collectedMinor: productCollectedMinor,
           discountMinor: productDiscountMinor,
@@ -994,7 +967,7 @@ export async function getFinancialReport(
     totalMinor - refundedMinor - gstCollectedOnMembershipsMinor;
   const grossProfitMinor =
     netMembershipAndOtherRevenueMinor + productRevenueMinor - productCogsMinor;
-  const netProfitMinor = grossProfitMinor - expenses.operatingMinor;
+  const netProfitMinor = grossProfitMinor - expenses.operatingMinor - inventoryLossCurrent;
 
   const previousGrossProfitMinor =
     previousTotalMinor -
@@ -1003,7 +976,7 @@ export async function getFinancialReport(
     previousProductRevenueMinor -
     previousProductCogsMinor;
   const previousNetProfitMinor =
-    previousGrossProfitMinor - (previousExpensesTotalMinor - previousInventoryPurchaseCategoryMinor);
+    previousGrossProfitMinor - (previousExpensesTotalMinor - previousInventoryPurchaseCategoryMinor) - inventoryLossPrevious;
   const netComparison = compare(netProfitMinor, previousNetProfitMinor);
   // A percentage change from a zero or negative base reads as the opposite
   // of what happened (a loss shrinking would look like a drop), so it is
@@ -1012,6 +985,7 @@ export async function getFinancialReport(
 
   const profitability: Profitability = {
     grossProfitMinor,
+    inventoryLossMinor: inventoryLossCurrent,
     operatingExpensesMinor: expenses.operatingMinor,
     netProfitMinor,
     netComparison,
@@ -1081,6 +1055,7 @@ export async function getFinancialReport(
       currentRows.length > 0 ||
       productSalesCurrent.length > 0 ||
       expensesCurrent.length > 0 ||
+      inventoryLossCurrent > 0 ||
       platformCosts !== null,
     hasAnyHistory: (anyHistory.count ?? 0) > 0,
   };

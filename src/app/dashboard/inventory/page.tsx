@@ -1,3 +1,4 @@
+import { inventoryView } from "@/features/inventory/view";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
@@ -7,15 +8,15 @@ import { InventoryBoard } from "@/features/inventory/components/InventoryBoard";
 import { AddProductSheet } from "@/features/inventory/components/AddProductSheet";
 import { PageHeader } from "@/components/PageHeader";
 import { todayIsoInTimeZone } from "@/core/membership/status";
-import { addDaysToIsoDate } from "@/core/dates/add-days";
 import { getProductImageUrls } from "@/core/storage/product-image-storage";
 
 export default async function InventoryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ branch?: string }>;
+  searchParams: Promise<Record<string, string | undefined>>;
 }) {
-  const ctx = await getSessionContext(resolveBranchParam(await searchParams));
+  const search = await searchParams;
+  const ctx = await getSessionContext(resolveBranchParam(search));
 
   if (!ctx.currentBranch) {
     return <div className="px-4 py-10 text-center text-sm text-mute">No branch to list inventory for yet.</div>;
@@ -28,7 +29,7 @@ export default async function InventoryPage({
     (client) =>
       Promise.all([
         listProducts(client, ctx.organization.id, ctx.currentBranch!.id, "all"),
-        getInventoryDashboardStats(client, ctx.organization.id, ctx.currentBranch!.id, timezone),
+        getInventoryDashboardStats(client, ctx.organization.id, ctx.currentBranch!.id),
         // Just the newest ledger row, for the header's "last movement" line — the
         // branch-wide stock ledger this reuses is already paginated, so asking for
         // one row costs one bounded query rather than a new one.
@@ -37,7 +38,8 @@ export default async function InventoryPage({
     "dashboard/inventory",
   );
 
-  const imageUrls = await getProductImageUrls(products);
+  const view = inventoryView(products, search);
+  const imageUrls = await getProductImageUrls(view.products);
   const todayIso = todayIsoInTimeZone(timezone);
   const branchSuffix = `?branch=${ctx.currentBranch.id}`;
 
@@ -67,26 +69,18 @@ export default async function InventoryPage({
         eyebrow="Operations"
         title="Inventory"
         subtitle={summary}
-        actions={isOwnerActions(ctx.role === "owner")}
+        actions={ctx.role === "owner" ? <AddProductSheet branchId={ctx.currentBranch.id} label="Add product" variant="primary" /> : null}
       />
       <InventoryBoard
-        products={products}
+        view={view}
         imageUrls={imageUrls}
         stats={stats}
         monthLabel={monthLabel}
         currency={ctx.organization.default_currency}
         isOwner={ctx.role === "owner"}
         todayIso={todayIso}
-        expiryHorizonIso={addDaysToIsoDate(todayIso, 30)}
         branchSuffix={branchSuffix}
       />
     </div>
   );
-}
-
-function isOwnerActions(isOwner: boolean) {
-  // Only an owner can create a product (`createProduct` re-checks the role
-  // server-side either way), so a staff member gets a header with no actions
-  // rather than a button that would be refused.
-  return isOwner ? <AddProductSheet label="Add product" variant="primary" /> : null;
 }

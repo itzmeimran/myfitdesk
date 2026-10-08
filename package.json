@@ -20,6 +20,7 @@
     "migrate:r2-split:verify": "node --env-file=.env.local scripts/migrate-r2-bucket-split.mjs --verify",
     "check:migrations": "node scripts/gen-migration-check.mjs supabase/migrations > supabase/apply/check_migrations_landed.sql",
     "migrate:avatars-r2": "node --env-file=.env.local scripts/migrate-avatars-to-r2.mjs",
+    "test:inventory": "node scripts/test-inventory-integrity.mjs && node --import ./scripts/test-server-hooks.mjs scripts/test-inventory-queries.mjs",
     "test:revenue-report": "node --experimental-strip-types --import ./scripts/test-server-hooks.mjs scripts/test-revenue-report.mjs",
     "test:renewal": "node --import ./scripts/test-server-hooks.mjs scripts/test-renewal-placement.mjs",
     "test:payment-form": "node --experimental-strip-types --import ./scripts/test-server-hooks.mjs scripts/test-payment-form-logic.mjs",

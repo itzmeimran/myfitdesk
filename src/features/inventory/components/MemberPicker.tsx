@@ -1,96 +1,45 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { SearchableSelect } from "@/components/SearchableSelect";
+import { BackIcon } from "@/core/ui/icons";
+import { Button } from "@/components/Button";
 import { searchMembersForPayment, type MemberSearchResult } from "@/features/payments/global-payment-actions";
-import { CancelIcon } from "@/core/ui/icons";
 
-/** An optional "sell to this member" picker for the sale form — reuses the
- * global Add-payment sheet's own member search rather than a second
- * implementation of the same name-or-phone lookup. Stores the chosen id in
- * a hidden `memberId` input; leaving it empty is a walk-in sale, which this
- * schema already supports (inventory_sales.member_id is nullable). */
-export function MemberPicker() {
+export function MemberPicker({ branchId }: { branchId: string }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<MemberSearchResult[]>([]);
   const [selected, setSelected] = useState<MemberSearchResult | null>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
+  const [status, setStatus] = useState("Type a name, phone or member ID.");
+  const revision = useRef(0);
+  const search = useCallback((next: string) => { setQuery(next); setResults([]); setStatus(next.trim() ? "Searching members…" : "Type a name, phone or member ID."); }, []);
   useEffect(() => {
-    if (!query.trim() || selected) return;
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(async () => {
-      const found = await searchMembersForPayment(query);
-      setResults(found);
+    const current = ++revision.current;
+    const timer = setTimeout(async () => {
+      if (!query.trim()) { setResults([]); setStatus("Type a name, phone or member ID."); return; }
+      setStatus("Searching members…");
+      try {
+        const found = await searchMembersForPayment(query, branchId);
+        if (current !== revision.current) return;
+        setResults(found);
+        setStatus("No members match this search.");
+      } catch {
+        if (current !== revision.current) return;
+        setResults([]); setStatus("Couldn't search members. Try again.");
+      }
     }, 300);
-    return () => {
-      if (debounceRef.current) clearTimeout(debounceRef.current);
-    };
-  }, [query, selected]);
-
-  function onQueryChange(value: string) {
-    setQuery(value);
-    if (!value.trim()) setResults([]);
-  }
-
-  if (selected) {
-    return (
-      <div className="flex flex-col gap-1">
-        <span className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute">Sold to (optional)</span>
-        <div className="flex items-center justify-between gap-2 border-[1.5px] border-ink bg-ink px-3 py-2.5 text-paper">
-        <input type="hidden" name="memberId" value={selected.id} />
-        <span className="text-[12.5px] font-bold">
-          {selected.name}
-          <span className="ml-1 font-normal text-paper/70">
-            · {selected.memberCode}
-            {selected.phone ? ` · ${selected.phone}` : ""}
-          </span>
-        </span>
-        <button
-          type="button"
-          onClick={() => {
-            setSelected(null);
-            setQuery("");
-          }}
-          aria-label="Clear selected member"
-          className="text-paper/70"
-        >
-          <CancelIcon size={14} aria-hidden />
-        </button>
-        </div>
-      </div>
-    );
-  }
-
+    return () => { clearTimeout(timer); revision.current += 1; };
+  }, [query, branchId]);
+  const choices = selected ? [selected, ...results.filter((row) => row.id !== selected.id)] : results;
   return (
-    <div className="relative flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1.5">
       <span className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute">Sold to (optional)</span>
-      <input
-        value={query}
-        onChange={(e) => onQueryChange(e.target.value)}
-        placeholder="Search by name, phone or member ID"
-        className="border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink"
-      />
-      {query.trim() && results.length > 0 ? (
-        <div className="flex flex-col border-[1.5px] border-line">
-          {results.map((m) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => {
-                setSelected(m);
-                setResults([]);
-              }}
-              className="flex items-center justify-between gap-2 px-3 py-2 text-left text-[12.5px] hover:bg-sand"
-            >
-              <span className="min-w-0 truncate font-bold">{m.name}</span>
-              <span className="flex-shrink-0 text-mute">
-                {m.memberCode}
-                {m.phone ? ` · ${m.phone}` : ""}
-              </span>
-            </button>
-          ))}
-        </div>
-      ) : null}
+      <SearchableSelect name="memberId" aria-label="Sold to" placeholder="Walk-in customer"
+        searchPlaceholder="Name, phone or member ID" remoteSearch onSearchChange={search}
+        value={selected?.id ?? ""} onChange={(id) => setSelected(choices.find((row) => row.id === id) ?? null)}
+        options={choices.map((row) => ({ value: row.id, label: row.name, hint: [row.memberCode, row.phone].filter(Boolean).join(" · ") }))}
+        emptyMessage={status} noResultsMessage={status} />
+      {selected ? <Button icon={BackIcon} type="button" variant="text" size="sm" onClick={() => setSelected(null)}>Use walk-in customer</Button> : null}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 import type { AutoPayFields, RecurringPackageFields, BillingOperation } from "@/features/billing/autopay-schema";
 // Hand-authored to match supabase/migrations/0001_init.sql.
 // Once the project is linked to the Supabase CLI, regenerate with:
@@ -1849,6 +1850,26 @@ export type Database = {
        * inventory_products has a matching row here, written inside the same
        * SECURITY DEFINER function that changed the stock. No update/delete
        * policy exists for any client role. */
+      inventory_returns: {
+        Row: {
+          id: string; organization_id: string; branch_id: string; product_id: string; sale_id: string;
+          quantity: number; restock: boolean; base_amount_minor: number; gst_amount_minor: number;
+          refund_amount_minor: number; discount_minor: number; total_cost_minor: number; currency: string;
+          payment_method: "cash" | "upi" | "card" | "bank_transfer" | "cheque";
+          return_date: string; reason: string; idempotency_key: string; request_payload: Json;
+          created_by: string | null; created_at: string;
+        };
+        Insert: Database["public"]["Tables"]["inventory_returns"]["Row"];
+        Update: Partial<Database["public"]["Tables"]["inventory_returns"]["Row"]>;
+        Relationships: [];
+      };
+      inventory_batch_allocations: {
+        Row: { id: string; organization_id: string; branch_id: string; product_id: string;
+          transaction_id: number; purchase_id: string | null; quantity_change: number; returned_quantity: number };
+        Insert: Database["public"]["Tables"]["inventory_batch_allocations"]["Row"];
+        Update: Partial<Database["public"]["Tables"]["inventory_batch_allocations"]["Row"]>;
+        Relationships: [];
+      };
       inventory_transactions: {
         Row: {
           id: number;
@@ -2606,6 +2627,23 @@ export type Database = {
        * statement does the stock update AND writes the ledger row, so a
        * crash between the two can't happen. Owner-only (matches
        * inventory_products_write_owner). Returns the new purchase's id. */
+      create_inventory_product: {
+        Args: { p_organization_id: string; p_branch_id: string; p_values: Json; p_idempotency_key: string };
+        Returns: string;
+      };
+      record_inventory_return: {
+        Args: { p_organization_id: string; p_sale_id: string; p_quantity: number; p_restock: boolean;
+          p_payment_method: string; p_reason: string; p_idempotency_key: string };
+        Returns: string;
+      };
+      attach_inventory_receipt: {
+        Args: { p_organization_id: string; p_purchase_id: string; p_receipt_path: string };
+        Returns: undefined;
+      };
+      inventory_dashboard_stats: {
+        Args: { p_organization_id: string; p_branch_id: string };
+        Returns: Json;
+      };
       record_inventory_purchase: {
         Args: {
           p_organization_id: string;
@@ -2659,6 +2697,7 @@ export type Database = {
           p_reason: string | null;
           p_actual_stock?: number | null;
           p_idempotency_key?: string | null;
+          p_batch_id?: string | null;
         };
         Returns: number;
       };

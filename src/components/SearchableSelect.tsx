@@ -19,10 +19,9 @@ export type SearchableSelectOption = {
  * visible list — this component is the same trigger/portal/keyboard shape,
  * with a real text filter box at the top of the popover.
  *
- * The full `options` list is expected to be loaded once by the caller
- * (a Server Component page, same convention as `listStaffDirectory` today)
- * — this component only ever filters that already-loaded array in memory,
- * it never fetches per keystroke.
+ * By default it filters the caller’s options in memory. Remote search
+ * delegates queries through onSearchChange and renders the options returned
+ * by the caller, while retaining the shared keyboard and portal controls.
  */
 export function SearchableSelect({
   name,
@@ -41,6 +40,8 @@ export function SearchableSelect({
   "aria-label": ariaLabel,
   className = "",
   allowCustomValue = false,
+  onSearchChange,
+  remoteSearch = false,
 }: {
   name?: string;
   options: readonly SearchableSelectOption[];
@@ -59,6 +60,9 @@ export function SearchableSelect({
   className?: string;
   /** Cities and other open-ended lists can offer a typed value alongside suggestions. */
   allowCustomValue?: boolean;
+  /** Optional remote search, retaining the shared portal and keyboard controls. */
+  onSearchChange?: (query: string) => void;
+  remoteSearch?: boolean;
 }) {
   const isControlled = controlledValue !== undefined;
   const [innerValue, setInnerValue] = useState(defaultValue);
@@ -79,12 +83,17 @@ export function SearchableSelect({
   const optionId = (i: number) => `${listId}-opt-${i}`;
 
   const filtered = useMemo(() => {
+    if (remoteSearch) return options;
     const q = query.trim().toLowerCase();
     if (!q) return options;
     const matches = options.filter((o) => o.label.toLowerCase().includes(q));
     if (allowCustomValue && !options.some((o) => o.value.toLowerCase() === q)) matches.push({ value: query.trim(), label: `Use “${query.trim()}”` });
     return matches;
-  }, [options, query, allowCustomValue]);
+  }, [options, query, allowCustomValue, remoteSearch]);
+
+  useEffect(() => {
+    if (open) onSearchChange?.(query);
+  }, [open, query, onSearchChange]);
 
   const selected: SearchableSelectOption | null = options.find((o) => o.value === value) ?? (allowCustomValue && value ? { value, label: value } : null);
   const hasInvalid = invalid || externalInvalid;

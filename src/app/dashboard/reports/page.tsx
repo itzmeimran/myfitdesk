@@ -136,7 +136,7 @@ export default async function ReportsPage({
   // hasCostData for why profit language is gated on this rather than shown
   // whenever revenue is non-zero.
   const hasCostData =
-    report.expenses.transactions > 0 || report.product !== null;
+    report.expenses.transactions > 0 || report.product !== null || (report.profitability.inventoryLossMinor ?? 0) > 0;
 
   const membership = report.membership;
   const newVsRenewal: BreakdownSlice[] = membership
@@ -433,6 +433,7 @@ export default async function ReportsPage({
                           emphasis
                         />
                       </div>
+                      {report.profitability.inventoryLossMinor ? <p className="text-[11px] text-mute">Inventory losses and count corrections: {money(report.profitability.inventoryLossMinor)}, deducted from net profit.</p> : null}
                       {report.gst.collectedMinor > 0 || report.gst.paidMinor > 0 ? (
                         <p className="text-[11px] leading-relaxed text-mute">
                           GST collected {money(report.gst.collectedMinor)} · GST

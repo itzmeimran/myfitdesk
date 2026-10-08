@@ -7,6 +7,7 @@ import { Button, type ButtonStyleProps } from "@/components/Button";
 import { AddProductForm } from "./AddProductForm";
 
 export function AddProductSheet({
+  branchId,
   label = "Add a product",
   variant = "secondary",
   size,
@@ -14,7 +15,8 @@ export function AddProductSheet({
   className,
 }: ButtonStyleProps & {
   label?: string;
-} = {}) {
+  branchId: string;
+}) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -24,7 +26,7 @@ export function AddProductSheet({
       </Button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="New product" title="Add a product">
-        <AddProductForm onSuccess={() => setOpen(false)} />
+        <AddProductForm branchId={branchId} onSuccess={() => setOpen(false)} />
       </Sheet>
     </>
   );

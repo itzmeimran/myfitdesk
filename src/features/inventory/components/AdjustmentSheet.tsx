@@ -5,15 +5,16 @@ import { Sheet } from "@/components/Sheet";
 import { AdjustmentIcon } from "@/core/ui/icons";
 import { Button, type ButtonStyleProps } from "@/components/Button";
 import { AdjustmentForm } from "./AdjustmentForm";
-import type { ProductRow } from "../queries";
+import type { ProductRow, PurchaseRow } from "../queries";
 
 export function AdjustmentSheet({
   product,
+  batches,
   variant = "secondary",
   size,
   fullWidth,
   className,
-}: ButtonStyleProps & { product: ProductRow }) {
+}: ButtonStyleProps & { product: ProductRow; batches: PurchaseRow[] }) {
   const [open, setOpen] = useState(false);
 
   return (
@@ -23,7 +24,7 @@ export function AdjustmentSheet({
       </Button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Correction" title="Adjust stock">
-        <AdjustmentForm product={product} onSuccess={() => setOpen(false)} />
+        <AdjustmentForm product={product} batches={batches} onSuccess={() => setOpen(false)} />
       </Sheet>
     </>
   );

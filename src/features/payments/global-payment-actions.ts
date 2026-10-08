@@ -54,9 +54,9 @@ export async function listRecentlyJoinedMembersForPayment(): Promise<RecentMembe
  *-is, the inventory sale form's optional "Purchased by" picker) — same
  * name/phone/member-code ilike search MembersFilterBar already uses, capped
  * small since this is a picker, not a full list. */
-export async function searchMembersForPayment(query: string): Promise<MemberSearchResult[]> {
-  const ctx = await getSessionContext();
-  if (!ctx.currentBranch) return [];
+export async function searchMembersForPayment(query: string, branchId?: string): Promise<MemberSearchResult[]> {
+  const ctx = await getSessionContext(branchId);
+  if (!ctx.currentBranch || (branchId && ctx.currentBranch.id !== branchId)) return [];
   // See listMembersWithStatus (features/members/queries.ts) for why % is
   // stripped but reserved filter characters are quoted, not denylisted.
   const trimmed = query.trim().replace(/%/g, "");

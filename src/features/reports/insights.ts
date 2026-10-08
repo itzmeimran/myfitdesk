@@ -85,7 +85,7 @@ export function buildInsights(
     report;
   // Genuine signal that this gym actually uses Expenses/Inventory, not just
   // a derived number with a real expense behind it — see rule 2 above.
-  const hasCostData = expenses.transactions > 0 || product !== null;
+  const hasCostData = expenses.transactions > 0 || product !== null || (profitability.inventoryLossMinor ?? 0) > 0;
 
   if (!report.hasData) return insights;
 

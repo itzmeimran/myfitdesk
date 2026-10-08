@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { randomUUID } from "node:crypto";
+import { todayIsoInTimeZone } from "@/core/membership/status";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing-guard";
@@ -22,7 +24,6 @@ import {
 } from "@/core/storage/product-image-limits";
 import { processReceiptFile } from "@/core/storage/process-receipt-file";
 import {
-  deleteExpenseReceiptObject,
   getExpenseReceiptUrls,
   inventoryPurchaseReceiptKey,
   uploadExpenseReceipt,
@@ -101,6 +102,17 @@ async function storeProductImage(
   return null;
 }
 
+async function productContext(productId: string) {
+  const initial = await getSessionContext();
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("inventory_products").select("branch_id")
+    .eq("organization_id", initial.organization.id).eq("id", productId).is("deleted_at", null).maybeSingle();
+  if (error || !data) throw new Error("This product is unavailable in your workspace.");
+  const ctx = await getSessionContext(data.branch_id);
+  if (ctx.currentBranch?.id !== data.branch_id) throw new Error("This product's branch is not available for new transactions.");
+  return ctx;
+}
+
 const productFieldsSchema = z.object({
   name: labelField("Name this product."),
   category: z.enum(PRODUCT_CATEGORY_KEYS, { message: "Choose a category." }),
@@ -115,7 +127,7 @@ const productFieldsSchema = z.object({
   expiryDate: optionalIsoDate,
 });
 
-export type ProductFormState = { error: string | null };
+export type ProductFormState = { error: string | null; warning?: string; productId?: string };
 
 /** Resolves display URLs from server-owned product rows. The mobile client
  * supplies ids only; object keys stay private and every row remains scoped by
@@ -197,7 +209,7 @@ export async function createProduct(
 
   const openingStockRaw = formData.get("openingStock");
   const openingStock = openingStockRaw ? Number(openingStockRaw) : 0;
-  if (!Number.isFinite(openingStock) || openingStock < 0 || !Number.isInteger(openingStock)) {
+  if (!Number.isFinite(openingStock) || openingStock < 0 || openingStock > 100_000 || !Number.isInteger(openingStock)) {
     return { error: "Opening stock must be a whole number." };
   }
   const openingReceivedDate = String(formData.get("openingReceivedDate") || "") || null;
@@ -209,74 +221,42 @@ export async function createProduct(
     return { error: "Expiry date cannot be before the received date." };
   }
 
-  const ctx = await getSessionContext();
+  const ctx = await getSessionContext(String(formData.get("branchId") || "") || undefined);
+  if (formData.get("branchId") && ctx.currentBranch?.id !== formData.get("branchId")) return { error: "Choose an accessible active branch." };
   const billingError = billingWriteError(ctx);
   if (billingError) return { error: billingError };
   if (!ctx.currentBranch) return { error: "This organization has no branch to attach a product to yet." };
   if (ctx.role !== "owner") return { error: "Only an owner can manage inventory products." };
 
   const supabase = await createClient();
-  const { data: product, error } = await supabase
-    .from("inventory_products")
-    .insert({
-      organization_id: ctx.organization.id,
-      branch_id: ctx.currentBranch.id,
-      name: parsed.data.name,
-      category: parsed.data.category,
-      sku: parsed.data.sku || null,
-      description: parsed.data.description || null,
-      supplier: parsed.data.supplier || null,
-      purchase_price_minor: purchasePriceMinor,
-      selling_price_minor: sellingPriceMinor,
-      currency: ctx.organization.default_currency,
+  const { data: productId, error } = await supabase.rpc("create_inventory_product", {
+    p_organization_id: ctx.organization.id,
+    p_branch_id: ctx.currentBranch.id,
+    p_idempotency_key: String(formData.get("idempotencyKey") || randomUUID()),
+    p_values: {
+      name: parsed.data.name, category: parsed.data.category, sku: parsed.data.sku || null,
+      description: parsed.data.description || null, supplier: parsed.data.supplier || null,
+      purchase_price_minor: purchasePriceMinor, selling_price_minor: sellingPriceMinor,
       gst_enabled: parsed.data.gstEnabled ?? false,
       gst_percent: parsed.data.gstEnabled ? (parsed.data.gstPercent ?? null) : null,
-      low_stock_threshold: parsed.data.lowStockThreshold ?? 5,
-      expiry_date: parsed.data.expiryDate || null,
-      created_by: ctx.userId,
-    })
-    .select("id")
-    .single();
-
-  if (error || !product) {
-    return { error: `Couldn't create this product: ${error?.message ?? "unknown error"}` };
-  }
-
+      low_stock_threshold: parsed.data.lowStockThreshold ?? 5, expiry_date: parsed.data.expiryDate || null,
+      opening_stock: openingStock, opening_date: openingReceivedDate,
+      opening_notes: openingNotes,
+    },
+  });
+  if (error || !productId) return { error: isMissingFunctionError(error)
+    ? "Inventory needs its latest update before products can be added."
+    : (error?.message ?? "Couldn't create this product.") };
   const warnings: string[] = [];
-
-  if (openingStock > 0) {
-    const { error: purchaseError } = await supabase.rpc("record_inventory_purchase", {
-      p_organization_id: ctx.organization.id,
-      p_branch_id: ctx.currentBranch.id,
-      p_product_id: product.id,
-      p_quantity: openingStock,
-      p_unit_cost_minor: purchasePriceMinor,
-      p_gst_percent: null,
-      p_supplier: parsed.data.supplier || null,
-      p_purchase_date: openingReceivedDate,
-      p_reference: "Opening stock",
-      p_notes: openingNotes,
-      p_expiry_date: parsed.data.expiryDate || null,
-      p_record_expense: false,
-      p_payment_method: null,
-      p_idempotency_key: `opening:${product.id}`,
-      p_receipt_path: null,
-    });
-    if (purchaseError) {
-      warnings.push(
-        `recording opening stock failed (${purchaseError.message}) — add it as a purchase from the product page`,
-      );
-    }
-  }
-
   if (image.buffer) {
-    const imageError = await storeProductImage(supabase, ctx.organization.id, product.id, image.buffer);
+    const imageError = await storeProductImage(supabase, ctx.organization.id, productId, image.buffer);
     if (imageError) warnings.push(`the image couldn't be saved (${imageError}) — add it from Edit`);
   }
 
   revalidatePath("/dashboard/inventory");
-  if (warnings.length > 0) return { error: `Product created, but ${warnings.join("; and ")}.` };
-  return { error: null };
+  revalidatePath("/dashboard/reports");
+  revalidatePath("/dashboard/financial-reports");
+  return { error: null, productId, ...(warnings.length ? { warning: `Product saved. ${warnings.join("; ")}.` } : {}) };
 }
 
 const updateProductSchema = productFieldsSchema.extend({ productId: z.string().uuid() });
@@ -363,7 +343,72 @@ export async function updateProduct(
   }
 
   revalidatePath("/dashboard/inventory");
+  revalidatePath("/dashboard/reports");
+  revalidatePath("/dashboard/financial-reports");
   revalidatePath(`/dashboard/inventory/${parsed.data.productId}`);
+  return { error: null };
+}
+
+export type ReturnFormState = { error: string | null };
+
+export async function recordReturn(_prev: ReturnFormState, formData: FormData): Promise<ReturnFormState> {
+  const parsed = z.object({
+    saleId: z.string().uuid(), quantity: quantityField("Enter the quantity being returned."),
+    restock: z.boolean(), reason: lineField(500).refine((value) => value.trim().length > 0, "Enter a reason."),
+    method: z.enum(["cash", "upi", "card", "bank_transfer", "cheque"]),
+    key: z.string().trim().min(1).max(200),
+  }).safeParse({ saleId: formData.get("saleId"), quantity: formData.get("quantity"),
+    restock: formData.get("restock") === "on", reason: formData.get("reason"),
+    method: formData.get("paymentMethod"), key: formData.get("idempotencyKey") });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the return details." };
+  const ctx = await getSessionContext();
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+  if (ctx.role !== "owner") return { error: "Only an owner can record a return or refund." };
+  const supabase = await createClient();
+  const { data: sale, error: saleError } = await supabase.from("inventory_sales").select("product_id,member_id")
+    .eq("organization_id", ctx.organization.id).eq("id", parsed.data.saleId).maybeSingle();
+  if (saleError || !sale) return { error: "Sale not found in your workspace." };
+  const { error } = await supabase.rpc("record_inventory_return", {
+    p_organization_id: ctx.organization.id, p_sale_id: parsed.data.saleId,
+    p_quantity: parsed.data.quantity, p_restock: parsed.data.restock,
+    p_payment_method: parsed.data.method, p_reason: parsed.data.reason, p_idempotency_key: parsed.data.key,
+  });
+  if (error) return { error: isMissingFunctionError(error) ? "Returns need the latest inventory update." : error.message };
+  revalidatePath("/dashboard/inventory");
+  revalidatePath("/dashboard/reports");
+  revalidatePath("/dashboard/financial-reports");
+  revalidatePath(`/dashboard/inventory/${sale.product_id}`);
+  revalidatePath("/dashboard/reports");
+  if (sale.member_id) revalidatePath(`/dashboard/members/${sale.member_id}`);
+  return { error: null };
+}
+
+export async function attachPurchaseReceipt(_prev: ReturnFormState, formData: FormData): Promise<ReturnFormState> {
+  const purchaseId = z.string().uuid().safeParse(formData.get("purchaseId"));
+  if (!purchaseId.success) return { error: "Choose a purchase." };
+  const ctx = await getSessionContext();
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+  if (ctx.role !== "owner") return { error: "Only an owner can add a purchase bill." };
+  const supabase = await createClient();
+  const { data: purchase, error } = await supabase.from("inventory_purchases").select("product_id,receipt_path")
+    .eq("organization_id", ctx.organization.id).eq("id", purchaseId.data).maybeSingle();
+  if (error || !purchase) return { error: "Purchase not found in your workspace." };
+  if (purchase.receipt_path) return { error: "This purchase already has a bill attached." };
+  const file = formData.get("receipt");
+  if (!(file instanceof File) || file.size === 0) return { error: "Choose a bill or receipt." };
+  const processed = await processReceiptFile(file);
+  if (!processed) return { error: "Choose a bill or receipt." };
+  if ("error" in processed) return { error: processed.error };
+  const key = inventoryPurchaseReceiptKey(ctx.organization.id, purchaseId.data, processed.ext);
+  const { error: uploadError } = await uploadExpenseReceipt(supabase, key, processed.buffer, processed.contentType);
+  if (uploadError) return { error: "Couldn't upload this bill. Your purchase is already saved; try the attachment again." };
+  const { error: linkError } = await supabase.rpc("attach_inventory_receipt", {
+    p_organization_id: ctx.organization.id, p_purchase_id: purchaseId.data, p_receipt_path: key,
+  });
+  if (linkError) return { error: "Couldn't attach this bill. Your purchase is already saved; try again." };
+  revalidatePath(`/dashboard/inventory/${purchase.product_id}`);
   return { error: null };
 }
 
@@ -385,12 +430,14 @@ export async function setProductStatus(formData: FormData): Promise<void> {
   if (error) throw new Error(`Couldn't update this product: ${error.message}`);
 
   revalidatePath("/dashboard/inventory");
+  revalidatePath("/dashboard/reports");
+  revalidatePath("/dashboard/financial-reports");
   revalidatePath(`/dashboard/inventory/${productId}`);
 }
 
 export type DeleteProductState = { error: string | null };
 
-/** Owner-only soft delete (migration 0060's delete_inventory_product): the
+/** Owner-only deletion of an unused zero-stock catalogue entry: the
  * product disappears from every list, any remaining stock is written off
  * through a real ledger row, and its purchase/sale/stock history stays for
  * the reports. The R2 image is removed once the database has committed —
@@ -420,6 +467,8 @@ export async function deleteProduct(productId: string): Promise<DeleteProductSta
   if (imagePath) await deleteProductImage(imagePath);
 
   revalidatePath("/dashboard/inventory");
+  revalidatePath("/dashboard/reports");
+  revalidatePath("/dashboard/financial-reports");
   revalidatePath(`/dashboard/inventory/${parsedId.data}`);
   return { error: null };
 }
@@ -439,7 +488,7 @@ const purchaseSchema = z.object({
   idempotencyKey: z.string().trim().min(1).max(200),
 });
 
-export type PurchaseFormState = { error: string | null };
+export type PurchaseFormState = { error: string | null; warning?: string; purchaseId?: string };
 
 export async function recordPurchase(
   _prev: PurchaseFormState,
@@ -474,7 +523,8 @@ export async function recordPurchase(
   const processedReceipt = receipt instanceof File ? await processReceiptFile(receipt) : null;
   if (processedReceipt && "error" in processedReceipt) return { error: processedReceipt.error };
 
-  const ctx = await getSessionContext();
+  let ctx;
+  try { ctx = await productContext(parsed.data.productId); } catch (error) { return { error: error instanceof Error ? error.message : "Product unavailable." }; }
   const billingError = billingWriteError(ctx);
   if (billingError) return { error: billingError };
   if (!ctx.currentBranch) return { error: "No branch selected." };
@@ -517,20 +567,27 @@ export async function recordPurchase(
     );
     if (uploadError) {
       revalidatePath("/dashboard/inventory");
+      revalidatePath("/dashboard/reports");
+      revalidatePath("/dashboard/financial-reports");
       revalidatePath(`/dashboard/inventory/${parsed.data.productId}`);
-      return { error: `Purchase recorded, but the receipt couldn't be uploaded: ${uploadError}` };
+      return { error: null, purchaseId, warning: "Stock was received. Add the bill again from purchase history." };
     }
     const { error: linkError } = await supabase.rpc("record_inventory_purchase", {
       ...rpcArgs,
       p_receipt_path: key,
     });
     if (linkError) {
-      await deleteExpenseReceiptObject(supabase, key);
-      return { error: `Purchase recorded, but the receipt couldn't be linked: ${linkError.message}` };
+      revalidatePath("/dashboard/inventory");
+      revalidatePath("/dashboard/reports");
+      revalidatePath("/dashboard/financial-reports");
+      revalidatePath(`/dashboard/inventory/${parsed.data.productId}`);
+      return { error: null, purchaseId, warning: "Stock was received. Add the bill again from purchase history." };
     }
   }
 
   revalidatePath("/dashboard/inventory");
+  revalidatePath("/dashboard/reports");
+  revalidatePath("/dashboard/financial-reports");
   revalidatePath(`/dashboard/inventory/${parsed.data.productId}`);
   return { error: null };
 }
@@ -598,7 +655,8 @@ export async function recordSale(_prev: SaleFormState, formData: FormData): Prom
     return { error: "Discount can't be more than the subtotal." };
   }
 
-  const ctx = await getSessionContext();
+  let ctx;
+  try { ctx = await productContext(parsed.data.productId); } catch (error) { return { error: error instanceof Error ? error.message : "Product unavailable." }; }
   const billingError = billingWriteError(ctx);
   if (billingError) return { error: billingError };
   if (!ctx.currentBranch) return { error: "No branch selected." };
@@ -617,7 +675,7 @@ export async function recordSale(_prev: SaleFormState, formData: FormData): Prom
     p_discount_minor: discountMinor,
     p_gst_percent: parsed.data.gstPercent ?? null,
     p_payment_method: parsed.data.paymentMethod,
-    p_sale_date: parsed.data.saleDate || null,
+    p_sale_date: parsed.data.saleDate || todayIsoInTimeZone("Asia/Kolkata"),
     p_notes: parsed.data.notes || null,
     p_idempotency_key: parsed.data.idempotencyKey,
   });
@@ -631,13 +689,16 @@ export async function recordSale(_prev: SaleFormState, formData: FormData): Prom
   }
 
   revalidatePath("/dashboard/inventory");
+  revalidatePath("/dashboard/reports");
+  revalidatePath("/dashboard/financial-reports");
   revalidatePath(`/dashboard/inventory/${parsed.data.productId}`);
   return { error: null };
 }
 
 const adjustmentSchema = z.object({
   productId: z.string().uuid(),
-  transactionType: z.enum(["adjustment", "damaged", "expired", "return"]),
+  transactionType: z.enum(["adjustment", "damaged", "expired"]),
+  batchId: z.string().uuid().nullish(),
   quantity: z.coerce.number().int().min(1).max(100_000).nullish(),
   actualStock: z.coerce.number().int().min(0).max(100_000).nullish(),
   reason: lineField(500).optional(),
@@ -656,6 +717,7 @@ export async function recordAdjustment(
   const parsed = adjustmentSchema.safeParse({
     productId: formData.get("productId"),
     transactionType: formData.get("transactionType"),
+    batchId: formData.get("batchId") || null,
     quantity: formData.get("quantity") || null,
     actualStock: formData.get("actualStock") || null,
     reason: formData.get("reason") || undefined,
@@ -669,14 +731,15 @@ export async function recordAdjustment(
   if (parsed.data.transactionType === "adjustment" && parsed.data.actualStock === null) {
     return { error: "Enter the actual stock count." };
   }
-  if (parsed.data.transactionType === "adjustment" && !parsed.data.reason) {
+  if (!parsed.data.reason) {
     return { error: "A reason is required for a stock correction." };
   }
   if (parsed.data.transactionType !== "adjustment" && parsed.data.quantity === null) {
     return { error: "Enter a quantity." };
   }
 
-  const ctx = await getSessionContext();
+  let ctx;
+  try { ctx = await productContext(parsed.data.productId); } catch (error) { return { error: error instanceof Error ? error.message : "Product unavailable." }; }
   const billingError = billingWriteError(ctx);
   if (billingError) return { error: billingError };
   if (!ctx.currentBranch) return { error: "No branch selected." };
@@ -689,7 +752,8 @@ export async function recordAdjustment(
     p_product_id: parsed.data.productId,
     p_transaction_type: parsed.data.transactionType,
     p_quantity_change: parsed.data.quantity ?? 0,
-    p_reason: parsed.data.transactionType === "adjustment" ? (parsed.data.reason ?? null) : (parsed.data.notes ?? null),
+    p_reason: [parsed.data.reason, parsed.data.notes].filter(Boolean).join(" · ").slice(0, 500),
+    p_batch_id: parsed.data.batchId ?? null,
     p_actual_stock: parsed.data.actualStock ?? null,
     p_idempotency_key: parsed.data.idempotencyKey,
   });
@@ -702,6 +766,8 @@ export async function recordAdjustment(
   }
 
   revalidatePath("/dashboard/inventory");
+  revalidatePath("/dashboard/reports");
+  revalidatePath("/dashboard/financial-reports");
   revalidatePath(`/dashboard/inventory/${parsed.data.productId}`);
   return { error: null };
 }

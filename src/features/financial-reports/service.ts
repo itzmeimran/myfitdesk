@@ -568,19 +568,19 @@ async function buildProductSales(
     ...base(params.reportId),
     banner: {
       title: "Product sales come from Inventory.",
-      body: "Only items sold through Inventory appear here. Stock adjustments and write-offs are recorded separately, in Stock Movement.",
+      body: "Sales and returns appear on their recorded sale or refund dates. Figures are net of returns and GST. Stock write-offs appear in Stock Movement and reduce net profit.",
     },
     kpis: p
       ? [
           { label: "Product revenue", value: money(p.revenueMinor, currency), comparison: p.comparison, comparisonLabel: report.period.previous.label },
-          { label: "Items sold", value: String(p.unitsSold), hint: `Across ${p.transactions} sale${p.transactions === 1 ? "" : "s"}.` },
+          { label: "Net units sold", value: String(p.unitsSold), hint: `Across ${p.transactions} sale${p.transactions === 1 ? "" : "s"}.` },
           best ? { label: "Best seller", value: best.productName, hint: `${best.unitsSold} unit${best.unitsSold === 1 ? "" : "s"} · ${money(best.revenueMinor, currency)}` } : { label: "Best seller", value: "—" },
           { label: "Gross margin", value: money(p.grossProfitMinor, currency), hint: "Based on recorded cost price." },
         ]
       : [{ label: "Product revenue", value: money(0, currency), hint: "No product sales recorded for this gym yet." }],
     table: {
       title: "Sales by product",
-      note: "Units, revenue and margin per item.",
+      note: "Net units, revenue and margin after returns, excluding GST.",
       searchPlaceholder: "Search products…",
       columns: [
         { key: "product", label: "Product" },
@@ -607,11 +607,10 @@ async function buildInventoryValuation(
   supabase: SupabaseClient<Database>,
   params: ReportViewParams,
 ): Promise<ReportView> {
-  const { report, branchId, currency, todayIso } = params;
+  const { report, branchId, currency } = params;
   if (!branchId) return emptyView(params, "Pick a branch to see inventory.");
 
-  const products = await listProducts(supabase, params.organizationId, branchId, "active");
-  const horizonIso = isoAdd30(todayIso);
+  const products = await listProducts(supabase, params.organizationId, branchId, "all");
   const inv = report.inventory;
 
   return {
@@ -622,6 +621,7 @@ async function buildInventoryValuation(
           { label: "Total products", value: String(inv.totalProducts) },
           { label: "Low stock", value: String(inv.lowStockCount) },
           { label: "Expiring within 30 days", value: String(inv.expiringCount) },
+          { label: "Expired stock", value: String(inv.expiredCount ?? 0) },
         ]
       : [{ label: "Inventory value", value: money(0, currency), hint: "No products added to Inventory yet." }],
     table: {
@@ -640,24 +640,13 @@ async function buildInventoryValuation(
         stock: String(p.current_stock),
         cost: money(p.average_cost_minor, p.currency),
         value: money(p.current_stock * p.average_cost_minor, p.currency),
-        status:
-          p.current_stock <= p.low_stock_threshold
-            ? "Low stock"
-            : p.expiry_date !== null && p.expiry_date <= horizonIso && p.expiry_date >= todayIso
-              ? "Expiring"
-              : "In stock",
+        status: [p.status === "inactive" ? "Archived" : null, p.expired_stock > 0 ? `${p.expired_stock} expired` : null, p.expiring_stock > 0 ? `${p.expiring_stock} expiring` : null, p.status === "active" && p.sellable_stock <= p.low_stock_threshold ? "Low sellable stock" : null].filter(Boolean).join(" · ") || "In stock",
       })),
       emptyMessage: "No products in Inventory yet.",
       footer: products.length > 0 ? `${products.length} product${products.length === 1 ? "" : "s"} · ${money(inv?.valueMinor ?? 0, currency)} at cost` : undefined,
       pagination: singlePagePagination(products.length, "products"),
     },
   };
-}
-
-function isoAdd30(iso: string): string {
-  const d = new Date(`${iso}T00:00:00.000Z`);
-  d.setUTCDate(d.getUTCDate() + 30);
-  return d.toISOString().slice(0, 10);
 }
 
 async function buildStockMovement(
@@ -810,10 +799,11 @@ function buildProfitLoss(params: ReportViewParams): ReportView {
   const { report, currency } = params;
 
   const lines: { line: string; category: string; amount: number }[] = [
-    { line: "Membership & other revenue", category: "Income", amount: report.revenue.netMinor },
+    { line: "Membership & other revenue excluding GST", category: "Income", amount: report.revenue.netMinor - report.revenue.gstCollectedMinor },
   ];
   if (report.product) lines.push({ line: "Product revenue", category: "Income", amount: report.product.revenueMinor });
   if (report.product) lines.push({ line: "Cost of goods sold", category: "Expense", amount: -report.product.cogsMinor });
+  if (report.profitability.inventoryLossMinor) lines.push({ line: "Inventory losses and count corrections", category: "Expense", amount: -report.profitability.inventoryLossMinor });
   for (const c of report.expenses.byCategory) {
     if (c.key.trim().toLowerCase() === "inventory purchase") continue; // already reflected in COGS above
     lines.push({ line: c.label, category: "Expense", amount: -c.amountMinor });
@@ -822,7 +812,7 @@ function buildProfitLoss(params: ReportViewParams): ReportView {
   return {
     ...base(params.reportId),
     kpis: [
-      { label: "Net profit", value: money(report.profitability.netProfitMinor, currency), hint: `Revenue ${money(report.revenue.netMinor, currency)} less expenses ${money(report.profitability.operatingExpensesMinor, currency)}.` },
+      { label: "Net profit", value: money(report.profitability.netProfitMinor, currency), hint: `Gross profit less operating expenses and inventory losses ${money(report.profitability.inventoryLossMinor ?? 0, currency)}.` },
       { label: "Gross profit", value: money(report.profitability.grossProfitMinor, currency) },
       { label: "Revenue", value: money(report.revenue.netMinor, currency), comparison: report.revenue.comparison, comparisonLabel: report.period.previous.label },
       { label: "Operating expenses", value: money(report.profitability.operatingExpensesMinor, currency), comparison: report.expenses.transactions > 0 ? report.expenses.comparison : undefined, comparisonLabel: report.period.previous.label },
