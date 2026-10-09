@@ -5972,6 +5972,9 @@ orientation change.
   price, and the total amount shrinks via the shared `totalAmountFontSize()` so a large figure never
   runs over the status pill. That helper is a character-count estimate, not a measurement, so the
   preview and the image always pick the same size.
+- **The receipt number appears once**, in the body's "Receipt no" cell. The copy that sat beside
+  the gym name in the dark header was removed from the preview, the image and the email (owner
+  decision), so the gym name now gets the header's full width.
 - **Verified** in headless Chromium: normal, long-content and minimal receipts at
   320/375/430/768/1024/1440 plus landscape 667x375, 932x430 and 1024x1366. Internal layout was
   identical within 2px in every run, with no page overflow, no overlapping or clipped text, and the

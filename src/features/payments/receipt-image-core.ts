@@ -403,17 +403,10 @@ export function renderLayout(
   const logoSize = 52;
   const logoGap = 16;
 
-  let rightColW = 0;
-  if (payment.invoiceNumber) {
-    setFont(9.5, 400, fonts.body);
-    const labelW = trackedWidth("RECEIPT", 9.5 * 0.18);
-    setFont(12, 400, fonts.mono);
-    const numberW = ctx.measureText(payment.invoiceNumber).width;
-    rightColW = Math.max(labelW, numberW);
-  }
-
+  // The receipt number is shown once, in the "Receipt no" cell below the
+  // band, so the gym name gets the band's full width.
   const midX = left + logoSize + logoGap;
-  const midW = CONTENT_W - logoSize - logoGap - (rightColW > 0 ? rightColW + logoGap : 0);
+  const midW = CONTENT_W - logoSize - logoGap;
 
   setFont(21, 400, fonts.display);
   const nameLines = wrapText(ctx, gym.name, midW);
@@ -424,8 +417,7 @@ export function renderLayout(
     addressLines = wrapText(ctx, gym.addressLabel, midW);
     midH += 6 + (addressLines.length - 1) * (11.5 * 1.5) + 11.5 * 1.3;
   }
-  const rightH = rightColW > 0 ? 9.5 * 1.25 + 5 + 12 * 1.25 : 0;
-  const bandH = 26 + Math.max(logoSize, midH, rightH) + 24;
+  const bandH = 26 + Math.max(logoSize, midH) + 24;
 
   if (draw) {
     ctx.fillStyle = COLOR.ink;
@@ -478,23 +470,6 @@ export function renderLayout(
     });
   }
   void addressLines;
-
-  // Receipt number, top-right
-  if (payment.invoiceNumber) {
-    const savedY = y;
-    eyebrow("Receipt", right, 9.5, 0.18, COLOR.onInk, 400, "right");
-    y = savedY + 9.5 * 1.25 + 5;
-    textBlock(payment.invoiceNumber, {
-      x: right,
-      top: y,
-      size: 12,
-      family: fonts.mono,
-      color: COLOR.secondary,
-      align: "right",
-      maxWidth: CONTENT_W,
-    });
-    y = savedY;
-  }
 
   y = bandTop + bandH;
 

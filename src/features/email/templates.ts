@@ -643,8 +643,6 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
         .fd-col { display:block !important; width:100% !important; text-align:left !important; }
         .fd-col-gap { display:block !important; height:16px !important; width:100% !important; }
         .fd-total { text-align:left !important; padding-top:14px !important; font-size:28px !important; }
-        /* The number is repeated in the "Receipt no" cell directly below. */
-        .fd-hide-sm { display:none !important; }
       }
 
       /* ── Forced dark mode ────────────────────────────────────────────
@@ -663,7 +661,6 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
         .fd-badge { background:#f7f2ea !important; color:#1b1512 !important; }
         .fd-gym { color:#f7f2ea !important; }
         .fd-onink { color:#b3a99d !important; }
-        .fd-inv { color:#f2c14e !important; }
         .fd-eyebrow { color:#6f6259 !important; }
         .fd-lbl { color:#a9a69b !important; }
         .fd-val, .fd-amt { color:#1b1512 !important; }
@@ -687,7 +684,6 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
       [data-ogsc] .fd-badge, [data-ogsc] .fd-val, [data-ogsc] .fd-amt { color:#1b1512 !important; }
       [data-ogsc] .fd-gym, [data-ogsc] .fd-total { color:#f7f2ea !important; }
       [data-ogsc] .fd-onink { color:#b3a99d !important; }
-      [data-ogsc] .fd-inv { color:#f2c14e !important; }
       [data-ogsc] .fd-eyebrow, [data-ogsc] .fd-drow-l { color:#6f6259 !important; }
       [data-ogsc] .fd-lbl { color:#a9a69b !important; }
       [data-ogsc] .fd-item, [data-ogsc] .fd-drow-v { color:#302620 !important; }
@@ -727,14 +723,6 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
                           : ""
                       }
                     </td>
-                    ${
-                      payment.invoiceNumber
-                        ? `<td class="fd-hide-sm" valign="top" align="right" style="padding-left:12px;">
-                      <div class="fd-onink" style="font-family:${FONT_BODY};font-size:9.5px;letter-spacing:0.18em;text-transform:uppercase;color:#b3a99d;white-space:nowrap;">Receipt</div>
-                      <div class="fd-inv" style="margin-top:5px;font-family:'Space Grotesk',Consolas,monospace;font-size:12px;color:#f2c14e;white-space:nowrap;">${escapeHtml(payment.invoiceNumber)}</div>
-                    </td>`
-                        : ""
-                    }
                   </tr>
                 </table>
               </td>

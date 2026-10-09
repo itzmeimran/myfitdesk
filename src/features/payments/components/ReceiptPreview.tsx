@@ -200,12 +200,6 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
                 <div className="mt-1.5 text-[11.5px] leading-[1.5] text-mute3">{gym.addressLabel}</div>
               ) : null}
             </div>
-            {payment.invoiceNumber ? (
-              <div className="flex-none text-right">
-                <div className="text-[9.5px] uppercase tracking-[0.18em] text-mute3">Receipt</div>
-                <div className="mt-[5px] font-mono text-[12px] text-hi">{payment.invoiceNumber}</div>
-              </div>
-            ) : null}
           </div>
 
           <div className="px-7 pt-[22px]">
