@@ -5999,9 +5999,9 @@ after onboarding.
 - **Before-migration safety**: `ctx.organization` and the invoice loaders use `select("*")`, so the
   tagline is simply absent. `receipt-context.ts`, the one query that names columns, retries without
   `tagline` on a missing-column error.
-- **Verified**: `supabase/apply/0112_verify.sql` against a local PostgreSQL 16 stand-in (0001's
+- **Verified**: `supabase/apply/0112_verify.sql` (one result table, since the SQL Editor shows only the last) against a local PostgreSQL 16 stand-in (0001's
   organizations RLS plus an imitation of the live name-lock trigger). It gives 7 FAILs before the
-  migration and 8/8 PASS after, and the migration is safe to run twice. It catches a weakened
+  migration and 10/10 PASS after, and the migration is safe to run twice. It catches a weakened
   update policy, and it proves an owner can set, refuse-over-120 and clear their own tagline while
   another gym's owner and staff cannot. Rendering was checked in headless Chromium for
   with/without/long-name/long-tagline/long-address at 320/375/667x375/768/1440: identical layout,
