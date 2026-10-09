@@ -5948,6 +5948,37 @@ unaffected.
   1280, 768 and 375 (no overflow; full switch round trip with a fake action; double-submit burst = one
   submission). **Not verified**: a real signed-in session writing real payments, and `next build`.
 
+### Payment receipt: one fixed document, a responsive viewer, PDF and print (2026-10-09, no migration)
+
+The in-app receipt reflowed with screen width, so portrait, landscape and the shared image all
+differed. Two causes: `ReceiptPreview` used container queries (`@sm:`) to stack its two-column
+grids, and the global **minimum-text-size rule in `globals.css` (12px, 13px below 767px)** also
+applied inside the receipt, changing its text sizes and line heights by viewport, even across an
+orientation change.
+
+- **`ReceiptPreview` is now a fixed 460px document** (`CARD_W`, the canvas export's width) inside
+  `ReceiptViewer`, which scales the whole thing to fit (`transform: scale`, never above 1:1; the
+  dark margin shrinks to keep 1:1 rather than scaling by under 3%). "View actual size" shows it at
+  1:1 with the viewer scrolling sideways, never the page. The document's root carries
+  `.fixed-doc`, which exempts it from the minimum-text-size rule. **Any future fixed-layout
+  document should use `.fixed-doc` too.**
+- **One layout for every output.** `renderLayout` (`receipt-image-core.ts`) draws the PNG used by
+  Share, WhatsApp Member and the automatic WhatsApp receipt. **Download now produces a PDF and
+  there is a Print button**, both built from that same PNG (`receipt-document.ts`: a one-page PDF
+  at the image's exact size, via jsPDF loaded on demand; print reuses the invoice's
+  `#print-root`/`.is-printing` mechanism). Email remains separate HTML and still stacks below
+  600px on purpose.
+- **Two canvas edge-case fixes, mirrored in the DOM:** a long plan name now wraps clear of its
+  price, and the total amount shrinks via the shared `totalAmountFontSize()` so a large figure never
+  runs over the status pill. That helper is a character-count estimate, not a measurement, so the
+  preview and the image always pick the same size.
+- **Verified** in headless Chromium: normal, long-content and minimal receipts at
+  320/375/430/768/1024/1440 plus landscape 667x375, 932x430 and 1024x1366. Internal layout was
+  identical within 2px in every run, with no page overflow, no overlapping or clipped text, and the
+  zoom toggle working. A printed page from 375px and from 1440px came out byte-identical.
+  Also passing: `tsc`, `next build`, and test:whatsapp-auto/-managed and test:payment-form.
+  **Not verified:** a real phone or printer, and a signed-in session.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

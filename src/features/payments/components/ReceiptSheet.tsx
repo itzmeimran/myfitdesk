@@ -11,6 +11,7 @@ import {
   RejectIcon,
   ConfirmIcon,
   DownloadIcon,
+  PrintIcon,
 } from "@/core/ui/icons";
 import { useToast } from "@/components/Toast";
 import { sendPaymentLink } from "@/features/payment-gateway/actions";
@@ -18,7 +19,8 @@ import { getAutoReceiptStatus } from "@/features/payments/actions";
 import { RazorpayCheckoutButton } from "@/features/payment-gateway/components/RazorpayCheckoutButton";
 import { buildReceiptData, type ReceiptData } from "@/features/payments/receipt-data";
 import { buildReceiptMessage } from "@/features/payments/receipt-message";
-import { renderReceiptPng } from "@/features/payments/receipt-image";
+import { renderReceiptPng, type RenderedReceipt } from "@/features/payments/receipt-image";
+import { printReceipt, renderReceiptPdf } from "@/features/payments/receipt-document";
 import { ReceiptPreview } from "@/features/payments/components/ReceiptPreview";
 import { RefundPaymentPanel } from "@/features/payments/components/RefundPaymentPanel";
 import { PaymentManagementPanel } from "@/features/payments/components/PaymentManagementPanel";
@@ -243,6 +245,7 @@ export function ReceiptSheet({
   const [sharePending, setSharePending] = useState(false);
   const [sendPending, setSendPending] = useState(false);
   const [downloadPending, setDownloadPending] = useState(false);
+  const [printPending, setPrintPending] = useState(false);
   const [linkPending, setLinkPending] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [linkUrl, setLinkUrl] = useState<string | null>(paymentLinkUrl ?? null);
@@ -375,11 +378,15 @@ export function ReceiptSheet({
   /** Generates the receipt image. Never regenerates from scratch inside a
    * single click — each handler calls this once — and always surfaces a
    * clean message on failure rather than a raw error. */
-  async function prepareReceiptFile(): Promise<File> {
+  async function prepareReceiptImage(): Promise<RenderedReceipt> {
     // Yield one frame first so the "Preparing…" label actually paints
     // before the (fast, but synchronous) canvas draw runs.
     await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
-    const rendered = await renderReceiptPng(data);
+    return renderReceiptPng(data);
+  }
+
+  async function prepareReceiptFile(): Promise<File> {
+    const rendered = await prepareReceiptImage();
     return new File([rendered.blob], rendered.filename, { type: "image/png" });
   }
 
@@ -489,12 +496,24 @@ export function ReceiptSheet({
     if (downloadPending) return;
     setDownloadPending(true);
     try {
-      downloadFile(await prepareReceiptFile());
+      downloadFile(await renderReceiptPdf(await prepareReceiptImage()));
       toast.success("Receipt downloaded.");
     } catch {
       toast.error("Unable to generate receipt. Please try again.");
     } finally {
       setDownloadPending(false);
+    }
+  }
+
+  async function handlePrint() {
+    if (printPending) return;
+    setPrintPending(true);
+    try {
+      await printReceipt(await prepareReceiptImage());
+    } catch {
+      toast.error("Unable to print the receipt. Please try again.");
+    } finally {
+      setPrintPending(false);
     }
   }
 
@@ -590,7 +609,10 @@ export function ReceiptSheet({
               </Button>
             ) : null}
             <Button variant="text" size="sm" icon={DownloadIcon} onClick={handleDownload} pending={downloadPending} pendingLabel="Preparing receipt…">
-              Download Receipt
+              Download PDF
+            </Button>
+            <Button variant="text" size="sm" icon={PrintIcon} onClick={handlePrint} pending={printPending} pendingLabel="Preparing receipt…">
+              Print receipt
             </Button>
           </div>
         ) : (

@@ -109,6 +109,8 @@ export {
   LuCopy as CopyIcon,
   LuShare2 as ShareIcon,
   LuPrinter as PrintIcon,
+  LuZoomIn as ZoomInIcon,
+  LuZoomOut as ZoomOutIcon,
   LuImagePlus as UploadImageIcon,
   LuCamera as CameraIcon,
 

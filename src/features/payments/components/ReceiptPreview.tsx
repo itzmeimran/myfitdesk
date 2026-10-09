@@ -2,7 +2,8 @@
 
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReceiptData, ReceiptStatus } from "@/features/payments/receipt-data";
-import { CARD_W } from "@/features/payments/receipt-image-core";
+import { ZoomInIcon, ZoomOutIcon } from "@/core/ui/icons";
+import { CARD_W, totalAmountFontSize } from "@/features/payments/receipt-image-core";
 
 /**
  * The complete receipt document, as imported from the Claude Design
@@ -73,32 +74,52 @@ function Rule() {
 
 /** Side padding of the dark surround, matching the exported PNG's own margin. */
 const SURROUND_PAD = 12;
+/** The surround may shrink to this to keep the receipt at a crisp 1:1 rather
+ * than scaling it by a fraction of a percent (which only blurs the text). */
+const MIN_SURROUND_PAD = 4;
+/** Below this fit scale the viewer offers "View actual size". */
+const ZOOM_OFFER_BELOW = 0.92;
 
 /**
- * Lays the receipt out once, at its fixed design width (CARD_W — the same
- * 460px the PNG export draws), and scales that whole box down to fit a
- * narrower container. Nothing reflows, so a phone, a tablet and the shared
- * image all show the identical document — only its size changes, the way a
- * PDF or an image would. Never scaled up: wider containers centre it at 1:1.
+ * The receipt viewer. The document inside is laid out once, at its fixed
+ * design width (CARD_W — the same 460px the PNG/PDF export draws), and only
+ * this viewer adapts to the screen: it scales the whole document down to fit
+ * the available width, the way a PDF viewer would. Nothing inside reflows, so
+ * portrait, landscape, phone, tablet and desktop all show the identical
+ * receipt — only its size changes. It is never scaled up past 1:1, so on a
+ * wide screen it sits centred at its natural size.
+ *
+ * On a narrow phone, "View actual size" shows it at 1:1 and lets the viewer
+ * itself scroll sideways (the page never does); pinch-zoom also works, since
+ * the app doesn't disable it.
  *
  * transform does not change layout size, so the wrapper's height is set to
  * the scaled height explicitly. Measured in a layout effect, which runs
  * before paint, so the sheet never shows an unscaled first frame.
  */
-function FixedScale({ children }: { children: React.ReactNode }) {
+function ReceiptViewer({ children }: { children: React.ReactNode }) {
   const outerRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
-  const [box, setBox] = useState<{ scale: number; height: number } | null>(null);
+  const [fit, setFit] = useState<{ scale: number; pad: number; innerHeight: number } | null>(null);
+  const [zoomed, setZoomed] = useState(false);
 
   useLayoutEffect(() => {
     const outer = outerRef.current;
     const inner = innerRef.current;
     if (!outer || !inner) return;
     const measure = () => {
-      const available = outer.clientWidth - SURROUND_PAD * 2;
-      const scale = Math.min(1, Math.max(0.1, available / CARD_W));
-      const height = inner.offsetHeight * scale;
-      setBox((prev) => (prev && prev.scale === scale && prev.height === height ? prev : { scale, height }));
+      const width = outer.clientWidth;
+      const pad =
+        width - SURROUND_PAD * 2 >= CARD_W
+          ? SURROUND_PAD
+          : Math.max(MIN_SURROUND_PAD, Math.min(SURROUND_PAD, Math.floor((width - CARD_W) / 2)));
+      const scale = Math.min(1, Math.max(0.1, (width - pad * 2) / CARD_W));
+      const innerHeight = inner.offsetHeight;
+      setFit((prev) =>
+        prev && prev.scale === scale && prev.pad === pad && prev.innerHeight === innerHeight
+          ? prev
+          : { scale, pad, innerHeight },
+      );
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -107,16 +128,40 @@ function FixedScale({ children }: { children: React.ReactNode }) {
     return () => observer.disconnect();
   }, []);
 
+  const canZoom = fit !== null && fit.scale < ZOOM_OFFER_BELOW;
+  const scale = zoomed && canZoom ? 1 : (fit?.scale ?? 1);
+
   return (
-    <div ref={outerRef} className="overflow-hidden bg-[#14100e]" style={{ padding: SURROUND_PAD }}>
-      <div className="mx-auto" style={{ width: CARD_W * (box?.scale ?? 1), height: box?.height }}>
+    <div className="flex flex-col">
+      <div
+        ref={outerRef}
+        className={`bg-[#14100e] ${zoomed && canZoom ? "overflow-x-auto overscroll-x-contain" : "overflow-hidden"}`}
+        style={{ padding: fit?.pad ?? SURROUND_PAD }}
+      >
         <div
-          ref={innerRef}
-          style={{ width: CARD_W, transform: `scale(${box?.scale ?? 1})`, transformOrigin: "top left" }}
+          className="mx-auto"
+          style={{ width: CARD_W * scale, height: fit ? fit.innerHeight * scale : undefined }}
         >
-          {children}
+          <div
+            ref={innerRef}
+            className="fixed-doc"
+            style={{ width: CARD_W, transform: `scale(${scale})`, transformOrigin: "top left" }}
+          >
+            {children}
+          </div>
         </div>
       </div>
+      {canZoom ? (
+        <button
+          type="button"
+          onClick={() => setZoomed((z) => !z)}
+          aria-pressed={zoomed}
+          className="press-scale flex min-h-[40px] items-center justify-center gap-1.5 bg-[#14100e] pb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-mute3"
+        >
+          {zoomed ? <ZoomOutIcon className="h-3.5 w-3.5" aria-hidden /> : <ZoomInIcon className="h-3.5 w-3.5" aria-hidden />}
+          {zoomed ? "Fit to screen" : "View actual size"}
+        </button>
+      ) : null}
     </div>
   );
 }
@@ -125,6 +170,7 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
   const { gym, member, payment } = data;
   const isPaid = payment.status === "succeeded";
   const isPending = payment.status === "pending_confirmation";
+  const pillText = isPaid ? "Paid" : payment.statusLabel;
   const contact = [gym.contactPhone, gym.contactEmail].filter(Boolean).join("  ·  ");
 
   const pillClass = isPaid
@@ -134,7 +180,7 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
       : "border border-mute3 text-mute3";
 
   return (
-    <FixedScale>
+    <ReceiptViewer>
       <div style={{ width: CARD_W }}>
         <div className="overflow-hidden rounded-t-md bg-paper">
           {/* Issuer band */}
@@ -186,7 +232,7 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
             <Eyebrow>Payment details</Eyebrow>
             <div className="mt-3.5 flex flex-col gap-2.5">
               <div className="flex items-baseline justify-between gap-4">
-                <span className="text-[14px] text-ink2">{payment.lineItemLabel}</span>
+                <span className="min-w-0 break-words text-[14px] text-ink2">{payment.lineItemLabel}</span>
                 <span className="flex-none font-mono text-[14px] text-ink">{payment.amountLabel}</span>
               </div>
               <div className="h-px bg-line opacity-70" />
@@ -206,15 +252,17 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
             </div>
             <div className="col-start-1 row-start-2">
               <span
-                className={`inline-flex items-center gap-[7px] rounded-full py-1 text-[10.5px] font-bold uppercase tracking-[0.12em] ${pillClass} ${
+                className={`inline-flex items-center gap-[7px] whitespace-nowrap rounded-full py-1 text-[10.5px] font-bold uppercase tracking-[0.12em] ${pillClass} ${
                   isPaid ? "pl-[9px] pr-[11px]" : "px-[11px]"
                 }`}
               >
                 {isPaid ? <CheckMark /> : null}
-                {isPaid ? "Paid" : payment.statusLabel}
+                {pillText}
               </span>
             </div>
-            <div className="min-w-0 break-words font-display text-[32px] leading-none tracking-[-0.02em] text-paper col-start-2 row-span-2 row-start-1 self-end justify-self-end">
+            <div
+              style={{ fontSize: totalAmountFontSize(payment.amountLabel, pillText, isPaid) }}
+              className="min-w-0 whitespace-nowrap font-display leading-none tracking-[-0.02em] text-paper col-start-2 row-span-2 row-start-1 self-end justify-self-end">
               {payment.amountLabel}
             </div>
           </div>
@@ -241,6 +289,6 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
           Generated by MyFitDesk
         </div>
       </div>
-    </FixedScale>
+    </ReceiptViewer>
   );
 }

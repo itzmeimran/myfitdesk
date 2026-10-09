@@ -371,6 +371,23 @@ input:autofill {
   }
 }
 
+/* Except inside a fixed-layout document. The payment receipt
+   (ReceiptPreview) is laid out once at the exported image's own dimensions
+   and scaled as a whole by its viewer, like a PDF page — so its text must
+   keep the exact sizes the image/PDF draws. Letting the floor above apply
+   there made the receipt's internal layout change with the viewport (and
+   with orientation, across the 767px boundary) and stop matching the shared
+   image. Readability there comes from the viewer's zoom, not from resizing
+   individual labels. Two classes beat the single-class rules above. */
+.fixed-doc.fixed-doc .text-\[8px\] { font-size: 8px; }
+.fixed-doc.fixed-doc .text-\[8\.5px\] { font-size: 8.5px; }
+.fixed-doc.fixed-doc .text-\[9px\] { font-size: 9px; }
+.fixed-doc.fixed-doc .text-\[9\.5px\] { font-size: 9.5px; }
+.fixed-doc.fixed-doc .text-\[10px\] { font-size: 10px; }
+.fixed-doc.fixed-doc .text-\[10\.5px\] { font-size: 10.5px; }
+.fixed-doc.fixed-doc .text-\[11px\] { font-size: 11px; }
+.fixed-doc.fixed-doc .text-\[11\.5px\] { font-size: 11.5px; }
+
 /* Printing an invoice. The Print action clones the invoice into `#print-root`
    and sets `is-printing` on <html>; everything else is hidden for the print
    only. Cloning (rather than revealing the original in place) is what makes

@@ -195,6 +195,29 @@ export function totalLabelFor(status: ReceiptStatus): string {
 
 export type Layout = { height: number; cardBottom: number };
 
+/** Inner horizontal padding of the dark total block. */
+const TOTAL_PAD_X = 22;
+/** Gap kept between the status pill and the total amount. */
+const TOTAL_GAP = 16;
+
+/**
+ * Font size for the total amount, shrinking from 32px so a large figure
+ * (₹10,00,000.00) still fits beside the status pill instead of running over
+ * it. Deliberately an estimate from character counts rather than a canvas
+ * measurement: the in-app preview (ReceiptPreview) calls this same function,
+ * so the preview and the exported image always pick the identical size. The
+ * per-character factors are slightly generous for Archivo Black / the pill's
+ * tracked bold text, so the estimate errs towards smaller, never overlapping.
+ */
+export function totalAmountFontSize(amountLabel: string, pillLabel: string, isPaid: boolean): number {
+  const pillChars = [...pillLabel].length;
+  const pillW = (isPaid ? 9 + 12 + 7 : 11) + pillChars * 10.5 * 0.82 + 11;
+  const available = CONTENT_W - TOTAL_PAD_X * 2 - pillW - TOTAL_GAP;
+  const amountChars = Math.max(1, [...amountLabel].length);
+  const fitted = available / (amountChars * 0.68);
+  return Math.max(16, Math.min(32, Math.floor(fitted)));
+}
+
 /**
  * Runs the identical sequence of layout calls twice — once to measure, once
  * to draw at the measured height — so the exported canvas is exactly as
@@ -514,19 +537,25 @@ export function renderLayout(
   y += eyebrow("Payment details", left, 9.5, 0.16, COLOR.muted);
   y += 14;
 
-  setFont(14, 400, fonts.body);
+  // The line item wraps within the space the amount leaves, so a long plan
+  // name never runs into the price.
+  setFont(14, 400, fonts.mono);
+  const lineAmountW = ctx.measureText(payment.amountLabel).width;
   if (draw) {
     ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = COLOR.ink2;
-    ctx.textAlign = "left";
-    ctx.fillText(payment.lineItemLabel, left, y + 14);
-    setFont(14, 400, fonts.mono);
     ctx.fillStyle = COLOR.ink;
     ctx.textAlign = "right";
     ctx.fillText(payment.amountLabel, right, y + 14);
     ctx.textAlign = "left";
   }
-  y += 14 * 1.25;
+  y += textBlock(payment.lineItemLabel, {
+    x: left,
+    top: y,
+    size: 14,
+    color: COLOR.ink2,
+    maxWidth: CONTENT_W - lineAmountW - 16,
+    lineHeight: 14 * 1.35,
+  });
 
   y += 10;
   if (draw) {
@@ -613,11 +642,11 @@ export function renderLayout(
   );
 
   if (draw) {
-    setFont(32, 400, fonts.display);
+    setFont(totalAmountFontSize(payment.amountLabel, pillLabel, isPaid), 400, fonts.display);
     ctx.fillStyle = COLOR.paper;
     ctx.textAlign = "right";
     ctx.textBaseline = "alphabetic";
-    ctx.fillText(payment.amountLabel, right - 22, pillBottom);
+    ctx.fillText(payment.amountLabel, right - TOTAL_PAD_X, pillBottom);
     ctx.textAlign = "left";
   }
 
