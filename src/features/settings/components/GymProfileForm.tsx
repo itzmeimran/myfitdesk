@@ -18,6 +18,7 @@ import {
   stateCityForPincode,
   isValidIndianPincode,
 } from "@/features/settings/geo";
+import { MAX } from "@/core/validation/limits";
 import { errorBox, fieldHint, fieldInput, fieldLabel, fieldTextarea, okText } from "./styles";
 
 const initialState: UpdateGymProfileState = { fieldErrors: {}, formError: null };
@@ -32,6 +33,7 @@ const grid = "grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr
 export function GymProfileForm({
   gymCode,
   name,
+  tagline,
   currency,
   contactPhone,
   ownerLoginPhone,
@@ -46,6 +48,7 @@ export function GymProfileForm({
 }: {
   gymCode: string;
   name: string;
+  tagline: string | null;
   timezone: string;
   currency: string;
   contactPhone: string | null;
@@ -66,6 +69,7 @@ export function GymProfileForm({
   const [selectedCity, setSelectedCity] = useState(city ?? "");
   const [pincode, setPincode] = useState(postalCode ?? "");
   const errors = formState.fieldErrors;
+  const [taglineValue, setTaglineValue] = useState(tagline ?? "");
   const [phone, setPhone] = useState((contactPhone ?? "").replace(/\D/g, "").slice(-10));
   const loginPhoneChanged = phone.length === 10 && phone !== (ownerLoginPhone ?? "").replace(/\D/g, "").slice(-10);
 
@@ -105,10 +109,39 @@ export function GymProfileForm({
     <form action={formAction} className="flex flex-col gap-6">
       {/* Locked identity details — set during onboarding. */}
       <div className={grid}>
-        <div className={field}>
+        <div className={`${field} col-span-full`}>
           <span className={fieldLabel}>Gym name</span>
           <span className={value}>{name}</span>
         </div>
+        {/* Unlike the name, the tagline stays editable: it's how an owner
+            separates "Unisex Gym • Fully Air-Conditioned" from the name
+            itself on receipts and invoices. */}
+        <label className={`${field} col-span-full`}>
+          <span className="flex items-baseline justify-between gap-3">
+            <span className={fieldLabel}>Gym Tagline (Optional)</span>
+            <span
+              className={`text-[12px] tabular-nums ${taglineValue.length >= MAX.tagline ? "text-accent" : "text-mute"}`}
+              aria-hidden="true"
+            >
+              {taglineValue.length}/{MAX.tagline}
+            </span>
+          </span>
+          <input
+            name="tagline"
+            value={taglineValue}
+            onChange={(event) => setTaglineValue(event.target.value)}
+            maxLength={MAX.tagline}
+            placeholder="e.g. Unisex Gym • Fully Air-Conditioned"
+            autoComplete="off"
+            aria-invalid={errors.tagline ? true : undefined}
+            aria-describedby="gym-tagline-hint"
+            className={inputClass(!!errors.tagline)}
+          />
+          <span id="gym-tagline-hint" className={fieldHint}>
+            A short description or slogan displayed below your gym name on receipts and invoices.
+          </span>
+          {errors.tagline ? <span className="text-[13px] font-semibold text-accent">{errors.tagline}</span> : null}
+        </label>
         <div className={field}>
           <span className={fieldLabel}>Gym ID</span>
           <span className={`${value} font-medium tracking-[0.04em]`}>{gymCode}</span>

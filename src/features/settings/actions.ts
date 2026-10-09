@@ -13,6 +13,7 @@ import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/a
 import { processLogoImage } from "@/core/storage/process-logo-image";
 import { gymLogoKey, uploadGymLogoObject, deleteGymLogoObject } from "@/core/storage/gym-logo-storage";
 import { verifySettingsPassword } from "./verify-password";
+import { isMissingColumnError } from "@/core/db/missing-table";
 
 // Gym identity fields (name, address/city/state/country/postal code) are
 // collected once — mandatorily, at onboarding — and locked afterward
@@ -44,6 +45,14 @@ const updateGymProfileSchema = z.object({
   state: labelField("Select a state.").nullish(),
   city: labelField("Select a city.").nullish(),
   postalCode: z.string().trim().regex(/^[0-9]{6}$/, "Enter 6 digits.").nullish(),
+  // Optional and always editable (unlike the name, it isn't an identity
+  // field). Whitespace is collapsed so a pasted line can't carry stray line
+  // breaks onto a receipt; blank means "no tagline" and is stored as null.
+  tagline: z
+    .string()
+    .transform((v) => v.replace(/\s+/g, " ").trim())
+    .pipe(z.string().max(MAX.tagline, `Keep the tagline under ${MAX.tagline} characters.`))
+    .nullish(),
 });
 
 export type UpdateGymProfileState = {
@@ -68,6 +77,7 @@ export async function updateGymProfile(
     state: formData.get("state"),
     city: formData.get("city"),
     postalCode: formData.get("postalCode"),
+    tagline: formData.get("tagline"),
   });
 
   if (!parsed.success) {
@@ -190,8 +200,21 @@ export async function updateGymProfile(
   if (state) update.state = state;
   if (city) update.city = city;
   if (parsed.data.postalCode) update.postal_code = parsed.data.postalCode;
+  // Only touched when the form actually sent the field, so a caller that
+  // doesn't know about taglines (the Android app posts this same action
+  // through /api/mobile/actions) can never clear one by omission.
+  const taglineSubmitted = formData.has("tagline");
+  if (taglineSubmitted) update.tagline = parsed.data.tagline || null;
 
-  const { error } = await supabase.from("organizations").update(update).eq("id", ctx.organization.id);
+  let { error } = await supabase.from("organizations").update(update).eq("id", ctx.organization.id);
+  let taglineUnsupported = false;
+  if (error && taglineSubmitted && isMissingColumnError(error)) {
+    // Migration 0112 not applied on this database yet: save everything else
+    // rather than nothing, and say so if a tagline was actually entered.
+    delete update.tagline;
+    taglineUnsupported = Boolean(parsed.data.tagline);
+    ({ error } = await supabase.from("organizations").update(update).eq("id", ctx.organization.id));
+  }
 
   if (error) {
     // Avoid changing the owner's login when the gym profile itself could not
@@ -213,6 +236,12 @@ export async function updateGymProfile(
   }
 
   revalidatePath("/dashboard", "layout");
+  if (taglineUnsupported) {
+    return {
+      fieldErrors: { tagline: "Your other details were saved, but taglines aren't available yet. Try again later." },
+      formError: null,
+    };
+  }
   return { fieldErrors: {}, formError: null, ok: true };
 }
 

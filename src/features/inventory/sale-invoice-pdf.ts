@@ -82,6 +82,13 @@ export function renderSaleInvoicePdf(view: SaleInvoiceView): ArrayBuffer {
     text(line, sellerX, sellerY, { size: 12, bold: true });
     sellerY += 5;
   }
+  if (view.seller.tagline) {
+    for (const line of wrap(view.seller.tagline, sellerW, 9)) {
+      text(line, sellerX, sellerY, { size: 9 });
+      sellerY += 4.2;
+    }
+    sellerY += 0.6;
+  }
   for (const address of view.seller.addressLines) {
     for (const line of wrap(address, sellerW, 8)) {
       text(line, sellerX, sellerY, { size: 8, color: MUTE });

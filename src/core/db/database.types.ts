@@ -41,6 +41,11 @@ export type Database = {
           /** migration 0066 — human-readable business id, e.g. "GG-0926A".
            * Server-generated (BEFORE INSERT trigger), never set by the app. */
           gym_code: string;
+          /** migration 0112 — optional slogan under the gym name on receipts
+           * and invoices. Null when unset; at most 120 characters. Absent
+           * (undefined) at runtime until 0112 is applied, so read it with
+           * `?? null`. */
+          tagline: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -66,6 +71,7 @@ export type Database = {
           gst_enabled?: boolean;
           gst_default_percent?: number;
           gym_code?: string;
+          tagline?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["organizations"]["Insert"]>;
         Relationships: [];

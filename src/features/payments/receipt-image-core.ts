@@ -34,6 +34,9 @@ export const COLOR = {
   primary: "#bf3b15",
   secondary: "#f2c14e",
   onInk: "#b3a99d",
+  /** The gym tagline on the dark band: brighter than the address (onInk),
+   * quieter than the name (paper). */
+  taglineOnInk: "#e4dacb",
   onPrimary: "#f7d6c6",
   onSecondary: "#6b3b10",
   branding: "#6a615a",
@@ -194,6 +197,29 @@ export function totalLabelFor(status: ReceiptStatus): string {
 }
 
 export type Layout = { height: number; cardBottom: number };
+
+/** Inner horizontal padding of the dark total block. */
+const TOTAL_PAD_X = 22;
+/** Gap kept between the status pill and the total amount. */
+const TOTAL_GAP = 16;
+
+/**
+ * Font size for the total amount, shrinking from 32px so a large figure
+ * (₹10,00,000.00) still fits beside the status pill instead of running over
+ * it. Deliberately an estimate from character counts rather than a canvas
+ * measurement: the in-app preview (ReceiptPreview) calls this same function,
+ * so the preview and the exported image always pick the identical size. The
+ * per-character factors are slightly generous for Archivo Black / the pill's
+ * tracked bold text, so the estimate errs towards smaller, never overlapping.
+ */
+export function totalAmountFontSize(amountLabel: string, pillLabel: string, isPaid: boolean): number {
+  const pillChars = [...pillLabel].length;
+  const pillW = (isPaid ? 9 + 12 + 7 : 11) + pillChars * 10.5 * 0.82 + 11;
+  const available = CONTENT_W - TOTAL_PAD_X * 2 - pillW - TOTAL_GAP;
+  const amountChars = Math.max(1, [...amountLabel].length);
+  const fitted = available / (amountChars * 0.68);
+  return Math.max(16, Math.min(32, Math.floor(fitted)));
+}
 
 /**
  * Runs the identical sequence of layout calls twice — once to measure, once
@@ -380,29 +406,27 @@ export function renderLayout(
   const logoSize = 52;
   const logoGap = 16;
 
-  let rightColW = 0;
-  if (payment.invoiceNumber) {
-    setFont(9.5, 400, fonts.body);
-    const labelW = trackedWidth("RECEIPT", 9.5 * 0.18);
-    setFont(12, 400, fonts.mono);
-    const numberW = ctx.measureText(payment.invoiceNumber).width;
-    rightColW = Math.max(labelW, numberW);
-  }
-
+  // The receipt number is shown once, in the "Receipt no" cell below the
+  // band, so the gym name gets the band's full width.
   const midX = left + logoSize + logoGap;
-  const midW = CONTENT_W - logoSize - logoGap - (rightColW > 0 ? rightColW + logoGap : 0);
+  const midW = CONTENT_W - logoSize - logoGap;
 
-  setFont(21, 400, fonts.display);
-  const nameLines = wrapText(ctx, gym.name, midW);
-  let midH = (nameLines.length - 1) * (21 * 1.15) + 21 * 1.2;
-  let addressLines: string[] = [];
-  if (gym.addressLabel) {
-    setFont(11.5, 400, fonts.body);
-    addressLines = wrapText(ctx, gym.addressLabel, midW);
-    midH += 6 + (addressLines.length - 1) * (11.5 * 1.5) + 11.5 * 1.3;
-  }
-  const rightH = rightColW > 0 ? 9.5 * 1.25 + 5 + 12 * 1.25 : 0;
-  const bandH = 26 + Math.max(logoSize, midH, rightH) + 24;
+  // Name (bold display), then the optional tagline (regular), then the
+  // address (muted). Each block is measured with textBlock's own height rule
+  // before anything is drawn, because the band's background has to be
+  // painted first and must be exactly as tall as what goes on it.
+  const NAME = { size: 21, lineHeight: 21 * 1.15, family: fonts.display, color: COLOR.paper };
+  const TAGLINE = { size: 13, lineHeight: 13 * 1.4, family: fonts.body, color: COLOR.taglineOnInk, gap: 5 };
+  const ADDRESS = { size: 11.5, lineHeight: 11.5 * 1.5, family: fonts.body, color: COLOR.onInk, gap: 6 };
+  const blockHeight = (text: string, spec: { size: number; lineHeight: number; family: string }) => {
+    setFont(spec.size, 400, spec.family);
+    const lines = wrapText(ctx, text, midW);
+    return (lines.length - 1) * spec.lineHeight + spec.size * 1.25;
+  };
+  let midH = blockHeight(gym.name, NAME);
+  if (gym.tagline) midH += TAGLINE.gap + blockHeight(gym.tagline, TAGLINE);
+  if (gym.addressLabel) midH += ADDRESS.gap + blockHeight(gym.addressLabel, ADDRESS);
+  const bandH = 26 + Math.max(logoSize, midH) + 24;
 
   if (draw) {
     ctx.fillStyle = COLOR.ink;
@@ -432,45 +456,16 @@ export function renderLayout(
     }
   }
 
-  // Gym name + address
+  // Gym name, tagline, address
   let midY = y;
-  midY += textBlock(gym.name, {
-    x: midX,
-    top: midY,
-    size: 21,
-    family: fonts.display,
-    color: COLOR.paper,
-    maxWidth: midW,
-    lineHeight: 21 * 1.15,
-  });
-  if (gym.addressLabel) {
-    midY += 6;
-    textBlock(gym.addressLabel, {
-      x: midX,
-      top: midY,
-      size: 11.5,
-      color: COLOR.onInk,
-      maxWidth: midW,
-      lineHeight: 11.5 * 1.5,
-    });
+  midY += textBlock(gym.name, { x: midX, top: midY, maxWidth: midW, ...NAME });
+  if (gym.tagline) {
+    midY += TAGLINE.gap;
+    midY += textBlock(gym.tagline, { x: midX, top: midY, maxWidth: midW, ...TAGLINE });
   }
-  void addressLines;
-
-  // Receipt number, top-right
-  if (payment.invoiceNumber) {
-    const savedY = y;
-    eyebrow("Receipt", right, 9.5, 0.18, COLOR.onInk, 400, "right");
-    y = savedY + 9.5 * 1.25 + 5;
-    textBlock(payment.invoiceNumber, {
-      x: right,
-      top: y,
-      size: 12,
-      family: fonts.mono,
-      color: COLOR.secondary,
-      align: "right",
-      maxWidth: CONTENT_W,
-    });
-    y = savedY;
+  if (gym.addressLabel) {
+    midY += ADDRESS.gap;
+    textBlock(gym.addressLabel, { x: midX, top: midY, maxWidth: midW, ...ADDRESS });
   }
 
   y = bandTop + bandH;
@@ -514,19 +509,25 @@ export function renderLayout(
   y += eyebrow("Payment details", left, 9.5, 0.16, COLOR.muted);
   y += 14;
 
-  setFont(14, 400, fonts.body);
+  // The line item wraps within the space the amount leaves, so a long plan
+  // name never runs into the price.
+  setFont(14, 400, fonts.mono);
+  const lineAmountW = ctx.measureText(payment.amountLabel).width;
   if (draw) {
     ctx.textBaseline = "alphabetic";
-    ctx.fillStyle = COLOR.ink2;
-    ctx.textAlign = "left";
-    ctx.fillText(payment.lineItemLabel, left, y + 14);
-    setFont(14, 400, fonts.mono);
     ctx.fillStyle = COLOR.ink;
     ctx.textAlign = "right";
     ctx.fillText(payment.amountLabel, right, y + 14);
     ctx.textAlign = "left";
   }
-  y += 14 * 1.25;
+  y += textBlock(payment.lineItemLabel, {
+    x: left,
+    top: y,
+    size: 14,
+    color: COLOR.ink2,
+    maxWidth: CONTENT_W - lineAmountW - 16,
+    lineHeight: 14 * 1.35,
+  });
 
   y += 10;
   if (draw) {
@@ -613,11 +614,11 @@ export function renderLayout(
   );
 
   if (draw) {
-    setFont(32, 400, fonts.display);
+    setFont(totalAmountFontSize(payment.amountLabel, pillLabel, isPaid), 400, fonts.display);
     ctx.fillStyle = COLOR.paper;
     ctx.textAlign = "right";
     ctx.textBaseline = "alphabetic";
-    ctx.fillText(payment.amountLabel, right - 22, pillBottom);
+    ctx.fillText(payment.amountLabel, right - TOTAL_PAD_X, pillBottom);
     ctx.textAlign = "left";
   }
 

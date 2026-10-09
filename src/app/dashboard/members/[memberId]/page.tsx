@@ -564,6 +564,7 @@ export default async function MemberDetailPage({
                 canEditPayments={ctx.paymentPermissions.canEdit}
                 canVoidPayments={ctx.paymentPermissions.canVoid}
                 gymName={ctx.organization.name}
+                gymTagline={ctx.organization.tagline ?? null}
                 gymLogoUrl={ctx.organization.logo_url}
                 gymContactPhone={ctx.organization.contact_phone}
                 gymContactEmail={ctx.organization.contact_email}

@@ -84,6 +84,13 @@ export async function getSaleInvoice(
     gstMinor: invoice.gst_amount_minor,
     totalMinor: invoice.total_minor,
     refundedMinor,
-    seller: { name: organization.name, logoUrl: organization.logo_url, addressLines, contactLine },
+    seller: {
+      name: organization.name,
+      // Undefined until migration 0112 is applied; treated as no tagline.
+      tagline: organization.tagline?.trim() || null,
+      logoUrl: organization.logo_url,
+      addressLines,
+      contactLine,
+    },
   };
 }

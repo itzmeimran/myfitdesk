@@ -45,6 +45,9 @@ export function InvoiceDocument({ view }: { view: SaleInvoiceView }) {
           </div>
           <div className="flex min-w-0 flex-col gap-0.5">
             <h1 className="break-words font-display text-[16px] leading-tight">{view.seller.name}</h1>
+            {view.seller.tagline ? (
+              <p className="break-words text-[12.5px] leading-snug text-ink2">{view.seller.tagline}</p>
+            ) : null}
             {view.seller.addressLines.map((line) => (
               <p key={line} className="break-words text-[11.5px] leading-snug text-mute">{line}</p>
             ))}

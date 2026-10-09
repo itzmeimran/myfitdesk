@@ -5948,6 +5948,68 @@ unaffected.
   1280, 768 and 375 (no overflow; full switch round trip with a fake action; double-submit burst = one
   submission). **Not verified**: a real signed-in session writing real payments, and `next build`.
 
+### Payment receipt: one fixed document, a responsive viewer, PDF and print (2026-10-09, no migration)
+
+The in-app receipt reflowed with screen width, so portrait, landscape and the shared image all
+differed. Two causes: `ReceiptPreview` used container queries (`@sm:`) to stack its two-column
+grids, and the global **minimum-text-size rule in `globals.css` (12px, 13px below 767px)** also
+applied inside the receipt, changing its text sizes and line heights by viewport, even across an
+orientation change.
+
+- **`ReceiptPreview` is now a fixed 460px document** (`CARD_W`, the canvas export's width) inside
+  `ReceiptViewer`, which scales the whole thing to fit (`transform: scale`, never above 1:1; the
+  dark margin shrinks to keep 1:1 rather than scaling by under 3%). "View actual size" shows it at
+  1:1 with the viewer scrolling sideways, never the page. The document's root carries
+  `.fixed-doc`, which exempts it from the minimum-text-size rule. **Any future fixed-layout
+  document should use `.fixed-doc` too.**
+- **One layout for every output.** `renderLayout` (`receipt-image-core.ts`) draws the PNG used by
+  Share, WhatsApp Member and the automatic WhatsApp receipt. **Download now produces a PDF and
+  there is a Print button**, both built from that same PNG (`receipt-document.ts`: a one-page PDF
+  at the image's exact size, via jsPDF loaded on demand; print reuses the invoice's
+  `#print-root`/`.is-printing` mechanism). Email remains separate HTML and still stacks below
+  600px on purpose.
+- **Two canvas edge-case fixes, mirrored in the DOM:** a long plan name now wraps clear of its
+  price, and the total amount shrinks via the shared `totalAmountFontSize()` so a large figure never
+  runs over the status pill. That helper is a character-count estimate, not a measurement, so the
+  preview and the image always pick the same size.
+- **The receipt number appears once**, in the body's "Receipt no" cell. The copy that sat beside
+  the gym name in the dark header was removed from the preview, the image and the email (owner
+  decision), so the gym name now gets the header's full width.
+- **Verified** in headless Chromium: normal, long-content and minimal receipts at
+  320/375/430/768/1024/1440 plus landscape 667x375, 932x430 and 1024x1366. Internal layout was
+  identical within 2px in every run, with no page overflow, no overlapping or clipped text, and the
+  zoom toggle working. A printed page from 375px and from 1440px came out byte-identical.
+  Also passing: `tsc`, `next build`, and test:whatsapp-auto/-managed and test:payment-form.
+  **Not verified:** a real phone or printer, and a signed-in session.
+
+### Gym tagline on receipts and invoices (migration `0112`)
+
+`organizations.tagline`: optional, at most 120 characters, never blank (null means none). No new
+policy; the existing owner-only `organizations_update` covers it. Unlike the name, it is not locked
+after onboarding.
+
+- **Settings → Gym profile**: "Gym Tagline (Optional)" under the gym name, with a character
+  counter. `updateGymProfile` only touches the tagline when the form sends the field, because the
+  Android app posts the same action without it. Before the migration is applied, saving still stores
+  everything else and shows a message on the tagline field.
+- **Shown on**: the payment receipt (preview, image, PDF, print, automatic WhatsApp image), the email
+  receipt, and the inventory sale invoice (page and PDF). Not on the platform billing invoice (there
+  the gym is the customer), and not in navigation or tables. The order is name (bold), then tagline
+  (regular), then address (muted). An empty tagline removes the row and its spacing.
+- **Before-migration safety**: `ctx.organization` and the invoice loaders use `select("*")`, so the
+  tagline is simply absent. `receipt-context.ts`, the one query that names columns, retries without
+  `tagline` on a missing-column error.
+- **Verified**: `supabase/apply/0112_verify.sql` (one result table, since the SQL Editor shows only the last) against a local PostgreSQL 16 stand-in (0001's
+  organizations RLS plus an imitation of the live name-lock trigger). It gives 7 FAILs before the
+  migration and 10/10 PASS after, and the migration is safe to run twice. It catches a weakened
+  update policy, and it proves an owner can set, refuse-over-120 and clear their own tagline while
+  another gym's owner and staff cannot. Rendering was checked in headless Chromium for
+  with/without/long-name/long-tagline/long-address at 320/375/667x375/768/1440: identical layout,
+  no overlap, the logo clear of the text, and no page overflow. `tsc`, `next build`, and
+  test:whatsapp-managed/-invoice/-auto and test:payment-form all pass. **Not verified:** the live
+  name-lock trigger itself (not in this repo; the verify script tests it for real when run), and a
+  signed-in save from Settings.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
