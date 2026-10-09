@@ -106,6 +106,8 @@ type ResolvedTemplatePayload =
        * function is deliberately synchronous/pure) — the caller that
        * actually talks to Meta is responsible for resolving it first. */
       headerImage?: "payment_receipt";
+      /** Same idea for a template with a PDF header (the product-sale invoice). */
+      headerDocument?: "inventory_invoice";
     }
   | { ok: false; error: string };
 
@@ -169,7 +171,7 @@ export function resolveTemplatePayload(
     // `sendAutoPaymentReceipt` only has name/amount/gym on hand when it
     // enqueues; the rest (plan, period, method, receipt number) is looked
     // up fresh, same as the sender/credit checks around it already are.
-    if (!mapping.headerImage) {
+    if (!mapping.headerImage && !mapping.headerDocument) {
       if (!named) {
         return { ok: false, error: "This message is missing the values it needs to send." };
       }
@@ -187,6 +189,7 @@ export function resolveTemplatePayload(
       positionalValues: null,
       namedValues: named ?? null,
       headerImage: mapping.headerImage,
+      headerDocument: mapping.headerDocument,
     };
   }
 
@@ -199,6 +202,7 @@ export function resolveTemplatePayload(
     positionalValues: input.variables,
     namedValues: null,
     headerImage: mapping.headerImage,
+    headerDocument: mapping.headerDocument,
   };
 }
 

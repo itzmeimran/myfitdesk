@@ -320,6 +320,12 @@ input:autofill {
     flex-basis: var(--kpi-min-md, 200px);
     min-width: var(--kpi-min-md, 200px);
   }
+  /* The headline cell carries the longest figure on the screen, so it gets a
+     wider share instead of shrinking its number to fit a cell sized for the rest. */
+  .kpi-band > .kpi-hero {
+    flex-grow: 1.5;
+    flex-basis: calc(var(--kpi-min-md, 200px) + 70px);
+  }
 }
 
 /* Global minimum text size. A lot of secondary/meta text across the app
@@ -362,5 +368,36 @@ input:autofill {
   .text-\[11px\],
   .text-\[11\.5px\] {
     font-size: 13px;
+  }
+}
+
+/* Printing an invoice. The Print action clones the invoice into `#print-root`
+   and sets `is-printing` on <html>; everything else is hidden for the print
+   only. Cloning (rather than revealing the original in place) is what makes
+   this independent of the dashboard shell's scrolling, clipping and
+   positioned ancestors. */
+#print-root {
+  display: none;
+}
+@media print {
+  html.is-printing body > *:not(#print-root) {
+    display: none !important;
+  }
+  html.is-printing #print-root {
+    display: block;
+  }
+  html.is-printing,
+  html.is-printing body {
+    background: #fff !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  html.is-printing #print-root > * {
+    max-width: none !important;
+    border: 0 !important;
+    padding: 0 !important;
+  }
+  @page {
+    margin: 14mm;
   }
 }

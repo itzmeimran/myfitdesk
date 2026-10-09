@@ -17,8 +17,10 @@ export type WhatsAppTemplateKey =
   | "membership_expiry"
   | "membership_due"
   | "membership_expired"
+  | "membership_expired_today"
   | "payment_success"
-  | "payment_reminder";
+  | "payment_reminder"
+  | "inventory_invoice";
 
 /**
  * Which Meta template category this message bills as (whatsapp_credit_rates
@@ -124,6 +126,18 @@ export const WHATSAPP_TEMPLATES: Record<WhatsAppTemplateKey, WhatsAppTemplateDef
     usedBy: ["Automatic post-expiry notice", "Expiry Watch (manual send)", "Bulk Messages — Expired"],
     sample: "Hi {{1}}, your membership at {{2}} expired on {{3}}. Please renew to continue your workouts.",
   },
+  // Sent on the expiry date itself (offset 0) — the day-after notice above is
+  // `membership_expired`. Own-WABA fallback takes just the member and gym name.
+  membership_expired_today: {
+    name: "membership_expired_today",
+    language: "en",
+    variableCount: 2,
+    description: "Sent automatically on the day a membership expires.",
+    category: "utility",
+    approval: "assumed_approved",
+    usedBy: ["Automatic expiry-day notice"],
+    sample: "Hi {{1}}, your membership at {{2}} has expired today. Please contact the gym to renew.",
+  },
   payment_success: {
     name: "payment_success",
     language: "en",
@@ -143,6 +157,19 @@ export const WHATSAPP_TEMPLATES: Record<WhatsAppTemplateKey, WhatsAppTemplateDef
     approval: "assumed_approved",
     usedBy: [],
     sample: "Hi {{1}}, a payment of {{2}} is due for your membership at {{3}}.",
+  },
+  // The invoice for a product sale, sent as a PDF. Unlike every template above
+  // it exists only on MyFitDesk's managed number: a PDF header can't be sent
+  // through a gym's own template whose shape this app doesn't know.
+  inventory_invoice: {
+    name: "inventory_purchase_receipt",
+    language: "en",
+    variableCount: 2,
+    description: "Sent after a product sale with the invoice attached as a PDF.",
+    category: "utility",
+    approval: "assumed_approved",
+    usedBy: ["Automatic product-sale invoice"],
+    sample: "Hi, your invoice {{1}} is attached. Thank you for purchasing from {{2}}. We hope to see you again soon!",
   },
 };
 

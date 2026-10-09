@@ -7,6 +7,8 @@ import { listProducts, getInventoryDashboardStats, listBranchTransactions } from
 import { InventoryBoard } from "@/features/inventory/components/InventoryBoard";
 import { AddProductSheet } from "@/features/inventory/components/AddProductSheet";
 import { PageHeader } from "@/components/PageHeader";
+import { Button } from "@/components/Button";
+import { SaleIcon } from "@/core/ui/icons";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { getProductImageUrls } from "@/core/storage/product-image-storage";
 
@@ -69,7 +71,7 @@ export default async function InventoryPage({
         eyebrow="Operations"
         title="Inventory"
         subtitle={summary}
-        actions={ctx.role === "owner" ? <AddProductSheet branchId={ctx.currentBranch.id} label="Add product" variant="primary" /> : null}
+        actions={ctx.role === "owner" || ctx.role === "staff" ? <div className="flex flex-wrap items-center gap-2.5"><Button variant="primary" icon={SaleIcon} href={`/dashboard/inventory/new-sale${branchSuffix}`}>New sale</Button>{ctx.role === "owner" ? <AddProductSheet branchId={ctx.currentBranch.id} label="Add product" variant="secondary" /> : null}</div> : null}
       />
       <InventoryBoard
         view={view}

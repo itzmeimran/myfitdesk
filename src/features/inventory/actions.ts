@@ -1,6 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
+import { sendAutoInvoice } from "@/features/whatsapp/auto-notifications";
 import { randomUUID } from "node:crypto";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { z } from "zod";
@@ -8,6 +10,7 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
 import { toMinorUnits } from "@/core/money/format";
+import { toE164 } from "@/core/phone/normalize";
 import { isMissingFunctionError } from "@/core/db/missing-table";
 import {
   compressProductImage,
@@ -592,6 +595,209 @@ export async function recordPurchase(
   return { error: null };
 }
 
+const PAYMENT_METHODS = ["cash", "upi", "card", "bank_transfer", "cheque"] as const;
+const MAX_CART_LINES = 50;
+
+/** One cart line as the browser sends it: strings, exactly as typed, so the
+ * server applies the same parsing and the same bounds as every other money
+ * field in the app rather than trusting a number the client computed. */
+const cartLineSchema = z.object({
+  productId: z.string().uuid(),
+  quantity: quantityField("Enter a quantity."),
+  unitPriceRupees: moneyInputField("Enter a selling price."),
+  discountMode: z.enum(["amount", "percent"]).default("amount"),
+  discountValue: moneyInputField("Enter a discount.").nullish(),
+  gstPercent: gstPercentField().nullish(),
+});
+
+const invoiceSchema = z.object({
+  memberId: z.string().uuid().nullish(),
+  customerName: lineField(120).optional(),
+  customerPhone: z.string().trim().max(20).nullish(),
+  paymentMethod: z.enum(PAYMENT_METHODS),
+  saleDate: optionalIsoDate,
+  notes: lineField(500).optional(),
+  idempotencyKey: z.string().trim().min(1).max(150),
+  lines: z.array(cartLineSchema).min(1, "Add at least one product to the sale.").max(MAX_CART_LINES, `A sale can have at most ${MAX_CART_LINES} products.`),
+});
+
+/** `invoiceId` is the document the sale produced — what the screen opens next.
+ * It is null only on a deployment that has not applied migration 0110, where a
+ * one-product sale still goes through the original path. */
+export type SaleFormState = { error: string | null; invoiceId?: string | null };
+
+type CartLine = z.infer<typeof cartLineSchema>;
+type PricedLine = { productId: string; quantity: number; unitPriceMinor: number; discountMinor: number; gstPercent: number | null };
+
+/** Turns what was typed into minor units, with the discount rules the
+ * database enforces — checked here too because record_inventory_sale only
+ * clamps a too-large discount, it does not refuse it. */
+function priceLine(line: CartLine): { line: PricedLine } | { error: string } {
+  const unitPriceMinor = parseMoney(line.unitPriceRupees);
+  if (unitPriceMinor === null) return { error: AMOUNT_OUT_OF_RANGE };
+  const grossMinor = line.quantity * unitPriceMinor;
+  let discountMinor = 0;
+  if (line.discountValue) {
+    if (line.discountMode === "percent") {
+      const percent = Number(line.discountValue);
+      if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+        return { error: "Discount percentage must be between 0 and 100." };
+      }
+      discountMinor = Math.round((grossMinor * percent) / 100);
+    } else {
+      const parsedDiscount = parseMoney(line.discountValue);
+      if (parsedDiscount === null) return { error: "That doesn't look like a valid discount." };
+      discountMinor = parsedDiscount;
+    }
+  }
+  if (discountMinor > grossMinor) return { error: "Discount can't be more than the subtotal." };
+  return { line: { productId: line.productId, quantity: line.quantity, unitPriceMinor, discountMinor, gstPercent: line.gstPercent ?? null } };
+}
+
+type InvoiceInput = {
+  memberId: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  paymentMethod: (typeof PAYMENT_METHODS)[number];
+  saleDate: string | null;
+  notes: string | null;
+  idempotencyKey: string;
+  lines: PricedLine[];
+};
+
+/** The one write path for a sale. Owner or staff, matching payments_insert's
+ * own rule — recorded through record_inventory_invoice, which writes the
+ * invoice and every line in one transaction, refuses to oversell and
+ * snapshots cost at the moment of sale. */
+async function saveInvoice(input: InvoiceInput): Promise<SaleFormState> {
+  let ctx;
+  try { ctx = await productContext(input.lines[0]!.productId); } catch (error) { return { error: error instanceof Error ? error.message : "Product unavailable." }; }
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+  if (!ctx.currentBranch) return { error: "No branch selected." };
+  if (ctx.role !== "owner" && ctx.role !== "staff") {
+    return { error: "Only an owner or staff member can record a sale." };
+  }
+
+  const supabase = await createClient();
+  const saleDate = input.saleDate || todayIsoInTimeZone("Asia/Kolkata");
+  const { data, error } = await supabase.rpc("record_inventory_invoice", {
+    p_organization_id: ctx.organization.id,
+    p_branch_id: ctx.currentBranch.id,
+    p_member_id: input.memberId,
+    p_customer_name: input.customerName,
+    p_customer_phone: input.customerPhone,
+    p_payment_method: input.paymentMethod,
+    p_sale_date: saleDate,
+    p_notes: input.notes,
+    p_lines: input.lines.map((line) => ({
+      product_id: line.productId,
+      quantity: line.quantity,
+      unit_price_minor: line.unitPriceMinor,
+      discount_minor: line.discountMinor,
+      gst_percent: line.gstPercent,
+    })),
+    p_idempotency_key: input.idempotencyKey,
+  });
+
+  let invoiceId: string | null = data ?? null;
+  if (error) {
+    if (!isMissingFunctionError(error)) return { error: error.message };
+    // A deployment awaiting migration 0110: a one-product sale still works
+    // through the original function (it just has no invoice); more than one
+    // product cannot be recorded atomically without the new one.
+    const [only] = input.lines;
+    if (input.lines.length !== 1 || !only) {
+      return { error: "Selling more than one product at a time isn't available on this deployment yet — the schema migration hasn't run." };
+    }
+    const legacy = await supabase.rpc("record_inventory_sale", {
+      p_organization_id: ctx.organization.id,
+      p_branch_id: ctx.currentBranch.id,
+      p_product_id: only.productId,
+      p_member_id: input.memberId,
+      p_quantity: only.quantity,
+      p_unit_price_minor: only.unitPriceMinor,
+      p_discount_minor: only.discountMinor,
+      p_gst_percent: only.gstPercent,
+      p_payment_method: input.paymentMethod,
+      p_sale_date: saleDate,
+      p_notes: input.notes,
+      p_idempotency_key: input.idempotencyKey,
+    });
+    if (legacy.error) {
+      if (isMissingFunctionError(legacy.error)) {
+        return { error: "Sales aren't available on this deployment yet — the schema migration hasn't run." };
+      }
+      // errcode 23514 from the RPC's own "only N left in stock" check.
+      return { error: legacy.error.message };
+    }
+    invoiceId = null;
+  }
+
+  revalidatePath("/dashboard/inventory");
+  revalidatePath("/dashboard/reports");
+  revalidatePath("/dashboard/financial-reports");
+  for (const productId of new Set(input.lines.map((line) => line.productId))) {
+    revalidatePath(`/dashboard/inventory/${productId}`);
+  }
+  // The sale is committed; whether the customer is also sent the invoice on
+  // WhatsApp is a delivery question that must never touch it. sendAutoInvoice
+  // never throws and decides for itself (switch off, no phone, no credits…).
+  if (invoiceId) {
+    const gymName = ctx.organization.name;
+    const organizationId = ctx.organization.id;
+    after(() => sendAutoInvoice(supabase, { organizationId, gymName, invoiceId }));
+  }
+  return { error: null, invoiceId };
+}
+
+function priceLines(lines: CartLine[]): { lines: PricedLine[] } | { error: string } {
+  const priced: PricedLine[] = [];
+  for (const line of lines) {
+    const result = priceLine(line);
+    if ("error" in result) return { error: result.error };
+    priced.push(result.line);
+  }
+  return { lines: priced };
+}
+
+/** The cart: one customer, one payment, any number of products. `lines` is a
+ * JSON array in a single form field. */
+export async function recordInvoiceSale(_prev: SaleFormState, formData: FormData): Promise<SaleFormState> {
+  let rawLines: unknown = null;
+  try { rawLines = JSON.parse(String(formData.get("lines") ?? "null")); } catch { rawLines = null; }
+  const parsed = invoiceSchema.safeParse({
+    memberId: formData.get("memberId") || null,
+    customerName: formData.get("customerName") || undefined,
+    customerPhone: formData.get("customerPhone") || null,
+    paymentMethod: formData.get("paymentMethod"),
+    saleDate: formData.get("saleDate") || null,
+    notes: formData.get("notes") || undefined,
+    idempotencyKey: formData.get("idempotencyKey"),
+    lines: rawLines,
+  });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+
+  let customerPhone: string | null = null;
+  if (parsed.data.customerPhone && !parsed.data.memberId) {
+    customerPhone = toE164(parsed.data.customerPhone);
+    if (!customerPhone) return { error: "That doesn't look like a valid mobile number." };
+  }
+  const priced = priceLines(parsed.data.lines);
+  if ("error" in priced) return { error: priced.error };
+
+  return saveInvoice({
+    memberId: parsed.data.memberId ?? null,
+    customerName: parsed.data.memberId ? null : parsed.data.customerName ?? null,
+    customerPhone,
+    paymentMethod: parsed.data.paymentMethod,
+    saleDate: parsed.data.saleDate ?? null,
+    notes: parsed.data.notes || null,
+    idempotencyKey: parsed.data.idempotencyKey,
+    lines: priced.lines,
+  });
+}
+
 const saleSchema = z.object({
   productId: z.string().uuid(),
   memberId: z.string().uuid().nullish(),
@@ -600,17 +806,15 @@ const saleSchema = z.object({
   discountMode: z.enum(["amount", "percent"]),
   discountValue: moneyInputField("Enter a discount.").nullish(),
   gstPercent: gstPercentField().nullish(),
-  paymentMethod: z.enum(["cash", "upi", "card", "bank_transfer", "cheque"]),
+  paymentMethod: z.enum(PAYMENT_METHODS),
   saleDate: optionalIsoDate,
   notes: lineField(500).optional(),
-  idempotencyKey: z.string().trim().min(1).max(200),
+  idempotencyKey: z.string().trim().min(1).max(150),
 });
 
-export type SaleFormState = { error: string | null };
-
-/** Owner or staff, matching payments_insert's own rule — recorded through
- * record_inventory_sale, which refuses to oversell and snapshots COGS at
- * the moment of sale. */
+/** A single-product sale, kept for the Android app's `inventory.recordSale`
+ * (and any older client). It is the cart with one line, so it produces an
+ * invoice like every other sale. */
 export async function recordSale(_prev: SaleFormState, formData: FormData): Promise<SaleFormState> {
   const parsed = saleSchema.safeParse({
     productId: formData.get("productId"),
@@ -625,74 +829,28 @@ export async function recordSale(_prev: SaleFormState, formData: FormData): Prom
     notes: formData.get("notes") || undefined,
     idempotencyKey: formData.get("idempotencyKey"),
   });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
 
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
-  }
+  const priced = priceLines([{
+    productId: parsed.data.productId,
+    quantity: parsed.data.quantity,
+    unitPriceRupees: parsed.data.unitPriceRupees,
+    discountMode: parsed.data.discountMode,
+    discountValue: parsed.data.discountValue,
+    gstPercent: parsed.data.gstPercent,
+  }]);
+  if ("error" in priced) return { error: priced.error };
 
-  const unitPriceMinor = parseMoney(parsed.data.unitPriceRupees);
-  if (unitPriceMinor === null) return { error: AMOUNT_OUT_OF_RANGE };
-  let discountMinor = 0;
-  const grossMinor = parsed.data.quantity * unitPriceMinor;
-  if (parsed.data.discountValue) {
-    if (parsed.data.discountMode === "percent") {
-      const percent = Number(parsed.data.discountValue);
-      if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
-        return { error: "Discount percentage must be between 0 and 100." };
-      }
-      discountMinor = Math.round((grossMinor * percent) / 100);
-    } else {
-      const parsedDiscount = parseMoney(parsed.data.discountValue);
-      if (parsedDiscount === null) return { error: "That doesn't look like a valid discount." };
-      discountMinor = parsedDiscount;
-    }
-  }
-  // Authoritative check — the client already blocks submit on this, but
-  // record_inventory_sale itself only clamps the base amount to 0 rather
-  // than refusing, so a request that bypasses the form entirely still needs
-  // rejecting here.
-  if (discountMinor > grossMinor) {
-    return { error: "Discount can't be more than the subtotal." };
-  }
-
-  let ctx;
-  try { ctx = await productContext(parsed.data.productId); } catch (error) { return { error: error instanceof Error ? error.message : "Product unavailable." }; }
-  const billingError = billingWriteError(ctx);
-  if (billingError) return { error: billingError };
-  if (!ctx.currentBranch) return { error: "No branch selected." };
-  if (ctx.role !== "owner" && ctx.role !== "staff") {
-    return { error: "Only an owner or staff member can record a sale." };
-  }
-
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("record_inventory_sale", {
-    p_organization_id: ctx.organization.id,
-    p_branch_id: ctx.currentBranch.id,
-    p_product_id: parsed.data.productId,
-    p_member_id: parsed.data.memberId ?? null,
-    p_quantity: parsed.data.quantity,
-    p_unit_price_minor: unitPriceMinor,
-    p_discount_minor: discountMinor,
-    p_gst_percent: parsed.data.gstPercent ?? null,
-    p_payment_method: parsed.data.paymentMethod,
-    p_sale_date: parsed.data.saleDate || todayIsoInTimeZone("Asia/Kolkata"),
-    p_notes: parsed.data.notes || null,
-    p_idempotency_key: parsed.data.idempotencyKey,
+  return saveInvoice({
+    memberId: parsed.data.memberId ?? null,
+    customerName: null,
+    customerPhone: null,
+    paymentMethod: parsed.data.paymentMethod,
+    saleDate: parsed.data.saleDate ?? null,
+    notes: parsed.data.notes || null,
+    idempotencyKey: parsed.data.idempotencyKey,
+    lines: priced.lines,
   });
-
-  if (error) {
-    if (isMissingFunctionError(error)) {
-      return { error: "Sales aren't available on this deployment yet — the schema migration hasn't run." };
-    }
-    // errcode 23514 from the RPC's own "only N left in stock" check.
-    return { error: error.message };
-  }
-
-  revalidatePath("/dashboard/inventory");
-  revalidatePath("/dashboard/reports");
-  revalidatePath("/dashboard/financial-reports");
-  revalidatePath(`/dashboard/inventory/${parsed.data.productId}`);
-  return { error: null };
 }
 
 const adjustmentSchema = z.object({

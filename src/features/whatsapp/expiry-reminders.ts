@@ -57,28 +57,18 @@ type ReminderSubscription = {
 
 /**
  * The rungs of the ladder, furthest-out first: `reminderDays` = 3 gives
- * [3, 2, 1, 0] — "expires in 3 days", then 2, then the day before, then the
- * expiry day itself.
+ * [3, 2, 1] — "expires in 3 days", then 2, then the day before.
  *
- * 0 IS included (owner decision, 2026-09-28 — it used to stop one day short).
- * This ladder includes a reminder on the expiry date ("expires on {{date}}",
- * with date = today), independently of the membership badge, which now
- * reads "Expired" that day when there is no paid continuation. Negative
- * offsets can never arise here — a lapsed membership is handled by the
- * separate post-expiry message (RECENTLY_EXPIRED_DAYS,
- * enqueueExpiredRemindersForOrganization below), never by this ladder.
+ * The expiry day itself (offset 0) is NOT part of this ladder any more
+ * (owner decision, 2026-10-09): it now gets its own "expired today"
+ * template, `membership_expired_today`, sent by
+ * enqueueExpiredRemindersForOrganization below alongside the day-after
+ * `membership_expired` notice. Keeping a rung 0 here too would have sent
+ * two messages on the expiry day. Negative offsets can never arise here.
  *
- * REQUIRES MIGRATION 0092 to be applied FIRST (relaxes whatsapp_messages'
- * reminder_offset_days CHECK constraint, which used to refuse 0 outright).
- * Deploy order matters here: if this code goes live before 0092 lands, the
- * first member whose due date lands on offset 0 that day throws (the insert
- * fails its CHECK constraint), and enqueueExpiryRemindersForOrganization's
- * loop (see `else { throw ... }` below) aborts THAT ORGANIZATION's remaining
- * members for THAT day's run — not other orgs (the cron route wraps each
- * org in its own try/catch), and not permanently (every member is
- * re-evaluated fresh the next day, so a rung missed to this only costs one
- * day, not the rest of the ladder). Still: apply 0092 before or immediately
- * after this deploys, not "eventually".
+ * Offset 0 on whatsapp_messages needs MIGRATION 0092 (it relaxed the
+ * reminder_offset_days CHECK constraint, which used to refuse 0 outright) —
+ * now needed by the expiry-day message rather than by this ladder.
  *
  * Ordered high to low so that when a credit budget truncates the run it is
  * the least urgent messages that are dropped, not the expiry day's last
@@ -86,7 +76,7 @@ type ReminderSubscription = {
  */
 export function reminderOffsets(reminderDays: number): number[] {
   const offsets: number[] = [];
-  for (let d = Math.max(1, Math.trunc(reminderDays)); d >= 0; d -= 1) offsets.push(d);
+  for (let d = Math.max(1, Math.trunc(reminderDays)); d >= 1; d -= 1) offsets.push(d);
   return offsets;
 }
 
@@ -270,7 +260,14 @@ export async function enqueueExpiredRemindersForOrganization(
   todayOverride?: string,
 ): Promise<ReminderRunSummary> {
   const todayStr = todayOverride ?? todayIsoInTimeZone(org.default_timezone);
+  // Two messages, one per expired state (owner decision, 2026-10-09):
+  //   • end_date = today                    → offset 0   → "expired today"
+  //   • end_date = today − RECENTLY_EXPIRED_DAYS → offset −1 → "has expired"
   const expiredOnDate = addDaysIso(todayStr, -RECENTLY_EXPIRED_DAYS);
+  const offsetByEndDate = new Map<string, number>([
+    [todayStr, 0],
+    [expiredOnDate, -RECENTLY_EXPIRED_DAYS],
+  ]);
 
   // Same reasoning as the ladder: check the budget before touching a single
   // member row, so a gym with no credits left costs nothing per run.
@@ -283,7 +280,7 @@ export async function enqueueExpiredRemindersForOrganization(
     .eq("organization_id", org.id)
     .eq("status", "active")
     .is("deleted_at", null)
-    .eq("end_date", expiredOnDate);
+    .in("end_date", [...offsetByEndDate.keys()]);
   if (subsError) throw new Error(subsError.message);
 
   const expiredSubs = (subs ?? []) as ReminderSubscription[];
@@ -331,15 +328,51 @@ export async function enqueueExpiredRemindersForOrganization(
       continue;
     }
 
+    const offset = offsetByEndDate.get(sub.end_date);
+    if (offset === undefined) continue; // unreachable: end_date came from this map
+
     const memberName = [member.first_name, member.last_name].filter(Boolean).join(" ") || "there";
     const formattedDate = formatIsoDateForDisplay(sub.end_date);
+
+    if (offset === 0) {
+      // Expiry day: the "expired today" template. Its Meta variables are
+      // name / memberhship_name (sic — misspelled in Meta, must match
+      // exactly) / gym_name / contact_gym_name; it carries no date because
+      // the message itself says "today".
+      const todayOutcome = await enqueueWhatsAppReminder(supabase, {
+        organizationId: org.id,
+        memberId: sub.member_id,
+        subscriptionId: sub.id,
+        phoneNumberE164: member.phone_e164,
+        reminderDueDate: sub.end_date,
+        offsetDays: 0,
+        templateKey: "membership_expired_today",
+        variables: [memberName, org.name],
+        namedVariables: {
+          name: memberName,
+          memberhship_name: sub.plan_name_snapshot,
+          gym_name: org.name,
+          contact_gym_name: org.name,
+        },
+      });
+      if (todayOutcome === "queued") {
+        summary.queued += 1;
+        remaining -= 1;
+      } else if (todayOutcome === "duplicate") {
+        summary.duplicate += 1;
+      } else {
+        throw new Error(todayOutcome.error);
+      }
+      continue;
+    }
+
     const outcome = await enqueueWhatsAppReminder(supabase, {
       organizationId: org.id,
       memberId: sub.member_id,
       subscriptionId: sub.id,
       phoneNumberE164: member.phone_e164,
       reminderDueDate: sub.end_date,
-      offsetDays: -RECENTLY_EXPIRED_DAYS,
+      offsetDays: offset,
       templateKey: "membership_expired",
       // Positional — used verbatim by a gym's own connected WABA (whatever
       // it named its own "membership expired"-purposed template).
@@ -351,8 +384,8 @@ export async function enqueueExpiredRemindersForOrganization(
       // parameters, and resolveTemplatePayload refuses a named-format
       // mapping with no namedVariables at all rather than guess an order.
       // Same 5-variable shape as the before-expiry ladder's own call just
-      // above, matching the "membership_expired" managed template exactly as
-      // created in Meta — note its date variable is named `expired_on`, not
+      // above, matching the "membership_expired_template" managed template
+      // exactly as created in Meta — note its date variable is named `expired_on`, not
       // `date` (the before-expiry ladder's own template really does use
       // `date` — the two are independent templates and don't have to agree
       // on a variable's name, only this file has to know which is which).

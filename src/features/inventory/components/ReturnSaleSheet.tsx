@@ -1,6 +1,6 @@
 "use client";
 import { useActionState, useEffect, useRef, useState } from "react";
-import { AdjustmentIcon } from "@/core/ui/icons";
+import { AdjustmentIcon, ReturnIcon } from "@/core/ui/icons";
 import { Button } from "@/components/Button";
 import { Sheet } from "@/components/Sheet";
 import { Select } from "@/components/Select";
@@ -15,7 +15,7 @@ type Props = { sale: SaleRow; returnedQuantity: number; returnedBase: number; re
 export function ReturnSaleSheet(props: Props) {
   const [open, setOpen] = useState(false);
   if (props.sale.quantity <= props.returnedQuantity) return <span className="text-[11px] text-mute">Fully returned</span>;
-  return <><Button icon={AdjustmentIcon} type="button" variant="secondary" size="sm" onClick={() => setOpen(true)}>Return / correct sale</Button>
+  return <><Button icon={ReturnIcon} type="button" variant="ink" size="sm" onClick={() => setOpen(true)}>Return</Button>
     <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Original sale" title="Return or refund">
       <ReturnForm {...props} onSuccess={() => setOpen(false)} />
     </Sheet></>;

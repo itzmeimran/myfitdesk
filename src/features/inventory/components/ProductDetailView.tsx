@@ -1,16 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import type { ProductRow, StockMovementRow, TransactionRow, PurchaseRow, ReturnRow } from "../queries";
+import type { ProductRow, StockMovementRow, PurchaseRow, ReturnRow } from "../queries";
 import { MembersPager } from "@/features/members/components/MembersPager";
 import { Select } from "@/components/Select";
 import { useSearchParams, usePathname } from "next/navigation";
 import { useNavigationPending } from "@/components/NavigationPending";
 import { todayIsoInTimeZone } from "@/core/membership/status";
-import { ReturnSaleSheet } from "./ReturnSaleSheet";
-import { PurchaseReceiptSheet } from "./PurchaseReceiptSheet";
+import { StockHistoryList, MOVEMENT_LABEL } from "./StockHistoryList";
 import { PurchaseSheet } from "./PurchaseSheet";
-import { SaleSheet } from "./SaleSheet";
+import { SellButton } from "./SellButton";
 import { AdjustmentSheet } from "./AdjustmentSheet";
 import { EditProductSheet } from "./EditProductSheet";
 import { DeleteProductButton } from "./DeleteProductButton";
@@ -27,15 +26,6 @@ import {
   InventoryIcon,
 } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
-
-const TYPE_LABEL: Record<TransactionRow["transaction_type"], string> = {
-  purchase: "Purchase received",
-  sale: "Sale",
-  adjustment: "Correction",
-  damaged: "Damaged",
-  expired: "Expired",
-  return: "Return",
-};
 
 /** The three big buttons under the KPI band share one track, so each is the
  * same width and they wrap as whole buttons rather than stretching. */
@@ -190,7 +180,7 @@ export function ProductDetailView({
       {product.expired_stock > 0 ? <p role="status" className="border-[1.5px] border-accent bg-accent/8 p-3 text-[12px] text-accent">{product.expired_stock} expired units are excluded from sales. {product.sellable_stock} units are sellable. Write off expired stock using Adjust and choose the affected batch.</p> : null}
       {canSell || isOwner ? (
         <div className={ACTION_ROW}>
-          {canSell ? <SaleSheet product={product} variant="primary" fullWidth /> : null}
+          {canSell ? <SellButton product={product} variant="primary" fullWidth /> : null}
           {isOwner ? <PurchaseSheet product={product} variant="secondary" fullWidth /> : null}
           {isOwner ? <AdjustmentSheet product={product} batches={batches} variant="secondary" fullWidth /> : null}
         </div>
@@ -226,74 +216,11 @@ export function ProductDetailView({
           label="Stock history"
           note={`${historyTotal} movement${historyTotal === 1 ? "" : "s"}`}
         />
-        <Select aria-label="Filter stock history" value={search.get("historyType") ?? "all"} onChange={(value) => { const params = new URLSearchParams(search.toString()); params.set("historyType", value); params.set("page", "1"); navigate(`${pathname}?${params}`); }} options={[{ value: "all", label: "All movements" }, ...Object.entries(TYPE_LABEL).map(([value, label]) => ({ value, label }))]} />
-        <div className="border-[1.5px] border-line bg-paper">
-          {transactions.length === 0 ? (
-            <p className="px-4 py-10 text-center text-[12px] text-mute">No stock movements recorded yet.</p>
-          ) : (
-            transactions.map((t) => (
-              <div key={t.id} className="flex items-center gap-3.5 border-b border-line px-4 py-4 md:gap-4 md:px-5">
-                <span
-                  className={`flex h-9 w-9 flex-shrink-0 items-center justify-center border-[1.5px] text-[10px] font-bold tabular-nums ${
-                    t.quantity_change > 0 ? "border-positive/35 text-positive" : "border-accent/35 text-accent"
-                  }`}
-                >
-                  {t.quantity_change > 0 ? "+" : ""}
-                  {t.quantity_change}
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col gap-1">
-                  <span className="text-[13px] font-bold">{TYPE_LABEL[t.transaction_type]}</span>
-                  <span className="whitespace-normal break-words text-[11px] text-mute">
-                    {new Date(t.created_at).toLocaleString("en-IN", {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                      timeZone,
-                    })}
-                    {t.reason ? ` · ${t.reason}` : ""}
-                  </span>
-                  {t.detail?.occurred_on ? <span className="text-[11px] text-mute">{t.transaction_type === "sale" ? "Sale" : t.transaction_type === "return" ? "Original sale" : "Received"} date: {t.detail.occurred_on}</span> : null}
-                  {t.detail?.reference ? <span className="text-[11px] text-mute">Reference: {t.detail.reference}</span> : null}
-                  {t.detail?.party ? <span className="whitespace-normal break-words text-[11px] text-mute">{t.detail.party}</span> : null}
-                  {t.transaction_type !== "return" && t.detail?.unit_price_minor !== null && t.detail?.unit_price_minor !== undefined ? (
-                    <span className="text-[11px] text-mute">{formatMinor(t.detail.unit_price_minor, product.currency)}/unit{t.detail.total_minor !== null ? ` · ${formatMinor(t.detail.total_minor, product.currency)} total` : ""}{t.detail.payment_method ? ` · ${t.detail.payment_method.replace("_", " ")}` : ""}</span>
-                  ) : null}
-                  {t.detail?.expiry_date ? <span className="text-[11px] text-mute">Batch expiry {t.detail.expiry_date}</span> : null}
-                  {t.detail?.notes ? <span className="whitespace-normal break-words text-[11px] text-mute">{t.transaction_type === "return" ? "Original sale notes" : "Notes"}: {t.detail.notes}</span> : null}
-                  {receiptUrls[t.id] ? (
-                    <a
-                      href={receiptUrls[t.id]}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="w-fit text-[11px] font-bold text-accent underline-offset-2 hover:underline"
-                    >
-                      View receipt
-                    </a>
-                  ) : null}
-                  {isOwner && t.transaction_type === "sale" && t.sale ? <ReturnSaleSheet sale={t.sale} returnedQuantity={t.returned.quantity} returnedBase={t.returned.base} returnedGst={t.returned.gst} /> : null}
-                  {isOwner && t.reference_table === "inventory_purchases" && t.reference_id && !t.detail?.receipt_path ? <PurchaseReceiptSheet purchaseId={t.reference_id} /> : null}
-                  {t.transaction_type === "purchase" ? <span className="text-[10.5px] text-mute2">{t.detail?.expense_linked ? "Purchase cost linked to expenses" : "No linked expense"}</span> : null}
-                  <span className="text-[10.5px] text-mute2">Recorded by {t.actor_name ?? "a former staff member"}</span>
-                </span>
-                <span className="flex flex-shrink-0 flex-col items-end gap-1">
-                  <span
-                    className={`font-display text-[15px] leading-none tabular-nums ${
-                      t.quantity_change > 0 ? "text-positive" : "text-accent"
-                    }`}
-                  >
-                    {t.quantity_change > 0 ? "+" : ""}
-                    {t.quantity_change}
-                  </span>
-                  <span className="text-[11px] tabular-nums text-mute2">
-                    {t.stock_before} → {t.stock_after}
-                  </span>
-                </span>
-              </div>
-            ))
-          )}
-          <p className="px-4 py-4 text-[11.5px] text-mute2 md:px-5">
-            Stock changes appear here. Refunds without restocking appear in Return and refund history below.
-          </p>
-        </div>
+        <Select aria-label="Filter stock history" value={search.get("historyType") ?? "all"} onChange={(value) => { const params = new URLSearchParams(search.toString()); params.set("historyType", value); params.set("page", "1"); navigate(`${pathname}?${params}`); }} options={[{ value: "all", label: "All movements" }, ...Object.entries(MOVEMENT_LABEL).map(([value, label]) => ({ value, label }))]} />
+        <StockHistoryList transactions={transactions} receiptUrls={receiptUrls} isOwner={isOwner} currency={product.currency} timeZone={timeZone} />
+        <p className="text-[11.5px] text-mute2">
+          Stock changes appear here. Refunds without restocking appear in Return and refund history below.
+        </p>
         <MembersPager total={historyTotal} page={page} pageSize={pageSize} pageSizes={[25, 50, 100]} unit="movements" alwaysShow />
       </section>
       <section className="flex flex-col gap-3">

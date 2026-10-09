@@ -1,6 +1,6 @@
 "use client";
 import { useActionState, useEffect, useRef, useState } from "react";
-import { UploadImageIcon } from "@/core/ui/icons";
+import { PaperclipIcon, UploadImageIcon } from "@/core/ui/icons";
 import { Button } from "@/components/Button";
 import { Sheet } from "@/components/Sheet";
 import { useToast } from "@/components/Toast";
@@ -9,7 +9,7 @@ import { ID_CARD_ACCEPT, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-lim
 
 export function PurchaseReceiptSheet({ purchaseId }: { purchaseId: string }) {
   const [open, setOpen] = useState(false);
-  return <><Button icon={UploadImageIcon} type="button" variant="text" size="sm" onClick={() => setOpen(true)}>Add bill</Button>
+  return <><Button icon={PaperclipIcon} type="button" variant="ink" size="sm" onClick={() => setOpen(true)}>Add bill</Button>
     <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Saved purchase" title="Attach a bill">
       <ReceiptForm purchaseId={purchaseId} onSuccess={() => setOpen(false)} />
     </Sheet></>;

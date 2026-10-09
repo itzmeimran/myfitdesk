@@ -2,7 +2,13 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
-import { getWhatsAppIntegrationSummary, countReminderFailuresSince, getLastAutoReceiptAt } from "@/features/whatsapp/queries";
+import {
+  getWhatsAppIntegrationSummary,
+  countReminderFailuresSince,
+  getLastAutoReceiptAt,
+  getInvoiceAutomationEnabled,
+  getLastAutoInvoiceAt,
+} from "@/features/whatsapp/queries";
 import { getWhatsAppCreditRates, getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
 import { resolveAutoNotificationState } from "@/features/whatsapp/auto-notifications";
 import { automationStatusLabel, STATUS_TONE_CLASS, STATUS_DOT_CLASS, type StatusTone } from "@/features/whatsapp/status-labels";
@@ -56,9 +62,11 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
       ]),
     "dashboard/whatsapp/automations",
   );
-  const [failedCount, lastReceiptAt, ownerSettingsResult, ownerHistoryResult] = await Promise.all([
+  const [failedCount, lastReceiptAt, invoiceEnabled, lastInvoiceAt, ownerSettingsResult, ownerHistoryResult] = await Promise.all([
     countReminderFailuresSince(supabase, organizationId, integration?.lastReminderScanAt ?? null),
     getLastAutoReceiptAt(supabase, organizationId),
+    getInvoiceAutomationEnabled(supabase, organizationId),
+    getLastAutoInvoiceAt(supabase, organizationId),
     SHOW_OWNER_ASSISTANT
       ? supabase
           .from("owner_whatsapp_automation_settings")
@@ -95,6 +103,9 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
   const noCredits = credits.balance <= 0;
   const masterOn = !noCredits && Boolean(integration?.autoNotificationsEnabled);
   const receiptSwitchOn = masterOn && (integration?.receiptEnabled ?? true);
+  const invoiceTemplate = WHATSAPP_TEMPLATES.inventory_invoice;
+  const invoiceActive = autoState.enabled && invoiceEnabled;
+  const invoiceSwitchOn = masterOn && invoiceEnabled;
   const needsMaster = "Turn on “Send WhatsApp automatically” above first.";
 
   const nextScan = integration?.expiryReminderEnabled || integration?.expiredReminderEnabled
@@ -207,6 +218,30 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
           The message includes the full receipt card as an image — the same one shown when you open a
           payment&apos;s receipt in the app — along with the plan, period, amount, method, date and
           receipt number as text.
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-3.5">
+        <SectionHeading label="Product Invoice" />
+        <AutomationCard
+          active={invoiceActive}
+          enabledSwitch={invoiceSwitchOn}
+          description="Automatically sends the customer their invoice as a PDF on WhatsApp after a product sale. It is only sent when the sale has a mobile number — a member's own, or one typed for a walk-in. While this is off, Share on WhatsApp on the invoice still works by hand."
+          control={
+            <WhatsAppAutomationSwitch
+              prefKey="invoice"
+              initial={invoiceEnabled}
+              label="Send product invoices automatically"
+              hint={masterOn ? undefined : needsMaster}
+              disabled={!masterOn}
+            />
+          }
+          credits={rates[invoiceTemplate.category]}
+          rows={[{ label: "Last triggered", value: formatDateTime(lastInvoiceAt) }]}
+        />
+        <p className="text-[11px] leading-relaxed text-mute">
+          The message attaches the same PDF as the invoice&apos;s Download button, with the invoice number
+          and your gym name in the text. It goes out from MyFitDesk&apos;s WhatsApp number.
         </p>
       </div>
 

@@ -358,6 +358,22 @@ export function templateHasImageHeader(template: WhatsAppTemplateMetadata): bool
   );
 }
 
+export function templateHasDocumentHeader(template: WhatsAppTemplateMetadata): boolean {
+  return template.components.some(
+    (component) =>
+      String(component.type ?? "").toUpperCase() === "HEADER" &&
+      String(component.format ?? "").toUpperCase() === "DOCUMENT",
+  );
+}
+
+/** A PDF (or other file) already uploaded with `uploadWhatsAppMedia`, shown as
+ * the template's DOCUMENT header. `filename` is what the recipient sees. */
+export type WhatsAppHeaderDocument = { id: string; filename: string };
+
+function documentHeaderComponent(document: WhatsAppHeaderDocument): Record<string, unknown> {
+  return { type: "header", parameters: [{ type: "image", document: { id: document.id, filename: document.filename } }] };
+}
+
 export async function sendTemplateMessage(params: {
   phoneNumberId: string;
   accessToken: string;
@@ -366,6 +382,7 @@ export async function sendTemplateMessage(params: {
   languageCode: string;
   bodyParameters: string[];
   headerImageId?: string;
+  headerDocument?: WhatsAppHeaderDocument;
   /** Dynamic URL-button suffix for button index 0. Omit for templates whose
    * HTTPS URL is fully static in WhatsApp Manager. */
   urlButtonParameter?: string;
@@ -378,6 +395,7 @@ export async function sendTemplateMessage(params: {
   if (params.headerImageId) {
     components.push({ type: "header", parameters: [{ type: "image", image: { id: params.headerImageId } }] });
   }
+  if (params.headerDocument) components.push(documentHeaderComponent(params.headerDocument));
   if (params.bodyParameters.length) {
     components.push({ type: "body", parameters: params.bodyParameters.map((text) => ({ type: "text", text })) });
   }
@@ -441,10 +459,13 @@ export async function sendNamedTemplateMessage(params: {
    * `ManagedTemplateMapping.headerImage` in meta-managed-templates.ts).
    * Omitted for every other named-parameter template. */
   headerImageId?: string;
+  /** A PDF header for a DOCUMENT-header template (the product-sale invoice). */
+  headerDocument?: WhatsAppHeaderDocument;
   urlButtonParameter?: string;
   bizOpaqueCallbackData?: string;
 }): Promise<{ metaMessageId: string }> {
   const components: Record<string, unknown>[] = [];
+  if (params.headerDocument) components.push(documentHeaderComponent(params.headerDocument));
   if (params.headerImageId) {
     components.push({
       type: "header",
@@ -548,10 +569,11 @@ export async function uploadWhatsAppMedia(
   accessToken: string,
   file: Buffer,
   mimeType: string,
+  filename = "receipt.png",
 ): Promise<{ mediaId: string }> {
   const form = new FormData();
   form.append("messaging_product", "whatsapp");
-  form.append("file", new Blob([new Uint8Array(file)], { type: mimeType }), "receipt.png");
+  form.append("file", new Blob([new Uint8Array(file)], { type: mimeType }), filename);
 
   // Keep media uploads under the same timeout/error handling as every
   // other Graph request. This used to call fetch() directly with no

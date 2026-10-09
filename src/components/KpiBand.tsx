@@ -18,7 +18,21 @@ const TONE_CLASS: Record<KpiTone, string> = {
   positive: "text-positive",
 };
 
-const CELL = "flex flex-col gap-2.5 border-l-[1.5px] border-t-[1.5px] border-line p-4 md:p-5";
+const CELL = "@container flex flex-col gap-2.5 border-l-[1.5px] border-t-[1.5px] border-line p-4 md:p-5";
+
+/**
+ * Sizes a figure to the cell it sits in. A fixed 30px display figure is wider
+ * than a 170px cell once it reaches lakhs (`₹1,20,700.00`) and, with the band's
+ * `overflow-hidden`, was silently clipped. Container units make the font follow
+ * the cell's own content width, capped at the design size, so a short figure
+ * keeps the full size and a long one shrinks instead of being cut off.
+ *
+ * 0.66em per character is the measured average for the display face's digits,
+ * commas and decimal point together.
+ */
+function fitVars(value: string): React.CSSProperties {
+  return { "--fit": `calc(100cqw / ${(Math.max(value.length, 4) * 0.66).toFixed(2)})` } as React.CSSProperties;
+}
 
 /**
  * The imported Operations design's KPI band: one bordered block whose first
@@ -58,7 +72,7 @@ export function KpiBand({
           } as React.CSSProperties
         }
       >
-        <div className={`${CELL} ${heroFill === "accent" ? "bg-accent text-paper" : "bg-ink text-paper"}`}>
+        <div className={`kpi-hero ${CELL} ${heroFill === "accent" ? "bg-accent text-paper" : "bg-ink text-paper"}`}>
           <span
             className={`text-[9.5px] font-bold uppercase leading-tight tracking-[0.16em] ${
               heroFill === "accent" ? "text-on-accent" : "text-mute3"
@@ -66,7 +80,10 @@ export function KpiBand({
           >
             {hero.label}
           </span>
-          <span className="font-display text-[25px] leading-none tracking-[-0.025em] md:text-[30px]">
+          <span
+            style={fitVars(hero.value)}
+            className="whitespace-nowrap font-display text-[length:clamp(14px,var(--fit),25px)] leading-none tracking-[-0.025em] md:text-[length:clamp(14px,var(--fit),30px)]"
+          >
             {hero.value}
           </span>
           {hero.note ? (
@@ -86,7 +103,8 @@ export function KpiBand({
               {item.label}
             </span>
             <span
-              className={`font-display text-[21px] leading-none tracking-[-0.02em] md:text-[23px] ${
+              style={fitVars(item.value)}
+              className={`whitespace-nowrap font-display text-[length:clamp(14px,var(--fit),21px)] leading-none tracking-[-0.02em] md:text-[length:clamp(14px,var(--fit),23px)] ${
                 TONE_CLASS[item.tone ?? "default"]
               }`}
             >
@@ -127,13 +145,14 @@ export function KpiStrip({
         {items.map((item) => (
           <div
             key={item.label}
-            className="flex flex-col gap-2 border-l-[1.5px] border-t-[1.5px] border-line p-4 md:p-[18px]"
+            className="@container flex flex-col gap-2 border-l-[1.5px] border-t-[1.5px] border-line p-4 md:p-[18px]"
           >
             <span className="text-[9.5px] font-bold uppercase leading-tight tracking-[0.16em] text-mute2">
               {item.label}
             </span>
             <span
-              className={`font-display text-[19px] leading-none tracking-[-0.02em] md:text-[21px] ${
+              style={fitVars(item.value)}
+              className={`whitespace-nowrap font-display text-[length:clamp(14px,var(--fit),19px)] leading-none tracking-[-0.02em] md:text-[length:clamp(14px,var(--fit),21px)] ${
                 TONE_CLASS[item.tone ?? "default"]
               }`}
             >
