@@ -371,7 +371,7 @@ export function templateHasDocumentHeader(template: WhatsAppTemplateMetadata): b
 export type WhatsAppHeaderDocument = { id: string; filename: string };
 
 function documentHeaderComponent(document: WhatsAppHeaderDocument): Record<string, unknown> {
-  return { type: "header", parameters: [{ type: "image", document: { id: document.id, filename: document.filename } }] };
+  return { type: "header", parameters: [{ type: "document", document: { id: document.id, filename: document.filename } }] };
 }
 
 export async function sendTemplateMessage(params: {

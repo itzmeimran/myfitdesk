@@ -29,6 +29,7 @@
     "test:whatsapp": "node --import ./scripts/test-server-hooks.mjs --import ./scripts/whatsapp-test-hooks.mjs scripts/test-whatsapp-queue.mjs",
     "test:whatsapp-dispatch": "node scripts/test-whatsapp-event-dispatch.mjs && node scripts/test-cpu-proxy-matcher.mjs",
     "test:whatsapp-auto": "node --import ./scripts/test-server-hooks.mjs --import ./scripts/whatsapp-test-hooks.mjs scripts/test-whatsapp-auto.mjs",
+    "test:whatsapp-invoice": "node --import ./scripts/test-server-hooks.mjs --import ./scripts/whatsapp-test-hooks.mjs scripts/test-whatsapp-invoice.mjs",
     "test:whatsapp-managed": "node --import ./scripts/test-server-hooks.mjs --import ./scripts/whatsapp-test-hooks.mjs scripts/test-whatsapp-managed.mjs",
     "test:whatsapp-owner": "node --import ./scripts/test-server-hooks.mjs scripts/test-owner-whatsapp-automations.mjs && node --import ./scripts/test-server-hooks.mjs scripts/test-owner-daily-brief.mjs",
     "test:whatsapp-overview": "node --import ./scripts/test-server-hooks.mjs scripts/test-whatsapp-overview.mjs",
@@ -39,7 +40,7 @@
     "test:broadcast-ui": "node --experimental-strip-types --import ./scripts/test-server-hooks.mjs scripts/test-broadcast-ui.mjs",
     "test:expired-never-expiring": "node --experimental-strip-types --import ./scripts/test-server-hooks.mjs scripts/test-expired-never-expiring.mjs",
     "test:membership-access": "node --experimental-strip-types scripts/test-membership-access.mjs",
-    "test": "npm run test:expired-never-expiring && npm run test:membership-access && npm run test:member-status-pagination && npm run test:renewal && npm run test:payment-form && npm run test:payment-flow && npm run test:billing-status && npm run test:whatsapp && npm run test:whatsapp-auto && npm run test:whatsapp-managed && npm run test:whatsapp-owner && npm run test:whatsapp-overview && npm run test:overview-alerts && npm run test:membership-dues && npm run test:r2-storage && npm run test:api-monitor && npm run test:broadcast-ui"
+    "test": "npm run test:expired-never-expiring && npm run test:membership-access && npm run test:member-status-pagination && npm run test:renewal && npm run test:payment-form && npm run test:payment-flow && npm run test:billing-status && npm run test:whatsapp && npm run test:whatsapp-auto && npm run test:whatsapp-invoice && npm run test:whatsapp-managed && npm run test:whatsapp-owner && npm run test:whatsapp-overview && npm run test:overview-alerts && npm run test:membership-dues && npm run test:r2-storage && npm run test:api-monitor && npm run test:broadcast-ui"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1127.0",

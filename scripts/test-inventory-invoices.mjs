@@ -140,4 +140,65 @@ await test("the invoice function is not callable by anon, and invoices have no c
   assert.equal(await scalar("select count(*)::int from pg_policies where tablename='inventory_invoices' and cmd <> 'SELECT'"), 0);
 });
 
+// ── Migration 0111: automatic WhatsApp delivery of an invoice ───────────────
+// Only the pieces 0111 touches exist in this shim, shaped like production's
+// (origin check from the owner-automation migration, org-scoped composite keys).
+await db.exec(`
+  create table public.whatsapp_integrations (organization_id uuid primary key, auto_notifications_enabled boolean not null default false);
+  insert into public.whatsapp_integrations values ('${org}', true);
+  create table public.whatsapp_messages (
+    id uuid primary key default gen_random_uuid(),
+    organization_id uuid not null,
+    origin text not null default 'single',
+    status text not null default 'queued',
+    payment_id uuid,
+    unique (id, organization_id)
+  );
+  alter table public.whatsapp_messages add constraint whatsapp_messages_origin_check
+    check (origin in ('single','bulk','cron_reminder','auto_receipt','owner_notification','webhook_inbound'));
+`);
+await db.exec(readFileSync("supabase/migrations/0111_whatsapp_inventory_invoice_delivery.sql", "utf8"));
+const queueInvoiceMessage = (invoice, status = "processing") => db.query(
+  "insert into whatsapp_messages (organization_id, origin, status, invoice_id) values ($1,'auto_invoice',$2,$3)", [org, status, invoice]);
+
+await test("0111: one automatic WhatsApp message per invoice; a skipped one frees the key", async () => {
+  await queueInvoiceMessage(first);
+  await assert.rejects(() => queueInvoiceMessage(first, "queued"), /whatsapp_messages_auto_invoice_uq/);
+  await db.query("update whatsapp_messages set status='skipped' where invoice_id=$1", [first]);
+  await queueInvoiceMessage(first);
+  assert.equal(await scalar("select count(*)::int from whatsapp_messages where invoice_id=$1", [first]), 2);
+});
+
+await test("0111: a message can only point at a real invoice of its own organization", async () => {
+  await assert.rejects(() => queueInvoiceMessage("99999999-9999-4999-8999-999999999999"), /whatsapp_messages_invoice_fk/);
+  await assert.rejects(
+    () => db.query("insert into whatsapp_messages (organization_id, origin, invoice_id) values ('44444444-4444-4444-8444-444444444444','auto_invoice',$1)", [first]),
+    /whatsapp_messages_invoice_fk/,
+  );
+});
+
+await test("0111: the origin list keeps every earlier value and adds auto_invoice; the new switch defaults on", async () => {
+  for (const origin of ["single", "bulk", "cron_reminder", "auto_receipt", "owner_notification", "webhook_inbound"]) {
+    await db.query("insert into whatsapp_messages (organization_id, origin) values ($1,$2)", [org, origin]);
+  }
+  await assert.rejects(() => db.query("insert into whatsapp_messages (organization_id, origin) values ($1,'auto_whatever')", [org]), /origin_check/);
+  assert.equal(await scalar("select invoice_enabled from whatsapp_integrations where organization_id=$1", [org]), true);
+});
+
+await test("the paste-ready apply scripts are the migrations, and both verify scripts read all PASS", async () => {
+  for (const n of ["0110_sale_invoices", "0111_whatsapp_inventory_invoice_delivery"].map((name) => name)) {
+    const file = n.startsWith("0110") ? "0110_inventory_sale_invoices" : n;
+    const migration = readFileSync(`supabase/migrations/${file}.sql`, "utf8");
+    const combined = readFileSync(`supabase/apply/${file.slice(0, 4)}_combined.sql`, "utf8");
+    assert.equal(combined, migration, `${file.slice(0, 4)}_combined.sql must be the migration, unchanged`);
+  }
+  for (const file of ["0110_verify", "0111_verify"]) {
+    const results = await db.exec(readFileSync(`supabase/apply/${file}.sql`, "utf8"));
+    const table = results.find((r) => r.fields?.some((f) => f.name === "result"));
+    assert.ok(table && table.rows.length >= 6, `${file} should return its PASS/FAIL table`);
+    const failing = table.rows.filter((r) => r.result !== "PASS").map((r) => r.check_name);
+    assert.deepEqual(failing, [], `${file} has failing checks`);
+  }
+});
+
 console.log(`\n${checks}/${checks} inventory invoice checks passed`);
