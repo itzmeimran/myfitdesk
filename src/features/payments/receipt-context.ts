@@ -3,6 +3,20 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { realName } from "@/core/text/display-name";
 import { buildReceiptData, type ReceiptData } from "@/features/payments/receipt-data";
+import { isMissingColumnError } from "@/core/db/missing-table";
+
+/** The gym-branding columns a receipt needs. `tagline` is optional because a
+ * database without migration 0112 doesn't have it. */
+type OrgBranding = {
+  logo_url: string | null;
+  address_line: string | null;
+  city: string | null;
+  state: string | null;
+  postal_code: string | null;
+  contact_phone: string | null;
+  contact_email: string | null;
+  tagline?: string | null;
+};
 
 /**
  * Everything needed to build a full `ReceiptData` for one payment —
@@ -68,11 +82,22 @@ export async function loadPaymentReceiptContext(
     }
   }
 
-  const { data: org } = await supabase
+  const ORG_COLUMNS = "logo_url, address_line, city, state, postal_code, contact_phone, contact_email";
+  const first = await supabase
     .from("organizations")
-    .select("logo_url, address_line, city, state, postal_code, contact_phone, contact_email")
+    .select(`${ORG_COLUMNS}, tagline`)
     .eq("id", params.organizationId)
-    .maybeSingle();
+    .maybeSingle<OrgBranding>();
+  let org = first.data;
+  if (first.error && isMissingColumnError(first.error)) {
+    // Migration 0112 (tagline) not applied yet: keep the logo and address
+    // rather than losing the whole branding block to one missing column.
+    ({ data: org } = await supabase
+      .from("organizations")
+      .select(ORG_COLUMNS)
+      .eq("id", params.organizationId)
+      .maybeSingle<OrgBranding>());
+  }
 
   const { data: branch } = await supabase
     .from("branches")
@@ -99,6 +124,7 @@ export async function loadPaymentReceiptContext(
 
   const receipt = buildReceiptData({
     gymName: params.gymName,
+    gymTagline: org?.tagline ?? null,
     gymLogoUrl: org?.logo_url ?? null,
     gymContactPhone: org?.contact_phone ?? null,
     gymContactEmail: org?.contact_email ?? null,

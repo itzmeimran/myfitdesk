@@ -34,6 +34,9 @@ export const COLOR = {
   primary: "#bf3b15",
   secondary: "#f2c14e",
   onInk: "#b3a99d",
+  /** The gym tagline on the dark band: brighter than the address (onInk),
+   * quieter than the name (paper). */
+  taglineOnInk: "#e4dacb",
   onPrimary: "#f7d6c6",
   onSecondary: "#6b3b10",
   branding: "#6a615a",
@@ -408,15 +411,21 @@ export function renderLayout(
   const midX = left + logoSize + logoGap;
   const midW = CONTENT_W - logoSize - logoGap;
 
-  setFont(21, 400, fonts.display);
-  const nameLines = wrapText(ctx, gym.name, midW);
-  let midH = (nameLines.length - 1) * (21 * 1.15) + 21 * 1.2;
-  let addressLines: string[] = [];
-  if (gym.addressLabel) {
-    setFont(11.5, 400, fonts.body);
-    addressLines = wrapText(ctx, gym.addressLabel, midW);
-    midH += 6 + (addressLines.length - 1) * (11.5 * 1.5) + 11.5 * 1.3;
-  }
+  // Name (bold display), then the optional tagline (regular), then the
+  // address (muted). Each block is measured with textBlock's own height rule
+  // before anything is drawn, because the band's background has to be
+  // painted first and must be exactly as tall as what goes on it.
+  const NAME = { size: 21, lineHeight: 21 * 1.15, family: fonts.display, color: COLOR.paper };
+  const TAGLINE = { size: 13, lineHeight: 13 * 1.4, family: fonts.body, color: COLOR.taglineOnInk, gap: 5 };
+  const ADDRESS = { size: 11.5, lineHeight: 11.5 * 1.5, family: fonts.body, color: COLOR.onInk, gap: 6 };
+  const blockHeight = (text: string, spec: { size: number; lineHeight: number; family: string }) => {
+    setFont(spec.size, 400, spec.family);
+    const lines = wrapText(ctx, text, midW);
+    return (lines.length - 1) * spec.lineHeight + spec.size * 1.25;
+  };
+  let midH = blockHeight(gym.name, NAME);
+  if (gym.tagline) midH += TAGLINE.gap + blockHeight(gym.tagline, TAGLINE);
+  if (gym.addressLabel) midH += ADDRESS.gap + blockHeight(gym.addressLabel, ADDRESS);
   const bandH = 26 + Math.max(logoSize, midH) + 24;
 
   if (draw) {
@@ -447,29 +456,17 @@ export function renderLayout(
     }
   }
 
-  // Gym name + address
+  // Gym name, tagline, address
   let midY = y;
-  midY += textBlock(gym.name, {
-    x: midX,
-    top: midY,
-    size: 21,
-    family: fonts.display,
-    color: COLOR.paper,
-    maxWidth: midW,
-    lineHeight: 21 * 1.15,
-  });
-  if (gym.addressLabel) {
-    midY += 6;
-    textBlock(gym.addressLabel, {
-      x: midX,
-      top: midY,
-      size: 11.5,
-      color: COLOR.onInk,
-      maxWidth: midW,
-      lineHeight: 11.5 * 1.5,
-    });
+  midY += textBlock(gym.name, { x: midX, top: midY, maxWidth: midW, ...NAME });
+  if (gym.tagline) {
+    midY += TAGLINE.gap;
+    midY += textBlock(gym.tagline, { x: midX, top: midY, maxWidth: midW, ...TAGLINE });
   }
-  void addressLines;
+  if (gym.addressLabel) {
+    midY += ADDRESS.gap;
+    textBlock(gym.addressLabel, { x: midX, top: midY, maxWidth: midW, ...ADDRESS });
+  }
 
   y = bandTop + bandH;
 

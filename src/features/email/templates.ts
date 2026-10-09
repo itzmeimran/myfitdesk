@@ -661,6 +661,7 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
         .fd-badge { background:#f7f2ea !important; color:#1b1512 !important; }
         .fd-gym { color:#f7f2ea !important; }
         .fd-onink { color:#b3a99d !important; }
+        .fd-tagline { color:#e4dacb !important; }
         .fd-eyebrow { color:#6f6259 !important; }
         .fd-lbl { color:#a9a69b !important; }
         .fd-val, .fd-amt { color:#1b1512 !important; }
@@ -684,6 +685,7 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
       [data-ogsc] .fd-badge, [data-ogsc] .fd-val, [data-ogsc] .fd-amt { color:#1b1512 !important; }
       [data-ogsc] .fd-gym, [data-ogsc] .fd-total { color:#f7f2ea !important; }
       [data-ogsc] .fd-onink { color:#b3a99d !important; }
+      [data-ogsc] .fd-tagline { color:#e4dacb !important; }
       [data-ogsc] .fd-eyebrow, [data-ogsc] .fd-drow-l { color:#6f6259 !important; }
       [data-ogsc] .fd-lbl { color:#a9a69b !important; }
       [data-ogsc] .fd-item, [data-ogsc] .fd-drow-v { color:#302620 !important; }
@@ -717,6 +719,11 @@ export function paymentReceiptEmail(data: ReceiptData): RenderedEmail {
                     <td width="16" style="width:16px;font-size:0;line-height:0;">&nbsp;</td>
                     <td valign="top">
                       <div class="fd-gym" style="font-family:${FONT_DISPLAY};font-size:20px;line-height:1.15;color:#f7f2ea;">${escapeHtml(gym.name)}</div>
+                      ${
+                        gym.tagline
+                          ? `<div class="fd-tagline" style="margin-top:5px;font-family:${FONT_BODY};font-size:13px;line-height:1.4;color:#e4dacb;">${escapeHtml(gym.tagline)}</div>`
+                          : ""
+                      }
                       ${
                         gym.addressLabel
                           ? `<div class="fd-onink" style="margin-top:6px;font-family:${FONT_BODY};font-size:11.5px;line-height:1.5;color:#b3a99d;">${escapeHtml(gym.addressLabel)}</div>`

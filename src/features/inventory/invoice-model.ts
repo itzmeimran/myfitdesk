@@ -38,6 +38,8 @@ export type SaleInvoiceView = {
   refundedMinor: number;
   seller: {
     name: string;
+    /** organizations.tagline (migration 0112); null hides the line. */
+    tagline: string | null;
     logoUrl: string | null;
     addressLines: string[];
     contactLine: string | null;

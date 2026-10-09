@@ -193,11 +193,14 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
               )}
             </span>
             <div className="min-w-0 flex-1">
-              <div className="font-display text-[21px] leading-[1.15] tracking-[-0.01em] text-paper">
+              <div className="break-words font-display text-[21px] leading-[1.15] tracking-[-0.01em] text-paper">
                 {gym.name}
               </div>
+              {gym.tagline ? (
+                <div className="mt-[5px] break-words text-[13px] leading-[1.4] text-[#e4dacb]">{gym.tagline}</div>
+              ) : null}
               {gym.addressLabel ? (
-                <div className="mt-1.5 text-[11.5px] leading-[1.5] text-mute3">{gym.addressLabel}</div>
+                <div className="mt-1.5 break-words text-[11.5px] leading-[1.5] text-mute3">{gym.addressLabel}</div>
               ) : null}
             </div>
           </div>

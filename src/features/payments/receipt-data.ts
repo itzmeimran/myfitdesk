@@ -11,7 +11,8 @@ export type ReceiptStatus = "pending_confirmation" | "succeeded" | "cancelled" |
  * and WhatsApp message) is built from — assembled once here so all three
  * render surfaces stay in sync and none of them re-derive a label/format
  * differently. Every field is either a real stored value or explicitly
- * null/omitted; nothing here is fabricated (no invented tagline). GST rows
+ * null/omitted; nothing here is fabricated (the tagline is only ever the
+ * gym's own, from Settings). GST rows
  * (Base amount / GST %) appear only when the underlying payment actually
  * has base_amount_minor/gst_amount_minor set — never shown for a payment
  * that didn't go through GST (migration 0058).
@@ -24,6 +25,9 @@ export type ReceiptData = {
      * uploaded yet, or it failed to load) so a gym never renders without
      * some form of "logo" on its receipt. */
     initials: string;
+    /** Optional slogan under the name (organizations.tagline, migration
+     * 0112) — null hides the row entirely on every render surface. */
+    tagline: string | null;
     /** A gym-uploaded logo (Settings → Gym logo, migration 0018) — null
      * until the owner uploads one, in which case every render surface
      * falls back to the initials monogram above. */
@@ -101,6 +105,7 @@ function monogramFor(name: string): string {
 
 export function buildReceiptData(input: {
   gymName: string;
+  gymTagline?: string | null;
   gymLogoUrl?: string | null;
   gymContactPhone?: string | null;
   gymContactEmail?: string | null;
@@ -233,6 +238,7 @@ export function buildReceiptData(input: {
     gym: {
       name: gymName,
       initials: monogramFor(gymName),
+      tagline: input.gymTagline?.trim() || null,
       logoUrl: input.gymLogoUrl ?? null,
       contactPhone: input.gymContactPhone ?? null,
       contactEmail: input.gymContactEmail ?? null,

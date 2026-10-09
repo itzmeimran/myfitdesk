@@ -5982,6 +5982,34 @@ orientation change.
   Also passing: `tsc`, `next build`, and test:whatsapp-auto/-managed and test:payment-form.
   **Not verified:** a real phone or printer, and a signed-in session.
 
+### Gym tagline on receipts and invoices (migration `0112`)
+
+`organizations.tagline`: optional, at most 120 characters, never blank (null means none). No new
+policy; the existing owner-only `organizations_update` covers it. Unlike the name, it is not locked
+after onboarding.
+
+- **Settings → Gym profile**: "Gym Tagline (Optional)" under the gym name, with a character
+  counter. `updateGymProfile` only touches the tagline when the form sends the field, because the
+  Android app posts the same action without it. Before the migration is applied, saving still stores
+  everything else and shows a message on the tagline field.
+- **Shown on**: the payment receipt (preview, image, PDF, print, automatic WhatsApp image), the email
+  receipt, and the inventory sale invoice (page and PDF). Not on the platform billing invoice (there
+  the gym is the customer), and not in navigation or tables. The order is name (bold), then tagline
+  (regular), then address (muted). An empty tagline removes the row and its spacing.
+- **Before-migration safety**: `ctx.organization` and the invoice loaders use `select("*")`, so the
+  tagline is simply absent. `receipt-context.ts`, the one query that names columns, retries without
+  `tagline` on a missing-column error.
+- **Verified**: `supabase/apply/0112_verify.sql` against a local PostgreSQL 16 stand-in (0001's
+  organizations RLS plus an imitation of the live name-lock trigger). It gives 7 FAILs before the
+  migration and 8/8 PASS after, and the migration is safe to run twice. It catches a weakened
+  update policy, and it proves an owner can set, refuse-over-120 and clear their own tagline while
+  another gym's owner and staff cannot. Rendering was checked in headless Chromium for
+  with/without/long-name/long-tagline/long-address at 320/375/667x375/768/1440: identical layout,
+  no overlap, the logo clear of the text, and no page overflow. `tsc`, `next build`, and
+  test:whatsapp-managed/-invoice/-auto and test:payment-form all pass. **Not verified:** the live
+  name-lock trigger itself (not in this repo; the verify script tests it for real when run), and a
+  signed-in save from Settings.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

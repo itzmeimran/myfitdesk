@@ -35,6 +35,9 @@ export const MAX = {
   /** A plan, branch, gym or organization name — anything that ends up as a
    * heading or on a receipt. */
   label: 120,
+  /** A gym's tagline under its name on receipts (organizations.tagline,
+   * migration 0112 enforces the same cap). */
+  tagline: 120,
   /** A single line of free text: an address line, a payment reference, a
    * city. */
   line: 200,
