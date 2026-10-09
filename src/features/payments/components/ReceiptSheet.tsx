@@ -51,6 +51,15 @@ function canShareFile(file: File): boolean {
   );
 }
 
+/** iPhone/iPad, including iPadOS reporting itself as a Mac. */
+function isIos(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return (
+    /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  );
+}
+
 function isUserCancelled(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
 }
@@ -408,35 +417,67 @@ export function ReceiptSheet({
       return;
     }
     setSendPending(true);
+    // Deliberately not navigator.share(): the OS share sheet has no way to
+    // pre-select a WhatsApp contact, so it lands on WhatsApp's own "choose a
+    // contact" screen instead of this member's chat. Only a wa.me/<digits>
+    // link opens a specific chat, and a link cannot carry a file — so the
+    // image goes on the clipboard, ready to paste into that chat.
+    //
+    // iOS Safari is strict about two things, and both are why this is
+    // ordered the way it is:
+    //  - clipboard.write() must be CALLED inside the tap itself. The image
+    //    isn't ready yet, so the ClipboardItem is handed a promise of it
+    //    (Safari and Chrome both accept one) — the write starts now and
+    //    completes when the render does. Awaiting the render first, as this
+    //    used to, loses the tap and Safari refuses the write.
+    //  - window.open() after an await is popup-blocked (it returned null, so
+    //    nothing opened), and a programmatic download shows Safari's "save
+    //    this file?" prompt — which is all an iPhone user saw. iOS now
+    //    navigates to wa.me instead (not subject to popup blocking), and the
+    //    file is only downloaded when the clipboard genuinely failed.
+    const digits = memberPhone.replace(/[^0-9]/g, "");
+    const chatUrl = `https://wa.me/${digits}?text=${encodeURIComponent(
+      buildReceiptMessage(data, { attached: false }),
+    )}`;
+    const filePromise = prepareReceiptFile();
+    let clipboardWrite: Promise<void> | null = null;
     try {
-      // Deliberately not navigator.share(): the OS share sheet has no way to
-      // pre-select a WhatsApp contact, so it lands on WhatsApp's own "choose
-      // a contact" screen instead of this member's chat. Only a
-      // wa.me/<digits> link can open a specific chat. A browser cannot attach
-      // a file to that link, so the PNG is downloaded and (best effort)
-      // copied to the clipboard, ready to paste into the chat.
-      const file = await prepareReceiptFile();
-      downloadFile(file);
-      let copied = false;
-      try {
-        if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
-          await navigator.clipboard.write([new ClipboardItem({ "image/png": file })]);
-          copied = true;
-        }
-      } catch {
-        // Clipboard can be denied; the downloaded file is still there.
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        clipboardWrite = navigator.clipboard.write([
+          new ClipboardItem({ "image/png": filePromise.then((file) => file as Blob) }),
+        ]);
       }
-      const digits = memberPhone.replace(/[^0-9]/g, "");
-      window.open(
-        `https://wa.me/${digits}?text=${encodeURIComponent(buildReceiptMessage(data, { attached: false }))}`,
-        "_blank",
-        "noopener,noreferrer",
-      );
+    } catch {
+      clipboardWrite = null;
+    }
+
+    try {
+      const file = await filePromise;
+      let copied = false;
+      if (clipboardWrite) {
+        try {
+          await clipboardWrite;
+          copied = true;
+        } catch {
+          // Denied or unsupported for images; fall through to a download.
+        }
+      }
+      if (!copied) downloadFile(file);
+
+      const touch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
       toast.success(
         copied
-          ? "Opening the member's chat — paste the receipt image (Ctrl+V) to attach it."
+          ? touch
+            ? "Receipt copied — in the chat, long-press the message box and tap Paste."
+            : "Opening the member's chat — paste the receipt image (Ctrl+V) to attach it."
           : "Receipt image downloaded — attach it in the member's WhatsApp chat.",
       );
+
+      // On iOS a navigation is the only reliable way out after an await (and
+      // wa.me hands straight over to the WhatsApp app); elsewhere a new tab
+      // keeps the dashboard open behind it.
+      if (isIos()) window.location.href = chatUrl;
+      else window.open(chatUrl, "_blank", "noopener,noreferrer");
     } catch {
       toast.error("Unable to generate receipt. Please try again.");
     } finally {

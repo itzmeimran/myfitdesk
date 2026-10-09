@@ -1,4 +1,8 @@
+"use client";
+
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ReceiptData, ReceiptStatus } from "@/features/payments/receipt-data";
+import { CARD_W } from "@/features/payments/receipt-image-core";
 
 /**
  * The complete receipt document, as imported from the Claude Design
@@ -67,6 +71,56 @@ function Rule() {
   return <div className="my-[22px] h-px bg-line" />;
 }
 
+/** Side padding of the dark surround, matching the exported PNG's own margin. */
+const SURROUND_PAD = 12;
+
+/**
+ * Lays the receipt out once, at its fixed design width (CARD_W — the same
+ * 460px the PNG export draws), and scales that whole box down to fit a
+ * narrower container. Nothing reflows, so a phone, a tablet and the shared
+ * image all show the identical document — only its size changes, the way a
+ * PDF or an image would. Never scaled up: wider containers centre it at 1:1.
+ *
+ * transform does not change layout size, so the wrapper's height is set to
+ * the scaled height explicitly. Measured in a layout effect, which runs
+ * before paint, so the sheet never shows an unscaled first frame.
+ */
+function FixedScale({ children }: { children: React.ReactNode }) {
+  const outerRef = useRef<HTMLDivElement>(null);
+  const innerRef = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<{ scale: number; height: number } | null>(null);
+
+  useLayoutEffect(() => {
+    const outer = outerRef.current;
+    const inner = innerRef.current;
+    if (!outer || !inner) return;
+    const measure = () => {
+      const available = outer.clientWidth - SURROUND_PAD * 2;
+      const scale = Math.min(1, Math.max(0.1, available / CARD_W));
+      const height = inner.offsetHeight * scale;
+      setBox((prev) => (prev && prev.scale === scale && prev.height === height ? prev : { scale, height }));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(outer);
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={outerRef} className="overflow-hidden bg-[#14100e]" style={{ padding: SURROUND_PAD }}>
+      <div className="mx-auto" style={{ width: CARD_W * (box?.scale ?? 1), height: box?.height }}>
+        <div
+          ref={innerRef}
+          style={{ width: CARD_W, transform: `scale(${box?.scale ?? 1})`, transformOrigin: "top left" }}
+        >
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function ReceiptPreview({ data }: { data: ReceiptData }) {
   const { gym, member, payment } = data;
   const isPaid = payment.status === "succeeded";
@@ -80,11 +134,11 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
       : "border border-mute3 text-mute3";
 
   return (
-    <div className="bg-[#14100e] p-3">
-      <div className="@container mx-auto w-full max-w-[460px]">
+    <FixedScale>
+      <div style={{ width: CARD_W }}>
         <div className="overflow-hidden rounded-t-md bg-paper">
           {/* Issuer band */}
-          <div className="flex items-start gap-3 bg-ink px-5 pb-6 pt-[26px] @sm:gap-4 @sm:px-7">
+          <div className="flex items-start gap-4 bg-ink px-7 pb-6 pt-[26px]">
             <span className="flex h-[52px] w-[52px] flex-none items-center justify-center overflow-hidden rounded bg-paper font-display text-[19px] tracking-[-0.02em] text-ink">
               {gym.logoUrl ? (
                 <img src={gym.logoUrl} alt={`${gym.name} logo`} className="h-full w-full object-contain" />
@@ -93,7 +147,7 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
               )}
             </span>
             <div className="min-w-0 flex-1">
-              <div className="font-display text-[clamp(17px,5.2cqw,21px)] leading-[1.15] tracking-[-0.01em] text-paper">
+              <div className="font-display text-[21px] leading-[1.15] tracking-[-0.01em] text-paper">
                 {gym.name}
               </div>
               {gym.addressLabel ? (
@@ -101,16 +155,16 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
               ) : null}
             </div>
             {payment.invoiceNumber ? (
-              <div className="hidden flex-none text-right @sm:block">
+              <div className="flex-none text-right">
                 <div className="text-[9.5px] uppercase tracking-[0.18em] text-mute3">Receipt</div>
                 <div className="mt-[5px] font-mono text-[12px] text-hi">{payment.invoiceNumber}</div>
               </div>
             ) : null}
           </div>
 
-          <div className="px-5 pt-[22px] @sm:px-7">
+          <div className="px-7 pt-[22px]">
             {/* Meta */}
-            <div className={`grid gap-[18px] ${payment.invoiceNumber ? "@sm:grid-cols-2" : "grid-cols-1"}`}>
+            <div className={`grid gap-[18px] ${payment.invoiceNumber ? "grid-cols-2" : "grid-cols-1"}`}>
               {payment.invoiceNumber ? (
                 <Field label="Receipt no" value={payment.invoiceNumber} mono />
               ) : null}
@@ -121,7 +175,7 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
 
             {/* Member */}
             <Eyebrow>Member details</Eyebrow>
-            <div className="mt-3 grid gap-[18px] @sm:grid-cols-2">
+            <div className="mt-3 grid grid-cols-2 gap-[18px]">
               <Field label="Name" value={member.name || "Walk-in member"} />
               {member.phoneDisplay ? <Field label="Mobile" value={member.phoneDisplay} mono /> : null}
             </div>
@@ -146,11 +200,11 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
           </div>
 
           {/* Total */}
-          <div className="mx-5 mt-6 grid gap-3 rounded bg-ink px-[18px] py-5 @sm:mx-7 @sm:grid-cols-[1fr_auto] @sm:items-end @sm:gap-4 @sm:px-[22px]">
-            <div className="text-[9.5px] uppercase tracking-[0.18em] text-mute3 @sm:col-start-1 @sm:row-start-1">
+          <div className="mx-7 mt-6 grid grid-cols-[1fr_auto] items-end gap-4 rounded bg-ink px-[22px] py-5">
+            <div className="text-[9.5px] uppercase tracking-[0.18em] text-mute3 col-start-1 row-start-1">
               {totalLabelFor(payment.status)}
             </div>
-            <div className="@sm:col-start-1 @sm:row-start-2">
+            <div className="col-start-1 row-start-2">
               <span
                 className={`inline-flex items-center gap-[7px] rounded-full py-1 text-[10.5px] font-bold uppercase tracking-[0.12em] ${pillClass} ${
                   isPaid ? "pl-[9px] pr-[11px]" : "px-[11px]"
@@ -160,13 +214,13 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
                 {isPaid ? "Paid" : payment.statusLabel}
               </span>
             </div>
-            <div className="min-w-0 break-words font-display text-[clamp(25px,8cqw,32px)] leading-none tracking-[-0.02em] text-paper @sm:col-start-2 @sm:row-span-2 @sm:row-start-1 @sm:self-end @sm:justify-self-end">
+            <div className="min-w-0 break-words font-display text-[32px] leading-none tracking-[-0.02em] text-paper col-start-2 row-span-2 row-start-1 self-end justify-self-end">
               {payment.amountLabel}
             </div>
           </div>
 
           {/* Footer */}
-          <div className="px-5 pb-[30px] pt-[26px] text-center @sm:px-7">
+          <div className="px-7 pb-[30px] pt-[26px] text-center">
             <div className="text-[13px] text-ink2">Thank you for choosing us</div>
             <div className="mt-[3px] text-[13px] font-medium text-ink">{gym.name}</div>
             {contact ? <div className="mt-1.5 font-mono text-[12px] text-mute">{contact}</div> : null}
@@ -187,6 +241,6 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
           Generated by MyFitDesk
         </div>
       </div>
-    </div>
+    </FixedScale>
   );
 }
