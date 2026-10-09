@@ -3,19 +3,20 @@ import { useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useNavigationPending } from "@/components/NavigationPending";
-import { Select } from "@/components/Select";
+import { IconToggleGroup } from "@/components/IconToggleGroup";
 import { KpiBand, KpiStrip } from "@/components/KpiBand";
 import { SectionHeading } from "@/components/SectionHeading";
-import { FilterTabs } from "@/components/Tabs";
+import { InventoryFilterSheet } from "./InventoryFilterSheet";
+import { InventoryCards } from "./InventoryCards";
 import { EmptyState } from "@/components/EmptyState";
 import { MembersPager } from "@/features/members/components/MembersPager";
-import { InventoryIcon, SearchIcon } from "@/core/ui/icons";
+import { CardViewIcon, InventoryIcon, ListViewIcon, SearchIcon } from "@/core/ui/icons";
 import { formatMinor } from "@/core/money/format";
-import { PRODUCT_CATEGORIES, productCategoryLabel } from "../categories";
-import { INVENTORY_FILTERS, INVENTORY_SORTS, type InventoryView } from "../view";
+import { productCategoryLabel } from "../categories";
+import type { InventoryView } from "../view";
 import type { InventoryDashboardStats } from "../queries";
 import { AddProductSheet } from "./AddProductSheet";
-import { SaleSheet } from "./SaleSheet";
+import { SellButton } from "./SellButton";
 import { PurchaseSheet } from "./PurchaseSheet";
 
 export function InventoryBoard({ view, imageUrls, stats, monthLabel, currency, isOwner, branchSuffix }: {
@@ -28,6 +29,23 @@ export function InventoryBoard({ view, imageUrls, stats, monthLabel, currency, i
   const [query, setQuery] = useState(view.query);
   const panelId = useId();
   const listHref = `${pathname}?${search.toString()}`;
+  const [mode, setMode] = useState<"list" | "card">(search.get("view") === "card" ? "card" : "list");
+  // The view only changes how the rows already loaded are drawn, so it flips
+  // locally and just records itself in the URL (shareable, survives paging)
+  // without another server round trip.
+  function chooseMode(next: string) {
+    const value = next === "card" ? "card" : "list";
+    setMode(value);
+    const params = new URLSearchParams(window.location.search);
+    params.set("view", value);
+    window.history.replaceState(null, "", `${pathname}?${params}`);
+  }
+  function resetFilters() {
+    const params = new URLSearchParams(search.toString());
+    for (const key of ["filter", "category", "sort"]) params.delete(key);
+    params.set("page", "1");
+    navigate(`${pathname}?${params}`);
+  }
   const branchId = new URLSearchParams(branchSuffix).get("branch")!;
   function change(key: string, value: string) {
     const params = new URLSearchParams(search.toString());
@@ -54,14 +72,13 @@ export function InventoryBoard({ view, imageUrls, stats, monthLabel, currency, i
       { label: "Inventory losses", value: formatMinor(stats.monthLossMinor ?? 0, currency), note: `After losses: ${formatMinor(netProfit, currency)} before operating expenses` },
     ]} /></section>
     <section className="flex flex-col gap-3" aria-busy={pendingHref !== null}>
-      <div className="grid gap-2.5 lg:grid-cols-[minmax(0,1fr)_180px_230px]">
-        <label className="flex min-h-[42px] items-center gap-2 border-[1.5px] border-line px-3"><SearchIcon size={16} aria-hidden /><input aria-label="Search products" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, product ID, category or SKU" className="min-w-0 flex-1 bg-transparent text-[13px] outline-none" /></label>
-        <Select value={view.category} onChange={(value) => change("category", value)} options={[{ value: "all", label: "All categories" }, ...PRODUCT_CATEGORIES]} aria-label="Filter by category" />
-        <Select value={view.sort} onChange={(value) => change("sort", value)} options={INVENTORY_SORTS} aria-label="Sort products" />
+      <div className="flex flex-wrap items-center gap-2.5">
+      <label className="flex min-h-[44px] min-w-full flex-1 items-center gap-2 border-[1.5px] border-line px-3 sm:min-w-[220px]"><SearchIcon size={16} aria-hidden /><input aria-label="Search products" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Name, product ID, category or SKU" className="min-w-0 flex-1 bg-transparent text-[13px] outline-none" /></label>
+        <InventoryFilterSheet view={view} onChange={change} onReset={resetFilters} />
+        <IconToggleGroup aria-label="Product view" value={mode} onChange={chooseMode} className="ml-auto" options={[{ value: "list", label: "List view", icon: ListViewIcon }, { value: "card", label: "Card view", icon: CardViewIcon }]} />
       </div>
-      <FilterTabs ariaLabel="Filter products" panelId={`inventory-${panelId}`} value={view.filter} onChange={(value) => change("filter", value)} items={INVENTORY_FILTERS.map((entry) => ({ ...entry, count: view.counts[entry.value] }))} />
-      <div id={`inventory-${panelId}`} className="flex flex-col border-t border-line">
-        {!view.products.length ? <EmptyState border="bottom" title={stats.totalProducts ? "No products match this view" : "Your inventory is empty"} body={stats.totalProducts ? "Try another filter or clear your search." : "Add the products you sell at your gym."} action={!stats.totalProducts && isOwner ? <AddProductSheet branchId={branchId} label="Add your first product" variant="primary" /> : undefined} /> : view.products.map((product) => {
+      <div id={`inventory-${panelId}`} className={`flex flex-col ${mode === "card" ? "" : "border-t border-line"}`}>
+        {!view.products.length ? <EmptyState border="bottom" title={stats.totalProducts ? "No products match this view" : "Your inventory is empty"} body={stats.totalProducts ? "Try another filter or clear your search." : "Add the products you sell at your gym."} action={!stats.totalProducts && isOwner ? <AddProductSheet branchId={branchId} label="Add your first product" variant="primary" /> : undefined} /> : mode === "card" ? <div className="pt-3"><InventoryCards products={view.products} imageUrls={imageUrls} isOwner={isOwner} branchId={branchId} listHref={listHref} /></div> : view.products.map((product) => {
           const margin = product.selling_price_minor - product.average_cost_minor;
           return <div key={product.id} className="flex flex-col gap-3 border-b border-line px-3 py-4 sm:px-4 lg:flex-row lg:items-center">
             <Link href={`/dashboard/inventory/${product.id}?branch=${branchId}&returnTo=${encodeURIComponent(listHref)}`} className="flex min-w-0 flex-1 items-start gap-3 hover:text-accent">
@@ -76,7 +93,7 @@ export function InventoryBoard({ view, imageUrls, stats, monthLabel, currency, i
               </span>
               <span className="flex shrink-0 flex-col items-end gap-1"><strong className="font-display text-[18px]">{product.current_stock}</strong><span className="text-[10px] text-mute">on hand</span><span className="text-[10px] text-mute">{product.sellable_stock} sellable</span></span>
             </Link>
-            <div className="flex gap-2 pl-14 lg:pl-0"><SaleSheet product={product} size="sm" />{isOwner ? <PurchaseSheet product={product} size="sm" /> : null}</div>
+            <div className="flex gap-2 pl-14 lg:pl-0"><SellButton product={product} size="sm" />{isOwner ? <PurchaseSheet product={product} size="sm" /> : null}</div>
           </div>;
         })}
       </div>

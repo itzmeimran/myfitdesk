@@ -275,6 +275,7 @@ export function buildMessageFunnel(stats: MonthlyMessageStats, opts: { deliveryT
 export const CREDIT_USAGE_LABEL: Record<string, string> = {
   cron_reminder: "Expiry reminders",
   auto_receipt: "Payment receipts",
+  auto_invoice: "Product invoices",
   bulk: "Broadcasts",
   single: "Manual messages",
   owner_notification: "Owner alerts",

@@ -21,6 +21,7 @@ export const ORIGIN_LABEL: Record<WhatsAppMessageRow["origin"], string> = {
   bulk: "Bulk campaign",
   cron_reminder: "Membership expiry",
   auto_receipt: "Payment receipt",
+  auto_invoice: "Product invoice",
   owner_notification: "Owner automation",
   webhook_inbound: "Inbound",
 };
@@ -48,6 +49,7 @@ export const ORIGIN_FILTER_OPTIONS: { value: WhatsAppMessageRow["origin"] | "all
   { value: "bulk", label: "Bulk campaign" },
   { value: "cron_reminder", label: "Membership expiry" },
   { value: "auto_receipt", label: "Payment receipt" },
+  { value: "auto_invoice", label: "Product invoice" },
   { value: "owner_notification", label: "Owner automation" },
   { value: "webhook_inbound", label: "Inbound" },
 ];

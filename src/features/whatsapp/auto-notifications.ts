@@ -4,7 +4,14 @@ import type { Database } from "@/core/db/database.types";
 import { formatMinor } from "@/core/money/format";
 import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
 import { getWhatsAppCreditRate, getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
-import { dispatchQueuedWhatsAppMessage, enqueueAutoReceipt, type QueuedMessageRow } from "@/features/whatsapp/queue";
+import {
+  dispatchQueuedWhatsAppMessage,
+  enqueueAutoInvoice,
+  enqueueAutoReceipt,
+  type QueuedMessageRow,
+} from "@/features/whatsapp/queue";
+import { getInvoiceAutomationEnabled } from "@/features/whatsapp/queries";
+import { WHATSAPP_TEMPLATES } from "@/features/whatsapp/templates";
 import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
 
 /**
@@ -260,6 +267,107 @@ export async function sendAutoPaymentReceipt(
       } else {
         return { outcome: "queued" };
       }
+    }
+    return { outcome: "failed", error };
+  }
+}
+
+export type AutoInvoiceOutcome =
+  | { outcome: "sent"; messageId: string }
+  | { outcome: "queued" }
+  | { outcome: "duplicate" }
+  | { outcome: "skipped"; reason: AutoInvoiceSkipReason }
+  | { outcome: "failed"; error: string };
+
+export type AutoInvoiceSkipReason =
+  | AutoNotificationBlockedReason
+  /** Automatic WhatsApp is on, but the gym has switched invoices off. */
+  | "invoices_off"
+  | "invoice_not_found"
+  /** The sale recorded no number to send it to — the normal case for a walk-in who didn't give one. */
+  | "no_phone";
+
+/**
+ * Sends the product-sale invoice (the PDF) to the customer on WhatsApp, if
+ * this gym has automatic WhatsApp on, has invoices switched on, can pay for it
+ * and the sale recorded a phone number.
+ *
+ * The invoice twin of sendAutoPaymentReceipt, with the same contract: a plain
+ * module that takes whichever client the caller holds, **never throws** (it is
+ * scheduled with `after()` from a sale that has already committed — a WhatsApp
+ * problem must never touch the sale), and is idempotent through the database
+ * (the unique index on (organization_id, invoice_id) where origin =
+ * 'auto_invoice'), not through a check here. The message goes out through the
+ * approved `inventory_purchase_receipt` template with the invoice PDF as its
+ * header; the PDF is rendered at dispatch (see invoice-whatsapp.ts).
+ */
+export async function sendAutoInvoice(
+  supabase: SupabaseClient<Database>,
+  params: { organizationId: string; gymName: string; invoiceId: string },
+): Promise<AutoInvoiceOutcome> {
+  let claimedMessageId: string | null = null;
+  try {
+    const state = await resolveAutoNotificationState(supabase, params.organizationId);
+    if (!state.enabled) return { outcome: "skipped", reason: state.reason };
+    if (!(await getInvoiceAutomationEnabled(supabase, params.organizationId))) {
+      return { outcome: "skipped", reason: "invoices_off" };
+    }
+
+    const { data: invoice } = await supabase
+      .from("inventory_invoices")
+      .select("member_id, customer_phone, invoice_number")
+      .eq("organization_id", params.organizationId)
+      .eq("id", params.invoiceId)
+      .maybeSingle();
+    if (!invoice) return { outcome: "skipped", reason: "invoice_not_found" };
+    if (!invoice.customer_phone) return { outcome: "skipped", reason: "no_phone" };
+
+    const variables = [invoice.invoice_number, params.gymName];
+    const enqueued = await enqueueAutoInvoice(supabase, {
+      organizationId: params.organizationId,
+      memberId: invoice.member_id,
+      invoiceId: params.invoiceId,
+      phoneNumberE164: invoice.customer_phone,
+      variables,
+    });
+    if (enqueued.outcome === "duplicate") return { outcome: "duplicate" };
+    if (enqueued.outcome === "error") return { outcome: "failed", error: enqueued.error };
+    claimedMessageId = enqueued.messageId;
+
+    // Dispatched once inline so the invoice arrives while the customer is still
+    // at the desk; a transient failure is left to the durable queue rather than
+    // retried here (an ambiguous failure retried immediately is how one invoice
+    // becomes two — the row id in Meta's callback data lets the webhook settle it).
+    const templateDef = WHATSAPP_TEMPLATES.inventory_invoice;
+    const row: QueuedMessageRow = {
+      id: enqueued.messageId,
+      organization_id: params.organizationId,
+      member_id: invoice.member_id,
+      invoice_id: params.invoiceId,
+      phone_number_e164: invoice.customer_phone,
+      template_name: templateDef.name,
+      template_key: "inventory_invoice",
+      category: templateDef.category,
+      origin: "auto_invoice",
+      attempts: 0,
+      max_attempts: 5,
+      payload: { variables },
+    };
+    const dispatched = await dispatchQueuedWhatsAppMessage(supabase, row);
+    if (dispatched.outcome === "sent") return { outcome: "sent", messageId: dispatched.messageId };
+    if (dispatched.outcome === "skipped") return { outcome: "skipped", reason: "no_credits" };
+    if (dispatched.outcome === "failed") return { outcome: "failed", error: dispatched.error };
+    return { outcome: "queued" };
+  } catch (err) {
+    const error = err instanceof Error ? err.message : "Couldn't send the WhatsApp invoice.";
+    if (claimedMessageId) {
+      const { error: releaseError } = await supabase
+        .from("whatsapp_messages")
+        .update({ status: "queued", locked_at: null, next_attempt_at: new Date().toISOString(), error_message: error })
+        .eq("id", claimedMessageId)
+        .eq("status", "processing");
+      if (!releaseError) return { outcome: "queued" };
+      console.error("Couldn't release an interrupted WhatsApp invoice for retry", releaseError.message);
     }
     return { outcome: "failed", error };
   }

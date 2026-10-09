@@ -99,7 +99,7 @@ export type WhatsAppMessageRow = {
   templateName: string | null;
   category: "utility" | "marketing" | "authentication";
   status: "queued" | "processing" | "sent" | "delivered" | "read" | "failed" | "skipped";
-  origin: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "owner_notification" | "webhook_inbound";
+  origin: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "auto_invoice" | "owner_notification" | "webhook_inbound";
   recipientRole: string | null;
   notificationType: string | null;
   createdAt: string;
@@ -640,4 +640,42 @@ export async function listAutoReceiptStatuses(
     if (row.payment_id) out.set(row.payment_id, row.status as AutoReceiptStatus);
   }
   return out;
+}
+
+/**
+ * Whether automatic product-sale invoices are switched on for this gym
+ * (`whatsapp_integrations.invoice_enabled`, migration 0111). Read on its own
+ * rather than added to the integration summary's select list: a deployment
+ * that has not applied 0111 yet would otherwise lose the whole summary (and
+ * every WhatsApp screen with it) over one missing column. Missing column or
+ * row means "on" — the same default the migration gives.
+ */
+export async function getInvoiceAutomationEnabled(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("whatsapp_integrations")
+    .select("invoice_enabled")
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  if (error) return true;
+  return data?.invoice_enabled ?? true;
+}
+
+/** When the last automatic invoice message was created, for the Automations tab. */
+export async function getLastAutoInvoiceAt(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+): Promise<string | null> {
+  const { data, error } = await supabase
+    .from("whatsapp_messages")
+    .select("created_at")
+    .eq("organization_id", organizationId)
+    .eq("origin", "auto_invoice")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) return null;
+  return data?.created_at ?? null;
 }

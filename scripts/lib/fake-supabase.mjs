@@ -230,6 +230,24 @@ class Query {
           });
         }
       }
+      if (this.table === "whatsapp_messages" && row.origin === "auto_invoice" && row.invoice_id != null) {
+        // Mirrors whatsapp_messages_auto_invoice_uq (migration 0111): one
+        // automatic WhatsApp invoice per product-sale invoice, however many
+        // times the sale path or a retry tries to create one.
+        const clash = table.find(
+          (existing) =>
+            existing.origin === "auto_invoice" &&
+            existing.status !== "skipped" &&
+            existing.organization_id === row.organization_id &&
+            existing.invoice_id === row.invoice_id,
+        );
+        if (clash) {
+          return new Result(null, {
+            code: "23505",
+            message: 'duplicate key value violates unique constraint "whatsapp_messages_auto_invoice_uq"',
+          });
+        }
+      }
       if (this.table === "member_subscriptions") {
         row.status ??= "active";
         // Since migration 0067 a term belongs to a plan group, and

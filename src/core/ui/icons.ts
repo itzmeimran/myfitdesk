@@ -108,6 +108,7 @@ export {
   LuRefreshCw as RefreshIcon,
   LuCopy as CopyIcon,
   LuShare2 as ShareIcon,
+  LuPrinter as PrintIcon,
   LuImagePlus as UploadImageIcon,
   LuCamera as CameraIcon,
 
@@ -122,6 +123,9 @@ export {
   LuCreditCard as CardIcon,
   LuPaperclip as PaperclipIcon,
   LuReceipt as ReceiptIcon,
+  LuUndo2 as ReturnIcon,
+  LuList as ListViewIcon,
+  LuLayoutGrid as CardViewIcon,
   LuBanknote as CashIcon,
   LuCalendarPlus as RenewIcon,
   LuLink as PaymentLinkIcon,

@@ -1044,6 +1044,8 @@ export type Database = {
           auto_notifications_enabled: boolean;
           expired_reminder_enabled: boolean;
           receipt_enabled: boolean;
+          /** migration 0111 */
+          invoice_enabled: boolean;
           last_webhook_at: string | null;
           last_reminder_scan_at: string | null;
           last_reminder_queued: number | null;
@@ -1071,6 +1073,7 @@ export type Database = {
           auto_notifications_enabled?: boolean;
           expired_reminder_enabled?: boolean;
           receipt_enabled?: boolean;
+          invoice_enabled?: boolean;
           last_webhook_at?: string | null;
           last_reminder_scan_at?: string | null;
           last_reminder_queued?: number | null;
@@ -1186,11 +1189,13 @@ export type Database = {
           credits_used: number;
           failed_meta_message_ids: string[];
           payload: Record<string, unknown> | null;
-          origin: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "owner_notification" | "webhook_inbound";
+          origin: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "auto_invoice" | "owner_notification" | "webhook_inbound";
           reminder_due_date: string | null;
           reminder_offset_days: number | null;
           subscription_id: string | null;
           payment_id: string | null;
+          /** migration 0111 — the product-sale invoice an auto_invoice row delivers. */
+          invoice_id: string | null;
           failed_at: string | null;
           /** migration 0075 — which number actually sent this message. Null
            * for a pre-0075 row or one that never reached a send attempt. */
@@ -1232,11 +1237,12 @@ export type Database = {
           credits_used?: number;
           failed_meta_message_ids?: string[];
           payload?: Record<string, unknown> | null;
-          origin?: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "owner_notification" | "webhook_inbound";
+          origin?: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "auto_invoice" | "owner_notification" | "webhook_inbound";
           reminder_due_date?: string | null;
           reminder_offset_days?: number | null;
           subscription_id?: string | null;
           payment_id?: string | null;
+          invoice_id?: string | null;
           failed_at?: string | null;
           sender_mode?: "own_waba" | "managed" | null;
           template_key?: string | null;
@@ -1784,6 +1790,58 @@ export type Database = {
       /** migration 0058 — insert-only from record_inventory_sale.
        * unit_cost_minor/total_cost_minor are the COGS snapshot taken at the
        * moment of sale (moving average cost), never recomputed later. */
+      /** migration 0110 — one header per customer transaction; each cart line is
+       * an inventory_sales row pointing back at it. Written only by
+       * record_inventory_invoice (no client insert/update/delete policy). */
+      inventory_invoices: {
+        Row: {
+          id: string;
+          organization_id: string;
+          branch_id: string;
+          invoice_number: string;
+          member_id: string | null;
+          customer_name: string | null;
+          customer_code: string | null;
+          customer_phone: string | null;
+          payment_method: "cash" | "upi" | "card" | "bank_transfer" | "cheque";
+          sale_date: string;
+          notes: string | null;
+          subtotal_minor: number;
+          discount_minor: number;
+          base_amount_minor: number;
+          gst_amount_minor: number;
+          total_minor: number;
+          currency: string;
+          idempotency_key: string | null;
+          request_payload: Json | null;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          branch_id: string;
+          invoice_number: string;
+          member_id?: string | null;
+          customer_name?: string | null;
+          customer_code?: string | null;
+          customer_phone?: string | null;
+          payment_method: "cash" | "upi" | "card" | "bank_transfer" | "cheque";
+          sale_date: string;
+          notes?: string | null;
+          subtotal_minor?: number;
+          discount_minor?: number;
+          base_amount_minor?: number;
+          gst_amount_minor?: number;
+          total_minor?: number;
+          currency?: string;
+          idempotency_key?: string | null;
+          request_payload?: Json | null;
+          created_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["inventory_invoices"]["Insert"]>;
+        Relationships: [];
+      };
       inventory_sales: {
         Row: {
           id: string;
@@ -1805,6 +1863,8 @@ export type Database = {
           sale_date: string;
           notes: string | null;
           idempotency_key: string | null;
+          /** migration 0110 — the invoice this line belongs to. */
+          invoice_id: string | null;
           created_by: string | null;
           created_at: string;
         };
@@ -1828,6 +1888,7 @@ export type Database = {
           sale_date?: string;
           notes?: string | null;
           idempotency_key?: string | null;
+          invoice_id?: string | null;
           created_by?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["inventory_sales"]["Insert"]>;
@@ -2665,6 +2726,24 @@ export type Database = {
       /** migration 0058 — owner or staff (matches payments_insert's own
        * rule). Refuses with errcode 23514 if p_quantity exceeds current
        * stock. Returns the new sale's id. */
+      /** migration 0110 — one invoice, many lines, one transaction. p_lines is a
+       * JSON array of { product_id, quantity, unit_price_minor, discount_minor,
+       * gst_percent }. Returns the invoice id. */
+      record_inventory_invoice: {
+        Args: {
+          p_organization_id: string;
+          p_branch_id: string;
+          p_member_id: string | null;
+          p_customer_name: string | null;
+          p_customer_phone: string | null;
+          p_payment_method: string;
+          p_sale_date: string | null;
+          p_notes: string | null;
+          p_lines: Json;
+          p_idempotency_key: string;
+        };
+        Returns: string;
+      };
       record_inventory_sale: {
         Args: {
           p_organization_id: string;

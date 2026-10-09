@@ -10,6 +10,7 @@ import {
   MetaGraphError,
   sendNamedTemplateMessage,
   sendTemplateMessage,
+  templateHasDocumentHeader,
   templateHasImageHeader,
   type WhatsAppTemplateMetadata,
 } from "@/features/whatsapp/server/graph-client";
@@ -20,6 +21,7 @@ import { isMissingFunctionError } from "@/core/db/missing-table";
 import { ensureManagedWebhookSubscription, resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
 import { resolveTemplatePayload } from "@/features/whatsapp/messaging-service";
 import { buildPaymentReceiptSend } from "@/features/whatsapp/payment-receipt-image";
+import { buildInventoryInvoiceSend } from "@/features/whatsapp/invoice-whatsapp";
 import { findManagedMappingForInternalKey } from "@/features/whatsapp/meta-managed-templates";
 import {
   dispatchOwnerNotificationToMeta,
@@ -64,6 +66,9 @@ export type QueuedMessageRow = {
    * body variables at dispatch time (see the `resolved.headerImage`
    * branch below) — never used for any other template. */
   payment_id?: string | null;
+  /** The product-sale invoice this row delivers — only ever set on an
+   * `origin: 'auto_invoice'` row (see invoice-whatsapp.ts). */
+  invoice_id?: string | null;
   subscription_id?: string | null;
   phone_number_e164: string;
   template_name: string | null;
@@ -80,7 +85,7 @@ export type QueuedMessageRow = {
   payload: Record<string, unknown> | null;
   bulk_run_id?: string | null;
   bulk_recipient_id?: string | null;
-  origin?: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "owner_notification" | "webhook_inbound";
+  origin?: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "auto_invoice" | "owner_notification" | "webhook_inbound";
   recipient_user_id?: string | null;
   notification_type?: string | null;
   scheduled_for?: string | null;
@@ -423,6 +428,18 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
     }
   }
 
+  if (row.origin === "auto_invoice") {
+    if (!row.invoice_id) return skip("Invoice is missing; nothing was sent.");
+    const { data: invoice, error: invoiceError } = await supabase
+      .from("inventory_invoices")
+      .select("id")
+      .eq("organization_id", row.organization_id)
+      .eq("id", row.invoice_id)
+      .maybeSingle();
+    if (invoiceError) return retry("Couldn't recheck the invoice before sending it.", null);
+    if (!invoice) return skip("The invoice no longer exists; nothing was sent.");
+  }
+
   if (row.origin === "cron_reminder" && row.subscription_id) {
     const { data: subscription, error: subscriptionError } = await supabase
       .from("member_subscriptions")
@@ -441,6 +458,9 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
   // WABA while a reminder is still queued).
   const sender = await resolveWhatsAppSender(supabase, row.organization_id);
   if (sender.mode === "none") return fail(sender.reason);
+  if (row.origin === "auto_invoice" && sender.mode !== "managed") {
+    return skip("Automatic invoices are sent from MyFitDesk's WhatsApp number, not a gym's own number.");
+  }
   try {
     await ensureManagedWebhookSubscription(sender, supabase);
   } catch (error) {
@@ -483,6 +503,7 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
         positionalValues: broadcastTemplate.positionalValues ?? null,
         namedValues: broadcastTemplate.namedVariables ?? null,
         headerImage: undefined,
+        headerDocument: undefined,
       }
     : resolveTemplatePayload(templateKey as WhatsAppTemplateKey, sender, {
         variables: rawVariables,
@@ -575,6 +596,24 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
       }
     }
 
+    if (resolved.headerDocument === "inventory_invoice") {
+      if (sender.mode !== "managed" || !sender.wabaId) {
+        throw new MetaGraphError("The managed WhatsApp WABA ID isn't configured for invoice templates.");
+      }
+      liveTemplate = await getWhatsAppTemplateMetadata({
+        wabaId: sender.wabaId,
+        accessToken: sender.accessToken,
+        templateName: resolved.metaTemplateName,
+        preferredLanguage: resolved.metaLanguage,
+      });
+      if (!templateHasDocumentHeader(liveTemplate)) {
+        throw new MetaGraphError(
+          "The approved inventory_purchase_receipt template does not have the PDF header this send requires.",
+          132018,
+        );
+      }
+    }
+
     // Transient retries reuse the outstanding debit. A manual retry after a
     // terminal failure/refund creates a new debit. Always ask the database,
     // rather than inferring whether payment exists from the attempt count.
@@ -636,6 +675,44 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
       }
     }
 
+    let headerDocument: { id: string; filename: string } | undefined;
+    if (resolved.headerDocument === "inventory_invoice") {
+      if (!row.invoice_id) return fail("This invoice message has no invoice to send.");
+      const built = await buildInventoryInvoiceSend(supabase, {
+        organizationId: row.organization_id,
+        invoiceId: row.invoice_id,
+        phoneNumberId: sender.phoneNumberId,
+        accessToken: sender.accessToken,
+      });
+      if (!built) return fail("Couldn't find the invoice this message is for.");
+      headerDocument = { id: built.mediaId, filename: built.filename };
+      namedValues = built.namedVariables;
+
+      if (liveTemplate?.parameterFormat === "named") {
+        const expectedNames = getTemplateBodyParameterNames(liveTemplate);
+        const missing = expectedNames.filter((name) => !(name in built.namedVariables));
+        if (missing.length > 0) {
+          throw new MetaGraphError(`The approved invoice template requires unsupported variables: ${missing.join(", ")}.`, 132018);
+        }
+        // Only the live BODY's own parameters go out; a count mismatch is Meta error 132000.
+        namedValues = Object.fromEntries(expectedNames.map((name) => [name, built.namedVariables[name]]));
+        positionalValues = null;
+        parameterFormat = "named";
+      } else if (liveTemplate) {
+        const expectedCount = getTemplateBodyParameterCount(liveTemplate);
+        const configuredOrder = findManagedMappingForInternalKey(templateKey as WhatsAppTemplateKey)?.namedParameters ?? [];
+        if (configuredOrder.length < expectedCount) {
+          throw new MetaGraphError(
+            `The approved invoice template expects ${expectedCount} body variables, but only ${configuredOrder.length} are configured.`,
+            132000,
+          );
+        }
+        positionalValues = configuredOrder.slice(0, expectedCount).map((name) => built.namedVariables[name] ?? "—");
+        namedValues = null;
+        parameterFormat = "positional";
+      }
+    }
+
     const result =
       parameterFormat === "named" && namedValues
         ? await sendNamedTemplateMessage({
@@ -646,6 +723,7 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
             languageCode,
             namedParameters: namedValues,
             headerImageId,
+            headerDocument,
             bizOpaqueCallbackData: row.id,
           })
         : await sendTemplateMessage({
@@ -656,6 +734,7 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
             languageCode,
             bodyParameters: positionalValues ?? [],
             headerImageId,
+            headerDocument,
             bizOpaqueCallbackData: row.id,
           });
 
@@ -805,13 +884,14 @@ export type EnqueueReminderInput = {
   reminderDueDate: string;
   /** Which rung of the reminder this is. Positive = days BEFORE expiry (the
    * ladder: 3 = "expires in 3 days", 2, then 1). Negative = days AFTER
-   * expiry (0073's single "membership expired" message). Never 0. */
+   * expiry (0073's "membership expired" message). 0 = the expiry day itself
+   * (the "expired today" notice). */
   offsetDays: number;
   /** Defaults to the before-expiry ladder's own template. 0073's
    * post-expiry message passes "membership_expired" instead — same queue,
    * same dedupe key shape, just a different template and a negative
    * offsetDays. */
-  templateKey?: "membership_expiry" | "membership_expired";
+  templateKey?: "membership_expiry" | "membership_expired" | "membership_expired_today";
   variables: string[];
   /** NAMED values for the managed-WABA mapping of this template (see
    * meta-managed-templates.ts), stored alongside `variables` so a dispatch
@@ -934,5 +1014,60 @@ export async function enqueueAutoReceipt(
     return { outcome: "error", error: error.message };
   }
   if (!data?.id) return { outcome: "error", error: "The receipt message row wasn't created." };
+  return { outcome: "queued", messageId: data.id };
+}
+
+export type EnqueueInvoiceInput = {
+  organizationId: string;
+  /** The member the invoice was sold to, when there is one — lets dispatch
+   * re-check opt-out and archived status. Null for a walk-in. */
+  memberId: string | null;
+  invoiceId: string;
+  phoneNumberE164: string;
+  variables: string[];
+};
+
+export type EnqueueInvoiceOutcome =
+  | { outcome: "queued"; messageId: string }
+  | { outcome: "duplicate" }
+  | { outcome: "error"; error: string };
+
+/**
+ * Claims the dedupe key for one automatic invoice message and queues it —
+ * `(organization_id, invoice_id) where origin='auto_invoice'` (migration 0111),
+ * the same database-level guarantee the payment receipt has per payment. The
+ * row is inserted already claimed ('processing') because the caller dispatches
+ * it inline; see enqueueAutoReceipt for why.
+ */
+export async function enqueueAutoInvoice(
+  supabase: Client,
+  input: EnqueueInvoiceInput,
+): Promise<EnqueueInvoiceOutcome> {
+  const templateDef = WHATSAPP_TEMPLATES.inventory_invoice;
+  const { data, error } = await supabase
+    .from("whatsapp_messages")
+    .insert({
+      organization_id: input.organizationId,
+      member_id: input.memberId,
+      invoice_id: input.invoiceId,
+      phone_number_e164: input.phoneNumberE164,
+      template_name: templateDef.name,
+      template_key: "inventory_invoice",
+      message_type: "template",
+      status: "processing",
+      locked_at: new Date().toISOString(),
+      category: templateDef.category,
+      origin: "auto_invoice",
+      payload: { variables: input.variables },
+      max_attempts: 5,
+    })
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    if (error.code === "23505") return { outcome: "duplicate" };
+    return { outcome: "error", error: error.message };
+  }
+  if (!data?.id) return { outcome: "error", error: "The invoice message row wasn't created." };
   return { outcome: "queued", messageId: data.id };
 }

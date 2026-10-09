@@ -79,11 +79,31 @@ export type ManagedTemplateMapping = {
    * the whole registry that needs one, and a generic mechanism would be
    * speculative for templates that don't exist yet. */
   headerImage?: "payment_receipt";
+  /** Set when the approved template has a DOCUMENT (PDF) header. Same idea as
+   * `headerImage`: a narrow marker for the one template that needs it, the
+   * product-sale invoice (`invoice-whatsapp.ts` renders and uploads the PDF). */
+  headerDocument?: "inventory_invoice";
   /** One line, human-readable, for the admin "template status" list. */
   description: string;
 };
 
 export const MANAGED_TEMPLATE_CATALOG: readonly ManagedTemplateMapping[] = [
+  {
+    // Created by the owner in WhatsApp Manager (Utility, English, PDF header).
+    // Body: "Hi, your invoice {{invoice_number}} is attached. Thank you for
+    // purchasing from {{gym_name}}. We hope to see you again soon!" — so the
+    // two named parameters below are exactly the body's variables. The PDF is
+    // the header, rendered and uploaded per send (invoice-whatsapp.ts).
+    metaTemplateName: "inventory_purchase_receipt",
+    metaCategory: "utility",
+    metaLanguage: "en",
+    status: "approved",
+    parameterFormat: "named",
+    namedParameters: ["invoice_number", "gym_name"],
+    headerDocument: "inventory_invoice",
+    internalKey: "inventory_invoice",
+    description: "Product-sale invoice with the PDF as its header — sends today.",
+  },
   {
     metaTemplateName: "membership_expiry_reminder",
     metaCategory: "utility",
@@ -127,36 +147,46 @@ export const MANAGED_TEMPLATE_CATALOG: readonly ManagedTemplateMapping[] = [
     description: "Payment receipt with the full receipt card as its header image — approved.",
   },
   {
-    // Confirmed approved by the gym owner directly in WhatsApp Manager.
-    // Note this template's date variable is `expired_on`, not `date` —
-    // that's this template's own name for it, independent of the
-    // before-expiry reminder's `date` above.
-    // Same literal name as templates.ts's own WHATSAPP_TEMPLATES.membership_expired
-    // (that one's a gym's-own-WABA fallback name, this one's the real Meta
-    // template on MyFitDesk's managed WABA) — coincidental, not a conflict,
-    // since the two are looked up through entirely separate maps and never
-    // cross-referenced by name.
+    // Replaces the earlier `membership_expired` template (which Meta
+    // classified MARKETING because its body nudged the member to "renew now").
+    // `membership_expired_template` (created 2026-10-09 in WhatsApp Manager)
+    // is a plain lifecycle notice and is classified UTILITY, so it bills at
+    // the utility credit rate. Named variables are unchanged — this template's
+    // date variable is `expired_on`, not `date` as in the before-expiry
+    // reminder above.
     //
-    // Meta's own final classification is MARKETING, not utility — confirmed
-    // directly from WhatsApp Manager's Templates list, the same "trust
-    // Meta's own review over what a name/purpose suggests" call already made
-    // for `gym_timing_change` below. A renewal nudge with a call to action
-    // ("renew now") reads as promotional content to Meta's automated
-    // reviewer even though it's a lifecycle notice, not a discount/offer —
-    // this determines what Meta actually bills the conversation as and what
-    // this app's own credit ledger (whatsapp_credit_rates) charges per send,
-    // and marketing messages are also the category a recipient can opt out
-    // of independently of utility/service messages. Do not change this back
-    // to "utility" without re-confirming the template's live category in
-    // WhatsApp Manager first.
-    metaTemplateName: "membership_expired",
-    metaCategory: "marketing",
+    // Body: "Hi {{name}}, Your {{plan_name}} membership at {{gym_name}}
+    // expired on {{expired_on}}. Please contact {{contact_gym_name}} to renew
+    // and continue enjoying your membership benefits."
+    //
+    // The internal key stays `membership_expired` (templates.ts) — that is the
+    // app's own identifier and is also what a gym's own connected WABA falls
+    // back to; only the managed WABA's Meta-side name changed. Sent one day
+    // after the term's end date (RECENTLY_EXPIRED_DAYS in core/membership/status.ts).
+    metaTemplateName: "membership_expired_template",
+    metaCategory: "utility",
     metaLanguage: "en",
     status: "approved",
     parameterFormat: "named",
     namedParameters: ["name", "plan_name", "gym_name", "expired_on", "contact_gym_name"],
     internalKey: "membership_expired",
-    description: "Membership expired notice — approved, sends today. Meta classifies this MARKETING, not utility.",
+    description: "Membership expired notice — sent one day after expiry. Utility.",
+  },
+  {
+    // Sent on the expiry date itself. Body: "Hi {{name}}, Your membership
+    // {{memberhship_name}} at gym {{gym_name}} is expired today. Please contact
+    // {{contact_gym_name}} to renew and continue enjoying your membership
+    // benifits." — `memberhship_name` is MISSPELLED in Meta, and the Cloud API
+    // matches named parameters by that exact string, so it must stay misspelled
+    // here until the template is re-created in WhatsApp Manager.
+    metaTemplateName: "membership_expired_today",
+    metaCategory: "utility",
+    metaLanguage: "en",
+    status: "approved",
+    parameterFormat: "named",
+    namedParameters: ["name", "memberhship_name", "gym_name", "contact_gym_name"],
+    internalKey: "membership_expired_today",
+    description: "Membership expired notice — sent on the day of expiry. Utility.",
   },
   {
     metaTemplateName: "new_facility_equipment_alert",

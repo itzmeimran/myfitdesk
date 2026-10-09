@@ -185,7 +185,7 @@ await test("3: neither WABA connected nor managed configured -> mode 'none'", as
 
 // ── Meta template mapping layer ─────────────────────────────────────────────
 
-await test("4: every managed template is approved, and the three production mappings have internal keys", async () => {
+await test("4: every managed template is approved, and the production mappings have internal keys", async () => {
   // All 17 are confirmed approved by the gym owner — status no longer
   // discriminates "has real evidence of its variable shape" from "doesn't"
   // (internalKey does that now, see test 5). membership_expiry_reminder,
@@ -193,7 +193,7 @@ await test("4: every managed template is approved, and the three production mapp
   // mappings with confirmed internal counterparts and parameter names.
   assert.equal(MANAGED_TEMPLATE_CATALOG.every((m) => m.status === "approved"), true);
   const withInternalKey = MANAGED_TEMPLATE_CATALOG.filter((m) => m.internalKey !== null);
-  assert.equal(withInternalKey.length, 3);
+  assert.equal(withInternalKey.length, 5);
   const expiry = findManagedMappingForInternalKey("membership_expiry");
   assert.equal(expiry.metaTemplateName, "membership_expiry_reminder");
   assert.deepEqual(expiry.namedParameters, ["name", "plan_name", "gym_name", "date", "contact_gym_name"]);
@@ -202,7 +202,12 @@ await test("4: every managed template is approved, and the three production mapp
   assert.equal(receipt.headerImage, "payment_receipt");
   assert.equal(receipt.namedParameters.length, 10);
   const expired = findManagedMappingForInternalKey("membership_expired");
-  assert.equal(expired.metaTemplateName, "membership_expired");
+  assert.equal(expired.metaTemplateName, "membership_expired_template");
+  assert.equal(expired.metaCategory, "utility");
+  const today = findManagedMappingForInternalKey("membership_expired_today");
+  assert.equal(today.metaTemplateName, "membership_expired_today");
+  assert.equal(today.metaCategory, "utility");
+  assert.deepEqual(today.namedParameters, ["name", "memberhship_name", "gym_name", "contact_gym_name"]);
   assert.deepEqual(expired.namedParameters, ["name", "plan_name", "gym_name", "expired_on", "contact_gym_name"]);
 });
 
