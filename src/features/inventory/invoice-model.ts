@@ -100,15 +100,11 @@ export function saleDateLabel(isoDate: string): string {
   return when.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
-/** The message that goes with a shared invoice. Plain text — no markup that
- * WhatsApp would show literally. */
-export function invoiceShareMessage(view: SaleInvoiceView, totalLabel: string): string {
-  const name = view.customer.name?.trim();
-  return [
-    name ? `Hi ${name},` : "Hi,",
-    `thank you for your purchase at ${view.seller.name}.`,
-    `Your invoice ${view.invoiceNumber} for ${totalLabel} is attached.`,
-  ].join(" ");
+/** The message that goes with a shared invoice: the wording of the approved
+ * `inventory_purchase_receipt` template, so a manual share reads exactly like
+ * the automatic one. Plain text — no markup that WhatsApp would show literally. */
+export function invoiceShareMessage(view: SaleInvoiceView): string {
+  return `Hi, your invoice ${view.invoiceNumber} is attached. Thank you for purchasing from ${view.seller.name}. We hope to see you again soon!`;
 }
 
 /** Digits only, as wa.me wants them; null when there is no usable number. */
