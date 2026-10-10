@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { Button } from "@/components/Button";
 import { useToast } from "@/components/Toast";
-import { formatMinor } from "@/core/money/format";
 import { DownloadIcon, PrintIcon, WhatsAppIcon } from "@/core/ui/icons";
 import { invoiceShareMessage, whatsAppDigits, type SaleInvoiceView } from "../invoice-model";
 
@@ -63,10 +62,13 @@ export function InvoiceActions({ view }: { view: SaleInvoiceView }) {
       const response = await fetch(pdfHref, { credentials: "same-origin" });
       if (!response.ok) throw new Error("fetch failed");
       const blob = await response.blob();
-      const message = invoiceShareMessage(view, formatMinor(view.totalMinor, view.currency));
+      const message = invoiceShareMessage(view);
       const file = new File([blob], fileName, { type: "application/pdf" });
+      const digits = whatsAppDigits(view.customer.phone);
 
-      if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+      // The system share sheet can attach the PDF but cannot choose the
+      // recipient, so it is only used when there is no customer number to open.
+      if (!digits && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
         try {
           await navigator.share({ files: [file], text: message, title: view.invoiceNumber });
           return;
@@ -76,10 +78,11 @@ export function InvoiceActions({ view }: { view: SaleInvoiceView }) {
         }
       }
 
+      // A web page cannot attach a file to a WhatsApp chat, so the PDF is saved
+      // and the customer's chat opens with the message ready; attach and send.
       saveBlob(blob, fileName);
-      const digits = whatsAppDigits(view.customer.phone);
       window.open(`https://wa.me/${digits ?? ""}?text=${encodeURIComponent(message)}`, "_blank", "noopener");
-      toast.success("Invoice downloaded. Attach it in the WhatsApp chat that just opened.");
+      toast.success("Invoice downloaded. Attach it in the WhatsApp chat that just opened, then send.");
     } catch {
       toast.error("Couldn't prepare the invoice. Try again.");
     } finally {
