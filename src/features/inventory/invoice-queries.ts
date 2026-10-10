@@ -88,6 +88,9 @@ export async function getSaleInvoice(
       name: organization.name,
       // Undefined until migration 0112 is applied; treated as no tagline.
       tagline: organization.tagline?.trim() || null,
-      logoUrl: organization.logo_url, addressLines, contactLine },
+      logoUrl: organization.logo_url,
+      addressLines,
+      contactLine,
+    },
   };
 }

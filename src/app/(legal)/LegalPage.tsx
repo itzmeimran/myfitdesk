@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { BrandLockup } from "@/core/brand/BrandLockup";
 
 export const LEGAL_CONTACT_EMAIL = "support@myfitdesk.app";
-export const LEGAL_LAST_UPDATED = "13 September 2026";
+export const LEGAL_LAST_UPDATED = "8 October 2026";
 
 /**
  * Shared shell for the public legal pages (/privacy, /terms, /data-deletion).
