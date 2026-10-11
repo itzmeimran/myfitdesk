@@ -96,7 +96,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
         <SendTestEmailButton />
       </div> : null}
     </SettingsSection>
-    <SettingsSection id="danger" tone="danger" title={isOwner ? "Delete gym" : "Delete account"} description={isOwner ? "Deactivates the gym for you and your team immediately. Data is kept for review before permanent deletion." : "Deactivates your own login immediately. Other gym accounts are unaffected."}>
+    <SettingsSection id="danger" tone="danger" title={isOwner ? "Delete gym" : "Delete account"} description={isOwner ? "Isolates your gym immediately. Restore within 7 days to cancel automatic permanent deletion." : "Deactivates your own login immediately. Other gym accounts are unaffected."}>
       <DeleteAccountSheet isOwner={isOwner} />
     </SettingsSection>
   </div>;

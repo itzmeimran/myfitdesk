@@ -11,8 +11,8 @@ async function handleGET(request: Request) {
     try {
       const ctx = await getSessionContext();
       // Keep the response to what the native session actually consumes.
-      const { email, firstName, lastName, loginPhone, role, organization, branches, billing } = ctx;
-      return mobileJson({ result: { status: "ready", live: { userId, email, firstName, lastName, loginPhone, role, organization, branches, billing } } });
+      const { email, firstName, lastName, loginPhone, role, organization, branches, billing, paymentPermissions } = ctx;
+      return mobileJson({ result: { status: "ready", live: { userId, email, firstName, lastName, loginPhone, role, organization, branches, billing, paymentPermissions } } });
     } catch (cause) {
       if (isRedirectError(cause)) {
         const path = new URL(getURLFromRedirectError(cause), "http://mobile.invalid").pathname;

@@ -42,12 +42,12 @@ export function DeleteAccountSheet({ isOwner }: { isOwner: boolean }) {
         {isOwner ? "Request deletion" : "Delete account"}
       </Button>
 
-      <Sheet open={open} onClose={close} eyebrow="Account" title="Delete account?">
+      <Sheet open={open} onClose={close} eyebrow={isOwner ? "Gym" : "Account"} title={isOwner ? "Delete gym?" : "Delete account?"}>
         {step === 1 ? (
           <div className="flex flex-col gap-3">
             <p className="text-[12.5px] leading-relaxed text-mute">
               {isOwner
-                ? "This deactivates your entire gym account for every staff member, effective immediately. Your data isn't erased right away — it's kept for review before final deletion."
+                ? "This isolates your entire gym immediately. You have 7 days to restore it. After that, the gym's records and uploads are permanently deleted automatically."
                 : "This deactivates your own login, effective immediately. Your gym's other data isn't affected."}
             </p>
             <div className="flex gap-2">
@@ -89,7 +89,7 @@ export function DeleteAccountSheet({ isOwner }: { isOwner: boolean }) {
               <Button variant="secondary" icon={BackIcon} onClick={() => setStep(1)} className="flex-1">
                 Back
               </Button>
-              <Button type="submit" variant="danger" icon={DeleteIcon} pending={pending} pendingLabel="Deleting…" className="flex-[2]">
+              <Button type="submit" variant="danger" icon={DeleteIcon} pending={pending} pendingLabel={isOwner ? "Scheduling deletion…" : "Deactivating…"} className="flex-[2]">
                 Confirm deletion
               </Button>
             </div>

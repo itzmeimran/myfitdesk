@@ -198,6 +198,8 @@ export type DispatchOutcome =
  * row take down the rest.
  */
 export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: QueuedMessageRow): Promise<DispatchOutcome> {
+  const isolation = await supabase.from("organizations").select("deletion_requested_at").eq("id", row.organization_id).maybeSingle();
+  if (isolation.error || !isolation.data || isolation.data.deletion_requested_at) return { outcome: "skipped", error: "Gym access is unavailable or pending deletion.", insufficientCredits: false };
   const attemptNumber = row.attempts + 1;
   const nowIso = new Date().toISOString();
 

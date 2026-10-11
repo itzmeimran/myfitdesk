@@ -23,9 +23,11 @@ import { bulkImportMembers, notifyCsvImportCompleted } from "@/features/members/
 import {
   cancelPendingPayment,
   confirmPayment,
+  getAutoReceiptStatus,
   getRefundImpact,
   recordMemberPayment,
   refundPayment,
+  voidRecordedPayment,
 } from "@/features/payments/actions";
 import {
   getAddMemberOptions,
@@ -86,6 +88,7 @@ import {
   recordAdjustment,
   recordReturn,
   attachPurchaseReceipt,
+  recordInvoiceSale,
   recordPurchase,
   recordSale,
   resolveInventoryReceiptUrls,
@@ -183,6 +186,8 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "inventory.delete": args(deleteProduct),
   "inventory.recordPurchase": formState(recordPurchase, { error: null }),
   "inventory.recordSale": formState(recordSale, { error: null }),
+  // The multi-product cart; the same action as the web, so billing/role checks and the automatic WhatsApp invoice are unchanged.
+  "inventory.recordInvoiceSale": formState(recordInvoiceSale, { error: null }),
   "inventory.recordReturn": formState(recordReturn, { error: null }),
   "inventory.attachPurchaseReceipt": formState(attachPurchaseReceipt, { error: null }),
   "inventory.recordAdjustment": formState(recordAdjustment, { error: null }),
@@ -195,6 +200,9 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "payments.cancelPending": form(cancelPendingPayment),
   "payments.getRefundImpact": args(getRefundImpact),
   "payments.refund": form(refundPayment),
+  // Void keeps the web action's own canVoid permission, billing and audit checks.
+  "payments.void": formState(voidRecordedPayment, { error: null }),
+  "payments.getAutoReceiptStatus": args(getAutoReceiptStatus),
   "payments.searchMembers": args(searchMembersForPayment),
   "payments.listRecentMembers": args(listRecentlyJoinedMembersForPayment),
   "payments.getMemberPaymentContext": args(getMemberPaymentContextForPayment),

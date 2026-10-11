@@ -145,8 +145,8 @@ export type DeleteAccountState = { error: string | null; ok?: boolean };
  * deletion-requested — a soft deactivation, not a hard delete. Verifies
  * the current password by attempting a real sign-in with it (the
  * standard way to re-confirm a password without maintaining a separate
- * hash comparison). Final permanent deletion is a manual platform-owner
- * step, per the requirement not to automate that part.
+ * hash comparison). Shared admin migration 1027 schedules organization
+ * cleanup after 7 days; individual staff deletion remains a separate flow.
  */
 export async function requestAccountDeletion(
   _prev: DeleteAccountState,
@@ -158,24 +158,23 @@ export async function requestAccountDeletion(
   }
 
   const ctx = await getSessionContext();
-  if (!ctx.email) {
-    return { error: "Your account has no email on file — contact support to delete it." };
-  }
-
   const supabase = await createClient();
-  const { error: verifyError } = await supabase.auth.signInWithPassword({
-    email: ctx.email,
-    password: parsed.data.currentPassword,
-  });
+  const { data: { user }, error: userError } = await supabase.auth.getUser();
+  if (userError || user?.id !== ctx.userId) return { error: "Sign in again before requesting deletion." };
+  // Auth can have an internal login email for phone-enrolled owners or staff.
+  // Verify that identifier in an isolated client; ctx.email is contact-only.
+  const verifyError = await verifySettingsPassword(ctx.userId, user.email ?? null, parsed.data.currentPassword);
   if (verifyError) {
-    return { error: "That password doesn't match your account." };
+    return { error: verifyError };
   }
 
   if (ctx.role === "owner") {
     const { error } = await supabase
       .from("organizations")
       .update({ deletion_requested_at: new Date().toISOString() })
-      .eq("id", ctx.organization.id);
+      .eq("id", ctx.organization.id)
+      .select("id")
+      .single();
     if (error) {
       return { error: `Couldn't process this request: ${error.message}` };
     }

@@ -2254,6 +2254,8 @@ export type Database = {
     // empty — omitting them silently collapses every row type to `never`.
     Views: Record<string, never>;
     Functions: {
+      restore_gym_deletion: { Args: { p_organization_id: string }; Returns: undefined };
+      gym_deletion_status: { Args: { p_organization_id: string }; Returns: { requestedAt: string; purgeAfter: string; state: string; canRestore: boolean; hasError: boolean } | null };
       reserve_platform_autopay: { Args: { p_org: string; p_package: string; p_environment: string; p_actor: string }; Returns: BillingOperation };
       prepare_platform_autopay_repricing: { Args: { p_operation: string }; Returns: BillingOperation };
       confirm_platform_pricing_refund: { Args: { p_payment: string; p_provider_payment: string; p_amount: number; p_currency: string }; Returns: undefined };
