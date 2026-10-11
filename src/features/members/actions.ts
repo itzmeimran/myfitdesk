@@ -16,6 +16,8 @@ import { sendTemplateSms } from "@/core/sms/msg91";
 import { sendEmail } from "@/features/email/email.service";
 import { welcomeMemberEmail, gymContactInfoFromOrg } from "@/features/email/templates";
 import { createMemberSchema } from "@/features/members/member-schema";
+import { enrollmentConflictMessage, normalizeEnrollmentId } from "@/features/smart-access/enrollment";
+import { getSmartAccessState } from "@/features/smart-access/queries";
 import { createNotification } from "@/features/notifications/create-notification";
 import { processAvatarImage } from "@/core/storage/process-avatar-image";
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
@@ -91,26 +93,60 @@ export async function createMember(
   const limitError = await planLimitError(supabase, ctx, "members");
   if (limitError) return { error: limitError };
 
-  const { data, error } = await supabase
-    .from("members")
-    .insert({
-      organization_id: ctx.organization.id,
-      branch_id: branchId,
-      first_name: parsed.data.firstName,
-      last_name: parsed.data.lastName || null,
-      phone_e164: phoneE164,
-      email: parsed.data.email || null,
-      gender: parsed.data.gender ?? null,
-    })
-    .select("id")
-    .single();
+  // Optional eSSL enrollment ID (Smart Access). Absent from every form that
+  // doesn't render the field — including the Android app — so those callers
+  // take the unchanged plain insert below.
+  const enrollment = normalizeEnrollmentId(formData.get("esslEnrollmentId"));
+  if (!enrollment.ok) return { error: enrollment.error };
 
-  if (error) {
+  let data: { id: string } | null = null;
+  let error: { code?: string; message: string } | null = null;
+  if (enrollment.value) {
+    const smartAccess = await getSmartAccessState(supabase, ctx.organization.id);
+    if (!smartAccess.active) return { error: "Smart Access isn't active for this gym, so an enrollment ID can't be saved." };
+    // Member + mapping in one database transaction: a duplicate enrollment
+    // ID rolls the member back too, so nothing is half-created.
+    const result = await supabase.rpc("create_member_with_biometric_enrollment", {
+      p_org: ctx.organization.id,
+      p_branch_id: branchId,
+      p_first_name: parsed.data.firstName,
+      p_last_name: parsed.data.lastName || null,
+      p_phone_e164: phoneE164,
+      p_email: parsed.data.email || null,
+      p_gender: parsed.data.gender ?? null,
+      p_enrollment_id: enrollment.value,
+    });
+    if (result.error) {
+      const conflict = enrollmentConflictMessage(result.error);
+      if (conflict) return { error: conflict };
+      error = result.error;
+    } else {
+      data = { id: result.data as string };
+    }
+  } else {
+    const result = await supabase
+      .from("members")
+      .insert({
+        organization_id: ctx.organization.id,
+        branch_id: branchId,
+        first_name: parsed.data.firstName,
+        last_name: parsed.data.lastName || null,
+        phone_e164: phoneE164,
+        email: parsed.data.email || null,
+        gender: parsed.data.gender ?? null,
+      })
+      .select("id")
+      .single();
+    data = result.data;
+    error = result.error;
+  }
+
+  if (error || !data) {
     // 23505 = unique_violation — most likely the per-org phone uniqueness constraint.
-    if (error.code === "23505") {
+    if (error?.code === "23505") {
       return { error: "A member with this phone number already exists." };
     }
-    return { error: `Couldn't add this member: ${error.message}` };
+    return { error: `Couldn't add this member: ${error?.message ?? "unknown error"}` };
   }
 
   revalidatePath("/dashboard/members");

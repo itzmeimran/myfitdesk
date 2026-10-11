@@ -147,6 +147,7 @@ export function AddMemberForm({
   prefillEmail = "",
   prefillGender = null,
   prefillPlanId = "",
+  smartAccessActive = false,
   onCompleted,
   onCancel,
 }: {
@@ -170,6 +171,9 @@ export function AddMemberForm({
    * ignored if it isn't one of this branch's own `plans` (a different
    * branch/group's plan, or one since archived). */
   prefillPlanId?: string;
+  /** Smart Access is active for this gym: show the optional eSSL enrollment
+   * ID field. The server re-checks activation before saving it. */
+  smartAccessActive?: boolean;
   /** Fired once the flow succeeds, with whatever it actually achieved.
    * `paymentRecorded` is false when no plan was available to sell. */
   onCompleted?: (result: AddMemberResult) => void;
@@ -187,6 +191,7 @@ export function AddMemberForm({
   const [phone, setPhone] = useState(prefillPhone);
   const [email, setEmail] = useState(prefillEmail);
   const [gender, setGender] = useState<"male" | "female" | null>(prefillGender);
+  const [esslEnrollmentId, setEsslEnrollmentId] = useState("");
   const [branchId, setBranchId] = useState(defaultBranchId);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
@@ -313,6 +318,7 @@ export function AddMemberForm({
     setPhone("");
     setEmail("");
     setGender(null);
+    setEsslEnrollmentId("");
     setBranchId(defaultBranchId);
     setAvatarFile(null);
     setAvatarPreviewUrl(null);
@@ -373,6 +379,7 @@ export function AddMemberForm({
         fd.set("email", email);
         fd.set("branchId", branchId);
         if (gender) fd.set("gender", gender);
+        if (smartAccessActive && esslEnrollmentId.trim()) fd.set("esslEnrollmentId", esslEnrollmentId);
         const result = await createMember({ error: null }, fd);
         if (result.error || !result.memberId) {
           setError(result.error ?? "Couldn't add this member.");
@@ -551,6 +558,21 @@ export function AddMemberForm({
           ))}
         </div>
       </div>
+      {smartAccessActive ? (
+        <label className="flex flex-col gap-1.5">
+          <FieldLabel optional="optional">eSSL Enrollment ID</FieldLabel>
+          <input
+            value={esslEnrollmentId}
+            onChange={(e) => setEsslEnrollmentId(e.target.value)}
+            inputMode="text"
+            autoComplete="off"
+            maxLength={32}
+            placeholder="e.g. 1042"
+            className={fieldClass(false)}
+          />
+          <span className="text-[10.5px] text-mute">Enter the enrollment ID assigned by your eSSL device.</span>
+        </label>
+      ) : null}
       <div className="flex flex-col gap-1.5">
         <FieldLabel optional="optional">ID card</FieldLabel>
         <button

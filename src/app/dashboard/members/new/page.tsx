@@ -7,6 +7,7 @@ import { listActivePlans } from "@/features/subscriptions/queries";
 import { listStaffDirectory } from "@/features/staff/queries";
 import { realName } from "@/core/text/display-name";
 import { AddMemberForm } from "@/features/members/components/AddMemberForm";
+import { getSmartAccessState } from "@/features/smart-access/queries";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { BackIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
@@ -48,12 +49,13 @@ export default async function NewMemberPage({
   }
 
   const supabase = await createClient();
-  const [plans, staff] = await withTransientRetry(
+  const [plans, staff, smartAccess] = await withTransientRetry(
     supabase,
     (client) =>
       Promise.all([
         listActivePlans(client, ctx.organization.id, ctx.currentBranch!.gym_id),
         listStaffDirectory(client, ctx.organization.id),
+        getSmartAccessState(client, ctx.organization.id),
       ]),
     "dashboard/members/new",
   );
@@ -92,6 +94,7 @@ export default async function NewMemberPage({
         defaultBranchId={ctx.currentBranch.id}
         trainers={trainers}
         branchSuffix={branchSuffix}
+        smartAccessActive={smartAccess.active}
       />
     </div>
   );

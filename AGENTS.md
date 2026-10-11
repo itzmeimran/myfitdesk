@@ -41,6 +41,7 @@ The user confirmed on 2026-10-01 that this repository uses serial migration numb
 - `0110` is assigned to product-sale invoices and multi-line sales (`inventory_invoices`, `record_inventory_invoice`, invoice backfill). Do not reuse it; `0111` depends on it.
 - `0111` is assigned to automatic WhatsApp delivery of a product-sale invoice (`whatsapp_messages.invoice_id`, origin `auto_invoice`, `whatsapp_integrations.invoice_enabled`). Do not reuse it; inspect migrations and apply scripts before allocating further numbers.
 - `0112` is assigned to the optional gym tagline (`organizations.tagline`, max 120 characters). Do not reuse it; inspect migrations and apply scripts before allocating further numbers.
+- `0113` is assigned to Smart Access (eSSL biometric: entitlement flag, enrollment mappings, attendance, requests, sync jobs). Applied to dev and prod 2026-10-11; treat it as frozen and put further changes in a new number. AdminMyFitdesk `1032_smart_access_admin.sql` depends on it. See SMART-ACCESS.md.
 - Update test/documentation references and delivered SQL copies when renaming an unapplied migration. Do not rename already-applied historical migrations or edit remote migration history as part of a naming cleanup.
 - Supabase CLI generates timestamp names by default; rename a newly generated, unapplied file to the repository's serial convention before handing it off. Check prerequisites when a folder contains historical timestamp exceptions.
 
