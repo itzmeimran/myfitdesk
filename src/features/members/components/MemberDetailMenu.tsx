@@ -42,6 +42,7 @@ export function MemberDetailMenu({
   idCardUrl,
   idCardDisplayUrl,
   idCardIsPdf,
+  enrollment = null,
   branchId,
   outstandingMinor,
   currency,
@@ -66,6 +67,8 @@ export function MemberDetailMenu({
    * offered at all. */
   idCardDisplayUrl: string | null;
   idCardIsPdf: boolean;
+  /** Smart Access active → the edit sheet shows the eSSL enrollment ID. */
+  enrollment?: { enrollmentId: string | null } | null;
   branchId: string;
   outstandingMinor: number;
   currency: string;
@@ -258,6 +261,7 @@ export function MemberDetailMenu({
           whatsappOptOut={whatsappOptOut}
           avatarUrl={avatarUrl}
           idCardUrl={idCardUrl}
+          enrollment={enrollment}
           hideTrigger
           open={dialog === "edit"}
           onOpenChange={(v) => setDialog(v ? "edit" : null)}

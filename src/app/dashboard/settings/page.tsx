@@ -57,7 +57,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <SettingsSection id="communication" title="Connections" description="Managed in their own pages.">
         <div className="flex flex-col">
           {ownerData ? <WhatsAppSettingsCard status={ownerData.status} creditBalance={ownerData.credits?.balance ?? null} /> : null}
-          {[["billing", "Subscription"], ["staff", "Team & roles"], ["branches", "Branches"]].map(([route, label]) => (
+          {[["billing", "Subscription"], ["smart-access", "Smart Access"], ["staff", "Team & roles"], ["branches", "Branches"]].map(([route, label]) => (
             <Link key={route} href={`/dashboard/${route}`} className={row}>
               <span>{label}</span>
               <span aria-hidden className="text-mute">→</span>

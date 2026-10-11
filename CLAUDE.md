@@ -58,6 +58,13 @@ business rules it implements, the activity tracker (all complete), and the five 
 with live database access should verify first. Read it before touching renewal placement,
 `recordPaymentCore`, or the payment/refund forms.
 
+Smart Access (eSSL biometric enrollment IDs, attendance calendar, activation workflow,
+connector webhook, sync scaffolding) has its own working document, [SMART-ACCESS.md](SMART-ACCESS.md):
+entitlement vs activation, the tables and RLS, the attendance classification rules, the
+downgrade/door decision, the connector contract, and what is left for live eSSL. Migration
+`0113` (applied to dev and prod 2026-10-11) plus AdminMyFitdesk `1032`. **No device command
+is ever sent yet**; the eSSL adapter has `liveAccessSync: false`.
+
 WhatsApp (Meta Cloud API + Embedded Signup) has its own working document,
 [WHATSAPP-INTEGRATION.md](WHATSAPP-INTEGRATION.md) — the 2026-09-12 audit, the 2026-09-12
 remediation pass (migrations `0063`/`0064`: the cron's credit authorization, a queue claim that

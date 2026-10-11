@@ -150,6 +150,10 @@ export {
   LuCheckCheck as DoubleCheckIcon,
   LuCircleAlert as FailedIcon,
   LuInfo as InfoIcon,
+
+  // Smart Access (biometric)
+  LuFingerprint as BiometricIcon,
+  LuUnlink as UnlinkIcon,
 } from "react-icons/lu";
 
 // Gender symbols use the same 24px, rounded 2px strokes as the Lucide icons.

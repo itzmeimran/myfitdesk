@@ -9,6 +9,7 @@ import { resolveWhatsAppTab } from "@/features/whatsapp/tab-nav";
 import { startOfZonedDayUtcIso } from "@/core/dates/timezone";
 import { addDaysIso, todayIsoInTimeZone } from "@/core/membership/status";
 import { loadBulkMessagesData } from "@/features/whatsapp/components/tabs/BulkMessagesTab";
+import { resolveWhatsAppHistoryPageSize } from "@/features/preferences/whatsapp-page-size";
 
 async function handleGET(request: Request) {
   return withMobileAuth(request, async () => {
@@ -33,7 +34,7 @@ async function handleGET(request: Request) {
         const result = await listWhatsAppMessagePage(await createClient(), ctx.organization.id, {
           status, fromInstant: startOfZonedDayUtcIso(date, timezone),
           toInstant: startOfZonedDayUtcIso(addDaysIso(date, 1), timezone),
-        }, page, 25);
+        }, page, resolveWhatsAppHistoryPageSize(ctx.preferences.whatsappHistoryPageSize));
         return mobileJson({ result: { ...result, date, today, timezone } });
       }
       if (!ctx.currentBranch) return mobileError(422, "failed", "Choose a branch to send broadcasts for.");

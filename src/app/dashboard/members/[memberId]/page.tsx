@@ -31,6 +31,9 @@ import { TransferMemberSheet } from "@/features/members/components/TransferMembe
 import { EnrolledClassesSection } from "@/features/members/components/EnrolledClassesSection";
 import { MemberPurchaseHistory } from "@/features/members/components/MemberPurchaseHistory";
 import { MemberValueSummary } from "@/features/members/components/MemberValueSummary";
+import { getMemberEnrollmentId, getSmartAccessState } from "@/features/smart-access/queries";
+import { getMemberAttendance } from "@/features/smart-access/actions";
+import { AttendanceSection } from "@/features/smart-access/components/AttendanceSection";
 import { formatMinor } from "@/core/money/format";
 import { formatE164ForDisplay } from "@/core/phone/normalize";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
@@ -260,6 +263,12 @@ export default async function MemberDetailPage({
   // Server-resolved, exactly as on the Payments screen: whether this gym has
   // automatic WhatsApp receipts available at all, and what happened to each
   // of these payments' own receipt.
+  // Smart Access (0113): only an ACTIVE gym gets enrollment controls and the
+  // attendance calendar. RLS enforces the same gate on the rows themselves.
+  const smartAccess = await getSmartAccessState(supabase, ctx.organization.id);
+  const [enrollmentId, initialAttendance] = smartAccess.active
+    ? await Promise.all([getMemberEnrollmentId(supabase, member.id), getMemberAttendance(member.id, null, null)])
+    : [null, null];
   const [autoWhatsApp, autoReceiptStatuses] = await withTransientRetry(
     supabase,
     (client) =>
@@ -374,6 +383,7 @@ export default async function MemberDetailPage({
               currentSubscriptionStatus={currentSub?.status ?? null}
               isExpired={membershipStatus === "Expired"}
               defaultOpenEdit={sp.edit === "1"}
+              enrollment={smartAccess.active ? { enrollmentId } : null}
             />
           </div>
         </div>
@@ -533,6 +543,15 @@ export default async function MemberDetailPage({
           </IdCardViewer>
         ) : null}
       </div>
+
+      {smartAccess.active ? (
+        <AttendanceSection
+          memberId={member.id}
+          todayIso={initialAttendance?.todayIso ?? todayIso}
+          weekStart={ctx.organization.week_start}
+          initial={initialAttendance?.attendance ?? null}
+        />
+      ) : null}
 
       <EnrolledClassesSection
         subscriptions={subscriptions}

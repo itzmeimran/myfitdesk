@@ -440,6 +440,8 @@ export type Database = {
           // Plans system — see plans/plan_features/plan_offers below.
           plan_id: string | null;
           is_purchasable: boolean;
+          /** Migration 0113. Set only by platform admins. */
+          includes_smart_access: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -2249,11 +2251,136 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["lead_activities"]["Insert"]>;
         Relationships: [];
       };
+      // Migration 0113 — Smart Access (eSSL). Gym clients can write only
+      // member_biometric_enrollments; everything else is read-only or
+      // service-role / platform-admin only.
+      biometric_integrations: {
+        Row: {
+          id: string;
+          organization_id: string;
+          provider: "essl";
+          integration_name: string;
+          configuration_status: "pending_setup" | "configuring" | "connected" | "verified" | "failed" | "suspended";
+          is_enabled: boolean;
+          last_successful_sync_at: string | null;
+          last_sync_error: string | null;
+          last_event_received_at: string | null;
+          activated_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: { organization_id: string; provider?: "essl"; integration_name?: string };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      biometric_integration_credentials: {
+        Row: { integration_id: string; organization_id: string; token_hash: string; token_hint: string; issued_by: string | null; issued_at: string };
+        Insert: { integration_id: string; organization_id: string; token_hash: string; token_hint: string; issued_by?: string | null };
+        Update: Partial<{ token_hash: string; token_hint: string }>;
+        Relationships: [];
+      };
+      biometric_tracking_periods: {
+        Row: { id: string; organization_id: string; integration_id: string; started_at: string; ended_at: string | null };
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      smart_access_requests: {
+        Row: {
+          id: string;
+          organization_id: string;
+          requested_by: string;
+          status: "pending" | "approved" | "rejected" | "cancelled";
+          owner_note: string | null;
+          requested_at: string;
+          reviewed_by: string | null;
+          reviewed_at: string | null;
+          rejection_reason: string | null;
+          admin_notes: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      member_biometric_enrollments: {
+        Row: {
+          id: string;
+          organization_id: string;
+          member_id: string;
+          integration_id: string;
+          essl_enrollment_id: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: { organization_id: string; member_id: string; integration_id: string; essl_enrollment_id: string };
+        Update: { essl_enrollment_id?: string };
+        Relationships: [];
+      };
+      member_attendance_events: {
+        Row: {
+          id: string;
+          organization_id: string;
+          member_id: string;
+          integration_id: string;
+          essl_enrollment_id: string;
+          device_id: string | null;
+          event_type: "check_in" | "check_out" | "unknown";
+          event_timestamp: string;
+          received_at: string;
+          external_event_id: string | null;
+          created_at: string;
+        };
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
+      biometric_sync_jobs: {
+        Row: {
+          id: string;
+          organization_id: string;
+          integration_id: string;
+          requested_by: string | null;
+          sync_type: "attendance_push" | "access_sync" | "member_sync" | "connection_test";
+          status: "pending" | "running" | "completed" | "partially_failed" | "failed";
+          total_records: number;
+          successful_records: number;
+          failed_records: number;
+          started_at: string | null;
+          completed_at: string | null;
+          error_summary: string | null;
+          created_at: string;
+        };
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
     };
     // postgrest-js's GenericSchema requires these keys to exist even when
     // empty — omitting them silently collapses every row type to `never`.
     Views: Record<string, never>;
     Functions: {
+      smart_access_state: { Args: { p_org: string }; Returns: Record<string, unknown> };
+      request_smart_access: { Args: { p_org: string; p_note?: string | null }; Returns: string };
+      cancel_smart_access_request: { Args: { p_request_id: string }; Returns: undefined };
+      create_member_with_biometric_enrollment: {
+        Args: {
+          p_org: string;
+          p_branch_id: string;
+          p_first_name: string;
+          p_last_name: string | null;
+          p_phone_e164: string;
+          p_email: string | null;
+          p_gender: string | null;
+          p_enrollment_id: string;
+        };
+        Returns: string;
+      };
+      ingest_biometric_attendance: {
+        Args: { p_integration_id: string; p_events: unknown; p_covered_until?: string | null };
+        Returns: { job_id: string; status: string; total: number; accepted: number; duplicates: number; failed: number };
+      };
       restore_gym_deletion: { Args: { p_organization_id: string }; Returns: undefined };
       gym_deletion_status: { Args: { p_organization_id: string }; Returns: { requestedAt: string; purgeAfter: string; state: string; canRestore: boolean; hasError: boolean } | null };
       reserve_platform_autopay: { Args: { p_org: string; p_package: string; p_environment: string; p_actor: string }; Returns: BillingOperation };
