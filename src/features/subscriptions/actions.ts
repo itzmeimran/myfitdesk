@@ -9,6 +9,7 @@ import { sellMembershipCore, type SupersededTerm } from "@/features/subscription
 import { addDaysToIsoDate } from "@/core/dates/add-days";
 import { daysBetweenIso, todayIsoInTimeZone } from "@/core/membership/status";
 import { MAX, RANGE, lineField, moneyInputField } from "@/core/validation/limits";
+import { cancelBlocker, cancelOpenTerm, loadTermFunding } from "@/features/subscriptions/term-funding";
 
 const sellMembershipSchema = z
   .object({
@@ -209,4 +210,39 @@ export async function unfreezeSubscription(formData: FormData): Promise<void> {
 
   revalidatePath("/dashboard/members");
   revalidatePath("/dashboard");
+}
+
+/**
+ * Cancels one membership period that nothing has paid for — the way to undo
+ * a period sold by mistake (an accidental renewal, a duplicate sale) without
+ * touching the database by hand.
+ *
+ * Owner-only. A period with succeeded money on it, or a payment still waiting
+ * for confirmation, is refused: that money has to be voided or refunded first
+ * so revenue and membership never contradict each other. The row is kept as
+ * `cancelled`, never deleted, so the audit trail and history stay intact.
+ */
+export async function cancelMembershipTerm(subscriptionId: string): Promise<{ error: string | null }> {
+  const parsed = z.string().uuid().safeParse(subscriptionId);
+  if (!parsed.success) return { error: "Membership period not found." };
+
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") return { error: "Only an owner can cancel a membership period." };
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+
+  const supabase = await createClient();
+  const funding = await loadTermFunding(supabase, ctx.organization.id, parsed.data);
+  if (!funding) return { error: "Membership period not found." };
+  const blocker = cancelBlocker(funding);
+  if (blocker) return { error: blocker };
+
+  const cancelError = await cancelOpenTerm(supabase, ctx.organization.id, parsed.data);
+  if (cancelError) return { error: cancelError };
+
+  revalidatePath(`/dashboard/members/${funding.term.memberId}`);
+  revalidatePath("/dashboard/members");
+  revalidatePath("/dashboard/payments");
+  revalidatePath("/dashboard");
+  return { error: null };
 }
