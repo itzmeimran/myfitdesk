@@ -2,8 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { SectionHeading } from "@/components/SectionHeading";
-import { IconButton } from "@/components/IconButton";
-import { Select } from "@/components/Select";
 import { DatePicker, type DateRange } from "@/components/DatePicker";
 import { Button } from "@/components/Button";
 import { SkelBlock } from "@/features/dashboard/components/Skeleton";
@@ -72,16 +70,16 @@ function MonthGrid({
   const firstWeekday = new Date(`${fromIso}T00:00:00Z`).getUTCDay(); // 0 = Sunday
   const offset = weekStart === "Monday" ? (firstWeekday + 6) % 7 : firstWeekday;
   const lastDay = Number(toIso.slice(8, 10));
-  const headers = weekStart === "Monday" ? ["M", "T", "W", "T", "F", "S", "S"] : ["S", "M", "T", "W", "T", "F", "S"];
+  const headers = weekStart === "Monday" ? ["MO", "TU", "WE", "TH", "FR", "SA", "SU"] : ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
   const cells: (string | null)[] = [...Array(offset).fill(null)];
   for (let d = 1; d <= lastDay; d++) cells.push(`${fromIso.slice(0, 8)}${String(d).padStart(2, "0")}`);
 
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       {showTitle ? <span className="text-[11px] font-bold text-ink">{MONTHS[month - 1]} {year}</span> : null}
-      <div role="grid" aria-label={`${MONTHS[month - 1]} ${year}`} className="grid grid-cols-7 gap-1">
+      <div role="grid" aria-label={`${MONTHS[month - 1]} ${year}`} className="grid grid-cols-7 gap-1 sm:gap-1.5">
         {headers.map((h, i) => (
-          <span key={`h${i}`} role="columnheader" className="pb-0.5 text-center text-[9px] font-bold uppercase tracking-[0.1em] text-mute">
+          <span key={`h${i}`} role="columnheader" className="pb-2 text-center text-[10px] font-bold uppercase tracking-[0.1em] text-mute sm:text-[12px]">
             {h}
           </span>
         ))}
@@ -100,7 +98,7 @@ function MonthGrid({
               role="gridcell"
               aria-label={label}
               title={label}
-              className={`relative flex aspect-square min-h-[34px] items-center justify-center text-[12px] ${style.cell} ${
+              className={`relative flex aspect-square min-h-[34px] items-center justify-center text-[13px] sm:text-[16px] ${style.cell} ${
                 date === todayIso ? "outline outline-[1.5px] -outline-offset-[1.5px] outline-ink" : ""
               }`}
             >
@@ -177,43 +175,75 @@ export function AttendanceSection({
   };
 
   const days = useMemo(() => new Map((result?.days ?? []).map((d) => [d.date, d])), [result]);
-  const yearOptions = useMemo(
-    () => Array.from({ length: 6 }, (_, i) => String(todayYear - 5 + i)).reverse().map((y) => ({ value: y, label: y })),
-    [todayYear],
-  );
   const stats = result?.stats;
   const shownMonths = result ? monthsIn(result.fromIso, result.toIso) : [];
+
+  const tracked = stats ? stats.present + stats.absent : 0;
+  const titleMonth = `${MONTHS[cursor.month - 1]} ${cursor.year}`;
 
   return (
     <div className="flex flex-col gap-2.5">
       <SectionHeading label="Attendance" />
-      <div className="flex flex-col gap-3 border-[1.5px] border-line p-3.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <IconButton icon={PrevPageIcon} label="Previous month" onClick={() => shift(-1)} />
-          <div className="w-[132px]">
-            <Select
-              aria-label="Month"
-              value={String(cursor.month)}
-              options={MONTHS.map((m, i) => ({ value: String(i + 1), label: m }))}
-              onChange={(v) => {
-                setMode("month");
-                setCursor((c) => ({ ...c, month: Number(v) }));
-              }}
-            />
+      <div className="flex flex-col gap-5 border-[1.5px] border-line p-3.5 sm:p-5 lg:flex-row lg:gap-0 lg:p-6">
+        <div className="flex min-w-0 flex-col gap-4 lg:w-[min(100%,420px)] lg:shrink-0 lg:pr-8">
+          <div className="grid grid-cols-[44px_1fr_44px] border-[1.5px] border-line">
+            <button
+              type="button"
+              aria-label="Previous month"
+              onClick={() => shift(-1)}
+              className="flex h-11 items-center justify-center border-r-[1.5px] border-line text-ink hover:bg-sand"
+            >
+              <PrevPageIcon size={16} aria-hidden />
+            </button>
+            <div className="flex min-w-0 items-center justify-center gap-2 px-2 font-display text-[15px] tracking-[-0.01em] sm:text-[17px]">
+              <CalendarIcon size={16} aria-hidden />
+              <span className="truncate">{mode === "range" ? "Custom range" : titleMonth}</span>
+            </div>
+            <button
+              type="button"
+              aria-label="Next month"
+              onClick={() => shift(1)}
+              className="flex h-11 items-center justify-center border-l-[1.5px] border-line text-ink hover:bg-sand"
+            >
+              <NextPageIcon size={16} aria-hidden />
+            </button>
           </div>
-          <div className="w-[96px]">
-            <Select
-              aria-label="Year"
-              value={String(cursor.year)}
-              options={yearOptions}
-              onChange={(v) => {
-                setMode("month");
-                setCursor((c) => ({ ...c, year: Number(v) }));
-              }}
-            />
+
+          {error ? (
+            <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">{error}</p>
+          ) : null}
+
+          <div className={`transition-opacity ${loading ? "opacity-50" : ""}`} aria-busy={loading}>
+            {result ? (
+              <div className={`grid gap-5 ${shownMonths.length > 1 ? "sm:grid-cols-2" : ""}`}>
+                {shownMonths.map(([y, m]) => (
+                  <MonthGrid key={`${y}-${m}`} year={y} month={m} days={days} todayIso={todayIso} weekStart={weekStart} showTitle={mode === "range"} />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-7 gap-1.5">
+                {Array.from({ length: 35 }, (_, i) => (
+                  <SkelBlock key={i} className="aspect-square" />
+                ))}
+              </div>
+            )}
           </div>
-          <IconButton icon={NextPageIcon} label="Next month" onClick={() => shift(1)} />
-          <div className="ml-auto flex items-center gap-2">
+
+          <ul className="flex flex-wrap gap-x-4 gap-y-1.5" aria-label="Legend">
+            {LEGEND.map((status) => (
+              <li key={status} className="flex items-center gap-1.5 text-[12px] text-mute">
+                <span aria-hidden className={`h-3.5 w-3.5 border border-line ${STATUS_STYLE[status].cell}`} />
+                {STATUS_STYLE[status].label}
+              </li>
+            ))}
+            <li className="flex items-center gap-1.5 text-[12px] text-mute">
+              <span aria-hidden className="h-3.5 w-3.5 border-[1.5px] border-ink" /> Today
+            </li>
+          </ul>
+        </div>
+
+        <div className="flex min-w-0 flex-1 flex-col gap-5 border-t-[1.5px] border-line pt-5 lg:border-l-[1.5px] lg:border-t-0 lg:pl-8 lg:pt-0">
+          <div className="flex flex-wrap items-center gap-2">
             <DatePicker
               mode="range"
               rangeValue={range}
@@ -223,7 +253,7 @@ export function AttendanceSection({
               }}
               max={todayIso}
               today={todayIso}
-              align="right"
+              align="left"
               ariaLabel="Choose a custom date range"
               placeholder="Custom range"
             />
@@ -241,57 +271,31 @@ export function AttendanceSection({
               </Button>
             ) : null}
           </div>
+
+          <div className="grid grid-cols-3 lg:grid-cols-1 lg:my-auto" aria-live="polite" aria-busy={loading}>
+            {[
+              { label: "Present", value: stats ? String(stats.present) : "—", tone: "text-positive", note: null },
+              { label: "Absent", value: stats ? String(stats.absent) : "—", tone: "text-accent", note: null },
+              {
+                label: "Attendance",
+                value: stats?.percentage === null || stats?.percentage === undefined ? "—" : `${Math.round(stats.percentage)}%`,
+                tone: "text-ink",
+                note: stats ? `${stats.present} of ${tracked} tracked days` : null,
+              },
+            ].map((item) => (
+              <div key={item.label} className="flex flex-col gap-1 border-line py-1 pr-2 not-first:border-l-[1.5px] not-first:pl-3 lg:border-l-0 lg:py-5 lg:pl-0 lg:not-first:border-l-0 lg:not-first:border-t-[1.5px] lg:not-first:pl-0 lg:first:pt-0">
+                <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-mute">{item.label}</span>
+                <span className={`font-display text-[28px] leading-none tracking-[-0.02em] sm:text-[34px] lg:text-[44px] ${item.tone}`}>{item.value}</span>
+                {item.note ? <span className="text-[11px] text-mute sm:text-[13px]">{item.note}</span> : null}
+              </div>
+            ))}
+          </div>
+          {stats && stats.unavailable > 0 ? (
+            <p className="text-[11px] leading-relaxed text-mute">
+              {stats.unavailable} {stats.unavailable === 1 ? "day has" : "days have"} no reliable attendance data and {stats.unavailable === 1 ? "isn't" : "aren't"} counted.
+            </p>
+          ) : null}
         </div>
-
-        <div className="grid grid-cols-3 gap-2" aria-live="polite" aria-busy={loading}>
-          {[
-            ["Days present", stats ? String(stats.present) : "—"],
-            ["Days absent", stats ? String(stats.absent) : "—"],
-            ["Attendance", stats?.percentage === null || stats?.percentage === undefined ? "—" : `${stats.percentage}%`],
-          ].map(([label, value]) => (
-            <div key={label} className="flex flex-col gap-0.5 border-[1.5px] border-line p-2.5">
-              <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">{label}</span>
-              <span className="font-display text-[18px] leading-tight tracking-[-0.02em]">{value}</span>
-            </div>
-          ))}
-        </div>
-        {stats && stats.unavailable > 0 ? (
-          <p className="text-[11px] leading-relaxed text-mute">
-            {stats.unavailable} {stats.unavailable === 1 ? "day has" : "days have"} no reliable attendance data and {stats.unavailable === 1 ? "isn't" : "aren't"} counted.
-          </p>
-        ) : null}
-
-        {error ? (
-          <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">{error}</p>
-        ) : null}
-
-        <div className={`transition-opacity ${loading ? "opacity-50" : ""}`}>
-          {result ? (
-            <div className={`grid gap-4 ${shownMonths.length > 1 ? "sm:grid-cols-2" : ""}`}>
-              {shownMonths.map(([y, m]) => (
-                <MonthGrid key={`${y}-${m}`} year={y} month={m} days={days} todayIso={todayIso} weekStart={weekStart} showTitle={mode === "range"} />
-              ))}
-            </div>
-          ) : (
-            <div className="grid grid-cols-7 gap-1">
-              {Array.from({ length: 35 }, (_, i) => (
-                <SkelBlock key={i} className="aspect-square" />
-              ))}
-            </div>
-          )}
-        </div>
-
-        <ul className="flex flex-wrap gap-x-4 gap-y-1.5" aria-label="Legend">
-          {LEGEND.map((status) => (
-            <li key={status} className="flex items-center gap-1.5 text-[10.5px] text-mute">
-              <span aria-hidden className={`h-3 w-3 border border-line ${STATUS_STYLE[status].cell}`} />
-              {STATUS_STYLE[status].label}
-            </li>
-          ))}
-          <li className="flex items-center gap-1.5 text-[10.5px] text-mute">
-            <CalendarIcon size={12} aria-hidden /> Outlined: today
-          </li>
-        </ul>
       </div>
     </div>
   );
