@@ -33,24 +33,40 @@ export async function uploadToR2Target(
   await client.send(
     new PutObjectCommand({ Bucket: bucket, Key: key, Body: buffer, ContentType: contentType }),
   );
+  EXISTS_CACHE.delete(`${domain}:${key}`);
 }
 
 export async function removeFromR2Target(domain: StorageDomain, key: string): Promise<void> {
   validateR2ObjectKey(key);
   const { client, bucket } = r2Client(domain);
   await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+  EXISTS_CACHE.delete(`${domain}:${key}`);
 }
+
+// A HeadObject is a billed network call per image per render. Presence rarely
+// changes, so remember answers briefly per server instance: found for 10 min,
+// missing for 30 s (so a fresh upload is picked up quickly). Bounded size.
+const EXISTS_CACHE = new Map<string, { exists: boolean; until: number }>();
+const EXISTS_CACHE_MAX = 5000;
 
 export async function existsInR2Target(domain: StorageDomain, key: string): Promise<boolean> {
   validateR2ObjectKey(key);
+  const cacheKey = `${domain}:${key}`;
+  const hit = EXISTS_CACHE.get(cacheKey);
+  if (hit && hit.until > Date.now()) return hit.exists;
+  const remember = (exists: boolean) => {
+    if (EXISTS_CACHE.size >= EXISTS_CACHE_MAX) EXISTS_CACHE.clear();
+    EXISTS_CACHE.set(cacheKey, { exists, until: Date.now() + (exists ? 600_000 : 30_000) });
+    return exists;
+  };
   const { client, bucket } = r2Client(domain);
   try {
     await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
-    return true;
+    return remember(true);
   } catch (err) {
     const name = (err as { name?: string; $metadata?: { httpStatusCode?: number } })?.name;
     const status = (err as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
-    if (name === "NotFound" || name === "NoSuchKey" || status === 404) return false;
+    if (name === "NotFound" || name === "NoSuchKey" || status === 404) return remember(false);
     throw err;
   }
 }

@@ -3,7 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { deriveMemberStatus, membershipCoverageEndDate, pickCurrentTerm } from "@/core/membership/status";
 import { quoteOrFilterValue } from "@/core/db/or-filter";
-import { getMemberAvatarUrl } from "@/core/storage/avatar-storage";
 
 export type MemberRow = Database["public"]["Tables"]["members"]["Row"];
 
@@ -44,6 +43,8 @@ export type MemberListItem = {
    * "Joining date range" filter and the "Newest/Oldest added" sort. */
   joinedOn: string;
   avatarUrl: string | null;
+  /** Stored avatar key/legacy URL; resolve with `getMemberAvatarUrl` only for rows actually shown. */
+  avatarRef: string | null;
   /** The current term's id/raw status (not the derived display `status`
    * above) — what Freeze/Unfreeze needs to act on. Null with no live term. */
   subscriptionId: string | null;
@@ -197,7 +198,11 @@ export async function listMembersWithStatus(
         // say when it starts rather than leave it looking like a missing sale.
         startsOn: sub?.start_date && sub.start_date > todayIso ? sub.start_date : null,
         joinedOn: m.joined_on,
-        avatarUrl: await getMemberAvatarUrl(supabase, organizationId, m.avatar_path ?? m.avatar_url),
+        // Left unresolved: the list screen shows one page of up to 500 fetched
+        // rows, and resolving every avatar (a signed URL, plus an R2 HEAD in
+        // prefer-target mode) was the bulk of its storage traffic.
+        avatarUrl: null,
+        avatarRef: m.avatar_path ?? m.avatar_url ?? null,
         subscriptionId: sub?.id ?? null,
         subscriptionStatus: sub?.status ?? null,
       };

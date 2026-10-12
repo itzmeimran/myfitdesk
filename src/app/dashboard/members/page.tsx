@@ -5,6 +5,7 @@ import { canSeeFinancialReports, canHandlePayments } from "@/core/auth/permissio
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
+import { getMemberAvatarUrl } from "@/core/storage/avatar-storage";
 import { listMembersWithStatus, countDeletedMembers, type MemberListItem } from "@/features/members/queries";
 import { getBranchStats } from "@/features/dashboard/queries";
 import { listMemberIdsWithPendingPayments } from "@/features/payments/queries";
@@ -184,7 +185,14 @@ export default async function MembersPage({
   const pageSize = resolveMembersPageSize(sp.pageSize, ctx.preferences.membersPageSize);
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const page = Math.min(Math.max(1, Number(sp.page) || 1), totalPages);
-  const pageItems = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const visibleItems = filtered.slice((page - 1) * pageSize, page * pageSize);
+  // Only the rows on screen need a display URL.
+  const pageItems = await Promise.all(
+    visibleItems.map(async (m) => ({
+      ...m,
+      avatarUrl: await getMemberAvatarUrl(supabase, ctx.organization.id, m.avatarRef),
+    })),
+  );
 
   const branchSuffix = `?branch=${ctx.currentBranch.id}`;
   const expiringWithin7 = allMembers.filter((m) => m.status === "Expiring").length;
