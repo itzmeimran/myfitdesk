@@ -5,10 +5,10 @@ import { createClient } from "@/core/db/server-client";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { PageHeader } from "@/components/PageHeader";
 import { SectionHeading } from "@/components/SectionHeading";
-import { Stepper } from "@/components/Stepper";
 import { formatIst } from "@/features/whatsapp/cron-schedule";
 import { deriveActivation, type ActivationOutcome } from "@/features/smart-access/activation";
 import { getSmartAccessState, listRecentSyncJobs } from "@/features/smart-access/queries";
+import { ActivationProgress } from "@/features/smart-access/components/ActivationProgress";
 import {
   CancelSmartAccessRequestButton,
   RequestSmartAccessForm,
@@ -99,9 +99,7 @@ export default async function SmartAccessPage({ searchParams }: { searchParams: 
           ) : (
             <div className="flex flex-col gap-2.5">
               <SectionHeading label="Activation progress" />
-              <div className="border-[1.5px] border-line p-4">
-                <Stepper steps={steps} label="Smart Access activation progress" />
-              </div>
+              <ActivationProgress steps={steps} supportEmail={LEGAL_CONTACT_EMAIL} />
               {request?.status === "pending" ? <CancelSmartAccessRequestButton requestId={request.id} /> : null}
             </div>
           )}
