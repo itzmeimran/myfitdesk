@@ -50,8 +50,9 @@ Use dedicated test members on `https://dev.myfitdesk.app`.
 
 1. Add a member with the full initial payment: one period, one successful payment,
    no membership dues.
-2. Add a member with a partial initial payment: only the remaining amount is due.
-   Pay that balance: the same period becomes paid, with no extra period.
+2. Use Record Payment to partially pay an unpaid period: only the remaining
+   amount is due. Pay that balance: the same period becomes paid, with no extra
+   period. Add Member currently collects its full displayed amount.
 3. Record a paid renewal: a separate future period is created and both periods
    have zero dues.
 4. Void the mistaken renewal and cancel its period: only the future period is
@@ -63,6 +64,25 @@ Use dedicated test members on `https://dev.myfitdesk.app`.
 
 Run scenarios 1–6 on dev before promoting this change to production. Automated
 tests additionally cover cancellation rollback, RLS and staff permission gates.
+
+## Release verification, 12 October 2026
+
+Dev deployed `bae0607` with `NEXT_PUBLIC_SUPABASE_URL` pointing to
+`pgedlnxuuelmtpmbkdwm`. The release build passed. Both dev and production
+passed the 0114 permission checks and security advisors at error level.
+
+Browser tests in the dev owner's session passed paid Add Member, paid renewal,
+atomic void and cancellation, keeping a period after a void, partial balance
+payment (₹600 then ₹400), refusal to cancel while another successful payment
+remained, and standalone owner cancellation of the unpaid period. Database
+queries confirmed balance payments used the same future period. The original
+₹1,000 payment and membership dates remained intact throughout. The test member
+finished with one active paid period, ₹0 dues and no matches in Outstanding dues.
+
+The dedicated `QA Membership 0114` record is retained on dev for review.
+WhatsApp was opted out for this member at creation; all test receipts were
+skipped. The temporary trigger used to opt out this one fixture was removed.
+No test records or temporary test schema were created in production.
 
 ## Production member correction, 12 October 2026
 
