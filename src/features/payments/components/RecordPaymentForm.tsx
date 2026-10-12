@@ -599,6 +599,29 @@ export function RecordPaymentForm({
         <section className="flex flex-col gap-3 border-t border-line pt-4" aria-label="Renewal">
           <Label>Renewal</Label>
 
+          {/* Renewing never pays off what is already owed: it adds a new
+              period after the current one. Said here because picking Renew to
+              clear a balance is the mistake that leaves a member owing for
+              two periods instead of one. */}
+          {currentOwes && current ? (
+            <div className="flex flex-col gap-1.5 border-[1.5px] border-accent bg-accent/8 px-3 py-2.5">
+              <p className="text-[11.5px] leading-relaxed text-ink">
+                {money(current.outstandingMinor ?? 0)} is still due on {current.planName}. Renewing adds a new
+                period after it and does not pay that balance.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setTarget("current");
+                  setSubscriptionId(current.id);
+                }}
+                className="w-fit text-[11.5px] font-bold text-accent underline underline-offset-2"
+              >
+                Pay the balance instead
+              </button>
+            </div>
+          ) : null}
+
           <div className="flex flex-col gap-1.5" data-invalid={shown("package") ? "true" : undefined}>
             <span className="text-[12px] text-mute">Package</span>
             {/* The dropdown's own value is never submitted: a custom

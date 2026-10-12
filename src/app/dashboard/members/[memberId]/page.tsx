@@ -20,6 +20,7 @@ import { methodLabel } from "@/features/payments/method-label";
 import { paymentDateLabel, differsByDay } from "@/features/payments/format-payment-date";
 import { getPaymentGatewayIntegrationSummary } from "@/features/payment-gateway/queries";
 import { SellMembershipSheet } from "@/features/subscriptions/components/SellMembershipSheet";
+import { MembershipPeriodsSection } from "@/features/subscriptions/components/MembershipPeriodsSection";
 import { RecordPaymentSheet } from "@/features/payments/components/RecordPaymentSheet";
 import { getMemberPaymentContext } from "@/features/payments/payment-context";
 import { PaymentHistoryList, type PaymentHistoryEntry } from "@/features/payments/components/PaymentHistoryList";
@@ -241,6 +242,29 @@ export default async function MemberDetailPage({
   const amountPaidForCurrentTermMinor = currentPaymentTerm?.paidMinor ?? null;
   const balanceDueForCurrentTermMinor = currentPaymentTerm?.outstandingMinor ?? null;
 
+  // Periods the member holds now or has booked ahead — shown as a list so a
+  // second period added by a renewal is visible, and so an owner can cancel
+  // one nothing has paid for. Payment figures follow the same role gate as
+  // the due badge.
+  const isOwner = ctx.role === "owner";
+  const membershipPeriods =
+    canSeePayments && paymentContext
+      ? paymentContext.terms
+          .filter((t) => (t.status === "active" || t.status === "frozen") && t.endDate >= todayIso)
+          .sort((a, b) => a.startDate.localeCompare(b.startDate))
+          .map((t) => ({
+            id: t.id,
+            planName: t.planName,
+            startDate: t.startDate,
+            endDate: t.endDate,
+            status: t.status,
+            agreedPriceMinor: t.agreedPriceMinor,
+            currency: t.currency,
+            paidMinor: t.paidMinor,
+            outstandingMinor: t.outstandingMinor,
+          }))
+      : [];
+
   const branchTimeZone = ctx.currentBranch.timezone;
   // `payments` is already ordered paid_at desc, created_at desc (see
   // listPaymentsForMember), so the first succeeded row is genuinely the most
@@ -460,7 +484,22 @@ export default async function MemberDetailPage({
                 to a renewal the moment there's nothing outstanding on the
                 current term — the common "time to renew" case — so nothing
                 is lost by collapsing to one button. */}
-            {paymentContext && canRecordPayment ? (
+            {/* A balance on the current period gets its own button, so paying
+                it is never confused with renewing — Renew adds a new period
+                after this one and leaves the balance owing. */}
+            {paymentContext && canRecordPayment && balanceDueForCurrentTermMinor !== null && balanceDueForCurrentTermMinor > 0 ? (
+              <>
+                <RecordPaymentSheet
+                  context={paymentContext}
+                  label={`Pay ${formatMinor(balanceDueForCurrentTermMinor, currentSub.currency)} balance`}
+                  variant="primary"
+                  icon={CardIcon}
+                  title="Pay the balance"
+                  initialTarget="current"
+                />
+                <RecordPaymentSheet context={paymentContext} label="Record another payment" variant="secondary" icon={CardIcon} />
+              </>
+            ) : paymentContext && canRecordPayment ? (
               <RecordPaymentSheet context={paymentContext} label="Record payment" variant="primary" icon={CardIcon} />
             ) : null}
             <SellMembershipSheet
@@ -509,6 +548,10 @@ export default async function MemberDetailPage({
           </>
         )}
       </div>
+
+      {membershipPeriods.length >= 2 || (isOwner && membershipPeriods.some((p) => p.paidMinor === 0)) ? (
+        <MembershipPeriodsSection periods={membershipPeriods} todayIso={todayIso} canCancel={isOwner} />
+      ) : null}
 
       <div className="flex flex-col gap-2.5">
         <SectionHeading label="Member details" />

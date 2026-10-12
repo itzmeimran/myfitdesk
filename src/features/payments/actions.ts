@@ -26,6 +26,7 @@ import { MAX, lineField, moneyInputField } from "@/core/validation/limits";
 import { todayIsoInTimeZone, daysBetweenIso, LIVE_TERM_STATUSES } from "@/core/membership/status";
 import { resolvePaidAtInstant } from "@/features/payments/paid-at";
 import { methodLabel } from "@/features/payments/method-label";
+import { cancelBlocker, cancelOpenTerm, loadTermFunding } from "@/features/subscriptions/term-funding";
 
 const recordMemberPaymentSchema = z.object({
   memberId: z.string().uuid(),
@@ -316,7 +317,81 @@ export async function editRecordedPayment(
 const voidRecordedPaymentSchema = z.object({
   paymentId: z.string().uuid(),
   reason: lineField(MAX.note).min(3, "Explain why this payment should be voided."),
+  // .nullish(): only rendered when the payment bought a membership period,
+  // and the Android app posts this action without it. Absent means "keep".
+  membershipDecision: z.enum(["revoke", "keep"]).nullish(),
 });
+
+/**
+ * What voiding this payment means for the membership period it paid for.
+ *
+ * Voiding used to flip the payment and nothing else, so voiding an
+ * accidental renewal left the renewal's period in place with nothing paid —
+ * the member then showed a balance due for a period nobody meant to sell.
+ * The period can now be cancelled in the same step, but only when this
+ * payment is the only money on it (anything else has to be voided or
+ * refunded on its own first).
+ */
+export type VoidImpact = {
+  error?: string;
+  term: {
+    id: string;
+    planName: string;
+    startDate: string;
+    endDate: string;
+    agreedPriceMinor: number;
+    currency: string;
+    /** Booked to start after today — the shape an accidental renewal has. */
+    upcoming: boolean;
+  } | null;
+  /** Null when the period can be cancelled together with the void. */
+  cancelBlockedReason: string | null;
+  defaultDecision: RefundMembershipDecision;
+};
+
+export async function getVoidImpact(paymentId: string): Promise<VoidImpact> {
+  const empty: VoidImpact = { term: null, cancelBlockedReason: null, defaultDecision: "keep" };
+  const parsed = z.string().uuid().safeParse(paymentId);
+  if (!parsed.success) return { ...empty, error: "Payment not found." };
+
+  const ctx = await getSessionContext();
+  if (!canVoidPayments(ctx)) return { ...empty, error: "You don't have permission to void payments." };
+
+  const supabase = await createClient();
+  const { data: payment } = await supabase
+    .from("payments")
+    .select("amount_minor, subscription_id, status")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", parsed.data)
+    .maybeSingle();
+  if (!payment) return { ...empty, error: "Payment not found." };
+  if (!payment.subscription_id || payment.status !== "succeeded") return empty;
+
+  const funding = await loadTermFunding(supabase, ctx.organization.id, payment.subscription_id);
+  if (!funding) return empty;
+  const todayIso = todayIsoInTimeZone(ctx.currentBranch?.timezone ?? ctx.organization.default_timezone);
+  // A period that has already ended has nothing left to cancel.
+  if (funding.term.endDate < todayIso) return empty;
+
+  const blocker = cancelBlocker(funding, payment.amount_minor);
+  const upcoming = funding.term.startDate > todayIso;
+  return {
+    term: {
+      id: funding.term.id,
+      planName: funding.term.planName,
+      startDate: funding.term.startDate,
+      endDate: funding.term.endDate,
+      agreedPriceMinor: funding.term.agreedPriceMinor,
+      currency: funding.term.currency,
+      upcoming,
+    },
+    cancelBlockedReason: blocker,
+    // Cancelling is only the default for a period that hasn't started and
+    // that this payment alone paid for — an accidental renewal. Anything the
+    // member is already using stays unless someone chooses otherwise.
+    defaultDecision: blocker === null && upcoming ? "revoke" : "keep",
+  };
+}
 
 export async function voidRecordedPayment(
   _prev: ManagePaymentState,
@@ -325,6 +400,7 @@ export async function voidRecordedPayment(
   const parsed = voidRecordedPaymentSchema.safeParse({
     paymentId: formData.get("paymentId"),
     reason: formData.get("reason"),
+    membershipDecision: formData.get("membershipDecision"),
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
 
@@ -335,17 +411,42 @@ export async function voidRecordedPayment(
   const supabase = await createClient();
   const { data: payment } = await supabase
     .from("payments")
-    .select("member_id, branch_id, amount_minor, currency")
+    .select("member_id, branch_id, amount_minor, currency, subscription_id")
     .eq("organization_id", ctx.organization.id)
     .eq("id", parsed.data.paymentId)
     .maybeSingle();
   if (!payment) return { error: "Payment not found." };
+
+  // Checked before anything is written, so a refusal leaves the payment
+  // exactly as it was rather than voided with the period still in place.
+  const revokeTermId =
+    parsed.data.membershipDecision === "revoke" ? payment.subscription_id : null;
+  if (revokeTermId) {
+    const funding = await loadTermFunding(supabase, ctx.organization.id, revokeTermId);
+    const blocker = funding ? cancelBlocker(funding, payment.amount_minor) : "Membership period not found.";
+    if (blocker) return { error: blocker };
+  }
 
   const { error } = await supabase.rpc("void_recorded_payment", {
     p_payment_id: parsed.data.paymentId,
     p_reason: parsed.data.reason,
   });
   if (error) return { error: error.message };
+
+  if (revokeTermId) {
+    // Re-checked after the void: another payment landing in between must
+    // stop the cancel rather than strand that money on a cancelled period.
+    const funding = await loadTermFunding(supabase, ctx.organization.id, revokeTermId);
+    const blocker = funding ? cancelBlocker(funding) : "Membership period not found.";
+    const cancelError = blocker ?? (await cancelOpenTerm(supabase, ctx.organization.id, revokeTermId));
+    if (cancelError) {
+      revalidatePath(`/dashboard/members/${payment.member_id}`);
+      revalidatePath("/dashboard/payments");
+      return {
+        error: `The payment was voided, but its membership period wasn't cancelled: ${cancelError}`,
+      };
+    }
+  }
 
   // A void takes money out of revenue, so the owner is told — including when
   // a staff member with the void permission did it.
@@ -355,7 +456,7 @@ export async function voidRecordedPayment(
     branchId: payment.branch_id,
     type: "payment_voided",
     title: "Payment voided",
-    description: `${formatMinor(payment.amount_minor, payment.currency)} · ${memberName} — ${shorten(parsed.data.reason)}`,
+    description: `${formatMinor(payment.amount_minor, payment.currency)} · ${memberName}${revokeTermId ? " · membership period cancelled" : ""} — ${shorten(parsed.data.reason)}`,
     entityType: "payment",
     entityId: parsed.data.paymentId,
     createdBy: ctx.userId,
