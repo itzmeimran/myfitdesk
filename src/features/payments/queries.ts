@@ -174,6 +174,26 @@ export type OutstandingDueRow = {
   method: string;
 };
 
+/** Member ids with at least one payment awaiting confirmation on this branch.
+ * One narrow indexed read — the Members "payment due" filter only needs the
+ * ids, not names, amounts or plan lookups (and the member list it filters is
+ * already limited to active, non-deleted members). */
+export async function listMemberIdsWithPendingPayments(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+): Promise<Set<string>> {
+  const { data, error } = await supabase
+    .from("payments")
+    .select("member_id")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .eq("status", "pending_confirmation")
+    .limit(2000);
+  if (error) throw new Error(`Failed to load outstanding dues: ${error.message}`);
+  return new Set((data ?? []).map((r) => r.member_id));
+}
+
 /**
  * Every payment this branch is still waiting to confirm, oldest first —
  * "Outstanding Dues" for the Financial Reports navigator. Deliberately not

@@ -7,7 +7,7 @@ import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
 import { listMembersWithStatus, countDeletedMembers, type MemberListItem } from "@/features/members/queries";
 import { getBranchStats } from "@/features/dashboard/queries";
-import { listOutstandingDues } from "@/features/payments/queries";
+import { listMemberIdsWithPendingPayments } from "@/features/payments/queries";
 import { ImportMembersSheet } from "@/features/members/components/ImportMembersSheet";
 import { MembersFilterBar } from "@/features/members/components/MembersFilterBar";
 import { MembersPager } from "@/features/members/components/MembersPager";
@@ -123,7 +123,7 @@ export default async function MembersPage({
   // wizard's props. That form now lives on its own route
   // (/dashboard/members/new) and loads them itself, so listing members costs
   // two fewer round trips than it did.
-  const [{ items: allMembers, truncated }, [branchStats], duesResult, deletedCount] = await Promise.all([
+  const [{ items: allMembers, truncated }, [branchStats], dueMemberIds, deletedCount] = await Promise.all([
     withTransientRetry(
       supabase,
       (client) =>
@@ -131,12 +131,12 @@ export default async function MembersPage({
       "dashboard/members: listMembersWithStatus",
     ),
     getBranchStats(supabase, ctx.organization.id, [ctx.currentBranch], canSeeRevenue),
-    showPaymentFilter
-      ? listOutstandingDues(supabase, ctx.organization.id, branchId, ctx.currentBranch.timezone, todayIso, 1, 2000)
-      : Promise.resolve({ rows: [], total: 0, totalAmountMinor: 0 }),
+    // Only the "payment due" filter reads this, so only that view pays for it.
+    showPaymentFilter && sp.pay === "due"
+      ? listMemberIdsWithPendingPayments(supabase, ctx.organization.id, branchId)
+      : Promise.resolve(new Set<string>()),
     countDeletedMembers(supabase, ctx.organization.id, branchId),
   ]);
-  const dueMemberIds = new Set(duesResult.rows.map((r) => r.memberId));
 
   // Every plan currently held by a member on this branch — cheap to derive
   // from what's already fetched, and only ever offers an option that would

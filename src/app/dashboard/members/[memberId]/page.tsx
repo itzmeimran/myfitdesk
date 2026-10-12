@@ -80,66 +80,80 @@ export default async function MemberDetailPage({
   }
 
   const supabase = await createClient();
-  const member = await withTransientRetry(
-    supabase,
-    (client) => getMemberById(client, ctx.organization.id, memberId),
-    "dashboard/members/[memberId]: getMemberById",
-  );
+  // Trainer has zero payment access (payments_select RLS, migration 0025), so
+  // the payment reads are skipped outright rather than fetched and hidden.
+  const canSeePayments = canHandlePayments(ctx.role);
+  const canRecordPayment = canRecordPayments(ctx);
+
+  // Nothing in this batch depends on the member row, so it runs alongside it
+  // instead of after it — and smart-access/auto-notification state used to be
+  // two further sequential round trips further down the page.
+  const [member, [plans, subscriptions, groups, purchases, payments, staff, paymentGateway, paymentContext, smartAccess, autoWhatsApp]] =
+    await Promise.all([
+      withTransientRetry(
+        supabase,
+        (client) => getMemberById(client, ctx.organization.id, memberId),
+        "dashboard/members/[memberId]: getMemberById",
+      ),
+      withTransientRetry(
+        supabase,
+        (client) =>
+          Promise.all([
+            listActivePlans(client, ctx.organization.id, ctx.currentBranch!.gym_id),
+            listSubscriptionsForMember(client, ctx.organization.id, memberId),
+            // Every group, not just active ones — a term sold under a group that
+            // has since been archived should still show that group's real name
+            // rather than falling back to "General".
+            listPlanGroups(client, ctx.organization.id, ctx.currentBranch!.gym_id),
+            listMemberProductPurchases(client, ctx.organization.id, memberId),
+            canSeePayments
+              ? listPaymentsForMember(client, ctx.organization.id, memberId)
+              : Promise.resolve([]),
+            listStaffDirectory(client, ctx.organization.id),
+            getPaymentGatewayIntegrationSummary(client, ctx.organization.id),
+            // Where this member's next term belongs, what each of their terms still
+            // owes, and which plans can be sold — resolved once, server-side, and
+            // handed to every payment/renewal control on this page so they can't
+            // disagree about any of it.
+            canSeePayments ? getMemberPaymentContext(client, ctx, memberId) : Promise.resolve(null),
+            // Smart Access (0113): only an ACTIVE gym gets enrollment controls and
+            // the attendance calendar. RLS enforces the same gate on the rows.
+            getSmartAccessState(client, ctx.organization.id),
+            // Whether this gym has automatic WhatsApp receipts available at all.
+            resolveAutoNotificationState(client, ctx.organization.id),
+          ]),
+        "dashboard/members/[memberId]: main batch",
+      ),
+    ]);
   if (!member) {
     notFound();
   }
   // avatar_path (a bare, provider-independent object key) is preferred;
   // avatar_url is only a fallback for a legacy row that still holds a full
   // Supabase Storage URL — see core/storage/avatar-storage.ts.
-  const [avatarDisplayUrl, idCardDisplayUrl] = await withTransientRetry(
-    supabase,
-    (client) =>
-      Promise.all([
-        getMemberAvatarUrl(client, ctx.organization.id, member.avatar_path ?? member.avatar_url),
-        getMemberIdCardUrl(client, ctx.organization.id, member.id_card_path ?? member.id_card_url),
-      ]),
-    "dashboard/members/[memberId]: photos",
-  );
+  // Everything below needs the member row or the payments, and none of it
+  // depends on each other, so it is one parallel step.
+  const [[avatarDisplayUrl, idCardDisplayUrl], [enrollmentId, initialAttendance], autoReceiptStatuses] =
+    await Promise.all([
+      withTransientRetry(
+        supabase,
+        (client) =>
+          Promise.all([
+            getMemberAvatarUrl(client, ctx.organization.id, member.avatar_path ?? member.avatar_url),
+            getMemberIdCardUrl(client, ctx.organization.id, member.id_card_path ?? member.id_card_url),
+          ]),
+        "dashboard/members/[memberId]: photos",
+      ),
+      smartAccess.active
+        ? Promise.all([getMemberEnrollmentId(supabase, member.id), getMemberAttendance(member.id, null, null)])
+        : Promise.resolve([null, null] as const),
+      withTransientRetry(
+        supabase,
+        (client) => listAutoReceiptStatuses(client, ctx.organization.id, payments.map((p) => p.id)),
+        "dashboard/members/[memberId]: auto-receipts",
+      ),
+    ]);
   const idCardIsPdf = idCardDisplayUrl ? isPdfPath(idCardDisplayUrl) : false;
-
-  // P0.2/trainer-roles audit: a trainer has zero payment access — no read,
-  // no write, no aggregate (payments_select RLS, migration 0025). Resolving
-  // this once, before the batch below, is what lets the payment-context
-  // fetch itself be skipped for a trainer rather than run and then hidden —
-  // getMemberPaymentContext calls subscription_paid_minor, and even with
-  // that RPC now correctly gated (see migration 0093), there is no reason
-  // for a trainer's render to ask for payment data at all.
-  const canSeePayments = canHandlePayments(ctx.role);
-  const canRecordPayment = canRecordPayments(ctx);
-
-  const [plans, subscriptions, groups, purchases, payments, staff, paymentGateway, paymentContext] =
-    await withTransientRetry(
-      supabase,
-      (client) =>
-        Promise.all([
-          listActivePlans(client, ctx.organization.id, ctx.currentBranch!.gym_id),
-          listSubscriptionsForMember(client, ctx.organization.id, memberId),
-          // Every group, not just active ones — a term sold under a group that
-          // has since been archived should still show that group's real name
-          // rather than falling back to "General".
-          listPlanGroups(client, ctx.organization.id, ctx.currentBranch!.gym_id),
-          listMemberProductPurchases(client, ctx.organization.id, memberId),
-          // RLS already returns nothing for a trainer here (payments_select),
-          // but skip the round trip outright rather than fetch-and-discard.
-          canSeePayments
-            ? listPaymentsForMember(client, ctx.organization.id, memberId)
-            : Promise.resolve([]),
-          listStaffDirectory(client, ctx.organization.id),
-          getPaymentGatewayIntegrationSummary(client, ctx.organization.id),
-          // Where this member's next term belongs, what each of their terms still
-          // owes, and which plans can be sold — resolved once, server-side, and
-          // handed to every payment/renewal control on this page so they can't
-          // disagree about any of it. Trainer never sees the controls this
-          // feeds (see canSeePayments below), so it never needs to be asked.
-          canSeePayments ? getMemberPaymentContext(client, ctx, memberId) : Promise.resolve(null),
-        ]),
-      "dashboard/members/[memberId]: main batch",
-    );
   const groupNamesById = new Map(groups.map((g) => [g.id, g.name]));
   const branchNamesById = new Map(ctx.branches.map((b) => [b.id, b.name]));
   const staffNamesById = new Map(
@@ -284,24 +298,6 @@ export default async function MemberDetailPage({
         : lastSucceededPayment
           ? { label: "Last payment", value: paymentDateLabel(lastSucceededPayment.paid_at, branchTimeZone, true) }
           : { label: "Member ID", value: member.member_code };
-  // Server-resolved, exactly as on the Payments screen: whether this gym has
-  // automatic WhatsApp receipts available at all, and what happened to each
-  // of these payments' own receipt.
-  // Smart Access (0113): only an ACTIVE gym gets enrollment controls and the
-  // attendance calendar. RLS enforces the same gate on the rows themselves.
-  const smartAccess = await getSmartAccessState(supabase, ctx.organization.id);
-  const [enrollmentId, initialAttendance] = smartAccess.active
-    ? await Promise.all([getMemberEnrollmentId(supabase, member.id), getMemberAttendance(member.id, null, null)])
-    : [null, null];
-  const [autoWhatsApp, autoReceiptStatuses] = await withTransientRetry(
-    supabase,
-    (client) =>
-      Promise.all([
-        resolveAutoNotificationState(client, ctx.organization.id),
-        listAutoReceiptStatuses(client, ctx.organization.id, payments.map((p) => p.id)),
-      ]),
-    "dashboard/members/[memberId]: auto-notifications",
-  );
   const paymentEntries: PaymentHistoryEntry[] = payments.map((p) => {
     const coveringSub = p.subscription_id ? subscriptions.find((s) => s.id === p.subscription_id) : null;
     const paymentDay = paymentDateLabel(p.paid_at, branchTimeZone, true);
