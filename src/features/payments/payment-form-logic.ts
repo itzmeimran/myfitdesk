@@ -29,6 +29,15 @@ export const PAYMENT_METHOD_OPTIONS = [
 
 export type PaymentMethodValue = (typeof PAYMENT_METHOD_OPTIONS)[number]["value"];
 
+/** Prefer settling any existing term before suggesting another renewal. */
+export function defaultPaymentTarget(
+  terms: readonly { status: string; outstandingMinor: number | null }[],
+): PaymentTarget {
+  if (terms.length === 0) return "none";
+  return terms.some((term) => term.status !== "cancelled" &&
+    (term.outstandingMinor === null || term.outstandingMinor > 0)) ? "current" : "renew";
+}
+
 export function paymentMethodLabel(method: string): string {
   return PAYMENT_METHOD_OPTIONS.find((m) => m.value === method)?.label ?? method;
 }

@@ -35,6 +35,7 @@
     "test:whatsapp-overview": "node --import ./scripts/test-server-hooks.mjs scripts/test-whatsapp-overview.mjs",
     "test:overview-alerts": "node --import ./scripts/test-server-hooks.mjs scripts/test-overview-alerts.mjs",
     "test:membership-dues": "node --import ./scripts/test-server-hooks.mjs scripts/test-membership-dues.mjs",
+    "test:membership-cancellation": "node scripts/test-membership-cancellation-db.mjs && node --import ./scripts/test-server-hooks.mjs scripts/test-membership-cancellation.mjs",
     "test:r2-storage": "node --import ./scripts/test-server-hooks.mjs scripts/test-r2-storage.mjs",
     "test:api-monitor": "node --import ./scripts/test-server-hooks.mjs scripts/test-api-monitor.mjs",
     "test:broadcast-ui": "node --experimental-strip-types --import ./scripts/test-server-hooks.mjs scripts/test-broadcast-ui.mjs",
