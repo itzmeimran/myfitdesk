@@ -13,6 +13,7 @@ import {
   balanceAfter,
   buildPaymentSummary,
   ctaLabel,
+  defaultPaymentTarget,
   daysLabel,
   parseAmountMinor,
   referenceSpec,
@@ -323,6 +324,25 @@ test("the reference appears only for methods that have one", () => {
 });
 test("a missing amount shows a dash, not ₹0", () => {
   assert.equal(buildPaymentSummary({ ...base, receivedMinor: null }).headline, "— Cash");
+});
+
+test("a paid current term and unpaid future renewal default to settling the existing term", () => {
+  assert.equal(defaultPaymentTarget([
+    { status: "active", outstandingMinor: 0 },
+    { status: "active", outstandingMinor: 100000 },
+  ]), "current");
+});
+test("an unavailable balance does not silently default to another renewal", () => {
+  assert.equal(defaultPaymentTarget([{ status: "active", outstandingMinor: null }]), "current");
+});
+test("cancelled periods do not count as payable balances", () => {
+  assert.equal(defaultPaymentTarget([
+    { status: "active", outstandingMinor: 0 },
+    { status: "cancelled", outstandingMinor: 100000 },
+  ]), "renew");
+});
+test("a member without any period defaults to an untied payment", () => {
+  assert.equal(defaultPaymentTarget([]), "none");
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

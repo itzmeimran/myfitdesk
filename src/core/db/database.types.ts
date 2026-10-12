@@ -2766,6 +2766,14 @@ export type Database = {
         Args: { p_payment_id: string; p_reason: string };
         Returns: Database["public"]["Tables"]["payments"]["Row"];
       };
+      void_recorded_payment_and_cancel_term: {
+        Args: { p_payment_id: string; p_reason: string };
+        Returns: Database["public"]["Tables"]["payments"]["Row"];
+      };
+      cancel_unpaid_membership_term: {
+        Args: { p_organization_id: string; p_subscription_id: string };
+        Returns: string;
+      };
       /** migration 0043 — how much succeeded money is attached to one
        * subscription. This aggregate remains the accounting source of truth;
        * receipt visibility and bounded receipt lists must not determine a

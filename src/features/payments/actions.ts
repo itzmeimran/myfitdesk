@@ -26,7 +26,7 @@ import { MAX, lineField, moneyInputField } from "@/core/validation/limits";
 import { todayIsoInTimeZone, daysBetweenIso, LIVE_TERM_STATUSES } from "@/core/membership/status";
 import { resolvePaidAtInstant } from "@/features/payments/paid-at";
 import { methodLabel } from "@/features/payments/method-label";
-import { cancelBlocker, cancelOpenTerm, loadTermFunding } from "@/features/subscriptions/term-funding";
+import { cancelBlocker, loadTermFunding } from "@/features/subscriptions/term-funding";
 
 const recordMemberPaymentSchema = z.object({
   memberId: z.string().uuid(),
@@ -360,20 +360,25 @@ export async function getVoidImpact(paymentId: string): Promise<VoidImpact> {
   const supabase = await createClient();
   const { data: payment } = await supabase
     .from("payments")
-    .select("amount_minor, subscription_id, status")
+    .select("amount_minor, subscription_id, status, provider, branch_id")
     .eq("organization_id", ctx.organization.id)
     .eq("id", parsed.data)
     .maybeSingle();
   if (!payment) return { ...empty, error: "Payment not found." };
-  if (!payment.subscription_id || payment.status !== "succeeded") return empty;
+  const branch = ctx.branches.find((candidate) => candidate.id === payment.branch_id);
+  if (!branch || payment.status !== "succeeded" || payment.provider !== null) {
+    return { ...empty, error: "This payment can no longer be voided. Reload the page." };
+  }
+  if (!payment.subscription_id) return empty;
 
   const funding = await loadTermFunding(supabase, ctx.organization.id, payment.subscription_id);
-  if (!funding) return empty;
-  const todayIso = todayIsoInTimeZone(ctx.currentBranch?.timezone ?? ctx.organization.default_timezone);
+  if (!funding) return { ...empty, error: "Couldn't check the membership period. Reload the page." };
+  const todayIso = todayIsoInTimeZone(branch.timezone);
   // A period that has already ended has nothing left to cancel.
   if (funding.term.endDate < todayIso) return empty;
 
-  const blocker = cancelBlocker(funding, payment.amount_minor);
+  const blocker = ctx.role !== "owner" ? "Only an owner can cancel a membership period." :
+    cancelBlocker(funding, payment.amount_minor);
   const upcoming = funding.term.startDate > todayIso;
   return {
     term: {
@@ -421,32 +426,21 @@ export async function voidRecordedPayment(
   // exactly as it was rather than voided with the period still in place.
   const revokeTermId =
     parsed.data.membershipDecision === "revoke" ? payment.subscription_id : null;
+  if (parsed.data.membershipDecision === "revoke" && !revokeTermId) {
+    return { error: "This payment is not linked to a membership period." };
+  }
   if (revokeTermId) {
+    if (ctx.role !== "owner") return { error: "Only an owner can cancel a membership period." };
     const funding = await loadTermFunding(supabase, ctx.organization.id, revokeTermId);
     const blocker = funding ? cancelBlocker(funding, payment.amount_minor) : "Membership period not found.";
     if (blocker) return { error: blocker };
   }
 
-  const { error } = await supabase.rpc("void_recorded_payment", {
+  const { error } = await supabase.rpc(revokeTermId ? "void_recorded_payment_and_cancel_term" : "void_recorded_payment", {
     p_payment_id: parsed.data.paymentId,
     p_reason: parsed.data.reason,
   });
   if (error) return { error: error.message };
-
-  if (revokeTermId) {
-    // Re-checked after the void: another payment landing in between must
-    // stop the cancel rather than strand that money on a cancelled period.
-    const funding = await loadTermFunding(supabase, ctx.organization.id, revokeTermId);
-    const blocker = funding ? cancelBlocker(funding) : "Membership period not found.";
-    const cancelError = blocker ?? (await cancelOpenTerm(supabase, ctx.organization.id, revokeTermId));
-    if (cancelError) {
-      revalidatePath(`/dashboard/members/${payment.member_id}`);
-      revalidatePath("/dashboard/payments");
-      return {
-        error: `The payment was voided, but its membership period wasn't cancelled: ${cancelError}`,
-      };
-    }
-  }
 
   // A void takes money out of revenue, so the owner is told — including when
   // a staff member with the void permission did it.

@@ -4,7 +4,7 @@ import { Select } from "@/components/Select";
 import { DatePicker } from "@/components/DatePicker";
 
 
-import { useActionState, useState, useTransition, type ReactNode } from "react";
+import { useActionState, useRef, useState, useTransition, type ReactNode } from "react";
 import {
   editRecordedPayment,
   getVoidImpact,
@@ -83,15 +83,25 @@ export function PaymentManagementPanel({
   const [voidImpact, setVoidImpact] = useState<VoidImpact | null>(null);
   const [termDecision, setTermDecision] = useState<RefundMembershipDecision>("keep");
   const [, startImpactLoad] = useTransition();
+  const impactRequest = useRef(0);
 
   function toggleVoid() {
     const opening = mode !== "void";
+    const request = ++impactRequest.current;
     setMode(opening ? "void" : null);
-    if (opening && !voidImpact) {
+    if (opening) {
+      setVoidImpact(null);
       startImpactLoad(async () => {
-        const impact = await getVoidImpact(paymentId);
-        setTermDecision(impact.defaultDecision);
-        setVoidImpact(impact);
+        try {
+          const impact = await getVoidImpact(paymentId);
+          if (request !== impactRequest.current) return;
+          setTermDecision(impact.defaultDecision);
+          setVoidImpact(impact);
+        } catch {
+          if (request !== impactRequest.current) return;
+          setVoidImpact({ term: null, cancelBlockedReason: null, defaultDecision: "keep",
+            error: "Couldn't check this membership. Close and reopen Void payment to try again." });
+        }
       });
     }
   }
@@ -175,12 +185,12 @@ size="field" />
             className="mt-2 flex flex-col gap-2.5 border-[1.5px] border-accent bg-accent/5 p-3"
           >
             <input type="hidden" name="paymentId" value={paymentId} />
-            <p className="text-[11.5px] leading-relaxed text-mute">Voiding preserves this record and its audit history, but removes it from revenue and outstanding-balance calculations.</p>
+            <p className="text-[11.5px] leading-relaxed text-mute">Voiding preserves this record and its history, but stops counting it as money received. If you keep its membership period, the unpaid balance will show as due.</p>
             <VoidTermChoice impact={voidImpact} decision={termDecision} onChange={setTermDecision} />
             <textarea name="reason" required minLength={3} placeholder="Reason for voiding *" className={`${FIELD} min-h-20 resize-y`} />
             {voidState.error ? <p className="fade-in text-[11.5px] font-medium text-accent">{voidState.error}</p> : null}
             {voidState.ok ? <p className="fade-in text-[11.5px] font-medium text-positive">Payment voided.</p> : null}
-            <Button type="submit" variant="danger" icon={RejectIcon} pending={voidPending} pendingLabel="Voiding…">
+            <Button type="submit" variant="danger" icon={RejectIcon} pending={voidPending} disabled={!voidImpact || !!voidImpact.error} pendingLabel="Voiding…">
               {voidImpact?.term && termDecision === "revoke" ? "Void and cancel period" : "Void payment"}
             </Button>
           </form>

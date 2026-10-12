@@ -68,7 +68,7 @@ export async function loadTermFunding(
       agreedPriceMinor: term.agreed_price_minor,
       currency: term.currency,
     },
-    paidMinor: paid.error || paid.data === null ? null : Number(paid.data),
+    paidMinor: paid.error || pending.error || paid.data === null ? null : Number(paid.data),
     hasPendingPayment: (pending.data?.length ?? 0) > 0,
   };
 }
@@ -91,20 +91,18 @@ export function cancelBlocker(funding: TermFunding, ignoreMinor = 0): string | n
   return null;
 }
 
-/** Cancels one open period. The status guard makes a repeat a no-op. */
+/** The database rechecks funding under a lock in the same transaction as
+ * cancellation. A read on the page or in an earlier request is insufficient. */
 export async function cancelOpenTerm(
   supabase: SupabaseClient<Database>,
   organizationId: string,
   subscriptionId: string,
 ): Promise<string | null> {
-  const { data, error } = await supabase
-    .from("member_subscriptions")
-    .update({ status: "cancelled" })
-    .eq("organization_id", organizationId)
-    .eq("id", subscriptionId)
-    .in("status", [...LIVE_TERM_STATUSES])
-    .select("id");
+  const { data, error } = await supabase.rpc("cancel_unpaid_membership_term", {
+    p_organization_id: organizationId,
+    p_subscription_id: subscriptionId,
+  });
   if (error) return error.message;
-  if (!data || data.length === 0) return "This membership period couldn't be cancelled. It may already be cancelled.";
+  if (!data) return "This membership period couldn't be cancelled. It may already be cancelled.";
   return null;
 }

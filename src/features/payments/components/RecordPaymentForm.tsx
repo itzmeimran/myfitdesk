@@ -15,6 +15,7 @@ import {
   balanceAfter,
   buildPaymentSummary,
   ctaLabel,
+  defaultPaymentTarget,
   daysLabel,
   parseAmountMinor,
   referenceSpec,
@@ -176,8 +177,7 @@ export function RecordPaymentForm({
     return context.plans[0]?.id ?? CUSTOM_PLAN;
   }, [current?.planId, context.plans]);
 
-  const resolvedDefaultTarget: PaymentTarget =
-    context.terms.length === 0 ? "none" : currentOwes ? "current" : "renew";
+  const resolvedDefaultTarget = defaultPaymentTarget(context.terms);
   const defaultTarget: PaymentTarget =
     initialTarget === "current" && !canPayExisting
       ? resolvedDefaultTarget
