@@ -4,7 +4,7 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
 import type { WhatsAppConnectionMode } from "@/features/whatsapp/connection-status";
 import { creditUsage } from "@/features/whatsapp/credit-usage";
 
-/** Dashboard credit summary: usage fills in ink to 75%, then rust.
+/** Dashboard credit summary: the whole bar is green below 50% used, amber from 50%, rust from 75%.
  * Shown for granted or purchased credits and previous usage. */
 export function WhatsAppCreditsCard({ balance, purchasedTotal, usedTotal, mode, href }: {
   balance: number;
@@ -25,8 +25,11 @@ export function WhatsAppCreditsCard({ balance, purchasedTotal, usedTotal, mode, 
       </div>
       <div role="progressbar" aria-label="WhatsApp credits used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={usage.usedPercent}
         aria-valuetext={`${usage.remaining} of ${usage.total} credits remaining`} className="flex h-2 overflow-hidden bg-sand">
-        <span aria-hidden className="bg-ink" style={{ width: `${usage.blackPercent}%` }} />
-        <span aria-hidden className="bg-accent" style={{ width: `${usage.rustPercent}%` }} />
+        <span
+          aria-hidden
+          className={usage.tone === "low" ? "bg-accent" : usage.tone === "watch" ? "bg-warning" : "bg-positive"}
+          style={{ width: `${usage.usedPercent}%` }}
+        />
       </div>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span className="text-[12.5px] text-mute">Credits remaining</span>
