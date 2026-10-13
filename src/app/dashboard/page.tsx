@@ -28,6 +28,7 @@ import { listNotifications } from "@/features/notifications/queries";
 import { getLeadsPipelineSnapshot, EMPTY_LEADS_PIPELINE } from "@/features/leads/queries";
 import { LeadsPipelineCard } from "@/features/leads/components/LeadsPipelineCard";
 import { WhatsAppCreditsCard } from "@/features/whatsapp/components/WhatsAppCreditsCard";
+import { getWhatsAppCreditRates } from "@/features/whatsapp/credits";
 import { hasWhatsAppCredits, whatsappCreditReminder } from "@/features/whatsapp/overview-credits";
 import { WhatsAppCreditReminder } from "@/features/whatsapp/components/WhatsAppCreditReminder";
 import { todayIsoInTimeZone } from "@/core/membership/status";
@@ -171,6 +172,9 @@ async function OverviewStats({
     usedTotal: alertData.whatsappUsedTotal,
   };
   const creditReminder = whatsappCreditReminder(whatsappCredits, ctx.role);
+  // The card counts messages, not credits: credits / what one message costs.
+  const creditsPerMessage =
+    showFinancials && hasWhatsAppCredits(whatsappCredits) ? (await getWhatsAppCreditRates(supabase)).utility : 1;
 
   // Runs after the batch above rather than inside it: which payments need
   // enriching (member/amount/method/status) is only known once `activity`
@@ -252,6 +256,7 @@ async function OverviewStats({
           balance={alertData.whatsappCredits}
           purchasedTotal={alertData.whatsappPurchasedTotal}
           usedTotal={alertData.whatsappUsedTotal}
+          creditsPerMessage={creditsPerMessage}
           mode={alertData.whatsappMode}
           href="/dashboard/whatsapp"
         />
