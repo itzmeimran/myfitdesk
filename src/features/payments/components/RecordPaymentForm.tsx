@@ -178,10 +178,14 @@ export function RecordPaymentForm({
   }, [current?.planId, context.plans]);
 
   const resolvedDefaultTarget = defaultPaymentTarget(context.terms);
-  const defaultTarget: PaymentTarget =
+  const requestedTarget: PaymentTarget =
     initialTarget === "current" && !canPayExisting
       ? resolvedDefaultTarget
       : (initialTarget ?? resolvedDefaultTarget);
+  // A payment not tied to a membership is hidden for now, and "pay existing"
+  // is only offered while something is owed, so neither can be the start.
+  const defaultTarget: PaymentTarget =
+    requestedTarget === "none" || (requestedTarget === "current" && !canPayExisting) ? "renew" : requestedTarget;
 
   const [target, setTarget] = useState<PaymentTarget>(defaultTarget);
   const [subscriptionId, setSubscriptionId] = useState(
@@ -407,22 +411,24 @@ export function RecordPaymentForm({
     value: PaymentTarget;
     title: string;
     detail: string;
-    disabled?: boolean;
     detailAccent?: boolean;
   }[] = [
-    {
-      value: "current",
-      title: "Pay existing membership",
-      detail: payExistingDetail,
-      disabled: !canPayExisting,
-      detailAccent: canPayExisting,
-    },
+    // Only while a balance is owed. Otherwise there is nothing to pay.
+    ...(canPayExisting
+      ? [
+          {
+            value: "current" as const,
+            title: "Pay existing membership",
+            detail: payExistingDetail,
+            detailAccent: true,
+          },
+        ]
+      : []),
     {
       value: "renew",
       title: context.terms.length === 0 ? "New membership" : "Renew / extend membership",
-      detail: chaining ? "Keeps every paid day" : "Starts on the payment date",
+      detail: "",
     },
-    { value: "none", title: "Not tied to a membership", detail: "One-off payment" },
   ];
 
   const summary = buildPaymentSummary({
@@ -529,7 +535,8 @@ export function RecordPaymentForm({
         ) : null}
       </div>
 
-      {/* ── What is this payment for? ──────────────────────────────────── */}
+      {/* ── What is this payment for? (only when there is a real choice) ── */}
+      {targetOptions.length > 1 ? (
       <fieldset className="flex flex-col gap-1.5">
         <legend className="mb-1.5">
           <Label>What is this payment for?</Label>
@@ -540,33 +547,33 @@ export function RecordPaymentForm({
             return (
               <label
                 key={option.value}
-                className={`flex min-h-[46px] flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2 transition-colors ${
-                  option.disabled
-                    ? "cursor-not-allowed opacity-60"
-                    : `cursor-pointer ${checked ? "bg-sand/50" : "hover:bg-sand/30"}`
+                className={`flex min-h-[46px] items-center gap-3 px-3 py-2 transition-colors cursor-pointer ${
+                  checked ? "bg-sand/50" : "hover:bg-sand/30"
                 }`}
               >
                 <input
                   type="radio"
                   name="targetChoice"
                   checked={checked}
-                  disabled={option.disabled}
                   onChange={() => setTarget(option.value)}
                   className="h-4 w-4 shrink-0 accent-[var(--accent)]"
                 />
-                <span className="min-w-[9rem] flex-1 text-[12.5px] font-medium text-ink">{option.title}</span>
-                <span
-                  className={`text-[11.5px] ${
-                    option.detailAccent && !option.disabled ? "font-medium text-accent" : "text-mute"
-                  }`}
-                >
-                  {option.detail}
-                </span>
+                <span className="min-w-0 flex-1 text-[12.5px] font-medium text-ink">{option.title}</span>
+                {option.detail ? (
+                  <span
+                    className={`flex-shrink-0 text-right text-[11.5px] ${
+                      option.detailAccent ? "font-medium text-accent" : "text-mute"
+                    }`}
+                  >
+                    {option.detail}
+                  </span>
+                ) : null}
               </label>
             );
           })}
         </div>
       </fieldset>
+      ) : null}
 
       {/* ── Pay existing: which membership (only when there is a choice) ── */}
       {target === "current" ? (
@@ -861,7 +868,7 @@ export function RecordPaymentForm({
         </div>
 
         <div className="flex flex-col gap-1.5" data-invalid={shown("date") ? "true" : undefined}>
-          <Label>Payment date — when was this actually received?</Label>
+          <Label>Payment date</Label>
           <DatePicker
             value={paidAtDate}
             onChange={setPaidAtDate}
