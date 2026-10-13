@@ -6,6 +6,7 @@ import { IconButton } from "@/components/IconButton";
 import { Select } from "@/components/Select";
 import { DatePicker, type DateRange } from "@/components/DatePicker";
 import { Button } from "@/components/Button";
+import { Sheet } from "@/components/Sheet";
 import { SkelBlock } from "@/features/dashboard/components/Skeleton";
 import { CalendarIcon, NextPageIcon, PrevPageIcon, RefreshIcon } from "@/core/ui/icons";
 import { getMemberAttendance } from "../actions";
@@ -125,10 +126,11 @@ export function AttendanceSection({
   memberId: string;
   todayIso: string;
   weekStart: "Monday" | "Sunday";
-  /** Server-rendered current month, so the section paints without a spinner. */
+  /** Server-rendered current month, so the summary paints without a spinner. */
   initial: AttendanceResult | null;
 }) {
   const [todayYear, todayMonth] = todayIso.split("-").map(Number);
+  const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"month" | "range">("month");
   const [cursor, setCursor] = useState({ year: todayYear, month: todayMonth });
   const [range, setRange] = useState<DateRange>({ from: "", to: "" });
@@ -168,131 +170,137 @@ export function AttendanceSection({
     load(target.fromIso, target.toIso);
   }, [target, load]);
 
+  const atCurrentMonth = cursor.year === todayYear && cursor.month === todayMonth;
   const shift = (delta: number) => {
     setMode("month");
     setCursor(({ year, month }) => {
       const index = year * 12 + (month - 1) + delta;
-      return { year: Math.floor(index / 12), month: (index % 12) + 1 };
+      const next = { year: Math.floor(index / 12), month: (index % 12) + 1 };
+      // Attendance can't exist in the future, so never step past this month.
+      return next.year * 12 + next.month > todayYear * 12 + todayMonth ? { year, month } : next;
     });
   };
 
-  const days = useMemo(() => new Map((result?.days ?? []).map((d) => [d.date, d])), [result]);
-  const yearOptions = useMemo(
-    () => Array.from({ length: 6 }, (_, i) => String(todayYear - 5 + i)).reverse().map((y) => ({ value: y, label: y })),
-    [todayYear],
+  // The current month and the 35 before it: attendance only exists for the past.
+  const monthOptions = useMemo(
+    () =>
+      Array.from({ length: 36 }, (_, i) => {
+        const index = todayYear * 12 + (todayMonth - 1) - i;
+        const year = Math.floor(index / 12);
+        const month = (index % 12) + 1;
+        return { value: `${year}-${month}`, label: `${MONTHS[month - 1]} ${year}` };
+      }),
+    [todayYear, todayMonth],
   );
+
+  const days = useMemo(() => new Map((result?.days ?? []).map((d) => [d.date, d])), [result]);
   const stats = result?.stats;
   const shownMonths = result ? monthsIn(result.fromIso, result.toIso) : [];
+  const summary = initial?.stats;
+  const percent = (s: { percentage: number | null }) => (s.percentage === null ? "—" : `${s.percentage}%`);
 
   return (
     <div className="flex flex-col gap-2.5">
-      <SectionHeading label="Attendance" />
-      <div className="flex flex-col gap-3 border-[1.5px] border-line p-3.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <IconButton icon={PrevPageIcon} label="Previous month" onClick={() => shift(-1)} />
-          <div className="w-[132px]">
-            <Select
-              aria-label="Month"
-              value={String(cursor.month)}
-              options={MONTHS.map((m, i) => ({ value: String(i + 1), label: m }))}
-              onChange={(v) => {
-                setMode("month");
-                setCursor((c) => ({ ...c, month: Number(v) }));
-              }}
-            />
-          </div>
-          <div className="w-[96px]">
-            <Select
-              aria-label="Year"
-              value={String(cursor.year)}
-              options={yearOptions}
-              onChange={(v) => {
-                setMode("month");
-                setCursor((c) => ({ ...c, year: Number(v) }));
-              }}
-            />
-          </div>
-          <IconButton icon={NextPageIcon} label="Next month" onClick={() => shift(1)} />
-          <div className="ml-auto flex items-center gap-2">
-            <DatePicker
-              mode="range"
-              rangeValue={range}
-              onRangeChange={(next) => {
-                setRange(next);
-                setMode(next.from && next.to ? "range" : "month");
-              }}
-              max={todayIso}
-              today={todayIso}
-              align="right"
-              ariaLabel="Choose a custom date range"
-              placeholder="Custom range"
-            />
-            {mode === "range" ? (
-              <Button
-                variant="text"
-                size="sm"
-                icon={RefreshIcon}
-                onClick={() => {
-                  setRange({ from: "", to: "" });
+      <SectionHeading
+        label="Attendance"
+        action={
+          <Button variant="secondary" size="sm" icon={CalendarIcon} onClick={() => setOpen(true)}>
+            View calendar
+          </Button>
+        }
+      />
+      {summary ? (
+        <p className="text-[12px] text-mute">
+          {MONTHS[todayMonth - 1]} · <span className="font-bold text-ink">{summary.present}</span> present ·{" "}
+          <span className="font-bold text-ink">{summary.absent}</span> absent · {percent(summary)}
+        </p>
+      ) : null}
+
+      <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Attendance" title={mode === "range" ? "Custom range" : `${MONTHS[cursor.month - 1]} ${cursor.year}`}>
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <IconButton icon={PrevPageIcon} label="Previous month" onClick={() => shift(-1)} />
+            <div className="w-[170px]">
+              <Select
+                aria-label="Month"
+                value={`${cursor.year}-${cursor.month}`}
+                options={monthOptions}
+                onChange={(v) => {
+                  const [year, month] = v.split("-").map(Number);
                   setMode("month");
+                  setCursor({ year, month });
                 }}
-              >
-                Back to month
-              </Button>
-            ) : null}
+              />
+            </div>
+            <IconButton icon={NextPageIcon} label="Next month" disabled={atCurrentMonth && mode === "month"} onClick={() => shift(1)} />
+            <div className="ml-auto flex items-center gap-2">
+              <DatePicker
+                mode="range"
+                rangeValue={range}
+                onRangeChange={(next) => {
+                  setRange(next);
+                  setMode(next.from && next.to ? "range" : "month");
+                }}
+                max={todayIso}
+                today={todayIso}
+                align="right"
+                ariaLabel="Choose a custom date range"
+                placeholder="Custom range"
+              />
+              {mode === "range" ? (
+                <Button
+                  variant="text"
+                  size="sm"
+                  icon={RefreshIcon}
+                  onClick={() => {
+                    setRange({ from: "", to: "" });
+                    setMode("month");
+                  }}
+                >
+                  Back to month
+                </Button>
+              ) : null}
+            </div>
           </div>
-        </div>
 
-        <div className="grid grid-cols-3 gap-2" aria-live="polite" aria-busy={loading}>
-          {[
-            ["Days present", stats ? String(stats.present) : "—"],
-            ["Days absent", stats ? String(stats.absent) : "—"],
-            ["Attendance", stats?.percentage === null || stats?.percentage === undefined ? "—" : `${stats.percentage}%`],
-          ].map(([label, value]) => (
-            <div key={label} className="flex flex-col gap-0.5 border-[1.5px] border-line p-2.5">
-              <span className="text-[9px] font-bold uppercase tracking-[0.1em] text-mute">{label}</span>
-              <span className="font-display text-[18px] leading-tight tracking-[-0.02em]">{value}</span>
-            </div>
-          ))}
-        </div>
-        {stats && stats.unavailable > 0 ? (
-          <p className="text-[11px] leading-relaxed text-mute">
-            {stats.unavailable} {stats.unavailable === 1 ? "day has" : "days have"} no reliable attendance data and {stats.unavailable === 1 ? "isn't" : "aren't"} counted.
+          <p className="text-[12px] text-mute" aria-live="polite" aria-busy={loading}>
+            <span className="font-bold text-ink">{stats ? stats.present : "—"}</span> present ·{" "}
+            <span className="font-bold text-ink">{stats ? stats.absent : "—"}</span> absent · {stats ? percent(stats) : "—"}
+            {stats && stats.unavailable > 0
+              ? ` · ${stats.unavailable} ${stats.unavailable === 1 ? "day" : "days"} without reliable data not counted`
+              : ""}
           </p>
-        ) : null}
 
-        {error ? (
-          <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">{error}</p>
-        ) : null}
+          {error ? (
+            <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">{error}</p>
+          ) : null}
 
-        <div className={`transition-opacity ${loading ? "opacity-50" : ""}`}>
-          {result ? (
-            <div className={`grid gap-4 ${shownMonths.length > 1 ? "sm:grid-cols-2" : ""}`}>
-              {shownMonths.map(([y, m]) => (
-                <MonthGrid key={`${y}-${m}`} year={y} month={m} days={days} todayIso={todayIso} weekStart={weekStart} showTitle={mode === "range"} />
-              ))}
-            </div>
-          ) : (
-            <div className="grid grid-cols-7 gap-1">
-              {Array.from({ length: 35 }, (_, i) => (
-                <SkelBlock key={i} className="aspect-square" />
-              ))}
-            </div>
-          )}
+          <div className={`transition-opacity ${loading ? "opacity-50" : ""}`}>
+            {result ? (
+              <div className={`grid gap-4 ${shownMonths.length > 1 ? "sm:grid-cols-2" : ""}`}>
+                {shownMonths.map(([y, m]) => (
+                  <MonthGrid key={`${y}-${m}`} year={y} month={m} days={days} todayIso={todayIso} weekStart={weekStart} showTitle={mode === "range"} />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-7 gap-1">
+                {Array.from({ length: 35 }, (_, i) => (
+                  <SkelBlock key={i} className="aspect-square" />
+                ))}
+              </div>
+            )}
+          </div>
+
+          <ul className="flex flex-wrap gap-x-4 gap-y-1.5" aria-label="Legend">
+            {LEGEND.map((status) => (
+              <li key={status} className="flex items-center gap-1.5 text-[10.5px] text-mute">
+                <span aria-hidden className={`h-3 w-3 border border-line ${STATUS_STYLE[status].cell}`} />
+                {STATUS_STYLE[status].label}
+              </li>
+            ))}
+          </ul>
         </div>
-
-        <ul className="flex flex-wrap gap-x-4 gap-y-1.5" aria-label="Legend">
-          {LEGEND.map((status) => (
-            <li key={status} className="flex items-center gap-1.5 text-[10.5px] text-mute">
-              <span aria-hidden className={`h-3 w-3 border border-line ${STATUS_STYLE[status].cell}`} />
-              {STATUS_STYLE[status].label}
-            </li>
-          ))}
-          <li className="flex items-center gap-1.5 text-[10.5px] text-mute">
-            <CalendarIcon size={12} aria-hidden /> Outlined: today
-          </li>
-        </ul>
-      </div>
+      </Sheet>
     </div>
   );
 }
