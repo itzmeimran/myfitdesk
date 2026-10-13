@@ -14,7 +14,7 @@ import {
   EMPTY_REVENUE,
 } from "@/features/dashboard/queries";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { NextIcon, WhatsAppIcon, CallIcon, RenewIcon, MembersIcon, AddMemberIcon } from "@/core/ui/icons";
+import { NextIcon, WhatsAppIcon, CallIcon, RenewIcon, AddMemberIcon } from "@/core/ui/icons";
 import { relativeDayLabel } from "@/features/expiry-watch/message";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { CollectedCard } from "@/features/dashboard/components/CollectedCard";
@@ -411,42 +411,6 @@ async function OverviewStats({
                   </div>
                 </div>
               ))}
-            </div>
-          ) : null}
-
-          {lapsed.last30Days > 0 ? (
-            <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
-              <h2 className="text-[10.5px] font-bold uppercase tracking-[0.1em]">Lapsed memberships</h2>
-              {/* Plain, dynamic sentence instead of the old machine-shaped
-                  "N expired without renewing in the last 30 days. M in
-                  total, all time." — singular/plural handled properly, and
-                  the lifetime total moved to its own smaller secondary line
-                  rather than tacked onto the same sentence (section 9). */}
-              <div className="flex flex-col gap-1">
-                <div className="flex items-end gap-3">
-                  <span className="font-display text-[33px] leading-[0.9] tracking-[-0.02em]">
-                    {lapsed.last30Days}
-                  </span>
-                  <span className="pb-0.5 text-[11.5px] leading-tight text-mute">
-                    membership{lapsed.last30Days === 1 ? "" : "s"} lapsed in the last 30 days.
-                  </span>
-                </div>
-                {lapsed.total > lapsed.last30Days ? (
-                  // text-mute, not mute3 — mute3 was tuned for the dark
-                  // Collected card and drops under 3:1 contrast on this
-                  // light card's cream background (section 10).
-                  <span className="text-[10px] text-mute">
-                    {lapsed.total} total lapsed membership{lapsed.total === 1 ? "" : "s"}
-                  </span>
-                ) : null}
-              </div>
-              <Link
-                href={`/dashboard/members${branchSuffix}`}
-                className="flex items-center justify-center gap-2 border-[1.5px] border-ink py-2.5 text-center text-[11.5px] font-bold text-ink hover:bg-ink hover:text-paper"
-              >
-                <MembersIcon size={ICON_SIZE.button} aria-hidden />
-                Review list
-              </Link>
             </div>
           ) : null}
 
