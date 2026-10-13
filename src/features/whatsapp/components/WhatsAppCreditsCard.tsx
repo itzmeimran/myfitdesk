@@ -19,6 +19,7 @@ export function WhatsAppCreditsCard({ balance, purchasedTotal, usedTotal, credit
   const unit = Math.max(1, creditsPerMessage);
   const messagesLeft = Math.floor(usage.remaining / unit);
   const messagesTotal = Math.floor(usage.total / unit);
+  const messagesSent = Math.max(0, messagesTotal - messagesLeft);
   const stranded = mode === "none" && balance > 0;
   return (
     <Link href={href} className={`flex flex-col gap-3 border-[1.5px] bg-paper p-3.5 transition-colors hover:border-ink ${stranded ? "border-accent bg-accent/8" : "border-line"}`}>
@@ -36,9 +37,15 @@ export function WhatsAppCreditsCard({ balance, purchasedTotal, usedTotal, credit
           style={{ width: `${usage.usedPercent}%` }}
         />
       </div>
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="text-[12.5px] text-mute">Messages remaining</span>
-        <span className="ml-auto text-right text-[13px] font-bold tabular-nums">{messagesLeft.toLocaleString("en-IN")} / {messagesTotal.toLocaleString("en-IN")}</span>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <span className="flex items-baseline gap-1.5">
+          <span className="text-[12.5px] text-mute">Sent</span>
+          <span className="text-[13px] font-bold tabular-nums">{messagesSent.toLocaleString("en-IN")}</span>
+        </span>
+        <span className="flex items-baseline gap-1.5">
+          <span className="text-[12.5px] text-mute">Remaining</span>
+          <span className="text-[13px] font-bold tabular-nums">{messagesLeft.toLocaleString("en-IN")}</span>
+        </span>
       </div>
       {stranded ? <p className="text-[10.5px] font-bold text-accent">Sending isn’t set up yet. Open WhatsApp to fix it.</p> : null}
     </Link>
