@@ -73,16 +73,16 @@ function MonthGrid({
   const firstWeekday = new Date(`${fromIso}T00:00:00Z`).getUTCDay(); // 0 = Sunday
   const offset = weekStart === "Monday" ? (firstWeekday + 6) % 7 : firstWeekday;
   const lastDay = Number(toIso.slice(8, 10));
-  const headers = weekStart === "Monday" ? ["M", "T", "W", "T", "F", "S", "S"] : ["S", "M", "T", "W", "T", "F", "S"];
+  const headers = weekStart === "Monday" ? ["MO", "TU", "WE", "TH", "FR", "SA", "SU"] : ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
   const cells: (string | null)[] = [...Array(offset).fill(null)];
   for (let d = 1; d <= lastDay; d++) cells.push(`${fromIso.slice(0, 8)}${String(d).padStart(2, "0")}`);
 
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
       {showTitle ? <span className="text-[11px] font-bold text-ink">{MONTHS[month - 1]} {year}</span> : null}
-      <div role="grid" aria-label={`${MONTHS[month - 1]} ${year}`} className="grid grid-cols-7 gap-1">
+      <div role="grid" aria-label={`${MONTHS[month - 1]} ${year}`} className="grid grid-cols-7 gap-1 sm:gap-1.5">
         {headers.map((h, i) => (
-          <span key={`h${i}`} role="columnheader" className="pb-0.5 text-center text-[9px] font-bold uppercase tracking-[0.1em] text-mute">
+          <span key={`h${i}`} role="columnheader" className="pb-2 text-center text-[10px] font-bold uppercase tracking-[0.1em] text-mute sm:text-[12px]">
             {h}
           </span>
         ))}
@@ -101,7 +101,7 @@ function MonthGrid({
               role="gridcell"
               aria-label={label}
               title={label}
-              className={`relative flex aspect-square min-h-[34px] items-center justify-center text-[12px] ${style.cell} ${
+              className={`relative flex aspect-square min-h-[34px] items-center justify-center text-[13px] sm:text-[16px] ${style.cell} ${
                 date === todayIso ? "outline outline-[1.5px] -outline-offset-[1.5px] outline-ink" : ""
               }`}
             >
