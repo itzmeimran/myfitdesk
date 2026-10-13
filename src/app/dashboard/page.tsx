@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { Button } from "@/components/Button";
+import { KpiStrip } from "@/components/KpiBand";
 import Link from "next/link";
 import { getSessionContext, type SessionContext } from "@/core/auth/get-session-context";
 import { listMembershipDues } from "@/features/payments/membership-dues";
@@ -219,25 +220,15 @@ async function OverviewStats({
   return (
     <>
       <WhatsAppCreditReminder organizationId={ctx.organization.id} userId={ctx.userId} reminder={creditReminder} />
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        {tiles.map((t) => (
-          <Link
-            key={t.label}
-            href={t.href}
-            className="flex min-h-[100px] flex-col gap-1 border-[1.5px] border-line p-3.5 outline-offset-[-3px] transition-colors hover:border-ink hover:bg-sand/40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink"
-          >
-            <span className="text-[9.5px] font-bold uppercase tracking-[0.1em] leading-snug text-mute">
-              {t.label}
-            </span>
-            <span className={`font-display text-[27px] leading-none tracking-[-0.02em] ${t.tone ?? ""}`}>
-              {t.value}
-            </span>
-            {/* text-mute, not mute3 — this tile has a light background, and
-                mute3 was tuned for dark cards (section 10). */}
-            {t.sub ? <span className="text-[9.5px] text-mute">{t.sub}</span> : null}
-          </Link>
-        ))}
-      </div>
+      <KpiStrip
+        items={tiles.map((t) => ({
+          label: t.label,
+          value: String(t.value),
+          note: t.sub ?? null,
+          tone: t.tone ? "accent" : "default",
+          href: t.href,
+        }))}
+      />
 
       {/* Above the empty state on purpose: leads, stock and pending payments
           can all exist before the first member does (a gym typically works
@@ -501,13 +492,20 @@ export default async function OverviewPage({
             audit #3) — this used to be the one call site that remembered
             to check first; kept here as the prop it now always needs, not
             as a second copy of the check. */}
-        <AddPaymentGlobalSheet
-          canRecord={ctx.paymentPermissions.canRecord}
-          label="New Payment"
-          variant="primary"
-          size="sm"
-          className="self-end sm:self-auto"
-        />
+        <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
+          {/* Trainers cannot write members (members_insert RLS), so no CTA. */}
+          {ctx.role !== "trainer" ? (
+            <Button variant="secondary" size="sm" icon={AddMemberIcon} href={`/dashboard/members/new${branchSuffix}`}>
+              Add new member
+            </Button>
+          ) : null}
+          <AddPaymentGlobalSheet
+            canRecord={ctx.paymentPermissions.canRecord}
+            label="New Payment"
+            variant="primary"
+            size="sm"
+          />
+        </div>
       </div>
 
       <Suspense key={branchId} fallback={<OverviewStatsSkeleton />}>

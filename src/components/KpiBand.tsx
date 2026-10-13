@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 export type KpiTone = "default" | "accent" | "positive";
 
 export type KpiItem = {
@@ -10,6 +12,8 @@ export type KpiItem = {
   /** Makes a KPI a compact navigation affordance without changing the
    * band's visual language (used by Inventory's Needs Attention card). */
   onActivate?: () => void;
+  /** Makes a KpiStrip cell a link (server-renderable, unlike `onActivate`). */
+  href?: string;
 };
 
 const TONE_CLASS: Record<KpiTone, string> = {
@@ -142,25 +146,38 @@ export function KpiStrip({
           } as React.CSSProperties
         }
       >
-        {items.map((item) => (
-          <div
-            key={item.label}
-            className="@container flex flex-col gap-2 border-l-[1.5px] border-t-[1.5px] border-line p-4 md:p-[18px]"
-          >
-            <span className="text-[9.5px] font-bold uppercase leading-tight tracking-[0.16em] text-mute2">
-              {item.label}
-            </span>
-            <span
-              style={fitVars(item.value)}
-              className={`whitespace-nowrap font-display text-[length:clamp(14px,var(--fit),19px)] leading-none tracking-[-0.02em] md:text-[length:clamp(14px,var(--fit),21px)] ${
-                TONE_CLASS[item.tone ?? "default"]
-              }`}
+        {items.map((item) => {
+          const cell = "@container flex flex-col gap-2 border-l-[1.5px] border-t-[1.5px] border-line p-4 md:p-[18px]";
+          const body = (
+            <>
+              <span className="text-[9.5px] font-bold uppercase leading-tight tracking-[0.16em] text-mute2">
+                {item.label}
+              </span>
+              <span
+                style={fitVars(item.value)}
+                className={`whitespace-nowrap font-display text-[length:clamp(14px,var(--fit),19px)] leading-none tracking-[-0.02em] md:text-[length:clamp(14px,var(--fit),21px)] ${
+                  TONE_CLASS[item.tone ?? "default"]
+                }`}
+              >
+                {item.value}
+              </span>
+              {item.note ? <span className="text-[11px] leading-snug text-mute">{item.note}</span> : null}
+            </>
+          );
+          return item.href ? (
+            <Link
+              key={item.label}
+              href={item.href}
+              className={`${cell} transition-colors hover:bg-sand/50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink`}
             >
-              {item.value}
-            </span>
-            {item.note ? <span className="text-[11px] leading-snug text-mute">{item.note}</span> : null}
-          </div>
-        ))}
+              {body}
+            </Link>
+          ) : (
+            <div key={item.label} className={cell}>
+              {body}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
