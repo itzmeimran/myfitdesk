@@ -2318,6 +2318,38 @@ export type Database = {
         Update: { essl_enrollment_id?: string };
         Relationships: [];
       };
+      staff_biometric_enrollments: {
+        Row: {
+          id: string;
+          organization_id: string;
+          staff_membership_id: string;
+          integration_id: string;
+          essl_enrollment_id: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: { organization_id: string; staff_membership_id: string; integration_id: string; essl_enrollment_id: string };
+        Update: { essl_enrollment_id?: string };
+        Relationships: [];
+      };
+      staff_attendance_events: {
+        Row: {
+          id: string;
+          organization_id: string;
+          staff_membership_id: string;
+          integration_id: string;
+          essl_enrollment_id: string;
+          device_id: string | null;
+          event_type: "check_in" | "check_out" | "unknown";
+          event_timestamp: string;
+          received_at: string;
+          external_event_id: string | null;
+          created_at: string;
+        };
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
       member_attendance_events: {
         Row: {
           id: string;

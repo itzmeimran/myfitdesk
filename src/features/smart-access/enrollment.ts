@@ -27,6 +27,14 @@ export function normalizeEnrollmentId(raw: unknown): EnrollmentIdResult {
 export function enrollmentConflictMessage(error: { code?: string; message?: string } | null | undefined): string | null {
   if (!error || error.code !== "23505") return null;
   const message = error.message ?? "";
+  if (message.includes("linked to a member")) return "That enrollment ID is already linked to a member at this gym.";
+  if (message.includes("linked to a staff member")) return "That enrollment ID is already linked to a staff member at this gym.";
+  if (message.includes("staff_biometric_enrollments_enrollment_key")) {
+    return "That enrollment ID is already linked to another staff member at this gym.";
+  }
+  if (message.includes("staff_biometric_enrollments_staff_key")) {
+    return "This person already has an enrollment ID. Edit it instead.";
+  }
   if (message.includes("member_biometric_enrollments_enrollment_key")) {
     return "That enrollment ID is already linked to another member at this gym.";
   }

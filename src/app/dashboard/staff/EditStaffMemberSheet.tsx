@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { EditIcon } from "@/core/ui/icons";
 import { EditStaffMemberForm } from "./EditStaffMemberForm";
+import { StaffEnrollmentField } from "@/features/smart-access/components/StaffEnrollmentField";
 import type { Database } from "@/core/db/database.types";
 
 type Branch = Database["public"]["Tables"]["branches"]["Row"];
@@ -18,6 +19,7 @@ export function EditStaffMemberSheet({
   canEditPayments,
   canVoidPayments,
   branches,
+  enrollment = null,
 }: {
   membershipId: string;
   name: string;
@@ -27,6 +29,8 @@ export function EditStaffMemberSheet({
   canEditPayments: boolean;
   canVoidPayments: boolean;
   branches: Branch[];
+  /** Present only when Smart Access is active for the gym. */
+  enrollment?: { enrollmentId: string | null } | null;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -47,6 +51,11 @@ export function EditStaffMemberSheet({
           branches={branches}
           onSuccess={() => setOpen(false)}
         />
+        {enrollment ? (
+          <div className="mt-4">
+            <StaffEnrollmentField membershipId={membershipId} enrollmentId={enrollment.enrollmentId} />
+          </div>
+        ) : null}
       </Sheet>
     </>
   );

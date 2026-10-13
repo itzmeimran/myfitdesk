@@ -8,6 +8,9 @@ import {
   type StaffMembershipRow,
 } from "@/features/staff/queries";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
+import { todayIsoInTimeZone } from "@/core/membership/status";
+import { getSmartAccessState, listStaffEnrollmentIds, listStaffPunchesForDay } from "@/features/smart-access/queries";
+import { StaffAttendanceSection } from "@/features/smart-access/components/StaffAttendanceSection";
 import { revokeInvitation, setTeamAccessStatus } from "./actions";
 import { EditStaffMemberSheet } from "./EditStaffMemberSheet";
 import { ResetStaffLoginPasswordSheet } from "./ResetStaffLoginPasswordSheet";
@@ -70,6 +73,18 @@ export default async function StaffPage({
       ]),
     "dashboard/staff",
   );
+
+  // Smart Access (eSSL): staff enrollment IDs and the day's punches. Both are
+  // RLS-scoped, so a non-owner only ever gets their own punches.
+  const smartAccess = await getSmartAccessState(supabase, ctx.organization.id);
+  const staffTimeZone = ctx.currentBranch?.timezone ?? ctx.organization.default_timezone;
+  const staffTodayIso = todayIsoInTimeZone(staffTimeZone);
+  const [staffEnrollmentIds, todayPunches] = smartAccess.active
+    ? await Promise.all([
+        isOwner ? listStaffEnrollmentIds(supabase, ctx.organization.id) : Promise.resolve(new Map<string, string>()),
+        listStaffPunchesForDay(supabase, ctx.organization.id, staffTodayIso, staffTimeZone),
+      ])
+    : [new Map<string, string>(), []];
 
   // One list to render. An owner gets the contact details; everyone else
   // gets the same people without them, rather than a list of just
@@ -190,6 +205,7 @@ export default async function StaffPage({
                 // silently drop or swap their existing assignment —
                 // an owner who wants to move them off it still can.
                 branches={ctx.branches.filter((b) => b.status === "active" || b.id === s.branch_id)}
+                enrollment={smartAccess.active ? { enrollmentId: staffEnrollmentIds.get(s.id) ?? null } : null}
               />
               {s.username ? <ResetStaffLoginPasswordSheet membershipId={s.id} name={name} /> : null}
               {s.access_status === "invite_pending" ? (
@@ -295,6 +311,21 @@ export default async function StaffPage({
           {currentPeople.map(renderPerson)}
         </div>
       </section>
+
+      {smartAccess.active ? (
+        <StaffAttendanceSection
+          todayIso={staffTodayIso}
+          timeZone={staffTimeZone}
+          people={currentPeople.map((person) => ({
+            id: person.id,
+            name:
+              realName({ firstName: person.first_name, lastName: person.last_name }) ??
+              (person.email ? displayName({ firstName: null, lastName: null, email: person.email }) : "Unnamed"),
+            role: person.role,
+          }))}
+          initial={todayPunches}
+        />
+      ) : null}
 
       {isOwner ? (
         <section className="flex flex-col">

@@ -147,3 +147,16 @@ sync plan, validation) plus 30 database checks in PGlite (RLS isolation across g
 and branches, entitlement, idempotent requests, atomic member creation, ingest
 dedup and cross-tenant safety, downgrade preserving rows, the admin functions,
 and the verify/repair scripts), several of them mutation-checked.
+
+## Staff attendance (0115)
+
+Staff punch on the same device. Their enrollment IDs live in
+`staff_biometric_enrollments` (owner-managed), their punches in
+`staff_attendance_events`, so member attendance and its percentages are never
+touched. `ingest_biometric_attendance` resolves an ID to a member first, then to
+a staff member. One ID belongs to one person at a gym (member or staff),
+enforced by triggers in both directions. Every punch is kept with its exact
+time. Owner reads all staff punches; a staff member or trainer reads only their
+own (RLS). UI: Team Access → Edit (enrollment ID, owner only) and a "Staff
+attendance" day view showing first check-in and last punch. No staff calendar or
+percentages yet. Apply 0115 on dev, then confirm with a real session.

@@ -91,3 +91,49 @@ export async function listRecentSyncJobs(client: Client, organizationId: string,
   }
   return data ?? [];
 }
+
+/** Enrollment IDs by staff membership id, for the Team screen. Owner-only at
+ * the database; anyone else simply gets an empty map. */
+export async function listStaffEnrollmentIds(client: Client, organizationId: string): Promise<Map<string, string>> {
+  const { data, error } = await client
+    .from("staff_biometric_enrollments")
+    .select("staff_membership_id, essl_enrollment_id")
+    .eq("organization_id", organizationId);
+  if (error) {
+    if (!isMissingTableError(error)) console.error("staff enrollment read failed", error.message);
+    return new Map();
+  }
+  return new Map((data ?? []).map((row) => [row.staff_membership_id, row.essl_enrollment_id]));
+}
+
+export type StaffDayPunches = { staffMembershipId: string; punches: { at: string; type: "check_in" | "check_out" | "unknown" }[] };
+
+/** Every staff punch on one gym-local day, oldest first, grouped by person.
+ * RLS decides whose rows come back: the owner gets everyone, anyone else
+ * only themselves. */
+export async function listStaffPunchesForDay(
+  client: Client,
+  organizationId: string,
+  dayIso: string,
+  timeZone: string,
+): Promise<StaffDayPunches[]> {
+  const { data, error } = await client
+    .from("staff_attendance_events")
+    .select("staff_membership_id, event_type, event_timestamp")
+    .eq("organization_id", organizationId)
+    .gte("event_timestamp", startOfZonedDayUtcIso(dayIso, timeZone))
+    .lt("event_timestamp", startOfZonedDayUtcIso(addDaysIso(dayIso, 1), timeZone))
+    .order("event_timestamp", { ascending: true })
+    .limit(5000);
+  if (error) {
+    if (!isMissingTableError(error)) console.error("staff attendance read failed", error.message);
+    return [];
+  }
+  const byStaff = new Map<string, StaffDayPunches>();
+  for (const row of data ?? []) {
+    const entry = byStaff.get(row.staff_membership_id) ?? { staffMembershipId: row.staff_membership_id, punches: [] };
+    entry.punches.push({ at: row.event_timestamp, type: row.event_type });
+    byStaff.set(row.staff_membership_id, entry);
+  }
+  return [...byStaff.values()];
+}
