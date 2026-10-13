@@ -492,10 +492,10 @@ export default async function OverviewPage({
             audit #3) — this used to be the one call site that remembered
             to check first; kept here as the prop it now always needs, not
             as a second copy of the check. */}
-        <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center sm:self-auto">
           {/* Trainers cannot write members (members_insert RLS), so no CTA. */}
           {ctx.role !== "trainer" ? (
-            <Button variant="secondary" size="sm" icon={AddMemberIcon} href={`/dashboard/members/new${branchSuffix}`}>
+            <Button variant="secondary" size="sm" fullWidth icon={AddMemberIcon} href={`/dashboard/members/new${branchSuffix}`}>
               Add new member
             </Button>
           ) : null}
@@ -504,6 +504,7 @@ export default async function OverviewPage({
             label="New Payment"
             variant="primary"
             size="sm"
+            fullWidth
           />
         </div>
       </div>

@@ -547,7 +547,7 @@ export function RecordPaymentForm({
             return (
               <label
                 key={option.value}
-                className={`flex min-h-[46px] items-center gap-3 px-3 py-2 transition-colors cursor-pointer ${
+                className={`flex min-h-[46px] flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-2 transition-colors cursor-pointer ${
                   checked ? "bg-sand/50" : "hover:bg-sand/30"
                 }`}
               >
@@ -558,10 +558,10 @@ export function RecordPaymentForm({
                   onChange={() => setTarget(option.value)}
                   className="h-4 w-4 shrink-0 accent-[var(--accent)]"
                 />
-                <span className="min-w-0 flex-1 text-[12.5px] font-medium text-ink">{option.title}</span>
+                <span className="min-w-0 flex-1 basis-40 text-[12.5px] font-medium text-ink">{option.title}</span>
                 {option.detail ? (
                   <span
-                    className={`flex-shrink-0 text-right text-[11.5px] ${
+                    className={`ml-auto text-right text-[11.5px] ${
                       option.detailAccent ? "font-medium text-accent" : "text-mute"
                     }`}
                   >
