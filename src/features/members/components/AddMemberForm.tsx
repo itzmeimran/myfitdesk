@@ -30,7 +30,6 @@ import {
   BackIcon,
   UploadImageIcon,
   CameraIcon,
-  ConfirmIcon,
   CardIcon,
   CancelIcon,
   MembersIcon,
@@ -472,9 +471,7 @@ export function AddMemberForm({
     return (
       <div className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-8">
         <div className="scale-in mx-auto flex w-full max-w-md flex-col items-center gap-3 border-[1.5px] border-line bg-paper px-6 py-10 text-center">
-          <span className="flex h-14 w-14 items-center justify-center bg-hi text-ink">
-            <ConfirmIcon size={26} aria-hidden />
-          </span>
+          <Avatar url={avatarPreviewUrl} name={doneName || "Member"} size={64} preview={false} />
           <span className="font-display text-lg">{doneName || "Member"} is in</span>
           <p className="max-w-[280px] text-[12.5px] leading-relaxed text-mute">
             {done.subscriptionId

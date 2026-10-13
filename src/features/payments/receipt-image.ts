@@ -128,7 +128,9 @@ export async function renderReceiptPng(data: ReceiptData): Promise<RenderedRecei
   if (!measureCtx) throw new Error("Canvas 2D context is unavailable.");
 
   const [logo, fonts] = await Promise.all([
-    data.gym.logoUrl ? loadImage(data.gym.logoUrl) : Promise.resolve(null),
+    data.gym.logoUrl
+      ? loadImage(data.gym.logoUrl).then((img) => img ?? loadImage("/api/gym-logo"))
+      : Promise.resolve(null),
     resolveFonts(measureCtx),
   ]);
 
