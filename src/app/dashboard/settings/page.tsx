@@ -49,7 +49,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
     {isOwner ? <>
       <SettingsSection id="gym" title="Gym profile" description="Details set during onboarding are locked. Contact support if one needs correcting.">
         <GymLogoUpload gymName={org.name} logoUrl={org.logo_url} />
-        <GymProfileForm gymCode={org.gym_code} name={org.name} tagline={org.tagline ?? null} timezone={org.default_timezone} currency={org.default_currency} contactPhone={org.contact_phone} ownerLoginPhone={ownerData?.ownerPhone ?? null} contactEmail={ctx.email} opensAt={org.opens_at} closesAt={org.closes_at} address={org.address_line} country={org.country} state={org.state} city={org.city} postalCode={org.postal_code} />
+        <GymProfileForm gymCode={org.gym_code} name={org.name} tagline={org.tagline ?? null} timezone={org.default_timezone} currency={org.default_currency} contactPhone={org.contact_phone} ownerLoginPhone={ownerData?.ownerPhone ?? null} contactEmail={ctx.email} address={org.address_line} country={org.country} state={org.state} city={org.city} postalCode={org.postal_code} />
       </SettingsSection>
       <SettingsSection id="policies" title="Membership & tax" description="Defaults for reminders, reports and new transactions.">
         <MembershipTaxForm gracePeriodDays={org.grace_period_days} weekStart={org.week_start} gstEnabled={org.gst_enabled} gstDefaultPercent={org.gst_default_percent} />

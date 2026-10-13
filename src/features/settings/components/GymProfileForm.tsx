@@ -7,7 +7,6 @@ import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { RequiredMark } from "@/components/RequiredMark";
 import { SaveIcon } from "@/core/ui/icons";
 import { Select } from "@/components/Select";
-import { TimePicker } from "@/components/TimePicker";
 import { PasswordField } from "@/components/PasswordField";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import {
@@ -38,8 +37,6 @@ export function GymProfileForm({
   contactPhone,
   ownerLoginPhone,
   contactEmail,
-  opensAt,
-  closesAt,
   address,
   country,
   state,
@@ -54,8 +51,6 @@ export function GymProfileForm({
   contactPhone: string | null;
   ownerLoginPhone: string | null;
   contactEmail: string | null;
-  opensAt: string | null;
-  closesAt: string | null;
   address: string | null;
   country: string | null;
   state: string | null;
@@ -184,15 +179,6 @@ export function GymProfileForm({
       </div>
 
       <div className={grid}>
-        <label className="flex min-w-0 flex-col gap-1.5">
-          <span className={fieldLabel}>Opens at</span>
-          <TimePicker name="opensAt" defaultValue={opensAt ?? ""} ariaLabel="Opening time" />
-        </label>
-        <label className="flex min-w-0 flex-col gap-1.5">
-          <span className={fieldLabel}>Closes at</span>
-          <TimePicker name="closesAt" defaultValue={closesAt ?? ""} ariaLabel="Closing time" />
-        </label>
-
         <label className="col-span-full flex min-w-0 flex-col gap-1.5">
           <span className={fieldLabel}>Contact number</span>
           <PhoneInputIN

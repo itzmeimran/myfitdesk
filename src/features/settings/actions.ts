@@ -191,9 +191,12 @@ export async function updateGymProfile(
     default_currency: parsed.data.currency,
     contact_phone: contactPhoneE164,
     contact_email: parsed.data.contactEmail || null,
-    opens_at: parsed.data.opensAt || null,
-    closes_at: parsed.data.closesAt || null,
   };
+  // The web form no longer shows opening hours, so they arrive absent (null)
+  // and must be left as they are. A client that does send them (the Android
+  // app) still sets or clears them.
+  if (parsed.data.opensAt != null) update.opens_at = parsed.data.opensAt || null;
+  if (parsed.data.closesAt != null) update.closes_at = parsed.data.closesAt || null;
   if (parsed.data.name) update.name = parsed.data.name;
   if (parsed.data.address) update.address_line = parsed.data.address;
   if (country) update.country = country;
