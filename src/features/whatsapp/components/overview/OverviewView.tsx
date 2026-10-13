@@ -61,7 +61,7 @@ export function OverviewView({ data, timezone }: { data: OverviewData; timezone:
       </div>
 
       {creditsData ? (
-        <WhatsAppCreditCheckout packages={creditsData.packages} />
+        <WhatsAppCreditCheckout packages={creditsData.packages} creditsPerMessage={creditsData.rates.utility} />
       ) : (
         <p id="buy-credits" className="border-[1.5px] border-line px-3.5 py-3 text-[12px] text-mute">
           We couldn&apos;t load the credit packs just now. Refresh the page to try again.

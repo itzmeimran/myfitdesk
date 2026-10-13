@@ -25,7 +25,14 @@ import type { WhatsAppCreditPackage } from "@/features/whatsapp/credits";
  * Credits are added the instant that verification succeeds — see
  * verifyWhatsAppCreditPayment/settleWhatsAppCreditPurchase.
  */
-export function WhatsAppCreditCheckout({ packages }: { packages: WhatsAppCreditPackage[] }) {
+export function WhatsAppCreditCheckout({
+  packages,
+  creditsPerMessage,
+}: {
+  packages: WhatsAppCreditPackage[];
+  /** What one message costs, so a pack can be shown as a message count. */
+  creditsPerMessage: number;
+}) {
   const router = useRouter();
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
@@ -176,9 +183,9 @@ export function WhatsAppCreditCheckout({ packages }: { packages: WhatsAppCreditP
       />
 
       <div className="flex flex-col gap-1">
-        <h3 className="font-display text-[18px] leading-tight text-ink">Choose a credit pack</h3>
+        <h3 className="font-display text-[18px] leading-tight text-ink">Choose a message pack</h3>
         <p className="text-[11.5px] leading-relaxed text-mute">
-          Select the pack that matches your messaging volume. Payment is handled securely by Razorpay.
+          Each message uses {creditsPerMessage} {creditsPerMessage === 1 ? "credit" : "credits"}. Select the pack that matches how many messages you send. Payment is handled securely by Razorpay.
         </p>
       </div>
 
@@ -196,7 +203,7 @@ export function WhatsAppCreditCheckout({ packages }: { packages: WhatsAppCreditP
               }`}
             >
               <div className="flex min-h-6 items-start justify-between gap-2">
-                <span className="text-[9px] font-bold uppercase tracking-[0.13em] text-mute2">Credit pack</span>
+                <span className="text-[9px] font-bold uppercase tracking-[0.13em] text-mute2">Message pack</span>
                 {isBestValue ? (
                   <span className="bg-hi px-2 py-1 text-[9px] font-bold uppercase tracking-[0.08em] text-ink">
                     Best value
@@ -205,15 +212,22 @@ export function WhatsAppCreditCheckout({ packages }: { packages: WhatsAppCreditP
               </div>
 
               <div className="mt-3 flex flex-col gap-2">
-                <h4 className="font-display text-[27px] leading-none tabular-nums text-ink">
-                  {pkg.credits.toLocaleString("en-IN")} <span className="text-[15px]">credits</span>
-                </h4>
+                <div>
+                  <h4 className="font-display text-[27px] leading-none tabular-nums text-ink">
+                    {Math.floor(pkg.credits / creditsPerMessage).toLocaleString("en-IN")}{" "}
+                    <span className="text-[15px]">messages</span>
+                  </h4>
+                  <p className="mt-1.5 text-[12px] tabular-nums text-mute">{pkg.credits.toLocaleString("en-IN")} credits</p>
+                </div>
                 <div className="flex items-baseline justify-between gap-2 border-t border-line pt-2.5">
                   <span className="text-[10px] font-bold uppercase tracking-[0.1em] text-mute">Price</span>
                   <span className="font-display text-[21px] leading-none tabular-nums text-ink">
                     {formatMinor(pkg.priceMinor, pkg.currency)}
                   </span>
                 </div>
+                <p className="text-right text-[11px] tabular-nums text-mute">
+                  {formatMinor(Math.round((pkg.priceMinor * creditsPerMessage) / pkg.credits), pkg.currency)} per message
+                </p>
               </div>
 
               <Button
@@ -224,7 +238,7 @@ export function WhatsAppCreditCheckout({ packages }: { packages: WhatsAppCreditP
                 pending={pending && buyingId === pkg.id}
                 pendingLabel="Opening checkout…"
                 onClick={() => void handleBuy(pkg)}
-                aria-label={`Buy ${pkg.credits.toLocaleString("en-IN")} WhatsApp credits for ${formatMinor(pkg.priceMinor, pkg.currency)}`}
+                aria-label={`Buy ${Math.floor(pkg.credits / creditsPerMessage).toLocaleString("en-IN")} WhatsApp messages for ${formatMinor(pkg.priceMinor, pkg.currency)}`}
                 className="mt-auto"
               >
                 Buy now
