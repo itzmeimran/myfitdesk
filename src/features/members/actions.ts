@@ -193,9 +193,9 @@ export async function createMember(
 const updateMemberSchema = z.object({
   memberId: z.string().uuid(),
   firstName: z.string().trim().min(1, "Enter a first name."),
-  lastName: z.string().trim().optional(),
+  lastName: z.string().trim().nullish(),
   phone: z.string().trim().min(1, "Enter a mobile number."),
-  email: z.string().trim().email("Enter a valid email.").optional().or(z.literal("")),
+  email: z.string().trim().email("Enter a valid email.").nullish().or(z.literal("")),
   gender: z.enum(["male", "female"]).nullish(),
   whatsappOptOut: z.boolean().optional(),
 });

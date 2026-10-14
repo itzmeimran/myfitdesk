@@ -11,9 +11,10 @@ import { MAX, emailField, lineField, nameField, phoneField } from "@/core/valida
  */
 export const createMemberSchema = z.object({
   firstName: nameField("Enter a first name."),
-  lastName: lineField(MAX.name).optional(),
+  // nullish: a client that omits a blank field sends null via formData.get().
+  lastName: lineField(MAX.name).nullish(),
   phone: phoneField("Enter a mobile number."),
-  email: emailField().optional().or(z.literal("")),
+  email: emailField().nullish().or(z.literal("")),
   branchId: z.string().uuid().nullish(),
   // Optional — collected when given, never required (no existing business
   // rule needs it to gate anything).
