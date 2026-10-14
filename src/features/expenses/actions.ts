@@ -17,6 +17,7 @@ import {
 import { isSalaryCategory } from "./categories";
 import { processReceiptFile } from "@/core/storage/process-receipt-file";
 import {
+  getExpenseReceiptUrls,
   expenseReceiptKey,
   uploadExpenseReceipt,
   deleteExpenseReceiptObject,
@@ -408,4 +409,24 @@ export async function toggleRecurringExpense(formData: FormData): Promise<void> 
   if (error) throw new Error(`Couldn't update this recurring expense: ${error.message}`);
 
   revalidatePath("/dashboard/expenses");
+}
+
+/** Signed receipt URLs for the given expenses on the current branch, for the
+ * Android app (the web opens `/dashboard/expenses/receipt/[id]` instead).
+ * Minted per request so a URL is never older than its own 10-minute TTL. */
+export async function resolveExpenseReceiptUrls(expenseIds: string[]): Promise<Record<string, string>> {
+  const ids = [...new Set(expenseIds)].slice(0, 200);
+  if (ids.length === 0 || ids.some((id) => !z.string().uuid().safeParse(id).success)) return {};
+
+  const ctx = await getSessionContext();
+  if (!ctx.currentBranch || ctx.role !== "owner") return {};
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("expenses")
+    .select("id, receipt_path")
+    .eq("organization_id", ctx.organization.id)
+    .eq("branch_id", ctx.currentBranch.id)
+    .in("id", ids);
+  if (error) throw new Error(`Couldn't load expense receipts: ${error.message}`);
+  return getExpenseReceiptUrls(supabase, ctx.organization.id, data ?? []);
 }

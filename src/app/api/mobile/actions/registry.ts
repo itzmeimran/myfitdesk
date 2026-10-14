@@ -97,6 +97,14 @@ import {
   setProductStatus,
   updateProduct,
 } from "@/features/inventory/actions";
+import {
+  createExpense,
+  createRecurringExpense,
+  deleteExpense,
+  resolveExpenseReceiptUrls,
+  toggleRecurringExpense,
+  updateExpense,
+} from "@/features/expenses/actions";
 
 /**
  * Every server action the Android app may call, by name. Nothing outside
@@ -194,6 +202,14 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "inventory.recordAdjustment": formState(recordAdjustment, { error: null }),
   "inventory.resolveImageUrls": args(resolveProductImageUrls),
   "inventory.resolveReceiptUrls": args(resolveInventoryReceiptUrls),
+
+  // Expenses (owner-only inside each action)
+  "expenses.create": formState(createExpense, { error: null }),
+  "expenses.update": formState(updateExpense, { error: null }),
+  "expenses.delete": form(deleteExpense),
+  "expenses.createRecurring": formState(createRecurringExpense, { error: null }),
+  "expenses.toggleRecurring": form(toggleRecurringExpense),
+  "expenses.resolveReceiptUrls": args(resolveExpenseReceiptUrls),
 
   // Payments
   "payments.record": formState(recordMemberPayment, { error: null }),

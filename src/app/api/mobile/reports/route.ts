@@ -2,28 +2,20 @@ import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { mobileError, mobileJson, responseForThrown, withMobileAuth } from "@/core/http/mobile-api";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { createClient } from "@/core/db/server-client";
-import { findCategory, resolveReport, type ReportId } from "@/features/financial-reports/catalog";
+import { findCategory, resolveReport } from "@/features/financial-reports/catalog";
 import { getReportView } from "@/features/financial-reports/service";
 import { loadFinancialReport, ReportAccessError } from "@/features/reports/service";
-
-const REVENUE_REPORTS = new Set<ReportId>([
-  "revenue-report",
-  "payment-collections",
-  "payment-methods",
-  "outstanding-dues",
-  "refunds-adjustments",
-]);
 
 /** Bearer-only report read endpoint. It returns only server-computed values;
  * the native client never reimplements report aggregation or period rules. */
 async function handleGET(request: Request) {
   return withMobileAuth(request, async () => {
     const sp = new URL(request.url).searchParams;
-    const category = findCategory("revenue");
+    // Every one of the 18 catalog reports, resolved the same way the web
+    // page resolves `?cat=&report=` (an unknown id falls back to the
+    // category's first report rather than erroring).
+    const category = findCategory(sp.get("cat"));
     const selected = resolveReport(category, sp.get("report"));
-    if (!REVENUE_REPORTS.has(selected.id)) {
-      return mobileError(400, "bad_request", "This report isn't available in the app yet.");
-    }
     const page = Math.max(1, Number(sp.get("page")) || 1);
     const pageSize = Math.min(100, Math.max(1, Number(sp.get("pageSize")) || 25));
 
@@ -56,6 +48,7 @@ async function handleGET(request: Request) {
 
       return mobileJson({
         result: {
+          categoryId: category.id,
           reportId: selected.id,
           reportName: selected.name,
           applied,
