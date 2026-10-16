@@ -54,6 +54,21 @@ async function handleGET(request: NextRequest) {
   }
 
   const { ctx, report } = loaded;
+
+  if (sp.get("format") === "pdf") {
+    if (sp.get("report") && sp.get("report") !== "revenue-report") {
+      return new Response("PDF download is available for Revenue Report only.", { status: 400 });
+    }
+    const { reportPdfBytes, fileNameFor } = await import("@/features/reports/report-pdf");
+    return new Response(await reportPdfBytes(report), {
+      headers: {
+        "Content-Type": "application/pdf",
+        "Content-Disposition": `attachment; filename="${fileNameFor(report)}"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
   const money = (minor: number) => formatMinor(minor, report.currency);
 
   // One of the 18 category reports — a smaller, single-table export built

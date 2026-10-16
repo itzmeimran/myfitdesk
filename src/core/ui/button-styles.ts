@@ -89,6 +89,7 @@ export function buttonClasses({
 export const ICON_BUTTON_BASE = `press-scale inline-flex h-[38px] w-[38px] flex-shrink-0 items-center justify-center border-[1.5px] transition-colors disabled:pointer-events-none disabled:opacity-60 ${FOCUS_RING}`;
 
 export const ICON_BUTTON_VARIANT = {
+  dark: "border-inkline bg-transparent text-paper hover:border-paper focus-visible:outline-paper",
   secondary: "border-line bg-paper text-mute hover:border-ink hover:text-ink",
   danger: "border-accent/40 bg-transparent text-accent hover:bg-accent/8",
 } as const;

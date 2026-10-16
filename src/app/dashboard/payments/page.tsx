@@ -19,7 +19,7 @@ import { methodLabel } from "@/features/payments/method-label";
 import { paymentDateLabel, differsByDay } from "@/features/payments/format-payment-date";
 import { resolvePaymentDateFilter } from "@/features/payments/payment-date-filter";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { NextPageIcon, ExportIcon } from "@/core/ui/icons";
+import { NextPageIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { listStaffDirectory } from "@/features/staff/queries";
 import { MethodFilterSelect, DateRangeFilterSelect } from "@/features/payments/components/PaymentsFilterSelects";
@@ -32,7 +32,6 @@ import { PaymentDateRangeForm } from "@/features/payments/components/PaymentDate
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { PageHeader } from "@/components/PageHeader";
 import { KpiBand } from "@/components/KpiBand";
-import { Button } from "@/components/Button";
 import { listUnresolvedGatewayEvents } from "@/features/settings/queries";
 import { GatewayEventsCard } from "@/features/settings/components/GatewayEventsCard";
 
@@ -439,19 +438,6 @@ export default async function PaymentsPage({
         actions={
           <>
             <AddPaymentGlobalSheet canRecord={ctx.paymentPermissions.canRecord} label="Add payment" variant="primary" />
-            {/* The one export this screen genuinely has: Financial Reports'
-                own Transaction Ledger CSV, which is the same payments plus
-                refunds and expenses. Owner-only, like that report itself. */}
-            {isOwner ? (
-              <Button
-                variant="secondary"
-                icon={ExportIcon}
-                href={`/dashboard/reports/export?branch=${ctx.currentBranch.id}&cat=accounts&report=transaction-ledger`}
-                native
-              >
-                Export
-              </Button>
-            ) : null}
           </>
         }
       />

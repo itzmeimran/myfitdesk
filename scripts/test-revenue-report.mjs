@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { createFakeSupabase } from "./lib/fake-supabase.mjs";
 import { getFinancialReport } from "../src/features/reports/queries.ts";
 import { resolvePeriod } from "../src/features/reports/period.ts";
-import { downloadReportPdf } from "../src/features/reports/report-pdf.ts";
+import { downloadReportPdf, reportPdfBytes } from "../src/features/reports/report-pdf.ts";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -328,6 +328,12 @@ await test("a gym with no Inventory/Expenses/plan-group tables still gets a paym
   assert.equal(r.revenue.netMinor, 168000);
   assert.equal(r.product, null);
   assert.equal(r.expenses.transactions, 0);
+});
+
+await test("PDF: mobile bytes use the existing PDF generator", async () => {
+  const bytes = Buffer.from(await reportPdfBytes(report));
+  assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
+  assert.ok((bytes.toString("latin1").match(/\/Type \/Page(?![a-z])/g) ?? []).length >= 2);
 });
 
 await test("PDF: builds without error for a full report and an empty one", async () => {

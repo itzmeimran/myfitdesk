@@ -40,11 +40,15 @@ export function WhatsAppCreditsCard({ balance, purchasedTotal, usedTotal, credit
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <span className="flex items-baseline gap-1.5">
           <span className="text-[12.5px] text-mute">Sent</span>
-          <span className="text-[13px] font-bold tabular-nums">{messagesSent.toLocaleString("en-IN")}</span>
+          <span className="whitespace-nowrap text-[13px] font-bold tabular-nums">
+            {messagesSent.toLocaleString("en-IN")} <span className="text-[12px] font-normal text-mute">msgs</span>
+          </span>
         </span>
         <span className="flex items-baseline gap-1.5">
           <span className="text-[12.5px] text-mute">Remaining</span>
-          <span className="text-[13px] font-bold tabular-nums">{messagesLeft.toLocaleString("en-IN")}</span>
+          <span className="whitespace-nowrap text-[13px] font-bold tabular-nums">
+            {messagesLeft.toLocaleString("en-IN")} <span className="text-[12px] font-normal text-mute">msgs</span>
+          </span>
         </span>
       </div>
       {stranded ? <p className="text-[10.5px] font-bold text-accent">Sending isn’t set up yet. Open WhatsApp to fix it.</p> : null}

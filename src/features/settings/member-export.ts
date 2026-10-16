@@ -2,10 +2,7 @@ import "server-only";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { listMembers } from "@/features/members/queries";
-
-function csvCell(value: string): string {
-  return `"${value.replace(/"/g, '""')}"`;
-}
+import { memberCsv } from "./member-csv";
 
 export type MemberCsvExport = {
   csv: string;
@@ -31,25 +28,8 @@ export async function buildMemberCsvExport(
     ctx.currentBranch.id,
   );
 
-  const header = ["Member ID", "Name", "Gender", "Phone", "Email", "Status", "Joined"]
-    .map(csvCell)
-    .join(",");
-  const rows = members.map((member) =>
-    [
-      member.member_code,
-      `${member.first_name} ${member.last_name ?? ""}`.trim(),
-      member.gender ?? "",
-      member.phone_e164 ?? "",
-      member.email ?? "",
-      member.status,
-      member.joined_on,
-    ]
-      .map(csvCell)
-      .join(","),
-  );
-
   return {
-    csv: [header, ...rows].join("\n") + "\n",
+    csv: memberCsv(members),
     filename: `${ctx.currentBranch.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-members.csv`,
   };
 }

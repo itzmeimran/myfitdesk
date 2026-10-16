@@ -14,11 +14,14 @@ import {
   removeMemberAvatar,
   replaceMemberAvatar,
   resolveMemberAvatarUrls,
+  replaceMemberIdCard,
+  removeMemberIdCard,
   restoreMember,
   sendRenewalReminderSms,
   transferMemberToBranch,
   updateMember,
 } from "@/features/members/actions";
+import { resolveMemberIdCard } from "@/features/members/id-card-actions";
 import { bulkImportMembers, notifyCsvImportCompleted } from "@/features/members/bulk-import-actions";
 import {
   cancelPendingPayment,
@@ -186,6 +189,12 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   },
   "members.removeAvatar": args(removeMemberAvatar),
   "members.resolveAvatarUrls": args(resolveMemberAvatarUrls),
+  "members.resolveIdCard": args(resolveMemberIdCard),
+  "members.replaceIdCard": {
+    kind: "form",
+    run: (formData) => replaceMemberIdCard(String(formData.get("memberId") ?? ""), formData),
+  },
+  "members.removeIdCard": args(removeMemberIdCard),
   "members.bulkImport": args(bulkImportMembers),
   "members.notifyCsvImportCompleted": args(notifyCsvImportCompleted),
 

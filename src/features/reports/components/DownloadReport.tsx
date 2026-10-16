@@ -1,13 +1,13 @@
 "use client";
 
-import { Button } from "@/components/Button";
-import { AsyncButton } from "@/components/AsyncButton";
+import { useAsyncAction } from "@/components/AsyncButton";
+import { IconButton } from "@/components/IconButton";
 import { useToast } from "@/components/Toast";
-import { DownloadIcon, ExportIcon } from "@/core/ui/icons";
+import { DownloadIcon } from "@/core/ui/icons";
 import type { FinancialReport } from "../types";
 
 /**
- * The two export routes out of this page.
+ * The Revenue Report's PDF download.
  *
  * **PDF** is generated in the browser from the same `FinancialReport` the
  * page rendered, so the document can never disagree with the screen, and
@@ -17,19 +17,12 @@ import type { FinancialReport } from "../types";
  * the server; neither buys anything here, since the data is already
  * aggregated server-side and it is only the drawing that happens on the
  * client.
- *
- * **CSV** is a Route Handler rather than a client-side blob: a plain link
- * gets the browser's own download UI (the same call already made for the
- * members export), it re-authorises the request server-side, and it can
- * stream a larger table than a client should hold in memory.
  */
 export function DownloadReport({
   report,
-  csvHref,
   logoUrl,
 }: {
   report: FinancialReport;
-  csvHref: string;
   logoUrl: string | null;
 }) {
   const toast = useToast();
@@ -49,16 +42,9 @@ export function DownloadReport({
     }
   };
 
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <AsyncButton onClick={downloadPdf} variant="primary" size="sm" icon={DownloadIcon} pendingLabel="Preparing…">
-        Download report
-      </AsyncButton>
-      <Button variant="secondary" size="sm" icon={ExportIcon} href={csvHref} native>
-        Export CSV
-      </Button>
-    </div>
-  );
+  const { run, pending } = useAsyncAction(downloadPdf);
+  return <IconButton icon={DownloadIcon} label={pending ? "Preparing PDF…" : "Download report PDF"}
+    variant="dark" disabled={pending} aria-busy={pending} onClick={() => run()} />;
 }
 
 /**

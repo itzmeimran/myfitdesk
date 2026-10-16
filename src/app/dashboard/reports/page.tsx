@@ -1,5 +1,4 @@
 import { EmptyState } from "@/components/EmptyState";
-import { Button } from "@/components/Button";
 import { formatMinor } from "@/core/money/format";
 import { formatShare } from "@/features/reports/format";
 import { todayIsoInTimeZone } from "@/core/membership/status";
@@ -29,7 +28,6 @@ import { ReportTabs } from "@/features/financial-reports/components/ReportTabs";
 import { ReportPendingContent } from "@/features/financial-reports/components/ReportPendingContent";
 import { ReportCategoryViewTracker } from "@/features/financial-reports/components/ReportCategoryViewTracker";
 import { ReportCategoryActivityBanner } from "@/features/financial-reports/components/ReportCategoryActivityBanner";
-import { ExportIcon } from "@/core/ui/icons";
 
 /**
  * Financial Reports — a categorized navigator over the money the Payments/
@@ -129,9 +127,6 @@ export default async function ReportsPage({
     return `/dashboard/reports?${p.toString()}`;
   };
 
-  const exportParams = new URLSearchParams(baseParams);
-  exportParams.set("report", activeReport.id);
-
   // Genuine signal this gym uses Expenses/Inventory — see insights.ts's own
   // hasCostData for why profit language is gated on this rather than shown
   // whenever revenue is non-zero.
@@ -188,7 +183,7 @@ export default async function ReportsPage({
       );
 
   return (
-    <div className="flex flex-col items-center">
+    <div className="flex min-w-0 w-full flex-col">
       {/* Sits directly below the dashboard's own navbar/header, above the
         report title and filters — matching the reference layout, where the
         row that switches between screens is the first thing under the
@@ -222,35 +217,32 @@ export default async function ReportsPage({
       {/* pt is deliberately larger than pb: the tab bar above is a solid
         dark strip, and a top padding equal to the bottom one read as the
         eyebrow/title colliding with it. */}
-      <div className="flex flex-col gap-5 px-4 pt-6 pb-5 md:px-8 md:pt-10 md:pb-8">
+      <div className="flex min-w-0 w-full flex-col gap-5 px-4 pt-6 pb-5 md:px-8 md:pt-10 md:pb-8">
         {/* Marks this category "seen" for the signed-in owner once the page
           has actually mounted, clearing its sidebar badge — see the
           tracker's own comment for why not during this server render. */}
         <ReportCategoryViewTracker category={category.id} />
 
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-3 bg-ink p-4 text-paper md:p-5">
           <div className="flex min-w-0 flex-col gap-1">
-            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">
+            <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute3">
               Financial Reports · {category.name}
             </span>
             <h1 className="font-display text-2xl tracking-[-0.025em]">
               {activeReport.name}
             </h1>
-            <p className="text-[11.5px] text-mute">
+            <p className="text-[11.5px] text-paper/70">
               {report.period.label} · {report.scope.label}
             </p>
           </div>
           {isRevenueReport ? (
-            <DownloadReport
-              report={report}
-              csvHref={`/dashboard/reports/export?${exportParams.toString()}`}
-              logoUrl={ctx.organization.logo_url}
-            />
-          ) : (
-            <Button variant="secondary" size="sm" icon={ExportIcon} href={`/dashboard/reports/export?${exportParams.toString()}`} native>
-              Export CSV
-            </Button>
-          )}
+            <div className="ml-auto flex justify-end">
+              <DownloadReport
+                report={report}
+                logoUrl={ctx.organization.logo_url}
+              />
+            </div>
+          ) : null}
         </div>
 
         {/* Explains what the sidebar badge this owner just clicked was
@@ -681,7 +673,7 @@ export default async function ReportsPage({
                         emptyMessage="No membership payments in this period."
                         footnote={
                           report.plans.length > 6
-                            ? `Showing the top 6 of ${report.plans.length} plans — the full list is in the CSV export.`
+                            ? `Showing the top 6 of ${report.plans.length} plans.`
                             : undefined
                         }
                       />

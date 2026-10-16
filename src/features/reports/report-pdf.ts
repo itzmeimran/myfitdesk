@@ -45,6 +45,17 @@ export async function downloadReportPdf(
   report: FinancialReport,
   logoDataUrl: string | null,
 ): Promise<void> {
+  const doc = await createReportPdf(report, logoDataUrl);
+  doc.save(fileNameFor(report));
+}
+
+/** The same PDF as the browser download, returned for authenticated mobile downloads. */
+export async function reportPdfBytes(report: FinancialReport): Promise<ArrayBuffer> {
+  const doc = await createReportPdf(report, null);
+  return doc.output("arraybuffer");
+}
+
+async function createReportPdf(report: FinancialReport, logoDataUrl: string | null): Promise<Doc> {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "pt", format: "a4", compress: true });
 
@@ -63,7 +74,7 @@ export async function downloadReportPdf(
 
   stampFooters(doc, report);
 
-  doc.save(fileNameFor(report));
+  return doc;
 }
 
 export function fileNameFor(report: FinancialReport): string {

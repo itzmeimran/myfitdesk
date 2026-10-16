@@ -1,9 +1,9 @@
 import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { NextRequest } from "next/server";
-import { GET as buildReportsCsvResponse } from "@/app/dashboard/reports/export/route";
+import { GET as buildReportsExportResponse } from "@/app/dashboard/reports/export/route";
 import { mobileError, responseForThrown, withMobileAuth } from "@/core/http/mobile-api";
 
-/** Bearer-authenticated facade over the canonical Financial Reports CSV
+/** Bearer-authenticated facade over the canonical Financial Reports CSV/PDF
  * builder. Keeping one builder guarantees web and Android export parity.
  *
  * The web builder answers refusals as plain text and lets session gates
@@ -14,7 +14,7 @@ async function handleGET(request: NextRequest) {
   return withMobileAuth(request, async () => {
     let response: Response;
     try {
-      response = await buildReportsCsvResponse(request);
+      response = await buildReportsExportResponse(request);
     } catch (error) {
       return responseForThrown(error, "reports.export");
     }

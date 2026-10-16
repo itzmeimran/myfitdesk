@@ -1,4 +1,4 @@
-import { SkelBlock } from "@/features/dashboard/components/Skeleton";
+import { SkelBlock, SkelBlockDark } from "@/features/dashboard/components/Skeleton";
 import { ReportBodySkeleton } from "@/features/financial-reports/components/ReportBodySkeleton";
 
 /**
@@ -22,13 +22,13 @@ export default function ReportsLoading() {
         <SkelBlock className="h-3 w-24" />
         <SkelBlock className="h-3 w-20" />
       </div>
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 bg-ink p-4 md:p-5">
         <div className="flex flex-col gap-2">
-          <SkelBlock className="h-2.5 w-32" />
-          <SkelBlock className="h-6 w-48" />
-          <SkelBlock className="h-2.5 w-40" />
+          <SkelBlockDark className="h-2.5 w-32" />
+          <SkelBlockDark className="h-6 w-48" />
+          <SkelBlockDark className="h-2.5 w-40" />
         </div>
-        <SkelBlock className="h-9 w-28" />
+        <SkelBlockDark className="h-[38px] w-[38px]" />
       </div>
       <SkelBlock className="h-10 w-full max-w-md" />
       <ReportBodySkeleton />

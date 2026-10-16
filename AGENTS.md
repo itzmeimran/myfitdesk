@@ -58,6 +58,10 @@ User preference confirmed 2026-10-01: Use the existing reusable `src/components/
 
 User preference confirmed 2026-10-03: Use shared custom controls throughout the application: `Select` (or `SearchableSelect` for searchable choices), `DatePicker` for dates and `TimePicker` for times. Extend these components when needed; keep form submission, validation, keyboard behavior and phone/tablet layouts consistent.
 
+## Finance downloads
+
+User preference confirmed 2026-10-16: For now, hide Export buttons across financial reports and Transactions on web and Android. Revenue Report alone has an icon-only PDF download in its dark header, aligned right. Reuse the existing PDF generator for both apps. Keep web report content inside the standard horizontal gutters. Settings member CSV exports must preserve phone numbers as text, including country codes and leading zeros.
+
 ## WhatsApp owner screens
 
 User preference confirmed 2026-10-03: Hide technical details on both web and Android WhatsApp screens. Do not show operator diagnostics, raw template identifiers, Meta message IDs, webhook/worker/cron details or retry internals. Keep plain-language connection/delivery status, member-facing messages, credit costs and actionable owner controls.
