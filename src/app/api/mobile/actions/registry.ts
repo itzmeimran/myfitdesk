@@ -23,6 +23,7 @@ import { bulkImportMembers, notifyCsvImportCompleted } from "@/features/members/
 import {
   cancelPendingPayment,
   confirmPayment,
+  editRecordedPayment,
   getAutoReceiptStatus,
   getRefundImpact,
   getVoidImpact,
@@ -53,11 +54,14 @@ import {
 import { archiveBranch, createBranch, unarchiveBranch, updateBranch } from "@/features/branches/actions";
 import { getBranchSwitchStats } from "@/features/branches/actions-stats";
 import {
+  addTeamMember,
   createStaffLogin,
   inviteStaff,
   removeStaffMember,
+  resendTeamInvitation,
   resetStaffLoginPassword,
   revokeInvitation,
+  setTeamAccessStatus,
   updateStaffMember,
 } from "@/app/dashboard/staff/actions";
 import {
@@ -83,6 +87,13 @@ import { completeGymSignup } from "@/features/onboarding/actions";
 import { acceptInvitation } from "@/app/invite/accept/actions";
 import { convertLead, createLead, updateLead, updateLeadStatus } from "@/features/leads/actions";
 import { sendExpiryWatchReminder, setExpiredReminderEnabled } from "@/features/expiry-watch/actions";
+import {
+  cancelSmartAccessRequest,
+  getMemberAttendance,
+  requestSmartAccess,
+  setMemberEnrollment,
+  unlinkMemberEnrollment,
+} from "@/features/smart-access/actions";
 import {
   createProduct,
   deleteProduct,
@@ -220,6 +231,8 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "payments.refund": form(refundPayment),
   // Void keeps the web action's own canVoid permission, billing and audit checks.
   "payments.void": formState(voidRecordedPayment, { error: null }),
+  // Edit keeps the web action's own canEdit permission, billing and audit checks.
+  "payments.edit": formState(editRecordedPayment, { error: null }),
   "payments.getAutoReceiptStatus": args(getAutoReceiptStatus),
   "payments.searchMembers": args(searchMembersForPayment),
   "payments.listRecentMembers": args(listRecentlyJoinedMembersForPayment),
@@ -253,6 +266,12 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "branches.unarchive": form(unarchiveBranch),
   "branches.getSwitchStats": args(getBranchSwitchStats),
 
+  // Smart Access (eSSL): the same owner/staff, billing and activation checks as the web run inside each action.
+  "smartAccess.request": formState(requestSmartAccess, { error: null }),
+  "smartAccess.cancelRequest": args(cancelSmartAccessRequest),
+  "smartAccess.setEnrollment": formState(setMemberEnrollment, { error: null }),
+  "smartAccess.unlinkEnrollment": args(unlinkMemberEnrollment),
+  "smartAccess.getMemberAttendance": args(getMemberAttendance),
   // Roles
   "staff.invite": formState(inviteStaff, { error: null }),
   "staff.revokeInvitation": form(revokeInvitation),
@@ -260,6 +279,10 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "staff.update": formState(updateStaffMember, { error: null }),
   "staff.resetLoginPassword": formState(resetStaffLoginPassword, { error: null, reset: null }),
   "staff.remove": form(removeStaffMember),
+  // WhatsApp-first team creation; the invitation is sent by the action itself.
+  "staff.addTeamMember": formState(addTeamMember, { error: null, warning: null, created: false }),
+  "staff.setAccessStatus": form(setTeamAccessStatus),
+  "staff.resendInvitation": formState(resendTeamInvitation, { error: null, sent: false }),
 
   // Notifications
   "notifications.getSummary": args(getNotificationsSummary),
