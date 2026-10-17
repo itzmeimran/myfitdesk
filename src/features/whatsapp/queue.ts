@@ -70,6 +70,8 @@ export type QueuedMessageRow = {
    * `origin: 'auto_invoice'` row (see invoice-whatsapp.ts). */
   invoice_id?: string | null;
   subscription_id?: string | null;
+  reminder_due_date?: string | null;
+  reminder_offset_days?: number | null;
   phone_number_e164: string;
   template_name: string | null;
   /** This app's own internal template key (migration 0075) — the
@@ -442,7 +444,12 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
     if (!invoice) return skip("The invoice no longer exists; nothing was sent.");
   }
 
-  if (row.origin === "cron_reminder" && row.subscription_id) {
+  if ((row.origin === "cron_reminder" || row.origin === "single" && row.reminder_due_date) && row.subscription_id) {
+    const { data: actionable, error: trackingError } = await (supabase as unknown as SupabaseClient).rpc("expiry_reminder_dispatch_allowed", {
+      p_org: row.organization_id, p_sub: row.subscription_id, p_expiry: row.reminder_due_date, p_offset: row.reminder_offset_days,
+    });
+    if (trackingError) return retry("Couldn't recheck this reminder before sending.", null);
+    if (!actionable) return skip("This reminder has been closed, completed or replaced by a renewal.");
     const { data: subscription, error: subscriptionError } = await supabase
       .from("member_subscriptions")
       .select("status, deleted_at")

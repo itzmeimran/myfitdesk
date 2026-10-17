@@ -178,7 +178,7 @@ async function handlePOST(request: NextRequest) {
     const update: WhatsAppMessageUpdate = {};
     const targetRowId = rowIdByMetaMessageId.get(status.metaMessageId);
     if (targetRowId) update.meta_message_id = status.metaMessageId;
-    if (status.status === "sent") update.sent_at = status.timestamp;
+    if (status.status === "sent") { update.sent_at = status.timestamp; update.sent_confirmed_at = status.timestamp; }
     if (status.status === "delivered") update.delivered_at = status.timestamp;
     if (status.status === "read") update.read_at = status.timestamp;
     if (status.status === "failed") {

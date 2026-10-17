@@ -48,6 +48,8 @@ The user confirmed on 2026-10-01 that this repository uses serial migration numb
 
 ## Git delivery
 
+Migration `0117_daily_expiry_reminder_tracking.sql` is assigned to daily Expiry Watch stage tracking, reminder events/settings, manual confirmation RPCs and WhatsApp delivery evidence. The owner reported applying it to dev on 2026-10-17; this task has not independently verified the remote database. Treat the delivered SQL as frozen and use a new serial for later changes. Production application remains pending approval. Inspect migrations AND apply scripts before allocating another number. Tracking must not enable or expand automatic WhatsApp sending; existing automation settings and credit rules remain authoritative.
+
 Migration `0116_mobile_background_push.sql` is assigned to the Android device registry, private delivery queue and push worker scheduling (`mobile-push-dispatch` pg_cron job). Applied to dev and prod on 2026-10-17 and verified (20/20 checks on each); treat it as frozen and put further changes in a new number. Inspect migrations AND apply scripts before allocating another number.
 
 Shared admin migration `1027_gym_deletion_lifecycle.sql` owns gym isolation, the 3–7 day recovery deadline and automatic cleanup. Do not allocate a competing web migration. Owner requests default to 7 days. Existing requests are not automatically enrolled. Web recovery uses `restore_gym_deletion()` and respects the server-side deadline.

@@ -1186,6 +1186,8 @@ export type Database = {
           error_code: string | null;
           error_message: string | null;
           sent_at: string | null;
+          /** Migration 0117: signed webhook confirmation, distinct from API acceptance. */
+          sent_confirmed_at: string | null;
           delivered_at: string | null;
           read_at: string | null;
           created_at: string;
@@ -1235,6 +1237,7 @@ export type Database = {
           error_code?: string | null;
           error_message?: string | null;
           sent_at?: string | null;
+          sent_confirmed_at?: string | null;
           delivered_at?: string | null;
           read_at?: string | null;
           attempts?: number;

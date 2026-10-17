@@ -6,6 +6,8 @@ import { createClient } from "@/core/db/server-client";
 import { sendWhatsAppMessage } from "@/features/whatsapp/messaging-service";
 import { setWhatsAppAutomationPreference } from "@/features/whatsapp/actions";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { billingWriteError } from "@/core/auth/billing-guard";
 
 export type SetExpiredReminderResult = { error: string | null };
 
@@ -31,13 +33,27 @@ export async function sendExpiryWatchReminder(
   memberId: string,
   subscriptionId: string,
   kind: "expired" | "expiring",
+  reminderId?: string,
 ): Promise<SendExpiryWatchReminderResult> {
   const ctx = await getSessionContext();
+  const writeError = billingWriteError(ctx);
+  if (writeError) return { error: writeError };
   if (ctx.role === "trainer") {
     return { error: "Only an owner or staff member can send this." };
   }
 
   const supabase = await createClient();
+  let trackedOffset: number | null = null;
+  let trackedExpiry: string | null = null;
+  if (reminderId) {
+    const { data: tracked } = await (supabase as unknown as SupabaseClient).from("expiry_reminder_dashboard")
+      .select("offset_days,expiry_date,case_status,completed,scheduled_date,local_today,subscription_id,member_id,status")
+      .eq("organization_id",ctx.organization.id).eq("id",reminderId).maybeSingle();
+    if (!tracked || tracked.subscription_id!==subscriptionId || tracked.member_id!==memberId || tracked.case_status!=="active" || tracked.scheduled_date>tracked.local_today) return { error: "This reminder is no longer due. Refresh and try again." };
+    if (tracked.completed || ["queued","accepted"].includes(tracked.status)) return { error: "This reminder has already been contacted or is in progress. Refresh to see its status." };
+    trackedOffset = tracked.offset_days;
+    trackedExpiry = tracked.expiry_date;
+  }
   const { data: member } = await supabase
     .from("members")
     .select("first_name, last_name, phone_e164")
@@ -53,8 +69,11 @@ export async function sendExpiryWatchReminder(
     .select("end_date, plan_name_snapshot")
     .eq("organization_id", ctx.organization.id)
     .eq("id", subscriptionId)
+    .eq("member_id", memberId)
+    .is("deleted_at", null)
     .maybeSingle();
   if (!subscription) return { error: "Couldn't find this membership." };
+  if(trackedExpiry && subscription.end_date!==trackedExpiry) return {error:"This membership expiry changed. Refresh and try again."};
 
   const name = `${member.first_name} ${member.last_name ?? ""}`.trim() || "there";
   const dateLabel = formatIsoDateForDisplay(subscription.end_date);
@@ -82,6 +101,7 @@ export async function sendExpiryWatchReminder(
     origin: "single",
     subscriptionId,
     reminderDueDate: subscription.end_date,
+    reminderOffsetDays: trackedOffset,
   });
 
   if (!result.ok) return { error: result.error };

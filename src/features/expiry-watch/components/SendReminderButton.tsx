@@ -6,15 +6,13 @@ import { useRouter } from "next/navigation";
 import { sendExpiryWatchReminder } from "@/features/expiry-watch/actions";
 import { useToast } from "@/components/Toast";
 import { WhatsAppIcon, ConfirmIcon } from "@/core/ui/icons";
+import { todayIsoInTimeZone } from "@/core/membership/status";
 
 /**
  * A real WhatsApp API send, distinct from the wa.me deep link beside it.
- * `sent` starts from the server-computed truth (listExpiryWatchMembers'
- * whatsAppSent) and only ever moves forward client-side after a genuine
- * success — a failure leaves the button clickable again rather than lying
- * about what happened. Sending never removes this row or navigates away:
- * the member stays on Expiry Watch until they actually pay/renew, exactly
- * as the rest of this page already behaves.
+ * The server supplies today's verified/manual completion. A successful
+ * API response is shown separately as Accepted while delivery is pending.
+ * Acceptance expires with the local day and subscription identity.
  */
 export function SendReminderButton({
   memberId,
@@ -30,7 +28,9 @@ export function SendReminderButton({
   const toast = useToast();
   const router = useRouter();
   const [pending, setPending] = useState(false);
-  const [sent, setSent] = useState(initialSent);
+  const [acceptedStage,setAcceptedStage] = useState<string | null>(null);
+  const stageKey=`${subscriptionId}:${todayIsoInTimeZone("Asia/Kolkata")}`;
+  const accepted=acceptedStage===stageKey;
 
   async function handleClick() {
     if (pending) return;
@@ -41,8 +41,8 @@ export function SendReminderButton({
         toast.error(result.error);
         return;
       }
-      setSent(true);
-      toast.success("WhatsApp message sent.");
+      setAcceptedStage(stageKey);
+      toast.success("WhatsApp accepted the reminder. Delivery is still pending.");
       router.refresh();
     } catch {
       toast.error("Couldn't send this WhatsApp message. Please try again.");
@@ -51,11 +51,11 @@ export function SendReminderButton({
     }
   }
 
-  if (sent) {
+  if (initialSent || accepted) {
     return (
       <span className="flex flex-shrink-0 items-center gap-1.5 border-[1.5px] border-line px-3 py-2 text-[11px] font-bold text-mute">
         <ConfirmIcon size={13} aria-hidden className="text-accent" />
-        Sent
+        {initialSent ? "Sent" : "Accepted"}
       </span>
     );
   }

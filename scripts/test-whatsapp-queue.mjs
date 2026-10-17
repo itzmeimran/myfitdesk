@@ -75,6 +75,7 @@ const MEMBER_B = "member-2";
 
 function seed({ credits = {}, integrations = {} } = {}) {
   return createFakeSupabase({
+    organizations:[{id:ORG,deletion_requested_at:null},{id:ORG_B,deletion_requested_at:null}],
     whatsapp_integrations: [
       { organization_id: ORG, status: "connected", phone_number_id: "phone-1", ...integrations[ORG] },
       { organization_id: ORG_B, status: "connected", phone_number_id: "phone-2", ...integrations[ORG_B] },
@@ -743,6 +744,32 @@ await test("V: reminders skip a member who already has a later term booked", asy
   const renewed = await findMembersWithLaterTerm(supabase, ORG, expiring);
   assert.ok(renewed.has("m-priya"), "a member with a booked renewal must not be chased");
   assert.ok(!renewed.has("m-arjun"), "a member who has not renewed must still be reminded");
+});
+
+await test("expiry tracking: a completed or renewed queued reminder never calls Meta or spends credits",async()=>{
+  const supabase=seed();
+  supabase.db.rpcResults.expiry_reminder_dispatch_allowed=false;
+  const row={id:"closed-reminder",...queuedRow({origin:"cron_reminder",subscription_id:"sub-closed",reminder_due_date:"2026-10-20",reminder_offset_days:3})};
+  seedQueuedMessage(supabase,row);
+  const outcome=await dispatchQueuedWhatsAppMessage(supabase,row);
+  assert.equal(outcome.outcome,"skipped");assert.equal(metaCallCount,0);
+  assert.equal(supabase.db.tables.whatsapp_credit_balances.find(b=>b.organization_id===ORG).balance,100);
+});
+await test("expiry tracking: recovered single sends also recheck renewal before delivery",async()=>{
+  const supabase=seed();
+  supabase.db.rpcResults.expiry_reminder_dispatch_allowed=false;
+  const row={id:"closed-single",...queuedRow({origin:"single",subscription_id:"sub-closed",reminder_due_date:"2026-10-20",reminder_offset_days:3})};
+  seedQueuedMessage(supabase,row);
+  assert.equal((await dispatchQueuedWhatsAppMessage(supabase,row)).outcome,"skipped");assert.equal(metaCallCount,0);
+});
+await test("expiry tracking: a current pending stage retains the original send and credit path",async()=>{
+  const supabase=seed();
+  supabase.db.rpcResults.expiry_reminder_dispatch_allowed=true;
+  supabase.db.tables.member_subscriptions=[{id:"sub-current",organization_id:ORG,status:"active",deleted_at:null}];
+  const row={id:"current-reminder",...queuedRow({origin:"cron_reminder",subscription_id:"sub-current",reminder_due_date:"2026-10-20",reminder_offset_days:3})};
+  seedQueuedMessage(supabase,row);queueMetaSuccess("wamid.current");
+  assert.equal((await dispatchQueuedWhatsAppMessage(supabase,row)).outcome,"sent");
+  assert.equal(supabase.db.tables.whatsapp_credit_balances.find(b=>b.organization_id===ORG).balance,99);
 });
 
 // ── Report ────────────────────────────────────────────────────────────────

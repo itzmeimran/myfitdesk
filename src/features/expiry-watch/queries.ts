@@ -22,12 +22,8 @@ export type ExpiryWatchMember = {
   planName: string | null;
   endDate: string;
   daysFromToday: number;
-  /** Whether a WhatsApp message about *this* term (subscription_id) has
-   * already been accepted by the messaging system — a genuine `sent`/
-   * `delivered`/`read` row, never `failed`/`skipped`/`processing`. Keyed on
-   * subscription_id rather than member_id so this naturally resets the
-   * moment the member renews (a new term is a new subscription_id) without
-   * needing to clear anything by hand. */
+  /** Today's stage was explicitly confirmed manually or verified by WhatsApp.
+   * Earlier stages and API acceptance never complete today's stage. */
   whatsAppSent: boolean;
 };
 
@@ -114,19 +110,18 @@ export async function listExpiryWatchMembers(
     }
   }
 
-  // A genuine send — accepted, delivered or read, never a failed/skipped/
-  // still-processing attempt — for any of these members' *current* terms.
-  // Deliberately not filtered by `origin`: a manual send from this page and
-  // an automatic cron reminder both count as "this member has been told".
+  // Shared with Android: completion belongs to a scheduled date, not a term.
   const currentSubscriptionIds = [...currentTermsByMember.values()].map((t) => t.id);
   const sentSubscriptionIds = new Set<string>();
   if (currentSubscriptionIds.length > 0) {
-    const { data: sentRows } = await supabase
-      .from("whatsapp_messages")
+    const { data: sentRows } = await (supabase as unknown as SupabaseClient)
+      .from("expiry_reminders")
       .select("subscription_id")
       .eq("organization_id", organizationId)
       .in("subscription_id", currentSubscriptionIds)
-      .in("status", ["sent", "delivered", "read"]);
+      .eq("scheduled_date",todayIso)
+      .eq("case_status","active")
+      .in("status", ["manual_sent", "sent", "delivered"]);
     for (const r of sentRows ?? []) {
       if (r.subscription_id) sentSubscriptionIds.add(r.subscription_id);
     }

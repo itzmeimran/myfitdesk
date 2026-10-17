@@ -91,6 +91,7 @@ import { completeGymSignup } from "@/features/onboarding/actions";
 import { acceptInvitation } from "@/app/invite/accept/actions";
 import { convertLead, createLead, updateLead, updateLeadStatus,markLeadLost,scheduleFollowUp,completeFollowUp } from "@/features/leads/actions";
 import { sendExpiryWatchReminder, setExpiredReminderEnabled } from "@/features/expiry-watch/actions";
+import { getReminderDashboard, getReminderTimeline, getTrackedReminder, getReminderContactStates, actOnReminder, setReminderSchedule } from "@/features/expiry-watch/tracking-actions";
 import {
   cancelSmartAccessRequest,
   getMemberAttendance,
@@ -211,6 +212,12 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   // Expiry Watch
   "expiryWatch.setExpiredReminderEnabled": args(setExpiredReminderEnabled),
   "expiryWatch.sendExpiryWatchReminder": args(sendExpiryWatchReminder),
+  "expiryWatch.dashboard": args(getReminderDashboard),
+  "expiryWatch.getReminder": args(getTrackedReminder),
+  "expiryWatch.contactStates": args(getReminderContactStates),
+  "expiryWatch.timeline": args(getReminderTimeline),
+  "expiryWatch.act": args(actOnReminder),
+  "expiryWatch.schedule": args(setReminderSchedule),
 
   // Inventory
   "inventory.create": formState(createProduct, { error: null }),

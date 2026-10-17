@@ -59,6 +59,7 @@ export type SendWhatsAppMessageInput = {
    * for a manual send instead of leaving them null. */
   subscriptionId?: string | null;
   reminderDueDate?: string | null;
+  reminderOffsetDays?: number | null;
 };
 
 export type SendWhatsAppMessageResult = { ok: true; messageId: string } | { ok: false; error: string };
@@ -321,11 +322,13 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
       attempts: 1,
       subscription_id: input.subscriptionId ?? null,
       reminder_due_date: input.reminderDueDate ?? null,
+      reminder_offset_days: input.reminderOffsetDays ?? null,
     })
     .select("id")
     .single();
 
   if (insertError || !row) {
+    if (insertError?.code === "23505" && input.reminderDueDate) return {ok:false,error:"This reminder is already handled or in progress. Refresh to see its status."};
     return { ok: false, error: `Couldn't record this WhatsApp message: ${insertError?.message ?? "unknown error"}` };
   }
 
