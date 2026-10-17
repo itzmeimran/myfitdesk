@@ -89,7 +89,7 @@ import { loadMoreAuditLog } from "@/app/dashboard/audit-log/actions";
 import { createPackageOrder, createPlanOrder, verifyPackagePayment } from "@/app/dashboard/billing/actions";
 import { completeGymSignup } from "@/features/onboarding/actions";
 import { acceptInvitation } from "@/app/invite/accept/actions";
-import { convertLead, createLead, updateLead, updateLeadStatus } from "@/features/leads/actions";
+import { convertLead, createLead, updateLead, updateLeadStatus,markLeadLost,scheduleFollowUp,completeFollowUp } from "@/features/leads/actions";
 import { sendExpiryWatchReminder, setExpiredReminderEnabled } from "@/features/expiry-watch/actions";
 import {
   cancelSmartAccessRequest,
@@ -203,6 +203,9 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "leads.create": formState(createLead, { error: null }),
   "leads.update": formState(updateLead, { error: null }),
   "leads.updateStatus": form(updateLeadStatus),
+  "leads.markLost": form(markLeadLost),
+  "leads.scheduleFollowUp": form(scheduleFollowUp),
+  "leads.completeFollowUp": form(completeFollowUp),
   "leads.convert": form(convertLead),
 
   // Expiry Watch
