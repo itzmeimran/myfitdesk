@@ -22,6 +22,7 @@ import {
   updateMember,
 } from "@/features/members/actions";
 import { resolveMemberIdCard } from "@/features/members/id-card-actions";
+import { registerMobilePush, unregisterMobilePush, resolveMobilePushNotification } from "@/features/notifications/mobile-push-actions";
 import { bulkImportMembers, notifyCsvImportCompleted } from "@/features/members/bulk-import-actions";
 import {
   cancelPendingPayment,
@@ -295,6 +296,9 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
 
   // Notifications
   "notifications.getSummary": args(getNotificationsSummary),
+  "notifications.registerPush": args(registerMobilePush),
+  "notifications.resolvePush": args(resolveMobilePushNotification),
+  "notifications.unregisterPush": args(unregisterMobilePush),
   "notifications.getUnreadCount": args(getUnreadNotificationCount),
   "notifications.markAllRead": args(markAllNotificationsRead),
   "notifications.markRead": args(markNotificationRead),

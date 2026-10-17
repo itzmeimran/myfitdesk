@@ -48,6 +48,8 @@ The user confirmed on 2026-10-01 that this repository uses serial migration numb
 
 ## Git delivery
 
+Migration `0116_mobile_background_push.sql` is reserved for the Android device registry, private delivery queue and push worker scheduling (local, not applied). Inspect migrations AND apply scripts before allocating another number.
+
 Shared admin migration `1027_gym_deletion_lifecycle.sql` owns gym isolation, the 3–7 day recovery deadline and automatic cleanup. Do not allocate a competing web migration. Owner requests default to 7 days. Existing requests are not automatically enrolled. Web recovery uses `restore_gym_deletion()` and respects the server-side deadline.
 
 The user confirmed on 2026-10-01 that MyFitDesk / FitDeskApp changes must be pushed to `dev`; never push anything to `main` unless the user explicitly changes this rule. The separate AdminMyFitdesk repository may receive changes directly on `main`. Verify the repository and destination branch before every push.
