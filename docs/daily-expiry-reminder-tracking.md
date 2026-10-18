@@ -110,3 +110,11 @@ FitDeskAndroid modified:
 4. The owner authorized this feature's `dev` pushes on 2026-10-17. Android's existing push-triggered workflow builds the preview APK; no separate manual workflow is required. Unrelated in-progress batch edits remain local. No new native dependency was added.
 5. Test the full manual handoff and restart on Android, real delivery/failure callbacks in an opted-in test gym, two actual staff sessions, cancellation/extension/plan changes, and phone/tablet layout. Confirm the intended backend environment and matching Android configuration.
 6. Production **`clbphruocsqsmklmrloq`** migration/deployment requires the owner's approval. Production application requests use **https://www.myfitdesk.app**. Never push the web or Android changes to `main`.
+
+## Web screen (`/dashboard/expiry-watch`)
+
+The web page now shows the same tracker as Android: Today / Pending / Contacted / History plus Expired and Expiring views, search, a contact/expiry filter, a member timeline sheet, and reminder settings. It reads through `loadReminderDashboard` (`features/expiry-watch/web-tracking.ts`), which wraps the shared `getReminderDashboard` and turns stored avatar keys into displayable URLs, and writes through the same `actOnReminder`, `setReminderSchedule` and `sendExpiryWatchReminder` actions. Components: `ReminderTracker.tsx`, `ReminderTimelineSheet.tsx`.
+
+- A deployment without migration 0117 gets an error from the read and falls back to the previous recently-expired / expiring lists, so the page never goes blank.
+- Send opens WhatsApp straight from the click (so the browser does not block it), records "opened", then asks for confirmation. Nothing is marked sent until the person says so.
+- Verified: `tsc`, focused ESLint, and a fixture render at 1100px and 375px with no horizontal overflow and the settings sheet opening. Not verified: a signed-in pass against dev data (the demo login no longer works from the seed default), so tab, filter, search, timeline, send and confirm round trips are unclicked.

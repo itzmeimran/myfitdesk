@@ -20,6 +20,8 @@ import {
 } from "@/features/expiry-watch/message";
 import { SendReminderButton } from "@/features/expiry-watch/components/SendReminderButton";
 import { getWhatsAppCreditRate } from "@/features/whatsapp/credits";
+import { ReminderTracker } from "@/features/expiry-watch/components/ReminderTracker";
+import { loadReminderDashboard } from "@/features/expiry-watch/web-tracking";
 import { WhatsAppIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
@@ -42,6 +44,34 @@ export default async function ExpiryWatchPage({
     return (
       <div className="px-4 py-10">
         <EmptyState title="Owner or staff only" body="Expiry Watch is visible to an owner or staff member only." />
+      </div>
+    );
+  }
+
+  // The daily reminder tracker (migration 0117). A deployment that has not
+  // applied it yet gets an error here and falls back to the lists below, which
+  // read only older tables, so Expiry Watch never goes blank.
+  const tracked = await loadReminderDashboard(ctx.currentBranch.id, "today", "", "all", 0);
+  if (tracked.error === null) {
+    return (
+      <div className="flex flex-col gap-6 px-4 py-5 md:px-8 md:py-8">
+        <div className="flex flex-col gap-1">
+          <h1 className="font-display text-[22px] tracking-[-0.02em]">Expiry Watch</h1>
+          <p className="text-[12px] text-mute">
+            Daily renewal reminders for {ctx.currentBranch.name}. Each reminder day is tracked on its own, so contacting
+            a member today never hides tomorrow&apos;s reminder.
+          </p>
+        </div>
+
+        <AutomationCard ctx={ctx} automation={tracked.automation} />
+
+        <ReminderTracker
+          branchId={ctx.currentBranch.id}
+          gymName={ctx.organization.name}
+          role={ctx.role === "owner" ? "owner" : "staff"}
+          userId={ctx.userId}
+          initial={tracked}
+        />
       </div>
     );
   }
