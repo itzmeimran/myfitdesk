@@ -37,6 +37,7 @@ import {
   FemaleIcon,
 } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
+import { MAX, RANGE } from "@/core/validation/limits";
 
 function formatIsoDate(isoDate: string): string {
   return new Date(isoDate).toLocaleDateString("en-GB", {
@@ -65,7 +66,11 @@ export type AddMemberResult = {
 /** Which field a validation message belongs to, so the offending input can
  * be outlined and focused instead of only naming the problem in a banner at
  * the bottom of a long page. */
-type FieldKey = "fullName" | "phone" | "planId" | "joiningFee";
+type FieldKey = "fullName" | "phone" | "planId" | "joiningFee" | "customName" | "customDays" | "customPrice";
+
+/** The plan picker's "Custom membership" entry. Never a real plan id: choosing it
+ * reveals name / duration / price fields and sells without a saved plan. */
+const CUSTOM_PLAN = "__custom__";
 
 const inputClass =
   "w-full border-[1.5px] bg-paper px-3 py-2.5 text-[13px] outline-none transition-colors focus:border-ink";
@@ -212,6 +217,10 @@ export function AddMemberForm({
   const [trainerId, setTrainerId] = useState("");
   const [joiningFeeOn, setJoiningFeeOn] = useState(false);
   const [joiningFeeRupees, setJoiningFeeRupees] = useState("");
+  // Only rendered, validated and sent while "Custom membership" is the choice.
+  const [customName, setCustomName] = useState("");
+  const [customDays, setCustomDays] = useState("");
+  const [customPrice, setCustomPrice] = useState("");
 
   const [method, setMethod] = useState<(typeof METHODS)[number]["value"]>("cash");
   // One key per member being added: a retry of the same submission replays,
@@ -225,18 +234,32 @@ export function AddMemberForm({
   const phoneRef = useRef<HTMLDivElement>(null);
   const planRef = useRef<HTMLDivElement>(null);
   const joiningFeeRef = useRef<HTMLInputElement>(null);
+  const customNameRef = useRef<HTMLInputElement>(null);
+  const customDaysRef = useRef<HTMLInputElement>(null);
+  const customPriceRef = useRef<HTMLInputElement>(null);
 
+  const isCustom = planId === CUSTOM_PLAN;
+  // A saved plan only: the custom entry is not one.
   const selectedPlan = plans.find((p) => p.id === planId) ?? null;
-  const previewEnd = selectedPlan
-    ? termEndDate(startDate, selectedPlan.duration_days)
-    : null;
+  const hasMembership = selectedPlan !== null || isCustom;
+  const customDaysNum = /^\d+$/.test(customDays.trim()) ? Number(customDays.trim()) : null;
+  const customDaysValid =
+    customDaysNum !== null && customDaysNum >= RANGE.durationDays.min && customDaysNum <= RANGE.durationDays.max;
+  const customPriceMinor = toMinorUnits(customPrice.trim());
+  const durationDays = selectedPlan ? selectedPlan.duration_days : isCustom && customDaysValid ? customDaysNum : null;
+  const previewEnd = durationDays ? termEndDate(startDate, durationDays) : null;
   const branchTrainers = trainers.filter((t) => t.branchId === branchId);
 
-  const planPriceMinor = selectedPlan?.list_price_minor ?? 0;
+  const planPriceMinor = selectedPlan ? selectedPlan.list_price_minor : isCustom ? Math.max(0, customPriceMinor ?? 0) : 0;
   const joiningFeeMinor = joiningFeeOn ? (toMinorUnits(joiningFeeRupees) ?? 0) : 0;
   const totalMinor = planPriceMinor + joiningFeeMinor;
   const totalRupees = (totalMinor / 100).toFixed(2);
-  const currency = selectedPlan?.currency ?? "INR";
+  const currency = selectedPlan?.currency ?? plans[0]?.currency ?? "INR";
+  const membershipLabel = selectedPlan
+    ? planChoiceLabel(selectedPlan.name, selectedPlan.group_name)
+    : isCustom
+      ? customName.trim() || "Custom membership"
+      : null;
   const hasPlans = plans.length > 0;
 
   function handleAvatarFile(file: File | null) {
@@ -297,7 +320,13 @@ export function AddMemberForm({
           ? phoneRef.current
           : field === "planId"
             ? planRef.current
-            : joiningFeeRef.current;
+            : field === "customName"
+              ? customNameRef.current
+              : field === "customDays"
+                ? customDaysRef.current
+                : field === "customPrice"
+                  ? customPriceRef.current
+                  : joiningFeeRef.current;
     target?.scrollIntoView({ block: "center", behavior: "smooth" });
     if (target instanceof HTMLInputElement) target.focus({ preventScroll: true });
     if (field === "planId") planRef.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
@@ -331,6 +360,9 @@ export function AddMemberForm({
     setMemberId(null);
     setDoneName("");
     setPlanId("");
+    setCustomName("");
+    setCustomDays("");
+    setCustomPrice("");
     setStartDate(todayIsoDate());
     setTrainerId("");
     setJoiningFeeOn(false);
@@ -355,9 +387,23 @@ export function AddMemberForm({
       fail("phone", "Enter a name and mobile number.");
       return;
     }
-    if (hasPlans && !selectedPlan) {
+    if (hasPlans && !hasMembership) {
       fail("planId", "Choose a plan.");
       return;
+    }
+    if (isCustom) {
+      if (!customName.trim()) {
+        fail("customName", "Name this membership.");
+        return;
+      }
+      if (!customDaysValid) {
+        fail("customDays", `Enter how many days it runs for (${RANGE.durationDays.min}-${RANGE.durationDays.max}).`);
+        return;
+      }
+      if (customPriceMinor === null || customPriceMinor <= 0) {
+        fail("customPrice", "Enter the price the member is paying.");
+        return;
+      }
     }
     if (hasPlans && joiningFeeOn && toMinorUnits(joiningFeeRupees.trim()) === null) {
       fail("joiningFee", "Enter a valid joining fee amount.");
@@ -386,7 +432,7 @@ export function AddMemberForm({
         // A membership sale follows, and that call announces the whole
         // enrolment once; without this the member, the sale and the payment
         // each add their own notification and badge count.
-        if (selectedPlan) fd.set("deferNotification", "1");
+        if (hasMembership) fd.set("deferNotification", "1");
         const result = await createMember({ error: null }, fd);
         if (result.error || !result.memberId) {
           setError(result.error ?? "Couldn't add this member.");
@@ -418,7 +464,7 @@ export function AddMemberForm({
         }
       }
 
-      if (!selectedPlan) {
+      if (!hasMembership) {
         // No plans exist to sell — the member alone is the whole flow.
         router.refresh();
         setDone({ subscriptionId: null, paid: false });
@@ -434,9 +480,15 @@ export function AddMemberForm({
       // Steps 2 + 3 of the old wizard, still one combined call.
       const fd = new FormData();
       fd.set("memberId", createdId);
-      fd.set("planId", selectedPlan.id);
+      // Always present, empty for a custom membership: the action's schema
+      // accepts "" but rejects a missing (null) planId.
+      fd.set("planId", selectedPlan ? selectedPlan.id : "");
+      if (isCustom) {
+        fd.set("planName", customName.trim());
+        fd.set("durationDays", String(customDaysNum));
+      }
       fd.set("startDate", startDate);
-      fd.set("priceRupees", (selectedPlan.list_price_minor / 100).toFixed(2));
+      fd.set("priceRupees", (planPriceMinor / 100).toFixed(2));
       fd.set("paymentIdempotencyKey", paymentIdempotencyKey);
       if (trainerId) fd.set("trainerId", trainerId);
       fd.set("paymentMethod", method);
@@ -485,7 +537,8 @@ export function AddMemberForm({
         <div className="scale-in mx-auto flex w-full max-w-md flex-col items-center gap-3 border-[1.5px] border-line bg-paper px-6 py-10 text-center">
           {/* The member's photo when one was saved, otherwise the yellow tick
               box. A small tick sits on the photo so the success cue is the
-              same either way. Square, like the Android screen. */}
+              same either way. The photo is round, like every other member
+              avatar in the app. */}
           <div className="relative">
             {avatarSaved && avatarPreviewUrl ? (
               <>
@@ -493,9 +546,9 @@ export function AddMemberForm({
                 <img
                   src={avatarPreviewUrl}
                   alt={`${doneName || "Member"}'s photo`}
-                  className="h-[88px] w-[88px] border-[1.5px] border-ink object-cover"
+                  className="h-[88px] w-[88px] rounded-full border-[1.5px] border-ink object-cover"
                 />
-                <span className="absolute -bottom-2 -right-2 flex h-[30px] w-[30px] items-center justify-center border-2 border-paper bg-hi text-ink">
+                <span className="absolute -bottom-1 -right-1 flex h-[30px] w-[30px] items-center justify-center rounded-full border-2 border-paper bg-hi text-ink">
                   <ConfirmIcon size={16} strokeWidth={2.6} aria-hidden />
                 </span>
               </>
@@ -704,18 +757,22 @@ export function AddMemberForm({
             onChange={(id) => {
               setPlanId(id);
               if (invalidField === "planId") setInvalidField(null);
+              if (invalidField && id !== CUSTOM_PLAN && invalidField.startsWith("custom")) setInvalidField(null);
             }}
             placeholder="Select a plan"
             searchPlaceholder="Search plans or categories…"
             noResultsMessage="No matching plans."
             invalid={invalidField === "planId"}
             requiredMessage="Choose a plan."
-            options={plans.map((p) => ({
-              value: p.id,
-              label: planChoiceLabel(p.name, p.group_name),
-              hint: `${p.duration_days} days`,
-              trailingText: formatMinor(p.list_price_minor, p.currency),
-            }))}
+            options={[
+              { value: CUSTOM_PLAN, label: "Custom membership", hint: "Set its own name, days and price" },
+              ...plans.map((p) => ({
+                value: p.id,
+                label: planChoiceLabel(p.name, p.group_name),
+                hint: `${p.duration_days} days`,
+                trailingText: formatMinor(p.list_price_minor, p.currency),
+              })),
+            ]}
           />
         ) : (
           <p className="border-[1.5px] border-line px-3.5 py-4 text-center text-[12px] text-mute">
@@ -723,6 +780,60 @@ export function AddMemberForm({
           </p>
         )}
       </div>
+
+      {hasPlans && isCustom ? (
+        // Rendered only for a custom membership, so none of these fields exist in
+        // the DOM (or reach the server) for a saved plan.
+        <div className="flex flex-col gap-3 border-[1.5px] border-line bg-sand/40 p-3.5">
+          <label className="flex flex-col gap-1.5">
+            <FieldLabel required>Membership name</FieldLabel>
+            <input
+              ref={customNameRef}
+              value={customName}
+              onChange={(e) => {
+                setCustomName(e.target.value);
+                if (invalidField === "customName") setInvalidField(null);
+              }}
+              maxLength={MAX.label}
+              placeholder="e.g. Summer special"
+              aria-invalid={invalidField === "customName"}
+              className={fieldClass(invalidField === "customName")}
+            />
+          </label>
+          <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,150px),1fr))] gap-3">
+            <label className="flex min-w-0 flex-col gap-1.5">
+              <FieldLabel required>Duration (days)</FieldLabel>
+              <input
+                ref={customDaysRef}
+                value={customDays}
+                onChange={(e) => {
+                  setCustomDays(e.target.value);
+                  if (invalidField === "customDays") setInvalidField(null);
+                }}
+                inputMode="numeric"
+                placeholder="e.g. 45"
+                aria-invalid={invalidField === "customDays"}
+                className={fieldClass(invalidField === "customDays")}
+              />
+            </label>
+            <label className="flex min-w-0 flex-col gap-1.5">
+              <FieldLabel required>Price (₹)</FieldLabel>
+              <input
+                ref={customPriceRef}
+                value={customPrice}
+                onChange={(e) => {
+                  setCustomPrice(e.target.value);
+                  if (invalidField === "customPrice") setInvalidField(null);
+                }}
+                inputMode="decimal"
+                placeholder="e.g. 2500"
+                aria-invalid={invalidField === "customPrice"}
+                className={fieldClass(invalidField === "customPrice")}
+              />
+            </label>
+          </div>
+        </div>
+      ) : null}
 
       {hasPlans ? (
         <>
@@ -740,7 +851,7 @@ export function AddMemberForm({
             <div className="flex min-w-0 flex-col gap-1.5">
               <FieldLabel>Membership ends</FieldLabel>
               <div className="flex min-h-[42px] min-w-0 items-center break-words bg-sand px-3 py-2 text-[13px] font-bold">
-                {previewEnd ? formatIsoDate(previewEnd) : "Pick a plan first"}
+                {previewEnd ? formatIsoDate(previewEnd) : isCustom ? "Enter the days" : "Pick a plan first"}
               </div>
             </div>
           </div>
@@ -793,11 +904,13 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
           {formatMinor(totalMinor, currency)}
         </span>
         <div className="flex flex-col gap-1 border-t border-inkline pt-2.5 text-[12px]">
-          {selectedPlan ? (
+          {hasMembership && !(isCustom && planPriceMinor <= 0) ? (
             <div className="flex items-center justify-between gap-3 text-mute3">
-              <span className="min-w-0 break-words">{planChoiceLabel(selectedPlan.name, selectedPlan.group_name)}</span>
+              <span className="min-w-0 break-words">{membershipLabel}</span>
               <span className="shrink-0">{formatMinor(planPriceMinor, currency)}</span>
             </div>
+          ) : isCustom ? (
+            <span className="text-mute3">Enter the price to see what is due.</span>
           ) : (
             // Not "Plan plan · ₹0.00" — a breakdown line for a plan nobody
             // has picked yet is a number the form invented.
@@ -838,7 +951,12 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
     { k: "Branch", v: branches.find((b) => b.id === branchId)?.name ?? "—" },
     {
       k: "Plan",
-      v: selectedPlan ? `${planChoiceLabel(selectedPlan.name, selectedPlan.group_name)} · ${formatMinor(planPriceMinor, currency)}` : "—",
+      v:
+        hasMembership && !(isCustom && planPriceMinor <= 0)
+          ? `${membershipLabel} · ${formatMinor(planPriceMinor, currency)}`
+          : isCustom
+            ? (membershipLabel ?? "—")
+            : "—",
     },
     {
       k: "Period",
@@ -865,7 +983,7 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
   );
 
   const submitLabel =
-    !hasPlans || !selectedPlan
+    !hasPlans || !hasMembership
       ? "Add member"
       : `Add member · collect ${formatMinor(totalMinor, currency)}`;
 
@@ -874,7 +992,7 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
       type="submit"
       variant="primary"
       fullWidth
-      icon={!selectedPlan ? AddMemberIcon : CardIcon}
+      icon={!hasMembership ? AddMemberIcon : CardIcon}
       pending={pending}
       pendingLabel="Saving…"
     >

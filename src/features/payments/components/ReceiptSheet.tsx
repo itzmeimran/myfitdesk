@@ -104,9 +104,8 @@ const AUTO_RECEIPT_LABEL: Record<string, string> = {
  * hand it a file — letting the visitor pick WhatsApp (or anything else)
  * from their own OS share sheet — falling back to downloading the PNG
  * otherwise. "WhatsApp Member" never uses the share sheet (it cannot pick a
- * contact): it opens the registered member's `wa.me/<digits>` chat and puts the
- * receipt PNG and its payment-details caption on the clipboard together, so one
- * paste into that chat brings both.
+ * contact): it opens the registered member's `wa.me/<digits>` chat, downloads
+ * the PNG and copies it to the clipboard so it can be pasted into that chat.
  *
  * canConfirm + confirmAction/rejectAction let an owner resolve a legacy or
  * gateway pending payment. gatewayConnected additionally offers a real "Send
@@ -247,9 +246,6 @@ export function ReceiptSheet({
   const [open, setOpen] = useState(() => Boolean(autoOpen));
   const [sharePending, setSharePending] = useState(false);
   const [sendPending, setSendPending] = useState(false);
-  // Set once the member's chat has been opened with the receipt on the
-  // clipboard, so the caption can be copied again if the chat didn't take it.
-  const [captionHint, setCaptionHint] = useState(false);
   const [downloadPending, setDownloadPending] = useState(false);
   const [printPending, setPrintPending] = useState(false);
   const [linkPending, setLinkPending] = useState(false);
@@ -451,28 +447,20 @@ export function ReceiptSheet({
     //    navigates to wa.me instead (not subject to popup blocking), and the
     //    file is only downloaded when the clipboard genuinely failed.
     const digits = memberPhone.replace(/[^0-9]/g, "");
-    // The payment details travel WITH the image: one clipboard item holding the
-    // receipt PNG and the caption text. A wa.me link cannot carry a file, and
-    // pre-filling it with `?text=` put the same details in the message box
-    // *and* left the pasted image without a caption, which read as two messages.
-    // The link is therefore opened without text whenever the image is on the
-    // clipboard; the text only goes in the link when it is not.
-    const caption = buildReceiptMessage(data, { attached: false });
-    const captionBlob = new Blob([caption], { type: "text/plain" });
+    const chatUrl = `https://wa.me/${digits}?text=${encodeURIComponent(
+      buildReceiptMessage(data, { attached: false }),
+    )}`;
     const filePromise = prepareReceiptFile();
-    const writeToClipboard = (withCaption: boolean): Promise<void> | null => {
-      try {
-        if (typeof ClipboardItem === "undefined" || !navigator.clipboard?.write) return null;
-        const items: Record<string, Blob | Promise<Blob>> = {
-          "image/png": filePromise.then((file) => file as Blob),
-        };
-        if (withCaption) items["text/plain"] = captionBlob;
-        return navigator.clipboard.write([new ClipboardItem(items)]);
-      } catch {
-        return null;
+    let clipboardWrite: Promise<void> | null = null;
+    try {
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        clipboardWrite = navigator.clipboard.write([
+          new ClipboardItem({ "image/png": filePromise.then((file) => file as Blob) }),
+        ]);
       }
-    };
-    let clipboardWrite = writeToClipboard(true);
+    } catch {
+      clipboardWrite = null;
+    }
 
     try {
       const file = await filePromise;
@@ -482,32 +470,17 @@ export function ReceiptSheet({
           await clipboardWrite;
           copied = true;
         } catch {
-          // Some browsers refuse an image plus text in one item; retry with the
-          // image alone before giving up on the clipboard.
-          clipboardWrite = writeToClipboard(false);
-          if (clipboardWrite) {
-            try {
-              await clipboardWrite;
-              copied = true;
-            } catch {
-              // Denied or unsupported for images; fall through to a download.
-            }
-          }
+          // Denied or unsupported for images; fall through to a download.
         }
       }
       if (!copied) downloadFile(file);
-      setCaptionHint(copied);
-
-      const chatUrl = copied
-        ? `https://wa.me/${digits}`
-        : `https://wa.me/${digits}?text=${encodeURIComponent(caption)}`;
 
       const touch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
       toast.success(
         copied
           ? touch
             ? "Receipt copied — in the chat, long-press the message box and tap Paste."
-            : "Opening the member's chat — paste the receipt (Ctrl+V); it carries the payment details."
+            : "Opening the member's chat — paste the receipt image (Ctrl+V) to attach it."
           : "Receipt image downloaded — attach it in the member's WhatsApp chat.",
       );
 
@@ -520,17 +493,6 @@ export function ReceiptSheet({
       toast.error("Unable to generate receipt. Please try again.");
     } finally {
       setSendPending(false);
-    }
-  }
-
-  /** The pasted image arrives without its caption in some WhatsApp builds; this
-   * puts the payment details back on the clipboard to paste into the caption box. */
-  async function handleCopyCaption() {
-    try {
-      await navigator.clipboard.writeText(buildReceiptMessage(data, { attached: false }));
-      toast.success("Payment details copied — paste them into the caption.");
-    } catch {
-      toast.error("Couldn't copy the payment details.");
     }
   }
 
@@ -649,14 +611,6 @@ export function ReceiptSheet({
               <Button variant="text" size="sm" icon={SendIcon} onClick={handleSendToMember} pending={sendPending} pendingLabel="Preparing receipt…">
                 WhatsApp Member
               </Button>
-            ) : null}
-            {captionHint ? (
-              <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-mute">
-                Caption missing on the pasted receipt?
-                <button type="button" onClick={handleCopyCaption} className="font-bold text-accent underline">
-                  Copy payment details
-                </button>
-              </p>
             ) : null}
             <Button variant="text" size="sm" icon={DownloadIcon} onClick={handleDownload} pending={downloadPending} pendingLabel="Preparing receipt…">
               Download PDF
