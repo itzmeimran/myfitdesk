@@ -26,7 +26,8 @@ import { MAX, lineField, moneyInputField } from "@/core/validation/limits";
 import { todayIsoInTimeZone, daysBetweenIso, LIVE_TERM_STATUSES } from "@/core/membership/status";
 import { resolvePaidAtInstant } from "@/features/payments/paid-at";
 import { methodLabel } from "@/features/payments/method-label";
-import { cancelBlocker, loadTermFunding } from "@/features/subscriptions/term-funding";
+import { cancelBlocker, isOpenTerm, loadTermFunding } from "@/features/subscriptions/term-funding";
+import { changeTermDatesCore } from "@/features/subscriptions/term-dates";
 
 const recordMemberPaymentSchema = z.object({
   memberId: z.string().uuid(),
@@ -198,6 +199,11 @@ const editRecordedPaymentSchema = z.object({
   reference: lineField(MAX.line).nullish(),
   note: lineField(MAX.note).nullish(),
   reason: lineField(MAX.note).min(3, "Explain why this payment is being corrected."),
+  // .nullish(): only rendered when an owner has chosen to change the membership
+  // period this payment paid for, and the Android app posts this action without them.
+  termId: z.string().uuid().nullish().or(z.literal("")),
+  termStart: z.string().trim().nullish(),
+  termEnd: z.string().trim().nullish(),
 });
 
 export type ManagePaymentState = { error: string | null; ok?: boolean };
@@ -246,6 +252,9 @@ export async function editRecordedPayment(
     reference: formData.get("reference"),
     note: formData.get("note"),
     reason: formData.get("reason"),
+    termId: formData.get("termId"),
+    termStart: formData.get("termStart"),
+    termEnd: formData.get("termEnd"),
   });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
 
@@ -259,7 +268,7 @@ export async function editRecordedPayment(
   const supabase = await createClient();
   const { data: payment } = await supabase
     .from("payments")
-    .select("branch_id, member_id, amount_minor, currency, method, paid_at")
+    .select("branch_id, member_id, subscription_id, amount_minor, currency, method, paid_at")
     .eq("organization_id", ctx.organization.id)
     .eq("id", parsed.data.paymentId)
     .maybeSingle();
@@ -268,6 +277,16 @@ export async function editRecordedPayment(
   if (!branch) return { error: "Payment not found." };
   const paidAt = resolvePaidAtInstant(parsed.data.paidAtDate, branch.timezone);
   if (paidAt.error) return { error: paidAt.error };
+
+  // A period change rides along with the correction, and is checked up front so a
+  // request that could never apply doesn't half-save the payment first.
+  const changingPeriod = Boolean(parsed.data.termId && parsed.data.termStart && parsed.data.termEnd);
+  if (changingPeriod) {
+    if (ctx.role !== "owner") return { error: "Only an owner can change a membership period." };
+    if (parsed.data.termId !== payment.subscription_id) {
+      return { error: "That membership period isn't the one this payment paid for." };
+    }
+  }
 
   const { error } = await supabase.rpc("edit_recorded_payment", {
     p_payment_id: parsed.data.paymentId,
@@ -306,12 +325,103 @@ export async function editRecordedPayment(
     createdBy: ctx.userId,
   });
 
+  // The payment is corrected by now. If the period then can't be moved (it overlaps
+  // another one, say) the owner is told exactly that, and that the payment saved.
+  let periodError: string | null = null;
+  if (changingPeriod) {
+    const moved = await changeTermDatesCore(supabase, ctx, {
+      subscriptionId: parsed.data.termId as string,
+      startDate: parsed.data.termStart as string,
+      endDate: parsed.data.termEnd as string,
+      reason: parsed.data.reason,
+    });
+    periodError = moved.error;
+  }
+
   revalidatePath(`/dashboard/members/${payment.member_id}`);
   revalidatePath("/dashboard/members");
   revalidatePath("/dashboard/payments");
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/reports");
+  if (periodError) {
+    return { error: `The payment was corrected, but the membership period wasn't changed: ${periodError}` };
+  }
   return { error: null, ok: true };
+}
+
+/**
+ * What editing this payment touches on the membership it paid for — shown in the
+ * Edit form so the correction is made with the period, its price and what is left
+ * to pay in front of the person making it. Read-only; the numbers come from the
+ * database aggregate, never a client-side sum (a colleague's payments are hidden
+ * from staff by RLS, so a sum would under-report).
+ */
+export type EditImpact = {
+  error?: string;
+  term: {
+    id: string;
+    planName: string;
+    startDate: string;
+    endDate: string;
+    status: string;
+    agreedPriceMinor: number;
+    currency: string;
+    /** Booked to start after today. */
+    upcoming: boolean;
+    /** The period's last day has passed. */
+    ended: boolean;
+  } | null;
+  /** Succeeded money on the period other than this payment. */
+  otherPaidMinor: number;
+  /** This payment's amount as currently recorded. */
+  thisPaidMinor: number;
+  /** An owner may move a running or frozen period's dates. */
+  canChangeDates: boolean;
+};
+
+export async function getEditImpact(paymentId: string): Promise<EditImpact> {
+  const empty: EditImpact = { term: null, otherPaidMinor: 0, thisPaidMinor: 0, canChangeDates: false };
+  const parsed = z.string().uuid().safeParse(paymentId);
+  if (!parsed.success) return { ...empty, error: "Payment not found." };
+
+  const ctx = await getSessionContext();
+  if (!canEditPayments(ctx)) return { ...empty, error: "You don't have permission to edit payments." };
+
+  const supabase = await createClient();
+  const { data: payment } = await supabase
+    .from("payments")
+    .select("amount_minor, subscription_id, status, provider, branch_id")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", parsed.data)
+    .maybeSingle();
+  if (!payment) return { ...empty, error: "Payment not found." };
+  const branch = ctx.branches.find((candidate) => candidate.id === payment.branch_id);
+  if (!branch || payment.status !== "succeeded" || payment.provider !== null) {
+    return { ...empty, error: "This payment can no longer be edited. Reload the page." };
+  }
+  if (!payment.subscription_id) return { ...empty, thisPaidMinor: payment.amount_minor };
+
+  const funding = await loadTermFunding(supabase, ctx.organization.id, payment.subscription_id);
+  if (!funding || funding.paidMinor === null) {
+    return { ...empty, thisPaidMinor: payment.amount_minor, error: "Couldn't check the membership this payment paid for." };
+  }
+  const todayIso = todayIsoInTimeZone(branch.timezone);
+  return {
+    term: {
+      id: funding.term.id,
+      planName: funding.term.planName,
+      startDate: funding.term.startDate,
+      endDate: funding.term.endDate,
+      status: funding.term.status,
+      agreedPriceMinor: funding.term.agreedPriceMinor,
+      currency: funding.term.currency,
+      upcoming: funding.term.startDate > todayIso,
+      ended: funding.term.endDate < todayIso,
+    },
+    otherPaidMinor: Math.max(0, funding.paidMinor - payment.amount_minor),
+    thisPaidMinor: payment.amount_minor,
+    canChangeDates: ctx.role === "owner" && isOpenTerm(funding.term.status),
+  };
 }
 
 const voidRecordedPaymentSchema = z.object({

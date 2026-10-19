@@ -31,6 +31,7 @@ import {
   getAutoReceiptStatus,
   getRefundImpact,
   getVoidImpact,
+  getEditImpact,
   recordMemberPayment,
   refundPayment,
   voidRecordedPayment,
@@ -43,7 +44,7 @@ import {
 } from "@/features/payments/global-payment-actions";
 import { sendPaymentLink } from "@/features/payment-gateway/actions";
 import { createCheckoutOrder, verifyCheckoutPayment } from "@/features/payment-gateway/checkout-actions";
-import { cancelMembershipTerm, freezeSubscription, sellMembership, unfreezeSubscription } from "@/features/subscriptions/actions";
+import { cancelMembershipTerm, changeMembershipTermDates, freezeSubscription, sellMembership, unfreezeSubscription } from "@/features/subscriptions/actions";
 import { sellMembershipWithPayment } from "@/features/subscriptions/sell-with-payment-actions";
 import {
   archivePlan,
@@ -248,6 +249,7 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "payments.cancelPending": form(cancelPendingPayment),
   "payments.getRefundImpact": args(getRefundImpact),
   "payments.getVoidImpact": args(getVoidImpact),
+  "payments.getEditImpact": args(getEditImpact),
   "payments.refund": form(refundPayment),
   // Void keeps the web action's own canVoid permission, billing and audit checks.
   "payments.void": formState(voidRecordedPayment, { error: null }),
@@ -268,6 +270,7 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "subscriptions.freeze": form(freezeSubscription),
   "subscriptions.unfreeze": form(unfreezeSubscription),
   "subscriptions.cancelTerm": args(cancelMembershipTerm),
+  "subscriptions.changeTermDates": args(changeMembershipTermDates),
 
   // Plans
   "plans.create": formState(createPlan, { error: null }),

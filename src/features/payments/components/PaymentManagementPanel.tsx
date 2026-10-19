@@ -4,17 +4,22 @@ import { Select } from "@/components/Select";
 import { DatePicker } from "@/components/DatePicker";
 
 
-import { useActionState, useRef, useState, useTransition, type ReactNode } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import {
   editRecordedPayment,
+  getEditImpact,
   getVoidImpact,
   voidRecordedPayment,
+  type EditImpact,
   type ManagePaymentState,
   type RefundMembershipDecision,
   type VoidImpact,
 } from "@/features/payments/actions";
+import { Toggle } from "@/components/Toggle";
 import { formatMinor } from "@/core/money/format";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
+import { RANGE } from "@/core/validation/limits";
+import { checkPeriodDates, editEffectNotes, parseAmountMinor, periodBalance } from "@/features/payments/edit-impact-logic";
 import { EditIcon, RejectIcon, SaveIcon } from "@/core/ui/icons";
 
 const initialState: ManagePaymentState = { error: null };
@@ -85,8 +90,11 @@ export function PaymentManagementPanel({
   const [, startImpactLoad] = useTransition();
   const impactRequest = useRef(0);
 
-  function toggleVoid() {
-    const opening = mode !== "void";
+  /** `cancelPeriod` opens the void with "cancel this membership period too" already
+   * chosen, for the shortcut in the Edit form. It only takes effect when the period
+   * can actually be cancelled (the server decides that, not this flag). */
+  function toggleVoid(cancelPeriod = false) {
+    const opening = cancelPeriod || mode !== "void";
     const request = ++impactRequest.current;
     setMode(opening ? "void" : null);
     if (opening) {
@@ -95,7 +103,7 @@ export function PaymentManagementPanel({
         try {
           const impact = await getVoidImpact(paymentId);
           if (request !== impactRequest.current) return;
-          setTermDecision(impact.defaultDecision);
+          setTermDecision(cancelPeriod && impact.term && !impact.cancelBlockedReason ? "revoke" : impact.defaultDecision);
           setVoidImpact(impact);
         } catch {
           if (request !== impactRequest.current) return;
@@ -132,7 +140,7 @@ export function PaymentManagementPanel({
           <button
             type="button"
             aria-expanded={mode === "void"}
-            onClick={toggleVoid}
+            onClick={() => toggleVoid()}
             className={`press-scale flex flex-1 items-center justify-center gap-1.5 border-[1.5px] py-2 text-[11.5px] font-bold text-accent transition-colors duration-150 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
               mode === "void"
                 ? "border-accent bg-accent/10"
@@ -147,34 +155,22 @@ export function PaymentManagementPanel({
 
       {canEdit ? (
         <Collapsible open={mode === "edit"}>
-          <form
+          <EditPaymentForm
             key={editKey}
-            action={editAction}
-            className="mt-2 flex flex-col gap-2.5 border-[1.5px] border-line p-3"
-          >
-            <input type="hidden" name="paymentId" value={paymentId} />
-            <div className="grid grid-cols-2 gap-2">
-              <input name="amountRupees" defaultValue={(amountMinor / 100).toFixed(2)} aria-label="Amount" required className={FIELD} />
-              <Select name="method"
-defaultValue={String(method)}
-aria-label="Payment method"
-options={[({ value: String("cash"), label: "Cash" }), ({ value: String("upi"), label: "UPI" }), ({ value: String("card"), label: "Card" }), ({ value: String("bank_transfer"), label: "Bank transfer" }), ({ value: String("cheque"), label: "Cheque" }), ({ value: String("other"), label: "Other offline" })]} />
-            </div>
-            <DatePicker name="paidAtDate"
-defaultValue={dateInputValue(paidAt, timeZone)}
-max={dateInputValue(new Date().toISOString(), timeZone)}
-required
-ariaLabel={"paidAtDate"}
-size="field" />
-            <input name="reference" defaultValue={reference ?? ""} placeholder="Reference (optional)" className={FIELD} />
-            <input name="note" defaultValue={note ?? ""} placeholder="Note (optional)" className={FIELD} />
-            <textarea name="reason" required minLength={3} placeholder="Reason for correction *" className={`${FIELD} min-h-20 resize-y`} />
-            {editState.error ? <p className="fade-in text-[11.5px] font-medium text-accent">{editState.error}</p> : null}
-            {editState.ok ? <p className="fade-in text-[11.5px] font-medium text-positive">Payment corrected. The previous values remain in the audit trail.</p> : null}
-            <Button type="submit" variant="primary" icon={SaveIcon} pending={editPending} pendingLabel="Saving…">
-              Save correction
-            </Button>
-          </form>
+            active={mode === "edit"}
+            paymentId={paymentId}
+            amountMinor={amountMinor}
+            method={method}
+            paidAt={paidAt}
+            timeZone={timeZone}
+            reference={reference}
+            note={note}
+            editAction={editAction}
+            editPending={editPending}
+            editState={editState}
+            canVoid={canVoid}
+            onVoidAndCancel={() => toggleVoid(true)}
+          />
         </Collapsible>
       ) : null}
 
@@ -197,6 +193,211 @@ size="field" />
         </Collapsible>
       ) : null}
     </div>
+  );
+}
+
+/** The Edit form. Lives in its own component, keyed by the saved values, so a corrected
+ * payment remounts it with what was saved and the reason box comes back empty. */
+export function EditPaymentForm({
+  initialImpact = null,
+  active,
+  paymentId,
+  amountMinor,
+  method,
+  paidAt,
+  timeZone,
+  reference,
+  note,
+  editAction,
+  editPending,
+  editState,
+  canVoid,
+  onVoidAndCancel,
+}: {
+  /** The membership context when the caller already has it; the form then skips its own fetch. */
+  initialImpact?: EditImpact | null;
+  active: boolean;
+  paymentId: string;
+  amountMinor: number;
+  method: string;
+  paidAt: string;
+  timeZone?: string | null;
+  reference: string | null;
+  note?: string | null;
+  editAction: (formData: FormData) => void;
+  editPending: boolean;
+  editState: ManagePaymentState;
+  canVoid: boolean;
+  onVoidAndCancel: () => void;
+}) {
+  const originalDate = dateInputValue(paidAt, timeZone);
+  const [amountText, setAmountText] = useState((amountMinor / 100).toFixed(2));
+  const [paidDate, setPaidDate] = useState(originalDate);
+  const [changePeriod, setChangePeriod] = useState(false);
+  const [termStart, setTermStart] = useState(initialImpact?.term?.startDate ?? "");
+  const [termEnd, setTermEnd] = useState(initialImpact?.term?.endDate ?? "");
+
+  // The membership this payment paid for, loaded the first time the form is opened
+  // (not on every receipt open). Null until then, and for a payment tied to no membership.
+  const [impact, setImpact] = useState<EditImpact | null>(initialImpact);
+  const requested = useRef(initialImpact !== null);
+  useEffect(() => {
+    if (!active || requested.current) return;
+    requested.current = true;
+    let cancelled = false;
+    getEditImpact(paymentId)
+      .then((result) => {
+        if (cancelled) return;
+        setImpact(result);
+        if (result.term) {
+          setTermStart(result.term.startDate);
+          setTermEnd(result.term.endDate);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setImpact({ term: null, otherPaidMinor: 0, thisPaidMinor: amountMinor, canChangeDates: false, error: "Couldn't check the membership this payment paid for." });
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [active, paymentId, amountMinor]);
+
+  const term = impact?.term ?? null;
+  const currency = term?.currency ?? "INR";
+  const newAmountMinor = parseAmountMinor(amountText);
+  const periodChanged = Boolean(term && changePeriod && (termStart !== term.startDate || termEnd !== term.endDate));
+  const datesCheck = term && changePeriod ? checkPeriodDates(termStart, termEnd, RANGE.durationDays) : null;
+  const notes = editEffectNotes({
+    term,
+    otherPaidMinor: impact?.otherPaidMinor ?? 0,
+    currentAmountMinor: amountMinor,
+    newAmountMinor,
+    paidDateChanged: paidDate !== originalDate,
+    formatMoney: (minor) => formatMinor(minor, currency),
+    formatDate: formatIsoDateForDisplay,
+  });
+  const balanceNow = term
+    ? periodBalance({ agreedPriceMinor: term.agreedPriceMinor, otherPaidMinor: impact?.otherPaidMinor ?? 0, amountMinor })
+    : null;
+
+  return (
+    <form
+      action={editAction}
+      onSubmit={(event) => {
+        if (datesCheck?.error) event.preventDefault();
+      }}
+      className="mt-2 flex flex-col gap-2.5 border-[1.5px] border-line p-3"
+    >
+      <input type="hidden" name="paymentId" value={paymentId} />
+
+      {active && impact === null ? (
+        <p className="text-[11.5px] text-mute">Checking the membership this payment paid for…</p>
+      ) : null}
+      {impact?.error ? <p className="text-[11.5px] font-medium text-accent">{impact.error}</p> : null}
+
+      {term && balanceNow ? (
+        <div className="flex flex-col gap-1.5 border-[1.5px] border-line bg-sand/40 px-3 py-2.5">
+          <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Membership this payment paid for</span>
+          <span className="text-[12px] font-medium text-ink">
+            {term.planName} · {formatIsoDateForDisplay(term.startDate)} – {formatIsoDateForDisplay(term.endDate)}
+            {term.upcoming ? " · starts later" : term.ended ? " · ended" : ""}
+          </span>
+          <span className="text-[11.5px] text-mute">
+            Paid {formatMinor(balanceNow.paidMinor, currency)} of {formatMinor(term.agreedPriceMinor, currency)}
+            {balanceNow.dueMinor > 0 ? ` · ${formatMinor(balanceNow.dueMinor, currency)} due` : " · paid in full"}
+          </span>
+        </div>
+      ) : null}
+
+      <div className="grid grid-cols-2 gap-2">
+        <input
+          name="amountRupees"
+          value={amountText}
+          onChange={(event) => setAmountText(event.target.value)}
+          aria-label="Amount"
+          inputMode="decimal"
+          required
+          className={FIELD}
+        />
+        <Select name="method"
+defaultValue={String(method)}
+aria-label="Payment method"
+options={[({ value: String("cash"), label: "Cash" }), ({ value: String("upi"), label: "UPI" }), ({ value: String("card"), label: "Card" }), ({ value: String("bank_transfer"), label: "Bank transfer" }), ({ value: String("cheque"), label: "Cheque" }), ({ value: String("other"), label: "Other offline" })]} />
+      </div>
+      <DatePicker name="paidAtDate"
+value={paidDate}
+onChange={setPaidDate}
+max={dateInputValue(new Date().toISOString(), timeZone)}
+required
+ariaLabel={"paidAtDate"}
+size="field" />
+      <input name="reference" defaultValue={reference ?? ""} placeholder="Reference (optional)" className={FIELD} />
+      <input name="note" defaultValue={note ?? ""} placeholder="Note (optional)" className={FIELD} />
+
+      {term && impact?.canChangeDates ? (
+        <div className="flex flex-col gap-2.5 border-[1.5px] border-line p-2.5">
+          <Toggle
+            checked={changePeriod}
+            onChange={setChangePeriod}
+            label="Change membership period"
+            hint="Move the first and last day. The price and what has been paid stay as they are."
+          />
+          {changePeriod ? (
+            // Rendered, and sent, only while the owner has chosen to change the period.
+            <>
+              <input type="hidden" name="termId" value={term.id} />
+              <input type="hidden" name="termStart" value={termStart} />
+              <input type="hidden" name="termEnd" value={termEnd} />
+              <div className="grid grid-cols-2 gap-2">
+                <div className="flex min-w-0 flex-col gap-1">
+                  <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Starts</span>
+                  <DatePicker value={termStart} onChange={setTermStart} ariaLabel="Membership starts" size="field" />
+                </div>
+                <div className="flex min-w-0 flex-col gap-1">
+                  <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Ends</span>
+                  <DatePicker value={termEnd} onChange={setTermEnd} min={termStart || undefined} ariaLabel="Membership ends" size="field" />
+                </div>
+              </div>
+              {datesCheck?.error ? (
+                <p role="alert" className="text-[11.5px] font-medium text-accent">{datesCheck.error}</p>
+              ) : periodChanged && datesCheck?.days ? (
+                <p className="text-[11.5px] text-mute">
+                  The period will run {formatIsoDateForDisplay(termStart)} – {formatIsoDateForDisplay(termEnd)} ({datesCheck.days} {datesCheck.days === 1 ? "day" : "days"}).
+                </p>
+              ) : (
+                <p className="text-[11.5px] text-mute">Change a date above to move the period.</p>
+              )}
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {notes.map((item) => (
+        <p key={item.text} className={`text-[11.5px] leading-relaxed ${item.tone === "warn" ? "font-medium text-accent" : "text-mute"}`}>
+          {item.text}
+        </p>
+      ))}
+
+      {term && canVoid && !term.ended ? (
+        <button
+          type="button"
+          onClick={onVoidAndCancel}
+          className="flex items-center gap-1.5 self-start text-[11.5px] font-bold text-accent underline underline-offset-2"
+        >
+          <RejectIcon size={13} aria-hidden />
+          Void this payment and cancel the period instead…
+        </button>
+      ) : null}
+
+      <textarea name="reason" required minLength={3} placeholder="Reason for correction *" className={`${FIELD} min-h-20 resize-y`} />
+      {editState.error ? <p className="fade-in text-[11.5px] font-medium text-accent">{editState.error}</p> : null}
+      {editState.ok ? <p className="fade-in text-[11.5px] font-medium text-positive">Payment corrected. The previous values remain in the audit trail.</p> : null}
+      <Button type="submit" variant="primary" icon={SaveIcon} pending={editPending} pendingLabel="Saving…" disabled={Boolean(datesCheck?.error)}>
+        {periodChanged ? "Save correction and period" : "Save correction"}
+      </Button>
+    </form>
   );
 }
 

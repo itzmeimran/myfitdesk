@@ -10,6 +10,7 @@ import { addDaysToIsoDate } from "@/core/dates/add-days";
 import { daysBetweenIso, todayIsoInTimeZone } from "@/core/membership/status";
 import { MAX, RANGE, lineField, moneyInputField } from "@/core/validation/limits";
 import { cancelBlocker, cancelOpenTerm, loadTermFunding } from "@/features/subscriptions/term-funding";
+import { changeTermDatesCore } from "@/features/subscriptions/term-dates";
 
 const sellMembershipSchema = z
   .object({
@@ -222,6 +223,37 @@ export async function unfreezeSubscription(formData: FormData): Promise<void> {
  * so revenue and membership never contradict each other. The row is kept as
  * `cancelled`, never deleted, so the audit trail and history stay intact.
  */
+/**
+ * Moves a running or frozen membership period's first and last day (owner-only).
+ * The web's Edit payment form changes dates through `editRecordedPayment`, in the
+ * same save as the correction; this is the same rule for a caller that has no
+ * payment in hand (the mobile registry). See `changeTermDatesCore`.
+ */
+export async function changeMembershipTermDates(
+  subscriptionId: string,
+  startDate: string,
+  endDate: string,
+  reason: string,
+): Promise<{ error: string | null }> {
+  const parsed = z.string().uuid().safeParse(subscriptionId);
+  if (!parsed.success) return { error: "Membership period not found." };
+
+  const ctx = await getSessionContext();
+  const supabase = await createClient();
+  const result = await changeTermDatesCore(supabase, ctx, {
+    subscriptionId: parsed.data,
+    startDate: String(startDate ?? "").trim(),
+    endDate: String(endDate ?? "").trim(),
+    reason: String(reason ?? ""),
+  });
+  if (result.error) return { error: result.error };
+
+  revalidatePath("/dashboard/members");
+  revalidatePath("/dashboard/payments");
+  revalidatePath("/dashboard");
+  return { error: null };
+}
+
 export async function cancelMembershipTerm(subscriptionId: string): Promise<{ error: string | null }> {
   const parsed = z.string().uuid().safeParse(subscriptionId);
   if (!parsed.success) return { error: "Membership period not found." };
