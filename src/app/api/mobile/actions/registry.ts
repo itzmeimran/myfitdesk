@@ -84,7 +84,7 @@ import {
 } from "@/features/settings/actions";
 import { sendTestEmail } from "@/features/email/actions";
 import { changePassword, requestAccountDeletion, updateOwnerName, signOutOtherDevices } from "@/features/settings/account-actions";
-import { setHideFinancialAmounts, updateUserPreferences } from "@/features/preferences/actions";
+import { setFinancePageSize, setHideFinancialAmounts, updateUserPreferences } from "@/features/preferences/actions";
 import { loadMoreAuditLog } from "@/app/dashboard/audit-log/actions";
 import { createPackageOrder, createPlanOrder, verifyPackagePayment } from "@/app/dashboard/billing/actions";
 import { completeGymSignup } from "@/features/onboarding/actions";
@@ -328,6 +328,7 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "account.cancelDeletion": args(cancelAccountDeletion),
   "preferences.update": formState(updateUserPreferences, { error: null }),
   "preferences.setHideFinancialAmounts": args(setHideFinancialAmounts),
+  "preferences.setFinancePageSize": args(setFinancePageSize),
 
   // Activity
   "auditLog.loadMore": args(loadMoreAuditLog),

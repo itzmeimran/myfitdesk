@@ -77,7 +77,11 @@ export async function drainMobilePush(client: SupabaseClient, options: Options =
         } catch {
           // Receipt transport failure cannot turn an accepted ticket back
           // into a send; keep it for the next receipt check.
-          await update(ticketJobs.map(j => j.id), { available_at: new Date(now() + 300_000).toISOString() });
+          for (const job of ticketJobs) {
+            await update([job.id], now() - Date.parse(job.ticket_at ?? "") > 23 * 3600_000
+              ? { state: "failed", last_error: "receipt_unavailable" }
+              : { available_at: new Date(now() + 300_000).toISOString() });
+          }
         }
       }
       const pending = jobs.filter(j => j.state === "pending");

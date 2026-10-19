@@ -6,6 +6,7 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
 import { DEFAULT_MEMBERS_PAGE_SIZE, isMembersPageSize } from "./member-page-size";
+import { isFinancePageSize } from "./finance-page-size";
 import { isWhatsAppHistoryPageSize, resolveWhatsAppHistoryPageSize } from "./whatsapp-page-size";
 
 const updateUserPreferencesSchema = z.object({
@@ -115,6 +116,28 @@ export async function setHideFinancialAmounts(hidden: boolean): Promise<{ error:
   const { error } = await supabase
     .from("user_preferences")
     .upsert({ user_id: ctx.userId, hide_financial_amounts: hidden }, { onConflict: "user_id" });
+
+  if (error) {
+    if (isMissingTableError(error) || isMissingColumnError(error)) {
+      return { error: "Saving this isn't available on this deployment yet." };
+    }
+    return { error: `Couldn't save that: ${error.message}` };
+  }
+
+  revalidatePreferenceConsumers();
+  return { error: null };
+}
+
+/** Single-field write for the page-size picker in finance lists, so changing it
+ * never overwrites the other preferences with a stale copy. */
+export async function setFinancePageSize(size: number): Promise<{ error: string | null }> {
+  if (!Number.isInteger(size) || !isFinancePageSize(size)) return { error: "Choose one of the listed page sizes." };
+  const ctx = await getSessionContext();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from("user_preferences")
+    .upsert({ user_id: ctx.userId, finance_page_size: size } as never, { onConflict: "user_id" });
 
   if (error) {
     if (isMissingTableError(error) || isMissingColumnError(error)) {

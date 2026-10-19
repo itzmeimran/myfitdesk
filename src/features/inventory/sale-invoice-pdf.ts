@@ -44,7 +44,7 @@ const ITEM_W = 92;
  * Amounts read "INR 4,400.00" rather than "₹4,400.00": jsPDF's built-in
  * Helvetica has no glyph for U+20B9 (the same limit the other PDFs here note).
  */
-export function renderSaleInvoicePdf(view: SaleInvoiceView): ArrayBuffer {
+export function renderSaleInvoicePdf(view: SaleInvoiceView,logoPng?: Uint8Array | null): ArrayBuffer {
   const doc = new jsPDF({ unit: "mm", format: "a4", compress: true });
   const money = (minor: number) => invoiceAmountLabel(minor, view.currency);
 
@@ -68,12 +68,15 @@ export function renderSaleInvoicePdf(view: SaleInvoiceView): ArrayBuffer {
 
   // ── Header: gym block on the left, status and invoice number on the right ──
   let y = MARGIN;
+  if(logoPng)doc.addImage(logoPng,"PNG",MARGIN,y,15,15);
+  else {
   doc.setFillColor(...INK);
   doc.rect(MARGIN, y, 15, 15, "F");
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
   doc.setTextColor(...PAPER);
   doc.text(sellerMonogram(view.seller.name), MARGIN + 7.5, y + 9.2, { align: "center" });
+  }
 
   const sellerX = MARGIN + 19;
   const sellerW = 84;

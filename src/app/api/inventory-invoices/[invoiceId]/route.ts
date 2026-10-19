@@ -2,7 +2,7 @@ import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { getSaleInvoice } from "@/features/inventory/invoice-queries";
-import { renderSaleInvoicePdf } from "@/features/inventory/sale-invoice-pdf";
+import { buildSaleInvoicePdf } from "@/features/inventory/sale-invoice-pdf-server";
 
 /**
  * A product-sale invoice as a PDF. The one source for Download, for the share
@@ -27,7 +27,7 @@ async function handleGET(
   const view = await getSaleInvoice(supabase, ctx.organization, invoiceId);
   if (!view) return new Response("Invoice not found", { status: 404 });
 
-  const pdf = renderSaleInvoicePdf(view);
+  const pdf = await buildSaleInvoicePdf(view);
   const safeName = view.invoiceNumber.replace(/[^a-z0-9-]+/gi, "-");
   return new Response(pdf, {
     headers: {

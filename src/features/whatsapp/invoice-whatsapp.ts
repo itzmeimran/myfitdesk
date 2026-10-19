@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { getSaleInvoice } from "@/features/inventory/invoice-queries";
-import { renderSaleInvoicePdf } from "@/features/inventory/sale-invoice-pdf";
+import { buildSaleInvoicePdf } from "@/features/inventory/sale-invoice-pdf-server";
 import { uploadWhatsAppMedia } from "@/features/whatsapp/server/graph-client";
 
 export type InventoryInvoiceSend = {
@@ -40,7 +40,7 @@ export async function buildInventoryInvoiceSend(
   const view = await getSaleInvoice(supabase, organization, params.invoiceId);
   if (!view) return null;
 
-  const pdf = Buffer.from(renderSaleInvoicePdf(view));
+  const pdf = Buffer.from(await buildSaleInvoicePdf(view));
   const filename = `${view.invoiceNumber}.pdf`;
   const { mediaId } = await uploadWhatsAppMedia(params.phoneNumberId, params.accessToken, pdf, "application/pdf", filename);
 
