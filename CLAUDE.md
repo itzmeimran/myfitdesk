@@ -6017,6 +6017,32 @@ after onboarding.
   name-lock trigger itself (not in this repo; the verify script tests it for real when run), and a
   signed-in save from Settings.
 
+### Expiry Watch simplified to a daily-reset reminder list (migration `0120`)
+
+The web `/dashboard/expiry-watch` page is now the plain list the owner asked for: three groups
+(Today · Expires today, Expired · last 30 days, Expiring · next 7 days), each member showing
+"Not sent yet" / "Reminder sent", and a full-width **Send WhatsApp reminder** button. The 0117 stage
+tracker UI (tabs, filters, History sheet, schedule settings) was removed from the web; Android still
+reads the 0117 tables and its actions (`tracking-actions.ts`) are untouched, so the two screens no
+longer share state.
+
+- **The button always opens the member's WhatsApp chat** with the existing wording from `message.ts`
+  (`buildExpiringMessage` / `buildExpiredMessage`), regardless of credits or automation switches
+  (owner decision). It marks the row "Reminder sent" at once on tap (owner decision), and a failed
+  save un-marks it with a toast.
+- **Daily reset**: `expiry_watch_contacts` is unique on `(subscription_id, contact_date)` with the date
+  in the branch's own timezone, so a member shows "Not sent yet" again the next day. The button shows
+  from 7 days before expiry until 1 day after (`remindWindowOpen`, `board.ts`); older expired members
+  show only "Reminder sent" (any reminder ever) or "No reminder sent".
+- **"Sent today" also counts automatic messages**: a `whatsapp_messages` row with `template_key`
+  `membership_expiry`/`membership_expired` created today (branch tz) in a live status.
+- The banner reads "Auto WhatsApp is on" only when connected + master switch + either reminder switch.
+- Deleted web-only files: `ReminderTracker`, `ReminderTimelineSheet`, `web-tracking.ts`, `tracking-labels.ts`.
+- Migration `0120` applied to **dev** and `supabase/apply/0120_verify.sql` read 8/8 PASS. **Prod is not
+  applied** and needs `0117` first (`app.can_track_expiry`). Until it lands, the page loads but "Reminder
+  sent" is not saved.
+- Verified by `tsc` and `eslint` only; the page has not been clicked through in a signed-in browser.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

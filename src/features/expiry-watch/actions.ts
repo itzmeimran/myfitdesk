@@ -8,6 +8,8 @@ import { setWhatsAppAutomationPreference } from "@/features/whatsapp/actions";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { billingWriteError } from "@/core/auth/billing-guard";
+import { todayIsoInTimeZone } from "@/core/membership/status";
+import { realName } from "@/core/text/display-name";
 
 export type SetExpiredReminderResult = { error: string | null };
 
@@ -108,4 +110,46 @@ export async function sendExpiryWatchReminder(
 
   revalidatePath("/dashboard/expiry-watch");
   return { error: null, ok: true };
+}
+
+/**
+ * Records that staff tapped "Send WhatsApp reminder" for this membership today,
+ * so its row reads "Reminder sent" until tomorrow. The date is the branch's
+ * own calendar day, set here and never taken from the client.
+ */
+export async function markExpiryReminderSent(subscriptionId: string): Promise<{ error: string | null }> {
+  const ctx = await getSessionContext();
+  const writeError = billingWriteError(ctx);
+  if (writeError) return { error: writeError };
+  if (ctx.role === "trainer") return { error: "Only an owner or staff member can send this." };
+
+  const supabase = await createClient();
+  const { data: sub } = await supabase
+    .from("member_subscriptions")
+    .select("member_id, branch_id")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", subscriptionId)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (!sub) return { error: "Couldn't find this membership." };
+
+  const branch = ctx.branches.find((b) => b.id === sub.branch_id);
+  const { error } = await (supabase as unknown as SupabaseClient)
+    .from("expiry_watch_contacts")
+    .upsert(
+      {
+        organization_id: ctx.organization.id,
+        branch_id: sub.branch_id,
+        member_id: sub.member_id,
+        subscription_id: subscriptionId,
+        contact_date: todayIsoInTimeZone(branch?.timezone ?? ctx.organization.default_timezone),
+        sent_by: ctx.userId,
+        sent_by_name: realName(ctx),
+      },
+      { onConflict: "subscription_id,contact_date", ignoreDuplicates: true },
+    );
+  if (error) return { error: "Couldn't save that the reminder was sent. Please try again." };
+
+  revalidatePath("/dashboard/expiry-watch");
+  return { error: null };
 }
