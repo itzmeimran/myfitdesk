@@ -13,6 +13,7 @@ import { DownloadIcon, SubscriptionIcon } from "@/core/ui/icons";
 import type { BillingAccess } from "@/features/billing/access";
 import { ActivateUpcomingPlanButton } from "@/features/billing/components/ActivateUpcomingPlanButton";
 import { BillingCheckoutButton } from "@/features/billing/components/BillingCheckoutButton";
+import { ChangeUpcomingPlan } from "@/features/billing/components/ChangeUpcomingPlan";
 import { PackagePicker } from "@/features/billing/components/PackagePicker";
 import { PlanCheckoutButton } from "@/features/billing/components/PlanCheckoutButton";
 import { PlanPicker } from "@/features/billing/components/PlanPicker";
@@ -337,7 +338,9 @@ export default async function BillingPage({
   const currentPriceMinor = latestCurrentPayment?.amountMinor ?? subscription?.packagePriceMinor ?? null;
   const currentCurrency = latestCurrentPayment?.currency ?? subscription?.packageCurrency ?? ctx.organization.default_currency;
   const currentPackageId = access.state === "trialing" ? null : (subscription?.packageId ?? null);
+  // With the next plan already bought, renewing the current one has nothing left to do.
   const canRenewCurrent =
+    !pending &&
     access.state !== "trialing" &&
     (access.state !== "active" || access.status === "cancelled" || (access.daysUntilExpiry ?? 999) <= 30);
 
@@ -355,6 +358,54 @@ export default async function BillingPage({
   const outlook = autopay.subscription?.enabled
     ? { title: "Automatic renewal", message: "Your mandate is authorized. View AutoPay below for your next charge and renewal status." }
     : subscriptionOutlook({ access, pending, isTrial, timeZone });
+
+  const catalogue = (
+    <>
+      {renewalPackage && !pending ? (
+        <div className="flex flex-col gap-3 border-[1.5px] border-ink p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Your current plan</p>
+            <p className="mt-1 font-display text-lg">{renewalPackage.name}</p>
+          </div>
+          <div className="sm:w-44">
+            {canRenewCurrent ? (
+              renewalPackage.isDynamic ? (
+                <PlanCheckoutButton cycleId={renewalPackage.id} label="Renew plan" variant="primary" />
+              ) : (
+                <BillingCheckoutButton packageId={renewalPackage.id} label="Renew plan" variant="primary" />
+              )
+            ) : (
+              <Button variant="secondary" fullWidth icon={ConfirmIcon} disabled>
+                Current plan
+              </Button>
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      {billingModel === "dynamic" ? (
+        plans.length === 0 ? (
+          <div className="border-[1.5px] border-line px-6 py-9 text-center text-[12px] text-mute">No plans are available yet.</div>
+        ) : (
+          <PlanPicker
+            plans={plans}
+            currentPackageId={currentPackageId}
+            upcomingPackageId={pending?.packageId ?? null}
+            canRenewCurrent={canRenewCurrent}
+          />
+        )
+      ) : packages.length === 0 ? (
+        <div className="border-[1.5px] border-line px-6 py-9 text-center text-[12px] text-mute">No plans are available yet.</div>
+      ) : (
+        <PackagePicker
+          packages={packages}
+          currentPackageId={currentPackageId}
+          upcomingPackageId={pending?.packageId ?? null}
+          canRenewCurrent={canRenewCurrent}
+        />
+      )}
+    </>
+  );
 
   return (
     <div className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-7">
@@ -479,13 +530,9 @@ export default async function BillingPage({
           <h2 id="change-plan-title" className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">
             {currentPackageId || pending ? "Change plan" : "Choose a plan"}
           </h2>
-          <p className="mt-1 text-[11.5px] text-mute">Compare billing periods and choose what fits your gym.</p>
-          {pending ? (
-            <p className="mt-1.5 text-[11.5px] font-medium text-accent">
-              You already have {pending.packageName ?? "a plan"} scheduled to start on {formatDate(pending.periodStart, timeZone)} — see
-              &quot;Upcoming plan&quot; above. Picking a different plan below changes what happens next, not what&apos;s active today.
-            </p>
-          ) : null}
+          {pending ? null : (
+            <p className="mt-1 text-[11.5px] text-mute">Compare billing periods and choose what fits your gym.</p>
+          )}
         </div>
 
         {!configured ? (
@@ -501,51 +548,15 @@ export default async function BillingPage({
             </div>
           </div>
         ) : (
-          <>
-            {renewalPackage ? (
-              <div className="flex flex-col gap-3 border-[1.5px] border-ink p-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Your current plan</p>
-                  <p className="mt-1 font-display text-lg">{renewalPackage.name}</p>
-                </div>
-                <div className="sm:w-44">
-                  {canRenewCurrent ? (
-                    renewalPackage.isDynamic ? (
-                      <PlanCheckoutButton cycleId={renewalPackage.id} label="Renew plan" variant="primary" />
-                    ) : (
-                      <BillingCheckoutButton packageId={renewalPackage.id} label="Renew plan" variant="primary" />
-                    )
-                  ) : (
-                    <Button variant="secondary" fullWidth icon={ConfirmIcon} disabled>
-                      Current plan
-                    </Button>
-                  )}
-                </div>
-              </div>
-            ) : null}
-
-            {billingModel === "dynamic" ? (
-              plans.length === 0 ? (
-                <div className="border-[1.5px] border-line px-6 py-9 text-center text-[12px] text-mute">No plans are available yet.</div>
-              ) : (
-                <PlanPicker
-                  plans={plans}
-                  currentPackageId={currentPackageId}
-                  upcomingPackageId={pending?.packageId ?? null}
-                  canRenewCurrent={canRenewCurrent}
-                />
-              )
-            ) : packages.length === 0 ? (
-              <div className="border-[1.5px] border-line px-6 py-9 text-center text-[12px] text-mute">No plans are available yet.</div>
-            ) : (
-              <PackagePicker
-                packages={packages}
-                currentPackageId={currentPackageId}
-                upcomingPackageId={pending?.packageId ?? null}
-                canRenewCurrent={canRenewCurrent}
-              />
-            )}
-          </>
+          pending ? (
+            <ChangeUpcomingPlan
+              message={`${pending.packageName ?? "Your next plan"} is scheduled to start on ${formatDate(pending.periodStart, timeZone)}. If you pick a different plan, it will replace the scheduled one as your next plan.`}
+            >
+              {catalogue}
+            </ChangeUpcomingPlan>
+          ) : (
+            catalogue
+          )
         )}
       </section>
 

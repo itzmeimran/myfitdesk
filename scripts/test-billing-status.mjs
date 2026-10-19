@@ -243,6 +243,38 @@ test("the banner only ever appears when there is something to do", () => {
   }
 });
 
+// ── A plan that is already bought and waiting ─────────────────────────────
+
+/** The same row with a purchased plan queued behind it. */
+const withUpcoming = (row) => ({ ...row, pending_package_id: "11111111-1111-4111-8111-111111111111" });
+
+test("a queued next plan silences the renewal banner for an active, a trial and a cancelled plan", () => {
+  for (const row of [sub("active", 5), sub("trialing", 5), sub("cancelled", 5), sub("active", 1)]) {
+    assert.ok(noticeFor(row), "without a queued plan there is a banner");
+    assert.equal(noticeFor(withUpcoming(row)), null, "with a queued plan there is none");
+  }
+});
+
+test("a queued next plan never hides an expired account's notice", () => {
+  assert.ok(noticeFor(withUpcoming(sub("active", -1))), "grace");
+  assert.ok(noticeFor(withUpcoming(sub("active", -30))), "read only");
+});
+
+test("the pill stops asking for a renewal when the next plan is queued", () => {
+  const pill = pillFor(withUpcoming(sub("active", 4)));
+  assert.equal(pill.tone, "neutral");
+  assert.match(pill.detail, /^Next plan /);
+  assert.match(pill.title, /next plan is already scheduled/i);
+  assert.equal(pillFor(withUpcoming(sub("trialing", 1))).tone, "neutral");
+  assert.equal(pillFor(sub("trialing", 1)).tone, "stop", "unchanged without a queued plan");
+});
+
+test("hasUpcomingPlan follows pending_package_id", () => {
+  assert.equal(resolveBillingAccess(sub("active", 10), NOW).hasUpcomingPlan, false);
+  assert.equal(resolveBillingAccess(withUpcoming(sub("active", 10)), NOW).hasUpcomingPlan, true);
+  assert.equal(resolveBillingAccess(null, NOW).hasUpcomingPlan, false);
+});
+
 // ── Report ───────────────────────────────────────────────────────────────
 
 if (failures.length > 0) {

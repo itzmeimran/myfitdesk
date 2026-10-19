@@ -53,6 +53,10 @@ export type BillingAccess = {
    * caps only bite once a package is actually chosen, never during a
    * trial. See features/billing/limits.ts for where these are enforced. */
   limits: PlanLimits;
+  /** A plan has already been bought and is waiting to start when this period
+   * ends (organization_subscriptions.pending_package_id). Renewal is therefore
+   * taken care of: the "renew now" nudges stay quiet while it is true. */
+  hasUpcomingPlan: boolean;
 };
 
 export type PlanLimits = {
@@ -71,6 +75,8 @@ export type SubscriptionRow = {
    * grandfathered). Raw column names, matching the PostgREST embed shape
    * so callers can pass the query result straight through. */
   package_limits?: { max_branches: number | null; max_members: number | null; max_staff: number | null } | null;
+  /** Set while a purchased plan is scheduled to start after the current period. */
+  pending_package_id?: string | null;
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -105,6 +111,7 @@ export function resolveBillingAccess(
       daysUntilExpiry: null,
       daysUntilReadOnly: null,
       limits: UNLIMITED,
+      hasUpcomingPlan: false,
     };
   }
 
@@ -127,6 +134,7 @@ export function resolveBillingAccess(
       daysUntilExpiry: null,
       daysUntilReadOnly: null,
       limits,
+      hasUpcomingPlan: Boolean(subscription.pending_package_id),
     };
   }
 
@@ -152,6 +160,7 @@ export function resolveBillingAccess(
     daysUntilExpiry,
     daysUntilReadOnly,
     limits,
+    hasUpcomingPlan: Boolean(subscription.pending_package_id),
   };
 }
 
@@ -259,15 +268,25 @@ export function billingStatusPill(access: BillingAccess, timeZone: string): Bill
     // (0–2 days, the same filled/stop treatment an actual expiry gets) — so
     // the pill's own colour already tells the owner how much time is left,
     // not just that a trial exists.
-    const tone: BillingTone = endsToday || d <= TRIAL_CRITICAL_DAYS ? "stop" : d <= NOTICE_WINDOW_DAYS ? "warn" : "neutral";
+    // A plan that is already bought and queued means nothing is left to do
+    // about the trial ending, so the pill stays quiet.
+    const tone: BillingTone = access.hasUpcomingPlan
+      ? "neutral"
+      : endsToday || d <= TRIAL_CRITICAL_DAYS
+        ? "stop"
+        : d <= NOTICE_WINDOW_DAYS
+          ? "warn"
+          : "neutral";
     return {
       tone,
       label: "Trial",
       detail: endsToday ? "Ends today" : `${plural(d, "day")} left`,
       short: endsToday ? "Trial · today" : `Trial · ${d}d`,
-      title: endsToday
-        ? "Your MyFitDesk free trial ends today. Choose a package to keep full access."
-        : `Your MyFitDesk free trial ends in ${plural(d, "day")}${end ? ` on ${end}` : ""}.`,
+      title: access.hasUpcomingPlan
+        ? `Your MyFitDesk free trial ends ${endsToday ? "today" : `in ${plural(d, "day")}${end ? ` on ${end}` : ""}`}. Your next plan is already scheduled to start after it.`
+        : endsToday
+          ? "Your MyFitDesk free trial ends today. Choose a package to keep full access."
+          : `Your MyFitDesk free trial ends in ${plural(d, "day")}${end ? ` on ${end}` : ""}.`,
     };
   }
 
@@ -275,7 +294,7 @@ export function billingStatusPill(access: BillingAccess, timeZone: string): Bill
   // active — it simply will not renew, so it must never say "Renews".
   if (access.status === "cancelled") {
     return {
-      tone: "warn",
+      tone: access.hasUpcomingPlan ? "neutral" : "warn",
       label: "Cancelled",
       detail: end ? `Ends ${end}` : "Ending",
       short: "Cancelled",
@@ -299,14 +318,18 @@ export function billingStatusPill(access: BillingAccess, timeZone: string): Bill
   }
 
   const d = access.daysUntilExpiry;
+  // With the next plan already bought there is nothing to renew: the date is
+  // when the next plan takes over, not a deadline.
+  const needsRenewal = d !== null && d <= NOTICE_WINDOW_DAYS && !access.hasUpcomingPlan;
   return {
-    tone: d !== null && d <= NOTICE_WINDOW_DAYS ? "warn" : "neutral",
+    tone: needsRenewal ? "warn" : "neutral",
     label: "Active",
-    detail: `Renews ${end}`,
+    detail: access.hasUpcomingPlan ? `Next plan ${end}` : `Renews ${end}`,
     short: "Active",
-    title:
-      d !== null && d <= NOTICE_WINDOW_DAYS
-        ? `Your MyFitDesk subscription needs renewing in ${plural(d, "day")}, on ${end}.`
+    title: needsRenewal
+      ? `Your MyFitDesk subscription needs renewing in ${plural(d, "day")}, on ${end}.`
+      : access.hasUpcomingPlan
+        ? `Your MyFitDesk subscription is active until ${end}. Your next plan is already scheduled to start then.`
         : `Your MyFitDesk subscription is active until ${end}.`,
   };
 }
@@ -350,6 +373,9 @@ export function billingNotice(access: BillingAccess, timeZone: string): BillingN
 
   const d = access.daysUntilExpiry;
   if (d === null || d > NOTICE_WINDOW_DAYS) return null;
+  // The next plan is already bought and waiting, so there is nothing left for
+  // the owner to renew. (Expired accounts above still get their notice.)
+  if (access.hasUpcomingPlan) return null;
 
   if (access.state === "trialing") {
     return {

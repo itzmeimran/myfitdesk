@@ -164,7 +164,7 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
         // unqualified `platform_packages(...)` embed is now ambiguous and
         // PostgREST refuses it outright).
         .select(
-          "organization_id, status, current_period_end, grace_days, platform_packages!organization_subscriptions_package_id_fkey(max_branches, max_members, max_staff)",
+          "organization_id, status, current_period_end, grace_days, pending_package_id, platform_packages!organization_subscriptions_package_id_fkey(max_branches, max_members, max_staff)",
         ),
       client.from("user_preferences").select("*").eq("user_id", userId).maybeSingle(),
     ]);
