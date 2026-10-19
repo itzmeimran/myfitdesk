@@ -155,17 +155,22 @@ export async function createMember(
   // features/billing/plan-usage.ts.
   revalidatePath("/dashboard/billing");
 
-  const memberFullName = [parsed.data.firstName, parsed.data.lastName].filter(Boolean).join(" ");
-  await createNotification(supabase, {
-    organizationId: ctx.organization.id,
-    branchId,
-    type: "member_added",
-    title: "New member added",
-    description: memberFullName,
-    entityType: "member",
-    entityId: data.id,
-    createdBy: ctx.userId,
-  });
+  // The Add-Member form sells a membership right after this and that call
+  // writes one combined notification for the whole enrolment; announcing here
+  // too is what made one enrolment count three times on the badge.
+  if (formData.get("deferNotification") !== "1") {
+    const memberFullName = [parsed.data.firstName, parsed.data.lastName].filter(Boolean).join(" ");
+    await createNotification(supabase, {
+      organizationId: ctx.organization.id,
+      branchId,
+      type: "member_added",
+      title: "New member added",
+      description: memberFullName,
+      entityType: "member",
+      entityId: data.id,
+      createdBy: ctx.userId,
+    });
+  }
 
   if (parsed.data.email && ENROLLMENT_WELCOME_EMAIL_ENABLED) {
     const memberName = [parsed.data.firstName, parsed.data.lastName].filter(Boolean).join(" ");

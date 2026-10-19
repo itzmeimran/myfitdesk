@@ -171,18 +171,16 @@ export function wrapText(ctx: CanvasLike, text: string, maxWidth: number): strin
   return lines;
 }
 
-/** "object-fit: contain" — scaled down (never up) to fit the box, since a
- * gym's uploaded logo can be any aspect ratio and shouldn't be distorted. */
-export function drawContainedImage(
+/** "object-fit: cover" in the caller's clipped square, matching OrgBadge. */
+export function drawSquareLogo(
   ctx: CanvasLike,
   img: ImageLike,
   x: number,
   y: number,
   size: number,
-  inset: number,
 ) {
-  const box = size - inset * 2;
-  const scale = Math.min(1, box / img.width, box / img.height);
+  if(img.width<=0 || img.height<=0)return;
+  const scale = Math.max(size / img.width, size / img.height);
   const w = img.width * scale;
   const h = img.height * scale;
   ctx.drawImage(img, x + size / 2 - w / 2, y + size / 2 - h / 2, w, h);
@@ -214,7 +212,7 @@ const TOTAL_GAP = 16;
  */
 export function totalAmountFontSize(amountLabel: string, pillLabel: string, isPaid: boolean): number {
   const pillChars = [...pillLabel].length;
-  const pillW = (isPaid ? 9 + 12 + 7 : 11) + pillChars * 10.5 * 0.82 + 11;
+  const pillW = (isPaid ? 9 + 12 + 7 : 11) + pillChars * 11.5 * 0.82 + 11;
   const available = CONTENT_W - TOTAL_PAD_X * 2 - pillW - TOTAL_GAP;
   const amountChars = Math.max(1, [...amountLabel].length);
   const fitted = available / (amountChars * 0.68);
@@ -335,18 +333,16 @@ export function renderLayout(
 
   /** A stacked "LABEL / value" grid cell (meta and member sections). */
   function field(label: string, value: string, x: number, top: number, mono: boolean): number {
-    setFont(10, 400, fonts.body);
-    if (draw) ctx.fillStyle = COLOR.placeholder;
     const savedY = y;
     y = top;
-    eyebrow(label, x, 10, 0.1, COLOR.placeholder);
+    eyebrow(label, x, 11.5, 0.1, COLOR.muted, 700);
     y = savedY;
-    const valueTop = top + 10 * 1.25 + 4;
+    const valueTop = top + 11.5 * 1.25 + 5;
     const valueH = textBlock(value, {
       x,
       top: valueTop,
-      size: mono ? 14 : 15,
-      weight: mono ? 400 : 500,
+      size: mono ? 16.5 : 17,
+      weight: mono ? 500 : 600,
       family: mono ? fonts.mono : fonts.body,
       color: COLOR.ink,
       maxWidth: COL_W,
@@ -355,14 +351,20 @@ export function renderLayout(
   }
 
   /** One label-left / value-right detail row, wrapping the value onto its
-   * own line below the label when both can't share one. */
-  function detailRow(label: string, value: string, size: number, labelColor: string, valueColor: string): number {
-    setFont(size, 400, fonts.body);
+   * own line below the label when both can't share one. The label is Medium
+   * and the value SemiBold in ink, so what was paid reads before how. */
+  const DETAIL_LABEL = { size: 15.5, weight: 500 };
+  const DETAIL_VALUE = { size: 16, weight: 600 };
+  function detailRow(label: string, value: string, labelColor: string, valueColor: string): number {
+    const size = DETAIL_VALUE.size;
+    setFont(DETAIL_LABEL.size, DETAIL_LABEL.weight, fonts.body);
     const labelW = ctx.measureText(label).width;
+    setFont(DETAIL_VALUE.size, DETAIL_VALUE.weight, fonts.body);
     const valueW = ctx.measureText(value).width;
     const oneLine = labelW + valueW + 16 <= CONTENT_W;
 
     if (draw) {
+      setFont(DETAIL_LABEL.size, DETAIL_LABEL.weight, fonts.body);
       ctx.textBaseline = "alphabetic";
       ctx.fillStyle = labelColor;
       ctx.textAlign = "left";
@@ -370,6 +372,7 @@ export function renderLayout(
     }
     if (oneLine) {
       if (draw) {
+        setFont(DETAIL_VALUE.size, DETAIL_VALUE.weight, fonts.body);
         ctx.fillStyle = valueColor;
         ctx.textAlign = "right";
         ctx.fillText(value, right, y + size);
@@ -381,6 +384,7 @@ export function renderLayout(
       x: left,
       top: y + size * 1.25 + 3,
       size,
+      weight: DETAIL_VALUE.weight,
       color: valueColor,
       maxWidth: CONTENT_W,
     });
@@ -416,10 +420,10 @@ export function renderLayout(
   // before anything is drawn, because the band's background has to be
   // painted first and must be exactly as tall as what goes on it.
   const NAME = { size: 21, lineHeight: 21 * 1.15, family: fonts.display, color: COLOR.paper };
-  const TAGLINE = { size: 13, lineHeight: 13 * 1.4, family: fonts.body, color: COLOR.taglineOnInk, gap: 5 };
-  const ADDRESS = { size: 11.5, lineHeight: 11.5 * 1.5, family: fonts.body, color: COLOR.onInk, gap: 6 };
-  const blockHeight = (text: string, spec: { size: number; lineHeight: number; family: string }) => {
-    setFont(spec.size, 400, spec.family);
+  const TAGLINE = { size: 14, weight: 500, lineHeight: 14 * 1.4, family: fonts.body, color: COLOR.taglineOnInk, gap: 5 };
+  const ADDRESS = { size: 12.5, weight: 500, lineHeight: 12.5 * 1.5, family: fonts.body, color: COLOR.onInk, gap: 6 };
+  const blockHeight = (text: string, spec: { size: number; lineHeight: number; family: string; weight?: number }) => {
+    setFont(spec.size, spec.weight ?? 400, spec.family);
     const lines = wrapText(ctx, text, midW);
     return (lines.length - 1) * spec.lineHeight + spec.size * 1.25;
   };
@@ -443,7 +447,7 @@ export function renderLayout(
       ctx.save();
       roundRectPath(ctx, left, y, logoSize, logoSize, 4);
       ctx.clip();
-      drawContainedImage(ctx, logo, left, y, logoSize, 5);
+      drawSquareLogo(ctx, logo, left, y, logoSize);
       ctx.restore();
     } else {
       setFont(19, 400, fonts.display);
@@ -495,7 +499,7 @@ export function renderLayout(
   divider();
 
   // ── Member details ───────────────────────────────────────────────────
-  y += eyebrow("Member details", left, 9.5, 0.16, COLOR.muted);
+  y += eyebrow("Member details", left, 12, 0.16, COLOR.ink2, 700);
   y += 12;
   const memberH = Math.max(
     field("Name", member.name || "Walk-in member", left, y, false),
@@ -506,27 +510,29 @@ export function renderLayout(
   divider();
 
   // ── Payment details ──────────────────────────────────────────────────
-  y += eyebrow("Payment details", left, 9.5, 0.16, COLOR.muted);
+  y += eyebrow("Payment details", left, 12, 0.16, COLOR.ink2, 700);
   y += 14;
 
   // The line item wraps within the space the amount leaves, so a long plan
   // name never runs into the price.
-  setFont(14, 400, fonts.mono);
+  setFont(16.5, 500, fonts.mono);
   const lineAmountW = ctx.measureText(payment.amountLabel).width;
   if (draw) {
     ctx.textBaseline = "alphabetic";
     ctx.fillStyle = COLOR.ink;
     ctx.textAlign = "right";
-    ctx.fillText(payment.amountLabel, right, y + 14);
+    // Same baseline as the 15.5px label beside it.
+    ctx.fillText(payment.amountLabel, right, y + 15.5);
     ctx.textAlign = "left";
   }
   y += textBlock(payment.lineItemLabel, {
     x: left,
     top: y,
-    size: 14,
+    size: 15.5,
+    weight: 500,
     color: COLOR.ink2,
     maxWidth: CONTENT_W - lineAmountW - 16,
-    lineHeight: 14 * 1.35,
+    lineHeight: 15.5 * 1.35,
   });
 
   y += 10;
@@ -540,7 +546,7 @@ export function renderLayout(
 
   for (const row of payment.detailRows) {
     y += 10;
-    y += detailRow(row.label, row.value, 13, COLOR.muted, COLOR.ink2);
+    y += detailRow(row.label, row.value, COLOR.muted, COLOR.ink);
   }
 
   // ── Total block (dark) ───────────────────────────────────────────────
@@ -556,7 +562,7 @@ export function renderLayout(
   const innerTop = blockTop + 20;
   const savedY = y;
   y = innerTop;
-  eyebrow(totalLabelFor(payment.status), left + 22, 9.5, 0.18, COLOR.onInk);
+  eyebrow(totalLabelFor(payment.status), left + 22, 11.5, 0.18, COLOR.onInk, 700);
   y = savedY;
 
   const isPaid = payment.status === "succeeded";
@@ -568,8 +574,8 @@ export function renderLayout(
   const checkSize = 12;
   const checkGap = 7;
 
-  setFont(10.5, 700, fonts.body);
-  const pillTextW = trackedWidth(pillLabel, 10.5 * 0.12);
+  setFont(11.5, 700, fonts.body);
+  const pillTextW = trackedWidth(pillLabel, 11.5 * 0.12);
   const pillW = (isPaid ? 9 + checkSize + checkGap : 11) + pillTextW + 11;
   const pillX = left + 22;
 
@@ -603,13 +609,13 @@ export function renderLayout(
     ctx.lineTo(cx + 9.6, cy - 2.3);
     ctx.stroke();
   }
-  setFont(10.5, 700, fonts.body);
+  setFont(11.5, 700, fonts.body);
   if (draw) ctx.fillStyle = pillFg;
   drawTracked(
     pillLabel,
     pillX + (isPaid ? 9 + checkSize + checkGap : 11),
-    pillTop + pillH / 2 + 10.5 * 0.36,
-    10.5 * 0.12,
+    pillTop + pillH / 2 + 11.5 * 0.36,
+    11.5 * 0.12,
     "left",
   );
 
@@ -630,7 +636,8 @@ export function renderLayout(
   y += textBlock("Thank you for choosing us", {
     x: centerX,
     top: y,
-    size: 13,
+    size: 14.5,
+    weight: 500,
     color: COLOR.ink2,
     align: "center",
   });
@@ -638,8 +645,8 @@ export function renderLayout(
   y += textBlock(gym.name, {
     x: centerX,
     top: y,
-    size: 13,
-    weight: 500,
+    size: 14.5,
+    weight: 700,
     color: COLOR.ink,
     align: "center",
   });
@@ -649,7 +656,8 @@ export function renderLayout(
     y += textBlock(contact, {
       x: centerX,
       top: y,
-      size: 12,
+      size: 14,
+      weight: 500,
       family: fonts.mono,
       color: COLOR.muted,
       align: "center",
@@ -684,7 +692,7 @@ export function renderLayout(
 
   // ── Branding ─────────────────────────────────────────────────────────
   y += 18;
-  y += eyebrow("Generated by MyFitDesk", centerX, 10.5, 0.16, COLOR.branding, 400, "center");
+  y += eyebrow("Generated by MyFitDesk", centerX, 11.5, 0.16, COLOR.branding, 500, "center");
   y += PAGE_PAD_BOTTOM;
 
   return { height: y, cardBottom };

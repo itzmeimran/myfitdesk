@@ -39,6 +39,9 @@ export type SellMembershipInput = {
   confirmSupersede: boolean;
   /** Save the initial payment and membership in one database transaction. */
   collectedPayment?: CollectedPayment;
+  /** The caller writes its own single notification for this action, so the
+   * usual "Membership sold" row is skipped. */
+  suppressNotification?: boolean;
 };
 
 /** A term that selling this membership would cancel outright. Every field is
@@ -321,6 +324,7 @@ export async function sellMembershipCore(
     currency,
     notificationTitle: superseded.length > 0 ? "Membership changed" : "Membership sold",
     createdBy: ctx.userId,
+    skipNotification: input.suppressNotification,
     organization: ctx.organization,
   });
 

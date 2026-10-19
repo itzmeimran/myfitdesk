@@ -27,7 +27,7 @@ import { CameraCaptureSheet } from "@/components/CameraCaptureSheet";
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL, ID_CARD_ACCEPT } from "@/core/storage/avatar-limits";
 import {
   AddMemberIcon,
-  BackIcon,
+  ConfirmIcon,
   UploadImageIcon,
   CameraIcon,
   CardIcon,
@@ -194,6 +194,9 @@ export function AddMemberForm({
   const [branchId, setBranchId] = useState(defaultBranchId);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
+  // True only once the photo was actually saved to the member, so the success
+  // screen never shows a photo that failed to upload.
+  const [avatarSaved, setAvatarSaved] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const [avatarCameraOpen, setAvatarCameraOpen] = useState(false);
 
@@ -321,6 +324,7 @@ export function AddMemberForm({
     setBranchId(defaultBranchId);
     setAvatarFile(null);
     setAvatarPreviewUrl(null);
+    setAvatarSaved(false);
     setAvatarCameraOpen(false);
     setIdCardFile(null);
     setIdCardName(null);
@@ -379,6 +383,10 @@ export function AddMemberForm({
         fd.set("branchId", branchId);
         if (gender) fd.set("gender", gender);
         if (smartAccessActive && esslEnrollmentId.trim()) fd.set("esslEnrollmentId", esslEnrollmentId);
+        // A membership sale follows, and that call announces the whole
+        // enrolment once; without this the member, the sale and the payment
+        // each add their own notification and badge count.
+        if (selectedPlan) fd.set("deferNotification", "1");
         const result = await createMember({ error: null }, fd);
         if (result.error || !result.memberId) {
           setError(result.error ?? "Couldn't add this member.");
@@ -398,6 +406,7 @@ export function AddMemberForm({
           avatarFormData.set("file", avatarFile);
           const avatarResult = await replaceMemberAvatar(createdId, avatarFormData);
           if (avatarResult.error) setError(avatarResult.error);
+          else setAvatarSaved(true);
         }
         // Same deferred-upload reasoning as the avatar above — the ID card
         // is optional and its own server action needs a real member id.
@@ -432,6 +441,9 @@ export function AddMemberForm({
       if (trainerId) fd.set("trainerId", trainerId);
       fd.set("paymentMethod", method);
       fd.set("amountRupees", totalRupees);
+      // Stays set on a retry after a failed sale, so the notification the
+      // member creation held back is still written once the sale succeeds.
+      fd.set("announceNewMember", "1");
       const result = await sellMembershipWithPayment(emptyWithPaymentState, fd);
       if (result.error) {
         setError(result.error);
@@ -471,7 +483,28 @@ export function AddMemberForm({
     return (
       <div className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-8">
         <div className="scale-in mx-auto flex w-full max-w-md flex-col items-center gap-3 border-[1.5px] border-line bg-paper px-6 py-10 text-center">
-          <Avatar url={avatarPreviewUrl} name={doneName || "Member"} size={64} preview={false} />
+          {/* The member's photo when one was saved, otherwise the yellow tick
+              box. A small tick sits on the photo so the success cue is the
+              same either way. Square, like the Android screen. */}
+          <div className="relative">
+            {avatarSaved && avatarPreviewUrl ? (
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={avatarPreviewUrl}
+                  alt={`${doneName || "Member"}'s photo`}
+                  className="h-[88px] w-[88px] border-[1.5px] border-ink object-cover"
+                />
+                <span className="absolute -bottom-2 -right-2 flex h-[30px] w-[30px] items-center justify-center border-2 border-paper bg-hi text-ink">
+                  <ConfirmIcon size={16} strokeWidth={2.6} aria-hidden />
+                </span>
+              </>
+            ) : (
+              <span className="flex h-[88px] w-[88px] items-center justify-center bg-hi text-ink">
+                <ConfirmIcon size={44} strokeWidth={2.6} aria-hidden />
+              </span>
+            )}
+          </div>
           <span className="font-display text-lg">{doneName || "Member"} is in</span>
           <p className="max-w-[280px] text-[12.5px] leading-relaxed text-mute">
             {done.subscriptionId
@@ -483,14 +516,11 @@ export function AddMemberForm({
           <div className="mt-2 flex w-full flex-col gap-2">
             {memberId ? (
               <Button variant="primary" icon={MembersIcon} href={`/dashboard/members/${memberId}${branchSuffix}`}>
-                View profile
+                View member
               </Button>
             ) : null}
             <Button variant="secondary" icon={AddMemberIcon} onClick={resetForAnother}>
-              Add another member
-            </Button>
-            <Button variant="text" size="sm" icon={BackIcon} href={`/dashboard/members${branchSuffix}`}>
-              Back to members
+              Add new member
             </Button>
           </div>
         </div>

@@ -149,6 +149,8 @@ export async function settleGatewayPayment(
     gymName: input.gymName,
     paymentId: updated.id,
     createdBy: input.confirmedBy ?? null,
+    // The payment notification written below is this settlement's one row.
+    skipNotification: true,
   });
   if (materialised.outcome === "failed") {
     // The money is settled and must stay settled — a membership that

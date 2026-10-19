@@ -52,15 +52,15 @@ function totalLabelFor(status: ReceiptStatus): string {
 }
 
 function Eyebrow({ children }: { children: React.ReactNode }) {
-  return <div className="text-[9.5px] uppercase tracking-[0.16em] text-mute">{children}</div>;
+  return <div className="text-[12px] font-bold uppercase tracking-[0.16em] text-ink2">{children}</div>;
 }
 
 function Field({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
     <div className="min-w-0">
-      <div className="text-[10px] uppercase tracking-[0.1em] text-faint">{label}</div>
+      <div className="text-[11.5px] font-bold uppercase tracking-[0.1em] text-mute">{label}</div>
       <div
-        className={`mt-1 break-words text-ink ${mono ? "font-mono text-[14px]" : "text-[15px] font-medium"}`}
+        className={`mt-[5px] break-words text-ink ${mono ? "font-mono text-[16.5px] font-medium" : "text-[17px] font-semibold"}`}
       >
         {value}
       </div>
@@ -187,7 +187,7 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
           <div className="flex items-start gap-4 bg-ink px-7 pb-6 pt-[26px]">
             <span className="flex h-[52px] w-[52px] flex-none items-center justify-center overflow-hidden rounded bg-paper font-display text-[19px] tracking-[-0.02em] text-ink">
               {gym.logoUrl ? (
-                <img src={gym.logoUrl} alt={`${gym.name} logo`} className="h-full w-full object-contain" />
+                <img src={gym.logoUrl} alt={`${gym.name} logo`} className="h-full w-full object-cover" />
               ) : (
                 gym.initials
               )}
@@ -197,10 +197,10 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
                 {gym.name}
               </div>
               {gym.tagline ? (
-                <div className="mt-[5px] break-words text-[13px] leading-[1.4] text-[#e4dacb]">{gym.tagline}</div>
+                <div className="mt-[5px] break-words text-[14px] font-medium leading-[1.4] text-[#e4dacb]">{gym.tagline}</div>
               ) : null}
               {gym.addressLabel ? (
-                <div className="mt-1.5 break-words text-[11.5px] leading-[1.5] text-mute3">{gym.addressLabel}</div>
+                <div className="mt-1.5 break-words text-[12.5px] font-medium leading-[1.5] text-mute3">{gym.addressLabel}</div>
               ) : null}
             </div>
           </div>
@@ -229,14 +229,14 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
             <Eyebrow>Payment details</Eyebrow>
             <div className="mt-3.5 flex flex-col gap-2.5">
               <div className="flex items-baseline justify-between gap-4">
-                <span className="min-w-0 break-words text-[14px] text-ink2">{payment.lineItemLabel}</span>
-                <span className="flex-none font-mono text-[14px] text-ink">{payment.amountLabel}</span>
+                <span className="min-w-0 break-words text-[15.5px] font-medium text-ink2">{payment.lineItemLabel}</span>
+                <span className="flex-none font-mono text-[16.5px] font-medium text-ink">{payment.amountLabel}</span>
               </div>
               <div className="h-px bg-line opacity-70" />
               {payment.detailRows.map((row) => (
                 <div key={row.label} className="flex items-baseline justify-between gap-4">
-                  <span className="flex-none text-[13px] text-mute">{row.label}</span>
-                  <span className="min-w-0 break-words text-right text-[13px] text-ink2">{row.value}</span>
+                  <span className="flex-none text-[15.5px] font-medium text-mute">{row.label}</span>
+                  <span className="min-w-0 break-words text-right text-[16px] font-semibold text-ink">{row.value}</span>
                 </div>
               ))}
             </div>
@@ -244,12 +244,12 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
 
           {/* Total */}
           <div className="mx-7 mt-6 grid grid-cols-[1fr_auto] items-end gap-4 rounded bg-ink px-[22px] py-5">
-            <div className="text-[9.5px] uppercase tracking-[0.18em] text-mute3 col-start-1 row-start-1">
+            <div className="text-[11.5px] font-bold uppercase tracking-[0.18em] text-mute3 col-start-1 row-start-1">
               {totalLabelFor(payment.status)}
             </div>
             <div className="col-start-1 row-start-2">
               <span
-                className={`inline-flex items-center gap-[7px] whitespace-nowrap rounded-full py-1 text-[10.5px] font-bold uppercase tracking-[0.12em] ${pillClass} ${
+                className={`inline-flex items-center gap-[7px] whitespace-nowrap rounded-full py-1 text-[11.5px] font-bold uppercase leading-[14px] tracking-[0.12em] ${pillClass} ${
                   isPaid ? "pl-[9px] pr-[11px]" : "px-[11px]"
                 }`}
               >
@@ -266,9 +266,9 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
 
           {/* Footer */}
           <div className="px-7 pb-[30px] pt-[26px] text-center">
-            <div className="text-[13px] text-ink2">Thank you for choosing us</div>
-            <div className="mt-[3px] text-[13px] font-medium text-ink">{gym.name}</div>
-            {contact ? <div className="mt-1.5 font-mono text-[12px] text-mute">{contact}</div> : null}
+            <div className="text-[14.5px] font-medium text-ink2">Thank you for choosing us</div>
+            <div className="mt-[3px] text-[14.5px] font-bold text-ink">{gym.name}</div>
+            {contact ? <div className="mt-1.5 font-mono text-[14px] font-medium text-mute">{contact}</div> : null}
           </div>
         </div>
 
@@ -282,7 +282,7 @@ export function ReceiptPreview({ data }: { data: ReceiptData }) {
           }}
         />
 
-        <div className="mt-[18px] text-center text-[10.5px] uppercase tracking-[0.16em] text-[#6a615a]">
+        <div className="mt-[18px] text-center text-[11.5px] font-medium uppercase tracking-[0.16em] text-[#6a615a]">
           Generated by MyFitDesk
         </div>
       </div>

@@ -76,6 +76,7 @@ async function resolveFonts(probe: CanvasRenderingContext2D): Promise<Fonts> {
         document.fonts.load(`400 32px ${fonts.display}`),
         document.fonts.load(`400 14px ${fonts.body}`),
         document.fonts.load(`500 15px ${fonts.body}`),
+        document.fonts.load(`600 16px ${fonts.body}`),
         document.fonts.load(`700 11px ${fonts.body}`),
       ]);
       await document.fonts.ready;

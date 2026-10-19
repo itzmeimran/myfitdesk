@@ -99,7 +99,11 @@ export function presentActivity(entry: MergedActivityItem, details: ActivityDeta
     subtitle = [name ?? "Member", planName].filter(Boolean).join(" · ");
     metadata = `${formatMinorTrimmed(payment.amount_minor, payment.currency)} · ${paymentLabel(payment, paymentRow)} · ${methodLabel(payment.method)}`;
   } else if (row.type === "member_added") {
-    subtitle = name ?? (subtitle ? formatDisplayName(subtitle) : null);
+    // A new member enrolled with a membership carries "Name · Plan — ₹X" so the
+    // one notification for the whole enrolment says what was bought.
+    const [namePart, ...detailParts] = (subtitle ?? "").split(" · ");
+    subtitle = name ?? (namePart ? formatDisplayName(namePart) : null);
+    if (detailParts.length > 0) metadata = detailParts.join(" · ");
   } else if (entry.kind === "merged") {
     metadata = entry.secondary.title;
   }

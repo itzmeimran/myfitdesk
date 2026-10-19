@@ -367,7 +367,15 @@ export async function recordPaymentCore(
     return { error: `Couldn't record this payment: ${error.message}` };
   }
 
-  await recordPaymentEffects(supabase, ctx, { paymentId: data.id, branchId, amountMinor, currency });
+  await recordPaymentEffects(supabase, ctx, {
+    paymentId: data.id,
+    branchId,
+    amountMinor,
+    currency,
+    // A renewal that just created its term already wrote "Membership
+    // sold/renewed"; that is the one notification for this action.
+    skipNotification: createdSubscriptionId !== null,
+  });
 
   return { error: null, paymentId: data.id, membership };
 }

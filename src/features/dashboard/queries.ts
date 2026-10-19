@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { startOfMonthUtcIso } from "@/core/dates/timezone";
+import { getMemberAvatarUrls } from "@/core/storage/avatar-storage";
 import {
   addDaysIso,
   COUNTABLE_TERM_STATUSES,
@@ -407,6 +408,8 @@ export type ExpiringSoonItem = {
   memberId: string;
   name: string;
   phone: string | null;
+  /** Display-ready photo URL (signed for R2), or null when there is no photo. */
+  avatarUrl: string | null;
   plan: string;
   endsOn: string;
   daysLeft: number;
@@ -476,7 +479,7 @@ export async function getExpiringSoon(
 
   const { data: members, error: membersError } = await supabase
     .from("members")
-    .select("id, first_name, last_name, phone_e164")
+    .select("id, first_name, last_name, phone_e164, avatar_path, avatar_url")
     .eq("status", "active")
     .is("deleted_at", null)
     .in(
@@ -487,14 +490,25 @@ export async function getExpiringSoon(
   if (membersError) throw new Error(`Failed to load expiring memberships: ${membersError.message}`);
 
   const byId = new Map((members ?? []).map((m) => [m.id, m]));
+  // Same resolution as the member page: a bare key becomes a display URL
+  // through the active storage provider, a legacy full URL passes through.
+  const avatarUrls = await getMemberAvatarUrls(
+    supabase,
+    organizationId,
+    genuinelyExpiring.map((s) => {
+      const m = byId.get(s.member_id);
+      return m ? (m.avatar_path ?? m.avatar_url) : null;
+    }),
+  );
 
-  return genuinelyExpiring.map((s) => {
+  return genuinelyExpiring.map((s, index) => {
     const m = byId.get(s.member_id);
     return {
       subscriptionId: s.id,
       memberId: s.member_id,
       name: m ? `${m.first_name} ${m.last_name ?? ""}`.trim() : "Unknown member",
       phone: m?.phone_e164 ?? null,
+      avatarUrl: avatarUrls[index] ?? null,
       plan: s.plan_name_snapshot,
       endsOn: s.end_date,
       // Query is already bounded to [todayStr, in7DaysStr], so this is >= 0.

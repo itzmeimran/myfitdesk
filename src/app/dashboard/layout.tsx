@@ -70,18 +70,29 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // it was this shared layout underneath all of them.
   // Only an owner ever sees the Financial Reports nav group (nav-items.ts:
   // roles: ["owner"]) — skip the round trip entirely for staff/trainer.
+  //
+  // Both are badges, not content. If one still fails after the retries (the
+  // unread count has timed out on a database whose notification_reads policy
+  // is slow), show no badge for this render rather than failing every
+  // dashboard screen; the next navigation re-reads it.
   const [unreadNotifications, reportBadges] = await Promise.all([
     withTransientRetry(
       supabase,
       (client) => countUnreadNotifications(client, ctx.organization.id),
       "dashboard/layout: countUnreadNotifications",
-    ),
+    ).catch((error: unknown) => {
+      console.error("dashboard/layout: unread badge unavailable:", error);
+      return 0;
+    }),
     ctx.role === "owner"
       ? withTransientRetry(
           supabase,
           (client) => getReportCategoryBadges(client, ctx.organization.id),
           "dashboard/layout: getReportCategoryBadges",
-        )
+        ).catch((error: unknown) => {
+          console.error("dashboard/layout: report badges unavailable:", error);
+          return ZERO_REPORT_BADGES;
+        })
       : Promise.resolve(ZERO_REPORT_BADGES),
   ]);
 

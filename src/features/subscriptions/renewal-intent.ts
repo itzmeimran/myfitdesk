@@ -123,7 +123,15 @@ export type MaterialiseRenewalIntentResult =
  */
 export async function materialiseRenewalIntent(
   supabase: SupabaseClient<Database>,
-  input: { organizationId: string; gymName: string; paymentId: string; createdBy?: string | null },
+  input: {
+    organizationId: string;
+    gymName: string;
+    paymentId: string;
+    createdBy?: string | null;
+    /** The caller writes its own "Payment confirmed" notification for this
+     * same action, so the membership row would be a second count for it. */
+    skipNotification?: boolean;
+  },
 ): Promise<MaterialiseRenewalIntentResult> {
   const { data: payment } = await supabase
     .from("payments")
@@ -314,6 +322,7 @@ export async function materialiseRenewalIntent(
     currency: payment.currency,
     notificationTitle: "Membership renewed",
     createdBy: input.createdBy ?? null,
+    skipNotification: input.skipNotification,
   });
 
   return {

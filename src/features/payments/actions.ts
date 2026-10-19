@@ -539,6 +539,8 @@ export async function confirmPayment(formData: FormData): Promise<void> {
     gymName: ctx.organization.name,
     paymentId,
     createdBy: ctx.userId,
+    // "Payment confirmed" below is this action's one notification.
+    skipNotification: true,
   });
 
   revalidatePath("/dashboard/payments");

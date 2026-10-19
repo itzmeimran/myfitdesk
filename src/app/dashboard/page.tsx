@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
 import { KpiStrip } from "@/components/KpiBand";
 import Link from "next/link";
@@ -32,7 +33,7 @@ import { getWhatsAppCreditRates } from "@/features/whatsapp/credits";
 import { hasWhatsAppCredits, whatsappCreditReminder } from "@/features/whatsapp/overview-credits";
 import { WhatsAppCreditReminder } from "@/features/whatsapp/components/WhatsAppCreditReminder";
 import { todayIsoInTimeZone } from "@/core/membership/status";
-import { SkelBlock, SkelTileGrid, SkelRows } from "@/features/dashboard/components/Skeleton";
+import { OverviewBodySkeleton } from "@/features/dashboard/components/OverviewSkeleton";
 import { displayName } from "@/core/text/display-name";
 import { canSeeFinancialReports, canHandlePayments } from "@/core/auth/permissions";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
@@ -347,14 +348,7 @@ async function OverviewStats({
                       href={`/dashboard/members/${m.memberId}${branchSuffix}`}
                       className="flex min-w-0 flex-1 items-center gap-2.5"
                     >
-                      <span className="flex h-[34px] w-[34px] flex-shrink-0 items-center justify-center bg-sand text-[11px] font-bold">
-                        {m.name
-                          .split(" ")
-                          .map((w) => w[0])
-                          .join("")
-                          .slice(0, 2)
-                          .toUpperCase()}
-                      </span>
+                      <Avatar url={m.avatarUrl} name={m.name} size={36} />
                       <span className="flex min-w-0 flex-col gap-0.5">
                         <span className="truncate text-[13px] font-bold">{m.name}</span>
                         <span className="text-[10.5px] text-mute">
@@ -416,23 +410,6 @@ async function OverviewStats({
         </>
       )}
     </>
-  );
-}
-
-/** Matches `dashboard/loading.tsx`'s shape for the same section, since this
- * is the fallback shown mid-transition (branch switch), not just on first
- * navigation into the route. */
-function OverviewStatsSkeleton() {
-  return (
-    <div className="flex flex-col gap-6" aria-busy="true">
-      <SkelTileGrid />
-      <div className="flex flex-col gap-3 border-[1.5px] border-line p-4">
-        <SkelBlock className="h-2 w-1/3" />
-        <SkelBlock className="h-7 w-1/2" />
-        <SkelBlock className="h-2.5 w-full" />
-      </div>
-      <SkelRows count={3} />
-    </div>
   );
 }
 
@@ -513,7 +490,7 @@ export default async function OverviewPage({
         </div>
       </div>
 
-      <Suspense key={branchId} fallback={<OverviewStatsSkeleton />}>
+      <Suspense key={branchId} fallback={<OverviewBodySkeleton />}>
         <OverviewStats
           ctx={ctx}
           branchId={branchId}

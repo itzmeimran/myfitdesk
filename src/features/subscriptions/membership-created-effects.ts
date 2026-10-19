@@ -25,6 +25,11 @@ export type MembershipCreatedEffects = {
    * caller knows which of those actually happened. */
   notificationTitle: string;
   createdBy?: string | null;
+  /** The caller is writing one combined notification for the whole action
+   * (member added + membership sold + payment taken), so this one must not
+   * add a second row — and with it a second badge count and push. The member's
+   * email still goes out. */
+  skipNotification?: boolean;
   /** Passed when the caller already holds the organization row (every
    * signed-in path does). Loaded here otherwise — a gateway webhook has no
    * session and therefore no organization in hand. */
@@ -51,16 +56,18 @@ export async function recordMembershipCreated(
 ): Promise<void> {
   const amountLabel = formatMinor(input.amountMinor, input.currency);
 
-  await createNotification(supabase, {
-    organizationId: input.organizationId,
-    branchId: input.branchId,
-    type: "plan_changed",
-    title: input.notificationTitle,
-    description: `${input.planName} — ${amountLabel}`,
-    entityType: "member_subscription",
-    entityId: input.subscriptionId,
-    createdBy: input.createdBy ?? null,
-  });
+  if (!input.skipNotification) {
+    await createNotification(supabase, {
+      organizationId: input.organizationId,
+      branchId: input.branchId,
+      type: "plan_changed",
+      title: input.notificationTitle,
+      description: `${input.planName} — ${amountLabel}`,
+      entityType: "member_subscription",
+      entityId: input.subscriptionId,
+      createdBy: input.createdBy ?? null,
+    });
+  }
 
   const {
     organizationId,

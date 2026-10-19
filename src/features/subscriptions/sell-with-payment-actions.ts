@@ -10,7 +10,8 @@ import { recordPaymentEffects } from "@/features/payments/record-payment-effects
 import { MAX, RANGE, lineField, moneyInputField } from "@/core/validation/limits";
 import { canRecordPayments } from "@/core/auth/permissions";
 import { billingWriteError } from "@/core/auth/billing-guard";
-import { toMinorUnits } from "@/core/money/format";
+import { formatMinor, toMinorUnits } from "@/core/money/format";
+import { createNotification } from "@/features/notifications/create-notification";
 import { isAcceptableAmountMinor } from "@/core/validation/limits";
 
 const sellWithPaymentSchema = z
@@ -110,6 +111,10 @@ export async function sellMembershipWithPayment(
     return { error: "You don't have permission to record payments." };
   }
   const supabase = await createClient();
+  // Set by the Add-Member form, which held back createMember's own "New member
+  // added" row. This sale then writes the one notification for the whole
+  // enrolment (member + membership + payment) instead of three.
+  const announceNewMember = formData.get("announceNewMember") === "1";
 
   const sellResult = await sellMembershipCore(supabase, ctx, {
     memberId: parsed.data.memberId,
@@ -126,6 +131,7 @@ export async function sellMembershipWithPayment(
     // did overlap, the guard below turns it into a visible error instead of
     // silently destroying it.
     confirmSupersede: false,
+    suppressNotification: announceNewMember,
     collectedPayment: {
       amountMinor: toMinorUnits(parsed.data.amountRupees!)!,
       method: parsed.data.paymentMethod,
@@ -155,6 +161,30 @@ export async function sellMembershipWithPayment(
       branchId: sellResult.branchId,
       amountMinor: toMinorUnits(parsed.data.amountRupees!)!,
       currency: sellResult.currency,
+      // The membership sale above is this action's notification (or the
+      // combined new-member one below); a second "Payment recorded" row would
+      // be a second badge count and a second push for the same moment.
+      skipNotification: true,
+    });
+  }
+
+  if (announceNewMember && !sellResult.replayed) {
+    const { data: member } = await supabase
+      .from("members")
+      .select("first_name, last_name")
+      .eq("organization_id", ctx.organization.id)
+      .eq("id", parsed.data.memberId)
+      .maybeSingle();
+    const memberName = member ? [member.first_name, member.last_name].filter(Boolean).join(" ") : "";
+    await createNotification(supabase, {
+      organizationId: ctx.organization.id,
+      branchId: sellResult.branchId,
+      type: "member_added",
+      title: "New member added",
+      description: `${memberName || "New member"} · ${sellResult.planNameSnapshot} — ${formatMinor(sellResult.agreedPriceMinor, sellResult.currency)}`,
+      entityType: "member",
+      entityId: parsed.data.memberId,
+      createdBy: ctx.userId,
     });
   }
 
