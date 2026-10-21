@@ -265,7 +265,15 @@ The device reports each result as `POST /iclock/devicecmd` with body
     None, Expired Date, Entries, and Expired Date and Entries.
 
   That per-user mode is not in `USERINFO`, and the server can't see or set it
-  yet. With both on, changing `EndDatetime` from the server worked both ways:
+  yet. A user created from the server starts on **None**. These fields were
+  accepted with `Return=0` but changed nothing, at creation or on update:
+  `Expires=1`, `ValidCount`, `ExpireType`, `ExpiresMode`, `ExpiredType`,
+  `ValidType`, `Expire` and `UserExpires`. eSSL's PC SDK sets it with
+  `SetUserValidDate(…, iExpires 0–3, …)` over port 4370, not over push. Next
+  steps:
+  - Ask eSSL for the ADMS/PUSH protocol for firmware `ZAM70-NF24HA-Ver3.3.11`,
+    PushVersion `Ver 3.1.0S-20241113`.
+  - Fallback: staff set "Expired Date" once on the device at enrollment. With both on, changing `EndDatetime` from the server worked both ways:
   31 Dec 2026 → verified, 20 Oct 2026 → "Fail to verify, invalid user". That
   is the door-control mechanism. It works offline, because the device checks the
   date itself.
@@ -322,8 +330,17 @@ Decided with the owner on 2026-10-21. Each phase ships on its own.
    emoji) to enroll, re-enroll and delete. Delete sits behind `ConfirmSheet`.
    Status shows honestly: "Go to the device", then Enrolled ✓ or Failed.
    Deletes use the count check above.
-5. Decide the poll `Delay`. 60s keeps Vercel invocations at about 1,440 per
-   device per day, but makes staff wait up to a minute after pressing Enroll.
+5. Polling, made event-based on our side (owner, 2026-10-21). The device must
+   keep polling, because it sits behind the gym's router and nothing can call
+   in to it. The relay answers routine polls itself:
+   - It forwards a poll to the app only when a per-device "has work" flag is set.
+     MyFitDesk raises the flag when it queues a command and lowers it when the
+     queue is empty.
+   - Punches are always forwarded.
+   So the app runs only for real events, and a short `Delay` (5–10s) keeps
+   Enroll responsive. On the Cloudflare free plan (about 100k requests a day),
+   that covers roughly 11 devices polling every 10s; the paid Workers plan
+   covers more.
 
 **Phase 3: door control**
 1. Set each member's device `EndDatetime` from their membership. This runs on
