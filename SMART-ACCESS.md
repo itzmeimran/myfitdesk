@@ -205,13 +205,13 @@ doesn't log those redirects either. Devices therefore go through the relay below
 
 ## ADMS receiver and relay (built, observation only)
 
-- **Receiver:** `src/app/iclock/[...path]/route.ts`, on `dev` since `5f518b0`,
-  with protocol helpers in `features/smart-access/adms-protocol.ts`
-  (`npm run test:adms`). It logs one `[essl-adms]` line per request and gives
-  the replies the device expects. It stores nothing and sends no commands. It is
-  not in the proxy matcher and not wrapped in `withApiMonitoring`. Confirmed
-  answering on dev on 2026-10-21. Dev is behind Vercel Authentication, so it
-  needs the protection-bypass header, which the relay adds.
+- **Receiver:** `src/app/iclock/[...path]/route.ts` supplies the service-role
+  database; the logic is `features/smart-access/adms-receiver.ts`, with the
+  protocol in `adms-protocol.ts` and punch mapping in `adms-ingest.ts`
+  (`npm run test:adms`, 26 checks, mutation-checked). It sends no commands. It
+  is not in the proxy matcher and not wrapped in `withApiMonitoring`. Dev is
+  behind Vercel Authentication, so it needs the protection-bypass header, which
+  the relay adds. Since Phase 1 it **stores punches**; see "Phase 1 status".
 - **Relay:** `workers/essl-relay/` (Cloudflare Worker, to be served at
   `push.myfitdesk.app`; `npm run test:essl-relay`). It takes the device's plain
   HTTP and forwards it unchanged over HTTPS to `UPSTREAM_ORIGIN`, then returns
@@ -312,11 +312,10 @@ above for the exact command strings and the traps.
   checkout.
 - A git worktree at `../FitDeskApp-essl` was used for this work. It can be
   removed once `dev` has everything.
-- No migration has been written for the live integration. The next free serial
-  was **0121** on 2026-10-21; check `supabase/migrations` and `supabase/apply`
-  again before using it.
-- Nothing has been sent to a production device. Phase 1 has **not** started;
-  the owner wants to confirm details first.
+- Phase 1 migrations are **0121** (this repo) and **1034** (AdminMyFitdesk), both
+  applied to dev and verified on 2026-10-21. Check `supabase/migrations` and
+  `supabase/apply` for the next free serial before using it.
+- Nothing has been sent to a production device. See "Phase 1 status" below.
 
 **Test device state at the end of 2026-10-21**
 - Serial `NYU7252101091`, IP 192.168.29.83 on the owner's JioFiber Wi-Fi.
@@ -404,6 +403,50 @@ These are estimates. Measure after Phase 1 with
 - **Costs:** the Cloudflare free plan allows about 100k requests/day across the
   account, which is roughly 11 devices polling every 10s. The paid Workers plan
   (about $5/month at 2026 prices) covers hundreds of gyms.
+
+## Phase 1 status (2026-10-21)
+
+Done and on `dev` (not yet committed at the time of writing):
+- **0121** `biometric_devices` (serial unique across gyms, composite FKs to the gym's
+  integration and branch, owner-only read while Smart Access is active, no client
+  write policy), `biometric_unclaimed_devices` (no policy at all, capped at 500
+  serials) and `biometric_device_checkin(serial, firmware, advance_coverage)`
+  (service role only). It also narrows the `audit_biometric_integrations` trigger
+  to status/enabled/name/activation changes, so polling writes no audit rows.
+  Verify with `supabase/apply/0121_verify.sql` (16/16 PASS on dev).
+- **1034** (AdminMyFitdesk): `admin_list_unclaimed_biometric_devices`,
+  `admin_list_biometric_devices`, `admin_link_biometric_device`,
+  `admin_update_biometric_device`, `admin_unlink_biometric_device`. **No admin
+  screen yet**, so a serial is linked by calling the function from the SQL Editor
+  as a platform admin.
+- **Receiver** ingests ATTLOG for a linked device whose gym has Smart Access
+  active (device enabled, integration enabled + verified, entitled). Punch times
+  are read in the linked branch's timezone; state 0 = check in, 1 = check out,
+  anything else (255 included) = unknown; `device_id` = serial; 1000 events per
+  ingest call. Biometric lines are dropped by content before anything is
+  logged. The log carries counts only, never enrollment IDs.
+- **Unlinked or inactive devices get HTTP 503 for ATTLOG** so they keep their
+  punches and resend after linking. Handshakes and polls are always answered
+  normally. **Untested on the real device:** whether this firmware keeps
+  retrying cleanly after repeated 503s. Check this first in step 5.
+- **`last_successful_sync_at`** advances on command polls: each device records
+  "covered until now minus 2 minutes", and the gym value is the minimum across its
+  active devices, moved in steps of 10 minutes or more. A device that has never
+  polled holds the gym value back. **When the relay's front desk answers polls
+  itself, it must forward a heartbeat every few minutes, or coverage stops
+  advancing.**
+- `npm run test:smart-access` now also runs `scripts/test-biometric-devices-db.mjs`
+  (24 checks on real Postgres: RLS, immutability, coverage across two devices,
+  audit noise, ingestion through a linked device, the combined script
+  re-applying cleanly, the verify script).
+
+Still to do for Phase 1: relay biometric filter + front desk + deploy, the admin
+screen, the gym's read-only device list, and the real-device check.
+
+Known limits: a serial is the only thing a device proves, so anyone who knows a
+linked serial can post punches for it (the relay and, later, per-device secrets are
+the mitigation). Every punch creates one `biometric_sync_jobs` row; add retention
+if that grows.
 
 ## Plan for live eSSL
 

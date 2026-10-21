@@ -2416,6 +2416,21 @@ export type Database = {
         Args: { p_integration_id: string; p_events: unknown; p_covered_until?: string | null };
         Returns: { job_id: string; status: string; total: number; accepted: number; duplicates: number; failed: number };
       };
+      biometric_device_checkin: {
+        Args: { p_serial: string; p_firmware?: string | null; p_advance_coverage?: boolean };
+        Returns:
+          | { linked: false }
+          | {
+              linked: true;
+              device_id: string;
+              organization_id: string;
+              integration_id: string;
+              branch_id: string;
+              timezone: string;
+              status: string;
+              active: boolean;
+            };
+      };
       restore_gym_deletion: { Args: { p_organization_id: string }; Returns: undefined };
       gym_deletion_status: { Args: { p_organization_id: string }; Returns: { requestedAt: string; purgeAfter: string; state: string; canRestore: boolean; hasError: boolean } | null };
       reserve_platform_autopay: { Args: { p_org: string; p_package: string; p_environment: string; p_actor: string }; Returns: BillingOperation };

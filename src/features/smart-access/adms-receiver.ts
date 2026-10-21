@@ -1,0 +1,157 @@
+import { inBatches, punchesToEvents, type IngestEvent } from "./adms-ingest";
+import {
+  admsEndpoint,
+  admsRecordLines,
+  admsReply,
+  classifyAdmsRequest,
+  firmwareFromInfo,
+  parseAttlog,
+  stripBiometricLines,
+} from "./adms-protocol";
+
+/**
+ * eSSL / ZKTeco ADMS push receiver (Smart Access, Phase 1: attendance live).
+ *
+ * A device's Cloud Server Setting points at /iclock; its firmware calls
+ * /iclock/cdata[.aspx], /iclock/getrequest[.aspx] and so on (see
+ * adms-protocol.ts). The device identifies itself by serial number alone, so
+ * the serial -> gym registry (biometric_devices, migration 0121) is the trust
+ * boundary:
+ *
+ *   - a punch is ingested only for a LINKED device whose gym has Smart Access
+ *     active; the gym is resolved from the serial, never from the request;
+ *   - an unlinked or inactive device's punches are refused with 503 and not
+ *     ingested, so the device keeps them and resends after it is linked (a
+ *     plain "OK" would make it discard them);
+ *   - handshakes and polls are always answered normally, so a device that is
+ *     not linked yet stays connected;
+ *   - no device command is ever sent.
+ *
+ * Biometric lines (templates, photos) are dropped by content before anything
+ * else, whatever table they arrive in. The one log line per request carries
+ * counts only: no enrollment IDs, no names, no payloads.
+ *
+ * The database is reached through `AdmsDb`, so the route can hand in the
+ * service client and tests can hand in a fake.
+ */
+
+export type DeviceCheckin =
+  | { linked: false }
+  | { linked: true; integrationId: string; timezone: string; active: boolean };
+
+export type IngestResult = { accepted: number; duplicates: number; failed: number };
+
+export type AdmsDb = {
+  /** Records the sighting. Throws when the database cannot be reached. */
+  checkin(serial: string, firmware: string | null, advanceCoverage: boolean): Promise<DeviceCheckin>;
+  /** Stores one batch of punches. Throws when the database cannot be reached. */
+  ingest(integrationId: string, events: IngestEvent[]): Promise<IngestResult>;
+};
+
+const MAX_BODY_BYTES = 1024 * 1024;
+const POLL_SECONDS = 60;
+const SERIAL_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+function text(body: string, status = 200) {
+  return new Response(body, {
+    status,
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+function log(entry: Record<string, unknown>) {
+  console.log(`[essl-adms] ${JSON.stringify(entry)}`);
+}
+
+export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<Response> {
+  const url = new URL(request.url);
+  const endpoint = admsEndpoint(url.pathname);
+  if (endpoint === null) return text("Not Found", 404);
+
+  const serial = url.searchParams.get("SN") ?? url.searchParams.get("sn") ?? "";
+  if (!SERIAL_PATTERN.test(serial)) return text("Bad Request", 400);
+
+  const declared = Number(request.headers.get("content-length") ?? "0");
+  if (declared > MAX_BODY_BYTES) return text("Payload Too Large", 413);
+  const rawBody = request.method === "POST" ? await request.text() : "";
+  if (rawBody.length > MAX_BODY_BYTES) return text("Payload Too Large", 413);
+
+  const table = (url.searchParams.get("table") ?? "").toUpperCase() || null;
+  const kind = classifyAdmsRequest(request.method, endpoint, table);
+  const { body, dropped } = stripBiometricLines(rawBody);
+  const firmware = firmwareFromInfo(url.searchParams.get("INFO"));
+
+  const entry: Record<string, unknown> = {
+    kind,
+    method: request.method,
+    path: url.pathname,
+    sn: serial,
+    table,
+    ua: request.headers.get("user-agent"),
+    bytes: rawBody.length,
+  };
+  const pushver = url.searchParams.get("pushver");
+  if (pushver) entry.pushver = pushver;
+  if (dropped > 0) entry.biometricLinesDropped = dropped;
+
+  // What the device is told is based on everything it sent, so it considers
+  // every record delivered; only the non-biometric part is ever used.
+  const reply = admsReply(kind, serial, rawBody, POLL_SECONDS);
+
+  try {
+    if (kind === "upload" && table === "ATTLOG") {
+      const punches = parseAttlog(body);
+      entry.records = admsRecordLines(rawBody).length;
+      entry.punches = punches.length;
+
+      const device = await db.checkin(serial, firmware, false);
+      if (!device.linked || !device.active) {
+        entry.outcome = device.linked ? "device-inactive" : "device-unlinked";
+        log(entry);
+        // Not acknowledged: the device keeps its punches and resends them.
+        return text("Service Unavailable", 503);
+      }
+
+      const events = punchesToEvents(punches, serial, device.timezone);
+      let accepted = 0;
+      let duplicates = 0;
+      let failed = 0;
+      for (const batch of inBatches(events)) {
+        const result = await db.ingest(device.integrationId, batch);
+        accepted += result.accepted;
+        duplicates += result.duplicates;
+        failed += result.failed;
+      }
+      entry.outcome = "ingested";
+      entry.accepted = accepted;
+      entry.duplicates = duplicates;
+      entry.failed = failed;
+      log(entry);
+      return text(reply);
+    }
+
+    if (kind === "upload") entry.records = admsRecordLines(rawBody).length;
+
+    if (kind === "handshake" || kind === "command-poll") {
+      // A poll proves the device is online, so it also advances attendance
+      // coverage. A database problem must not break the conversation with the
+      // device: it still gets its normal reply.
+      try {
+        const device = await db.checkin(serial, firmware, kind === "command-poll");
+        entry.linked = device.linked;
+      } catch (error) {
+        entry.checkinError = error instanceof Error ? error.message.slice(0, 120) : "unknown";
+      }
+    }
+  } catch (error) {
+    // The database could not be reached while handling punches. Not
+    // acknowledging them makes the device resend them later.
+    entry.outcome = "error";
+    entry.error = error instanceof Error ? error.message.slice(0, 120) : "unknown";
+    log(entry);
+    return text("Service Unavailable", 503);
+  }
+
+  log(entry);
+  return text(reply);
+}

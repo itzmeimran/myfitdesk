@@ -78,6 +78,38 @@ export function admsHandshakeReply(serial: string, pollSeconds = 60): string {
   ].join("\n");
 }
 
+/**
+ * A line that carries a biometric template or a photo, whatever table it was
+ * posted to. After a remote enroll the device posts a face template and a JPEG
+ * with an EMPTY table name, and a DATA QUERY USERINFO reply carries fingerprint
+ * templates inside an OPERLOG post, so the table name alone is not enough: the
+ * line itself is checked.
+ */
+const BIOMETRIC_FIELD = /(^|[\s&;,])(TMP|TMPDATA|BIOPHOTO|BIODATA|CONTENT|PHOTO|PHOTODATA|PICDATA|TEMPLATE|FACETMP)\s*=/i;
+const BIOMETRIC_RECORD = /^\s*(FP|FACE|FVEIN|PALM|BIODATA|BIOPHOTO|USERPIC|FINGERTMP|ATTPHOTO)\s/i;
+
+export function isBiometricLine(line: string): boolean {
+  return BIOMETRIC_FIELD.test(line) || BIOMETRIC_RECORD.test(line);
+}
+
+/** Removes biometric lines. Run before a body is logged, parsed or forwarded. */
+export function stripBiometricLines(body: string): { body: string; dropped: number } {
+  const kept: string[] = [];
+  let dropped = 0;
+  for (const line of body.split(/\r?\n/)) {
+    if (isBiometricLine(line)) dropped += 1;
+    else kept.push(line);
+  }
+  return { body: kept.join("\n"), dropped };
+}
+
+/** The first INFO field of the device's first poll is its firmware version. */
+export function firmwareFromInfo(info: string | null): string | null {
+  if (!info) return null;
+  const first = info.split(",")[0]?.trim() ?? "";
+  return /^[\w .\-/]{1,80}$/.test(first) ? first : null;
+}
+
 export function admsRecordLines(body: string): string[] {
   return body.split(/\r?\n/).filter((line) => line.trim() !== "");
 }
