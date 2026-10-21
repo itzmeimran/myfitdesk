@@ -440,8 +440,19 @@ Done and on `dev` (not yet committed at the time of writing):
   audit noise, ingestion through a linked device, the combined script
   re-applying cleanly, the verify script).
 
-Still to do for Phase 1: relay biometric filter + front desk + deploy, the admin
-screen, the gym's read-only device list, and the real-device check.
+**Phase 1 items still PENDING** (decided 2026-10-21: Phase 2 starts anyway; these
+stay open and block "Phase 1 verified", not Phase 2 code):
+
+| # | Pending item | Needs | Notes |
+| --- | --- | --- | --- |
+| P1-a | Deploy the relay to Cloudflare (`push.myfitdesk.app`) | Owner (Cloudflare + Vercel logins) | DNS has a `*` wildcard to Vercel; a Worker custom domain for `push` overrides it. Then `wrangler secret put VERCEL_PROTECTION_BYPASS` while upstream is dev, and turn off Always Use HTTPS for the name |
+| P1-b | Push `dev` so the new receiver is on `dev.myfitdesk.app` | Owner's go-ahead | The committed code is local only |
+| P1-c | Relay biometric filter (drop `TMP=`/`BIOPHOTO=`/`Content=` lines by content) | Code | The receiver already filters; this is the second layer |
+| P1-d | Relay "front desk" (Durable Object flag, heartbeat to the app) | Code + owner (Cloudflare plan) | Without a heartbeat forwarded every few minutes, coverage stops advancing |
+| P1-e | Admin screen: link, unlink, relabel a serial; list unclaimed | Code (AdminMyFitdesk, 1034 is applied) | Until then, link from the SQL Editor |
+| P1-f | Gym's read-only device list on the Smart Access page | Code | Owner-only, last seen |
+| P1-g | Real-device check: point the device at `push.myfitdesk.app`, punch, see it in 9001's calendar; confirm the device retries cleanly after 503 | Owner + device | Depends on P1-a, P1-b |
+| P1-h | 0121 and 1034 on prod | Owner approval | Applied to dev only |
 
 Known limits: a serial is the only thing a device proves, so anyone who knows a
 linked serial can post punches for it (the relay and, later, per-device secrets are
@@ -453,7 +464,7 @@ if that grows.
 Each phase ships on its own and is verified on the test device before the next
 one starts.
 
-**Phase 1: attendance live, no commands**
+**Phase 1: attendance live, no commands** (code done; items P1-a to P1-h pending, see "Phase 1 status")
 1. **Migration (`0121`, once confirmed free): `biometric_devices`.**
    - Columns: serial (unique across gyms), integration and organization
      (composite FK, like 0113), branch (timezone source), label, firmware,
