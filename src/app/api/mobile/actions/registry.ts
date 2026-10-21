@@ -88,6 +88,7 @@ import { changePassword, requestAccountDeletion, updateOwnerName, signOutOtherDe
 import { setFinancePageSize, setHideFinancialAmounts, updateUserPreferences } from "@/features/preferences/actions";
 import { loadMoreAuditLog } from "@/app/dashboard/audit-log/actions";
 import { createPackageOrder, createPlanOrder, verifyPackagePayment } from "@/app/dashboard/billing/actions";
+import { createWhatsAppCreditOrder, verifyWhatsAppCreditPayment } from "@/app/dashboard/whatsapp/credit-actions";
 import { completeGymSignup } from "@/features/onboarding/actions";
 import { acceptInvitation } from "@/app/invite/accept/actions";
 import { convertLead, createLead, updateLead, updateLeadStatus,markLeadLost,scheduleFollowUp,completeFollowUp } from "@/features/leads/actions";
@@ -137,7 +138,8 @@ import {
  * Deliberately absent: sign-in/out and password reset (the app talks to
  * Supabase Auth directly), signup and forgot-password (unauthenticated — they
  * need their own rate-limited route when the app gets those screens), and
- * connection signup, credit checkout and webhook settings, which stay web-only.
+ * connection signup and webhook settings, which stay web-only. Credit checkout is
+ * exposed (owner decision 2026-10-21) so the Android app opens the native Razorpay SDK.
  */
 
 export type MobileAction =
@@ -340,6 +342,10 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "billing.createPackageOrder": args(createPackageOrder),
   "billing.createPlanOrder": args(createPlanOrder),
   "billing.verifyPackagePayment": args(verifyPackagePayment),
+
+  // WhatsApp credits (owner pays MyFitDesk): same order → Razorpay → verify shape as billing.
+  "whatsapp.createCreditOrder": args(createWhatsAppCreditOrder),
+  "whatsapp.verifyCreditPayment": args(verifyWhatsAppCreditPayment),
 
   // Signed in, not yet in a gym
   "onboarding.completeGymSignup": formState(completeGymSignup, { error: null }),
