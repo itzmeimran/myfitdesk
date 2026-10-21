@@ -43,8 +43,9 @@
     "test:expired-never-expiring": "node --experimental-strip-types --import ./scripts/test-server-hooks.mjs scripts/test-expired-never-expiring.mjs",
     "test:smart-access": "node --experimental-strip-types --import ./scripts/test-server-hooks.mjs scripts/test-smart-access.mjs && node scripts/test-smart-access-db.mjs",
     "test:adms": "node --experimental-strip-types --import ./scripts/test-server-hooks.mjs scripts/test-adms-receiver.mjs",
+    "test:essl-relay": "node --experimental-strip-types --import ./scripts/test-server-hooks.mjs scripts/test-essl-relay.mjs",
     "test:membership-access": "node --experimental-strip-types scripts/test-membership-access.mjs",
-    "test": "npm run test:expired-never-expiring && npm run test:membership-access && npm run test:member-status-pagination && npm run test:renewal && npm run test:payment-form && npm run test:edit-impact && npm run test:payment-flow && npm run test:billing-status && npm run test:whatsapp && npm run test:whatsapp-auto && npm run test:whatsapp-invoice && npm run test:whatsapp-managed && npm run test:whatsapp-owner && npm run test:whatsapp-overview && npm run test:overview-alerts && npm run test:membership-dues && npm run test:r2-storage && npm run test:api-monitor && npm run test:broadcast-ui && npm run test:smart-access && npm run test:adms"
+    "test": "npm run test:expired-never-expiring && npm run test:membership-access && npm run test:member-status-pagination && npm run test:renewal && npm run test:payment-form && npm run test:edit-impact && npm run test:payment-flow && npm run test:billing-status && npm run test:whatsapp && npm run test:whatsapp-auto && npm run test:whatsapp-invoice && npm run test:whatsapp-managed && npm run test:whatsapp-owner && npm run test:whatsapp-overview && npm run test:overview-alerts && npm run test:membership-dues && npm run test:r2-storage && npm run test:api-monitor && npm run test:broadcast-ui && npm run test:smart-access && npm run test:adms && npm run test:essl-relay"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1127.0",

@@ -8,6 +8,9 @@ activation workflow, and the groundwork for eSSL sync. Built 2026-10-11.
   `/api/integrations/essl/sync{,/member,/status}`.
 - Platform-admin side (AdminMyFitdesk): migration `1032_smart_access_admin.sql`,
   `/admin/smart-access`. It depends on 0113 and must be applied after it.
+- **Continuing the live device integration?** Start at "Live eSSL integration:
+  start here" further down. It covers what's built, the test device's state,
+  the owner's decisions and the phased plan.
 
 ## The two concepts, never merged
 
@@ -54,7 +57,11 @@ changes to the gym's `audit_log` (Activity screen); admin actions also go to
 `admin_audit_log`.
 
 **Don't store raw biometric data.** Only the device's enrollment ID is kept,
-never a face image or a fingerprint template.
+never a face image or a fingerprint template. The one planned exception is
+Phase 4's encrypted template backup. It applies only to gyms whose owner opted
+in, and is used only to restore their devices; see "Live eSSL integration:
+start here". Until Phase 4 ships, this rule holds without exception, and
+biometric lines must be dropped by content (see "Device commands").
 
 ## Flows
 
@@ -117,7 +124,8 @@ Authorization: Bearer fdk_essl_<64 hex>     (issued once per gym in /admin/smart
 - Replays are safe. Unknown enrollment IDs are recorded as failed job items and never guessed.
 
 The connector itself, a small agent at the gym that reads the eSSL software or
-device logs and posts this JSON, is **not built**. It's the main piece left.
+device logs and posts this JSON, is **not built**. For devices with a Cloud
+Server (ADMS) setting it may not be needed at all: see "Device push test" below.
 
 ## Sync endpoints (scaffolding)
 
@@ -128,12 +136,383 @@ from membership records (`sync-plan.ts`). The eSSL adapter
 plan and write no job. `GET /sync/status` returns connection state and recent
 jobs. Nothing can delete a device user; "block" means deny, never remove.
 
-## Remaining work for live eSSL
+## Device push test (2026-10-21)
 
-1. Find out which eSSL product each gym runs (eTimeTrackLite, eSSL Cloud/ADMS "iclock" push, or the device SDK) and get eSSL's documentation for it.
-2. Build the connector (or an ADMS receiver) that posts the contract above.
-3. Only after that is verified on a real device: implement `applyAccess` in the eSSL adapter, record each command as a `biometric_sync_job_items` row, and flip `liveAccessSync`.
-4. Optionally add gym closures/holidays, so those days aren't eligible.
+A real eSSL device was pointed at a logging server on a laptop to see what its
+Cloud Server (ADMS) push actually sends. The eSSL Standalone SDK
+(`zkemkeeper`, SDK 6.3.1.55) documents none of this: it is a Windows COM
+library for a PC that connects *to* the device on port 4370. Push is a firmware
+feature, configured on the device itself.
+
+**Device:** serial `NYU7252101091`, firmware `ZAM70-NF24HA-Ver3.3.11`, push
+version `2.4.1`, `DeviceType=att`, user agent `iClock Proxy/1.09`. Plain HTTP to
+an IP address and port. Configured under COMM. → Cloud Server Setting: Server
+mode ADMS, domain name off, proxy off. Physical T9 keypad, no touchscreen.
+
+**How the device chooses where to call:** only a server address and port are
+entered. The paths are fixed in firmware, and this firmware adds `.aspx`:
+
+| Request | Meaning |
+| --- | --- |
+| `GET /iclock/cdata.aspx?SN=…&options=all&pushver=2.4.1&DeviceType=att` | handshake on connect |
+| `GET /iclock/getrequest.aspx?SN=…` (first one carries `INFO=firmware,users,fp,attlogs,ip,…`) | polling for commands |
+| `POST /iclock/cdata.aspx?SN=…&table=ATTLOG&Stamp=…` | attendance punches |
+| `POST /iclock/cdata.aspx?SN=…&table=OPERLOG&OpStamp=…` | admin/menu activity on the device |
+
+The serial number in `SN=` is the only identity the device sends. There is no
+token, so a receiver must map serial → gym and refuse unknown serials.
+
+**Attendance line** (one per punch, tab-separated, newline between lines):
+
+```
+9001  2026-10-21 18:37:21  255  15  0  0  0  0  0  0
+PIN   local time, no zone  state verify  (work code and reserved fields)
+```
+
+- PIN is the enrollment ID, the same value `member_biometric_enrollments` stores.
+- The time has no zone. It matched IST on this device; treat it as the gym's timezone.
+- State `255` means no check-in/out key was chosen, so map it to `unknown`
+  (which already counts as present). Verify `15` was a face match.
+- There is no unique log id. The existing `(integration, enrollment_id,
+  device_id, timestamp)` dedup key fits; use the serial as `device_id`.
+
+**Behaviour observed:**
+- A live punch arrived the same second it was made.
+- Punches made while the device was offline (22 over 11 minutes) were stored and
+  all delivered on reconnect.
+- A face the device doesn't recognise ("Not registered") creates no record.
+- Answering the handshake with a bare `OK` still let uploads through, but the
+  device slowed its polling (2s → 20s) and stopped. Answering with the option
+  block (`GET OPTION FROM: <SN>`, `Delay=10`, `Realtime=1`,
+  `TransFlag=TransData AttLog OpLog`) kept polling steady. Reply `OK: <count>`
+  to uploads and `OK` to polls.
+- With `TransFlag` limited to attendance and operation logs, ordinary punches
+  carry no face or photo data. Templates still arrive in two other ways; see
+  "Biometric data the device sends anyway" below.
+
+**Probe:** `npm run probe:essl-push` (`scripts/device-push-probe.mjs`) runs that
+logging server on a laptop on the device's network. It never sends a command,
+drops face/fingerprint/photo payloads, and handles both path forms. Windows
+Firewall must allow inbound TCP on its port (8081 by default).
+
+**HTTPS and domain names:** domain names work, HTTPS doesn't. With Domain Name
+on, the device resolves the name, but it has no port or HTTPS setting and calls
+plain HTTP on port 80. Measured with a listener on 80 and 443 behind
+`192.168.29.53.nip.io`: every request arrived on 80, and nothing touched 443.
+Vercel answers plain HTTP with a 308 to HTTPS, which the device doesn't follow,
+so pointing it at `dev.myfitdesk.app` or `myfitdesk.app` reaches nothing. Vercel
+doesn't log those redirects either. Devices therefore go through the relay below.
+
+## ADMS receiver and relay (built, observation only)
+
+- **Receiver:** `src/app/iclock/[...path]/route.ts`, on `dev` since `5f518b0`,
+  with protocol helpers in `features/smart-access/adms-protocol.ts`
+  (`npm run test:adms`). It logs one `[essl-adms]` line per request and gives
+  the replies the device expects. It stores nothing and sends no commands. It is
+  not in the proxy matcher and not wrapped in `withApiMonitoring`. Confirmed
+  answering on dev on 2026-10-21. Dev is behind Vercel Authentication, so it
+  needs the protection-bypass header, which the relay adds.
+- **Relay:** `workers/essl-relay/` (Cloudflare Worker, to be served at
+  `push.myfitdesk.app`; `npm run test:essl-relay`). It takes the device's plain
+  HTTP and forwards it unchanged over HTTPS to `UPSTREAM_ORIGIN`, then returns
+  the reply. It does three things itself:
+  - refuses non-`/iclock` paths, other methods, bad serials and bodies over 1 MB;
+  - answers biometric uploads with `OK` without forwarding them;
+  - answers 503 when the app is unreachable, errors or redirects, so the device
+    keeps its punches and resends them later.
+- **Relay deployment**, not yet done. DNS for `myfitdesk.app` is already on
+  Cloudflare.
+  1. From `workers/essl-relay`, run `npx wrangler login` and then
+     `npx wrangler deploy`. The custom-domain route creates the DNS record.
+  2. While the upstream is dev, also run
+     `npx wrangler secret put VERCEL_PROTECTION_BYPASS`, using Vercel's
+     "Protection Bypass for Automation" value.
+  3. Make sure Cloudflare doesn't force HTTPS on `push.myfitdesk.app`. Check
+     SSL/TLS → Edge Certificates → Always Use HTTPS. Verify with
+     `curl -i http://push.myfitdesk.app/iclock/cdata?SN=TEST`, which must return
+     200 with the option block, not a 301.
+  4. Once `/iclock` is on `main`, switch `UPSTREAM_ORIGIN` to
+     `https://www.myfitdesk.app` and delete the bypass secret.
+- The gym-to-Cloudflare leg is unencrypted, which is all these devices support.
+  It carries enrollment IDs and punch times, never names.
+
+## Device commands (capability test, 2026-10-21)
+
+These were tested on the same device from a laptop command server
+(`getrequest` replies). Commands go out one per poll as `C:<id>:<command>\n`.
+The device reports each result as `POST /iclock/devicecmd` with body
+`ID=<id>&Return=<code>&CMD=<kind>`, where `0` means accepted.
+
+| Purpose | Command that worked (tabs between fields) | Result |
+| --- | --- | --- |
+| Device capabilities | `INFO` | Returns counts and feature flags: `FaceFunOn=1` (visible light, type 9), `FingerFunOn=1`, card support, `UserCount`, `FaceCount`, `FPCount` |
+| Read a user | `DATA QUERY USERINFO PIN=9001` | The device uploads a `USER PIN=… Name=… Grp=… TZ=… StartDatetime=… EndDatetime=…` line in an OPERLOG post |
+| Add or update a user | `DATA UPDATE USERINFO PIN=9999	Name=MFD Test	Pri=0	Passwd=	Card=	Grp=1	TZ=0000000100000000	Verify=0	ViceCard=	StartDatetime=0	EndDatetime=0` | Works; appears in User Mgt |
+| Enroll a face | `ENROLL_BIO TYPE=9	NO=0	PIN=9999	RETRY=3	OVERWRITE=1` | The device switches to its face-enroll screen. The result arrives when the person finishes (`Return=0` meant success) |
+| Enroll a fingerprint | `ENROLL_FP PIN=9999	FID=0	RETRY=3	OVERWRITE=1` | Same as face |
+| Delete one face | `DATA DELETE BIODATA Pin=9999	Type=9` | Face count 2 → 1, the other person still verified |
+| Delete one fingerprint | `DATA DELETE FINGERTMP PIN=9999	FID=0` | Fingerprint count back to its earlier value |
+| Card enroll | not tested (no card) | — |
+
+**Traps found the hard way:**
+- **`Return=0` doesn't prove the right thing happened.**
+  `DATA DELETE BIODATA PIN=9999	Type=9` (upper-case `PIN`) also returned 0,
+  but it deleted every face on the device (36 → 0). For biometric data this
+  firmware wants `Pin=`. A condition it doesn't recognise is dropped, and the
+  delete runs unconditionally. Every delete must read `INFO` counts before
+  and after, stop if more than the expected one record went, and never be sent
+  until that exact command shape has been proven on a test user.
+- **Dates must be `YYYY-MM-DD HH:MM:SS`.** The device stores only the date
+  (`20261231`). Sending the compact form `20261231` was stored as `20260100`.
+- **An end date alone doesn't block anyone.** Blocking needs two settings:
+  - The device-wide **Expiration Rule** (System/Attendance/Access settings) set
+    to **"Keep user, don't save T&A records"**. Never pick "Delete user": it
+    erases the member's face when they expire.
+  - Each user's **expiration mode** set to "Expired Date". Its choices are
+    None, Expired Date, Entries, and Expired Date and Entries.
+
+  That per-user mode is not in `USERINFO`, and the server can't see or set it
+  yet. A user created from the server starts on **None**. These fields were
+  accepted with `Return=0` but changed nothing, at creation or on update:
+  `Expires=1`, `ValidCount`, `ExpireType`, `ExpiresMode`, `ExpiredType`,
+  `ValidType`, `Expire` and `UserExpires`. eSSL's PC SDK sets it with
+  `SetUserValidDate(…, iExpires 0–3, …)` over port 4370, not over push. Next
+  steps:
+  - Ask eSSL for the ADMS/PUSH protocol for firmware `ZAM70-NF24HA-Ver3.3.11`,
+    PushVersion `Ver 3.1.0S-20241113`.
+  - Fallback: staff set "Expired Date" once on the device at enrollment. With both on, changing `EndDatetime` from the server worked both ways:
+  31 Dec 2026 → verified, 20 Oct 2026 → "Fail to verify, invalid user". That
+  is the door-control mechanism. It works offline, because the device checks the
+  date itself.
+- **Biometric data the device sends anyway.** After a remote enroll, the
+  device immediately posts the face template **and a JPEG of the face**
+  (`TYPE=9	PIN=…	TMP=…	BIOPHOTO=…`) with an empty `table`. Replying to
+  `DATA QUERY USERINFO` also sends the user's fingerprint templates as
+  `FP PIN=…	TMP=…` lines inside an OPERLOG post. Filtering by table name is
+  not enough. The receiver and the relay must drop any line carrying
+  `TMP=`/`BIOPHOTO=`/`Content=`/photo fields, by content, before logging or
+  forwarding. Neither does that yet.
+- The device stays on a remote enroll screen until the person finishes or it
+  times out. It only picks up a command at its next poll, so the handshake's
+  `Delay` sets how long staff wait after pressing Enroll.
+
+## Live eSSL integration: start here (handoff, 2026-10-21)
+
+A new session picking this up should read this section, then "Device commands"
+above for the exact command strings and the traps.
+
+**Where things are**
+- On `dev` (`5f518b0`): the observation-only `/iclock` receiver and
+  `features/smart-access/adms-protocol.ts`. Tests: `npm run test:adms`.
+- On `dev` (merged with this doc): the relay worker in `workers/essl-relay/`
+  (`npm run test:essl-relay`, 7 checks, mutation-checked). **Not deployed to
+  Cloudflare yet.**
+- Not on `dev`: `scripts/device-push-probe.mjs` (`npm run probe:essl-push`) and
+  its `.aspx` fix. These are local commits and uncommitted changes in the main
+  checkout.
+- A git worktree at `../FitDeskApp-essl` was used for this work. It can be
+  removed once `dev` has everything.
+- No migration has been written for the live integration. The next free serial
+  was **0121** on 2026-10-21; check `supabase/migrations` and `supabase/apply`
+  again before using it.
+- Nothing has been sent to a production device. Phase 1 has **not** started;
+  the owner wants to confirm details first.
+
+**Test device state at the end of 2026-10-21**
+- Serial `NYU7252101091`, IP 192.168.29.83 on the owner's JioFiber Wi-Fi.
+- 138 users, 141 fingerprints, **1 face**. That face is user 9001 "Imran",
+  valid until 2030-12-31, expiration mode "Expired Date". The other 35 faces
+  were wiped by the `PIN=` delete trap.
+- Device-wide Expiration Rule = "Keep user, don't save T&A records".
+- Cloud Server was pointed at the laptop (192.168.29.53:8082), and that test
+  server has been stopped. Point the device at `push.myfitdesk.app` once the
+  relay is live, or switch Cloud Server off.
+- Test users 9997–9999 were deleted on the device.
+
+**Owner decisions (2026-10-21)**
+1. Order of work: attendance → enrollment → door control → opt-in cloud backup.
+2. **Device registry.** Only MyFitDesk (platform admin) links a serial to a
+   gym/branch. The gym owner and the admin screens show it **read-only**; a
+   change means the gym contacts MyFitDesk support.
+3. **Enrollment** is driven from Member Details:
+   - icon-only buttons (proper Lucide icons, no emoji, no text) for face,
+     fingerprint and card;
+   - each one enrolls, re-enrolls or deletes;
+   - MyFitDesk assigns a readable numeric enrollment ID.
+4. **Door control** uses the device's own per-user end date. It works offline.
+   It is never driven automatically by the gym's own MyFitDesk billing.
+5. **Event-based on our side** ("front desk", below). The device has to poll,
+   but routine polls never reach Vercel.
+6. **Opt-in cloud backup** of biometric templates (Phase 4) is gated on the gym
+   owner's explicit consent in a dialog. This **changes** the original rule:
+   - Before: "never store a face or fingerprint".
+   - Now: "store templates only as an encrypted backup, only for gyms that
+     opted in, used only to restore their own devices". Without opt-in,
+     nothing is stored.
+7. Using the enrollment photo as the profile picture: later, consent-based. Not
+   in Phases 1–4.
+8. Card enrollment: later, when a test card is available.
+
+**Still open (ask the owner / eSSL)**
+- **Expiration mode for new members** blocks Phase 3. A member created from
+  the server starts on "None", so its end date is ignored. Ask eSSL for the
+  ADMS/PUSH field (question and firmware are in "Device commands"). Fallback:
+  staff set "Expired Date" on the device once, at enrollment, and MyFitDesk
+  shows a reminder.
+- Legal review of the privacy policy, gym terms and member notice before
+  Phase 4.
+- Cloudflare plan and limits. Confirm the current free-plan limits for Workers
+  and Durable Objects when setting up.
+- Whether Phase 1 also needs an AdminMyFitdesk migration. Linking serials is
+  admin-only, so its RPCs probably belong in AdminMyFitdesk, as `1032` did for
+  Smart Access.
+
+## The front desk (Cloudflare relay design)
+
+Devices can't be reached from the internet: they sit behind the gym's router,
+so they must poll. The relay at `push.myfitdesk.app` answers routine traffic
+itself, and the app on Vercel only runs for real events. Without this,
+polling alone would eat the Vercel Hobby Fluid Active CPU allowance (4 h/month):
+
+| Polling setup | Vercel calls per device | Rough CPU |
+| --- | --- | --- |
+| Every 60s, no front desk | about 1,440/day | 5–10 min/month |
+| Every 10s, no front desk | about 8,600/day | 30–60 min/month |
+| With the front desk | punches plus commands only, e.g. ~200/day, none when closed | about 1–2 min/month |
+
+These are estimates. Measure after Phase 1 with
+`vercel api /v2/usage` (see "Vercel Fluid Active CPU audit" in CLAUDE.md).
+
+| Device request | Handled by | Reaches Vercel |
+| --- | --- | --- |
+| Poll, no work flagged (~99% of traffic) | Worker answers `OK` | no |
+| Poll, work flagged | forwarded; the app returns one command | yes |
+| Punch (`ATTLOG`) | biometric lines dropped, then forwarded | yes, once per punch |
+| Command result (`devicecmd`) | forwarded; the app's reply carries "more work: yes/no", and the Worker updates the flag | yes |
+| Handshake | Worker answers with the fixed option block | no |
+| Biometric upload | dropped. In Phase 4, forwarded only for opted-in gyms | no (yes in Phase 4) |
+| Junk | refused | no |
+
+- **Per-device state:** one Cloudflare Durable Object per serial, holding
+  `hasWork` and `lastSeen`. Workers KV is not suitable here, because its writes
+  take up to about 60s to propagate. The source of truth stays in Supabase.
+- **Raising the flag:** when the app queues a command, it calls a
+  secret-protected Worker endpoint saying "serial X has work". The next poll
+  (5–10s with a short `Delay`) picks it up.
+- **`last_seen`:** the Worker records it on every request. The app reads it
+  when needed (device status), or the Worker reports it on forwarded calls.
+- **Costs:** the Cloudflare free plan allows about 100k requests/day across the
+  account, which is roughly 11 devices polling every 10s. The paid Workers plan
+  (about $5/month at 2026 prices) covers hundreds of gyms.
+
+## Plan for live eSSL
+
+Each phase ships on its own and is verified on the test device before the next
+one starts.
+
+**Phase 1: attendance live, no commands**
+1. **Migration (`0121`, once confirmed free): `biometric_devices`.**
+   - Columns: serial (unique across gyms), integration and organization
+     (composite FK, like 0113), branch (timezone source), label, firmware,
+     status, first/last seen.
+   - Writes go only through platform-admin RPCs (AdminMyFitdesk). Gym members
+     get read-only access, through RLS gated on `smart_access_active()`.
+   - Unlinked serials that call in are recorded as **unclaimed**, visible only
+     to the admin, and their data is never ingested.
+2. **Receiver** (`src/app/iclock/[...path]/route.ts`):
+   - Resolve serial → device → integration.
+   - Send ATTLOG through `ingest_biometric_attendance` with the service role:
+     time read in the branch timezone, state 255 → `unknown`,
+     `device_id` = serial, only while active.
+   - Answer with the existing reply shapes.
+   - **Drop any line carrying `TMP=`/`BIOPHOTO=`/`Content=`/photo fields by
+     content**, before logging or anything else.
+   - `last_successful_sync_at`: decide how to advance it. Options are the time
+     of a poll with nothing buffered, or the latest punch time, since the device
+     buffers while offline.
+3. **Relay:** add the same content-based biometric filter, add the front desk
+   (Durable Object flag), then deploy (see the receiver and relay section above).
+4. **Admin UI (AdminMyFitdesk):** link, unlink and relabel a serial for a gym,
+   and list unclaimed serials. **Gym UI:** the Smart Access page shows the
+   device serial, read-only, with last seen.
+5. **Verify:** the test device points at `push.myfitdesk.app`, and a punch
+   appears in 9001's Attendance calendar on dev.
+
+**Phase 2: enrollment from Member Details**
+1. **Readable enrollment IDs:** a numeric per-gym sequence (1001, 1002…),
+   assigned by MyFitDesk. Existing manual IDs keep working.
+2. **Command queue table:**
+   - Columns: device, member, kind, payload, status (queued → sent →
+     succeeded/failed/expired), device command id, result code, requested by,
+     timestamps.
+   - `getrequest` delivers the oldest queued command for that serial as
+     `C:<id>:<cmd>`; `devicecmd` closes it by id.
+   - Queuing a command raises the front-desk flag.
+3. **Credential status per member** (face / fingerprint / card): enrolled,
+   when, by whom, and the result. **Never** a template or photo, until Phase 4.
+4. **Member Details:**
+   - icon-only buttons to enroll, re-enroll and delete;
+   - delete goes through `ConfirmSheet`;
+   - the status reads "Go to the device", then Enrolled ✓ or Failed, as the
+     device reports it;
+   - the device also gets the member's ID and name (`DATA UPDATE USERINFO`) if
+     it doesn't have them yet.
+5. **Safety:**
+   - Read `INFO` counts before and after every delete, and stop and flag if
+     more than one record went.
+   - Use only command shapes proven in "Device commands" (`Pin=` for
+     BIODATA).
+   - Never send `DATA DELETE USERINFO` until it is proven scoped on a test
+     user with counts. It was not tested on 2026-10-21.
+6. **Device rebuild:** MyFitDesk can push every member (ID, name, end date) to
+   a replacement device, and show a re-enroll list for the biometrics.
+
+**Phase 3: door control**
+1. Copy each member's membership end date to the device (`EndDatetime` in
+   `YYYY-MM-DD HH:MM:SS`). This runs on sell, renew, cancel, freeze and unfreeze,
+   plus a daily reconcile. Never driven by the gym's own billing state; a
+   downgrade leaves the device as it is (see "Downgrade and the door").
+2. Expiration mode: see "Still open". The gym setup guide must state the
+   device-wide Expiration Rule ("Keep user, don't save T&A records", **never
+   "Delete user"**).
+3. Implement `applyAccess` in `provider.ts` and flip `liveAccessSync`.
+
+**Phase 4: opt-in cloud backup of biometric templates**
+1. **Settings → Smart Access → "Cloud face backup"**, off by default, owner
+   only. Switching it on opens a dialog that states:
+   - what is saved: face and fingerprint **templates**, encrypted; no photos;
+   - what it is used for: only restoring this gym's own devices;
+   - who can access it: nobody can view it. A restore is done by MyFitDesk
+     support at the gym's request and logged;
+   - when it is deleted.
+   Two required ticks: "keep an encrypted backup as described" and "I have
+   informed my members and obtained their consent". Cancel stores nothing.
+2. **Record the consent:** who, when, the wording version. Switching it off
+   deletes all of that gym's backups and confirms when done.
+3. **Member exclusion:** an "Exclude from backup" toggle on Member Details.
+   It deletes that member's backup and stops collecting it.
+4. **Storage:** encrypted with a key separate from normal data, in a private
+   store, scoped per gym and member. Every access goes to the audit logs on both
+   sides. Templates only restore to the same eSSL model and algorithm version
+   (face algorithm 40 on the test device).
+5. **Collection:**
+   - the relay forwards biometric uploads only for opted-in gyms;
+   - existing faces can be fetched once with `DATA QUERY BIODATA`;
+   - restore with `DATA UPDATE BIODATA`, which is untested and must be tested on
+     a test user with counts first.
+6. **Legal:** a privacy policy section, a gym-terms clause (the gym collects
+   member consent), and a printable member notice. All of it needs a lawyer's
+   review before launch.
+
+**Later**
+- Card enrollment, once a test card is available.
+- Using the enrollment photo as the member's profile picture. It needs
+  per-member consent and is deleted with the face.
+- A monthly owner reminder to take the device's own USB "User data" backup.
+  That is USB → Download → User data on the device; it includes templates and
+  stays with the gym.
+- Gym closures/holidays, so those days aren't eligible.
+- Devices without push still need the PC connector posting the contract above.
 
 ## Deploy and verify
 

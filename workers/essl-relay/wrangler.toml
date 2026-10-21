@@ -1,0 +1,16 @@
+# eSSL ADMS relay: plain HTTP from devices -> HTTPS /iclock on the app.
+# See SMART-ACCESS.md, "ADMS relay". Deploy from this folder:
+#   npx wrangler login
+#   npx wrangler deploy
+#   npx wrangler secret put VERCEL_PROTECTION_BYPASS   (only while UPSTREAM_ORIGIN is dev)
+name = "myfitdesk-essl-relay"
+main = "src/index.ts"
+compatibility_date = "2026-10-01"
+workers_dev = false
+
+routes = [{ pattern = "push.myfitdesk.app", custom_domain = true }]
+
+[vars]
+# The /iclock receiver is on dev only until it is merged to main; switch to
+# "https://www.myfitdesk.app" then and delete the bypass secret.
+UPSTREAM_ORIGIN = "https://dev.myfitdesk.app"
