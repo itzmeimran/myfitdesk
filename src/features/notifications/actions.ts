@@ -133,7 +133,40 @@ export async function markAllNotificationsRead(): Promise<void> {
   revalidatePath("/dashboard");
 }
 
-/** Marks one notification read for the calling user only. */
+/**
+ * Marks several notifications read for the calling user in ONE round trip,
+ * for the web feed and Overview's Recent activity (opening a grouped card
+ * marks every notification in the group).
+ *
+ * Deliberately no `revalidatePath`: a Server Function that revalidates
+ * re-renders the page it was called from AND drops the client Router Cache
+ * for every visited page (Next 16 revalidatePath docs). Both callers already
+ * clear the unread dot optimistically, and the header badge drops live via
+ * UnreadNotificationsProvider's `notification_reads` subscription, so a
+ * re-render would only repeat what is already on screen. Calling the
+ * per-id action once per grouped notification used to cost one full page
+ * render each, which was the bulk of /dashboard/notifications' invocations.
+ */
+export async function markNotificationsRead(notificationIds: string[]): Promise<void> {
+  const ids = [...new Set(notificationIds)].filter((id) => typeof id === "string" && id.length > 0).slice(0, 200);
+  if (ids.length === 0) return;
+  const ctx = await getSessionContext();
+  const supabase = await createClient();
+
+  const { error } = await supabase
+    .from("notification_reads")
+    .upsert(
+      ids.map((id) => ({ notification_id: id, user_id: ctx.userId })),
+      { onConflict: "notification_id,user_id", ignoreDuplicates: true },
+    );
+
+  if (error && !isMissingTableError(error)) {
+    throw new Error(`Couldn't mark notifications read: ${error.message}`);
+  }
+}
+
+/** Marks one notification read for the calling user only. Kept for the
+ * Android app (`notifications.markRead`); the web uses markNotificationsRead. */
 export async function markNotificationRead(notificationId: string): Promise<void> {
   const ctx = await getSessionContext();
   const supabase = await createClient();

@@ -7,7 +7,7 @@ import { NextIcon, NextPageIcon, RefreshIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { NOTIFICATION_ICONS, NOTIFICATION_ICON_FALLBACK } from "@/features/notifications/notification-icons";
 import type { NotificationType } from "@/features/notifications/create-notification";
-import { markNotificationRead } from "@/features/notifications/actions";
+import { markNotificationsRead } from "@/features/notifications/actions";
 
 function timeAgo(iso: string): string {
   const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60_000));
@@ -27,7 +27,7 @@ export function RecentActivity({ items, href }: { items: OverviewActivityItem[];
   function openActivity(item: OverviewActivityItem) {
     if (!item.unread || openedIds.has(item.id)) return;
     setOpenedIds((previous) => new Set(previous).add(item.id));
-    void Promise.all(item.ids.map((id) => markNotificationRead(id))).catch(() => {
+    void markNotificationsRead(item.ids).catch(() => {
       setOpenedIds((previous) => {
         const next = new Set(previous);
         next.delete(item.id);

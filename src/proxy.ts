@@ -78,6 +78,17 @@ export async function proxy(request: NextRequest) {
     request.nextUrl.pathname.startsWith("/signup");
   const isProtectedRoute = request.nextUrl.pathname.startsWith("/dashboard");
 
+  // The root URL only ever redirects. Answering it here, with the claims
+  // already verified above, saves a whole serverless page render (and a
+  // network `getUser()`) per visit. Cookies refreshed above are carried over.
+  if (request.nextUrl.pathname === "/") {
+    const url = request.nextUrl.clone();
+    url.pathname = user ? "/dashboard" : "/login";
+    const redirect = NextResponse.redirect(url);
+    for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie);
+    return redirect;
+  }
+
   if (!user && isProtectedRoute) {
     const returnTo = `${request.nextUrl.pathname}${request.nextUrl.search}`;
     const url = request.nextUrl.clone();
@@ -107,7 +118,7 @@ export const config = {
   // API handlers enforce their own auth (session, bearer or webhook signature).
   // Only page routes needing cookie refresh/redirects enter this proxy.
   matcher: [
-    "/dashboard/:path*", "/login/:path*", "/signup/:path*",
+    "/", "/dashboard/:path*", "/login/:path*", "/signup/:path*",
     "/onboarding/:path*", "/select-workspace", "/access-disabled", "/account-deactivated",
   ],
 };

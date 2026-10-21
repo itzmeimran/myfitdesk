@@ -6043,6 +6043,23 @@ longer share state.
   sent" is not saved.
 - Verified by `tsc` and `eslint` only; the page has not been clicked through in a signed-in browser.
 
+### Vercel Fluid Active CPU audit (2026-10-21, no migration)
+
+Hobby includes 4h/month of Fluid Active CPU. `vercel metrics` needs Observability Plus and request
+logs keep ~1h, but `vercel api "/v2/usage?teamId=team_K69R8iBXhyyVSvAiJZOzBXhI&type=requests&from=<ISO ms>&to=<ISO ms>"`
+gives daily invocations per project. October: **25–30k invocations/day on 1–6 Oct** (93–98% myfitdesk,
+~17/min around the clock = per-minute cron polling), then 1–8k/day once dispatch became event-driven.
+Prod pg_cron now hits Vercel ~once an hour (backup). Fixed:
+- **Notification read-marking**: opening a grouped card called `markNotificationRead` once per id, and
+  each call's `revalidatePath` re-rendered the current page (Notifications or Overview) and dropped the
+  Router Cache. Now one `markNotificationsRead(ids)` call, no revalidate (optimistic UI + realtime badge).
+  `markNotificationRead` stays for Android.
+- **Members list** loads outstanding dues only when `?pay=due` is set (it was 3 queries every render).
+- **`/`** is redirected in `proxy.ts` (added to the matcher) instead of rendering a page that called
+  `auth.getUser()`.
+**A Server Function that calls `revalidatePath` re-renders the calling page** — don't add one to
+high-frequency, fire-and-forget actions.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

@@ -13,7 +13,7 @@ import { NotificationFilterMenu } from "@/features/notifications/components/Noti
 import type { ActivityFilter } from "@/features/notifications/categories";
 import type { ActivityDisplayItem, ActivityPage } from "@/features/notifications/build-activity-page";
 import type { NotificationCursor } from "@/features/notifications/queries";
-import { markNotificationRead } from "@/features/notifications/actions";
+import { markNotificationsRead } from "@/features/notifications/actions";
 import { loadMoreNotifications } from "@/app/dashboard/notifications/actions";
 
 function timeAgo(iso: string): string {
@@ -94,7 +94,7 @@ export function NotificationsFeed({
     // instant this runs. A failure here just means the badge/feed catch up
     // on the next real navigation instead of immediately — not worth a
     // toast for something the user didn't explicitly ask to do.
-    for (const id of toSend) void markNotificationRead(id).catch(() => {});
+    void markNotificationsRead(toSend).catch(() => {});
   }
 
   const isUnread = (item: ActivityDisplayItem) =>

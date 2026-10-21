@@ -131,7 +131,10 @@ export default async function MembersPage({
       "dashboard/members: listMembersWithStatus",
     ),
     getBranchStats(supabase, ctx.organization.id, [ctx.currentBranch], canSeeRevenue),
-    showPaymentFilter
+    // Only the "Payment due" filter reads these, and it is three queries
+    // (one an `in(...)` over every active member), so skip it on every
+    // other render of this page: search, sort, paging, realtime refresh.
+    showPaymentFilter && sp.pay === "due"
       ? listOutstandingDues(supabase, ctx.organization.id, branchId, ctx.currentBranch.timezone, todayIso, 1, 2000)
       : Promise.resolve({ rows: [], total: 0, totalAmountMinor: 0 }),
     countDeletedMembers(supabase, ctx.organization.id, branchId),
