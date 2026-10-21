@@ -2,7 +2,7 @@ import "server-only";
 import path from "node:path";
 import { createCanvas, GlobalFonts, loadImage as loadCanvasImage, type Image } from "@napi-rs/canvas";
 import type { ReceiptData } from "@/features/payments/receipt-data";
-import { WIDTH, SCALE, COLOR, renderLayout, type Fonts, type CanvasLike } from "@/features/payments/receipt-image-core";
+import { WIDTH, COLOR, renderLayout, type Fonts, type CanvasLike } from "@/features/payments/receipt-image-core";
 
 /**
  * Server-side counterpart to `receipt-image.ts` — same `renderLayout`
@@ -78,12 +78,22 @@ async function loadGymLogo(url: string | null): Promise<Image | null> {
   }
 }
 
-/** Renders the receipt to a PNG buffer entirely in Node. Throws only on a
+/** Server scale and encoding for the WhatsApp header image. Not the shared
+ * 4x `SCALE`: that produced a ~2000x3500 canvas whose PNG encode cost
+ * ~0.9-1.2s of Active CPU per receipt (measured 2026-10-21). WhatsApp
+ * shows the image at phone width and re-compresses uploads to JPEG anyway,
+ * so 2x JPEG (~992px wide, q90) looks the same to the member at ~125ms. */
+const SERVER_SCALE = 2;
+const JPEG_QUALITY = 90;
+
+export type ServerReceiptImage = { buffer: Buffer; mimeType: "image/jpeg" };
+
+/** Renders the receipt to a JPEG entirely in Node. Throws only on a
  * genuine rendering failure (never on a missing logo, which degrades
  * gracefully instead) — callers (the WhatsApp send path) already treat any
  * failure here as "couldn't attach the image", not a reason to fail the
  * whole receipt. */
-export async function renderReceiptPngServer(data: ReceiptData): Promise<Buffer> {
+export async function renderReceiptImageServer(data: ReceiptData): Promise<ServerReceiptImage> {
   ensureFontsRegistered();
 
   const logo = await loadGymLogo(data.gym.logoUrl);
@@ -93,14 +103,14 @@ export async function renderReceiptPngServer(data: ReceiptData): Promise<Buffer>
   const measured = renderLayout(measureCtx, data, FONTS, "measure", logo, null);
   const height = Math.ceil(measured.height);
 
-  const canvas = createCanvas(WIDTH * SCALE, height * SCALE);
+  const canvas = createCanvas(WIDTH * SERVER_SCALE, height * SERVER_SCALE);
   const ctx = canvas.getContext("2d") as unknown as CanvasLike;
-  (ctx as unknown as { scale(x: number, y: number): void }).scale(SCALE, SCALE);
+  (ctx as unknown as { scale(x: number, y: number): void }).scale(SERVER_SCALE, SERVER_SCALE);
 
   ctx.fillStyle = COLOR.page;
   ctx.fillRect(0, 0, WIDTH, height);
 
   renderLayout(ctx, data, FONTS, "draw", logo, measured.cardBottom);
 
-  return canvas.toBuffer("image/png");
+  return { buffer: canvas.toBuffer("image/jpeg", JPEG_QUALITY), mimeType: "image/jpeg" };
 }

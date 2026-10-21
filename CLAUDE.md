@@ -6060,6 +6060,13 @@ Prod pg_cron now hits Vercel ~once an hour (backup). Fixed:
 **A Server Function that calls `revalidatePath` re-renders the calling page** — don't add one to
 high-frequency, fire-and-forget actions.
 
+WhatsApp jobs (same day): Prod dispatch is event-driven (`app.dispatch_whatsapp_work` only calls Vercel
+when work is due; `recover-whatsapp-dispatch` every 15 min is DB-only), so a quiet Vercel log means no
+work, not a broken cron. All `whatsapp_integrations` rows read `disconnected` because gyms send through
+the managed number. The real per-run CPU cost was the automatic receipt image: `renderReceiptImageServer`
+now draws at 2x and encodes JPEG q90 (992px wide) instead of 4x PNG, **~900ms -> ~100ms CPU per receipt**.
+`pg_net` keeps `net._http_response` for ~6h only, so check older runs in `cron.job_run_details`.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id
