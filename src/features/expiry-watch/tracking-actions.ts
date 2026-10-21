@@ -30,14 +30,18 @@ export async function getReminderContactStates(branchId:string, subscriptionIds:
   const branch=ctx.branches.find(b=>b.id===branchId);
   if(ctx.role==="trainer" || !branch || !z.array(uuid).max(100).safeParse(subscriptionIds).success) return {error:"Couldn't check reminder status."};
   const client=await createClient();
-  const [{data,error},automation,rate]=await Promise.all([
+  // Automatic sending is an optional extra: if the WhatsApp connection or
+  // credit lookup fails, report it as unavailable instead of failing the call.
+  const apiSend=Promise.all([getExpiryWatchAutomationSummary(client,ctx.organization.id),getWhatsAppCreditRate(client,"utility")])
+    .then(([automation,rate])=>automation.connected && automation.creditBalance>=rate).catch(()=>false);
+  const [{data,error},apiSendAvailable]=await Promise.all([
     (client as unknown as SupabaseClient).from("expiry_reminders").select("subscription_id,status")
       .eq("organization_id",ctx.organization.id).eq("branch_id",branchId).eq("case_status","active")
       .eq("scheduled_date",todayIsoInTimeZone(branch.timezone)).in("subscription_id",subscriptionIds),
-    getExpiryWatchAutomationSummary(client,ctx.organization.id),getWhatsAppCreditRate(client,"utility"),
+    apiSend,
   ]);
   if(error) return {error:"Couldn't check reminder status. Refresh to try again."};
-  return {error:null,states:Object.fromEntries((data ?? []).map(r=>[r.subscription_id,r.status])),apiSendAvailable:automation.connected && automation.creditBalance>=rate};
+  return {error:null,states:Object.fromEntries((data ?? []).map(r=>[r.subscription_id,r.status])),apiSendAvailable};
 }
 
 export async function getReminderDashboard(branchId: string, tab: ReminderTab = "today", search = "", filter: ReminderFilter = "all", page = 0): Promise<{ error: string | null; data?: ReminderDashboard; automation?: ExpiryWatchAutomationSummary; utilityRate?: number }> {
@@ -45,10 +49,14 @@ export async function getReminderDashboard(branchId: string, tab: ReminderTab = 
   if (ctx.role === "trainer" || !uuid.safeParse(branchId).success || !ctx.branches.some(b => b.id === branchId)) return { error: "Choose an accessible branch." };
   if (!["today","pending","contacted","history","expired","upcoming"].includes(tab) || !["all","today","3","7","contacted","uncontacted","missed"].includes(filter) || !Number.isSafeInteger(page) || page < 0 || page > 100000 || typeof search !== "string") return { error: "Check your reminder filters." };
   const client = await createClient();
+  // The automatic-WhatsApp card is an extra: if its lookup fails the reminders
+  // still load, with automatic sending shown as not connected.
   const [{ data, error },automation,utilityRate] = await Promise.all([
     (client as unknown as SupabaseClient).rpc("list_expiry_reminders", { p_org: ctx.organization.id, p_branch: branchId, p_tab: tab, p_search: search.slice(0,100), p_filter: filter, p_page: page }),
-    getExpiryWatchAutomationSummary(client,ctx.organization.id),getWhatsAppCreditRate(client,"utility"),
+    getExpiryWatchAutomationSummary(client,ctx.organization.id).catch(():ExpiryWatchAutomationSummary=>({ connected:false,autoNotificationsEnabled:false,expiredReminderEnabled:false,expiryReminderEnabled:false,expiryReminderDays:0,creditBalance:0 })),
+    getWhatsAppCreditRate(client,"utility").catch(()=>5),
   ]);
+  if (error) console.error("list_expiry_reminders failed", { code: error.code, message: error.message });
   return error ? { error: "Couldn't load reminders. Try again after the reminder update is installed." } : { error: null, data: data as ReminderDashboard,automation,utilityRate };
 }
 
