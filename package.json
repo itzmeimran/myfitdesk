@@ -9,6 +9,7 @@
     "test:whatsapp-refunds": "node scripts/test-whatsapp-refunds-db.mjs",
     "test:whatsapp-credit-history": "node --import ./scripts/test-server-hooks.mjs scripts/test-whatsapp-credit-history.mjs",
     "test:autopay": "node --import ./scripts/test-server-hooks.mjs scripts/test-autopay.mjs && node --import ./scripts/test-server-hooks.mjs scripts/test-autopay-boundaries.mjs && node scripts/test-autopay-db.mjs && node --import ./scripts/test-server-hooks.mjs scripts/test-autopay-receipts.mjs && node --import ./scripts/test-server-hooks.mjs scripts/test-autopay-pricing.mjs && node scripts/test-autopay-pricing-db.mjs && node scripts/test-autopay-event-dispatch.mjs && node --import ./scripts/test-server-hooks.mjs scripts/test-autopay-feature-flag.mjs",
+    "probe:essl-push": "node scripts/device-push-probe.mjs",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
