@@ -184,6 +184,27 @@ export type OutstandingDueRow = {
  * `timeZone` is the branch's own, used only to compute `daysOutstanding` in
  * the days the owner actually experiences rather than raw UTC.
  */
+/** Member ids with a payment still awaiting confirmation on this branch —
+ * all the Members list's "Payment due" filter needs. One query, ids only;
+ * the list itself already restricts to active, non-deleted members, which is
+ * the rest of what `listOutstandingDues` checks. Visibility follows
+ * `payments_select` (0025), exactly as `listOutstandingDues` does. */
+export async function listMemberIdsWithPendingPayments(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+): Promise<string[]> {
+  const { data, error } = await supabase
+    .from("payments")
+    .select("member_id")
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .eq("status", "pending_confirmation")
+    .limit(2000);
+  if (error) throw new Error(`Failed to load outstanding dues: ${error.message}`);
+  return [...new Set((data ?? []).map((r) => r.member_id))];
+}
+
 export async function listOutstandingDues(
   supabase: SupabaseClient<Database>,
   organizationId: string,

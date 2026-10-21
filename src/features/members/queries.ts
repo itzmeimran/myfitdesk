@@ -35,6 +35,8 @@ export type MemberListItem = {
   name: string;
   initials: string;
   phone: string | null;
+  /** Only used by the list's search, which matches email like the old server ILIKE did. */
+  email: string | null;
   status: "Active" | "Expiring" | "Expired" | "Frozen" | "No plan";
   planName: string | null;
   endsOn: string | null;
@@ -93,7 +95,7 @@ export async function listMembersWithStatus(
 
   let query = supabase
     .from("members")
-    .select("id, member_code, first_name, last_name, phone_e164, joined_on, avatar_url, avatar_path")
+    .select("id, member_code, first_name, last_name, phone_e164, email, joined_on, avatar_url, avatar_path")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .is("deleted_at", null)
@@ -111,7 +113,7 @@ export async function listMembersWithStatus(
     // fallback.
     let fallbackQuery = supabase
       .from("members")
-      .select("id, member_code, first_name, last_name, phone_e164, joined_on")
+      .select("id, member_code, first_name, last_name, phone_e164, email, joined_on")
       .eq("organization_id", organizationId)
       .eq("branch_id", branchId)
       .is("deleted_at", null)
@@ -187,6 +189,7 @@ export async function listMembersWithStatus(
         name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
         initials: `${m.first_name[0] ?? ""}${m.last_name?.[0] ?? ""}`.toUpperCase(),
         phone: m.phone_e164,
+        email: m.email ?? null,
         status,
         planName: sub?.plan_name_snapshot ?? null,
         // Once a paid renewal is chained on, this is the member's real next

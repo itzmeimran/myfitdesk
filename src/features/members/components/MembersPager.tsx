@@ -6,6 +6,7 @@ import { PrevPageIcon, NextPageIcon, SpinnerIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { Select } from "@/components/Select";
 import { MEMBERS_PAGE_SIZES } from "@/features/preferences/member-page-size";
+import { writeMembersParams } from "@/features/members/list-view";
 
 /** Page-size select + prev/next, matching the design's pager. Hidden below
  * 3 results, same threshold the mockup uses. `pageSizes` defaults to the
@@ -20,6 +21,7 @@ export function MembersPager({
   alwaysShow = false,
   pageParam = "page",
   pageSizeParam = "pageSize",
+  clientSide = false,
 }: {
   total: number;
   page: number;
@@ -34,6 +36,9 @@ export function MembersPager({
   alwaysShow?: boolean;
   pageParam?: string;
   pageSizeParam?: string;
+  /** The list is already loaded and paged in the browser: write the URL
+   * without a server request instead of navigating (Members). */
+  clientSide?: boolean;
 }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -55,7 +60,9 @@ export function MembersPager({
   }
   const prevHref = hrefWith({ [pageParam]: String(Math.max(1, page - 1)) });
   const nextHref = hrefWith({ [pageParam]: String(Math.min(pages, page + 1)) });
-  const busy = pendingHref !== null && pendingHref.split("?")[0] === pathname;
+  const busy = !clientSide && pendingHref !== null && pendingHref.split("?")[0] === pathname;
+  const go = (next: Record<string, string>, href: string) =>
+    clientSide ? writeMembersParams(searchParams, next) : navigate(href);
 
   return (
     <div className="flex items-center justify-between gap-2.5 pt-1">
@@ -69,13 +76,13 @@ export function MembersPager({
           size="compact"
           value={String(pageSize)}
           disabled={busy}
-          onChange={(value) => navigate(hrefWith({ [pageSizeParam]: value, [pageParam]: "1" }))}
+          onChange={(value) => go({ [pageSizeParam]: value, [pageParam]: "1" }, hrefWith({ [pageSizeParam]: value, [pageParam]: "1" }))}
           options={pageSizes.map((s) => ({ value: String(s), label: `${s} per page` }))}
         />
         <button
           type="button"
           disabled={page <= 1 || busy}
-          onClick={() => navigate(prevHref)}
+          onClick={() => go({ [pageParam]: String(Math.max(1, page - 1)) }, prevHref)}
           aria-label="Previous page"
           className="press-scale flex h-8 w-8 items-center justify-center border-[1.5px] border-line text-ink transition-colors hover:border-ink disabled:pointer-events-none disabled:opacity-40"
         >
@@ -84,7 +91,7 @@ export function MembersPager({
         <button
           type="button"
           disabled={page >= pages || busy}
-          onClick={() => navigate(nextHref)}
+          onClick={() => go({ [pageParam]: String(Math.min(pages, page + 1)) }, nextHref)}
           aria-label="Next page"
           className="press-scale flex h-8 w-8 items-center justify-center border-[1.5px] border-line text-ink transition-colors hover:border-ink disabled:pointer-events-none disabled:opacity-40"
         >
