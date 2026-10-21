@@ -80,7 +80,9 @@ function countRecords(body) {
 export function handleProbeRequest({ method, pathname, query, body, history = false }) {
   const serial = query.get("SN") ?? query.get("sn") ?? null;
   const table = (query.get("table") ?? "").toUpperCase() || null;
-  const route = pathname.replace(/\/+$/, "").toLowerCase() || "/";
+  // eSSL firmware (seen on ZAM70 / iClock Proxy 1.09) calls the same endpoints
+  // with an ".aspx" suffix: /iclock/cdata.aspx, /iclock/getrequest.aspx.
+  const route = pathname.replace(/\/+$/, "").toLowerCase().replace(/\.aspx$/, "") || "/";
 
   const biometric = BIOMETRIC_PATHS.has(route) || (table !== null && BIOMETRIC_TABLES.has(table));
   const stored = biometric
