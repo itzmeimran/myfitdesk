@@ -44,7 +44,14 @@ export type Env = {
   HOLD_SECONDS?: string;
   /** Seconds a device pauses between check-ins. Default 2 when holding, 3 when not. */
   POLL_DELAY_SECONDS?: string;
+  /** "off" is the kill switch: the desk is ignored, every check-in is forwarded and the app asks for 60 s again. */
+  FRONT_DESK?: string;
 };
+
+/** The desk for this request, or null when there is none or it has been switched off. */
+function deskFor(env: Env): Desk | null {
+  return env.DESK && env.FRONT_DESK !== "off" ? deskClient(env.DESK) : null;
+}
 
 /** The longest hold the desk accepts; a device waiting longer than a minute is not a plan. */
 const MAX_HOLD_SECONDS = 55;
@@ -84,7 +91,7 @@ function sameSecret(given: string, expected: string): boolean {
  * "this device has a command waiting", so the next check-in is forwarded instead of answered
  * here. Does not exist (404) unless DESK and DESK_SECRET are configured.
  */
-export async function signal(request: Request, env: Env, desk: Desk | null = env.DESK ? deskClient(env.DESK) : null): Promise<Response> {
+export async function signal(request: Request, env: Env, desk: Desk | null = deskFor(env)): Promise<Response> {
   if (!desk || !env.DESK_SECRET) return text("Not Found", 404);
   if (request.method !== "POST") return text("Method Not Allowed", 405);
   if (!sameSecret(request.headers.get("x-desk-secret") ?? "", env.DESK_SECRET)) return text("Not Found", 404);
@@ -103,7 +110,7 @@ export async function relay(
   request: Request,
   env: Env,
   fetchImpl: typeof fetch = fetch,
-  desk: Desk | null = env.DESK ? deskClient(env.DESK) : null,
+  desk: Desk | null = deskFor(env),
 ): Promise<Response> {
   const url = new URL(request.url);
   const endpoint = admsEndpoint(url.pathname);

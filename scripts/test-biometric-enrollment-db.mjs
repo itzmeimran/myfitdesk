@@ -854,6 +854,28 @@ await test("0128 verify script: the code checks pass, and reports FAIL (not an e
   assert.ok(result.length >= 7 && result.every((r) => r.result === "FAIL"));
 });
 
+await test("0128 roll-back: removes the signal and nothing else, can run twice, and the migration can go back on", async () => {
+  const rollback = readFileSync("supabase/apply/0128_rollback.sql", "utf8");
+  const signals = () => scalar("select count(*)::int from pg_trigger where tgname = 'signal_device_desk' and not tgisinternal");
+  assert.equal(await signals(), 1, "applied before the roll-back");
+  const queuedBefore = await scalar("select count(*)::int from biometric_device_commands");
+  const results = await db.exec(rollback);
+  const check = results[results.length - 1].rows;
+  assert.deepEqual(check.map((r) => r.state), ["removed", "removed"]);
+  await db.exec(rollback);
+  assert.equal(await signals(), 0);
+  assert.equal(await scalar("select to_regprocedure('app.signal_device_desk()') is null"), true);
+  assert.equal(await scalar("select count(*)::int from biometric_device_commands"), queuedBefore, "no command was touched");
+  // Queueing still works without the signal.
+  await db.query("update biometric_devices set users_synced_at = now() where serial = 'DEV-A1'");
+  await db.query("update biometric_device_commands set status = 'cancelled' where status in ('queued', 'sent')");
+  assert.ok(await queue(ownerA, "sync_users", "DEV-A1"));
+  await db.query("update biometric_device_commands set status = 'cancelled' where status in ('queued', 'sent')");
+  // And it goes back on.
+  await db.exec(readFileSync("supabase/apply/0128_combined.sql", "utf8"));
+  assert.equal(await signals(), 1);
+});
+
 // ── Paste-ready scripts ──
 await test("the paste-ready combined script re-applies cleanly and keeps data", async () => {
   const before = await scalar("select count(*)::int from biometric_enrollment_ids");

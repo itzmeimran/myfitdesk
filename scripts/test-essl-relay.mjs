@@ -486,4 +486,21 @@ await test("hold: a stored hold survives the object being recreated", async () =
   while (!second.done) await sleep(1);
 });
 
+// ── The kill switch ──
+await test("kill switch: FRONT_DESK=off makes the relay behave as before the desk existed, whatever else is configured", async () => {
+  const fd = frontDesk({ hold: 400, tuning: TINY });
+  const env = HOLD_ENV(fd.namespace, { FRONT_DESK: "off" });
+  const upstream = fakeFetch(() => new Response("OK"));
+  const begun = Date.now();
+  for (let i = 0; i < 3; i++) await relay(poll(), env, upstream.impl);
+  assert.equal(upstream.calls.length, 3, "every check-in goes to the app");
+  assert.ok(Date.now() - begun < 50, "none is held");
+  assert.ok(upstream.calls.every((c) => c.init.headers["x-essl-front-desk"] === undefined), "so the app asks for 60 s again");
+  assert.equal((await signal(signalRequest(), env)).status, 404, "the signal endpoint is closed too");
+  assert.equal(fd.storage.size, 0, "and no desk was ever touched");
+  const on = HOLD_ENV(fd.namespace, { FRONT_DESK: "on" });
+  await relay(poll(), on, fakeFetch().impl);
+  assert.equal(fd.storage.size, 1, "any other value leaves the desk working");
+});
+
 console.log(`\n${checks} eSSL relay checks passed`);

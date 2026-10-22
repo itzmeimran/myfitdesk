@@ -473,6 +473,20 @@ A device offline costs nothing. With `HOLD_SECONDS = "0"` it falls back to the p
 held check-in, command). A device that gives up on every hold settles at the 2 s minimum and behaves like the
 plain 3 s mode, so the worst case is no worse than before.
 
+**Rolling back (nothing here is one-way).** Every step ends with a restart of the device, because the
+check-in interval is only read at its handshake. Go as far down as you need:
+1. *Stop holding, keep the front desk* (plain 3 s polling): `HOLD_SECONDS = "0"` in `workers/essl-relay/wrangler.toml`, then
+   `npx wrangler deploy`.
+2. *No front desk at all* (every check-in to the app, 60 s as before the desk existed): `FRONT_DESK = "off"`, deploy.
+   The desk, its stored state and the secret stay where they are, unused.
+3. *Remove the database signal*: run `supabase/apply/0128_rollback.sql`. It drops the trigger and function only;
+   commands are queued exactly as before. The Vault secrets stay (the script shows how to delete them).
+4. *Go back to the version before*: `npx wrangler rollback` in `workers/essl-relay` (or redeploy an earlier commit).
+   Worker versions are separate from the app, so the app needs no change: it behaves as before when the
+   `x-essl-front-desk` header is missing (60 s).
+To use a different architecture later, steps 2 and 3 take the front desk out of the path completely; the app's
+queue, the receiver and the panel never depended on it.
+
 ## Phase 1 status (2026-10-21)
 
 Done and on `dev` (not yet committed at the time of writing):
