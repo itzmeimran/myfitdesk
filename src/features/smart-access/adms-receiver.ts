@@ -4,6 +4,7 @@ import {
   admsEndpoint,
   admsRecordLines,
   admsReply,
+  describeUploadLines,
   classifyAdmsRequest,
   firmwareFromInfo,
   parseAttlog,
@@ -106,6 +107,13 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
   const pushver = url.searchParams.get("pushver");
   if (pushver) entry.pushver = pushver;
   if (dropped > 0) entry.biometricLinesDropped = dropped;
+  // What a device sends when a user is added or changed on it is not in the
+  // protocol notes yet: log the shape of every upload that is not a punch (and
+  // not a command result, which the database records), identifiers only.
+  if (request.method === "POST" && table !== "ATTLOG" && kind !== "command-result") {
+    const sample = describeUploadLines(body);
+    if (sample.length > 0) entry.sample = sample;
+  }
 
   // What the device is told is based on everything it sent, so it considers
   // every record delivered; only the non-biometric part is ever used.

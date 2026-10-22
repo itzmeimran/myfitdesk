@@ -114,6 +114,53 @@ export function admsRecordLines(body: string): string[] {
   return body.split(/\r?\n/).filter((line) => line.trim() !== "");
 }
 
+/** Fields whose value is safe to show in a log: identifiers and operation codes, never a card, password or template. */
+const LOGGABLE_VALUES = new Set(["PIN", "NAME", "PRI", "GRP", "TYPE", "NO", "FID", "ID", "CMD", "RETURN", "OPLOG"]);
+const SAMPLE_MAX_LINES = 25;
+const SAMPLE_MAX_CELLS = 12;
+
+/**
+ * A short, safe description of what a non-punch upload contains, for the log:
+ * which kinds of line arrived and their shape, with the values of identifiers
+ * and operation codes only. Written to find out what a device sends when a user
+ * is added or changed on it (the user ID it assigns), so the receiver can learn
+ * IDs without a punch. Run it on a body that already went through
+ * stripBiometricLines; it still never prints a field outside the list above.
+ *
+ *   "USER PIN=131\tName=Asha\tCard=123"   ->  "USER PIN=131 Name=Asha Card=<3>"
+ *   "OPLOG 3\t0\t2026-10-22 09:00:00\t131"  ->  "OPLOG 3 0 2026-10-22 09:00:00 131"
+ */
+export function describeUploadLines(body: string): string[] {
+  const out: string[] = [];
+  for (const line of admsRecordLines(body)) {
+    if (out.length >= SAMPLE_MAX_LINES) {
+      out.push("…");
+      break;
+    }
+    const cells = line.split("\t").map((cell) => cell.trim());
+    const parts: string[] = [];
+    for (const cell of cells.slice(0, SAMPLE_MAX_CELLS)) {
+      const eq = cell.indexOf("=");
+      // "USER PIN=131": the record type and the first field share a cell.
+      const space = cell.indexOf(" ");
+      const head = space > 0 && (eq < 0 || space < eq) ? cell.slice(0, space) : null;
+      const rest = head ? cell.slice(space + 1).trim() : cell;
+      if (head) parts.push(head.slice(0, 24));
+      const restEq = rest.indexOf("=");
+      if (restEq > 0) {
+        const key = rest.slice(0, restEq).trim();
+        const value = rest.slice(restEq + 1).trim();
+        parts.push(LOGGABLE_VALUES.has(key.toUpperCase()) ? `${key.slice(0, 24)}=${value.slice(0, 24)}` : `${key.slice(0, 24)}=<${value.length}>`);
+      } else if (rest) {
+        parts.push(rest.slice(0, 24));
+      }
+    }
+    if (cells.length > SAMPLE_MAX_CELLS) parts.push("…");
+    out.push(parts.join(" ").slice(0, 240));
+  }
+  return out;
+}
+
 export type AdmsPunch = { pin: string; localTime: string; state: string; verify: string };
 
 /** Parses ATTLOG lines; lines without a PIN and a "YYYY-MM-DD HH:MM:SS" time are skipped. */

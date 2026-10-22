@@ -8,6 +8,7 @@ import {
   admsHandshakeReply,
   admsReply,
   classifyAdmsRequest,
+  describeUploadLines,
   firmwareFromInfo,
   isBiometricLine,
   parseAttlog,
@@ -393,6 +394,43 @@ await test("handler: after punches are stored, the IDs seen are noted once each;
   const refused = fakeDb({ checkin: async () => ({ linked: false }) });
   await run(attlogRequest(ATTLOG), refused);
   assert.equal(refused.calls.noteIds.length, 0, "nothing is noted for a device that is not linked");
+});
+
+await test("describeUploadLines: shows record types and identifiers, never a card, password or template value", () => {
+  const body = [
+    "USER PIN=131\tName=Asha Rao\tPri=0\tPasswd=1234\tCard=987654\tGrp=1\tTZ=0000000100000000",
+    "OPLOG 3\t0\t2026-10-22 09:00:00\t131\t0\t0\t0",
+    "something odd",
+  ].join("\n");
+  const lines = describeUploadLines(body);
+  assert.equal(lines[0], "USER PIN=131 Name=Asha Rao Pri=0 Passwd=<4> Card=<6> Grp=1 TZ=<16>");
+  assert.equal(lines[1], "OPLOG 3 0 2026-10-22 09:00:00 131 0 0 0");
+  assert.equal(lines[2], "something odd");
+  assert.ok(!lines.join(" ").includes("1234") && !lines.join(" ").includes("987654"));
+});
+
+await test("describeUploadLines: bounded in lines, cells and length, and quiet for an empty body", () => {
+  assert.deepEqual(describeUploadLines(""), []);
+  assert.deepEqual(describeUploadLines("\n\n"), []);
+  const many = describeUploadLines(Array.from({ length: 60 }, (_, i) => `USER PIN=${i}`).join("\n"));
+  assert.equal(many.length, 26);
+  assert.equal(many[25], "…");
+  const wide = describeUploadLines(Array.from({ length: 30 }, (_, i) => `F${i}=x`).join("\t"))[0];
+  assert.ok(wide.endsWith("…") && wide.length <= 240);
+});
+
+await test("handler: an OPERLOG upload logs a safe sample; a punch upload and a command result do not", async () => {
+  const db = fakeDb();
+  const body = "USER PIN=131\tName=Asha\tCard=555\nFP PIN=131\tFID=0\tTMP=SECRETTEMPLATE\n";
+  const { lines } = await captureLogs(() => handleAdmsRequest(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&table=OPERLOG`, { method: "POST", body }), db));
+  const entry = logEntry(lines);
+  assert.deepEqual(entry.sample, ["USER PIN=131 Name=Asha Card=<3>"]);
+  assert.equal(entry.biometricLinesDropped, 1);
+  assert.ok(!lines.join(" ").includes("SECRETTEMPLATE") && !lines.join(" ").includes("555"));
+  const punch = await captureLogs(() => handleAdmsRequest(attlogRequest(ATTLOG), fakeDb()));
+  assert.equal(logEntry(punch.lines).sample, undefined);
+  const result = await captureLogs(() => handleAdmsRequest(new Request(`${BASE}/iclock/devicecmd.aspx?SN=${SN}`, { method: "POST", body: "ID=7&Return=0&CMD=DATA\n" }), fakeDb()));
+  assert.equal(logEntry(result.lines).sample, undefined);
 });
 
 console.log(`\n${checks} ADMS receiver checks passed`);
