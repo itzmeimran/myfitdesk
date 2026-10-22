@@ -5,7 +5,7 @@ import {
   admsRecordLines,
   admsReply,
   describeUploadLines,
-  operLogUserIds,
+  operLogIds,
   classifyAdmsRequest,
   firmwareFromInfo,
   parseAttlog,
@@ -60,7 +60,7 @@ export type AdmsDb = {
   /** Records a device's result for a command it was sent. */
   completeCommand(serial: string, deviceCmdId: number, returnCode: number, detail: string): Promise<void>;
   /** Tells the ledger which enrollment IDs this device holds. */
-  noteIds(serial: string, pins: string[]): Promise<void>;
+  noteIds(serial: string, pins: string[], source?: "discovered" | "synced"): Promise<void>;
 };
 
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -162,17 +162,22 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
     if (kind === "upload") entry.records = admsRecordLines(rawBody).length;
 
     if (kind === "upload" && table === "OPERLOG") {
-      // A person added on the device is named here the moment they are saved, long
-      // before a first punch. Learn the ID now so it can be linked to a member. The
-      // reply never depends on this: a database problem is only noted in the log.
-      const ids = operLogUserIds(body);
-      if (ids.length > 0) {
-        entry.userIds = ids;
-        try {
-          await db.noteIds(serial, ids);
-        } catch {
-          entry.noteIdsError = true;
+      // A person added on the device is named here the moment they are saved, long before
+      // a first punch, and a reply to the user-list request names everyone the device
+      // holds. Learn both now so MyFitDesk never hands out a number somebody on the device
+      // has. The reply never depends on this: a database problem is only noted in the log.
+      const { discovered, synced } = operLogIds(body);
+      try {
+        if (discovered.length > 0) {
+          entry.userIds = discovered;
+          await db.noteIds(serial, discovered, "discovered");
         }
+        if (synced.length > 0) {
+          entry.syncedIds = synced.length;
+          for (let i = 0; i < synced.length; i += 500) await db.noteIds(serial, synced.slice(i, i + 500), "synced");
+        }
+      } catch {
+        entry.noteIdsError = true;
       }
     }
 

@@ -11,7 +11,7 @@ import {
   describeUploadLines,
   firmwareFromInfo,
   isBiometricLine,
-  operLogUserIds,
+  operLogIds,
   parseAttlog,
   parseDeviceCmdResults,
   stripBiometricLines,
@@ -161,8 +161,8 @@ function fakeDb(overrides = {}) {
       calls.complete.push({ serial, id, code, detail });
       if (overrides.complete) await overrides.complete(serial, id, code, detail);
     },
-    async noteIds(serial, pins) {
-      calls.noteIds.push({ serial, pins });
+    async noteIds(serial, pins, source = "discovered") {
+      calls.noteIds.push({ serial, pins, source });
       if (overrides.note) await overrides.note(serial, pins);
     },
   };
@@ -386,7 +386,7 @@ await test("handler: a database failure while recording a result is a 503 so the
 await test("handler: after punches are stored, the IDs seen are noted once each; a failure there changes nothing", async () => {
   const db = fakeDb();
   await run(attlogRequest(ATTLOG), db);
-  assert.deepEqual(db.calls.noteIds, [{ serial: SN, pins: ["9001"] }]);
+  assert.deepEqual(db.calls.noteIds, [{ serial: SN, pins: ["9001"], source: "discovered" }]);
   const failing = fakeDb({ note: async () => { throw new Error("db down"); } });
   const { result, lines } = await run(attlogRequest(ATTLOG), failing);
   assert.equal(result.status, 200);
@@ -434,21 +434,38 @@ await test("handler: an OPERLOG upload logs a safe sample; a punch upload and a 
   assert.equal(logEntry(result.lines).sample, undefined);
 });
 
-await test("operLogUserIds: reads the ID from the user operations seen on the device, not from menu, delete or unknown ones", () => {
+await test("operLogIds: reads the ID from the user operations seen on the device, not from menu, delete or unknown ones", () => {
   const line = (op, obj) => `OPLOG ${op}\t0\t2026-10-22 10:24:45\t${obj}\t0\t0\t0`;
-  assert.deepEqual(operLogUserIds([line(30, 137), line(101, 137), line(68, 137), line(70, 138)].join("\n")), ["137", "138"]);
-  assert.deepEqual(operLogUserIds(line(4, 0)), [], "entering the menu names nobody");
-  assert.deepEqual(operLogUserIds(line(103, 9001)), [], "a deleted user is not noted as present");
-  assert.deepEqual(operLogUserIds(line(25, 3)), [], "a code not seen yet is ignored, its first field may not be a user");
-  assert.deepEqual(operLogUserIds(line(30, 0)), [], "ID 0 is the no-object value");
+  assert.deepEqual(operLogIds([line(30, 137), line(101, 137), line(68, 137), line(70, 138)].join("\n")), { discovered: ["137", "138"], synced: [] });
+  assert.deepEqual(operLogIds(line(4, 0)), { discovered: [], synced: [] }, "entering the menu names nobody");
+  assert.deepEqual(operLogIds(line(103, 9001)), { discovered: [], synced: [] }, "a deleted user is not noted as present");
+  assert.deepEqual(operLogIds(line(25, 3)), { discovered: [], synced: [] }, "a code not seen yet is ignored, its first field may not be a user");
+  assert.deepEqual(operLogIds(line(30, 0)), { discovered: [], synced: [] }, "ID 0 is the no-object value");
 });
 
-await test("operLogUserIds: reads the PIN of a USER line, and refuses anything that is not a safe ID", () => {
-  assert.deepEqual(operLogUserIds("USER PIN=131\tName=Asha\tPri=0\nUSER PIN=132\tName=Ravi"), ["131", "132"]);
-  assert.deepEqual(operLogUserIds("USER PIN=bad id!\tName=x\nOPLOG 30\t0\tt\t../etc\t0"), []);
-  assert.deepEqual(operLogUserIds(`OPLOG 30\t0\tt\t${"9".repeat(40)}\t0`), [], "longer than 32 characters");
-  assert.deepEqual(operLogUserIds(""), []);
-  assert.deepEqual(operLogUserIds("garbage\n\nOPLOG x\ty"), []);
+await test("operLogIds: a USER line is a user the device holds (synced), and nothing unsafe is accepted", () => {
+  assert.deepEqual(operLogIds("USER PIN=131\tName=Asha\tPri=0\nUSER PIN=132\tName=Ravi"), { discovered: [], synced: ["131", "132"] });
+  assert.deepEqual(operLogIds("USER PIN=bad id!\tName=x\nOPLOG 30\t0\tt\t../etc\t0"), { discovered: [], synced: [] });
+  assert.deepEqual(operLogIds(`OPLOG 30\t0\tt\t${"9".repeat(40)}\t0`), { discovered: [], synced: [] }, "longer than 32 characters");
+  assert.deepEqual(operLogIds(""), { discovered: [], synced: [] });
+  assert.deepEqual(operLogIds("garbage\n\nOPLOG x\ty"), { discovered: [], synced: [] });
+  const mixed = operLogIds("OPLOG 30\t0\tt\t7\t0\nUSER PIN=8\tName=n\nUSER PIN=0\tName=zero");
+  assert.deepEqual(mixed, { discovered: ["7"], synced: ["8"] });
+});
+
+await test("handler: the user list from the device is recorded as synced, in batches, and a failure changes nothing", async () => {
+  const lines = Array.from({ length: 1203 }, (_, i) => `USER PIN=${i + 1}\tName=P${i + 1}\tPri=0`).join("\n");
+  const db = fakeDb();
+  const { result, lines: logs } = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&table=OPERLOG`, { method: "POST", body: lines }), db);
+  assert.equal(result.status, 200);
+  assert.equal(db.calls.noteIds.length, 3, "500 + 500 + 203");
+  assert.ok(db.calls.noteIds.every((c) => c.source === "synced" && c.pins.length <= 500));
+  assert.equal(db.calls.noteIds.reduce((n, c) => n + c.pins.length, 0), 1203);
+  assert.equal(logEntry(logs).syncedIds, 1203);
+  const failing = fakeDb({ note: async () => { throw new Error("db down"); } });
+  const second = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&table=OPERLOG`, { method: "POST", body: "USER PIN=1\tName=A" }), failing);
+  assert.equal(second.result.status, 200);
+  assert.equal(logEntry(second.lines).noteIdsError, true);
 });
 
 await test("handler: an OPERLOG that names a new user records the ID without any punch; a failure there changes nothing", async () => {
@@ -456,7 +473,7 @@ await test("handler: an OPERLOG that names a new user records the ID without any
   const db = fakeDb();
   const { result, lines } = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&table=OPERLOG`, { method: "POST", body }), db);
   assert.equal(await result.text(), "OK: 2");
-  assert.deepEqual(db.calls.noteIds, [{ serial: SN, pins: ["137"] }]);
+  assert.deepEqual(db.calls.noteIds, [{ serial: SN, pins: ["137"], source: "discovered" }]);
   assert.deepEqual(logEntry(lines).userIds, ["137"]);
   const failing = fakeDb({ note: async () => { throw new Error("db down"); } });
   const second = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&table=OPERLOG`, { method: "POST", body }), failing);

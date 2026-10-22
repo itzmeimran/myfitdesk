@@ -648,7 +648,105 @@ await test("0125 verify script: every check passes, and reports FAIL (not an err
   const fresh = new PGlite();
   await fresh.exec("create schema app; create table public.dummy(id int);");
   const result = (await fresh.query(sql)).rows;
-  assert.ok(result.length >= 5 && result.every((r) => r.result === "FAIL"));
+  assert.ok(result.length >= 4 && result.every((r) => r.result === "FAIL"));
+});
+
+// ── 0126: enroll from MyFitDesk, after the device's users were read ──
+const noteIds = (serial, pins, source = null) =>
+  asService(() => (source ? scalar("select public.biometric_note_device_ids($1, $2::text[], $3)", [serial, pins, source]) : scalar("select public.biometric_note_device_ids($1, $2::text[])", [serial, pins])));
+const lowestFree = () =>
+  scalar("select min(n)::text from generate_series(1, 20000) n where not exists (select 1 from biometric_enrollment_ids x where x.integration_id = $1 and x.enrollment_number = n)", [intA]);
+let freshMember;
+
+await test("0126: apply twice, and until a device's users have been read a member with no ID is told to wait, with nothing allocated", async () => {
+  const combined = readFileSync("supabase/apply/0126_combined.sql", "utf8");
+  await db.exec(combined);
+  await db.exec(combined);
+  await db.query("update biometric_device_commands set status = 'cancelled' where status in ('queued', 'sent')");
+  freshMember = await mk(orgA, branchA1, "Read", "First", "+919800000061");
+  await assert.rejects(queue(ownerA, "enroll_face", "DEV-A1", freshMember), /reading the users on this device/);
+  assert.equal(await scalar("select users_synced_at is null from biometric_devices where serial = 'DEV-A1'"), true);
+  assert.equal(await scalar("select count(*)::int from member_biometric_enrollments where member_id = $1", [freshMember]), 0, "nothing was allocated");
+  assert.equal(await scalar("select count(*)::int from biometric_device_commands where member_id = $1", [freshMember]), 0);
+  const error = await queue(ownerA, "enroll_face", "DEV-A1", freshMember).catch((e) => e);
+  assert.equal(error.code, "55000", "a distinct code, so the app can queue the read");
+});
+
+await test("0126: reading a device's users is read-only, one at a time, for owner and the branch's staff, and plain text", async () => {
+  const id = await queue(ownerA, "sync_users", "DEV-A1");
+  assert.equal((await cmdOf(id)).command_text, "DATA QUERY USERINFO");
+  assert.equal((await cmdOf(id)).member_id, null);
+  await assert.rejects(queue(staffA1, "sync_users", "DEV-A1"), /already waiting/, "one outstanding read at a time");
+  await db.query("update biometric_device_commands set status = 'cancelled' where id = $1", [id]);
+  await queue(staffA1, "sync_users", "DEV-A1");
+  await db.query("update biometric_device_commands set status = 'cancelled' where status in ('queued', 'sent')");
+  await assert.rejects(queue(trainerA, "sync_users", "DEV-A1"), /cannot send commands/);
+  await assert.rejects(queue(staffA2, "sync_users", "DEV-A1"), /cannot send commands/, "another branch's device");
+  await assert.rejects(queue(ownerB, "sync_users", "DEV-A1"), /cannot send commands/);
+});
+
+await test("0126: the user list from the device is recorded as synced, per device, and the read only counts once it completes successfully", async () => {
+  const id = await queue(ownerA, "sync_users", "DEV-A1");
+  const got = await claim("DEV-A1");
+  assert.equal(got.id, id);
+  assert.equal(got.command, "DATA QUERY USERINFO");
+  const unknownBefore = await scalar("select count(*)::int from unnest(array['1','2','3','5','6']) p where not exists (select 1 from biometric_enrollment_ids x where x.integration_id = $1 and x.enrollment_id = p)", [intA]);
+  assert.equal(await noteIds("DEV-A1", ["1", "2", "3", "5", "6"], "synced"), unknownBefore, "only IDs new to the ledger are added");
+  assert.equal((await ledger("5")).source, "synced");
+  assert.equal(await scalar("select count(*)::int from biometric_device_users where device_serial = 'DEV-A1' and enrollment_id in ('1','2','3','5','6')"), 5, "the device is recorded as holding all of them");
+  await complete("DEV-A1", (await cmdOf(id)).device_cmd_id, 1);
+  assert.equal(await scalar("select users_synced_at is null from biometric_devices where serial = 'DEV-A1'"), true, "a failed read does not count");
+  const again = await queue(ownerA, "sync_users", "DEV-A1");
+  await claim("DEV-A1");
+  await complete("DEV-A1", (await cmdOf(again)).device_cmd_id, 0);
+  assert.equal(await scalar("select users_synced_at is not null from biometric_devices where serial = 'DEV-A1'"), true);
+  assert.equal(await scalar("select users_synced_at is null from biometric_devices where serial = 'DEV-A2'"), true, "another device is untouched");
+  await assert.rejects(noteIds("DEV-A1", ["9"], "bogus"), /Unknown source/);
+});
+
+await test("0126: after the read, a member with no ID gets the lowest number nobody on the device holds, and the user is created before the face", async () => {
+  const before = await lowestFree();
+  assert.ok(!["1", "2", "3", "5", "6"].includes(before), "the numbers read from the device are never handed out");
+  const faceId = await queue(ownerA, "enroll_face", "DEV-A1", freshMember);
+  const mapped = await scalar("select essl_enrollment_id from member_biometric_enrollments where member_id = $1", [freshMember]);
+  assert.equal(mapped, before, "the lowest free number, the one the device would pick itself");
+  assert.equal((await ledger(mapped)).source, "allocated");
+  const queued = await rows("select kind, enrollment_id from biometric_device_commands where member_id = $1 and status = 'queued' order by device_cmd_id", [freshMember]);
+  assert.deepEqual(queued.map((r) => r.kind), ["upsert_user", "enroll_face"], "the user is created first, then the face");
+  assert.ok(queued.every((r) => r.enrollment_id === mapped));
+  assert.equal((await cmdOf(faceId)).command_text.includes("PIN=" + mapped), true);
+});
+
+await test("0126: a number read from the device is never allocated, even one that is the lowest gap, and staff of the branch can enroll too", async () => {
+  await noteIds("DEV-A1", [await lowestFree()], "synced");
+  const gap = await lowestFree();
+  const next = await mk(orgA, branchA1, "Gap", "Filler", "+919800000062");
+  await queue(staffA1, "enroll_fingerprint", "DEV-A1", next, 0);
+  assert.equal(await scalar("select essl_enrollment_id from member_biometric_enrollments where member_id = $1", [next]), gap);
+  await db.query("update biometric_devices set users_synced_at = null where serial = 'DEV-A2'");
+  const other = await mk(orgA, branchA2, "Other", "Branch", "+919800000063");
+  await assert.rejects(queue(staffA2, "enroll_face", "DEV-A2", other), /reading the users on this device/, "each device must be read for itself");
+});
+
+await test("0126: only numbers that turned up on their own are offered as 'added on the device', not the list read from it", async () => {
+  await noteIds("DEV-A1", ["4301"]);
+  await noteIds("DEV-A1", ["4302"], "synced");
+  const subject = await mk(orgA, branchA1, "Cand", "Source", "+919800000064");
+  const ids = (await as(ownerA, () => rows("select enrollment_id from public.list_device_id_candidates($1)", [subject]))).map((r) => r.enrollment_id);
+  assert.ok(ids.includes("4301"), "a number the device reported by itself");
+  assert.ok(!ids.includes("4302"), "a number that was just part of the read list");
+  assert.ok(!ids.includes("5"), "the earlier synced numbers are not offered");
+});
+
+await test("0126 verify script: every check passes, and reports FAIL (not an error) before the migration", async () => {
+  const sql = readFileSync("supabase/apply/0126_verify.sql", "utf8");
+  assert.deepEqual((await db.query(sql)).rows.filter((r) => r.result !== "PASS").map((r) => r.check_name), []);
+  const fresh = new PGlite();
+  await fresh.exec("create schema app; create table public.dummy(id int);");
+  const result = (await fresh.query(sql)).rows;
+  assert.ok(result.length >= 8 && result.every((r) => r.result === "FAIL"));
+  const older = readFileSync("supabase/apply/0125_verify.sql", "utf8");
+  assert.deepEqual((await db.query(older)).rows.filter((r) => r.result !== "PASS").map((r) => r.check_name), [], "the 0125 verify still passes once 0126 is on");
 });
 
 // ── Paste-ready scripts ──
@@ -657,6 +755,9 @@ await test("the paste-ready combined script re-applies cleanly and keeps data", 
   const combined = readFileSync("supabase/apply/0122_combined.sql", "utf8");
   await db.exec(combined);
   await db.exec(combined);
+  // Re-running an older script puts its version of the shared functions back; the newer ones go on top again.
+  await db.exec(readFileSync("supabase/apply/0125_combined.sql", "utf8"));
+  await db.exec(readFileSync("supabase/apply/0126_combined.sql", "utf8"));
   assert.equal(await scalar("select count(*)::int from biometric_enrollment_ids"), before);
   assert.equal(await scalar("select count(*)::int from pg_policies where tablename = 'biometric_enrollment_ids'"), 1);
 });

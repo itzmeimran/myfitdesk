@@ -204,7 +204,12 @@ export async function linkUnassignedEnrollmentId(enrollmentId: string, memberId:
   return { error: null };
 }
 
-export type EnrollmentPanelResult = { error: string | null; panel?: EnrollmentPanelData };
+export type EnrollmentPanelResult = {
+  error: string | null;
+  panel?: EnrollmentPanelData;
+  /** Not a failure: the request is waiting on something MyFitDesk is doing (reading the device's users). */
+  notice?: string;
+};
 
 /** Fresh panel data, for the panel's own polling while a device owes an answer. */
 export async function getMemberEnrollmentPanelAction(memberId: string): Promise<EnrollmentPanelResult> {
@@ -287,6 +292,17 @@ export async function requestMemberEnrollment(
     p_member_id: parsed.data.memberId,
     p_finger_id: 0,
   });
+  if (error?.code === "55000") {
+    // MyFitDesk has not read this device's users yet, so it cannot pick a number nobody on
+    // it holds. Ask the device for them now (read-only); a second request while one is
+    // already waiting is fine, and the caller tries the enrollment again in a moment.
+    await supabase.rpc("queue_biometric_command", { p_kind: "sync_users", p_device_id: parsed.data.deviceId });
+    return {
+      error: null,
+      notice: "Reading the users on the device first, so this member gets a number nobody else has. It starts by itself in about a minute.",
+      panel: await getMemberEnrollmentPanel(supabase, parsed.data.memberId),
+    };
+  }
   if (error) return { error: enrollmentErrorMessage(error) };
   return { error: null, panel: await getMemberEnrollmentPanel(supabase, parsed.data.memberId) };
 }

@@ -182,20 +182,29 @@ const USER_LINE_PIN = /^USER\s+PIN=([^\t]*)/;
 const ENROLLMENT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 
 /**
- * The user IDs an OPERLOG upload names: the first object of a user operation
- * (OPLOG_USER_OPS) and the PIN of a "USER PIN=…" line (the reply to a user
- * lookup). Run on a body that already went through stripBiometricLines.
- * ID 0 is the "no object" value of operations that name nobody.
+ * The user IDs an OPERLOG upload names, in two kinds:
+ *   discovered  the first object of a user operation (OPLOG_USER_OPS): someone was just
+ *               added or changed on the device
+ *   synced      the PIN of a "USER PIN=…" line: the device listing a user it holds, which
+ *               is its reply to DATA QUERY USERINFO (it sends one line per user)
+ * Run on a body that already went through stripBiometricLines. ID 0 is the "no object"
+ * value of operations that name nobody.
  */
-export function operLogUserIds(body: string): string[] {
-  const ids = new Set<string>();
+export function operLogIds(body: string): { discovered: string[]; synced: string[] } {
+  const discovered = new Set<string>();
+  const synced = new Set<string>();
   for (const line of admsRecordLines(body)) {
     const trimmed = line.trim();
     const op = OPLOG_LINE.exec(trimmed);
-    const pin = op ? (OPLOG_USER_OPS.has(Number(op[1])) ? op[2].trim() : null) : (USER_LINE_PIN.exec(trimmed)?.[1]?.trim() ?? null);
-    if (pin && pin !== "0" && ENROLLMENT_ID.test(pin)) ids.add(pin);
+    if (op) {
+      const pin = OPLOG_USER_OPS.has(Number(op[1])) ? op[2].trim() : null;
+      if (pin && pin !== "0" && ENROLLMENT_ID.test(pin)) discovered.add(pin);
+      continue;
+    }
+    const pin = USER_LINE_PIN.exec(trimmed)?.[1]?.trim() ?? null;
+    if (pin && pin !== "0" && ENROLLMENT_ID.test(pin)) synced.add(pin);
   }
-  return [...ids];
+  return { discovered: [...discovered], synced: [...synced] };
 }
 
 export type AdmsPunch = { pin: string; localTime: string; state: string; verify: string };

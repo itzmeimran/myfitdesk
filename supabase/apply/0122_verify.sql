@@ -61,7 +61,7 @@ with checks(section, check_name, ok) as (
     exists (select 1 from pg_trigger where tgname = 'biometric_enrollment_ids_immutable_keys')
     and exists (select 1 from pg_trigger where tgname = 'audit_biometric_device_commands')),
   ('functions', 'all seven public functions exist, SECURITY DEFINER with a pinned search_path',
-    (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    (select count(distinct p.proname) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.prosecdef
         and p.proname in ('allocate_biometric_enrollment', 'queue_biometric_command', 'cancel_biometric_command', 'list_member_devices',
                           'claim_next_biometric_command', 'complete_biometric_command', 'biometric_note_device_ids')
@@ -80,13 +80,13 @@ with checks(section, check_name, ok) as (
     to_regprocedure('public.claim_next_biometric_command(text)') is not null
     and has_function_privilege('service_role', to_regprocedure('public.claim_next_biometric_command(text)'), 'execute')
     and has_function_privilege('service_role', to_regprocedure('public.complete_biometric_command(text,bigint,integer,text)'), 'execute')
-    and has_function_privilege('service_role', to_regprocedure('public.biometric_note_device_ids(text,text[])'), 'execute')
+    and has_function_privilege('service_role', (select p.oid from pg_proc p where p.proname = 'biometric_note_device_ids' and p.pronamespace = 'public'::regnamespace order by p.pronargs desc limit 1), 'execute')
     and not has_function_privilege('authenticated', to_regprocedure('public.claim_next_biometric_command(text)'), 'execute')
     and not has_function_privilege('authenticated', to_regprocedure('public.complete_biometric_command(text,bigint,integer,text)'), 'execute')
-    and not has_function_privilege('authenticated', to_regprocedure('public.biometric_note_device_ids(text,text[])'), 'execute')
+    and not has_function_privilege('authenticated', (select p.oid from pg_proc p where p.proname = 'biometric_note_device_ids' and p.pronamespace = 'public'::regnamespace order by p.pronargs desc limit 1), 'execute')
     and not has_function_privilege('anon', to_regprocedure('public.claim_next_biometric_command(text)'), 'execute')
     and not has_function_privilege('anon', to_regprocedure('public.complete_biometric_command(text,bigint,integer,text)'), 'execute')
-    and not has_function_privilege('anon', to_regprocedure('public.biometric_note_device_ids(text,text[])'), 'execute')),
+    and not has_function_privilege('anon', (select p.oid from pg_proc p where p.proname = 'biometric_note_device_ids' and p.pronamespace = 'public'::regnamespace order by p.pronargs desc limit 1), 'execute')),
   ('functions', 'the command-text builder is not callable by clients',
     to_regprocedure('app.biometric_command_text(text,text,text,integer)') is not null
     and not has_function_privilege('authenticated', to_regprocedure('app.biometric_command_text(text,text,text,integer)'), 'execute')

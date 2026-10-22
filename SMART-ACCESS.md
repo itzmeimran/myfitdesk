@@ -666,17 +666,23 @@ unassigned, because it is still on the device. Nothing used to show these.
   a refusal staying on its row, no overflow. **Not verified:** a signed-in session
   against the real database.
 
-## The device decides a person's ID (2026-10-22, migration 0125)
+## Enrolling from MyFitDesk without guessing a number (2026-10-22, migrations 0125 and 0126)
 
-**Why:** MyFitDesk used to pick each new member's ID (the lowest number its own ledger did not
-know) and tell the device to create that user. The ledger only knows people who punched, so on a
-device that already holds users it could pick a number a real person has, and the create command
-overwrote them. The device numbers new users itself, so now it decides and MyFitDesk learns the
-number.
+**The workflow (owner's, final):** add the member in MyFitDesk and enroll their face (or
+fingerprint) from MyFitDesk, either on **Add member** or on the member's page. Nobody creates
+the person on the device by hand.
 
-**What the device sends (captured on the test device, firmware ZAM70-NF24HA-Ver3.3.11, 2026-10-22).**
+**The trap this fixes.** MyFitDesk used to take the lowest number its ledger did not know and
+tell the device to create that user. The ledger only knew people who had punched. The test
+device holds about 139 users (PINs 1 to 138 plus extras), so a new member would have got PIN 1
+and overwritten the person already there. A web-started enrollment has to send a number (the
+device has no "assign the next one" command; `ENROLL_BIO` and `DATA UPDATE USERINFO` both
+take a PIN), so the fix is to send the number the device itself would pick, the lowest unused
+one, **after reading the device's whole user list**.
+
+**What the device sends (captured 2026-10-22 on the test device, firmware ZAM70-NF24HA-Ver3.3.11).**
 Operation-log lines, tab separated: `OPLOG <op> <admin> <time> <obj1> <obj2> <obj3> <obj4>`.
-There is no `USER PIN=… Name=…` line when staff add someone in the menu: the name never arrives.
+There is no `USER PIN=… Name=…` line when staff add someone in the menu.
 
 | Event on the device | Line(s) seen | Notes |
 | --- | --- | --- |
@@ -684,54 +690,56 @@ There is no `USER PIN=… Name=…` line when staff add someone in the menu: the
 | User form opened or edited | `OPLOG 70 … <id> …` | appeared BEFORE the user was saved, twice. Not "created" |
 | New user saved with a face | `OPLOG 30`, `101` and `68`, all `… <id> …`, same second | which of the three means "created" is unknown; any of them names the ID |
 | User deleted | `OPLOG 103 … <id> …` | seen when Imran (9001) was deleted |
-| Punch by an unlinked ID | `ATTLOG` as usual | received, counted as an unmatched punch |
+| **`DATA QUERY USERINFO` with no PIN** | one `USER PIN=… Name=… Pri=… Passwd=… Card=… Grp=… TZ=… Verify=… ViceCard=… StartDatetime=… EndDatetime=…` line per user, in OPERLOG uploads of up to 128 users, plus a separate upload of the fingerprint templates (dropped by content) | **returns every user the device holds** (139 on the test device). The command's own result (`Return=0`) arrives AFTER the uploads |
+| `INFO` | the reply arrives in the command-result body (about 1.5 KB) | not parsed yet |
 
-- **A user with no face, fingerprint, card or password is not saved** by this device ("not saving"),
-  so staff must enroll a credential before saving. Staff cannot "add now, enroll later".
-- **Events can reach us late.** Some uploads came a few minutes after the action, once the person
-  left the menu.
-- The face template did not arrive for a face enrolled at the device (the handshake asks for
-  attendance and operation logs only), and anything biometric is dropped by content anyway.
+- A user with no face, fingerprint, card or password is not saved by this device.
+- Events can reach us late: some uploads came minutes after the action, once the person left the menu.
+- The device's own numbering for a new user looked like "lowest unused" (it offered 137 while 9001 existed).
 
-**What the receiver does with it.** `operLogUserIds` (`adms-protocol.ts`) takes the first object of
-operation codes 30, 68, 70 and 101 (and the PIN of a `USER PIN=…` line) and records the ID as
-discovered / unassigned through `biometric_note_device_ids`, the same as a first punch used to.
-ID 0, deletes and codes not seen yet are ignored (their first field may not be a user). Every
-other non-punch upload logs a safe sample (`describeUploadLines`: record types and identifiers,
-never a card, password or template value) so new codes can be read from the log.
+**How it works now.**
+1. **Reading the device (`sync_users`, migration 0126).** A new read-only command
+   (`DATA QUERY USERINFO`). The receiver records every `USER PIN=…` line as a user the device
+   holds (ledger source `synced`, and a `biometric_device_users` row for that device); the
+   command completing successfully sets `biometric_devices.users_synced_at`. Owner or staff of
+   the branch can queue it. Replies are recorded in batches of 500.
+2. **Staying current.** After the read, anyone added on the device is learned from its
+   operation log (codes 30, 68, 70, 101: `operLogIds`, source `discovered`) or a first punch, so
+   the ledger keeps up without another read.
+3. **Allocation is gated.** `queue_biometric_command` allocates a member's number (lowest free at
+   or above `enrollment_id_floor`, default 1) only when the device was read and no read is
+   outstanding. Otherwise it raises `55000`; `requestMemberEnrollment` then queues the read itself
+   and answers with a notice ("Reading the users on the device first… starts by itself in about a
+   minute"), not an error. The first enrollment on a device therefore takes about two polls.
+4. **The panel retries by itself.** `DeviceEnrollmentSection` shows the credential as "Reading the
+   device" and asks again every 20 seconds, up to 9 times, until the number is allocated and the
+   command is queued (then the usual "Waiting for the device" / "Go to the device" / "Enrolled").
+   The user is created on the device first (`upsert_user`, only ever for numbers MyFitDesk
+   allocated), then the face scan starts.
+5. **Add member** has the **Enroll face** and **Enroll fingerprint** switches again. After saving,
+   `startEnrollment` (pure, tested) asks the default device for each one switched on; credentials
+   that got the "reading" notice are handed to the success screen's panel to retry. Failures never
+   block adding the member.
+6. **Already on the device?** A member with no ID also sees numbers the device reported on its
+   own (source `discovered` only, never the list read from it) with **This is {name}** to link
+   one instead of enrolling again (`list_device_id_candidates`, `linkDeviceIdToMember`).
+   The owner's list on the Smart Access page still shows every unlinked number.
 
-**What 0125 changes in the database.**
-1. `queue_biometric_command` no longer allocates. A member with no linked ID gets "This member has
-   no device ID yet. Add them on the device, then link the number it gives them." Face and
-   fingerprint enrollment for a LINKED member still work (they change only the biometrics of the
-   person holding that ID). `upsert_user` is still refused for IDs MyFitDesk did not create, and
-   nothing in the app queues it any more.
-2. `list_device_id_candidates(member)`: the numbers the device reported that no one holds, for the
-   owner or staff of the member's branch (the ledger table itself is owner-only), newest first, no
-   serials. Staff see only their own branches' devices.
-`allocate_biometric_enrollment` stays in the database for IDs already allocated, but the app never
-calls it. `enrollment_id_floor` (0124) no longer matters for new members.
+**Residual risk, stated plainly.** Someone adding a user on the device within the few minutes
+before its operation log reaches us, who is given the same number MyFitDesk allocates, would be
+overwritten. A guard that queries the PIN before creating it (an extra poll per enrollment) is not
+built. Expect that window to be small; if it matters, add the guard.
 
-**The screens.**
-- **Member Details, no ID yet:** "No device ID yet. Add {name} on the device (User Mgt, New User),
-  enroll their face there and save." Below it, each number the device has reported with when it was
-  reported, a "face on file" mark and **This is {name}**; **Check for the new number** watches for
-  three minutes (one request every 4 seconds, only while the tab is visible). The face and fingerprint
-  rows appear once an ID is linked (the + then re-enrolls through the device as before). Linking
-  re-checks that the number is still a candidate; the mapping's own unique keys refuse an ID or a
-  member that is already taken. Trainers see the numbers but no buttons.
-- **Add member:** a **Device enrollment** note replaces the switches (there is nothing to send). The
-  success screen shows the same panel, already watching for the new number. The optional
-  **eSSL Enrollment ID** field stays, for a person already on the device.
-- **Smart Access page (owner):** the list of unlinked IDs now fills the moment a person is saved on
-  the device, not at their first punch.
+**One-off for dev.** The first read (a manual probe before 0126) recorded all 139 numbers as
+`discovered`, so they would be offered as candidates. Fix once, in the dev SQL Editor:
+`update biometric_enrollment_ids set source = 'synced' where holder = 'unassigned' and source = 'discovered' and created_at >= '2026-10-22 05:15:00+00';`
 
-**Not done / open.**
-- Which of 30 / 101 / 68 is "created" and what a rename sends: the rename step was not observed.
-- A deleted user (103) is not removed from the ledger or unlinked from the member.
-- The user-count check (`INFO` against the ledger) is still not built.
-- Verified: the receiver and database tests, and the panel in headless Chrome against a fake
-  backend (26 checks, since deleted). **Not verified:** a real link from a signed-in session.
+**Not done / open.** Which of 30 / 101 / 68 means "created" and what a rename sends; a deleted user
+(103) is not removed from the ledger or unlinked; `INFO` is not parsed (a user-count cross-check);
+matching the 139 people on the device to existing members by name is not built; 0125/0126 are not
+applied to prod. Verified by the receiver, database and panel tests; the panel was driven in
+headless Chrome against a fake backend. **Not verified:** the whole flow on the real device from a
+signed-in session.
 
 ## Plan for live eSSL
 

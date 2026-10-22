@@ -6,10 +6,6 @@ with checks(section, check_name, ok) as (
   values
   ('prerequisites', '0122 is applied (the queue function exists)',
     to_regprocedure('public.queue_biometric_command(text,uuid,uuid,integer)') is not null),
-  ('queue', 'queueing no longer allocates an ID: a member with none is told to add them on the device',
-    exists (select 1 from pg_proc where oid = to_regprocedure('public.queue_biometric_command(text,uuid,uuid,integer)')
-              and pg_get_functiondef(oid) like '%has no device ID yet%'
-              and pg_get_functiondef(oid) not like '%allocate_biometric_enrollment(p_member_id%')),
   ('queue', 'queueing is still SECURITY DEFINER with a pinned search_path, open to signed-in users and closed to anon',
     exists (select 1 from pg_proc p where p.oid = to_regprocedure('public.queue_biometric_command(text,uuid,uuid,integer)')
               and p.prosecdef and p.proconfig::text like '%search_path%')

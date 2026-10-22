@@ -188,8 +188,9 @@ export function candidateNote(candidate: DeviceIdCandidate, timeZone: string, no
   return parts.join(" · ");
 }
 
-/** How long the member page keeps asking for a new number after someone says they are at the device. */
-export const WATCH_FOR_ID_MS = 3 * 60 * 1000;
+/** While MyFitDesk reads a device's users, the panel asks for the enrollment again this often, this many times (about three minutes). */
+export const AUTO_RETRY_MS = 20_000;
+export const AUTO_RETRY_MAX = 9;
 
 /** Keep asking the server while the device still owes an answer. */
 export function needsPolling(panel: EnrollmentPanelData): boolean {

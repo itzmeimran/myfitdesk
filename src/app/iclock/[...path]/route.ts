@@ -53,8 +53,8 @@ function serviceDb(): AdmsDb {
       });
       if (error) throw new Error(error.message);
     },
-    async noteIds(serial, pins) {
-      const { error } = await supabase.rpc("biometric_note_device_ids", { p_serial: serial, p_pins: pins });
+    async noteIds(serial, pins, source = "discovered") {
+      const { error } = await supabase.rpc("biometric_note_device_ids", { p_serial: serial, p_pins: pins, p_source: source });
       if (error) throw new Error(error.message);
     },
   };
