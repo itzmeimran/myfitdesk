@@ -413,7 +413,7 @@ These are estimates. Measure after Phase 1 with
   account, which is roughly 11 devices polling every 10s. The paid Workers plan
   (about $5/month at 2026 prices) covers hundreds of gyms.
 
-## The front desk: built (2026-10-22, 0128)
+## The front desk: built and running on dev (2026-10-22, 0128)
 
 **What it does.** The relay answers a device's routine check-in ("anything for me?") itself with `OK`
 and only forwards one to the app when there is work for that device, plus once a minute as a heartbeat
@@ -468,10 +468,33 @@ held): near 10,000 GB-s a day per device. The Workers Paid plan ($5 a month) inc
 one device; each further device is roughly $4 a month. The free plan's daily allowance covers about one device.
 A device offline costs nothing. With `HOLD_SECONDS = "0"` it falls back to the plain 3 s mode.
 
-**Not verified on the real device:** that this firmware honours `Delay=2`, and how long it waits for an answer
-(the self-tuning finds out; look at the relay's logs or the stored `hold`), and the whole path (signal, desk,
-held check-in, command). A device that gives up on every hold settles at the 2 s minimum and behaves like the
-plain 3 s mode, so the worst case is no worse than before.
+**Measured on the real device (2026-10-22, ZAM70-NF24HA-Ver3.3.11, `NYU7252101091`, dev).** Relay deployed at
+07:12 UTC (12:42 IST) with `HOLD_SECONDS = "30"`; 0128 applied to dev and verified (7/7 PASS); device restarted at
+07:14 UTC. Read from `npx wrangler tail --format json` (each internal desk call also appears as its own line, so
+count only the `/iclock/` lines) and `vercel logs`:
+- **The device sits through held check-ins.** The hold grew by itself from 10 s to 14 s and then 16 s over about 40
+  minutes without the device giving up; it asks again 0.4 to 1.7 s after each answer (so it does not wait the
+  full `Delay=2`; do not rely on the pause being 2 s).
+- **Enroll face now starts at once.** The signal reached the desk at 07:20:30.2 UTC and the held check-in was
+  answered with the command at about 07:20:31.7 (about 1.5 s, most of it the call to the app to fetch the
+  command). The device then took about 11 s to run it and report back, which we cannot shorten. The owner
+  confirmed the face screen opened immediately.
+- **A punch is not blocked by a held check-in.** An `ATTLOG` upload arrived at 12:55:57.5 IST, 10 s into a
+  16 s hold, and was forwarded and accepted in 1.4 s. The device sends punches while a check-in is waiting.
+  The owner's own punch time was not recorded, so the exact punch-to-arrival delay is not measured; the upload
+  was on the relay about 10 s into an open hold, not at its end, which is what a blocked punch would look like.
+- **Request rate.** An idle cycle is one held check-in plus a 0.4 to 1.7 s pause: about 5,700 Worker calls and
+  5,700 Durable Object calls a day per device at a 14 s hold, about 2,800 at 30 s. Each call uses about 1 ms CPU.
+  Only the once-a-minute heartbeat (and punches, results, commands) reaches Vercel.
+- **Plan limit to remember.** The Cloudflare account is on the free plan. One device holding about 90% of the day
+  uses roughly 10,000 of the free 13,000 GB-s a day of Durable Object duration, so the free plan covers **one
+  device**. If the duration limit is hit the desk fails and the relay forwards every check-in to Vercel (the
+  fail-open design), at a 0.4 to 1.7 s pause. **Move to Workers Paid before connecting a second device**, and
+  check Cloudflare, Durable Objects, duration after a full day to confirm this estimate.
+
+**Still not done in the test pass:** a second timed punch while idle; **Add member with Enroll face on** from
+idle (expected 25 to 35 s end to end: read the users if not read recently, create the user, start the scan,
+about 1.5 s to reach the device and about 11 s for the device to run each step); a punch right after an Enroll.
 
 **Rolling back (nothing here is one-way).** Every step ends with a restart of the device, because the
 check-in interval is only read at its handshake. Go as far down as you need:
@@ -486,6 +509,18 @@ check-in interval is only read at its handshake. Go as far down as you need:
    `x-essl-front-desk` header is missing (60 s).
 To use a different architecture later, steps 2 and 3 take the front desk out of the path completely; the app's
 queue, the receiver and the panel never depended on it.
+
+## Where to pick up (end of 2026-10-22)
+
+State: **enrolling a face from MyFitDesk works on dev and starts at once** (owner-confirmed). The relay front desk and 0128 are live on dev. All of 0121 to 0128 are applied to dev; **none is applied to prod**, and the relay still points at dev (`UPSTREAM_ORIGIN` in `workers/essl-relay/wrangler.toml`).
+
+Open, roughly in order:
+1. Finish the test pass above (timed idle punch, Add member with Enroll face from idle, punch right after Enroll), then decide to keep the hold ceiling at 30 s or change it.
+2. Check the Cloudflare Durable Objects duration after a full day; move to Workers Paid before a second device or gym.
+3. Prod rollout: apply 0121 to 0128 and AdminMyFitdesk 1034/1035 to prod, point the relay at `https://www.myfitdesk.app`, and store prod's own `essl_desk_secret` and `essl_desk_url` in prod Vault. Roll-back switches are in "Rolling back" above.
+4. Not built: a check-before-create guard (someone adding a user on the device within minutes of MyFitDesk allocating the same number); parsing `INFO` and a user-count check; reflecting a device-side delete (OPLOG 103) in the ledger; matching the device's 139 existing users to members by name; safe delete from the device; card enrollment; the relay's biometric content filter (P1-c); bundling `upsert_user` and the enroll command in one reply (untested on the device).
+5. Unconfirmed one-off on dev: marking the probe-read IDs as `synced` (`update biometric_enrollment_ids set source = 'synced' where holder = 'unassigned' and source = 'discovered' and created_at >= '2026-10-22 05:15:00+00';`).
+6. Admin app: reword the "Why" label on the device reason dialog (offered earlier, not done).
 
 ## Phase 1 status (2026-10-21)
 
@@ -532,7 +567,7 @@ stay open and block "Phase 1 verified", not Phase 2 code):
 | P1-a | **DONE 2026-10-22.** Deploy the relay to Cloudflare (`push.myfitdesk.app`) | Owner (Cloudflare + Vercel logins) | DNS has a `*` wildcard to Vercel; a Worker custom domain for `push` overrides it. Then `wrangler secret put VERCEL_PROTECTION_BYPASS` while upstream is dev, and turn off Always Use HTTPS for the name |
 | P1-b | **DONE 2026-10-22** (`339dfa6`). Push `dev` so the new receiver is on `dev.myfitdesk.app` | Owner's go-ahead | The committed code is local only |
 | P1-c | Relay biometric filter (drop `TMP=`/`BIOPHOTO=`/`Content=` lines by content). Still pending 2026-10-22: the deployed relay drops uploads by table name only | Code | The receiver already filters; this is the second layer. Redeploy the relay afterwards |
-| P1-d | **BUILT 2026-10-22, needs deploying** (see "The front desk: built"). Relay "front desk" (Durable Object flag, heartbeat to the app) | Code + owner (secret, Vault, deploy, restart the device) | The heartbeat is forwarded once a minute so coverage keeps advancing |
+| P1-d | **BUILT AND RUNNING ON DEV 2026-10-22** (see "The front desk: built and running on dev"). Relay "front desk" (Durable Object flag, heartbeat to the app, held check-ins) | Code + owner (secret, Vault, deploy, restart the device); prod still needs the relay pointed at prod and Workers Paid | The heartbeat is forwarded once a minute so coverage keeps advancing |
 | P1-e | **DONE 2026-10-22: 0123 and 1035 applied to dev and verified (12/12 PASS); admin app pushed to main.** Not yet clicked through as a signed-in admin. Admin screen: add a device to a gym, edit its serial with a reason, rename/move, disable, unlink, per-device history, and a list of devices waiting to be linked | Code (AdminMyFitdesk) + owner (apply 0123, 1035; deploy the admin app) | Until then, insert the `biometric_devices` row directly in the SQL Editor: the 1034 functions need a signed-in platform admin, and the Editor has no signed-in user, so they answer Not authorized |
 | P1-f | Gym's read-only device list on the Smart Access page. Still pending 2026-10-22: the page shows the integration name only | Code | Owner-only, last seen |
 | P1-g | Real-device check: link the test serial on dev (admin screen), point the device at `push.myfitdesk.app`, punch, see it in 9001's calendar; confirm the device retries cleanly after 503 | Owner + device | P1-a and P1-b are done, so this is unblocked |
