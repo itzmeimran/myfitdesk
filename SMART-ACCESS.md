@@ -446,11 +446,11 @@ stay open and block "Phase 1 verified", not Phase 2 code):
 
 | # | Pending item | Needs | Notes |
 | --- | --- | --- | --- |
-| P1-a | Deploy the relay to Cloudflare (`push.myfitdesk.app`) | Owner (Cloudflare + Vercel logins) | DNS has a `*` wildcard to Vercel; a Worker custom domain for `push` overrides it. Then `wrangler secret put VERCEL_PROTECTION_BYPASS` while upstream is dev, and turn off Always Use HTTPS for the name |
-| P1-b | Push `dev` so the new receiver is on `dev.myfitdesk.app` | Owner's go-ahead | The committed code is local only |
+| P1-a | **DONE 2026-10-22.** Deploy the relay to Cloudflare (`push.myfitdesk.app`) | Owner (Cloudflare + Vercel logins) | DNS has a `*` wildcard to Vercel; a Worker custom domain for `push` overrides it. Then `wrangler secret put VERCEL_PROTECTION_BYPASS` while upstream is dev, and turn off Always Use HTTPS for the name |
+| P1-b | **DONE 2026-10-22** (`339dfa6`). Push `dev` so the new receiver is on `dev.myfitdesk.app` | Owner's go-ahead | The committed code is local only |
 | P1-c | Relay biometric filter (drop `TMP=`/`BIOPHOTO=`/`Content=` lines by content) | Code | The receiver already filters; this is the second layer |
 | P1-d | Relay "front desk" (Durable Object flag, heartbeat to the app) | Code + owner (Cloudflare plan) | Without a heartbeat forwarded every few minutes, coverage stops advancing |
-| P1-e | Admin screen: link, unlink, relabel a serial; list unclaimed | Code (AdminMyFitdesk, 1034 is applied) | Until then, insert the `biometric_devices` row directly in the SQL Editor: the 1034 functions need a signed-in platform admin, and the Editor has no signed-in user, so they answer Not authorized |
+| P1-e | **BUILT 2026-10-22, needs 0123 + 1035 applied and the admin app deployed.** Admin screen: add a device to a gym, edit its serial with a reason, rename/move, disable, unlink, per-device history, and a list of devices waiting to be linked | Code (AdminMyFitdesk) + owner (apply 0123, 1035; deploy the admin app) | Until then, insert the `biometric_devices` row directly in the SQL Editor: the 1034 functions need a signed-in platform admin, and the Editor has no signed-in user, so they answer Not authorized |
 | P1-f | Gym's read-only device list on the Smart Access page | Code | Owner-only, last seen |
 | P1-g | Real-device check: point the device at `push.myfitdesk.app`, punch, see it in 9001's calendar; confirm the device retries cleanly after 503 | Owner + device | Depends on P1-a, P1-b |
 | P1-h | 0121 and 1034 on prod | Owner approval | Applied to dev only |
@@ -570,6 +570,60 @@ run `info` and a test enroll on the real device (P1-a and P1-b first); a safe
 delete (needs the INFO reply format); the "device rebuild" push (2.6); card
 enrollment; the Edit Member field still lets an owner type an existing ID, which
 the ledger records as `manual`.
+
+Verified 2026-10-22 from outside, over plain HTTP on port 80 (what the device does):
+`push.myfitdesk.app` resolves to Cloudflare; a handshake returns the option block (200);
+a poll returns `OK`, which comes from the app through the bypass header (the relay forwards
+polls); an ATTLOG upload from an unlinked serial is refused with 503, which only the new
+receiver does. Cloudflare was not forcing HTTPS, so no rule was needed.
+The relay was deployed with `wrangler deploy` and the bypass stored with
+`wrangler secret put VERCEL_PROTECTION_BYPASS`. Redeploy after any change under
+`workers/essl-relay`; when the receiver reaches `main`, set `UPSTREAM_ORIGIN` to
+`https://www.myfitdesk.app` and delete the secret.
+
+## Admin device screen and device history (2026-10-22)
+
+The platform admin adds, edits and unlinks devices on **/admin/smart-access** in
+AdminMyFitdesk, never through code. Each approved gym's card has a **Devices** block;
+the page also lists **Devices waiting to be linked** (serials that called in but belong
+to no gym, with a gym picker and "Link to gym").
+
+- **Add device** (serial, branch, optional name, required reason): needs the gym's
+  Smart Access request to be approved. The branch decides the timezone punches are
+  read in.
+- **Edit serial** (new serial, required reason): for a typo or a replacement unit.
+  Refuses a serial any gym has linked. The old serial stops working at once (its
+  punches get 503 and the unit keeps them), the new unit starts as never connected,
+  commands still waiting for the old unit are cancelled and the member's enrollment
+  status goes back, stored punches stay with the gym.
+- **Name and branch**, **Disable / Enable** and **Unlink**, each with a required
+  reason. Unlinking returns the serial to unknown.
+- **History** per device, and per gym (including unlinked devices): what changed
+  (from → to, branch names, not ids), why, who and when, newest first.
+- **How history is kept (0123):** a trigger on `biometric_devices` writes a row for
+  every link, unlink and change of serial, branch, status or name, so no path can
+  skip it. The reason comes from the admin function through a transaction-local
+  setting; a change made directly in the database is still recorded, marked
+  "Changed directly in the database (no reason recorded)". Poll traffic (last seen,
+  firmware, coverage) is not tracked. The table has no policy at all: only the
+  admin functions (1035) read it.
+- **A serial is locked against ordinary updates** (0123): it can change only inside
+  `admin_change_biometric_device_serial`, which sets `app.allow_device_serial_change`
+  for that one transaction. The gym and integration can never change.
+- **Gym owners cannot see or change any of this**; the gym's own screens still show
+  the serial read-only. The SQL Editor cannot call the admin functions (no signed-in
+  user), which is why the screen exists.
+- **Tests:** `scripts/test-biometric-device-history-db.mjs` (19 checks on real
+  Postgres, in `npm run test:smart-access`; skips if the admin repo is not next to
+  this one) and, in AdminMyFitdesk, `npm run test:smart-access-devices` (12 checks on
+  the serial rules and history wording). Verified in headless Chrome against a
+  throwaway preview page with a fake backend (34 checks: validation, disabled
+  states, the exact payload each action sends, a server refusal shown in the dialog,
+  history wording, no overflow at 390 and 1280 px). **Not verified:** a signed-in admin
+  session against the real database.
+- **To use it:** apply FitDeskApp 0123 (`supabase/apply/0123_combined.sql`), then
+  AdminMyFitdesk 1035, then deploy the admin app. Check with
+  `supabase/apply/0123_verify.sql`.
 
 ## Plan for live eSSL
 
