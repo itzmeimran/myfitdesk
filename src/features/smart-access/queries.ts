@@ -6,6 +6,13 @@ import { startOfZonedDayUtcIso } from "@/core/dates/timezone";
 import { addDaysIso } from "@/core/membership/status";
 import { parseSmartAccessState, UNAVAILABLE_SMART_ACCESS, type SmartAccessState } from "./activation";
 import type { AttendanceEvent, AttendanceTerm, TrackingPeriod } from "./attendance-calendar";
+import {
+  credentialOfKind,
+  EMPTY_ENROLLMENT_PANEL,
+  parseCredentialStatus,
+  type EnrollmentPanelData,
+  type OutstandingCommand,
+} from "./enrollment-panel";
 
 type Client = SupabaseClient<Database>;
 
@@ -34,6 +41,58 @@ export async function getMemberEnrollmentId(client: Client, memberId: string): P
     return null;
   }
   return data?.essl_enrollment_id ?? null;
+}
+
+/**
+ * Everything the "Device enrollment" panel shows for one member: the ID, the
+ * state of each credential, the devices this person may use, and the commands
+ * still waiting on a device. RLS returns nothing unless Smart Access is active,
+ * and a database without migration 0122 reads as an empty panel (degrades
+ * closed, never throws), so the rest of Member Details always renders.
+ */
+export async function getMemberEnrollmentPanel(client: Client, memberId: string): Promise<EnrollmentPanelData> {
+  const [ledger, commands, devices] = await Promise.all([
+    client
+      .from("biometric_enrollment_ids")
+      .select("enrollment_id, face_status, face_enrolled_at, fingerprint_status, fingerprint_enrolled_at")
+      .eq("member_id", memberId)
+      .maybeSingle(),
+    client
+      .from("biometric_device_commands")
+      .select("id, kind, status")
+      .eq("member_id", memberId)
+      .in("status", ["queued", "sent"])
+      .order("created_at", { ascending: true }),
+    client.rpc("list_member_devices", { p_member_id: memberId }),
+  ]);
+
+  for (const result of [ledger, commands, devices]) {
+    if (result.error && !isMissingTableError(result.error) && !isMissingFunctionError(result.error)) {
+      console.error("enrollment panel read failed", result.error.message);
+    }
+  }
+  if (ledger.error) return EMPTY_ENROLLMENT_PANEL;
+
+  const row = ledger.data;
+  return {
+    enrollmentId: row?.enrollment_id ?? null,
+    credentials: {
+      face: { status: parseCredentialStatus(row?.face_status), enrolledAt: row?.face_enrolled_at ?? null },
+      fingerprint: { status: parseCredentialStatus(row?.fingerprint_status), enrolledAt: row?.fingerprint_enrolled_at ?? null },
+    },
+    devices: (devices.data ?? []).map((d) => ({
+      id: d.id,
+      label: d.label,
+      branchName: d.branch_name,
+      sameBranch: d.same_branch,
+      online: d.online,
+    })),
+    commands: (commands.data ?? []).flatMap((c): OutstandingCommand[] =>
+      c.status === "queued" || c.status === "sent"
+        ? [{ id: c.id, kind: c.kind, status: c.status, credential: credentialOfKind(c.kind) }]
+        : [],
+    ),
+  };
 }
 
 const MAX_EVENTS = 5000;

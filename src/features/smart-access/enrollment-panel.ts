@@ -1,0 +1,183 @@
+/**
+ * What the "Device enrollment" panel on Member Details shows and allows.
+ * Pure (no imports of icons, React or the database), so the wording and the
+ * rules are tested directly and the component only renders the result.
+ *
+ * The statuses come from the enrollment-ID ledger (migration 0122), which the
+ * device's own results keep up to date:
+ *   none -> pending (queued, the device has not picked it up)
+ *        -> awaiting_device (sent: the person must now use the device)
+ *        -> enrolled | failed
+ */
+
+export type CredentialKey = "face" | "fingerprint";
+export type CredentialStatus = "none" | "pending" | "awaiting_device" | "enrolled" | "failed";
+
+export type CredentialInfo = { status: CredentialStatus; enrolledAt: string | null };
+
+export type PanelDevice = {
+  id: string;
+  label: string;
+  branchName: string;
+  sameBranch: boolean;
+  online: boolean;
+};
+
+export type OutstandingCommand = {
+  id: string;
+  kind: string;
+  status: "queued" | "sent";
+  credential: CredentialKey | null;
+};
+
+export type EnrollmentPanelData = {
+  enrollmentId: string | null;
+  credentials: Record<CredentialKey, CredentialInfo>;
+  devices: PanelDevice[];
+  commands: OutstandingCommand[];
+};
+
+export const EMPTY_ENROLLMENT_PANEL: EnrollmentPanelData = {
+  enrollmentId: null,
+  credentials: {
+    face: { status: "none", enrolledAt: null },
+    fingerprint: { status: "none", enrolledAt: null },
+  },
+  devices: [],
+  commands: [],
+};
+
+export const CREDENTIAL_NAME: Record<CredentialKey, string> = { face: "Face", fingerprint: "Fingerprint" };
+
+const STATUSES: readonly CredentialStatus[] = ["none", "pending", "awaiting_device", "enrolled", "failed"];
+
+export function parseCredentialStatus(value: unknown): CredentialStatus {
+  return typeof value === "string" && (STATUSES as readonly string[]).includes(value) ? (value as CredentialStatus) : "none";
+}
+
+export function credentialOfKind(kind: string): CredentialKey | null {
+  if (kind === "enroll_face") return "face";
+  if (kind === "enroll_fingerprint") return "fingerprint";
+  return null;
+}
+
+export type CredentialAction = { kind: "enroll" | "reenroll" | "retry"; label: string };
+
+export type CredentialView = {
+  headline: string;
+  detail: string | null;
+  tone: "idle" | "busy" | "ok" | "bad";
+  /** The device is, or is about to be, waiting on someone. */
+  busy: boolean;
+  action: CredentialAction | null;
+  /** A queued command the device has not picked up can still be withdrawn. */
+  cancelCommandId: string | null;
+};
+
+/** "21 Oct 2026" in the gym's timezone, with a three-letter month (ICU spells September "Sept"). */
+export function formatEnrolledDate(iso: string, timeZone: string): string | null {
+  const instant = new Date(iso);
+  if (Number.isNaN(instant.getTime())) return null;
+  try {
+    const parts = new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short", year: "numeric" }).formatToParts(instant);
+    const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+    return `${get("day")} ${get("month").slice(0, 3)} ${get("year")}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * One credential's line: what it says, what the person can do about it.
+ * `canAct` is false for a trainer (read only) and when no device can be used.
+ */
+export function credentialView(
+  key: CredentialKey,
+  info: CredentialInfo,
+  options: { canAct: boolean; timeZone: string; commands?: OutstandingCommand[] },
+): CredentialView {
+  const name = CREDENTIAL_NAME[key].toLowerCase();
+  const act = (kind: CredentialAction["kind"], label: string): CredentialAction | null =>
+    options.canAct ? { kind, label } : null;
+  const queued = (options.commands ?? []).find((c) => c.credential === key && c.status === "queued");
+
+  switch (info.status) {
+    case "pending":
+      return {
+        headline: "Waiting for the device",
+        detail: "The device collects this within about a minute.",
+        tone: "busy",
+        busy: true,
+        action: null,
+        cancelCommandId: options.canAct && queued ? queued.id : null,
+      };
+    case "awaiting_device":
+      return {
+        headline: "Go to the device",
+        detail:
+          key === "face"
+            ? "Look at the device screen and keep still until it confirms."
+            : "Place the finger on the sensor when the device asks for it.",
+        tone: "busy",
+        busy: true,
+        action: null,
+        cancelCommandId: null,
+      };
+    case "enrolled": {
+      const date = info.enrolledAt ? formatEnrolledDate(info.enrolledAt, options.timeZone) : null;
+      return {
+        headline: "Enrolled",
+        detail: date ? `Since ${date}` : null,
+        tone: "ok",
+        busy: false,
+        action: act("reenroll", `Re-enroll ${name}`),
+        cancelCommandId: null,
+      };
+    }
+    case "failed":
+      return {
+        headline: "Didn't work",
+        detail: "The device did not finish this. Try again.",
+        tone: "bad",
+        busy: false,
+        action: act("retry", `Try ${name} again`),
+        cancelCommandId: null,
+      };
+    default:
+      return {
+        headline: "Not enrolled",
+        detail: null,
+        tone: "idle",
+        busy: false,
+        action: act("enroll", `Enroll ${name}`),
+        cancelCommandId: null,
+      };
+  }
+}
+
+/** Keep asking the server while the device still owes an answer. */
+export function needsPolling(panel: EnrollmentPanelData): boolean {
+  return (["face", "fingerprint"] as const).some((key) => {
+    const status = panel.credentials[key].status;
+    return status === "pending" || status === "awaiting_device";
+  });
+}
+
+/** The device to use: the person's pick if still offered, else the member's own branch (online first), else the first. */
+export function pickDevice(devices: PanelDevice[], chosenId: string | null): PanelDevice | null {
+  if (devices.length === 0) return null;
+  const chosen = chosenId ? devices.find((d) => d.id === chosenId) : undefined;
+  if (chosen) return chosen;
+  const sameBranch = devices.filter((d) => d.sameBranch);
+  const pool = sameBranch.length > 0 ? sameBranch : devices;
+  return pool.find((d) => d.online) ?? pool[0];
+}
+
+const SAFE_CODES = new Set(["42501", "P0002", "22023", "23505", "53400"]);
+
+/** The database's own message for the cases it words for people; anything else is generic. */
+export function enrollmentErrorMessage(error: { code?: string | null; message?: string | null } | null | undefined): string {
+  const fallback = "Couldn't send that to the device. Please try again.";
+  if (!error?.code || !SAFE_CODES.has(error.code) || !error.message) return fallback;
+  return error.message.length <= 200 ? error.message : fallback;
+}

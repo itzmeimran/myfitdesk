@@ -2321,6 +2321,56 @@ export type Database = {
         Update: { essl_enrollment_id?: string };
         Relationships: [];
       };
+      biometric_enrollment_ids: {
+        Row: {
+          id: string;
+          organization_id: string;
+          integration_id: string;
+          enrollment_id: string;
+          enrollment_number: number | null;
+          holder: "member" | "staff" | "unassigned";
+          member_id: string | null;
+          staff_membership_id: string | null;
+          source: "allocated" | "manual" | "discovered";
+          origin_device_serial: string | null;
+          face_status: "none" | "pending" | "awaiting_device" | "enrolled" | "failed";
+          face_enrolled_at: string | null;
+          fingerprint_status: "none" | "pending" | "awaiting_device" | "enrolled" | "failed";
+          fingerprint_enrolled_at: string | null;
+          card_status: "none" | "pending" | "awaiting_device" | "enrolled" | "failed";
+          card_enrolled_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      biometric_device_commands: {
+        Row: {
+          id: string;
+          device_cmd_id: number;
+          organization_id: string;
+          integration_id: string;
+          device_serial: string;
+          kind: "info" | "query_user" | "upsert_user" | "enroll_face" | "enroll_fingerprint";
+          enrollment_id: string | null;
+          member_id: string | null;
+          command_text: string;
+          status: "queued" | "sent" | "succeeded" | "failed" | "expired" | "cancelled";
+          attempts: number;
+          result_code: number | null;
+          result_detail: string | null;
+          requested_by: string | null;
+          created_at: string;
+          sent_at: string | null;
+          completed_at: string | null;
+          expires_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       staff_biometric_enrollments: {
         Row: {
           id: string;
@@ -2431,6 +2481,28 @@ export type Database = {
               active: boolean;
             };
       };
+      allocate_biometric_enrollment: {
+        Args: { p_member_id: string; p_device_id?: string | null };
+        Returns: { enrollment_id: string; allocated: boolean };
+      };
+      queue_biometric_command: {
+        Args: { p_kind: string; p_device_id: string; p_member_id?: string | null; p_finger_id?: number };
+        Returns: string;
+      };
+      cancel_biometric_command: { Args: { p_command_id: string }; Returns: undefined };
+      list_member_devices: {
+        Args: { p_member_id: string };
+        Returns: { id: string; label: string; branch_name: string; same_branch: boolean; online: boolean }[];
+      };
+      claim_next_biometric_command: {
+        Args: { p_serial: string };
+        Returns: { id: string; device_cmd_id: number; command: string } | null;
+      };
+      complete_biometric_command: {
+        Args: { p_serial: string; p_device_cmd_id: number; p_return_code: number; p_detail?: string | null };
+        Returns: { found: boolean; status?: string; changed?: boolean };
+      };
+      biometric_note_device_ids: { Args: { p_serial: string; p_pins: string[] }; Returns: number };
       restore_gym_deletion: { Args: { p_organization_id: string }; Returns: undefined };
       gym_deletion_status: { Args: { p_organization_id: string }; Returns: { requestedAt: string; purgeAfter: string; state: string; canRestore: boolean; hasError: boolean } | null };
       reserve_platform_autopay: { Args: { p_org: string; p_package: string; p_environment: string; p_actor: string }; Returns: BillingOperation };

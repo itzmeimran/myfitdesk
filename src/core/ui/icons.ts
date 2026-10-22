@@ -153,6 +153,7 @@ export {
 
   // Smart Access (biometric)
   LuFingerprint as BiometricIcon,
+  LuScanFace as FaceScanIcon,
   LuUnlink as UnlinkIcon,
 } from "react-icons/lu";
 

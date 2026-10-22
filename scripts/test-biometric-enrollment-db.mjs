@@ -1,0 +1,560 @@
+// Migration 0122 (enrollment-ID ledger and device command queue) against a real
+// Postgres (PGlite), applied on top of the real 0113, 0115 and 0121. RLS is
+// exercised through `set role authenticated`, never as the superuser.
+// Run: node scripts/test-biometric-enrollment-db.mjs
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+
+const db = new PGlite();
+let checks = 0;
+async function test(name, run) {
+  await run();
+  checks++;
+  console.log(`PASS ${name}`);
+}
+
+const orgA = "a0000000-0000-4000-8000-000000000001";
+const orgB = "b0000000-0000-4000-8000-000000000001";
+const branchA1 = "a0000000-0000-4000-8000-0000000000b1";
+const branchA2 = "a0000000-0000-4000-8000-0000000000b2";
+const branchB = "b0000000-0000-4000-8000-0000000000b1";
+const ownerA = "a0000000-0000-4000-8000-0000000000f1";
+const staffA1 = "a0000000-0000-4000-8000-0000000000f2"; // branch A1 only
+const staffA2 = "a0000000-0000-4000-8000-0000000000f4"; // branch A2 only
+const trainerA = "a0000000-0000-4000-8000-0000000000f3";
+const ownerB = "b0000000-0000-4000-8000-0000000000f1";
+const pkgSmart = "e0000000-0000-4000-8000-000000000001";
+const smSt1 = "a0000000-0000-4000-8000-0000000000c2";
+const smOwner = "a0000000-0000-4000-8000-0000000000c1";
+
+await db.exec(`
+  create role anon; create role authenticated; create role service_role;
+  create schema auth; create schema app;
+  grant usage on schema auth, app, public to authenticated, service_role;
+  create table auth.users(id uuid primary key);
+  create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.user_id', true), '')::uuid $$;
+  create function app.is_service_role() returns boolean language sql stable as $$ select coalesce(current_setting('test.service', true), '') = 'yes' $$;
+  create function app.set_updated_at() returns trigger language plpgsql as $$ begin new.updated_at = now(); return new; end $$;
+  create table public.organizations(id uuid primary key, name text);
+  create table public.branches(id uuid primary key, organization_id uuid not null references organizations(id),
+    timezone text not null default 'Asia/Kolkata', name text, unique (id, organization_id));
+  create table public.staff_memberships(id uuid primary key default gen_random_uuid(), user_id uuid, organization_id uuid, role text, branch_id uuid);
+  create function app.current_user_org_ids() returns uuid[] language sql stable security definer as
+    $$ select coalesce(array_agg(organization_id), '{}') from public.staff_memberships where user_id = auth.uid() $$;
+  create function app.current_user_branch_ids() returns uuid[] language sql stable security definer as
+    $$ select coalesce(array_agg(b.id), '{}') from public.staff_memberships sm join public.branches b
+         on b.organization_id = sm.organization_id and (sm.branch_id is null or sm.branch_id = b.id)
+       where sm.user_id = auth.uid() $$;
+  create function app.is_owner(p uuid) returns boolean language sql stable security definer as
+    $$ select exists(select 1 from public.staff_memberships where user_id = auth.uid() and organization_id = p and role = 'owner') $$;
+  create function app.is_owner_or_staff(p uuid) returns boolean language sql stable security definer as
+    $$ select exists(select 1 from public.staff_memberships where user_id = auth.uid() and organization_id = p and role in ('owner','staff')) $$;
+  create table public.members(
+    id uuid primary key default gen_random_uuid(), organization_id uuid not null, branch_id uuid not null,
+    first_name text not null, last_name text, phone_e164 text, email text, gender text, deleted_at timestamptz,
+    unique (id, organization_id), unique (organization_id, phone_e164));
+  alter table public.members enable row level security; alter table public.members force row level security;
+  create policy members_select on members for select to authenticated
+    using (organization_id = any (app.current_user_org_ids()) and branch_id = any (app.current_user_branch_ids()));
+  grant select on public.members to authenticated;
+  create table public.platform_packages(id uuid primary key, code text);
+  create table public.organization_subscriptions(organization_id uuid primary key, package_id uuid references platform_packages(id),
+    status text, current_period_end timestamptz, grace_days integer not null default 3);
+  create table public.audit_log(id bigserial primary key, organization_id uuid, actor_id uuid, action text, table_name text, record_id uuid);
+  create function app.write_audit() returns trigger language plpgsql security definer as $$
+    begin
+      insert into public.audit_log(organization_id, actor_id, action, table_name, record_id)
+      values (coalesce((to_jsonb(new)->>'organization_id'), (to_jsonb(old)->>'organization_id'))::uuid, auth.uid(), tg_op, tg_table_name,
+              coalesce((to_jsonb(new)->>'id'), (to_jsonb(old)->>'id'))::uuid);
+      return null;
+    end $$;
+`);
+
+await db.exec(`
+  insert into auth.users values ('${ownerA}'), ('${staffA1}'), ('${staffA2}'), ('${trainerA}'), ('${ownerB}');
+  insert into organizations values ('${orgA}', 'Gym A'), ('${orgB}', 'Gym B');
+  insert into branches(id, organization_id, name) values
+    ('${branchA1}', '${orgA}', 'Main'), ('${branchA2}', '${orgA}', 'Second'), ('${branchB}', '${orgB}', 'B main');
+  insert into staff_memberships(id, user_id, organization_id, role, branch_id) values
+    ('${smOwner}', '${ownerA}', '${orgA}', 'owner', null), ('${smSt1}', '${staffA1}', '${orgA}', 'staff', '${branchA1}'),
+    (gen_random_uuid(), '${staffA2}', '${orgA}', 'staff', '${branchA2}'),
+    (gen_random_uuid(), '${trainerA}', '${orgA}', 'trainer', null), (gen_random_uuid(), '${ownerB}', '${orgB}', 'owner', null);
+  insert into platform_packages values ('${pkgSmart}', 'smart');
+  insert into organization_subscriptions values
+    ('${orgA}', '${pkgSmart}', 'active', now() + interval '20 days', 3),
+    ('${orgB}', '${pkgSmart}', 'active', now() + interval '20 days', 3);
+`);
+
+for (const file of [
+  "supabase/migrations/0113_smart_access.sql",
+  "supabase/migrations/0115_staff_attendance.sql",
+  "supabase/migrations/0121_biometric_devices.sql",
+]) {
+  await db.exec(readFileSync(file, "utf8"));
+}
+
+const rows = async (sql, values = []) => (await db.query(sql, values)).rows;
+const scalar = async (sql, values = []) => Object.values((await rows(sql, values))[0] ?? { v: null })[0];
+async function as(userId, fn) {
+  await db.exec("begin");
+  try {
+    await db.query("select set_config('test.user_id', $1, true)", [userId]);
+    await db.exec("set local role authenticated");
+    const result = await fn();
+    await db.exec("commit");
+    return result;
+  } catch (error) {
+    await db.exec("rollback");
+    throw error;
+  }
+}
+async function asService(fn) {
+  await db.exec("begin");
+  try {
+    await db.exec("select set_config('test.service', 'yes', true)");
+    const result = await fn();
+    await db.exec("commit");
+    return result;
+  } catch (error) {
+    await db.exec("rollback");
+    throw error;
+  }
+}
+
+// Gym A: Smart Access active, one device on each branch. Gym B: active, one device.
+await db.exec(`
+  update platform_packages set includes_smart_access = true;
+  insert into biometric_integrations(organization_id, configuration_status, is_enabled) values
+    ('${orgA}', 'verified', true), ('${orgB}', 'verified', true);
+`);
+const intA = await scalar("select id from biometric_integrations where organization_id = $1", [orgA]);
+const intB = await scalar("select id from biometric_integrations where organization_id = $1", [orgB]);
+await db.query("insert into biometric_devices(serial, organization_id, integration_id, branch_id) values ('DEV-A1', $1, $2, $3), ('DEV-A2', $1, $2, $4), ('DEV-B1', $5, $6, $7)",
+  [orgA, intA, branchA1, branchA2, orgB, intB, branchB]);
+
+const mk = async (org, branch, first, last, phone) =>
+  scalar("insert into members(organization_id, branch_id, first_name, last_name, phone_e164) values ($1,$2,$3,$4,$5) returning id", [org, branch, first, last, phone]);
+const mLegacy = await mk(orgA, branchA1, "Imran", "Khan", "+919800000009"); // typed in by an owner (9001)
+const m1 = await mk(orgA, branchA1, "Asha", "Rao", "+919800000001");
+const m2 = await mk(orgA, branchA1, "Ravi", "Iyer", "+919800000002");
+const m3 = await mk(orgA, branchA1, "Eve\tPri=9\nC:1:DATA DELETE USERINFO", "O'Neil", "+919800000003");
+const mOtherBranch = await mk(orgA, branchA2, "Dev", "Patel", "+919800000004");
+const mB = await mk(orgB, branchB, "Bina", "Shah", "+919800000005");
+
+// Mappings that exist BEFORE 0122, to prove the backfill.
+await db.query("insert into member_biometric_enrollments(organization_id, member_id, integration_id, essl_enrollment_id) values ($1,$2,$3,'9001')", [orgA, mLegacy, intA]);
+await db.query("insert into staff_biometric_enrollments(organization_id, staff_membership_id, integration_id, essl_enrollment_id) values ($1,$2,$3,'5000')", [orgA, smSt1, intA]);
+
+await db.exec(readFileSync("supabase/migrations/0122_biometric_enrollment_and_commands.sql", "utf8"));
+
+const ledger = (id) => rows("select * from biometric_enrollment_ids where integration_id = $1 and enrollment_id = $2", [intA, id]).then((r) => r[0]);
+const cmdOf = (id) => rows("select * from biometric_device_commands where id = $1", [id]).then((r) => r[0]);
+const NO_SUCH_DEVICE = "00000000-0000-4000-8000-00000000dead";
+const idOf = async (serial) => (serial ? ((await scalar("select id from biometric_devices where serial = $1", [serial])) ?? NO_SUCH_DEVICE) : null);
+const allocate = async (user, member, serial = null) => {
+  const device = await idOf(serial);
+  return as(user, () => scalar("select public.allocate_biometric_enrollment($1, $2)", [member, device]));
+};
+const queue = async (user, kind, serial, member = null, finger = 0) => {
+  const device = await idOf(serial);
+  return as(user, () => scalar("select public.queue_biometric_command($1, $2, $3, $4)", [kind, device, member, finger]));
+};
+const claim = (serial) => asService(() => scalar("select public.claim_next_biometric_command($1)", [serial]));
+const complete = (serial, cmdId, code, detail = null) =>
+  asService(() => scalar("select public.complete_biometric_command($1, $2, $3, $4)", [serial, cmdId, code, detail]));
+
+// ── Ledger ──
+await test("existing member and staff mappings are backfilled into the ledger as manual", async () => {
+  const member = await ledger("9001");
+  assert.equal(member.holder, "member");
+  assert.equal(member.member_id, mLegacy);
+  assert.equal(member.source, "manual");
+  const staff = await ledger("5000");
+  assert.equal(staff.holder, "staff");
+  assert.equal(staff.staff_membership_id, smSt1);
+});
+
+await test("new mappings keep the ledger in step; unlinking frees the person but never the ID", async () => {
+  await db.query("insert into member_biometric_enrollments(organization_id, member_id, integration_id, essl_enrollment_id) values ($1,$2,$3,'7777')", [orgA, m3, intA]);
+  assert.equal((await ledger("7777")).member_id, m3);
+  await db.query("delete from member_biometric_enrollments where integration_id = $1 and essl_enrollment_id = '7777'", [intA]);
+  const row = await ledger("7777");
+  assert.equal(row.holder, "unassigned");
+  assert.equal(row.member_id, null);
+  await db.query("insert into staff_biometric_enrollments(organization_id, staff_membership_id, integration_id, essl_enrollment_id) values ($1,$2,$3,'5001')", [orgA, smOwner, intA]);
+  assert.equal((await ledger("5001")).holder, "staff");
+  await db.query("delete from staff_biometric_enrollments where essl_enrollment_id = '5001'");
+  assert.equal((await ledger("5001")).holder, "unassigned");
+  await db.query("delete from biometric_enrollment_ids where enrollment_id in ('7777', '5001')");
+});
+
+await test("an ID's key fields can never change", async () => {
+  await assert.rejects(db.query("update biometric_enrollment_ids set enrollment_id = '1' where enrollment_id = '9001'"), /cannot be changed/);
+  await assert.rejects(db.query("update biometric_enrollment_ids set organization_id = $1 where enrollment_id = '9001'", [orgB]), /cannot be changed/);
+});
+
+// ── Allocation ──
+await test("allocation hands out the lowest free number at or above the floor, ignoring far-off manual IDs", async () => {
+  const first = await allocate(ownerA, m1, "DEV-A1");
+  assert.deepEqual(first, { enrollment_id: "1001", allocated: true });
+  const second = await allocate(ownerA, m2);
+  assert.equal(second.enrollment_id, "1002");
+  const row = await ledger("1001");
+  assert.equal(row.source, "allocated");
+  assert.equal(row.holder, "member");
+  assert.equal(row.origin_device_serial, "DEV-A1");
+  assert.equal(await scalar("select essl_enrollment_id from member_biometric_enrollments where member_id = $1", [m1]), "1001", "the mapping that attendance uses exists too");
+});
+
+await test("allocation is idempotent: asking again returns the same ID", async () => {
+  assert.deepEqual(await allocate(ownerA, m1), { enrollment_id: "1001", allocated: false });
+  assert.equal(await scalar("select count(*)::int from biometric_enrollment_ids where member_id = $1", [m1]), 1);
+});
+
+await test("allocation skips IDs the device is known to hold, fills gaps, and never reuses a freed ID", async () => {
+  await db.query("insert into biometric_enrollment_ids(organization_id, integration_id, enrollment_id, source) values ($1,$2,'1003','discovered'), ($1,$2,'1005','discovered')", [orgA, intA]);
+  const m = await allocate(ownerA, m3);
+  assert.equal(m.enrollment_id, "1004", "1003 is taken by a device user, 1004 is the first free");
+  await db.query("delete from member_biometric_enrollments where member_id = $1", [m3]);
+  const mNew = await mk(orgA, branchA1, "Nia", "Das", "+919800000006");
+  assert.equal((await allocate(ownerA, mNew)).enrollment_id, "1006", "1004 stays occupied after unlinking; 1005 is taken; next is 1006");
+  await db.query("update biometric_integrations set enrollment_id_floor = 2000 where id = $1", [intA]);
+  const mFloor = await mk(orgA, branchA1, "Omar", "Ali", "+919800000007");
+  assert.equal((await allocate(ownerA, mFloor)).enrollment_id, "2000", "the floor is respected");
+  await db.query("update biometric_integrations set enrollment_id_floor = 1001 where id = $1", [intA]);
+});
+
+await test("allocation numbering is per gym: another gym starts at its own floor", async () => {
+  assert.equal((await allocate(ownerB, mB)).enrollment_id, "1001");
+});
+
+await test("allocation is refused for trainers, other branches' staff, other gyms, deleted members and inactive gyms", async () => {
+  await assert.rejects(allocate(trainerA, mOtherBranch), /cannot enroll/);
+  await assert.rejects(allocate(staffA1, mOtherBranch), /cannot enroll/);
+  await assert.rejects(allocate(ownerB, m2), /cannot enroll/);
+  await assert.rejects(asService(() => db.query("select public.allocate_biometric_enrollment($1, null)", [m2])), /cannot enroll/, "no signed-in user");
+  const gone = await mk(orgA, branchA1, "Gone", "Away", "+919800000008");
+  await db.query("update members set deleted_at = now() where id = $1", [gone]);
+  await assert.rejects(allocate(ownerA, gone), /Member not found/);
+  await db.query("update biometric_integrations set is_enabled = false where id = $1", [intA]);
+  await assert.rejects(allocate(ownerA, mOtherBranch), /not active/);
+  await db.query("update biometric_integrations set is_enabled = true where id = $1", [intA]);
+});
+
+await test("a staff member can enroll members of their own branch", async () => {
+  const m = await mk(orgA, branchA1, "Sam", "Roy", "+919800000010");
+  assert.equal((await allocate(staffA1, m)).allocated, true);
+});
+
+// ── Discovery ──
+await test("IDs seen on a device are recorded as discovered, once, and never for unlinked devices", async () => {
+  const added = await asService(() => scalar("select public.biometric_note_device_ids('dev-a1', array['3001','3002','3001','bad id!',' 3003 ','9001'])"));
+  assert.equal(added, 3, "3001, 3002 and 3003 are new; 9001 is already known; the bad one is ignored");
+  assert.equal((await ledger("3001")).source, "discovered");
+  assert.equal((await ledger("3001")).holder, "unassigned");
+  assert.equal(await asService(() => scalar("select public.biometric_note_device_ids('NOT-LINKED', array['4001'])")), 0);
+  assert.equal(await asService(() => scalar("select public.biometric_note_device_ids('DEV-A1', array['3001','3002'])")), 0, "idempotent");
+  await assert.rejects(db.query("select public.biometric_note_device_ids('DEV-A1', array['1'])"), /Not authorized/);
+});
+
+// ── Queueing ──
+await test("command text comes from fixed templates and a validated ID", async () => {
+  const id = await queue(ownerA, "enroll_face", "DEV-A1", m1);
+  const cmd = await cmdOf(id);
+  assert.equal(cmd.command_text, "ENROLL_BIO TYPE=9\tNO=0\tPIN=1001\tRETRY=3\tOVERWRITE=1");
+  assert.equal(cmd.status, "queued");
+  assert.equal(cmd.enrollment_id, "1001");
+  assert.equal((await ledger("1001")).face_status, "pending");
+  await db.query("update biometric_device_commands set status = 'cancelled' where id = $1", [id]);
+  await db.query("update biometric_enrollment_ids set face_status = 'none' where enrollment_id = '1001'");
+});
+
+await test("a member's name cannot smuggle extra fields or commands into the device command", async () => {
+  // m3's first name is: Eve<TAB>Pri=9<LF>C:1:DATA DELETE USERINFO
+  await allocate(ownerA, m3);
+  const id = await queue(ownerA, "upsert_user", "DEV-A1", m3);
+  const { command_text: text, enrollment_id: enrollment } = await cmdOf(id);
+  assert.equal(text.split(/\r?\n/).length, 1, "a single line");
+  const fields = text.split("	");
+  assert.deepEqual(
+    fields.map((f) => f.split("=")[0]),
+    ["DATA UPDATE USERINFO PIN", "Name", "Pri", "Passwd", "Card", "Grp", "TZ", "Verify", "ViceCard", "StartDatetime", "EndDatetime"],
+    "exactly the fixed field list, in order",
+  );
+  assert.equal(fields[0], `DATA UPDATE USERINFO PIN=${enrollment}`);
+  assert.equal(fields[2], "Pri=0", "the name could not change the privilege");
+  const name = fields[1].slice("Name=".length);
+  assert.match(name, /^[A-Za-z0-9 .'-]{1,24}$/, "the name keeps only plain characters, so no separator, '=' or ':' survives");
+  await db.query("update biometric_device_commands set status = 'cancelled' where id = $1", [id]);
+});
+
+await test("the same command cannot be queued twice at once", async () => {
+  const id = await queue(ownerA, "enroll_face", "DEV-A1", m2);
+  await assert.rejects(queue(ownerA, "enroll_face", "DEV-A1", m2), /already waiting/);
+  await db.query("update biometric_device_commands set status = 'cancelled' where id = $1", [id]);
+  await db.query("update biometric_enrollment_ids set face_status = 'none' where member_id = $1", [m2]);
+});
+
+await test("upsert_user is refused for an ID that already existed on the device", async () => {
+  await assert.rejects(queue(ownerA, "upsert_user", "DEV-A1", mLegacy), /will not overwrite/);
+  const id = await queue(ownerA, "enroll_face", "DEV-A1", mLegacy);
+  assert.match((await cmdOf(id)).command_text, /PIN=9001\t/, "re-enrolling the holder's own biometrics is allowed");
+  await db.query("update biometric_device_commands set status = 'cancelled' where id = $1", [id]);
+});
+
+await test("fingerprint enrollment validates the finger number and uses the proven shape", async () => {
+  const id = await queue(ownerA, "enroll_fingerprint", "DEV-A1", m1, 3);
+  assert.equal((await cmdOf(id)).command_text, "ENROLL_FP PIN=1001\tFID=3\tRETRY=3\tOVERWRITE=1");
+  await db.query("update biometric_device_commands set status = 'cancelled' where id = $1", [id]);
+  await assert.rejects(queue(ownerA, "enroll_fingerprint", "DEV-A1", m1, 10), /Finger number/);
+});
+
+await test("there is no way to queue a delete or any command that is not on the list", async () => {
+  for (const kind of ["delete_face", "delete_user", "DATA DELETE USERINFO", "reboot", ""]) {
+    await assert.rejects(queue(ownerA, kind, "DEV-A1", m1), /Unsupported command/);
+  }
+  assert.equal(await scalar("select count(*)::int from biometric_device_commands where command_text ilike 'DATA DELETE%' or kind ilike '%delete%'"), 0);
+  await assert.rejects(db.query("insert into biometric_device_commands(organization_id, integration_id, device_serial, kind, command_text) values ($1,$2,'DEV-A1','delete_face','DATA DELETE BIODATA')", [orgA, intA]), /violates check constraint/);
+});
+
+await test("queueing respects the gym, the branch, the role and whether the device is active", async () => {
+  await assert.rejects(queue(ownerB, "enroll_face", "DEV-A1", m1), /cannot send commands/);
+  await assert.rejects(queue(staffA1, "enroll_face", "DEV-A2", mOtherBranch), /cannot send commands/, "staff reach only their own branch's device");
+  await assert.rejects(queue(trainerA, "enroll_face", "DEV-A1", m1), /cannot send commands/);
+  await assert.rejects(queue(ownerA, "enroll_face", "DEV-UNKNOWN", m1), /not linked/);
+  await assert.rejects(queue(ownerA, "enroll_face", "DEV-A1", mB), /Member not found/, "a member of another gym");
+  await assert.rejects(queue(staffA1, "info", "DEV-A1"), /Only the owner/);
+  await db.query("update biometric_devices set status = 'disabled' where serial = 'DEV-A1'");
+  await assert.rejects(queue(ownerA, "enroll_face", "DEV-A1", m1), /disabled/);
+  await db.query("update biometric_devices set status = 'active' where serial = 'DEV-A1'");
+  await db.query("update biometric_integrations set is_enabled = false where id = $1", [intA]);
+  await assert.rejects(queue(ownerA, "enroll_face", "DEV-A1", m1), /not active/);
+  await db.query("update biometric_integrations set is_enabled = true where id = $1", [intA]);
+  const info = await queue(ownerA, "info", "DEV-A1");
+  assert.equal((await cmdOf(info)).command_text, "INFO");
+  await db.query("update biometric_device_commands set status = 'cancelled' where id = $1", [info]);
+});
+
+await test("clients cannot write the ledger or the queue directly", async () => {
+  await assert.rejects(as(ownerA, () => db.query("insert into biometric_device_commands(organization_id, integration_id, device_serial, kind, command_text) values ($1,$2,'DEV-A1','info','INFO')", [orgA, intA])), /permission denied/);
+  await assert.rejects(as(ownerA, () => db.query("update biometric_enrollment_ids set face_status = 'enrolled'")), /permission denied/);
+  await assert.rejects(as(ownerA, () => db.query("select public.claim_next_biometric_command('DEV-A1')")), /permission denied/);
+  await assert.rejects(as(ownerA, () => db.query("select public.complete_biometric_command('DEV-A1', 1, 0)")), /permission denied/);
+  await assert.rejects(as(ownerA, () => db.query("select app.biometric_command_text('info', null)")), /permission denied/);
+});
+
+await test("the first enrollment on a device queues the user first, once, in order", async () => {
+  const mNew = await mk(orgA, branchA1, "Tara", "Nair", "+919800000011");
+  const face = await queue(ownerA, "enroll_face", "DEV-A1", mNew);
+  const queued = await rows("select kind, status from biometric_device_commands where member_id = $1 order by device_cmd_id", [mNew]);
+  assert.deepEqual(queued.map((r) => r.kind), ["upsert_user", "enroll_face"], "the user is created before the face is enrolled");
+  const fingerprint = await queue(ownerA, "enroll_fingerprint", "DEV-A1", mNew, 0);
+  const kinds = (await rows("select kind from biometric_device_commands where member_id = $1 order by device_cmd_id", [mNew])).map((r) => r.kind);
+  assert.deepEqual(kinds, ["upsert_user", "enroll_face", "enroll_fingerprint"], "no second upsert while one is waiting");
+  assert.ok(face && fingerprint);
+  // The device works through them in order.
+  const first = await claim("DEV-A1");
+  assert.match(first.command, /^DATA UPDATE USERINFO PIN=/);
+  await db.query("update biometric_device_commands set status = 'cancelled' where member_id = $1", [mNew]);
+  await db.query("update biometric_enrollment_ids set face_status = 'none', fingerprint_status = 'none' where member_id = $1", [mNew]);
+});
+
+await test("a manually typed ID is enrolled directly: no user is created on the device for it", async () => {
+  await db.query("insert into biometric_device_users(organization_id, integration_id, device_serial, enrollment_id) values ($1,$2,'DEV-A1','9001')", [orgA, intA]).catch(() => {});
+  const before = await scalar("select count(*)::int from biometric_device_commands where member_id = $1", [mLegacy]);
+  await db.query("update biometric_device_commands set status = 'cancelled' where status in ('queued', 'sent')");
+  await queue(ownerA, "enroll_face", "DEV-A1", mLegacy);
+  const after = await rows("select kind from biometric_device_commands where member_id = $1 and status = 'queued'", [mLegacy]);
+  assert.deepEqual(after.map((r) => r.kind), ["enroll_face"]);
+  assert.ok(before >= 0);
+  await db.query("update biometric_device_commands set status = 'cancelled' where status in ('queued', 'sent')");
+  await db.query("delete from biometric_device_users where enrollment_id = '9001'");
+  await db.query("update biometric_enrollment_ids set face_status = 'none' where enrollment_id = '9001'");
+});
+
+await test("list_member_devices shows staff only their branch's devices, no serials, and nothing to trainers or other gyms", async () => {
+  const owner = await as(ownerA, () => rows("select * from public.list_member_devices($1)", [m1]));
+  assert.deepEqual(owner.map((r) => r.branch_name), ["Main", "Second"], "the member's own branch first");
+  assert.equal(owner[0].same_branch, true);
+  assert.equal(owner[1].same_branch, false);
+  assert.ok(!("serial" in owner[0]), "serials are never returned");
+  assert.match(owner[0].label, /^Device /, "unnamed devices get a short label from the end of the serial");
+  const staff = await as(staffA1, () => rows("select * from public.list_member_devices($1)", [m1]));
+  assert.deepEqual(staff.map((r) => r.branch_name), ["Main"]);
+  assert.equal((await as(staffA2, () => rows("select * from public.list_member_devices($1)", [m1]))).length, 0, "another branch's staff cannot enroll this member");
+  assert.equal((await as(trainerA, () => rows("select * from public.list_member_devices($1)", [m1]))).length, 0);
+  assert.equal((await as(ownerB, () => rows("select * from public.list_member_devices($1)", [m1]))).length, 0);
+  await db.query("update biometric_devices set last_seen_at = now(), label = 'Front door' where serial = 'DEV-A1'");
+  const named = await as(ownerA, () => rows("select * from public.list_member_devices($1)", [m1]));
+  assert.equal(named[0].label, "Front door");
+  assert.equal(named[0].online, true);
+  await db.query("update biometric_devices set status = 'disabled' where serial = 'DEV-A2'");
+  assert.equal((await as(ownerA, () => rows("select * from public.list_member_devices($1)", [m1]))).length, 1, "disabled devices are not offered");
+  await db.query("update biometric_devices set status = 'active' where serial = 'DEV-A2'");
+});
+
+// ── Delivery and results ──
+await db.query("update biometric_device_commands set status = 'cancelled' where status = 'queued'");
+await db.query("insert into biometric_device_users(organization_id, integration_id, device_serial, enrollment_id) values ($1, $2, 'DEV-A1', '1002')", [orgA, intA]);
+await db.query("update biometric_enrollment_ids set face_status = 'none', fingerprint_status = 'none'");
+
+await test("claim hands over one command at a time, in order, and marks it sent", async () => {
+  assert.equal(await claim("DEV-A1"), null, "nothing queued");
+  const first = await queue(ownerA, "upsert_user", "DEV-A1", m1);
+  const second = await queue(ownerA, "enroll_face", "DEV-A1", m1);
+  const got = await claim("dev-a1");
+  assert.equal(got.id, first);
+  assert.match(got.command, /^DATA UPDATE USERINFO PIN=1001\tName=Asha Rao\t/);
+  assert.equal((await cmdOf(first)).status, "sent");
+  assert.equal(await claim("DEV-A1"), null, "one outstanding command per device");
+  assert.equal((await cmdOf(second)).status, "queued");
+  assert.equal(await claim("DEV-A2"), null, "another device's queue is separate");
+
+  const done = await complete("DEV-A1", got.device_cmd_id, 0, "ok");
+  assert.deepEqual(done, { found: true, status: "succeeded", changed: true });
+  assert.equal(await scalar("select count(*)::int from biometric_device_users where device_serial = 'DEV-A1' and enrollment_id = '1001'"), 1, "the device is now known to hold the user");
+
+  const next = await claim("DEV-A1");
+  assert.equal(next.id, second);
+  assert.equal((await ledger("1001")).face_status, "awaiting_device");
+  const finished = await complete("DEV-A1", next.device_cmd_id, 0);
+  assert.equal(finished.status, "succeeded");
+  const row = await ledger("1001");
+  assert.equal(row.face_status, "enrolled");
+  assert.ok(row.face_enrolled_at);
+});
+
+await test("a repeated or unknown result changes nothing", async () => {
+  const id = (await rows("select device_cmd_id from biometric_device_commands where status = 'succeeded' order by created_at desc limit 1"))[0].device_cmd_id;
+  assert.deepEqual(await complete("DEV-A1", id, 1, "late failure"), { found: true, status: "succeeded", changed: false });
+  assert.equal((await ledger("1001")).face_status, "enrolled");
+  assert.deepEqual(await complete("DEV-A1", 999999, 0), { found: false });
+  assert.deepEqual(await complete("NOT-LINKED", id, 0), { found: false });
+  assert.deepEqual(await complete("DEV-A2", id, 0), { found: false }, "another device cannot close this device's command");
+});
+
+await test("a failed enrollment is recorded as failed and keeps any earlier enrolled time", async () => {
+  const id = await queue(ownerA, "enroll_face", "DEV-A1", m1);
+  assert.equal((await ledger("1001")).face_status, "pending");
+  const got = await claim("DEV-A1");
+  assert.equal(got.id, id);
+  const result = await complete("DEV-A1", got.device_cmd_id, -1, "no face detected");
+  assert.equal(result.status, "failed");
+  const row = await ledger("1001");
+  assert.equal(row.face_status, "failed");
+  assert.ok(row.face_enrolled_at, "the earlier success is still on record");
+  assert.equal((await cmdOf(id)).result_detail, "no face detected");
+});
+
+await test("cancelling puts a re-enrollment back to enrolled and only works before the device has it", async () => {
+  const id = await queue(ownerA, "enroll_face", "DEV-A1", m1);
+  await as(ownerA, () => db.query("select public.cancel_biometric_command($1)", [id]));
+  assert.equal((await cmdOf(id)).status, "cancelled");
+  assert.equal((await ledger("1001")).face_status, "enrolled");
+  const id2 = await queue(ownerA, "enroll_face", "DEV-A1", m1);
+  await claim("DEV-A1");
+  await assert.rejects(as(ownerA, () => db.query("select public.cancel_biometric_command($1)", [id2])), /has not picked up/);
+  await assert.rejects(as(ownerB, () => db.query("select public.cancel_biometric_command($1)", [id2])), /not found/i);
+  const sent = await cmdOf(id2);
+  await complete("DEV-A1", sent.device_cmd_id, 0);
+});
+
+await test("an enrollment the device never finishes expires after 10 minutes and unblocks the queue", async () => {
+  const stuck = await queue(ownerA, "enroll_fingerprint", "DEV-A1", m2, 0);
+  const sentCmd = await claim("DEV-A1");
+  assert.equal(sentCmd.id, stuck);
+  const later = await queue(ownerA, "query_user", "DEV-A1", m2);
+  assert.equal(await claim("DEV-A1"), null, "blocked behind the enrollment");
+  await db.query("update biometric_device_commands set sent_at = now() - interval '11 minutes' where id = $1", [stuck]);
+  const next = await claim("DEV-A1");
+  assert.equal(next.id, later, "the queue moves on");
+  assert.equal((await cmdOf(stuck)).status, "expired");
+  assert.equal((await ledger("1002")).fingerprint_status, "failed");
+  await complete("DEV-A1", next.device_cmd_id, 0);
+});
+
+await test("a command nobody collects expires after 24 hours and a pending enrollment reverts", async () => {
+  const id = await queue(ownerA, "enroll_face", "DEV-A1", m2);
+  await db.query("update biometric_device_commands set expires_at = now() - interval '1 minute' where id = $1", [id]);
+  assert.equal(await claim("DEV-A1"), null);
+  assert.equal((await cmdOf(id)).status, "expired");
+  assert.equal((await ledger("1002")).face_status, "none");
+});
+
+await test("an inactive gym or device gets no commands, and a disabled device keeps its queue", async () => {
+  const id = await queue(ownerA, "query_user", "DEV-A1", m1);
+  await db.query("update biometric_integrations set is_enabled = false where id = $1", [intA]);
+  assert.equal(await claim("DEV-A1"), null);
+  await db.query("update biometric_integrations set is_enabled = true where id = $1", [intA]);
+  await db.query("update biometric_devices set status = 'disabled' where serial = 'DEV-A1'");
+  assert.equal(await claim("DEV-A1"), null);
+  await db.query("update biometric_devices set status = 'active' where serial = 'DEV-A1'");
+  assert.equal((await claim("DEV-A1")).id, id);
+  assert.equal(await claim("NOT-LINKED"), null);
+  await complete("DEV-A1", (await cmdOf(id)).device_cmd_id, 0);
+  await assert.rejects(db.query("select public.claim_next_biometric_command('DEV-A1')"), /Not authorized/);
+});
+
+// ── Reading ──
+await test("RLS: the owner reads everything; staff read only their branch's members; other gyms read nothing", async () => {
+  const ownerIds = await as(ownerA, () => rows("select enrollment_id from biometric_enrollment_ids order by 1"));
+  assert.ok(ownerIds.some((r) => r.enrollment_id === "3001"), "owner sees discovered IDs");
+  assert.ok(ownerIds.some((r) => r.enrollment_id === "5000"), "owner sees staff IDs");
+
+  const staff1 = await as(staffA1, () => rows("select enrollment_id, holder from biometric_enrollment_ids"));
+  assert.ok(staff1.length > 0);
+  assert.ok(staff1.every((r) => r.holder === "member"), "no staff or unassigned rows for staff");
+  assert.ok(!staff1.some((r) => r.enrollment_id === "3001"));
+
+  const staff2 = await as(staffA2, () => rows("select member_id from biometric_enrollment_ids"));
+  assert.equal(staff2.length, 0, "branch A2's staff see no branch A1 member");
+
+  assert.equal((await as(ownerB, () => rows("select * from biometric_enrollment_ids"))).length, 1, "gym B sees only its own single ID");
+  assert.equal((await as(ownerB, () => rows("select * from biometric_device_commands"))).length, 0);
+
+  const cmdsStaff = await as(staffA1, () => rows("select kind, member_id from biometric_device_commands"));
+  assert.ok(cmdsStaff.every((r) => r.member_id !== null));
+  assert.equal((await as(staffA1, () => rows("select * from biometric_device_users"))).length, 0, "device users are the owner's");
+  assert.ok((await as(ownerA, () => rows("select * from biometric_device_users"))).length > 0);
+
+  await db.query("update biometric_integrations set is_enabled = false where id = $1", [intA]);
+  assert.equal((await as(ownerA, () => rows("select * from biometric_enrollment_ids"))).length, 0, "hidden while Smart Access is not active");
+  await db.query("update biometric_integrations set is_enabled = true where id = $1", [intA]);
+});
+
+await test("queued commands are audited, status changes are not", async () => {
+  await db.query("delete from audit_log");
+  const id = await queue(ownerA, "query_user", "DEV-A1", m1);
+  assert.equal(await scalar("select count(*)::int from audit_log where table_name = 'biometric_device_commands'"), 1);
+  const got = await claim("DEV-A1");
+  await complete("DEV-A1", got.device_cmd_id, 0);
+  assert.equal(await scalar("select count(*)::int from audit_log where table_name = 'biometric_device_commands'"), 1);
+  assert.equal((await cmdOf(id)).status, "succeeded");
+});
+
+// ── Paste-ready scripts ──
+await test("the paste-ready combined script re-applies cleanly and keeps data", async () => {
+  const before = await scalar("select count(*)::int from biometric_enrollment_ids");
+  const combined = readFileSync("supabase/apply/0122_combined.sql", "utf8");
+  await db.exec(combined);
+  await db.exec(combined);
+  assert.equal(await scalar("select count(*)::int from biometric_enrollment_ids"), before);
+  assert.equal(await scalar("select count(*)::int from pg_policies where tablename = 'biometric_enrollment_ids'"), 1);
+});
+
+const verifySql = readFileSync("supabase/apply/0122_verify.sql", "utf8");
+await test("verify script: every check passes on the final schema", async () => {
+  const failed = (await db.query(verifySql)).rows.filter((r) => r.result !== "PASS").map((r) => r.check_name);
+  assert.deepEqual(failed, []);
+});
+
+await test("verify script: reports FAIL for what is missing, instead of erroring", async () => {
+  const fresh = new PGlite();
+  await fresh.exec("create schema app; create table public.dummy(id int);");
+  const result = (await fresh.query(verifySql)).rows;
+  assert.ok(result.length >= 15);
+  assert.ok(result.every((r) => r.result === "FAIL"));
+});
+
+console.log(`\n${checks} checks passed`);

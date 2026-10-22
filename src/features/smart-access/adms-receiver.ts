@@ -1,11 +1,13 @@
 import { inBatches, punchesToEvents, type IngestEvent } from "./adms-ingest";
 import {
+  admsCommandReply,
   admsEndpoint,
   admsRecordLines,
   admsReply,
   classifyAdmsRequest,
   firmwareFromInfo,
   parseAttlog,
+  parseDeviceCmdResults,
   stripBiometricLines,
 } from "./adms-protocol";
 
@@ -25,7 +27,10 @@ import {
  *     plain "OK" would make it discard them);
  *   - handshakes and polls are always answered normally, so a device that is
  *     not linked yet stays connected;
- *   - no device command is ever sent.
+ *   - a command is sent only when a poll comes from a linked, active device and
+ *     the database hands one back (claim_next_biometric_command, migration
+ *     0122). The command text is built in the database from fixed templates;
+ *     nothing in a request can influence it.
  *
  * Biometric lines (templates, photos) are dropped by content before anything
  * else, whatever table they arrive in. The one log line per request carries
@@ -41,11 +46,19 @@ export type DeviceCheckin =
 
 export type IngestResult = { accepted: number; duplicates: number; failed: number };
 
+export type ClaimedCommand = { deviceCmdId: number; command: string };
+
 export type AdmsDb = {
   /** Records the sighting. Throws when the database cannot be reached. */
   checkin(serial: string, firmware: string | null, advanceCoverage: boolean): Promise<DeviceCheckin>;
   /** Stores one batch of punches. Throws when the database cannot be reached. */
   ingest(integrationId: string, events: IngestEvent[]): Promise<IngestResult>;
+  /** The device's next queued command, or null. Throws when the database cannot be reached. */
+  claimCommand(serial: string): Promise<ClaimedCommand | null>;
+  /** Records a device's result for a command it was sent. */
+  completeCommand(serial: string, deviceCmdId: number, returnCode: number, detail: string): Promise<void>;
+  /** Tells the ledger which enrollment IDs this device holds. */
+  noteIds(serial: string, pins: string[]): Promise<void>;
 };
 
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -126,11 +139,26 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
       entry.accepted = accepted;
       entry.duplicates = duplicates;
       entry.failed = failed;
+      try {
+        // Every ID the device names is taken, whether or not a member holds it
+        // yet, so the allocator never hands it out.
+        await db.noteIds(serial, [...new Set(punches.map((punch) => punch.pin))]);
+      } catch {
+        entry.noteIdsError = true;
+      }
       log(entry);
       return text(reply);
     }
 
     if (kind === "upload") entry.records = admsRecordLines(rawBody).length;
+
+    if (kind === "command-result") {
+      const results = parseDeviceCmdResults(body);
+      entry.results = results.length;
+      for (const result of results) {
+        await db.completeCommand(serial, result.deviceCmdId, result.returnCode, result.detail);
+      }
+    }
 
     if (kind === "handshake" || kind === "command-poll") {
       // A poll proves the device is online, so it also advances attendance
@@ -139,6 +167,14 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
       try {
         const device = await db.checkin(serial, firmware, kind === "command-poll");
         entry.linked = device.linked;
+        if (kind === "command-poll" && device.linked && device.active) {
+          const command = await db.claimCommand(serial);
+          if (command) {
+            entry.commandSent = true;
+            log(entry);
+            return text(admsCommandReply(command.deviceCmdId, command.command));
+          }
+        }
       } catch (error) {
         entry.checkinError = error instanceof Error ? error.message.slice(0, 120) : "unknown";
       }

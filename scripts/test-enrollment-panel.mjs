@@ -1,0 +1,130 @@
+// What the "Device enrollment" panel says and allows (Smart Access Phase 2B).
+// Pure rules only; the database side is scripts/test-biometric-enrollment-db.mjs.
+// Run: node --experimental-strip-types --import ./scripts/test-server-hooks.mjs scripts/test-enrollment-panel.mjs
+import assert from "node:assert/strict";
+import {
+  credentialOfKind,
+  credentialView,
+  EMPTY_ENROLLMENT_PANEL,
+  enrollmentErrorMessage,
+  formatEnrolledDate,
+  needsPolling,
+  parseCredentialStatus,
+  pickDevice,
+} from "@/features/smart-access/enrollment-panel";
+
+let checks = 0;
+function test(name, run) {
+  run();
+  checks++;
+  console.log(`PASS ${name}`);
+}
+
+const TZ = "Asia/Kolkata";
+const view = (key, status, extra = {}) =>
+  credentialView(key, { status, enrolledAt: extra.enrolledAt ?? null }, { canAct: extra.canAct ?? true, timeZone: TZ, commands: extra.commands });
+
+test("not enrolled: offers to enroll, names the credential in the button", () => {
+  const v = view("face", "none");
+  assert.equal(v.headline, "Not enrolled");
+  assert.deepEqual(v.action, { kind: "enroll", label: "Enroll face" });
+  assert.equal(v.busy, false);
+  assert.equal(view("fingerprint", "none").action.label, "Enroll fingerprint");
+});
+
+test("pending: waiting for the device, cancellable only while it is still queued", () => {
+  const withQueued = view("face", "pending", { commands: [{ id: "c1", kind: "enroll_face", status: "queued", credential: "face" }] });
+  assert.equal(withQueued.headline, "Waiting for the device");
+  assert.equal(withQueued.busy, true);
+  assert.equal(withQueued.action, null, "no second request while one is waiting");
+  assert.equal(withQueued.cancelCommandId, "c1");
+  const wrongCredential = view("face", "pending", { commands: [{ id: "c2", kind: "enroll_fingerprint", status: "queued", credential: "fingerprint" }] });
+  assert.equal(wrongCredential.cancelCommandId, null, "another credential's command is not offered");
+});
+
+test("awaiting the device: tells the person to go to it, with advice for that credential, and cannot be cancelled", () => {
+  const face = view("face", "awaiting_device", { commands: [{ id: "c1", kind: "enroll_face", status: "sent", credential: "face" }] });
+  assert.equal(face.headline, "Go to the device");
+  assert.match(face.detail, /Look at the device screen/);
+  assert.equal(face.cancelCommandId, null, "once the device has it, it cannot be withdrawn");
+  assert.equal(face.busy, true);
+  assert.match(view("fingerprint", "awaiting_device").detail, /sensor/);
+});
+
+test("enrolled: shows since when, in the gym's timezone, and offers re-enroll", () => {
+  const v = view("face", "enrolled", { enrolledAt: "2026-10-21T20:00:00Z" });
+  assert.equal(v.headline, "Enrolled");
+  assert.equal(v.detail, "Since 22 Oct 2026", "20:00 UTC is already the 22nd in India");
+  assert.deepEqual(v.action, { kind: "reenroll", label: "Re-enroll face" });
+  assert.equal(v.tone, "ok");
+  assert.equal(view("face", "enrolled").detail, null, "no invented date");
+});
+
+test("failed: says so plainly and offers to try again", () => {
+  const v = view("fingerprint", "failed");
+  assert.equal(v.headline, "Didn't work");
+  assert.deepEqual(v.action, { kind: "retry", label: "Try fingerprint again" });
+  assert.equal(v.tone, "bad");
+});
+
+test("a read-only viewer (trainer, or no usable device) sees the state but no buttons", () => {
+  for (const status of ["none", "pending", "awaiting_device", "enrolled", "failed"]) {
+    const v = view("face", status, { canAct: false, commands: [{ id: "c", kind: "enroll_face", status: "queued", credential: "face" }] });
+    assert.equal(v.action, null, status);
+    assert.equal(v.cancelCommandId, null, status);
+  }
+  assert.equal(view("face", "enrolled", { canAct: false }).headline, "Enrolled");
+});
+
+test("month names are three letters, so September never reads 'Sept'", () => {
+  assert.equal(formatEnrolledDate("2026-09-03T06:00:00Z", TZ), "3 Sep 2026");
+  assert.equal(formatEnrolledDate("not a date", TZ), null);
+  assert.equal(formatEnrolledDate("2026-09-03T06:00:00Z", "Not/AZone"), null);
+});
+
+test("polling runs only while the device owes an answer", () => {
+  const panel = (face, fingerprint) => ({
+    ...EMPTY_ENROLLMENT_PANEL,
+    credentials: { face: { status: face, enrolledAt: null }, fingerprint: { status: fingerprint, enrolledAt: null } },
+  });
+  assert.equal(needsPolling(panel("none", "none")), false);
+  assert.equal(needsPolling(panel("enrolled", "failed")), false);
+  assert.equal(needsPolling(panel("pending", "none")), true);
+  assert.equal(needsPolling(panel("enrolled", "awaiting_device")), true);
+  assert.equal(needsPolling(EMPTY_ENROLLMENT_PANEL), false);
+});
+
+test("device choice: the person's pick, else the member's branch (online first), else the first", () => {
+  const devices = [
+    { id: "a", label: "Other", branchName: "Second", sameBranch: false, online: true },
+    { id: "b", label: "Front door", branchName: "Main", sameBranch: true, online: false },
+    { id: "c", label: "Back door", branchName: "Main", sameBranch: true, online: true },
+  ];
+  assert.equal(pickDevice(devices, null).id, "c", "same branch and online wins");
+  assert.equal(pickDevice(devices, "a").id, "a", "an explicit pick is respected");
+  assert.equal(pickDevice(devices, "gone").id, "c", "a pick that is no longer offered is ignored");
+  assert.equal(pickDevice(devices.slice(0, 2), null).id, "b", "same branch beats online elsewhere");
+  assert.equal(pickDevice(devices.slice(0, 1), null).id, "a", "another branch's device when it is all there is");
+  assert.equal(pickDevice([], null), null);
+});
+
+test("errors: the database's own wording for known cases, a generic line for everything else", () => {
+  assert.equal(enrollmentErrorMessage({ code: "23505", message: "That is already waiting for the device." }), "That is already waiting for the device.");
+  assert.equal(enrollmentErrorMessage({ code: "42501", message: "You cannot enroll this member." }), "You cannot enroll this member.");
+  const generic = "Couldn't send that to the device. Please try again.";
+  assert.equal(enrollmentErrorMessage({ code: "PGRST301", message: "JWT expired" }), generic, "an API error is never shown raw");
+  assert.equal(enrollmentErrorMessage({ code: "42501" }), generic);
+  assert.equal(enrollmentErrorMessage({ code: "22023", message: "x".repeat(300) }), generic);
+  assert.equal(enrollmentErrorMessage(null), generic);
+});
+
+test("statuses and command kinds are parsed defensively", () => {
+  assert.equal(parseCredentialStatus("enrolled"), "enrolled");
+  assert.equal(parseCredentialStatus("something new"), "none");
+  assert.equal(parseCredentialStatus(null), "none");
+  assert.equal(credentialOfKind("enroll_face"), "face");
+  assert.equal(credentialOfKind("enroll_fingerprint"), "fingerprint");
+  assert.equal(credentialOfKind("upsert_user"), null);
+});
+
+console.log(`\n${checks} enrollment panel checks passed`);

@@ -417,8 +417,9 @@ Done and on `dev` (not yet committed at the time of writing):
 - **1034** (AdminMyFitdesk): `admin_list_unclaimed_biometric_devices`,
   `admin_list_biometric_devices`, `admin_link_biometric_device`,
   `admin_update_biometric_device`, `admin_unlink_biometric_device`. **No admin
-  screen yet**, so a serial is linked by calling the function from the SQL Editor
-  as a platform admin.
+  screen yet**, and the functions cannot be called from the SQL Editor (no signed-in
+  user, so "Not authorized"): until the screen exists, a serial is linked by inserting
+  the `biometric_devices` row directly, which skips the admin audit entry.
 - **Receiver** ingests ATTLOG for a linked device whose gym has Smart Access
   active (device enabled, integration enabled + verified, entitled). Punch times
   are read in the linked branch's timezone; state 0 = check in, 1 = check out,
@@ -449,7 +450,7 @@ stay open and block "Phase 1 verified", not Phase 2 code):
 | P1-b | Push `dev` so the new receiver is on `dev.myfitdesk.app` | Owner's go-ahead | The committed code is local only |
 | P1-c | Relay biometric filter (drop `TMP=`/`BIOPHOTO=`/`Content=` lines by content) | Code | The receiver already filters; this is the second layer |
 | P1-d | Relay "front desk" (Durable Object flag, heartbeat to the app) | Code + owner (Cloudflare plan) | Without a heartbeat forwarded every few minutes, coverage stops advancing |
-| P1-e | Admin screen: link, unlink, relabel a serial; list unclaimed | Code (AdminMyFitdesk, 1034 is applied) | Until then, link from the SQL Editor |
+| P1-e | Admin screen: link, unlink, relabel a serial; list unclaimed | Code (AdminMyFitdesk, 1034 is applied) | Until then, insert the `biometric_devices` row directly in the SQL Editor: the 1034 functions need a signed-in platform admin, and the Editor has no signed-in user, so they answer Not authorized |
 | P1-f | Gym's read-only device list on the Smart Access page | Code | Owner-only, last seen |
 | P1-g | Real-device check: point the device at `push.myfitdesk.app`, punch, see it in 9001's calendar; confirm the device retries cleanly after 503 | Owner + device | Depends on P1-a, P1-b |
 | P1-h | 0121 and 1034 on prod | Owner approval | Applied to dev only |
@@ -458,6 +459,117 @@ Known limits: a serial is the only thing a device proves, so anyone who knows a
 linked serial can post punches for it (the relay and, later, per-device secrets are
 the mitigation). Every punch creates one `biometric_sync_jobs` row; add retention
 if that grows.
+
+## Phase 2 status (2026-10-22): enrollment IDs, the command queue and the Member Details panel
+
+**2A (backend)** and **2B (Member Details panel)** are both written and tested.
+**0122** is tested on Postgres (PGlite, 33 checks) but **not yet applied
+anywhere**; until it is, the panel reads as empty and nothing breaks.
+
+- **The ledger** (`biometric_enrollment_ids`) holds EVERY enrollment ID at a gym:
+  who holds it (member / staff / nobody), where it came from (`allocated` by
+  MyFitDesk, `manual` typed by an owner, `discovered` seen on the device), the
+  device it was allocated for, and the status of the holder's face, fingerprint
+  and card. An ID is never deleted or reused: unlinking a person does not remove
+  them from the device. `biometric_device_users` records which devices are known
+  to hold which ID. Existing member and staff mappings are backfilled, and
+  triggers keep the ledger in step with both mapping tables from then on.
+- **Allocation** (`allocate_biometric_enrollment(member, device)`): the lowest
+  free number at or above the gym's `enrollment_id_floor` (default 1001) that no
+  ledger row holds, so a far-off manual ID such as 9001 does not push the
+  numbering. Idempotent. Serialised per gym. Owner or staff of the member's branch.
+- **How the ledger learns about users MyFitDesk did not create:** every ATTLOG
+  upload calls `biometric_note_device_ids` with the IDs in it, recorded as
+  `discovered`. So the allocator can never hand out an ID the device has already
+  shown us. A device user who has never punched is still invisible. **Before the
+  first real enroll, read the device's user list once (or enter its IDs by hand)
+  and treat any gap as a risk.**
+- **Devices are addressed by id, never by serial, in anything a gym user calls**
+  (`allocate_biometric_enrollment(member, device_id)`,
+  `queue_biometric_command(kind, device_id, member, finger)`), because staff cannot
+  read `biometric_devices` and serials are the owner's. `list_member_devices(member)`
+  returns the devices a person may use (id, label, branch, same-branch, online),
+  never a serial: the owner sees every device of the gym, staff only their own
+  branches', trainers and other gyms none. An unnamed device is labelled
+  "Device " plus the last four characters of its serial.
+- **The first enrollment on a device creates the user first.** When the ID was
+  allocated by MyFitDesk and the device is not yet known to hold it,
+  `queue_biometric_command` queues `upsert_user` before the enrollment (once, never
+  duplicated), and the queue runs them in order (`order by created_at,
+  device_cmd_id`, since both rows share a transaction timestamp). A manually
+  typed ID is enrolled directly, because that person already exists on the device.
+- **Command queue** (`queue_biometric_command`): kinds `info`, `query_user`,
+  `upsert_user`, `enroll_face`, `enroll_fingerprint`. The command text is
+  built inside the database from fixed templates (the shapes proven on the test
+  device), from a validated ID and a name reduced to letters, digits, space and
+  `.'-` (24 characters), so a member's name cannot add a field or a command. A
+  client cannot supply command text. `upsert_user` blanks card, password and
+  validity, so it is refused for any ID not allocated by MyFitDesk. **There is no
+  delete kind yet:** deleting needs the before/after count check, which needs the
+  format of the device's INFO reply. Queue an `info` command (owner only) and
+  read `result_detail` of the finished row to capture it.
+- **Delivery:** a poll from a linked, active device gets the oldest queued command
+  as `C:<id>:<command>`; one outstanding command per device. A sent command the
+  device never answers expires (10 minutes for enrollment, 2 for the rest) and
+  the credential shows failed; a queued one expires after 24 hours. The device's
+  `devicecmd` result closes the row (`Return=0` = success) and sets the
+  credential to enrolled with a time. Polls still arrive at Vercel every 60
+  seconds until the relay's front desk exists (P1-d), so an enrollment starts up
+  to 60 seconds after the button is pressed.
+- **Access:** members' ledger rows and commands are readable with the member
+  (branch scope applies); staff, unassigned and discovered rows are the owner's;
+  all reads need Smart Access active. Nothing is writable by a client directly.
+  `npm run test:smart-access` runs the new `scripts/test-biometric-enrollment-db.mjs`.
+- **Receiver:** a poll from a linked, active device now carries its queued
+  command (`C:<id>:<command>`), `devicecmd` results close the row (a database
+  error answers 503 so the device reports again), and every ATTLOG records the IDs
+  it names in the ledger (best effort). A failure while claiming a command never
+  breaks a poll. 36 receiver checks.
+
+### 2B: the "Device enrollment" panel
+
+`features/smart-access/components/DeviceEnrollmentSection.tsx`, on Member Details
+above Attendance, shown only when Smart Access is active.
+
+- **Face and fingerprint rows, icon-only buttons** (each carries its action as
+  its accessible name and tooltip: Enroll, Re-enroll, Try again, Cancel); the
+  words are the status line beside them: Not enrolled / Waiting for the device /
+  **Go to the device** / Enrolled (since a date in the branch's timezone) / Didn't
+  work. Card is not shown: card enrollment is untested (no test card).
+- **Re-enroll asks first** (`ConfirmSheet`), because the enroll command overwrites
+  what the device holds. A first enrollment, a retry and a cancel do not.
+- **Cancel exists only while the command is still queued.** Once the device has
+  it, it times out after 10 minutes instead.
+- **A device picker appears only when the person can use more than one**; the
+  default is the member's own branch's device (online first). An offline device
+  gets a note that enrollment starts when it reconnects; a branch with no linked
+  device says so and offers no buttons.
+- **Trainers see where enrollment stands but get no buttons.** Owners and staff
+  get them; the actions refuse a trainer, run the billing write guard, and
+  rate-limit to 30 requests a minute per gym.
+- **The panel keeps itself current:** while a credential is pending or at the
+  device, it asks the server every 4 seconds (visible tab only, one request at a
+  time) and stops when nothing is outstanding. The actions return the fresh
+  panel, and **deliberately do not call `revalidatePath`**, which would re-render
+  the whole member page on every poll.
+- **Pure rules** (wording, who can act, polling, device choice, which database
+  errors are shown to people) are in `enrollment-panel.ts`, tested by
+  `scripts/test-enrollment-panel.mjs` (11 checks, mutation-checked). Raw API
+  errors are never shown; only the database's own wording for the cases it words.
+- **Verified in headless Chrome over CDP** against a throwaway preview page with a
+  fake device (since deleted): press Enroll face, then Waiting for the device
+  (with Cancel), Go to the device, Enrolled with the ID in the heading, with no
+  reload; re-enroll opens the confirmation; no horizontal overflow at 390 or 1280
+  px; no console errors. Icon buttons are the app's standard 38px (the shared
+  `IconButton`), not 44px.
+- **Not verified:** a signed-in session against a real database (placeholder
+  Supabase credentials here), and anything against the real device.
+
+**Still to do:** apply 0122 and verify it; point the device at the receiver and
+run `info` and a test enroll on the real device (P1-a and P1-b first); a safe
+delete (needs the INFO reply format); the "device rebuild" push (2.6); card
+enrollment; the Edit Member field still lets an owner type an existing ID, which
+the ledger records as `manual`.
 
 ## Plan for live eSSL
 

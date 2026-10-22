@@ -3,6 +3,7 @@
 // Run: npm run test:adms
 import assert from "node:assert/strict";
 import {
+  admsCommandReply,
   admsEndpoint,
   admsHandshakeReply,
   admsReply,
@@ -10,6 +11,7 @@ import {
   firmwareFromInfo,
   isBiometricLine,
   parseAttlog,
+  parseDeviceCmdResults,
   stripBiometricLines,
 } from "@/features/smart-access/adms-protocol";
 import { inBatches, punchesToEvents, punchType } from "@/features/smart-access/adms-ingest";
@@ -136,7 +138,7 @@ await test("batches never exceed 1000 events", () => {
 
 // ── The request handler, with a fake database ──
 function fakeDb(overrides = {}) {
-  const calls = { checkin: [], ingest: [] };
+  const calls = { checkin: [], ingest: [], claim: [], complete: [], noteIds: [] };
   return {
     calls,
     async checkin(serial, firmware, advance) {
@@ -148,6 +150,18 @@ function fakeDb(overrides = {}) {
       calls.ingest.push({ integrationId, events });
       if (overrides.ingest) return overrides.ingest(integrationId, events);
       return { accepted: events.length, duplicates: 0, failed: 0 };
+    },
+    async claimCommand(serial) {
+      calls.claim.push(serial);
+      return overrides.claim ? overrides.claim(serial) : null;
+    },
+    async completeCommand(serial, id, code, detail) {
+      calls.complete.push({ serial, id, code, detail });
+      if (overrides.complete) await overrides.complete(serial, id, code, detail);
+    },
+    async noteIds(serial, pins) {
+      calls.noteIds.push({ serial, pins });
+      if (overrides.note) await overrides.note(serial, pins);
     },
   };
 }
@@ -297,6 +311,88 @@ await test("handler: an oversized declared body is refused before reading", asyn
   const { result } = await run(request, db);
   assert.equal(result.status, 413);
   assert.equal(db.calls.checkin.length, 0);
+});
+
+await test("a command reply has the form C:<id>:<command> and one line", () => {
+  assert.equal(admsCommandReply(12, "INFO"), "C:12:INFO\n");
+  assert.equal(admsCommandReply(7, "ENROLL_BIO TYPE=9\tNO=0\tPIN=1001"), "C:7:ENROLL_BIO TYPE=9\tNO=0\tPIN=1001\n");
+});
+
+await test("devicecmd bodies parse into id, return code and the line; junk is skipped", () => {
+  const results = parseDeviceCmdResults("ID=12&Return=0&CMD=ENROLL_BIO\nID=13&Return=-1&CMD=INFO\nID=x&Return=0\nID=14\nnonsense\n");
+  assert.deepEqual(results, [
+    { deviceCmdId: 12, returnCode: 0, detail: "ID=12&Return=0&CMD=ENROLL_BIO" },
+    { deviceCmdId: 13, returnCode: -1, detail: "ID=13&Return=-1&CMD=INFO" },
+  ]);
+});
+
+await test("handler: a poll from a linked, active device carries its queued command", async () => {
+  const db = fakeDb({ claim: async () => ({ deviceCmdId: 7, command: "INFO" }) });
+  const { result, lines } = await run(new Request(`${BASE}/iclock/getrequest.aspx?SN=${SN}`), db);
+  assert.equal(await result.text(), "C:7:INFO\n");
+  assert.deepEqual(db.calls.claim, [SN]);
+  assert.equal(logEntry(lines).commandSent, true);
+  assert.equal(lines.length, 1);
+});
+
+await test("handler: a poll with nothing queued is a plain OK", async () => {
+  const { result } = await run(new Request(`${BASE}/iclock/getrequest.aspx?SN=${SN}`), fakeDb());
+  assert.equal(await result.text(), "OK");
+});
+
+await test("handler: no command is ever claimed for an unlinked or inactive device, or on a handshake", async () => {
+  const unlinked = fakeDb({ checkin: async () => ({ linked: false }), claim: async () => ({ deviceCmdId: 1, command: "INFO" }) });
+  assert.equal(await (await run(new Request(`${BASE}/iclock/getrequest.aspx?SN=${SN}`), unlinked)).result.text(), "OK");
+  const inactive = fakeDb({ checkin: async () => ({ linked: true, integrationId: "i", timezone: "Asia/Kolkata", active: false }), claim: async () => ({ deviceCmdId: 1, command: "INFO" }) });
+  assert.equal(await (await run(new Request(`${BASE}/iclock/getrequest.aspx?SN=${SN}`), inactive)).result.text(), "OK");
+  const handshake = fakeDb({ claim: async () => ({ deviceCmdId: 1, command: "INFO" }) });
+  await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&options=all`), handshake);
+  assert.equal(unlinked.calls.claim.length + inactive.calls.claim.length + handshake.calls.claim.length, 0);
+});
+
+await test("handler: a failure while claiming a command never breaks the poll", async () => {
+  const db = fakeDb({ claim: async () => { throw new Error("function does not exist"); } });
+  const { result } = await run(new Request(`${BASE}/iclock/getrequest.aspx?SN=${SN}`), db);
+  assert.equal(result.status, 200);
+  assert.equal(await result.text(), "OK");
+});
+
+await test("handler: results the device reports are recorded, one per line", async () => {
+  const db = fakeDb();
+  const body = "ID=12&Return=0&CMD=ENROLL_BIO\nID=13&Return=-2&CMD=INFO\n";
+  const { result, lines } = await run(new Request(`${BASE}/iclock/devicecmd.aspx?SN=${SN}`, { method: "POST", body }), db);
+  assert.equal(await result.text(), "OK");
+  assert.deepEqual(db.calls.complete.map((c) => [c.serial, c.id, c.code]), [[SN, 12, 0], [SN, 13, -2]]);
+  assert.equal(logEntry(lines).results, 2);
+});
+
+await test("handler: a biometric line inside a result is never recorded or logged", async () => {
+  const db = fakeDb();
+  const body = "ID=12&Return=0&CMD=DATA\nTYPE=9\tPIN=9001\tTMP=SECRETTEMPLATE\n";
+  const { lines } = await run(new Request(`${BASE}/iclock/devicecmd.aspx?SN=${SN}`, { method: "POST", body }), db);
+  assert.equal(db.calls.complete.length, 1);
+  assert.ok(!JSON.stringify(db.calls.complete).includes("SECRETTEMPLATE"));
+  assert.ok(!lines[0].includes("SECRETTEMPLATE"));
+});
+
+await test("handler: a database failure while recording a result is a 503 so the device reports again", async () => {
+  const db = fakeDb({ complete: async () => { throw new Error("db down"); } });
+  const { result } = await run(new Request(`${BASE}/iclock/devicecmd.aspx?SN=${SN}`, { method: "POST", body: "ID=1&Return=0" }), db);
+  assert.equal(result.status, 503);
+});
+
+await test("handler: after punches are stored, the IDs seen are noted once each; a failure there changes nothing", async () => {
+  const db = fakeDb();
+  await run(attlogRequest(ATTLOG), db);
+  assert.deepEqual(db.calls.noteIds, [{ serial: SN, pins: ["9001"] }]);
+  const failing = fakeDb({ note: async () => { throw new Error("db down"); } });
+  const { result, lines } = await run(attlogRequest(ATTLOG), failing);
+  assert.equal(result.status, 200);
+  assert.equal(await result.text(), "OK: 2");
+  assert.equal(logEntry(lines).noteIdsError, true);
+  const refused = fakeDb({ checkin: async () => ({ linked: false }) });
+  await run(attlogRequest(ATTLOG), refused);
+  assert.equal(refused.calls.noteIds.length, 0, "nothing is noted for a device that is not linked");
 });
 
 console.log(`\n${checks} ADMS receiver checks passed`);

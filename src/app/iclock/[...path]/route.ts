@@ -38,6 +38,25 @@ function serviceDb(): AdmsDb {
       if (error) throw new Error(error.message);
       return { accepted: data.accepted, duplicates: data.duplicates, failed: data.failed };
     },
+    async claimCommand(serial) {
+      const { data, error } = await supabase.rpc("claim_next_biometric_command", { p_serial: serial });
+      if (error) throw new Error(error.message);
+      if (!data) return null;
+      return { deviceCmdId: data.device_cmd_id, command: data.command };
+    },
+    async completeCommand(serial, deviceCmdId, returnCode, detail) {
+      const { error } = await supabase.rpc("complete_biometric_command", {
+        p_serial: serial,
+        p_device_cmd_id: deviceCmdId,
+        p_return_code: returnCode,
+        p_detail: detail,
+      });
+      if (error) throw new Error(error.message);
+    },
+    async noteIds(serial, pins) {
+      const { error } = await supabase.rpc("biometric_note_device_ids", { p_serial: serial, p_pins: pins });
+      if (error) throw new Error(error.message);
+    },
   };
 }
 

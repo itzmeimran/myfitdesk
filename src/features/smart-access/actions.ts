@@ -7,8 +7,16 @@ import { billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { buildAttendance, resolveAttendanceRange, type AttendanceResult } from "./attendance-calendar";
+import { checkRateLimit } from "@/core/rate-limit";
 import { enrollmentConflictMessage, normalizeEnrollmentId } from "./enrollment";
-import { getSmartAccessState, listStaffPunchesForDay, loadMemberAttendanceInputs, type StaffDayPunches } from "./queries";
+import { enrollmentErrorMessage, type CredentialKey, type EnrollmentPanelData } from "./enrollment-panel";
+import {
+  getMemberEnrollmentPanel,
+  getSmartAccessState,
+  listStaffPunchesForDay,
+  loadMemberAttendanceInputs,
+  type StaffDayPunches,
+} from "./queries";
 
 export type SmartAccessRequestState = { error: string | null; ok?: boolean };
 
@@ -98,6 +106,67 @@ export async function unlinkMemberEnrollment(memberId: string): Promise<{ error:
   if (!count) return { error: "There was no enrollment ID to unlink." };
   revalidatePath(`/dashboard/members/${memberId}`);
   return { error: null };
+}
+
+export type EnrollmentPanelResult = { error: string | null; panel?: EnrollmentPanelData };
+
+/** Fresh panel data, for the panel's own polling while a device owes an answer. */
+export async function getMemberEnrollmentPanelAction(memberId: string): Promise<EnrollmentPanelResult> {
+  if (!z.string().uuid().safeParse(memberId).success) return { error: "Member not found." };
+  await getSessionContext();
+  const supabase = await createClient();
+  return { error: null, panel: await getMemberEnrollmentPanel(supabase, memberId) };
+}
+
+const enrollRequestSchema = z.object({
+  memberId: z.string().uuid(),
+  credential: z.enum(["face", "fingerprint"]),
+  deviceId: z.string().uuid(),
+});
+
+/**
+ * Asks a device to enroll a member's face or fingerprint. The database builds
+ * the device command itself (nothing here can supply one), allocates the
+ * member an enrollment ID the first time, and creates the user on the device
+ * first when it does not hold them yet.
+ */
+export async function requestMemberEnrollment(
+  memberId: string,
+  credential: CredentialKey,
+  deviceId: string,
+): Promise<EnrollmentPanelResult> {
+  const parsed = enrollRequestSchema.safeParse({ memberId, credential, deviceId });
+  if (!parsed.success) return { error: "Choose a device and try again." };
+  const ctx = await getSessionContext();
+  if (ctx.role === "trainer") return { error: "Only owners and staff can enroll members." };
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+  if (!(await checkRateLimit(`enroll:${ctx.organization.id}`, 30, 60_000))) {
+    return { error: "That's a lot of requests. Wait a minute and try again." };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("queue_biometric_command", {
+    p_kind: parsed.data.credential === "face" ? "enroll_face" : "enroll_fingerprint",
+    p_device_id: parsed.data.deviceId,
+    p_member_id: parsed.data.memberId,
+    p_finger_id: 0,
+  });
+  if (error) return { error: enrollmentErrorMessage(error) };
+  return { error: null, panel: await getMemberEnrollmentPanel(supabase, parsed.data.memberId) };
+}
+
+/** Withdraws an enrollment the device has not picked up yet. */
+export async function cancelMemberEnrollment(memberId: string, commandId: string): Promise<EnrollmentPanelResult> {
+  if (!z.string().uuid().safeParse(memberId).success || !z.string().uuid().safeParse(commandId).success) {
+    return { error: "Command not found." };
+  }
+  const ctx = await getSessionContext();
+  if (ctx.role === "trainer") return { error: "Only owners and staff can change enrollments." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("cancel_biometric_command", { p_command_id: commandId });
+  if (error) return { error: enrollmentErrorMessage(error) };
+  return { error: null, panel: await getMemberEnrollmentPanel(supabase, memberId) };
 }
 
 export type MemberAttendanceResult = { error: string | null; attendance?: AttendanceResult; todayIso?: string };

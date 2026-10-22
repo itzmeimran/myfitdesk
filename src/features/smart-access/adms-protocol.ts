@@ -127,6 +127,38 @@ export function parseAttlog(body: string): AdmsPunch[] {
   return punches;
 }
 
+/**
+ * A command for the device, in the form it expects in a poll reply:
+ * "C:<id>:<command>". Only ever built from a command row the database handed
+ * back, never from anything in the request.
+ */
+export function admsCommandReply(deviceCmdId: number, command: string): string {
+  return `C:${deviceCmdId}:${command}\n`;
+}
+
+export type AdmsCommandResult = { deviceCmdId: number; returnCode: number; detail: string };
+
+/**
+ * Parses a POST /iclock/devicecmd body: one "ID=<n>&Return=<code>&CMD=<kind>"
+ * line per finished command. Lines without a numeric ID and Return are skipped.
+ * The detail kept is the line itself, which carries no personal data.
+ */
+export function parseDeviceCmdResults(body: string): AdmsCommandResult[] {
+  const results: AdmsCommandResult[] = [];
+  for (const line of admsRecordLines(body)) {
+    const fields = new Map<string, string>();
+    for (const part of line.split("&")) {
+      const eq = part.indexOf("=");
+      if (eq > 0) fields.set(part.slice(0, eq).trim().toUpperCase(), part.slice(eq + 1).trim());
+    }
+    const id = fields.get("ID");
+    const code = fields.get("RETURN");
+    if (!id || !/^\d{1,15}$/.test(id) || !code || !/^-?\d{1,9}$/.test(code)) continue;
+    results.push({ deviceCmdId: Number(id), returnCode: Number(code), detail: line.slice(0, 300) });
+  }
+  return results;
+}
+
 /** The reply a device expects for each kind of request. Never contains a command. */
 export function admsReply(kind: AdmsKind, serial: string, body: string, pollSeconds?: number): string {
   if (kind === "handshake") return admsHandshakeReply(serial, pollSeconds);
