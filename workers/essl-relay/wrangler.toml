@@ -10,6 +10,18 @@ workers_dev = false
 
 routes = [{ pattern = "push.myfitdesk.app", custom_domain = true }]
 
+# The front desk (src/desk.ts): one Durable Object per device serial. SQLite-backed, which
+# the free plan allows. After deploying, set the shared secret (the same value goes into the
+# app's Vault as 'essl_desk_secret'):
+#   npx wrangler secret put DESK_SECRET
+[[durable_objects.bindings]]
+name = "DESK"
+class_name = "DeviceDesk"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["DeviceDesk"]
+
 [vars]
 # The /iclock receiver is on dev only until it is merged to main; switch to
 # "https://www.myfitdesk.app" then and delete the bypass secret.

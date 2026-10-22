@@ -413,6 +413,51 @@ These are estimates. Measure after Phase 1 with
   account, which is roughly 11 devices polling every 10s. The paid Workers plan
   (about $5/month at 2026 prices) covers hundreds of gyms.
 
+## The front desk: built (2026-10-22, 0128)
+
+**What it does.** The relay answers a device's routine check-in ("anything for me?") itself with `OK`
+and only forwards one to the app when there is work for that device, plus once a minute as a heartbeat
+(so the app still sees the device online and attendance coverage keeps moving). With routine check-ins
+free, the receiver tells a device that arrives through the relay to check in every 3 seconds
+(`Delay=3`, only when the relay sends `x-essl-front-desk: 1`; reached any other way it stays 60), so a
+queued command reaches the device in about 1 to 3 seconds instead of up to a minute.
+
+**Parts.**
+- `workers/essl-relay/src/desk.ts`: `DeviceDesk`, one Durable Object per serial (SQLite-backed so the
+  free plan allows it) holding `hasWork` and a `version`. No Cloudflare import, so it runs under Node
+  in the tests. `hasWork` is set by a signal or by a device's command result, cleared when a forwarded
+  check-in comes back `OK` with no newer signal (the version stops a signal that lands mid-answer being
+  lost) and stays set while the app keeps handing over commands (`C:…` replies).
+- `workers/essl-relay/src/index.ts`: routine `getrequest` polls go through the desk; everything else
+  (punches, handshakes, results, other uploads) is forwarded as before. If the desk cannot be reached the
+  check-in is forwarded, never dropped. `POST /_desk/signal` with header `x-desk-secret` raises the flag;
+  it returns 404 unless `DESK` and `DESK_SECRET` are configured, compares the secret in constant time and
+  only accepts a valid serial.
+- **0128** `app.signal_device_desk()`: an after-insert trigger on `biometric_device_commands`. For every
+  queued command it posts `{"serial": …}` to `<essl_desk_url>/_desk/signal` through `pg_net`, secret from
+  Vault (`essl_desk_secret`). Best effort: with the secrets missing, pg_net absent or the relay down it does
+  nothing and never fails the insert, and the heartbeat hands the command over as slowly as before.
+  Doing it in the database covers every way a command is queued.
+- Receiver: `FRONT_DESK_POLL_SECONDS = 3`.
+
+**Deploy (owner).**
+1. Make one secret and use the same value in both places:
+   `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`.
+2. From `workers/essl-relay`: `npx wrangler secret put DESK_SECRET`, then `npx wrangler deploy` (the Durable Object
+   migration `v1` creates `DeviceDesk`).
+3. Dev SQL Editor: `select vault.create_secret('<secret>', 'essl_desk_secret');` and
+   `select vault.create_secret('https://push.myfitdesk.app', 'essl_desk_url');`. To change one later use
+   `vault.update_secret`, not a second `create_secret`.
+4. Apply `supabase/apply/0128_combined.sql`, run `supabase/apply/0128_verify.sql` (the last two rows need step 3).
+5. **Restart the device.** The new `Delay` is only read at its handshake.
+
+**Cost.** Every check-in is a Worker request and a Durable Object request. At 3 s that is about 28,800 a day
+per device each; the free plans allow about 100,000 a day, so roughly 3 devices. Beyond that use the Workers
+Paid plan (about $5 a month). A device offline for a day costs nothing.
+
+**Not verified on the real device:** that this firmware honours `Delay=3` (the idle gaps in the log were
+irregular, 4 to 60 seconds, so measure after restarting it), and the whole path (signal, desk, command).
+
 ## Phase 1 status (2026-10-21)
 
 Done and on `dev` (not yet committed at the time of writing):
@@ -458,7 +503,7 @@ stay open and block "Phase 1 verified", not Phase 2 code):
 | P1-a | **DONE 2026-10-22.** Deploy the relay to Cloudflare (`push.myfitdesk.app`) | Owner (Cloudflare + Vercel logins) | DNS has a `*` wildcard to Vercel; a Worker custom domain for `push` overrides it. Then `wrangler secret put VERCEL_PROTECTION_BYPASS` while upstream is dev, and turn off Always Use HTTPS for the name |
 | P1-b | **DONE 2026-10-22** (`339dfa6`). Push `dev` so the new receiver is on `dev.myfitdesk.app` | Owner's go-ahead | The committed code is local only |
 | P1-c | Relay biometric filter (drop `TMP=`/`BIOPHOTO=`/`Content=` lines by content). Still pending 2026-10-22: the deployed relay drops uploads by table name only | Code | The receiver already filters; this is the second layer. Redeploy the relay afterwards |
-| P1-d | Relay "front desk" (Durable Object flag, heartbeat to the app) | Code + owner (Cloudflare plan) | Without a heartbeat forwarded every few minutes, coverage stops advancing |
+| P1-d | **BUILT 2026-10-22, needs deploying** (see "The front desk: built"). Relay "front desk" (Durable Object flag, heartbeat to the app) | Code + owner (secret, Vault, deploy, restart the device) | The heartbeat is forwarded once a minute so coverage keeps advancing |
 | P1-e | **DONE 2026-10-22: 0123 and 1035 applied to dev and verified (12/12 PASS); admin app pushed to main.** Not yet clicked through as a signed-in admin. Admin screen: add a device to a gym, edit its serial with a reason, rename/move, disable, unlink, per-device history, and a list of devices waiting to be linked | Code (AdminMyFitdesk) + owner (apply 0123, 1035; deploy the admin app) | Until then, insert the `biometric_devices` row directly in the SQL Editor: the 1034 functions need a signed-in platform admin, and the Editor has no signed-in user, so they answer Not authorized |
 | P1-f | Gym's read-only device list on the Smart Access page. Still pending 2026-10-22: the page shows the integration name only | Code | Owner-only, last seen |
 | P1-g | Real-device check: link the test serial on dev (admin screen), point the device at `push.myfitdesk.app`, punch, see it in 9001's calendar; confirm the device retries cleanly after 503 | Owner + device | P1-a and P1-b are done, so this is unblocked |
@@ -727,7 +772,7 @@ There is no `USER PIN=… Name=…` line when staff add someone in the menu.
 
 7. **Reading ahead (0127).** When a member's panel opens with no number yet, it calls `prepare_device_for_enrollment`, which queues one `sync_users` read unless the device was read in the last 12 hours or one is already waiting. So the read is done before anyone presses enroll, and it never goes stale for long. The panel's retry is every 10 seconds (up to 18 times).
 
-**Where the time goes.** The device only ever calls us; we cannot push to it. Every command waits for its next poll (4 to 60 seconds, it backs off when idle), then about 12 to 14 seconds for the device to run it and report back, and a first enrollment is up to three commands in a row (read the users, create the user, start the scan). The floor is the device's poll interval, not the web side. Getting to one or two seconds needs the "front desk" in the Cloudflare relay (it answers idle polls itself and only forwards when work is queued) plus a short `Delay`; that is not built.
+**Where the time goes.** The device only ever calls us; we cannot push to it. Every command waits for its next poll (4 to 60 seconds, it backs off when idle), then about 12 to 14 seconds for the device to run it and report back, and a first enrollment is up to three commands in a row (read the users, create the user, start the scan). The floor is the device's poll interval, not the web side. Getting to one or two seconds needs the "front desk" in the Cloudflare relay (it answers idle polls itself and only forwards when work is queued) plus a short `Delay`; that is built (0128 and `workers/essl-relay`, see "The front desk: built") and needs deploying.
 
 **Residual risk, stated plainly.** Someone adding a user on the device within the few minutes
 before its operation log reaches us, who is given the same number MyFitDesk allocates, would be

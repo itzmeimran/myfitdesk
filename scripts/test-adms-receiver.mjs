@@ -484,4 +484,13 @@ await test("handler: an OPERLOG that names a new user records the ID without any
   assert.equal(quiet.calls.noteIds.length, 0, "no ID, no database call");
 });
 
+await test("handler: the handshake tells the device to check in every 3 s behind the front desk, and every 60 s otherwise", async () => {
+  const plain = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&options=all`), fakeDb());
+  assert.match(await plain.result.text(), /\nDelay=60\n/);
+  const behind = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&options=all`, { headers: { "x-essl-front-desk": "1" } }), fakeDb());
+  assert.match(await behind.result.text(), /\nDelay=3\n/);
+  const spoof = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&options=all`, { headers: { "x-essl-front-desk": "yes" } }), fakeDb());
+  assert.match(await spoof.result.text(), /\nDelay=60\n/);
+});
+
 console.log(`\n${checks} ADMS receiver checks passed`);

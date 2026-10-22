@@ -1,4 +1,7 @@
 import { admsEndpoint, classifyAdmsRequest } from "../../../src/features/smart-access/adms-protocol";
+import { DeviceDesk, deskClient, type Desk } from "./desk";
+
+export { DeviceDesk };
 
 /**
  * eSSL ADMS relay (Cloudflare Worker, served at push.myfitdesk.app).
@@ -10,8 +13,12 @@ import { admsEndpoint, classifyAdmsRequest } from "../../../src/features/smart-a
  * request and forwards it unchanged over HTTPS to the app's /iclock receiver,
  * then hands the reply back.
  *
- * It stores nothing and makes no decisions about attendance. It does three
- * things on its own:
+ * It makes no decisions about attendance. It does these on its own:
+ *   - the FRONT DESK (src/desk.ts): when the app has nothing queued for a device, a routine
+ *     check-in is answered "OK" here and never reaches the app. A check-in is forwarded when
+ *     the app has announced work for that device (see /_desk/signal below) and, whatever
+ *     happens, once a minute as a heartbeat. That is what lets a device call every few
+ *     seconds, so a command reaches it in a second or two, without using the app's CPU;
  *   - refuses anything that isn't GET/POST /iclock/<endpoint> with a valid
  *     serial, so junk never costs an app invocation;
  *   - never forwards face/fingerprint/photo uploads: it answers "OK" so the
@@ -25,6 +32,10 @@ export type Env = {
   UPSTREAM_ORIGIN: string;
   /** Vercel "Protection Bypass for Automation" secret, only needed for a protected (dev) upstream. */
   VERCEL_PROTECTION_BYPASS?: string;
+  /** The Durable Object namespace of the front desk. Without it the relay forwards everything, as before. */
+  DESK?: { idFromName(name: string): unknown; get(id: unknown): { fetch(input: string, init?: RequestInit): Promise<Response> } };
+  /** Shared secret the app's database sends to /_desk/signal. Without it that endpoint does not exist. */
+  DESK_SECRET?: string;
 };
 
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -38,7 +49,40 @@ function text(body: string, status = 200) {
   });
 }
 
-export async function relay(request: Request, env: Env, fetchImpl: typeof fetch = fetch): Promise<Response> {
+/** Compares two strings without stopping at the first difference. */
+function sameSecret(given: string, expected: string): boolean {
+  let diff = given.length === expected.length ? 0 : 1;
+  const length = Math.max(given.length, expected.length);
+  for (let i = 0; i < length; i++) diff |= (given.charCodeAt(i) || 0) ^ (expected.charCodeAt(i) || 0);
+  return diff === 0;
+}
+
+/**
+ * POST /_desk/signal  {"serial": "..."}  with header x-desk-secret: the app's database says
+ * "this device has a command waiting", so the next check-in is forwarded instead of answered
+ * here. Does not exist (404) unless DESK and DESK_SECRET are configured.
+ */
+export async function signal(request: Request, env: Env, desk: Desk | null = env.DESK ? deskClient(env.DESK) : null): Promise<Response> {
+  if (!desk || !env.DESK_SECRET) return text("Not Found", 404);
+  if (request.method !== "POST") return text("Method Not Allowed", 405);
+  if (!sameSecret(request.headers.get("x-desk-secret") ?? "", env.DESK_SECRET)) return text("Not Found", 404);
+  const body = (await request.json().catch(() => null)) as { serial?: unknown } | null;
+  const serial = typeof body?.serial === "string" ? body.serial : "";
+  if (!SERIAL_PATTERN.test(serial)) return text("Bad Request", 400);
+  try {
+    await desk.signal(serial);
+  } catch {
+    return text("Desk unavailable", 503);
+  }
+  return text("OK");
+}
+
+export async function relay(
+  request: Request,
+  env: Env,
+  fetchImpl: typeof fetch = fetch,
+  desk: Desk | null = env.DESK ? deskClient(env.DESK) : null,
+): Promise<Response> {
   const url = new URL(request.url);
   const endpoint = admsEndpoint(url.pathname);
   if (endpoint === null) return text("Not Found", 404);
@@ -51,6 +95,19 @@ export async function relay(request: Request, env: Env, fetchImpl: typeof fetch 
   const table = url.searchParams.get("table");
   if (classifyAdmsRequest(request.method, endpoint, table) === "biometric-upload") return text("OK");
 
+  // A routine check-in with nothing waiting is answered here. If the desk cannot be reached
+  // the check-in is forwarded as usual: it must never be the reason a command is missed.
+  let polled: { version: number } | null = null;
+  if (desk && endpoint === "getrequest" && request.method === "GET") {
+    try {
+      const decision = await desk.poll(serial);
+      if (!decision.forward) return text("OK");
+      polled = { version: decision.version };
+    } catch {
+      polled = null;
+    }
+  }
+
   const body = request.method === "POST" ? await request.text() : undefined;
   if (body !== undefined && body.length > MAX_BODY_BYTES) return text("Payload Too Large", 413);
 
@@ -62,6 +119,8 @@ export async function relay(request: Request, env: Env, fetchImpl: typeof fetch 
   const clientIp = request.headers.get("cf-connecting-ip");
   if (clientIp) headers["x-forwarded-for"] = clientIp;
   if (env.VERCEL_PROTECTION_BYPASS) headers["x-vercel-protection-bypass"] = env.VERCEL_PROTECTION_BYPASS;
+  // Tells the app it may ask the device to check in often: the routine calls stop here.
+  if (desk) headers["x-essl-front-desk"] = "1";
 
   const origin = env.UPSTREAM_ORIGIN.replace(/\/+$/, "");
   let upstream: Response;
@@ -79,11 +138,24 @@ export async function relay(request: Request, env: Env, fetchImpl: typeof fetch 
   }
 
   if (!upstream.ok) return text("Upstream unavailable", 503);
-  return text(await upstream.text(), upstream.status);
+  const reply = await upstream.text();
+  if (desk) {
+    try {
+      // A forwarded check-in that came back with a command: more may follow. One that came back
+      // "OK": the queue is empty, unless the app announced something while it was being answered.
+      if (polled) await desk.settle(serial, polled.version, reply.startsWith("C:"));
+      // The device just reported a result: the next command may already be waiting.
+      else if (endpoint === "devicecmd") await desk.result(serial);
+    } catch {
+      // The heartbeat will correct the desk.
+    }
+  }
+  return text(reply, upstream.status);
 }
 
 const worker = {
   fetch(request: Request, env: Env) {
+    if (new URL(request.url).pathname === "/_desk/signal") return signal(request, env);
     return relay(request, env);
   },
 };

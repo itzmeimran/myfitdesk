@@ -791,6 +791,69 @@ await test("0127 verify script: every check passes, and reports FAIL (not an err
   assert.ok(result.length >= 4 && result.every((r) => r.result === "FAIL"));
 });
 
+// ── 0128: the database tells the relay's front desk about queued commands ──
+await test("0128: a queued command posts its serial and nothing else to the relay; nothing breaks without the secrets or the transport", async () => {
+  // Stand-ins for the two Supabase pieces the trigger uses.
+  await db.exec(`
+    create schema if not exists vault;
+    create table if not exists vault.decrypted_secrets (name text primary key, decrypted_secret text);
+    create schema if not exists net;
+    create table if not exists public.test_net_calls (url text, body jsonb, headers jsonb);
+    create or replace function net.http_post(url text, body jsonb default '{}', params jsonb default '{}', headers jsonb default '{}', timeout_milliseconds integer default 5000)
+      returns bigint language plpgsql as $f$ begin insert into public.test_net_calls values (url, body, headers); return 1; end $f$;
+  `);
+  const combined = readFileSync("supabase/apply/0128_combined.sql", "utf8");
+  await db.exec(combined);
+  await db.exec(combined);
+  const calls = () => rows("select * from public.test_net_calls");
+  const clearQueue = () => db.query("update biometric_device_commands set status = 'cancelled' where status in ('queued', 'sent')");
+  await clearQueue();
+  await db.query("delete from public.test_net_calls");
+
+  // No secrets: the command is queued and nothing is sent.
+  await db.query("update biometric_devices set users_synced_at = now() where serial = 'DEV-A1'");
+  const first = await queue(ownerA, "sync_users", "DEV-A1");
+  assert.ok(first);
+  assert.equal((await calls()).length, 0, "no secrets, no call");
+  await clearQueue();
+
+  // With the secrets: one POST with the serial, the secret in a header, nothing else in the body.
+  await db.query("insert into vault.decrypted_secrets values ('essl_desk_url', 'https://push.example.test/'), ('essl_desk_secret', 'shh-secret')");
+  const second = await queue(ownerA, "sync_users", "DEV-A1");
+  const sent = await calls();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].url, "https://push.example.test/_desk/signal");
+  assert.deepEqual(sent[0].body, { serial: "DEV-A1" });
+  assert.equal(sent[0].headers["x-desk-secret"], "shh-secret");
+  assert.equal((await cmdOf(second)).status, "queued");
+  await clearQueue();
+
+  // A status change or a cancel is not a new command: no signal.
+  await db.query("delete from public.test_net_calls");
+  await db.query("update biometric_device_commands set status = 'expired' where id = $1", [second]);
+  assert.equal((await calls()).length, 0, "only an insert of a queued command signals");
+
+  // A transport that blows up never stops the command from being queued, and the error is not recorded.
+  await db.exec("create or replace function net.http_post(url text, body jsonb default '{}', params jsonb default '{}', headers jsonb default '{}', timeout_milliseconds integer default 5000) returns bigint language plpgsql as $f$ begin raise exception 'boom shh-secret'; end $f$;");
+  const third = await queue(ownerA, "sync_users", "DEV-A1");
+  assert.equal((await cmdOf(third)).status, "queued");
+  await clearQueue();
+
+  // The signal is for the app's own functions only.
+  assert.equal(await scalar("select has_function_privilege('authenticated', 'app.signal_device_desk()', 'execute')"), false);
+  assert.equal(await scalar("select has_function_privilege('anon', 'app.signal_device_desk()', 'execute')"), false);
+});
+
+await test("0128 verify script: the code checks pass, and reports FAIL (not an error) before the migration", async () => {
+  const sql = readFileSync("supabase/apply/0128_verify.sql", "utf8");
+  const failing = (await db.query(sql)).rows.filter((r) => r.result !== "PASS").map((r) => r.check_name);
+  assert.deepEqual(failing, ["the pg_net extension is installed"], "only the real-Supabase pieces the test database lacks");
+  const fresh = new PGlite();
+  await fresh.exec("create schema app; create schema vault; create table vault.decrypted_secrets(name text, decrypted_secret text); create table public.dummy(id int);");
+  const result = (await fresh.query(sql)).rows;
+  assert.ok(result.length >= 7 && result.every((r) => r.result === "FAIL"));
+});
+
 // ── Paste-ready scripts ──
 await test("the paste-ready combined script re-applies cleanly and keeps data", async () => {
   const before = await scalar("select count(*)::int from biometric_enrollment_ids");
@@ -801,6 +864,7 @@ await test("the paste-ready combined script re-applies cleanly and keeps data", 
   await db.exec(readFileSync("supabase/apply/0125_combined.sql", "utf8"));
   await db.exec(readFileSync("supabase/apply/0126_combined.sql", "utf8"));
   await db.exec(readFileSync("supabase/apply/0127_combined.sql", "utf8"));
+  await db.exec(readFileSync("supabase/apply/0128_combined.sql", "utf8"));
   assert.equal(await scalar("select count(*)::int from biometric_enrollment_ids"), before);
   assert.equal(await scalar("select count(*)::int from pg_policies where tablename = 'biometric_enrollment_ids'"), 1);
 });
