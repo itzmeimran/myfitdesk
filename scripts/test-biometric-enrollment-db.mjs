@@ -567,6 +567,28 @@ await test("queued commands are audited, status changes are not", async () => {
   assert.equal((await cmdOf(id)).status, "succeeded");
 });
 
+// ── 0124: numbering starts at 1 ──
+await test("0124: new gyms start at 1, old-default gyms move to 1, a deliberate floor is left alone, and numbers are plain", async () => {
+  await db.query("update biometric_integrations set enrollment_id_floor = 1001 where id = $1", [intA]);
+  await db.query("update biometric_integrations set enrollment_id_floor = 5000 where id = $1", [intB]);
+  const combined = readFileSync("supabase/apply/0124_combined.sql", "utf8");
+  await db.exec(combined);
+  await db.exec(combined);
+  assert.equal(await scalar("select enrollment_id_floor from biometric_integrations where id = $1", [intA]), 1);
+  assert.equal(await scalar("select enrollment_id_floor from biometric_integrations where id = $1", [intB]), 5000, "a floor someone chose is not touched");
+  assert.equal(await scalar("select column_default from information_schema.columns where table_name = 'biometric_integrations' and column_name = 'enrollment_id_floor'"), "1");
+  const first = await mk(orgA, branchA1, "Zed", "One", "+919800000041");
+  const second = await mk(orgA, branchA1, "Zed", "Two", "+919800000042");
+  const a = await allocate(ownerA, first, "DEV-A1");
+  const b = await allocate(ownerA, second, "DEV-A1");
+  assert.deepEqual([a.enrollment_id, b.enrollment_id], ["1", "2"], "plain 1, 2 — not 0001");
+  const m = await mk(orgA, branchA1, "Zed", "Three", "+919800000043");
+  await db.query("insert into biometric_enrollment_ids(organization_id, integration_id, enrollment_id, source) values ($1,$2,'3','discovered')", [orgA, intA]);
+  assert.equal((await allocate(ownerA, m)).enrollment_id, "4", "an ID already on the device is skipped, never reused");
+  const verify = readFileSync("supabase/apply/0124_verify.sql", "utf8");
+  assert.deepEqual((await db.query(verify)).rows.filter((r) => r.result !== "PASS").map((r) => r.check_name), []);
+});
+
 // ── Paste-ready scripts ──
 await test("the paste-ready combined script re-applies cleanly and keeps data", async () => {
   const before = await scalar("select count(*)::int from biometric_enrollment_ids");

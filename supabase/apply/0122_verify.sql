@@ -12,9 +12,9 @@ with checks(section, check_name, ok) as (
   ('schema', 'ledger, device-users and command tables exist',
     (select count(*) from pg_tables where schemaname = 'public'
       and tablename in ('biometric_enrollment_ids', 'biometric_device_users', 'biometric_device_commands')) = 3),
-  ('schema', 'integrations have an enrollment_id_floor (default 1001, 1 to 999999)',
+  ('schema', 'integrations have an enrollment_id_floor (1 to 999999; the default is 1001 until 0124 moves it to 1)',
     exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'biometric_integrations'
-              and column_name = 'enrollment_id_floor' and column_default = '1001')
+              and column_name = 'enrollment_id_floor' and column_default in ('1001', '1'))
     and exists (select 1 from pg_constraint where conname = 'biometric_integrations_floor_check')),
   ('schema', 'an ID is unique per gym integration (ledger)',
     exists (select 1 from pg_constraint where conname = 'biometric_enrollment_ids_key' and contype = 'u')),

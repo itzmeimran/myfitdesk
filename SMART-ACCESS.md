@@ -351,8 +351,9 @@ above for the exact command strings and the traps.
    - Now: "store templates only as an encrypted backup, only for gyms that
      opted in, used only to restore their own devices". Without opt-in,
      nothing is stored.
-7. Using the enrollment photo as the profile picture: later, consent-based. Not
-   in Phases 1–4.
+7. Profile picture: **taken with the phone or computer camera** (Add member and Edit
+   member already have Take photo), not pulled from the device. Decided 2026-10-22,
+   so no photo ever has to leave the device and no extra consent flow is needed.
 8. Card enrollment: later, when a test card is available.
 
 **Still open (ask the owner / eSSL)**
@@ -483,7 +484,7 @@ anywhere**; until it is, the panel reads as empty and nothing breaks.
   to hold which ID. Existing member and staff mappings are backfilled, and
   triggers keep the ledger in step with both mapping tables from then on.
 - **Allocation** (`allocate_biometric_enrollment(member, device)`): the lowest
-  free number at or above the gym's `enrollment_id_floor` (default 1001) that no
+  free number at or above the gym's `enrollment_id_floor` (default 1 since 0124, was 1001) that no
   ledger row holds, so a far-off manual ID such as 9001 does not push the
   numbering. Idempotent. Serialised per gym. Owner or staff of the member's branch.
 - **How the ledger learns about users MyFitDesk did not create:** every ATTLOG
@@ -702,7 +703,7 @@ one starts.
 enroll half of 4 are written and tested; 0122 is not applied anywhere. Delete,
 the INFO count check (5) and device rebuild (6) are not built. See "Phase 2
 status")
-1. **Readable enrollment IDs:** a numeric per-gym sequence (1001, 1002…),
+1. **Readable enrollment IDs:** a numeric per-gym sequence (1, 2, 3… since 0124; plain numbers, never zero-padded, because a device may treat "0001" and "1" as different users),
    assigned by MyFitDesk. Existing manual IDs keep working.
 2. **Command queue table:**
    - Columns: device, member, kind, payload, status (queued → sent →
@@ -769,8 +770,6 @@ status")
 
 **Later**
 - Card enrollment, once a test card is available.
-- Using the enrollment photo as the member's profile picture. It needs
-  per-member consent and is deleted with the face.
 - A monthly owner reminder to take the device's own USB "User data" backup.
   That is USB → Download → User data on the device; it includes templates and
   stays with the gym.
