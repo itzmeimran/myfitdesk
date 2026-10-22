@@ -123,7 +123,7 @@ await test("replies are plain text and never cached", async () => {
 
 // ── The front desk ──
 // The real DeviceDesk class behind a fake Durable Object namespace, with a clock the tests move.
-function frontDesk() {
+function frontDesk(options = {}) {
   const desks = new Map();
   const storage = new Map();
   const clock = { now: 1_000_000 };
@@ -132,12 +132,14 @@ function frontDesk() {
     get(id) {
       if (!desks.has(id)) {
         const stored = new Map();
+        if (options.hold) stored.set("hold", options.hold);
         storage.set(id, stored);
         const desk = new DeviceDesk({
           storage: { get: async (k) => stored.get(k), put: async (k, v) => void stored.set(k, v) },
           blockConcurrencyWhile: (fn) => fn(),
         });
         desk.clock = () => clock.now;
+        if (options.tuning) desk.tuning = { ...desk.tuning, ...options.tuning };
         desks.set(id, desk);
       }
       const desk = desks.get(id);
@@ -263,7 +265,7 @@ await test("front desk: punches, handshakes and other traffic are never held bac
   await relay(deviceRequest(`/iclock/cdata.aspx?SN=${SN}&options=all&pushver=2.4.1&DeviceType=att`), env, upstream.impl);
   await relay(deviceRequest(`/iclock/cdata.aspx?SN=${SN}&table=OPERLOG`, { method: "POST", body: "OPLOG 4\t0\tt\t0\t0\t0\t0\n" }), env, upstream.impl);
   assert.equal(upstream.calls.length, 3);
-  assert.ok(upstream.calls.every((c) => c.init.headers["x-essl-front-desk"] === "1"));
+  assert.ok(upstream.calls.every((c) => c.init.headers["x-essl-front-desk"] === "3"), "no holding: ask every 3 s");
   const without = fakeFetch();
   await relay(poll(), ENV, without.impl);
   assert.equal(without.calls[0].init.headers["x-essl-front-desk"], undefined, "without a desk the app keeps its gentle default");
@@ -325,6 +327,163 @@ await test("front desk: the state survives the object being recreated (it is sto
   reborn.clock = () => 5_000_000;
   const decision = await (await reborn.fetch(new Request("https://desk/poll", { method: "POST", body: "{}" }))).json();
   assert.deepEqual(decision, { forward: true, version: 1 });
+});
+
+// ── Holding an idle check-in open ──
+// The desk's hold rules are shrunk so a hold lasts tens of milliseconds; the heartbeat still follows the fake clock.
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const HOLD_ENV = (namespace, extra = {}) => ({ ...DESK_ENV(namespace), HOLD_SECONDS: "1", ...extra });
+const TINY = { min: 10, step: 20, growAfter: 2, abandonSlack: 10 };
+function settled(promise) {
+  const state = { done: false, value: undefined };
+  promise.then((value) => { state.done = true; state.value = value; });
+  return state;
+}
+
+await test("hold: an idle check-in is held, and a signal answers it at once with the command", async () => {
+  const fd = frontDesk({ hold: 400, tuning: TINY });
+  const env = HOLD_ENV(fd.namespace);
+  let reply = "OK";
+  const upstream = fakeFetch(() => new Response(reply));
+  await relay(poll(), env, upstream.impl); // heartbeat, forwarded
+  const held = settled(relay(poll(), env, upstream.impl));
+  await sleep(40);
+  assert.equal(held.done, false, "nothing to say, so the check-in is still open");
+  assert.equal(upstream.calls.length, 1, "and the app has not been called");
+  reply = "C:7:DATA QUERY USERINFO\n";
+  const start = Date.now();
+  assert.equal((await signal(signalRequest(), env)).status, 200);
+  while (!held.done) await sleep(1);
+  assert.ok(Date.now() - start < 100, "answered the moment the signal landed");
+  assert.equal(await held.value.text(), "C:7:DATA QUERY USERINFO\n");
+  assert.equal(upstream.calls.length, 2);
+});
+
+await test("hold: with nothing to say the check-in is answered OK when the hold runs out, without calling the app", async () => {
+  const fd = frontDesk({ hold: 60, tuning: TINY });
+  const env = HOLD_ENV(fd.namespace);
+  const upstream = fakeFetch(() => new Response("OK"));
+  await relay(poll(), env, upstream.impl);
+  const begun = Date.now();
+  assert.equal(await (await relay(poll(), env, upstream.impl)).text(), "OK");
+  assert.ok(Date.now() - begun >= 50, "it really waited");
+  assert.equal(upstream.calls.length, 1);
+});
+
+await test("hold: work announced before the check-in arrives is not held at all", async () => {
+  const fd = frontDesk({ hold: 400, tuning: TINY });
+  const env = HOLD_ENV(fd.namespace);
+  const upstream = fakeFetch(() => new Response("C:3:INFO\n"));
+  await relay(poll(), env, fakeFetch().impl);
+  await signal(signalRequest(), env);
+  const begun = Date.now();
+  assert.equal(await (await relay(poll(), env, upstream.impl)).text(), "C:3:INFO\n");
+  assert.ok(Date.now() - begun < 100);
+});
+
+await test("hold: a held check-in never outlasts the heartbeat", async () => {
+  const fd = frontDesk({ hold: 400, tuning: TINY });
+  const env = HOLD_ENV(fd.namespace);
+  const upstream = fakeFetch(() => new Response("OK"));
+  await relay(poll(), env, upstream.impl);
+  fd.clock.now += HEARTBEAT_MS - 30; // the heartbeat falls due 30 ms into the hold
+  const begun = Date.now();
+  await relay(poll(), env, upstream.impl);
+  assert.ok(Date.now() - begun < 150, "released at the heartbeat, not after the whole hold");
+  assert.equal(upstream.calls.length, 2, "and that one went to the app");
+});
+
+await test("hold: a device that comes back while its last check-in is still held is shortening the hold, and the old one is let go", async () => {
+  const fd = frontDesk({ hold: 400, tuning: TINY });
+  const env = HOLD_ENV(fd.namespace);
+  const upstream = fakeFetch(() => new Response("OK"));
+  await relay(poll(), env, upstream.impl);
+  const first = settled(relay(poll(), env, upstream.impl));
+  await sleep(50); // the device gave up after ~50 ms
+  const second = settled(relay(poll(), env, upstream.impl));
+  await sleep(10);
+  assert.equal(first.done, true, "the abandoned check-in is released");
+  assert.equal(await first.value.text(), "OK");
+  assert.equal(upstream.calls.length, 1, "without calling the app");
+  const hold = fd.storage.get(SN).get("hold");
+  assert.ok(hold >= 10 && hold < 60, "hold dropped to about 60% of what the device sat through, saw " + hold);
+  await signal(signalRequest(), env);
+  while (!second.done) await sleep(1);
+});
+
+await test("hold: a device that sits through enough holds is given longer ones, up to the limit", async () => {
+  const fd = frontDesk({ hold: 40, tuning: TINY });
+  const env = HOLD_ENV(fd.namespace, { HOLD_SECONDS: "0.1" }); // 100 ms ceiling
+  const upstream = fakeFetch(() => new Response("OK"));
+  await relay(poll(), env, upstream.impl);
+  const holds = [];
+  for (let i = 0; i < 8; i++) {
+    await relay(poll(), env, upstream.impl);
+    holds.push(fd.storage.get(SN).get("hold"));
+  }
+  assert.equal(holds[0], 40);
+  assert.ok(holds.includes(60) && holds.includes(80) && holds.includes(100), "stepped up: " + holds.join(","));
+  assert.ok(holds.every((h) => h <= 100), "never past the ceiling");
+  assert.equal(upstream.calls.length, 1);
+});
+
+await test("hold: it is off unless asked for, and a device only ever waits for itself", async () => {
+  const fd = frontDesk({ hold: 400, tuning: TINY });
+  const upstream = fakeFetch(() => new Response("OK"));
+  const off = DESK_ENV(fd.namespace);
+  await relay(poll(), off, upstream.impl);
+  const begun = Date.now();
+  await relay(poll(), off, upstream.impl);
+  assert.ok(Date.now() - begun < 30, "no HOLD_SECONDS, no waiting");
+  for (const bad of ["abc", "-5", "NaN", "0"]) {
+    const serial = "DEVICE-" + bad.replace(/\W/g, "");
+    const t = Date.now();
+    await relay(poll(serial), HOLD_ENV(fd.namespace, { HOLD_SECONDS: bad }), upstream.impl);
+    await relay(poll(serial), HOLD_ENV(fd.namespace, { HOLD_SECONDS: bad }), upstream.impl);
+    assert.ok(Date.now() - t < 40, "HOLD_SECONDS " + bad + " means no hold");
+  }
+  const env = HOLD_ENV(fd.namespace);
+  await relay(poll("DEVICE-A"), env, upstream.impl);
+  await relay(poll("DEVICE-B"), env, upstream.impl);
+  const heldA = settled(relay(poll("DEVICE-A"), env, upstream.impl));
+  await sleep(10);
+  await signal(signalRequest("DEVICE-B"), env);
+  await sleep(20);
+  assert.equal(heldA.done, false, "a signal for B leaves A waiting");
+  await signal(signalRequest("DEVICE-A"), env);
+  while (!heldA.done) await sleep(1);
+});
+
+await test("hold: the device is told to ask every 2 s when holding and every 3 s when not, or what the relay is set to", async () => {
+  const fd = frontDesk();
+  const delay = async (env) => {
+    const upstream = fakeFetch(() => new Response("OK"));
+    await relay(deviceRequest(`/iclock/cdata.aspx?SN=${SN}&options=all`), env, upstream.impl);
+    return upstream.calls[0].init.headers["x-essl-front-desk"];
+  };
+  assert.equal(await delay(DESK_ENV(fd.namespace)), "3");
+  assert.equal(await delay(HOLD_ENV(fd.namespace)), "2");
+  assert.equal(await delay(HOLD_ENV(fd.namespace, { POLL_DELAY_SECONDS: "1" })), "1");
+  assert.equal(await delay(HOLD_ENV(fd.namespace, { POLL_DELAY_SECONDS: "0" })), "2");
+  assert.equal(await delay(HOLD_ENV(fd.namespace, { POLL_DELAY_SECONDS: "99" })), "2");
+  assert.equal(await delay(HOLD_ENV(fd.namespace, { POLL_DELAY_SECONDS: "1.5" })), "2");
+  assert.equal(await delay(ENV), undefined, "no desk, no header");
+});
+
+await test("hold: a stored hold survives the object being recreated", async () => {
+  const stored = new Map([["hold", 18_000]]);
+  const reborn = new DeviceDesk({ storage: { get: async (k) => stored.get(k), put: async (k, v) => void stored.set(k, v) }, blockConcurrencyWhile: (fn) => fn() });
+  await sleep(0);
+  reborn.clock = () => 5_000_000;
+  reborn.tuning = { ...reborn.tuning, abandonSlack: 10 };
+  const first = settled(reborn.fetch(new Request("https://desk/poll", { method: "POST", body: JSON.stringify({ maxHoldMs: 55_000 }) })));
+  await sleep(5);
+  const second = settled(reborn.fetch(new Request("https://desk/poll", { method: "POST", body: JSON.stringify({ maxHoldMs: 55_000 }) })));
+  await sleep(20);
+  assert.equal(first.done, true, "the abandoned check-in was released");
+  assert.ok(stored.get("hold") >= 2000 && stored.get("hold") <= 18_000, "started from the stored value, then shortened, saw " + stored.get("hold"));
+  await reborn.fetch(new Request("https://desk/signal", { method: "POST", body: "{}" }));
+  while (!second.done) await sleep(1);
 });
 
 console.log(`\n${checks} eSSL relay checks passed`);

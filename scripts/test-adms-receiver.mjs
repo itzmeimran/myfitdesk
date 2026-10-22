@@ -484,13 +484,18 @@ await test("handler: an OPERLOG that names a new user records the ID without any
   assert.equal(quiet.calls.noteIds.length, 0, "no ID, no database call");
 });
 
-await test("handler: the handshake tells the device to check in every 3 s behind the front desk, and every 60 s otherwise", async () => {
-  const plain = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&options=all`), fakeDb());
-  assert.match(await plain.result.text(), /\nDelay=60\n/);
-  const behind = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&options=all`, { headers: { "x-essl-front-desk": "1" } }), fakeDb());
-  assert.match(await behind.result.text(), /\nDelay=3\n/);
-  const spoof = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&options=all`, { headers: { "x-essl-front-desk": "yes" } }), fakeDb());
-  assert.match(await spoof.result.text(), /\nDelay=60\n/);
+await test("handler: the handshake uses the check-in interval the front desk names (1 to 30 s), and 60 s otherwise", async () => {
+  const delayFor = async (value) => {
+    const headers = value === null ? {} : { "x-essl-front-desk": value };
+    const res = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&options=all`, { headers }), fakeDb());
+    return (await res.result.text()).match(/\nDelay=(\d+)\n/)[1];
+  };
+  assert.equal(await delayFor(null), "60");
+  assert.equal(await delayFor("3"), "3");
+  assert.equal(await delayFor("2"), "2");
+  assert.equal(await delayFor("1"), "1");
+  assert.equal(await delayFor("30"), "30");
+  for (const bad of ["yes", "0", "31", "999", "-2", "2.5", ""]) assert.equal(await delayFor(bad), "60", `header ${JSON.stringify(bad)}`);
 });
 
 console.log(`\n${checks} ADMS receiver checks passed`);

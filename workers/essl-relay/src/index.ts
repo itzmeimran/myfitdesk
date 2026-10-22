@@ -17,8 +17,9 @@ export { DeviceDesk };
  *   - the FRONT DESK (src/desk.ts): when the app has nothing queued for a device, a routine
  *     check-in is answered "OK" here and never reaches the app. A check-in is forwarded when
  *     the app has announced work for that device (see /_desk/signal below) and, whatever
- *     happens, once a minute as a heartbeat. That is what lets a device call every few
- *     seconds, so a command reaches it in a second or two, without using the app's CPU;
+ *     happens, once a minute as a heartbeat. An idle check-in is not answered at once but held
+ *     open, and answered the moment work is announced, so a command reaches the device in well
+ *     under a second without it asking every second or using the app's CPU;
  *   - refuses anything that isn't GET/POST /iclock/<endpoint> with a valid
  *     serial, so junk never costs an app invocation;
  *   - never forwards face/fingerprint/photo uploads: it answers "OK" so the
@@ -36,7 +37,28 @@ export type Env = {
   DESK?: { idFromName(name: string): unknown; get(id: unknown): { fetch(input: string, init?: RequestInit): Promise<Response> } };
   /** Shared secret the app's database sends to /_desk/signal. Without it that endpoint does not exist. */
   DESK_SECRET?: string;
+  /**
+   * The longest an idle check-in may be held open, in seconds (0 or unset: answer at once, as
+   * before). Each device starts shorter and grows towards this while it keeps waiting.
+   */
+  HOLD_SECONDS?: string;
+  /** Seconds a device pauses between check-ins. Default 2 when holding, 3 when not. */
+  POLL_DELAY_SECONDS?: string;
 };
+
+/** The longest hold the desk accepts; a device waiting longer than a minute is not a plan. */
+const MAX_HOLD_SECONDS = 55;
+
+function holdMillis(env: Env): number {
+  const seconds = Number(env.HOLD_SECONDS ?? "0");
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, MAX_HOLD_SECONDS) * 1000 : 0;
+}
+
+function pollDelaySeconds(env: Env): number {
+  const set = Number(env.POLL_DELAY_SECONDS ?? "");
+  if (Number.isInteger(set) && set >= 1 && set <= 30) return set;
+  return holdMillis(env) > 0 ? 2 : 3;
+}
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const UPSTREAM_TIMEOUT_MS = 15_000;
@@ -100,7 +122,7 @@ export async function relay(
   let polled: { version: number } | null = null;
   if (desk && endpoint === "getrequest" && request.method === "GET") {
     try {
-      const decision = await desk.poll(serial);
+      const decision = await desk.poll(serial, holdMillis(env));
       if (!decision.forward) return text("OK");
       polled = { version: decision.version };
     } catch {
@@ -119,8 +141,8 @@ export async function relay(
   const clientIp = request.headers.get("cf-connecting-ip");
   if (clientIp) headers["x-forwarded-for"] = clientIp;
   if (env.VERCEL_PROTECTION_BYPASS) headers["x-vercel-protection-bypass"] = env.VERCEL_PROTECTION_BYPASS;
-  // Tells the app it may ask the device to check in often: the routine calls stop here.
-  if (desk) headers["x-essl-front-desk"] = "1";
+  // Tells the app how often the device may be asked to check in: the routine calls stop here.
+  if (desk) headers["x-essl-front-desk"] = String(pollDelaySeconds(env));
 
   const origin = env.UPSTREAM_ORIGIN.replace(/\/+$/, "");
   let upstream: Response;

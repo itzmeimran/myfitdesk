@@ -65,8 +65,6 @@ export type AdmsDb = {
 
 const MAX_BODY_BYTES = 1024 * 1024;
 const POLL_SECONDS = 60;
-/** How often a device is told to check in when the relay's front desk answers the routine ones. */
-const FRONT_DESK_POLL_SECONDS = 3;
 const SERIAL_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 function text(body: string, status = 200) {
@@ -74,6 +72,17 @@ function text(body: string, status = 200) {
     status,
     headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
   });
+}
+
+/**
+ * Behind the relay's front desk a check-in every few seconds costs the app nothing, because the
+ * relay answers the routine ones, so the relay says how often (1 to 30 seconds) in this header.
+ * Reached any other way, or with anything else in the header, the gentle default stands.
+ */
+function pollSecondsFor(header: string | null): number {
+  if (header === null || !/^\d{1,2}$/.test(header)) return POLL_SECONDS;
+  const seconds = Number(header);
+  return seconds >= 1 && seconds <= 30 ? seconds : POLL_SECONDS;
 }
 
 function log(entry: Record<string, unknown>) {
@@ -120,9 +129,7 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
 
   // What the device is told is based on everything it sent, so it considers
   // every record delivered; only the non-biometric part is ever used.
-  // Behind the front desk a check-in every few seconds costs the app nothing, because the
-  // relay answers the routine ones. Reached any other way, keep the gentle default.
-  const pollSeconds = request.headers.get("x-essl-front-desk") === "1" ? FRONT_DESK_POLL_SECONDS : POLL_SECONDS;
+  const pollSeconds = pollSecondsFor(request.headers.get("x-essl-front-desk"));
   const reply = admsReply(kind, serial, rawBody, pollSeconds);
 
   try {

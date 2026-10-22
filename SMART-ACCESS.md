@@ -418,13 +418,23 @@ These are estimates. Measure after Phase 1 with
 **What it does.** The relay answers a device's routine check-in ("anything for me?") itself with `OK`
 and only forwards one to the app when there is work for that device, plus once a minute as a heartbeat
 (so the app still sees the device online and attendance coverage keeps moving). With routine check-ins
-free, the receiver tells a device that arrives through the relay to check in every 3 seconds
-(`Delay=3`, only when the relay sends `x-essl-front-desk: 1`; reached any other way it stays 60), so a
-queued command reaches the device in about 1 to 3 seconds instead of up to a minute.
+free, the receiver tells a device that arrives through the relay to check in every few seconds (the relay
+puts the number, 1 to 30, in the `x-essl-front-desk` header: 2 when it holds check-ins open, 3 when it does
+not; reached any other way, or with anything else in the header, it stays 60).
+
+**Holding a check-in open (the event-driven part).** The relay does not answer an idle check-in at once. The
+desk parks it and answers the instant the app signals that a command was queued, so the command reaches the
+device in well under a second, and the device asks far less often because each question lasts several
+seconds. A parked check-in ends after the device's hold, or when the once-a-minute heartbeat is due,
+whichever is first. How long this firmware waits for an answer is not known, so the hold is **self-tuning per
+device**: it starts at 10 s (`HOLD_START_MS`), grows by 2 s after 10 holds in a row that the device sat
+through, up to `HOLD_SECONDS` (30 in `wrangler.toml`; `0` turns holding off), and drops to 60% of how long the
+device waited the moment it comes back while its previous check-in is still parked (it gave up). The learned
+value is stored with the device's desk.
 
 **Parts.**
 - `workers/essl-relay/src/desk.ts`: `DeviceDesk`, one Durable Object per serial (SQLite-backed so the
-  free plan allows it) holding `hasWork` and a `version`. No Cloudflare import, so it runs under Node
+  free plan allows it) holding `hasWork`, a `version` and the device's learned `hold`. No Cloudflare import, so it runs under Node
   in the tests. `hasWork` is set by a signal or by a device's command result, cleared when a forwarded
   check-in comes back `OK` with no newer signal (the version stops a signal that lands mid-answer being
   lost) and stays set while the app keeps handing over commands (`C:…` replies).
@@ -438,7 +448,7 @@ queued command reaches the device in about 1 to 3 seconds instead of up to a min
   Vault (`essl_desk_secret`). Best effort: with the secrets missing, pg_net absent or the relay down it does
   nothing and never fails the insert, and the heartbeat hands the command over as slowly as before.
   Doing it in the database covers every way a command is queued.
-- Receiver: `FRONT_DESK_POLL_SECONDS = 3`.
+- Receiver: `pollSecondsFor()` reads the interval from the `x-essl-front-desk` header (1 to 30, else 60).
 
 **Deploy (owner).**
 1. Make one secret and use the same value in both places:
@@ -449,14 +459,19 @@ queued command reaches the device in about 1 to 3 seconds instead of up to a min
    `select vault.create_secret('https://push.myfitdesk.app', 'essl_desk_url');`. To change one later use
    `vault.update_secret`, not a second `create_secret`.
 4. Apply `supabase/apply/0128_combined.sql`, run `supabase/apply/0128_verify.sql` (the last two rows need step 3).
-5. **Restart the device.** The new `Delay` is only read at its handshake.
+5. **Restart the device.** The new `Delay` is only read at its handshake. To change the hold ceiling later edit `HOLD_SECONDS` in `wrangler.toml` and `npx wrangler deploy`.
 
-**Cost.** Every check-in is a Worker request and a Durable Object request. At 3 s that is about 28,800 a day
-per device each; the free plans allow about 100,000 a day, so roughly 3 devices. Beyond that use the Workers
-Paid plan (about $5 a month). A device offline for a day costs nothing.
+**Cost.** With holding, a device asks about once per hold plus the 2 s pause: roughly 8,000 check-ins a day
+at a 10 s hold and 2,700 at 30 s (each a Worker request and a Durable Object request), against 28,800 at a plain
+3 s. A held check-in keeps the device's Durable Object active, billed by duration (about 0.125 GB x the time
+held): near 10,000 GB-s a day per device. The Workers Paid plan ($5 a month) includes 400,000 GB-s a month, about
+one device; each further device is roughly $4 a month. The free plan's daily allowance covers about one device.
+A device offline costs nothing. With `HOLD_SECONDS = "0"` it falls back to the plain 3 s mode.
 
-**Not verified on the real device:** that this firmware honours `Delay=3` (the idle gaps in the log were
-irregular, 4 to 60 seconds, so measure after restarting it), and the whole path (signal, desk, command).
+**Not verified on the real device:** that this firmware honours `Delay=2`, and how long it waits for an answer
+(the self-tuning finds out; look at the relay's logs or the stored `hold`), and the whole path (signal, desk,
+held check-in, command). A device that gives up on every hold settles at the 2 s minimum and behaves like the
+plain 3 s mode, so the worst case is no worse than before.
 
 ## Phase 1 status (2026-10-21)
 
