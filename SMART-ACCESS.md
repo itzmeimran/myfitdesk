@@ -301,21 +301,24 @@ The device reports each result as `POST /iclock/devicecmd` with body
 A new session picking this up should read this section, then "Device commands"
 above for the exact command strings and the traps.
 
-**Where things are**
-- On `dev` (`5f518b0`): the observation-only `/iclock` receiver and
-  `features/smart-access/adms-protocol.ts`. Tests: `npm run test:adms`.
-- On `dev` (merged with this doc): the relay worker in `workers/essl-relay/`
-  (`npm run test:essl-relay`, 7 checks, mutation-checked). **Not deployed to
-  Cloudflare yet.**
-- Not on `dev`: `scripts/device-push-probe.mjs` (`npm run probe:essl-push`) and
-  its `.aspx` fix. These are local commits and uncommitted changes in the main
-  checkout.
-- A git worktree at `../FitDeskApp-essl` was used for this work. It can be
-  removed once `dev` has everything.
-- Phase 1 migrations are **0121** (this repo) and **1034** (AdminMyFitdesk), both
-  applied to dev and verified on 2026-10-21. Check `supabase/migrations` and
-  `supabase/apply` for the next free serial before using it.
-- Nothing has been sent to a production device. See "Phase 1 status" below.
+**Where things are (updated 2026-10-22)**
+- On `dev`: the live `/iclock` receiver (`b19953f`, Phase 1) with the command
+  queue (`339dfa6`, Phase 2), `features/smart-access/adms-protocol.ts`, the relay
+  worker in `workers/essl-relay/` (`npm run test:essl-relay`), and
+  `scripts/device-push-probe.mjs` with its `.aspx` fix (`ed323d5`).
+- The relay is **deployed** at `push.myfitdesk.app`, forwarding to dev with the
+  bypass secret. It is still a plain pass-through: no biometric filter and no
+  front desk yet (P1-c, P1-d).
+- A git worktree at `../FitDeskApp-essl` was used for the relay work. Everything
+  in it is on `dev`, so it can be removed.
+- Migrations: **0121** + AdminMyFitdesk **1034** (Phase 1) and **0123** + **1035**
+  (device history) are applied to dev and verified. **0122** (Phase 2) is
+  written and tested but **not applied anywhere**. **None of 0121, 0122, 0123
+  is on prod** (checked 2026-10-22; prod has 0113 only). Check
+  `supabase/migrations` and `supabase/apply` for the next free serial before
+  allocating one.
+- Nothing has been sent to a production device. See "Phase 1 status" and
+  "Phase 2 status" below.
 
 **Test device state at the end of 2026-10-21**
 - Serial `NYU7252101091`, IP 192.168.29.83 on the owner's JioFiber Wi-Fi.
@@ -354,17 +357,22 @@ above for the exact command strings and the traps.
 
 **Still open (ask the owner / eSSL)**
 - **Expiration mode for new members** blocks Phase 3. A member created from
-  the server starts on "None", so its end date is ignored. Ask eSSL for the
-  ADMS/PUSH field (question and firmware are in "Device commands"). Fallback:
-  staff set "Expired Date" on the device once, at enrollment, and MyFitDesk
-  shows a reminder.
+  the server starts on "None", so its end date is ignored. Already tried with no
+  effect: `Expires`, `ValidCount`, `ExpireType`, `ExpiresMode`, `ExpiredType`,
+  `ValidType`, `Expire`, `UserExpires`. ZKTeco's published push documents name
+  no such field (searched 2026-10-21; `ValidInfo` is an ID-card field). The
+  owner chose two tests for **2026-10-22**:
+  1. throwaway users 9990–9997, each sent with one more candidate field, checked
+     on the device by the owner;
+  2. a USB "User data" export, comparing 9001 (Expired Date) with a "None" user.
+  Also ask eSSL support. Fallback: staff set "Expired Date" on the device once,
+  at enrollment, and MyFitDesk shows a reminder.
 - Legal review of the privacy policy, gym terms and member notice before
   Phase 4.
 - Cloudflare plan and limits. Confirm the current free-plan limits for Workers
-  and Durable Objects when setting up.
-- Whether Phase 1 also needs an AdminMyFitdesk migration. Linking serials is
-  admin-only, so its RPCs probably belong in AdminMyFitdesk, as `1032` did for
-  Smart Access.
+  and Durable Objects before building the front desk (P1-d).
+- ~~Whether Phase 1 also needs an AdminMyFitdesk migration~~: yes, done as
+  `1034` and `1035`.
 
 ## The front desk (Cloudflare relay design)
 
@@ -448,12 +456,12 @@ stay open and block "Phase 1 verified", not Phase 2 code):
 | --- | --- | --- | --- |
 | P1-a | **DONE 2026-10-22.** Deploy the relay to Cloudflare (`push.myfitdesk.app`) | Owner (Cloudflare + Vercel logins) | DNS has a `*` wildcard to Vercel; a Worker custom domain for `push` overrides it. Then `wrangler secret put VERCEL_PROTECTION_BYPASS` while upstream is dev, and turn off Always Use HTTPS for the name |
 | P1-b | **DONE 2026-10-22** (`339dfa6`). Push `dev` so the new receiver is on `dev.myfitdesk.app` | Owner's go-ahead | The committed code is local only |
-| P1-c | Relay biometric filter (drop `TMP=`/`BIOPHOTO=`/`Content=` lines by content) | Code | The receiver already filters; this is the second layer |
+| P1-c | Relay biometric filter (drop `TMP=`/`BIOPHOTO=`/`Content=` lines by content). Still pending 2026-10-22: the deployed relay drops uploads by table name only | Code | The receiver already filters; this is the second layer. Redeploy the relay afterwards |
 | P1-d | Relay "front desk" (Durable Object flag, heartbeat to the app) | Code + owner (Cloudflare plan) | Without a heartbeat forwarded every few minutes, coverage stops advancing |
 | P1-e | **DONE 2026-10-22: 0123 and 1035 applied to dev and verified (12/12 PASS); admin app pushed to main.** Not yet clicked through as a signed-in admin. Admin screen: add a device to a gym, edit its serial with a reason, rename/move, disable, unlink, per-device history, and a list of devices waiting to be linked | Code (AdminMyFitdesk) + owner (apply 0123, 1035; deploy the admin app) | Until then, insert the `biometric_devices` row directly in the SQL Editor: the 1034 functions need a signed-in platform admin, and the Editor has no signed-in user, so they answer Not authorized |
-| P1-f | Gym's read-only device list on the Smart Access page | Code | Owner-only, last seen |
-| P1-g | Real-device check: point the device at `push.myfitdesk.app`, punch, see it in 9001's calendar; confirm the device retries cleanly after 503 | Owner + device | Depends on P1-a, P1-b |
-| P1-h | 0121 and 1034 on prod | Owner approval | Applied to dev only |
+| P1-f | Gym's read-only device list on the Smart Access page. Still pending 2026-10-22: the page shows the integration name only | Code | Owner-only, last seen |
+| P1-g | Real-device check: link the test serial on dev (admin screen), point the device at `push.myfitdesk.app`, punch, see it in 9001's calendar; confirm the device retries cleanly after 503 | Owner + device | P1-a and P1-b are done, so this is unblocked |
+| P1-h | 0121 + 1034, 0123 + 1035 (and 0122 once it is on dev) on prod | Owner approval | Checked 2026-10-22: prod has none of them. The relay's `UPSTREAM_ORIGIN` moves to `https://www.myfitdesk.app` only after the receiver reaches `main` |
 
 Known limits: a serial is the only thing a device proves, so anyone who knows a
 linked serial can post punches for it (the relay and, later, per-device secrets are
@@ -630,7 +638,7 @@ to no gym, with a gym picker and "Link to gym").
 Each phase ships on its own and is verified on the test device before the next
 one starts.
 
-**Phase 1: attendance live, no commands** (code done; items P1-a to P1-h pending, see "Phase 1 status")
+**Phase 1: attendance live, no commands** (code done. As of 2026-10-22, P1-a, P1-b and P1-e are done; P1-c, P1-d, P1-f, P1-g and P1-h are pending. See "Phase 1 status")
 1. **Migration (`0121`, once confirmed free): `biometric_devices`.**
    - Columns: serial (unique across gyms), integration and organization
      (composite FK, like 0113), branch (timezone source), label, firmware,
@@ -658,7 +666,10 @@ one starts.
 5. **Verify:** the test device points at `push.myfitdesk.app`, and a punch
    appears in 9001's Attendance calendar on dev.
 
-**Phase 2: enrollment from Member Details**
+**Phase 2: enrollment from Member Details** (2026-10-22: items 1–3 and the
+enroll half of 4 are written and tested; 0122 is not applied anywhere. Delete,
+the INFO count check (5) and device rebuild (6) are not built. See "Phase 2
+status")
 1. **Readable enrollment IDs:** a numeric per-gym sequence (1001, 1002…),
    assigned by MyFitDesk. Existing manual IDs keep working.
 2. **Command queue table:**
