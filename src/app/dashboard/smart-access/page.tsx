@@ -7,12 +7,13 @@ import { PageHeader } from "@/components/PageHeader";
 import { SectionHeading } from "@/components/SectionHeading";
 import { formatIst } from "@/features/whatsapp/cron-schedule";
 import { deriveActivation, type ActivationOutcome } from "@/features/smart-access/activation";
-import { getSmartAccessState, listRecentSyncJobs } from "@/features/smart-access/queries";
+import { getSmartAccessState, listRecentSyncJobs, listUnassignedEnrollmentIds } from "@/features/smart-access/queries";
 import { ActivationProgress } from "@/features/smart-access/components/ActivationProgress";
 import {
   CancelSmartAccessRequestButton,
   RequestSmartAccessForm,
 } from "@/features/smart-access/components/SmartAccessRequestControls";
+import { UnassignedEnrollmentIds } from "@/features/smart-access/components/UnassignedEnrollmentIds";
 import { LEGAL_CONTACT_EMAIL } from "@/app/(legal)/LegalPage";
 import { BiometricIcon, EmailIcon } from "@/core/ui/icons";
 
@@ -50,6 +51,7 @@ export default async function SmartAccessPage({ searchParams }: { searchParams: 
   const state = await getSmartAccessState(supabase, ctx.organization.id);
   const { outcome, steps } = deriveActivation(state);
   const jobs = state.active || state.integration ? await listRecentSyncJobs(supabase, ctx.organization.id) : [];
+  const unassigned = state.active && state.integration ? await listUnassignedEnrollmentIds(supabase) : [];
   const copy = OUTCOME_COPY[outcome];
   const request = state.request;
   const canRequest = !request || request.status === "rejected" || request.status === "cancelled";
@@ -146,6 +148,13 @@ export default async function SmartAccessPage({ searchParams }: { searchParams: 
                   ))}
                 </ul>
               ) : null}
+            </div>
+          ) : null}
+
+          {state.active && state.integration ? (
+            <div className="flex flex-col gap-2.5">
+              <SectionHeading label="Device IDs not linked to anyone" badge={unassigned.length > 0 ? String(unassigned.length) : undefined} />
+              <UnassignedEnrollmentIds rows={unassigned} timeZone={ctx.currentBranch?.timezone ?? "Asia/Kolkata"} />
             </div>
           ) : null}
 

@@ -633,6 +633,38 @@ to no gym, with a gym picker and "Link to gym").
   AdminMyFitdesk 1035, then deploy the admin app. Check with
   `supabase/apply/0123_verify.sql`.
 
+## Device IDs not linked to anyone (2026-10-22)
+
+A person enrolled straight on the device (for example ID 9001) is on the device but not
+in MyFitDesk. The first punch makes the receiver record the ID in the enrollment ledger
+as **discovered / unassigned** (0122); unlinking a member also leaves their ID behind as
+unassigned, because it is still on the device. Nothing used to show these.
+
+- **Where:** **Smart Access** page (owner only), section **Device IDs not linked to
+  anyone**, shown while the gym is active. Each row has the ID, where it came from
+  ("Device 1091 reported this ID on 22 Oct 2026"), a "Face on file" mark when the ledger
+  says so, a member search (name, phone or member ID, whole gym, only members who have
+  no ID yet) and **Link to member**.
+- **How it links:** it writes the same mapping row as the Edit Member field
+  (`member_biometric_enrollments`), so the ledger follows through its existing trigger
+  and the source stays "discovered". It uses a plain insert, never an upsert, so a member
+  who already has an ID is refused rather than silently re-pointed. No migration.
+- **Checks:** the action re-reads the ledger (the ID must still be unassigned), the
+  member must belong to the gym and not be deleted, and the gym must be active.
+- **What it does not do:** earlier punches under that ID are not added. The receiver
+  counted them as `unknown_enrollment` job items without storing them, and the device
+  has already dropped them. Storing unmatched punches so a later link can claim them is
+  a possible follow-up. Nothing is sent to the device either.
+- **Files:** `unassigned-ids.ts` (rows and wording, pure), `queries.ts`
+  (`listUnassignedEnrollmentIds`), `actions.ts` (`searchMembersForEnrollment`,
+  `linkUnassignedEnrollmentId`), `components/UnassignedEnrollmentIds.tsx`.
+- **Tests:** `scripts/test-unassigned-ids.mjs` (8) and two more checks in
+  `test-biometric-enrollment-db.mjs` (35 in all); both are in `npm run test:smart-access`.
+  The list was also driven in headless Chrome at 390 and 1280 px against a fake backend
+  (19 checks, since deleted): search, enabling the button, the exact call, success,
+  a refusal staying on its row, no overflow. **Not verified:** a signed-in session
+  against the real database.
+
 ## Plan for live eSSL
 
 Each phase ships on its own and is verified on the test device before the next

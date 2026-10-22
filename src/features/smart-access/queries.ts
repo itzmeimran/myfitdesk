@@ -13,6 +13,7 @@ import {
   type EnrollmentPanelData,
   type OutstandingCommand,
 } from "./enrollment-panel";
+import { parseUnassignedRows, type UnassignedEnrollmentId } from "./unassigned-ids";
 
 type Client = SupabaseClient<Database>;
 
@@ -93,6 +94,25 @@ export async function getMemberEnrollmentPanel(client: Client, memberId: string)
         : [],
     ),
   };
+}
+
+/**
+ * IDs the device holds that no member or staff member owns, newest first. The
+ * ledger's select policy gives these rows to the gym owner only, and only
+ * while Smart Access is active, so anyone else simply gets an empty list.
+ */
+export async function listUnassignedEnrollmentIds(client: Client, limit = 200): Promise<UnassignedEnrollmentId[]> {
+  const { data, error } = await client
+    .from("biometric_enrollment_ids")
+    .select("enrollment_id, source, origin_device_serial, created_at, face_status")
+    .eq("holder", "unassigned")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) {
+    if (!isMissingTableError(error)) console.error("unassigned enrollment IDs read failed", error.message);
+    return [];
+  }
+  return parseUnassignedRows(data);
 }
 
 const MAX_EVENTS = 5000;

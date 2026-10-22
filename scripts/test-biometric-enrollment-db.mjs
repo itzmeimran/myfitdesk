@@ -258,6 +258,40 @@ await test("IDs seen on a device are recorded as discovered, once, and never for
   await assert.rejects(db.query("select public.biometric_note_device_ids('DEV-A1', array['1'])"), /Not authorized/);
 });
 
+// ── Linking an unassigned ID to a member (the Smart Access page) ──
+await test("an owner links a discovered ID to a member: the ledger follows, the source stays, nobody else can take it", async () => {
+  const who = await mk(orgA, branchA1, "Imran", "Test", "+919800000031");
+  const other = await mk(orgA, branchA1, "Second", "Person", "+919800000032");
+  assert.equal((await ledger("3002")).holder, "unassigned");
+  await as(ownerA, () => db.query("insert into member_biometric_enrollments(organization_id, member_id, integration_id, essl_enrollment_id) values ($1,$2,$3,'3002')", [orgA, who, intA]));
+  const row = await ledger("3002");
+  assert.equal(row.holder, "member");
+  assert.equal(row.member_id, who);
+  assert.equal(row.source, "discovered", "it was found on the device, and still was");
+  await assert.rejects(
+    as(ownerA, () => db.query("insert into member_biometric_enrollments(organization_id, member_id, integration_id, essl_enrollment_id) values ($1,$2,$3,'3002')", [orgA, other, intA])),
+    /member_biometric_enrollments_enrollment_key|linked to/,
+    "a second member cannot take a linked ID",
+  );
+  await assert.rejects(
+    as(ownerA, () => db.query("insert into member_biometric_enrollments(organization_id, member_id, integration_id, essl_enrollment_id) values ($1,$2,$3,'3003')", [orgA, who, intA])),
+    /member_biometric_enrollments_member_key|already/,
+    "a member with an ID is not silently re-pointed by a plain insert",
+  );
+  assert.equal((await ledger("3002")).member_id, who, "the refused insert changed nothing");
+  assert.equal((await ledger("3003")).holder, "unassigned");
+});
+
+await test("a linked ID leaves the owner's unassigned list, and staff and trainers never see that list", async () => {
+  const unassigned = await as(ownerA, () => rows("select enrollment_id from biometric_enrollment_ids where holder = 'unassigned' order by 1"));
+  assert.ok(!unassigned.some((r) => r.enrollment_id === "3002"));
+  assert.ok(unassigned.some((r) => r.enrollment_id === "3003"));
+  const staff = await as(staffA1, () => rows("select enrollment_id from biometric_enrollment_ids where holder = 'unassigned'"));
+  assert.equal(staff.length, 0);
+  const trainer = await as(trainerA, () => rows("select enrollment_id from biometric_enrollment_ids where holder = 'unassigned'"));
+  assert.equal(trainer.length, 0);
+});
+
 // ── Queueing ──
 await test("command text comes from fixed templates and a validated ID", async () => {
   const id = await queue(ownerA, "enroll_face", "DEV-A1", m1);

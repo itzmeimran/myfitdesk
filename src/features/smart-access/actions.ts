@@ -5,6 +5,7 @@ import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
+import { quoteOrFilterValue } from "@/core/db/or-filter";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { buildAttendance, resolveAttendanceRange, type AttendanceResult } from "./attendance-calendar";
 import { checkRateLimit } from "@/core/rate-limit";
@@ -104,6 +105,101 @@ export async function unlinkMemberEnrollment(memberId: string): Promise<{ error:
     .eq("organization_id", ctx.organization.id);
   if (error) return { error: "Couldn't unlink the enrollment ID." };
   if (!count) return { error: "There was no enrollment ID to unlink." };
+  revalidatePath(`/dashboard/members/${memberId}`);
+  return { error: null };
+}
+
+export type EnrollmentMemberChoice = { id: string; name: string; phone: string | null; memberCode: string };
+
+/**
+ * Members the owner can link a device ID to: gym-wide (a device may serve
+ * several branches), name / phone / member ID, and only people who do not
+ * already have an ID, since a second link would be refused anyway.
+ */
+export async function searchMembersForEnrollment(query: string): Promise<EnrollmentMemberChoice[]> {
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") return [];
+  const trimmed = query.trim().replace(/%/g, "");
+  if (!trimmed) return [];
+  const quoted = quoteOrFilterValue(`%${trimmed}%`);
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("members")
+    .select("id, member_code, first_name, last_name, phone_e164")
+    .eq("organization_id", ctx.organization.id)
+    .is("deleted_at", null)
+    .eq("status", "active")
+    .or(`first_name.ilike.${quoted},last_name.ilike.${quoted},phone_e164.ilike.${quoted},member_code.ilike.${quoted}`)
+    .limit(12);
+  if (error || !data?.length) return [];
+
+  const { data: linked } = await supabase
+    .from("member_biometric_enrollments")
+    .select("member_id")
+    .in("member_id", data.map((m) => m.id));
+  const hasId = new Set((linked ?? []).map((row) => row.member_id));
+
+  return data
+    .filter((m) => !hasId.has(m.id))
+    .slice(0, 8)
+    .map((m) => ({
+      id: m.id,
+      memberCode: m.member_code,
+      name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
+      phone: m.phone_e164,
+    }));
+}
+
+/**
+ * Links an ID the device already holds (and the ledger lists as unassigned)
+ * to a member. The same mapping row the Edit Member field writes, so the
+ * ledger follows through its trigger and check-ins from this ID match the
+ * member from now on. Earlier check-ins under the ID were not stored (the
+ * receiver counted them as unmatched), so none are added.
+ */
+export async function linkUnassignedEnrollmentId(enrollmentId: string, memberId: string): Promise<{ error: string | null }> {
+  const normalized = normalizeEnrollmentId(enrollmentId);
+  if (!normalized.ok || !normalized.value) return { error: "That ID isn't valid." };
+  if (!z.string().uuid().safeParse(memberId).success) return { error: "Choose a member." };
+
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") return { error: "Only the gym owner can link device IDs." };
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+
+  const supabase = await createClient();
+  const state = await getSmartAccessState(supabase, ctx.organization.id);
+  if (!state.active || !state.integration) return { error: "Smart Access isn't active for this gym." };
+
+  const { data: ledger } = await supabase
+    .from("biometric_enrollment_ids")
+    .select("holder")
+    .eq("integration_id", state.integration.id)
+    .eq("enrollment_id", normalized.value)
+    .maybeSingle();
+  if (!ledger) return { error: "That ID isn't on the list any more. Refresh the page." };
+  if (ledger.holder !== "unassigned") return { error: "That ID is already linked to someone. Refresh the page." };
+
+  const { data: member } = await supabase
+    .from("members")
+    .select("id")
+    .eq("id", memberId)
+    .eq("organization_id", ctx.organization.id)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (!member) return { error: "Member not found." };
+
+  const { error } = await supabase.from("member_biometric_enrollments").insert({
+    organization_id: ctx.organization.id,
+    member_id: memberId,
+    integration_id: state.integration.id,
+    essl_enrollment_id: normalized.value,
+  });
+  if (error) {
+    return { error: enrollmentConflictMessage(error) ?? "Couldn't link the ID. Check you can manage this member." };
+  }
+  revalidatePath("/dashboard/smart-access");
   revalidatePath(`/dashboard/members/${memberId}`);
   return { error: null };
 }

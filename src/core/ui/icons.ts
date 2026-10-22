@@ -131,6 +131,7 @@ export {
   LuBanknote as CashIcon,
   LuCalendarPlus as RenewIcon,
   LuLink as PaymentLinkIcon,
+  LuLink as LinkIcon,
   LuPlug as ConnectIcon,
   LuUnplug as DisconnectIcon,
 
