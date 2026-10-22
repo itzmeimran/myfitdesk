@@ -2494,6 +2494,10 @@ export type Database = {
         Args: { p_member_id: string };
         Returns: { id: string; label: string; branch_name: string; same_branch: boolean; online: boolean }[];
       };
+      list_device_id_candidates: {
+        Args: { p_member_id: string };
+        Returns: { enrollment_id: string; first_seen_at: string; face_enrolled: boolean }[];
+      };
       claim_next_biometric_command: {
         Args: { p_serial: string };
         Returns: { id: string; device_cmd_id: number; command: string } | null;

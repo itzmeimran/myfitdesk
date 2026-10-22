@@ -161,6 +161,43 @@ export function describeUploadLines(body: string): string[] {
   return out;
 }
 
+/**
+ * Operation-log codes that name a user in their first object field, as seen on
+ * the test device (firmware ZAM70-NF24HA-Ver3.3.11) on 2026-10-22:
+ *
+ *   70   the user form was opened or edited (it appeared before the user was saved)
+ *   30, 101, 68   all three at the moment a new user was saved with a face
+ *   103  a user was deleted (so it is NOT in this list: the ID is gone)
+ *   4    the menu was entered; its object field is 0
+ *
+ * Which of 30 / 101 / 68 means "created" is not known and does not matter: any of
+ * them naming an ID proves that ID exists on the device, which is all the ledger
+ * needs. Codes not seen yet are left out on purpose, because their first field
+ * may be something other than a user (a time period, an access group).
+ */
+export const OPLOG_USER_OPS: ReadonlySet<number> = new Set([30, 68, 70, 101]);
+
+const OPLOG_LINE = /^OPLOG\s+(\d{1,4})\t[^\t]*\t[^\t]*\t([^\t]*)/;
+const USER_LINE_PIN = /^USER\s+PIN=([^\t]*)/;
+const ENROLLMENT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
+
+/**
+ * The user IDs an OPERLOG upload names: the first object of a user operation
+ * (OPLOG_USER_OPS) and the PIN of a "USER PIN=…" line (the reply to a user
+ * lookup). Run on a body that already went through stripBiometricLines.
+ * ID 0 is the "no object" value of operations that name nobody.
+ */
+export function operLogUserIds(body: string): string[] {
+  const ids = new Set<string>();
+  for (const line of admsRecordLines(body)) {
+    const trimmed = line.trim();
+    const op = OPLOG_LINE.exec(trimmed);
+    const pin = op ? (OPLOG_USER_OPS.has(Number(op[1])) ? op[2].trim() : null) : (USER_LINE_PIN.exec(trimmed)?.[1]?.trim() ?? null);
+    if (pin && pin !== "0" && ENROLLMENT_ID.test(pin)) ids.add(pin);
+  }
+  return [...ids];
+}
+
 export type AdmsPunch = { pin: string; localTime: string; state: string; verify: string };
 
 /** Parses ATTLOG lines; lines without a PIN and a "YYYY-MM-DD HH:MM:SS" time are skipped. */

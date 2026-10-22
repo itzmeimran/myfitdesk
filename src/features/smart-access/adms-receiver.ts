@@ -5,6 +5,7 @@ import {
   admsRecordLines,
   admsReply,
   describeUploadLines,
+  operLogUserIds,
   classifyAdmsRequest,
   firmwareFromInfo,
   parseAttlog,
@@ -159,6 +160,21 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
     }
 
     if (kind === "upload") entry.records = admsRecordLines(rawBody).length;
+
+    if (kind === "upload" && table === "OPERLOG") {
+      // A person added on the device is named here the moment they are saved, long
+      // before a first punch. Learn the ID now so it can be linked to a member. The
+      // reply never depends on this: a database problem is only noted in the log.
+      const ids = operLogUserIds(body);
+      if (ids.length > 0) {
+        entry.userIds = ids;
+        try {
+          await db.noteIds(serial, ids);
+        } catch {
+          entry.noteIdsError = true;
+        }
+      }
+    }
 
     if (kind === "command-result") {
       const results = parseDeviceCmdResults(body);

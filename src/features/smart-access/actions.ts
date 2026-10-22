@@ -214,6 +214,45 @@ export async function getMemberEnrollmentPanelAction(memberId: string): Promise<
   return { error: null, panel: await getMemberEnrollmentPanel(supabase, memberId) };
 }
 
+/**
+ * Links a number the device reported to the member it belongs to: the owner or staff
+ * confirming "this is them". Only a number the device actually reported and nobody
+ * holds can be linked here (the candidate list says which), and the mapping's own
+ * unique keys refuse an ID or a member that is already taken. Returns the refreshed
+ * panel so the member page shows the enrollment controls at once.
+ */
+export async function linkDeviceIdToMember(memberId: string, enrollmentId: string): Promise<EnrollmentPanelResult> {
+  if (!z.string().uuid().safeParse(memberId).success) return { error: "Member not found." };
+  const normalized = normalizeEnrollmentId(enrollmentId);
+  if (!normalized.ok || !normalized.value) return { error: "That number isn't valid." };
+
+  const ctx = await getSessionContext();
+  if (ctx.role === "trainer") return { error: "Only owners and staff can link device IDs." };
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+
+  const supabase = await createClient();
+  const state = await getSmartAccessState(supabase, ctx.organization.id);
+  if (!state.active || !state.integration) return { error: "Smart Access isn't active for this gym." };
+
+  const { data: candidates } = await supabase.rpc("list_device_id_candidates", { p_member_id: memberId });
+  if (!(candidates ?? []).some((c) => c.enrollment_id === normalized.value)) {
+    return { error: "That number isn't on the list any more. Check again and pick it from the list." };
+  }
+
+  const { error } = await supabase.from("member_biometric_enrollments").insert({
+    organization_id: ctx.organization.id,
+    member_id: memberId,
+    integration_id: state.integration.id,
+    essl_enrollment_id: normalized.value,
+  });
+  if (error) {
+    return { error: enrollmentConflictMessage(error) ?? "Couldn't link the number. Check you can manage this member." };
+  }
+  revalidatePath(`/dashboard/members/${memberId}`);
+  return { error: null, panel: await getMemberEnrollmentPanel(supabase, memberId) };
+}
+
 const enrollRequestSchema = z.object({
   memberId: z.string().uuid(),
   credential: z.enum(["face", "fingerprint"]),

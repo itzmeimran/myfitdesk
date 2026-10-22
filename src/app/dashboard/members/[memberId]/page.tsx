@@ -595,6 +595,7 @@ export default async function MemberDetailPage({
       {smartAccess.active && enrollmentPanel ? (
         <DeviceEnrollmentSection
           memberId={member.id}
+          memberName={member.first_name}
           initial={enrollmentPanel}
           canAct={ctx.role !== "trainer"}
           timeZone={ctx.currentBranch.timezone}

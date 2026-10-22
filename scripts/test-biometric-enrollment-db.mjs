@@ -589,6 +589,68 @@ await test("0124: new gyms start at 1, old-default gyms move to 1, a deliberate 
   assert.deepEqual((await db.query(verify)).rows.filter((r) => r.result !== "PASS").map((r) => r.check_name), []);
 });
 
+// ── 0125: the device decides the ID ──
+let deviceDecides;
+await test("0125: queueing never allocates; a member with no linked ID is told to add them on the device", async () => {
+  const combined = readFileSync("supabase/apply/0125_combined.sql", "utf8");
+  await db.exec(combined);
+  await db.exec(combined);
+  deviceDecides = await mk(orgA, branchA1, "Dev", "Decides", "+919800000051");
+  await assert.rejects(queue(ownerA, "enroll_face", "DEV-A1", deviceDecides), /no device ID yet/);
+  await assert.rejects(queue(ownerA, "enroll_fingerprint", "DEV-A1", deviceDecides), /no device ID yet/);
+  await assert.rejects(queue(staffA1, "upsert_user", "DEV-A1", deviceDecides), /no device ID yet/);
+  assert.equal(await scalar("select count(*)::int from member_biometric_enrollments where member_id = $1", [deviceDecides]), 0, "nothing was allocated");
+  assert.equal(await scalar("select count(*)::int from biometric_device_commands where member_id = $1", [deviceDecides]), 0, "nothing was queued");
+});
+
+await test("0125: once linked to the ID the device gave them, face and fingerprint enrollment work and no user is ever created for them", async () => {
+  await asService(() => scalar("select public.biometric_note_device_ids('DEV-A1', array['4101'])"));
+  await as(ownerA, () => db.query("insert into member_biometric_enrollments(organization_id, member_id, integration_id, essl_enrollment_id) values ($1,$2,$3,'4101')", [orgA, deviceDecides, intA]));
+  const id = await queue(ownerA, "enroll_face", "DEV-A1", deviceDecides);
+  const cmd = await cmdOf(id);
+  assert.equal(cmd.enrollment_id, "4101");
+  assert.match(cmd.command_text, /PIN=4101/);
+  assert.equal((await ledger("4101")).face_status, "pending");
+  await queue(staffA1, "enroll_fingerprint", "DEV-A1", deviceDecides, 0);
+  await assert.rejects(queue(ownerA, "upsert_user", "DEV-A1", deviceDecides), /already exists on the device/);
+  assert.equal(await scalar("select count(*)::int from biometric_device_commands where member_id = $1 and kind = 'upsert_user'", [deviceDecides]), 0);
+  assert.equal(await scalar("select source from biometric_enrollment_ids where integration_id = $1 and enrollment_id = '4101'", [intA]), "discovered", "the device's ID, not one MyFitDesk made");
+});
+
+await test("0125: the candidate list shows unclaimed IDs to the owner and to staff of the branch, never to trainers, other branches or other gyms", async () => {
+  await asService(() => scalar("select public.biometric_note_device_ids('DEV-A1', array['4102'])"));
+  await asService(() => scalar("select public.biometric_note_device_ids('DEV-A2', array['4201'])"));
+  const subject = await mk(orgA, branchA1, "Cand", "Idate", "+919800000052");
+  const ids = (user, member = subject) => as(user, () => rows("select * from public.list_device_id_candidates($1)", [member])).then((r) => r.map((x) => x.enrollment_id));
+  const owner = await ids(ownerA);
+  assert.ok(owner.includes("4102") && owner.includes("4201"), "the owner sees every device's IDs");
+  assert.ok(!owner.includes("4101"), "an ID that is linked is not a candidate");
+  assert.ok(!owner.includes("1001"), "an ID held by a member is not a candidate");
+  const staff = await ids(staffA1);
+  assert.ok(staff.includes("4102"), "staff see their branch's device");
+  assert.ok(!staff.includes("4201"), "staff do not see another branch's device");
+  assert.deepEqual(await ids(trainerA), [], "trainers see nothing");
+  assert.deepEqual(await ids(ownerB), [], "another gym sees nothing");
+  assert.deepEqual(await ids(staffA2), [], "staff of another branch cannot use this member");
+  const row = (await as(ownerA, () => rows("select * from public.list_device_id_candidates($1)", [subject])))[0];
+  assert.deepEqual(Object.keys(row), ["enrollment_id", "first_seen_at", "face_enrolled"], "no serial number leaves the function");
+  const gone = await mk(orgA, branchA1, "Gone", "Soon", "+919800000053");
+  await db.query("update members set deleted_at = now() where id = $1", [gone]);
+  assert.deepEqual(await ids(ownerA, gone), []);
+  await db.query("update biometric_integrations set is_enabled = false where id = $1", [intA]);
+  assert.deepEqual(await ids(ownerA), [], "an inactive gym sees nothing");
+  await db.query("update biometric_integrations set is_enabled = true where id = $1", [intA]);
+});
+
+await test("0125 verify script: every check passes, and reports FAIL (not an error) before the migration", async () => {
+  const sql = readFileSync("supabase/apply/0125_verify.sql", "utf8");
+  assert.deepEqual((await db.query(sql)).rows.filter((r) => r.result !== "PASS").map((r) => r.check_name), []);
+  const fresh = new PGlite();
+  await fresh.exec("create schema app; create table public.dummy(id int);");
+  const result = (await fresh.query(sql)).rows;
+  assert.ok(result.length >= 5 && result.every((r) => r.result === "FAIL"));
+});
+
 // ── Paste-ready scripts ──
 await test("the paste-ready combined script re-applies cleanly and keeps data", async () => {
   const before = await scalar("select count(*)::int from biometric_enrollment_ids");

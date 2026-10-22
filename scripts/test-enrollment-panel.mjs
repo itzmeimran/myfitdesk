@@ -6,6 +6,8 @@ import {
   credentialOfKind,
   credentialView,
   EMPTY_ENROLLMENT_PANEL,
+  candidateNote,
+  formatSeenAt,
   enrollmentErrorMessage,
   formatEnrolledDate,
   needsPolling,
@@ -125,6 +127,21 @@ test("statuses and command kinds are parsed defensively", () => {
   assert.equal(credentialOfKind("enroll_face"), "face");
   assert.equal(credentialOfKind("enroll_fingerprint"), "fingerprint");
   assert.equal(credentialOfKind("upsert_user"), null);
+});
+
+test("a candidate number is dated by the gym clock: the time today, the date and time before", () => {
+  const now = new Date("2026-10-22T06:00:00Z");
+  assert.equal(formatSeenAt("2026-10-22T04:54:45Z", TZ, now), "10:24 am");
+  assert.equal(formatSeenAt("2026-10-21T12:35:00Z", TZ, now), "21 Oct, 6:05 pm");
+  assert.equal(formatSeenAt("2026-10-22T20:00:00Z", TZ, new Date("2026-10-22T18:31:00Z")), "1:30 am", "20:00 UTC is already the next day in IST, as is now");
+  assert.equal(formatSeenAt("nonsense", TZ, now), null);
+});
+
+test("a candidate says when the device reported it and whether a face is already on file", () => {
+  const now = new Date("2026-10-22T06:00:00Z");
+  assert.equal(candidateNote({ enrollmentId: "137", firstSeenAt: "2026-10-22T04:54:45Z", faceEnrolled: false }, TZ, now), "Reported by the device at 10:24 am");
+  assert.equal(candidateNote({ enrollmentId: "137", firstSeenAt: "2026-10-22T04:54:45Z", faceEnrolled: true }, TZ, now), "Reported by the device at 10:24 am · face on file");
+  assert.equal(candidateNote({ enrollmentId: "137", firstSeenAt: "bad", faceEnrolled: false }, TZ, now), "Reported by the device");
 });
 
 console.log(`\n${checks} enrollment panel checks passed`);

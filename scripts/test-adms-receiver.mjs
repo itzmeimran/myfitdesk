@@ -11,6 +11,7 @@ import {
   describeUploadLines,
   firmwareFromInfo,
   isBiometricLine,
+  operLogUserIds,
   parseAttlog,
   parseDeviceCmdResults,
   stripBiometricLines,
@@ -431,6 +432,39 @@ await test("handler: an OPERLOG upload logs a safe sample; a punch upload and a 
   assert.equal(logEntry(punch.lines).sample, undefined);
   const result = await captureLogs(() => handleAdmsRequest(new Request(`${BASE}/iclock/devicecmd.aspx?SN=${SN}`, { method: "POST", body: "ID=7&Return=0&CMD=DATA\n" }), fakeDb()));
   assert.equal(logEntry(result.lines).sample, undefined);
+});
+
+await test("operLogUserIds: reads the ID from the user operations seen on the device, not from menu, delete or unknown ones", () => {
+  const line = (op, obj) => `OPLOG ${op}\t0\t2026-10-22 10:24:45\t${obj}\t0\t0\t0`;
+  assert.deepEqual(operLogUserIds([line(30, 137), line(101, 137), line(68, 137), line(70, 138)].join("\n")), ["137", "138"]);
+  assert.deepEqual(operLogUserIds(line(4, 0)), [], "entering the menu names nobody");
+  assert.deepEqual(operLogUserIds(line(103, 9001)), [], "a deleted user is not noted as present");
+  assert.deepEqual(operLogUserIds(line(25, 3)), [], "a code not seen yet is ignored, its first field may not be a user");
+  assert.deepEqual(operLogUserIds(line(30, 0)), [], "ID 0 is the no-object value");
+});
+
+await test("operLogUserIds: reads the PIN of a USER line, and refuses anything that is not a safe ID", () => {
+  assert.deepEqual(operLogUserIds("USER PIN=131\tName=Asha\tPri=0\nUSER PIN=132\tName=Ravi"), ["131", "132"]);
+  assert.deepEqual(operLogUserIds("USER PIN=bad id!\tName=x\nOPLOG 30\t0\tt\t../etc\t0"), []);
+  assert.deepEqual(operLogUserIds(`OPLOG 30\t0\tt\t${"9".repeat(40)}\t0`), [], "longer than 32 characters");
+  assert.deepEqual(operLogUserIds(""), []);
+  assert.deepEqual(operLogUserIds("garbage\n\nOPLOG x\ty"), []);
+});
+
+await test("handler: an OPERLOG that names a new user records the ID without any punch; a failure there changes nothing", async () => {
+  const body = "OPLOG 30\t0\t2026-10-22 10:24:45\t137\t0\t0\t0\nOPLOG 4\t0\t2026-10-22 10:24:50\t0\t0\t0\t0\n";
+  const db = fakeDb();
+  const { result, lines } = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&table=OPERLOG`, { method: "POST", body }), db);
+  assert.equal(await result.text(), "OK: 2");
+  assert.deepEqual(db.calls.noteIds, [{ serial: SN, pins: ["137"] }]);
+  assert.deepEqual(logEntry(lines).userIds, ["137"]);
+  const failing = fakeDb({ note: async () => { throw new Error("db down"); } });
+  const second = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&table=OPERLOG`, { method: "POST", body }), failing);
+  assert.equal(second.result.status, 200);
+  assert.equal(logEntry(second.lines).noteIdsError, true);
+  const quiet = fakeDb();
+  await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&table=OPERLOG`, { method: "POST", body: "OPLOG 4\t0\t2026-10-22 10:02:17\t0\t0\t0\t0\n" }), quiet);
+  assert.equal(quiet.calls.noteIds.length, 0, "no ID, no database call");
 });
 
 console.log(`\n${checks} ADMS receiver checks passed`);

@@ -30,8 +30,13 @@ export type OutstandingCommand = {
   credential: CredentialKey | null;
 };
 
+/** A number the device reported that nobody holds yet: possibly the person who was just added on it. */
+export type DeviceIdCandidate = { enrollmentId: string; firstSeenAt: string; faceEnrolled: boolean };
+
 export type EnrollmentPanelData = {
   enrollmentId: string | null;
+  /** Only filled while the member has no ID: the numbers the device has reported that no one holds. */
+  candidates: DeviceIdCandidate[];
   credentials: Record<CredentialKey, CredentialInfo>;
   devices: PanelDevice[];
   commands: OutstandingCommand[];
@@ -39,6 +44,7 @@ export type EnrollmentPanelData = {
 
 export const EMPTY_ENROLLMENT_PANEL: EnrollmentPanelData = {
   enrollmentId: null,
+  candidates: [],
   credentials: {
     face: { status: "none", enrolledAt: null },
     fingerprint: { status: "none", enrolledAt: null },
@@ -154,6 +160,36 @@ export function credentialView(
       };
   }
 }
+
+/**
+ * When a candidate number first reached MyFitDesk, in the gym's timezone: the time
+ * alone for today ("10:24 am"), the date and time otherwise ("21 Oct, 6:05 pm").
+ */
+export function formatSeenAt(iso: string, timeZone: string, now: Date = new Date()): string | null {
+  const instant = new Date(iso);
+  if (Number.isNaN(instant.getTime())) return null;
+  try {
+    const day = (d: Date) => new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+    const clock = new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit", hour12: true }).format(instant).toLowerCase();
+    if (day(instant) === day(now)) return clock;
+    const parts = new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short" }).formatToParts(instant);
+    const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
+    return `${get("day")} ${get("month").slice(0, 3)}, ${clock}`;
+  } catch {
+    return null;
+  }
+}
+
+/** The line under a candidate number. */
+export function candidateNote(candidate: DeviceIdCandidate, timeZone: string, now: Date = new Date()): string {
+  const seen = formatSeenAt(candidate.firstSeenAt, timeZone, now);
+  const parts = [seen ? `Reported by the device at ${seen}` : "Reported by the device"];
+  if (candidate.faceEnrolled) parts.push("face on file");
+  return parts.join(" · ");
+}
+
+/** How long the member page keeps asking for a new number after someone says they are at the device. */
+export const WATCH_FOR_ID_MS = 3 * 60 * 1000;
 
 /** Keep asking the server while the device still owes an answer. */
 export function needsPolling(panel: EnrollmentPanelData): boolean {

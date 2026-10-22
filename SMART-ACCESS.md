@@ -483,7 +483,7 @@ anywhere**; until it is, the panel reads as empty and nothing breaks.
   them from the device. `biometric_device_users` records which devices are known
   to hold which ID. Existing member and staff mappings are backfilled, and
   triggers keep the ledger in step with both mapping tables from then on.
-- **Allocation** (`allocate_biometric_enrollment(member, device)`): the lowest
+- **Allocation** (SUPERSEDED 2026-10-22 by 0125, see "The device decides a person's ID"; the app no longer calls it) (`allocate_biometric_enrollment(member, device)`): the lowest
   free number at or above the gym's `enrollment_id_floor` (default 1 since 0124, was 1001) that no
   ledger row holds, so a far-off manual ID such as 9001 does not push the
   numbering. Idempotent. Serialised per gym. Owner or staff of the member's branch.
@@ -666,28 +666,72 @@ unassigned, because it is still on the device. Nothing used to show these.
   a refusal staying on its row, no overflow. **Not verified:** a signed-in session
   against the real database.
 
-## Enrollment from Add member (2026-10-22)
+## The device decides a person's ID (2026-10-22, migration 0125)
 
-Add member (page variant, Smart Access active) has a **Device enrollment** section with
-two switches, **Enroll face** and **Enroll fingerprint**, both off. Nothing is sent
-until **Add member** is pressed. After the member is saved:
+**Why:** MyFitDesk used to pick each new member's ID (the lowest number its own ledger did not
+know) and tell the device to create that user. The ledger only knows people who punched, so on a
+device that already holds users it could pick a number a real person has, and the create command
+overwrote them. The device numbers new users itself, so now it decides and MyFitDesk learns the
+number.
 
-- the new member's panel is fetched and each switched-on credential is requested on
-  the default device (the member's own branch first, an online device first);
-  the first request gives the member their ID (lowest free number, plain 1, 2, 3 since
-  0124) and adds them to the device, exactly as from Member Details;
-- the success screen shows the same live **Device enrollment** panel, so the status
-  moves from "Go to the device" to "Enrolled" without leaving the page, and the buttons
-  are there if nothing was switched on;
-- a problem (no device linked, a refusal, a network failure) is a sentence on the success
-  screen and never blocks adding the member. It is not repeated on a retry.
-- The sheet variant (the add-payment detour) does not show it. The existing optional
+**What the device sends (captured on the test device, firmware ZAM70-NF24HA-Ver3.3.11, 2026-10-22).**
+Operation-log lines, tab separated: `OPLOG <op> <admin> <time> <obj1> <obj2> <obj3> <obj4>`.
+There is no `USER PIN=… Name=…` line when staff add someone in the menu: the name never arrives.
+
+| Event on the device | Line(s) seen | Notes |
+| --- | --- | --- |
+| Menu entered | `OPLOG 4 … 0 0 0 0` | names nobody (object 0) |
+| User form opened or edited | `OPLOG 70 … <id> …` | appeared BEFORE the user was saved, twice. Not "created" |
+| New user saved with a face | `OPLOG 30`, `101` and `68`, all `… <id> …`, same second | which of the three means "created" is unknown; any of them names the ID |
+| User deleted | `OPLOG 103 … <id> …` | seen when Imran (9001) was deleted |
+| Punch by an unlinked ID | `ATTLOG` as usual | received, counted as an unmatched punch |
+
+- **A user with no face, fingerprint, card or password is not saved** by this device ("not saving"),
+  so staff must enroll a credential before saving. Staff cannot "add now, enroll later".
+- **Events can reach us late.** Some uploads came a few minutes after the action, once the person
+  left the menu.
+- The face template did not arrive for a face enrolled at the device (the handshake asks for
+  attendance and operation logs only), and anything biometric is dropped by content anyway.
+
+**What the receiver does with it.** `operLogUserIds` (`adms-protocol.ts`) takes the first object of
+operation codes 30, 68, 70 and 101 (and the PIN of a `USER PIN=…` line) and records the ID as
+discovered / unassigned through `biometric_note_device_ids`, the same as a first punch used to.
+ID 0, deletes and codes not seen yet are ignored (their first field may not be a user). Every
+other non-punch upload logs a safe sample (`describeUploadLines`: record types and identifiers,
+never a card, password or template value) so new codes can be read from the log.
+
+**What 0125 changes in the database.**
+1. `queue_biometric_command` no longer allocates. A member with no linked ID gets "This member has
+   no device ID yet. Add them on the device, then link the number it gives them." Face and
+   fingerprint enrollment for a LINKED member still work (they change only the biometrics of the
+   person holding that ID). `upsert_user` is still refused for IDs MyFitDesk did not create, and
+   nothing in the app queues it any more.
+2. `list_device_id_candidates(member)`: the numbers the device reported that no one holds, for the
+   owner or staff of the member's branch (the ledger table itself is owner-only), newest first, no
+   serials. Staff see only their own branches' devices.
+`allocate_biometric_enrollment` stays in the database for IDs already allocated, but the app never
+calls it. `enrollment_id_floor` (0124) no longer matters for new members.
+
+**The screens.**
+- **Member Details, no ID yet:** "No device ID yet. Add {name} on the device (User Mgt, New User),
+  enroll their face there and save." Below it, each number the device has reported with when it was
+  reported, a "face on file" mark and **This is {name}**; **Check for the new number** watches for
+  three minutes (one request every 4 seconds, only while the tab is visible). The face and fingerprint
+  rows appear once an ID is linked (the + then re-enrolls through the device as before). Linking
+  re-checks that the number is still a candidate; the mapping's own unique keys refuse an ID or a
+  member that is already taken. Trainers see the numbers but no buttons.
+- **Add member:** a **Device enrollment** note replaces the switches (there is nothing to send). The
+  success screen shows the same panel, already watching for the new number. The optional
   **eSSL Enrollment ID** field stays, for a person already on the device.
-- Rules and wording: `start-enrollment.ts` (pure, 7 checks in
-  `scripts/test-start-enrollment.mjs`). The section was driven in headless Chrome at 390
-  and 1280 px (14 checks, since deleted). **Not verified:** a real save, because the
-  actions need a signed-in session, so the success screen and the real device request
-  have not been seen.
+- **Smart Access page (owner):** the list of unlinked IDs now fills the moment a person is saved on
+  the device, not at their first punch.
+
+**Not done / open.**
+- Which of 30 / 101 / 68 is "created" and what a rename sends: the rename step was not observed.
+- A deleted user (103) is not removed from the ledger or unlinked from the member.
+- The user-count check (`INFO` against the ledger) is still not built.
+- Verified: the receiver and database tests, and the panel in headless Chrome against a fake
+  backend (26 checks, since deleted). **Not verified:** a real link from a signed-in session.
 
 ## Plan for live eSSL
 

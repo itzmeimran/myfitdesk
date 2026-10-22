@@ -75,8 +75,20 @@ export async function getMemberEnrollmentPanel(client: Client, memberId: string)
   if (ledger.error) return EMPTY_ENROLLMENT_PANEL;
 
   const row = ledger.data;
+  // Numbers the device has reported that nobody holds: only worth asking for while this
+  // member has no ID of their own. Never fatal: without them the panel just shows none.
+  let candidates: EnrollmentPanelData["candidates"] = [];
+  if (!row?.enrollment_id) {
+    const found = await client.rpc("list_device_id_candidates", { p_member_id: memberId });
+    if (found.error) {
+      if (!isMissingFunctionError(found.error)) console.error("device ID candidates read failed", found.error.message);
+    } else {
+      candidates = (found.data ?? []).map((c) => ({ enrollmentId: c.enrollment_id, firstSeenAt: c.first_seen_at, faceEnrolled: c.face_enrolled }));
+    }
+  }
   return {
     enrollmentId: row?.enrollment_id ?? null,
+    candidates,
     credentials: {
       face: { status: parseCredentialStatus(row?.face_status), enrolledAt: row?.face_enrolled_at ?? null },
       fingerprint: { status: parseCredentialStatus(row?.fingerprint_status), enrolledAt: row?.fingerprint_enrolled_at ?? null },

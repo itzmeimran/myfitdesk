@@ -9,10 +9,9 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createMember, replaceMemberAvatar, replaceMemberIdCard } from "@/features/members/actions";
-import { getMemberEnrollmentPanelAction, requestMemberEnrollment } from "@/features/smart-access/actions";
+import { getMemberEnrollmentPanelAction } from "@/features/smart-access/actions";
 import { DeviceEnrollmentSection } from "@/features/smart-access/components/DeviceEnrollmentSection";
-import type { CredentialKey, EnrollmentPanelData } from "@/features/smart-access/enrollment-panel";
-import { startEnrollment } from "@/features/smart-access/start-enrollment";
+import type { EnrollmentPanelData } from "@/features/smart-access/enrollment-panel";
 import {
   sellMembershipWithPayment,
   type SellMembershipWithPaymentState,
@@ -203,12 +202,10 @@ export function AddMemberForm({
   const [email, setEmail] = useState(prefillEmail);
   const [gender, setGender] = useState<"male" | "female" | null>(prefillGender);
   const [esslEnrollmentId, setEsslEnrollmentId] = useState("");
-  // Device enrollment (page variant, Smart Access active): what to start on the
-  // device the moment the member is saved, and what came back.
-  const [enrollFace, setEnrollFace] = useState(false);
-  const [enrollFingerprint, setEnrollFingerprint] = useState(false);
+  // Device enrollment (page variant, Smart Access active): the new member's panel,
+  // fetched once they are saved. The device numbers each person itself, so there is
+  // nothing to send; the success screen waits for the device to report their number.
   const [enrollPanel, setEnrollPanel] = useState<EnrollmentPanelData | null>(null);
-  const [enrollNote, setEnrollNote] = useState<string | null>(null);
   const [branchId, setBranchId] = useState(defaultBranchId);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
@@ -363,10 +360,7 @@ export function AddMemberForm({
     setEmail("");
     setGender(null);
     setEsslEnrollmentId("");
-    setEnrollFace(false);
-    setEnrollFingerprint(false);
     setEnrollPanel(null);
-    setEnrollNote(null);
     setBranchId(defaultBranchId);
     setAvatarFile(null);
     setAvatarPreviewUrl(null);
@@ -387,18 +381,6 @@ export function AddMemberForm({
     setMethod("cash");
     setPaymentIdempotencyKey(crypto.randomUUID());
     setDone(null);
-  }
-
-  /** Asks the default device to enroll what was switched on, and keeps what came back for the success screen. */
-  async function startDeviceEnrollment(newMemberId: string) {
-    const wanted: CredentialKey[] = [...(enrollFace ? (["face"] as const) : []), ...(enrollFingerprint ? (["fingerprint"] as const) : [])];
-    const result = await startEnrollment(
-      { panel: getMemberEnrollmentPanelAction, request: requestMemberEnrollment },
-      newMemberId,
-      wanted,
-    );
-    setEnrollPanel(result.panel);
-    setEnrollNote(result.note);
   }
 
   /**
@@ -491,10 +473,16 @@ export function AddMemberForm({
           const idCardResult = await replaceMemberIdCard(createdId, idCardFormData);
           if (idCardResult.error) setError(idCardResult.error);
         }
-        // Device enrollment: the member exists now, so the device can be asked.
-        // Never fatal: a problem here is shown on the success screen and the
-        // same buttons are on the member's profile.
-        if (smartAccessActive && variant === "page") await startDeviceEnrollment(createdId);
+        // Device enrollment: the member exists now, so their panel can be loaded.
+        // Never fatal: without it the success screen just has no panel, and the same
+        // one is on the member's profile.
+        if (smartAccessActive && variant === "page") {
+          try {
+            setEnrollPanel((await getMemberEnrollmentPanelAction(createdId)).panel ?? null);
+          } catch {
+            setEnrollPanel(null);
+          }
+        }
       }
 
       if (!hasMembership) {
@@ -612,12 +600,14 @@ export function AddMemberForm({
         </div>
         {smartAccessActive && memberId && enrollPanel ? (
           <div className="mx-auto flex w-full max-w-md flex-col gap-2.5">
-            {enrollNote ? (
-              <p role="alert" className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
-                {enrollNote}
-              </p>
-            ) : null}
-            <DeviceEnrollmentSection memberId={memberId} initial={enrollPanel} canAct timeZone={timeZone} />
+            <DeviceEnrollmentSection
+              memberId={memberId}
+              memberName={doneName.split(/\s+/)[0] || "them"}
+              initial={enrollPanel}
+              canAct
+              timeZone={timeZone}
+              watchForNewId
+            />
           </div>
         ) : null}
       </div>
@@ -694,7 +684,7 @@ export function AddMemberForm({
             className={fieldClass(false)}
           />
           <span className="text-[10.5px] text-mute">
-            Only if the person is already on the device. Leave it blank and MyFitDesk assigns the next number when you enroll a face.
+            Only if the person is already on the device. Otherwise leave it blank: after saving, MyFitDesk shows the number the device gives them.
           </span>
         </label>
       ) : null}
@@ -994,17 +984,11 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
     smartAccessActive && variant === "page" ? (
       <Section
         title="Device enrollment"
-        hint="Face and fingerprint are captured on the device itself. Switch on what to start as soon as the member is saved; the member then goes to the device."
+        hint="The device gives each person their number. After you press Add member, add them on the device (User Mgt, New User) and enroll their face there."
       >
-        <Toggle checked={enrollFace} onChange={setEnrollFace} label="Enroll face" hint="Adds the member to the device and starts a face scan" />
-        <Toggle
-          checked={enrollFingerprint}
-          onChange={setEnrollFingerprint}
-          label="Enroll fingerprint"
-          hint="Adds the member to the device and starts a fingerprint scan"
-        />
-        <p className="text-[10.5px] leading-relaxed text-mute">
-          Nothing is sent to the device until you press Add member. You can also start or redo it from the member&rsquo;s profile.
+        <p className="text-[11.5px] leading-relaxed text-mute">
+          MyFitDesk picks up the number the device gives them and asks you to confirm it is this member. You can also do it later from
+          their profile.
         </p>
       </Section>
     ) : null;
