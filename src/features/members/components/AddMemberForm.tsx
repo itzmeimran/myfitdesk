@@ -9,6 +9,10 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createMember, replaceMemberAvatar, replaceMemberIdCard } from "@/features/members/actions";
+import { getMemberEnrollmentPanelAction, requestMemberEnrollment } from "@/features/smart-access/actions";
+import { DeviceEnrollmentSection } from "@/features/smart-access/components/DeviceEnrollmentSection";
+import type { CredentialKey, EnrollmentPanelData } from "@/features/smart-access/enrollment-panel";
+import { startEnrollment } from "@/features/smart-access/start-enrollment";
 import {
   sellMembershipWithPayment,
   type SellMembershipWithPaymentState,
@@ -152,6 +156,7 @@ export function AddMemberForm({
   prefillGender = null,
   prefillPlanId = "",
   smartAccessActive = false,
+  timeZone = "Asia/Kolkata",
   onCompleted,
   onCancel,
 }: {
@@ -178,6 +183,8 @@ export function AddMemberForm({
   /** Smart Access is active for this gym: show the optional eSSL enrollment
    * ID field. The server re-checks activation before saving it. */
   smartAccessActive?: boolean;
+  /** The branch's timezone, for the dates the device enrollment status shows. */
+  timeZone?: string;
   /** Fired once the flow succeeds, with whatever it actually achieved.
    * `paymentRecorded` is false when no plan was available to sell. */
   onCompleted?: (result: AddMemberResult) => void;
@@ -196,6 +203,12 @@ export function AddMemberForm({
   const [email, setEmail] = useState(prefillEmail);
   const [gender, setGender] = useState<"male" | "female" | null>(prefillGender);
   const [esslEnrollmentId, setEsslEnrollmentId] = useState("");
+  // Device enrollment (page variant, Smart Access active): what to start on the
+  // device the moment the member is saved, and what came back.
+  const [enrollFace, setEnrollFace] = useState(false);
+  const [enrollFingerprint, setEnrollFingerprint] = useState(false);
+  const [enrollPanel, setEnrollPanel] = useState<EnrollmentPanelData | null>(null);
+  const [enrollNote, setEnrollNote] = useState<string | null>(null);
   const [branchId, setBranchId] = useState(defaultBranchId);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
@@ -350,6 +363,10 @@ export function AddMemberForm({
     setEmail("");
     setGender(null);
     setEsslEnrollmentId("");
+    setEnrollFace(false);
+    setEnrollFingerprint(false);
+    setEnrollPanel(null);
+    setEnrollNote(null);
     setBranchId(defaultBranchId);
     setAvatarFile(null);
     setAvatarPreviewUrl(null);
@@ -370,6 +387,18 @@ export function AddMemberForm({
     setMethod("cash");
     setPaymentIdempotencyKey(crypto.randomUUID());
     setDone(null);
+  }
+
+  /** Asks the default device to enroll what was switched on, and keeps what came back for the success screen. */
+  async function startDeviceEnrollment(newMemberId: string) {
+    const wanted: CredentialKey[] = [...(enrollFace ? (["face"] as const) : []), ...(enrollFingerprint ? (["fingerprint"] as const) : [])];
+    const result = await startEnrollment(
+      { panel: getMemberEnrollmentPanelAction, request: requestMemberEnrollment },
+      newMemberId,
+      wanted,
+    );
+    setEnrollPanel(result.panel);
+    setEnrollNote(result.note);
   }
 
   /**
@@ -462,6 +491,10 @@ export function AddMemberForm({
           const idCardResult = await replaceMemberIdCard(createdId, idCardFormData);
           if (idCardResult.error) setError(idCardResult.error);
         }
+        // Device enrollment: the member exists now, so the device can be asked.
+        // Never fatal: a problem here is shown on the success screen and the
+        // same buttons are on the member's profile.
+        if (smartAccessActive && variant === "page") await startDeviceEnrollment(createdId);
       }
 
       if (!hasMembership) {
@@ -577,6 +610,16 @@ export function AddMemberForm({
             </Button>
           </div>
         </div>
+        {smartAccessActive && memberId && enrollPanel ? (
+          <div className="mx-auto flex w-full max-w-md flex-col gap-2.5">
+            {enrollNote ? (
+              <p role="alert" className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
+                {enrollNote}
+              </p>
+            ) : null}
+            <DeviceEnrollmentSection memberId={memberId} initial={enrollPanel} canAct timeZone={timeZone} />
+          </div>
+        ) : null}
       </div>
     );
   }
@@ -650,7 +693,9 @@ export function AddMemberForm({
             placeholder="e.g. 1042"
             className={fieldClass(false)}
           />
-          <span className="text-[10.5px] text-mute">Enter the enrollment ID assigned by your eSSL device.</span>
+          <span className="text-[10.5px] text-mute">
+            Only if the person is already on the device. Leave it blank and MyFitDesk assigns the next number when you enroll a face.
+          </span>
         </label>
       ) : null}
       <div className="flex flex-col gap-1.5">
@@ -945,6 +990,25 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
     </Section>
   ) : null;
 
+  const deviceEnrollment =
+    smartAccessActive && variant === "page" ? (
+      <Section
+        title="Device enrollment"
+        hint="Face and fingerprint are captured on the device itself. Switch on what to start as soon as the member is saved; the member then goes to the device."
+      >
+        <Toggle checked={enrollFace} onChange={setEnrollFace} label="Enroll face" hint="Adds the member to the device and starts a face scan" />
+        <Toggle
+          checked={enrollFingerprint}
+          onChange={setEnrollFingerprint}
+          label="Enroll fingerprint"
+          hint="Adds the member to the device and starts a fingerprint scan"
+        />
+        <p className="text-[10.5px] leading-relaxed text-mute">
+          Nothing is sent to the device until you press Add member. You can also start or redo it from the member&rsquo;s profile.
+        </p>
+      </Section>
+    ) : null;
+
   const summaryRows = [
     { k: "Name", v: fullName.trim() || "—" },
     { k: "Mobile", v: phone.trim() ? `+91 ${phone.trim()}` : "—" },
@@ -1029,6 +1093,7 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
             {personal}
             {contact}
             {membership}
+            {deviceEnrollment}
           </div>
           <div className="flex flex-col gap-4 lg:sticky lg:top-5">
             {payment}

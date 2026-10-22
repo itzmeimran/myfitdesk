@@ -666,6 +666,29 @@ unassigned, because it is still on the device. Nothing used to show these.
   a refusal staying on its row, no overflow. **Not verified:** a signed-in session
   against the real database.
 
+## Enrollment from Add member (2026-10-22)
+
+Add member (page variant, Smart Access active) has a **Device enrollment** section with
+two switches, **Enroll face** and **Enroll fingerprint**, both off. Nothing is sent
+until **Add member** is pressed. After the member is saved:
+
+- the new member's panel is fetched and each switched-on credential is requested on
+  the default device (the member's own branch first, an online device first);
+  the first request gives the member their ID (lowest free number, plain 1, 2, 3 since
+  0124) and adds them to the device, exactly as from Member Details;
+- the success screen shows the same live **Device enrollment** panel, so the status
+  moves from "Go to the device" to "Enrolled" without leaving the page, and the buttons
+  are there if nothing was switched on;
+- a problem (no device linked, a refusal, a network failure) is a sentence on the success
+  screen and never blocks adding the member. It is not repeated on a retry.
+- The sheet variant (the add-payment detour) does not show it. The existing optional
+  **eSSL Enrollment ID** field stays, for a person already on the device.
+- Rules and wording: `start-enrollment.ts` (pure, 7 checks in
+  `scripts/test-start-enrollment.mjs`). The section was driven in headless Chrome at 390
+  and 1280 px (14 checks, since deleted). **Not verified:** a real save, because the
+  actions need a signed-in session, so the success screen and the real device request
+  have not been seen.
+
 ## Plan for live eSSL
 
 Each phase ships on its own and is verified on the test device before the next

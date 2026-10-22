@@ -95,6 +95,7 @@ export default async function NewMemberPage({
         trainers={trainers}
         branchSuffix={branchSuffix}
         smartAccessActive={smartAccess.active}
+        timeZone={ctx.currentBranch.timezone}
       />
     </div>
   );
