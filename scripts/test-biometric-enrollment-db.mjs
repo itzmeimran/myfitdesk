@@ -749,6 +749,48 @@ await test("0126 verify script: every check passes, and reports FAIL (not an err
   assert.deepEqual((await db.query(older)).rows.filter((r) => r.result !== "PASS").map((r) => r.check_name), [], "the 0125 verify still passes once 0126 is on");
 });
 
+// ── 0127: read a device's users in the background ──
+await test("0127: opening a member's page asks for a read only when one is needed, and only for people allowed to enroll", async () => {
+  const combined = readFileSync("supabase/apply/0127_combined.sql", "utf8");
+  await db.exec(combined);
+  await db.exec(combined);
+  const prepare = (user, serial) => idOf(serial).then((device) => as(user, () => scalar("select public.prepare_device_for_enrollment($1)", [device])));
+  const outstanding = () => scalar("select count(*)::int from biometric_device_commands where device_serial = 'DEV-A1' and kind = 'sync_users' and status in ('queued', 'sent')");
+  await db.query("update biometric_device_commands set status = 'cancelled' where status in ('queued', 'sent')");
+
+  await db.query("update biometric_devices set users_synced_at = now() - interval '2 hours' where serial = 'DEV-A1'");
+  assert.equal(await prepare(ownerA, "DEV-A1"), false, "read recently: nothing to do");
+  assert.equal(await outstanding(), 0);
+
+  await db.query("update biometric_devices set users_synced_at = now() - interval '13 hours' where serial = 'DEV-A1'");
+  assert.equal(await prepare(staffA1, "DEV-A1"), true, "stale: staff of the branch queue a read");
+  assert.equal(await outstanding(), 1);
+  assert.equal(await scalar("select command_text from biometric_device_commands where device_serial = 'DEV-A1' and kind = 'sync_users' and status = 'queued'"), "DATA QUERY USERINFO");
+  assert.equal(await prepare(ownerA, "DEV-A1"), false, "one read at a time");
+  assert.equal(await outstanding(), 1);
+  await db.query("update biometric_device_commands set status = 'cancelled' where status in ('queued', 'sent')");
+
+  await db.query("update biometric_devices set users_synced_at = null where serial = 'DEV-A1'");
+  assert.equal(await prepare(ownerA, "DEV-A1"), true, "never read: queue one");
+  await db.query("update biometric_device_commands set status = 'cancelled' where status in ('queued', 'sent')");
+
+  assert.equal(await prepare(trainerA, "DEV-A1"), false, "trainers cannot");
+  assert.equal(await prepare(staffA2, "DEV-A1"), false, "staff of another branch cannot");
+  assert.equal(await prepare(ownerB, "DEV-A1"), false, "another gym cannot");
+  assert.equal(await prepare(ownerA, "NOT-A-DEVICE"), false, "an unknown device is a quiet no");
+  assert.equal(await outstanding(), 0, "none of those queued anything");
+  await db.query("update biometric_devices set users_synced_at = now() where serial = 'DEV-A1'");
+});
+
+await test("0127 verify script: every check passes, and reports FAIL (not an error) before the migration", async () => {
+  const sql = readFileSync("supabase/apply/0127_verify.sql", "utf8");
+  assert.deepEqual((await db.query(sql)).rows.filter((r) => r.result !== "PASS").map((r) => r.check_name), []);
+  const fresh = new PGlite();
+  await fresh.exec("create schema app; create table public.dummy(id int);");
+  const result = (await fresh.query(sql)).rows;
+  assert.ok(result.length >= 4 && result.every((r) => r.result === "FAIL"));
+});
+
 // ── Paste-ready scripts ──
 await test("the paste-ready combined script re-applies cleanly and keeps data", async () => {
   const before = await scalar("select count(*)::int from biometric_enrollment_ids");
@@ -758,6 +800,7 @@ await test("the paste-ready combined script re-applies cleanly and keeps data", 
   // Re-running an older script puts its version of the shared functions back; the newer ones go on top again.
   await db.exec(readFileSync("supabase/apply/0125_combined.sql", "utf8"));
   await db.exec(readFileSync("supabase/apply/0126_combined.sql", "utf8"));
+  await db.exec(readFileSync("supabase/apply/0127_combined.sql", "utf8"));
   assert.equal(await scalar("select count(*)::int from biometric_enrollment_ids"), before);
   assert.equal(await scalar("select count(*)::int from pg_policies where tablename = 'biometric_enrollment_ids'"), 1);
 });

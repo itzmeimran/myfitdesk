@@ -189,8 +189,8 @@ export function candidateNote(candidate: DeviceIdCandidate, timeZone: string, no
 }
 
 /** While MyFitDesk reads a device's users, the panel asks for the enrollment again this often, this many times (about three minutes). */
-export const AUTO_RETRY_MS = 20_000;
-export const AUTO_RETRY_MAX = 9;
+export const AUTO_RETRY_MS = 10_000;
+export const AUTO_RETRY_MAX = 18;
 
 /** Keep asking the server while the device still owes an answer. */
 export function needsPolling(panel: EnrollmentPanelData): boolean {

@@ -2494,6 +2494,7 @@ export type Database = {
         Args: { p_member_id: string };
         Returns: { id: string; label: string; branch_name: string; same_branch: boolean; online: boolean }[];
       };
+      prepare_device_for_enrollment: { Args: { p_device_id: string }; Returns: boolean };
       list_device_id_candidates: {
         Args: { p_member_id: string };
         Returns: { enrollment_id: string; first_seen_at: string; face_enrolled: boolean }[];

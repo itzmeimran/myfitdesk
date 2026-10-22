@@ -725,6 +725,10 @@ There is no `USER PIN=… Name=…` line when staff add someone in the menu.
    one instead of enrolling again (`list_device_id_candidates`, `linkDeviceIdToMember`).
    The owner's list on the Smart Access page still shows every unlinked number.
 
+7. **Reading ahead (0127).** When a member's panel opens with no number yet, it calls `prepare_device_for_enrollment`, which queues one `sync_users` read unless the device was read in the last 12 hours or one is already waiting. So the read is done before anyone presses enroll, and it never goes stale for long. The panel's retry is every 10 seconds (up to 18 times).
+
+**Where the time goes.** The device only ever calls us; we cannot push to it. Every command waits for its next poll (4 to 60 seconds, it backs off when idle), then about 12 to 14 seconds for the device to run it and report back, and a first enrollment is up to three commands in a row (read the users, create the user, start the scan). The floor is the device's poll interval, not the web side. Getting to one or two seconds needs the "front desk" in the Cloudflare relay (it answers idle polls itself and only forwards when work is queued) plus a short `Delay`; that is not built.
+
 **Residual risk, stated plainly.** Someone adding a user on the device within the few minutes
 before its operation log reaches us, who is given the same number MyFitDesk allocates, would be
 overwritten. A guard that queries the PIN before creating it (an extra poll per enrollment) is not

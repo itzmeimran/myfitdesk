@@ -12,6 +12,7 @@ import {
   cancelMemberEnrollment,
   getMemberEnrollmentPanelAction,
   linkDeviceIdToMember,
+  prepareDeviceForEnrollment,
   requestMemberEnrollment,
   type EnrollmentPanelResult,
 } from "../actions";
@@ -35,6 +36,8 @@ export type EnrollmentApi = {
   request(memberId: string, credential: CredentialKey, deviceId: string): Promise<EnrollmentPanelResult>;
   cancel(memberId: string, commandId: string): Promise<EnrollmentPanelResult>;
   link(memberId: string, enrollmentId: string): Promise<EnrollmentPanelResult>;
+  /** Optional: ask for the device's users to be read ahead of time. */
+  prepare?(deviceId: string): Promise<void>;
 };
 
 const realApi: EnrollmentApi = {
@@ -42,6 +45,7 @@ const realApi: EnrollmentApi = {
   request: requestMemberEnrollment,
   cancel: cancelMemberEnrollment,
   link: linkDeviceIdToMember,
+  prepare: prepareDeviceForEnrollment,
 };
 
 const POLL_MS = 4000;
@@ -111,6 +115,16 @@ export function DeviceEnrollmentSection({
   const device = pickDevice(panel.devices, deviceId);
   const hasId = Boolean(panel.enrollmentId);
   const polling = needsPolling(panel);
+
+  // A member with no number yet will need the device's users read before the first enrollment.
+  // Ask for that now, once, so it is done by the time someone presses enroll.
+  const preparedFor = useRef<string | null>(null);
+  const deviceToPrepare = canAct && !hasId ? (device?.id ?? null) : null;
+  useEffect(() => {
+    if (!deviceToPrepare || preparedFor.current === deviceToPrepare) return;
+    preparedFor.current = deviceToPrepare;
+    void api.prepare?.(deviceToPrepare)?.catch(() => {});
+  }, [deviceToPrepare, api]);
 
   const refresh = useCallback(async () => {
     if (inFlight.current) return;

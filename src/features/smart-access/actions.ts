@@ -307,6 +307,19 @@ export async function requestMemberEnrollment(
   return { error: null, panel: await getMemberEnrollmentPanel(supabase, parsed.data.memberId) };
 }
 
+/**
+ * Asks for the device's users to be read in the background, if they have not been read in the
+ * last 12 hours. Called when a member's panel opens, so the read is already done by the time
+ * someone presses enroll. Best effort: it never fails the page and returns nothing.
+ */
+export async function prepareDeviceForEnrollment(deviceId: string): Promise<void> {
+  if (!z.string().uuid().safeParse(deviceId).success) return;
+  const ctx = await getSessionContext();
+  if (ctx.role === "trainer") return;
+  const supabase = await createClient();
+  await supabase.rpc("prepare_device_for_enrollment", { p_device_id: deviceId });
+}
+
 /** Withdraws an enrollment the device has not picked up yet. */
 export async function cancelMemberEnrollment(memberId: string, commandId: string): Promise<EnrollmentPanelResult> {
   if (!z.string().uuid().safeParse(memberId).success || !z.string().uuid().safeParse(commandId).success) {
