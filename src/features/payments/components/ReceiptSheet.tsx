@@ -280,25 +280,26 @@ export function ReceiptSheet({
   useEffect(() => {
     if (!pollable || !paymentId) return;
     let cancelled = false;
-    let attempts = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let attempt = 0;
+    // Every poll is a Server Action, i.e. a full serverless render of the
+    // page behind this sheet plus a session lookup — billed as Fluid Active
+    // CPU. A flat 3s interval for 3 minutes was 60 of those per receipt
+    // opened. The send itself resolves in seconds, so poll quickly at first
+    // and back off; ~2 minutes in total, about a dozen calls.
+    const DELAYS_MS = [2000, 3000, 5000, 8000, 12000, 15000, 20000, 25000, 30000];
     const tick = async () => {
-      attempts += 1;
-      const next = await getAutoReceiptStatus(paymentId);
-      if (!cancelled && next) setLiveStatus(next);
+      if (document.visibilityState === "visible") {
+        const next = await getAutoReceiptStatus(paymentId);
+        if (!cancelled && next) setLiveStatus(next);
+      }
+      if (cancelled || attempt >= DELAYS_MS.length) return;
+      timer = setTimeout(() => void tick(), DELAYS_MS[attempt++]);
     };
     void tick();
-    const id = setInterval(() => {
-      // ~3 minutes is far longer than a send + delivery receipt takes; past
-      // that, stop rather than poll a sheet someone left open forever.
-      if (attempts >= 60) {
-        clearInterval(id);
-        return;
-      }
-      void tick();
-    }, 3000);
     return () => {
       cancelled = true;
-      clearInterval(id);
+      if (timer) clearTimeout(timer);
     };
   }, [pollable, paymentId]);
 
