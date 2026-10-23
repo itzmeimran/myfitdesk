@@ -4,6 +4,8 @@ import {
   admsEndpoint,
   admsRecordLines,
   admsReply,
+  biometricLines,
+  describeBiometricShape,
   describeUploadLines,
   operLogIds,
   classifyAdmsRequest,
@@ -125,7 +127,12 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
   };
   const pushver = url.searchParams.get("pushver");
   if (pushver) entry.pushver = pushver;
-  if (dropped > 0) entry.biometricLinesDropped = dropped;
+  if (dropped > 0) {
+    entry.biometricLinesDropped = dropped;
+    // Field names and sizes only, never a value: shows what a device pushes after a face enrollment.
+    entry.biometricShapes = biometricLines(rawBody).slice(0, 6).map(describeBiometricShape);
+    entry.queryKeys = [...url.searchParams.keys()].filter((key) => /^[A-Za-z0-9_]{1,24}$/.test(key)).slice(0, 12);
+  }
   // What a device sends when a user is added or changed on it is not in the
   // protocol notes yet: log the shape of every upload that is not a punch (and
   // not a command result, which the database records), identifiers only.
@@ -225,6 +232,7 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
     if (kind === "command-result") {
       const results = parseDeviceCmdResults(body);
       entry.results = results.length;
+      entry.resultCodes = results.map((result) => result.returnCode);
       for (const result of results) {
         await db.completeCommand(serial, result.deviceCmdId, result.returnCode, result.detail);
       }

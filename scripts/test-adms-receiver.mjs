@@ -576,4 +576,19 @@ await test("handler: ordinary uploads, punches and templates alone never reach t
   assert.equal(db.calls.photos.length, 0);
 });
 
+await test("handler: the log shows the field names and sizes of a biometric upload, never a value", async () => {
+  const db = fakeDb();
+  const body = photoLine("137") + `USER PIN=137\tName=Asha\tCard=998877\tTMP=${TEMPLATE_B64}\n`;
+  const { lines } = await run(emptyTableUpload(body), db);
+  const entry = logEntry(lines);
+  assert.equal(entry.biometricShapes.length, 2);
+  assert.match(entry.biometricShapes[0], /^TYPE=9 PIN=137 TMP=<template 12000 chars> BIOPHOTO=<JPEG image \d+ bytes>$/);
+  assert.match(entry.biometricShapes[1], /^USER PIN=137 Name=Asha Card=<set> TMP=<template 12000 chars>$/);
+  assert.deepEqual(entry.queryKeys, ["SN", "Stamp"]);
+  const text = lines.join(" ");
+  assert.ok(!text.includes(JPEG_B64.slice(0, 40)) && !text.includes(TEMPLATE_B64.slice(0, 40)) && !text.includes("998877"));
+  const results = await run(new Request(`${BASE}/iclock/devicecmd.aspx?SN=${SN}`, { method: "POST", body: "ID=7&Return=-9&CMD=ENROLL_BIO\n" }), fakeDb());
+  assert.deepEqual(logEntry(results.lines).resultCodes, [-9], "a failed command's code is in the log");
+});
+
 console.log(`\n${checks} ADMS receiver checks passed`);
