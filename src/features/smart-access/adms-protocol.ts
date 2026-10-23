@@ -147,54 +147,6 @@ export function extractFacePhotos(body: string): FacePhoto[] {
   return photos;
 }
 
-const SHAPE_SHOW_MAX = 40;
-const SHAPE_MAX_FIELDS = 14;
-const SHAPE_HIDDEN_KEYS = /^(card|passwd|password|pwd)$/i;
-const SHAPE_TEMPLATE_KEYS = /^(tmp|tmpdata|template|facetmp|biodata|fvein)$/i;
-const SHAPE_PHOTO_KEYS = /^(biophoto|photo|photodata|picdata|userpic|content|image|data)$/i;
-
-function describeBytes(bytes: Buffer): string {
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return `JPEG image ${bytes.length} bytes`;
-  if (bytes.length >= 4 && bytes.subarray(0, 4).toString("hex") === "89504e47") return `PNG image ${bytes.length} bytes`;
-  return `${bytes.length} bytes, not an image`;
-}
-
-/**
- * What one biometric line contains, with every value described instead of shown, for the log:
- * the record's field names, short plain values (an ID, a type, a size) as they are, and anything
- * long as a description ("TMP=<template 12000 chars>", "BIOPHOTO=<JPEG image 6039 bytes>"). It
- * exists to learn which fields a device pushes after a face enrollment. A template, a photo, a
- * card or a password never appears in it.
- */
-export function describeBiometricShape(line: string): string {
-  const parts: string[] = [];
-  const lead = /^([A-Za-z_]+) (?=[A-Za-z_]+=)/.exec(line.trim());
-  const text = lead ? line.trim().slice(lead[0].length) : line.trim();
-  if (lead) parts.push(lead[1].toUpperCase());
-  for (const cell of text.split("\t").slice(0, SHAPE_MAX_FIELDS)) {
-    const eq = cell.indexOf("=");
-    if (eq <= 0 || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(cell.slice(0, eq).trim())) {
-      parts.push(`<cell ${cell.length} chars>`);
-      continue;
-    }
-    const key = cell.slice(0, eq).trim();
-    const value = cell.slice(eq + 1);
-    if (SHAPE_HIDDEN_KEYS.test(key)) parts.push(`${key}=<set>`);
-    else if (SHAPE_TEMPLATE_KEYS.test(key)) parts.push(`${key}=<template ${value.length} chars>`);
-    else if (SHAPE_PHOTO_KEYS.test(key)) {
-      parts.push(`${key}=<${value.length >= 16 && BASE64.test(value) ? describeBytes(Buffer.from(value, "base64")) : `${value.length} chars`}>`);
-    } else if (value.length <= SHAPE_SHOW_MAX) parts.push(`${key}=${value}`);
-    else if (value.length >= 16 && BASE64.test(value)) parts.push(`${key}=<${describeBytes(Buffer.from(value, "base64"))}>`);
-    else parts.push(`${key}=<${value.length} chars>`);
-  }
-  return parts.join(" ").slice(0, 600);
-}
-
-/** The biometric lines of a body, for describeBiometricShape. */
-export function biometricLines(body: string): string[] {
-  return body.split(/\r?\n/).filter((line) => isBiometricLine(line));
-}
-
 /** Removes biometric lines. Run before a body is logged, parsed or forwarded. */
 export function stripBiometricLines(body: string): { body: string; dropped: number } {
   const kept: string[] = [];
