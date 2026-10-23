@@ -1,15 +1,15 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { isMissingFunctionError, isMissingTableError } from "@/core/db/missing-table";
+import { isMissingColumnError, isMissingFunctionError, isMissingTableError } from "@/core/db/missing-table";
 import { startOfZonedDayUtcIso } from "@/core/dates/timezone";
 import { addDaysIso } from "@/core/membership/status";
 import { parseSmartAccessState, UNAVAILABLE_SMART_ACCESS, type SmartAccessState } from "./activation";
 import type { AttendanceEvent, AttendanceTerm, TrackingPeriod } from "./attendance-calendar";
 import {
+  credentialInfo,
   credentialOfKind,
   EMPTY_ENROLLMENT_PANEL,
-  parseCredentialStatus,
   type EnrollmentPanelData,
   type OutstandingCommand,
 } from "./enrollment-panel";
@@ -52,12 +52,24 @@ export async function getMemberEnrollmentId(client: Client, memberId: string): P
  * closed, never throws), so the rest of Member Details always renders.
  */
 export async function getMemberEnrollmentPanel(client: Client, memberId: string): Promise<EnrollmentPanelData> {
-  const [ledger, commands, devices] = await Promise.all([
-    client
+  const readLedger = async () => {
+    // 0129 added the "last re-enroll failed" columns. Before it lands they do not exist, and a missing
+    // column must not blank the whole panel, so ask again without them.
+    const withRetry = await client
+      .from("biometric_enrollment_ids")
+      .select("enrollment_id, face_status, face_enrolled_at, fingerprint_status, fingerprint_enrolled_at, face_retry_failed_at, fingerprint_retry_failed_at")
+      .eq("member_id", memberId)
+      .maybeSingle();
+    if (!withRetry.error || !isMissingColumnError(withRetry.error)) return withRetry;
+    const plain = await client
       .from("biometric_enrollment_ids")
       .select("enrollment_id, face_status, face_enrolled_at, fingerprint_status, fingerprint_enrolled_at")
       .eq("member_id", memberId)
-      .maybeSingle(),
+      .maybeSingle();
+    return { ...plain, data: plain.data ? { ...plain.data, face_retry_failed_at: null, fingerprint_retry_failed_at: null } : null };
+  };
+  const [ledger, commands, devices] = await Promise.all([
+    readLedger(),
     client
       .from("biometric_device_commands")
       .select("id, kind, status")
@@ -90,8 +102,8 @@ export async function getMemberEnrollmentPanel(client: Client, memberId: string)
     enrollmentId: row?.enrollment_id ?? null,
     candidates,
     credentials: {
-      face: { status: parseCredentialStatus(row?.face_status), enrolledAt: row?.face_enrolled_at ?? null },
-      fingerprint: { status: parseCredentialStatus(row?.fingerprint_status), enrolledAt: row?.fingerprint_enrolled_at ?? null },
+      face: credentialInfo(row?.face_status, row?.face_enrolled_at, row?.face_retry_failed_at),
+      fingerprint: credentialInfo(row?.fingerprint_status, row?.fingerprint_enrolled_at, row?.fingerprint_retry_failed_at),
     },
     devices: (devices.data ?? []).map((d) => ({
       id: d.id,

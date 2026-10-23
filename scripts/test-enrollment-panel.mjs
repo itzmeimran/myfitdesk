@@ -3,6 +3,7 @@
 // Run: node --experimental-strip-types --import ./scripts/test-server-hooks.mjs scripts/test-enrollment-panel.mjs
 import assert from "node:assert/strict";
 import {
+  credentialInfo,
   credentialOfKind,
   credentialView,
   EMPTY_ENROLLMENT_PANEL,

@@ -2335,8 +2335,11 @@ export type Database = {
           origin_device_serial: string | null;
           face_status: "none" | "pending" | "awaiting_device" | "enrolled" | "failed";
           face_enrolled_at: string | null;
+          /** Set when the latest attempt to enroll it again failed while it stays enrolled (0129). */
+          face_retry_failed_at?: string | null;
           fingerprint_status: "none" | "pending" | "awaiting_device" | "enrolled" | "failed";
           fingerprint_enrolled_at: string | null;
+          fingerprint_retry_failed_at?: string | null;
           card_status: "none" | "pending" | "awaiting_device" | "enrolled" | "failed";
           card_enrolled_at: string | null;
           created_at: string;

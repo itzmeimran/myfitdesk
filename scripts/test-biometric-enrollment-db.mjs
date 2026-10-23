@@ -891,6 +891,79 @@ await test("the paste-ready combined script re-applies cleanly and keeps data", 
   assert.equal(await scalar("select count(*)::int from pg_policies where tablename = 'biometric_enrollment_ids'"), 1);
 });
 
+// ── 0129: a failed re-enroll keeps what was already enrolled ──
+await test("0129: rows a failed attempt already overwrote are put back, and the verify script says so", async () => {
+  const verify = readFileSync("supabase/apply/0129_verify.sql", "utf8");
+  await db.query("update biometric_enrollment_ids set face_status = 'failed', face_enrolled_at = '2026-10-01T05:00:00Z' where integration_id = $1 and enrollment_id = '9001'", [intA]);
+  const before = (await db.query(verify)).rows.filter((r) => r.result !== "PASS").map((r) => r.check_name);
+  assert.ok(before.length >= 3, "columns, setter and leftover data all fail before the migration");
+  await db.exec(readFileSync("supabase/apply/0129_combined.sql", "utf8"));
+  const row = await ledger("9001");
+  assert.equal(row.face_status, "enrolled");
+  assert.ok(row.face_retry_failed_at, "the failure is remembered");
+  assert.equal(new Date(row.face_enrolled_at).toISOString(), "2026-10-01T05:00:00.000Z", "the enrollment date is untouched");
+  const after = (await db.query(verify)).rows.filter((r) => r.result !== "PASS").map((r) => r.check_name);
+  assert.deepEqual(after, []);
+  await db.exec(readFileSync("supabase/apply/0129_combined.sql", "utf8")); // idempotent
+});
+
+await test("0129: failing after a success keeps it enrolled; failing a credential never enrolled still fails; a new attempt or a success clears the note", async () => {
+  const set = (credential, status, stamp = false) =>
+    db.query("select app.biometric_set_credential($1, '9001', $2, $3, $4)", [intA, credential, status, stamp]);
+  await db.query("update biometric_enrollment_ids set face_status = 'none', face_enrolled_at = null, face_retry_failed_at = null, fingerprint_status = 'none', fingerprint_enrolled_at = null, fingerprint_retry_failed_at = null where integration_id = $1 and enrollment_id = '9001'", [intA]);
+
+  // Never enrolled: failure is a failure, with no "retry" note.
+  await set("fingerprint", "pending");
+  await set("fingerprint", "awaiting_device");
+  await set("fingerprint", "failed");
+  let row = await ledger("9001");
+  assert.equal(row.fingerprint_status, "failed");
+  assert.equal(row.fingerprint_retry_failed_at, null);
+
+  // Enrolled, then re-enrolled and the device failed.
+  await set("face", "enrolled", true);
+  const enrolledAt = (await ledger("9001")).face_enrolled_at;
+  await set("face", "pending");
+  await set("face", "awaiting_device");
+  await set("face", "failed");
+  row = await ledger("9001");
+  assert.equal(row.face_status, "enrolled", "the stored face is still there");
+  assert.ok(row.face_retry_failed_at);
+  assert.equal(new Date(row.face_enrolled_at).getTime(), new Date(enrolledAt).getTime());
+  assert.equal(row.fingerprint_status, "failed", "the other credential is untouched");
+
+  // The device never answered (stale command) behaves the same way.
+  await set("face", "failed");
+  assert.equal((await ledger("9001")).face_status, "enrolled");
+
+  // A new attempt clears the note; a success clears it and restamps.
+  await set("face", "pending");
+  row = await ledger("9001");
+  assert.equal(row.face_status, "pending");
+  assert.equal(row.face_retry_failed_at, null);
+  await set("face", "failed");
+  await set("face", "enrolled", true);
+  row = await ledger("9001");
+  assert.equal(row.face_status, "enrolled");
+  assert.equal(row.face_retry_failed_at, null);
+});
+
+await test("0129: the whole path through the device: a failed re-enroll command leaves the member enrolled", async () => {
+  const device = await idOf("DEV-A1");
+  assert.ok(device, "the fixture has DEV-A1");
+  await db.query("update biometric_enrollment_ids set face_status = 'enrolled', face_enrolled_at = now(), face_retry_failed_at = null where integration_id = $1 and enrollment_id = '9001'", [intA]);
+  await queue(ownerA, "enroll_face", "DEV-A1", mLegacy);
+  assert.equal((await ledger("9001")).face_status, "pending");
+  const sent = await claim("DEV-A1");
+  assert.ok(sent, "the device picks the command up");
+  assert.equal((await ledger("9001")).face_status, "awaiting_device");
+  const cmdId = await scalar("select device_cmd_id from biometric_device_commands where enrollment_id = '9001' and status = 'sent' order by created_at desc limit 1");
+  await complete("DEV-A1", cmdId, -1, "Face capture failed");
+  const row = await ledger("9001");
+  assert.equal(row.face_status, "enrolled", "a failure does not remove the stored face");
+  assert.ok(row.face_retry_failed_at);
+});
+
 const verifySql = readFileSync("supabase/apply/0122_verify.sql", "utf8");
 await test("verify script: every check passes on the final schema", async () => {
   const failed = (await db.query(verifySql)).rows.filter((r) => r.result !== "PASS").map((r) => r.check_name);

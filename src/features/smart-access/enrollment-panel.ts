@@ -13,7 +13,12 @@
 export type CredentialKey = "face" | "fingerprint";
 export type CredentialStatus = "none" | "pending" | "awaiting_device" | "enrolled" | "failed";
 
-export type CredentialInfo = { status: CredentialStatus; enrolledAt: string | null };
+export type CredentialInfo = {
+  status: CredentialStatus;
+  enrolledAt: string | null;
+  /** A later attempt to enroll it again did not finish. What was enrolled before is still on the device. */
+  lastAttemptFailed?: boolean;
+};
 
 export type PanelDevice = {
   id: string;
@@ -41,6 +46,22 @@ export type EnrollmentPanelData = {
   devices: PanelDevice[];
   commands: OutstandingCommand[];
 };
+
+/**
+ * One credential as the panel shows it, from the ledger's columns.
+ *
+ * A failed attempt never removes what is already stored: `enrolledAt` is only ever stamped by a
+ * success, so a credential that failed AFTER having been enrolled is still enrolled, with a note
+ * that the latest attempt did not finish. (Migration 0129 stops the database writing 'failed'
+ * over an enrolled credential; this also reads rows written before it.)
+ */
+export function credentialInfo(status: unknown, enrolledAt: string | null | undefined, retryFailedAt?: string | null): CredentialInfo {
+  const parsed = parseCredentialStatus(status);
+  const stamped = enrolledAt ?? null;
+  if (parsed === "failed" && stamped) return { status: "enrolled", enrolledAt: stamped, lastAttemptFailed: true };
+  if (parsed === "enrolled" && retryFailedAt) return { status: "enrolled", enrolledAt: stamped, lastAttemptFailed: true };
+  return { status: parsed, enrolledAt: stamped };
+}
 
 export const EMPTY_ENROLLMENT_PANEL: EnrollmentPanelData = {
   enrollmentId: null,
@@ -133,7 +154,11 @@ export function credentialView(
       const date = info.enrolledAt ? formatEnrolledDate(info.enrolledAt, options.timeZone) : null;
       return {
         headline: "Enrolled",
-        detail: date ? `Since ${date}` : null,
+        detail: info.lastAttemptFailed
+          ? `The last re-enroll didn't finish. ${date ? `The one from ${date}` : `The existing ${name}`} is still saved.`
+          : date
+            ? `Since ${date}`
+            : null,
         tone: "ok",
         busy: false,
         action: act("reenroll", `Re-enroll ${name}`),
