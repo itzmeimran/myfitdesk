@@ -412,7 +412,11 @@ export default async function MemberDetailPage({
               currentSubscriptionStatus={currentSub?.status ?? null}
               isExpired={membershipStatus === "Expired"}
               defaultOpenEdit={sp.edit === "1"}
-              enrollment={smartAccess.active ? { enrollmentId } : null}
+              enrollment={
+                smartAccess.active
+                  ? { enrollmentId, panel: enrollmentPanel, canAct: ctx.role !== "trainer", timeZone: ctx.currentBranch.timezone }
+                  : null
+              }
             />
           </div>
         </div>

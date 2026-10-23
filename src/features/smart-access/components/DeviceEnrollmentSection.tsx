@@ -3,11 +3,10 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/Button";
 import { ConfirmSheet } from "@/components/ConfirmSheet";
-import { IconButton } from "@/components/IconButton";
 import { SectionHeading } from "@/components/SectionHeading";
 import { Select } from "@/components/Select";
-import { AddIcon, BiometricIcon, CancelIcon, FaceScanIcon, LinkIcon, RefreshIcon, SingleCheckIcon, SpinnerIcon, WarningIcon } from "@/core/ui/icons";
-import type { IconType } from "@/core/ui/icons";
+import { CancelIcon, LinkIcon, RefreshIcon, SingleCheckIcon, SpinnerIcon, WarningIcon } from "@/core/ui/icons";
+import { EnrollmentButtons } from "./EnrollmentButtons";
 import {
   cancelMemberEnrollment,
   getMemberEnrollmentPanelAction,
@@ -50,10 +49,6 @@ const realApi: EnrollmentApi = {
 
 const POLL_MS = 4000;
 
-const ICON: Record<CredentialKey, IconType> = { face: FaceScanIcon, fingerprint: BiometricIcon };
-
-const ACTION_ICON: Record<CredentialAction["kind"], IconType> = { enroll: AddIcon, reenroll: RefreshIcon, retry: RefreshIcon };
-
 const REPLACES: Record<CredentialKey, string> = {
   face: "The device will replace the face it holds for this member.",
   fingerprint: "The device will replace the first fingerprint it holds for this member.",
@@ -70,9 +65,9 @@ const READING_VIEW: CredentialView = {
 };
 
 /**
- * Device enrollment on Member Details and on the Add member success screen. Buttons
- * are icon-only (each carries its action as its accessible name and tooltip); the
- * words live in the status line beside them. The panel keeps asking the server while
+ * Device enrollment on Member Details, Edit member and the Add member success screen. Two
+ * icon buttons (design 2a, each carrying its action as its accessible name and tooltip); the
+ * words live in the status lines under them. The panel keeps asking the server while
  * the device owes an answer, so "Go to the device" turns into "Enrolled" without a
  * refresh.
  *
@@ -138,6 +133,13 @@ export function DeviceEnrollmentSection({
       inFlight.current = false;
     }
   }, [api, memberId]);
+
+  // Another copy of this panel (the page's, or Edit member's) may have moved on since this one's
+  // data was read, so ask once as it opens.
+  useEffect(() => {
+    const timer = setTimeout(() => void refresh(), 0);
+    return () => clearTimeout(timer);
+  }, [refresh]);
 
   useEffect(() => {
     if (!polling) return;
@@ -236,6 +238,16 @@ export function DeviceEnrollmentSection({
     else enroll(credential);
   };
 
+  const credentialViews = (["face", "fingerprint"] as const).map((key) => ({
+    key,
+    view: waiting.includes(key)
+      ? READING_VIEW
+      : credentialView(key, panel.credentials[key], {
+          canAct: canAct && Boolean(device),
+          timeZone,
+          commands: panel.commands,
+        }),
+  }));
   const noDevice = panel.devices.length === 0;
   const deviceOptions = panel.devices.map((d) => ({ value: d.id, label: `${d.label} (${d.branchName})` }));
 
@@ -253,27 +265,23 @@ export function DeviceEnrollmentSection({
           </div>
         ) : null}
 
-        <ul className="flex flex-col">
-          {(["face", "fingerprint"] as const).map((key) => {
-            const view = waiting.includes(key)
-              ? READING_VIEW
-              : credentialView(key, panel.credentials[key], {
-                  canAct: canAct && Boolean(device),
-                  timeZone,
-                  commands: panel.commands,
-                });
-            return (
-              <CredentialRow
-                key={key}
-                credential={key}
-                view={view}
-                disabled={working}
-                onAction={(action) => onAction(key, action)}
-                onCancel={cancel}
-              />
-            );
-          })}
-        </ul>
+        <div className="flex flex-col gap-3 px-3.5 py-3.5">
+          <EnrollmentButtons
+            items={credentialViews.map(({ key, view }) => ({
+              key,
+              label: view.action?.label ?? `${CREDENTIAL_NAME[key]}: ${view.headline}`,
+              enrolled: panel.credentials[key].status === "enrolled",
+              busy: view.busy,
+              disabled: working || !view.action,
+              onClick: () => view.action && onAction(key, view.action),
+            }))}
+          />
+          <ul className="flex flex-col gap-2.5">
+            {credentialViews.map(({ key, view }) => (
+              <CredentialStatus key={key} credential={key} view={view} disabled={working} onCancel={cancel} />
+            ))}
+          </ul>
+        </div>
 
         {!hasId && canAct && device ? (
           <p className="border-t border-line px-3.5 py-2.5 text-[11.5px] text-mute">
@@ -355,35 +363,23 @@ export function DeviceEnrollmentSection({
   );
 }
 
-function CredentialRow({
+function CredentialStatus({
   credential,
   view,
   disabled,
-  onAction,
   onCancel,
 }: {
   credential: CredentialKey;
   view: CredentialView;
   disabled: boolean;
-  onAction: (action: CredentialAction) => void;
   onCancel: (commandId: string) => void;
 }) {
-  const Icon = ICON[credential];
   const toneClass =
     view.tone === "ok" ? "text-positive" : view.tone === "bad" || view.tone === "busy" ? "text-accent" : "text-mute";
   return (
-    <li className="flex items-center gap-3 border-t border-line px-3.5 py-3 first:border-t-0">
-      <span
-        className={`flex h-9 w-9 flex-shrink-0 items-center justify-center border-[1.5px] ${
-          view.tone === "ok" ? "border-positive/45 text-positive" : "border-line text-mute"
-        }`}
-        aria-hidden
-      >
-        <Icon size={18} />
-      </span>
-
-      <div className="min-w-0 flex-1" aria-live="polite">
-        <p className="flex items-center gap-1.5 text-[13px] font-bold text-ink">
+    <li className="flex items-start justify-between gap-3" aria-live="polite">
+      <div className="min-w-0">
+        <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] font-bold text-ink">
           {CREDENTIAL_NAME[credential]}
           <span className={`flex items-center gap-1 text-[12px] font-bold ${toneClass}`}>
             {view.busy ? <SpinnerIcon size={13} aria-hidden className="animate-spin" /> : null}
@@ -393,25 +389,18 @@ function CredentialRow({
         </p>
         {view.detail ? <p className="text-[11.5px] leading-snug text-mute">{view.detail}</p> : null}
       </div>
-
-      <div className="flex flex-shrink-0 items-center gap-2">
-        {view.cancelCommandId ? (
-          <IconButton
-            icon={CancelIcon}
-            label={`Cancel ${CREDENTIAL_NAME[credential].toLowerCase()} enrollment`}
-            disabled={disabled}
-            onClick={() => onCancel(view.cancelCommandId as string)}
-          />
-        ) : null}
-        {view.action ? (
-          <IconButton
-            icon={ACTION_ICON[view.action.kind]}
-            label={view.action.label}
-            disabled={disabled}
-            onClick={() => onAction(view.action as CredentialAction)}
-          />
-        ) : null}
-      </div>
+      {view.cancelCommandId ? (
+        <Button
+          variant="text"
+          size="sm"
+          icon={CancelIcon}
+          disabled={disabled}
+          onClick={() => onCancel(view.cancelCommandId as string)}
+          className="flex-shrink-0"
+        >
+          Cancel
+        </Button>
+      ) : null}
     </li>
   );
 }

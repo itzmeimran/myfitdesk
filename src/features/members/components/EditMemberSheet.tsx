@@ -6,8 +6,18 @@ import { Sheet } from "@/components/Sheet";
 import { EditMemberForm } from "./EditMemberForm";
 import { MemberAvatarUpload } from "./MemberAvatarUpload";
 import { MemberIdCardUpload } from "./MemberIdCardUpload";
+import { DeviceEnrollmentSection } from "@/features/smart-access/components/DeviceEnrollmentSection";
 import { MemberEnrollmentField } from "@/features/smart-access/components/MemberEnrollmentField";
+import type { EnrollmentPanelData } from "@/features/smart-access/enrollment-panel";
 import { EditIcon } from "@/core/ui/icons";
+
+/** What Edit member needs for Smart Access: the ID, and the device enrollment panel when it could be read. */
+export type EditMemberEnrollment = {
+  enrollmentId: string | null;
+  panel?: EnrollmentPanelData | null;
+  canAct?: boolean;
+  timeZone?: string;
+};
 
 export function EditMemberSheet({
   memberId,
@@ -36,7 +46,7 @@ export function EditMemberSheet({
   idCardUrl?: string | null;
   /** Smart Access is active: show the eSSL enrollment ID control. Null hides
    * it entirely (Regular plan, or not yet activated). */
-  enrollment?: { enrollmentId: string | null } | null;
+  enrollment?: EditMemberEnrollment | null;
   /** Opens the sheet immediately — the Members list's row menu links here
    * with `?edit=1` so "Edit" lands with the form already open instead of
    * just on the same page "View member" already does. */
@@ -91,6 +101,17 @@ export function EditMemberSheet({
             <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">ID card</span>
             <MemberIdCardUpload memberId={memberId} idCardUrl={idCardUrl ?? null} />
           </div>
+          {enrollment?.panel ? (
+            <div className="border-t border-line pt-3.5">
+              <DeviceEnrollmentSection
+                memberId={memberId}
+                memberName={firstName}
+                initial={enrollment.panel}
+                canAct={enrollment.canAct ?? true}
+                timeZone={enrollment.timeZone ?? "Asia/Kolkata"}
+              />
+            </div>
+          ) : null}
           {enrollment ? <MemberEnrollmentField memberId={memberId} enrollmentId={enrollment.enrollmentId} /> : null}
         </div>
         <EditMemberForm

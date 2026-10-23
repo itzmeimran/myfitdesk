@@ -7,7 +7,7 @@ import { freezeSubscription, unfreezeSubscription } from "@/features/subscriptio
 import { MoreIcon, EditIcon, CardIcon, ArchiveIcon, RestoreIcon, RemoveMemberIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { IdCardViewer } from "@/components/IdCardViewer";
-import { EditMemberSheet } from "./EditMemberSheet";
+import { EditMemberSheet, type EditMemberEnrollment } from "./EditMemberSheet";
 import { DeleteMemberSheet } from "./DeleteMemberSheet";
 
 const ITEM_CLASS =
@@ -68,7 +68,7 @@ export function MemberDetailMenu({
   idCardDisplayUrl: string | null;
   idCardIsPdf: boolean;
   /** Smart Access active → the edit sheet shows the eSSL enrollment ID. */
-  enrollment?: { enrollmentId: string | null } | null;
+  enrollment?: EditMemberEnrollment | null;
   branchId: string;
   outstandingMinor: number;
   currency: string;

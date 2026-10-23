@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { createMember, replaceMemberAvatar, replaceMemberIdCard } from "@/features/members/actions";
 import { getMemberEnrollmentPanelAction, requestMemberEnrollment } from "@/features/smart-access/actions";
 import { DeviceEnrollmentSection } from "@/features/smart-access/components/DeviceEnrollmentSection";
+import { EnrollmentButtons } from "@/features/smart-access/components/EnrollmentButtons";
 import type { CredentialKey, EnrollmentPanelData } from "@/features/smart-access/enrollment-panel";
 import { startEnrollment } from "@/features/smart-access/start-enrollment";
 import {
@@ -1006,13 +1007,27 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
         title="Device enrollment"
         hint="Face and fingerprint are captured on the device itself. Switch on what to start as soon as the member is saved; the member then goes to the device."
       >
-        <Toggle checked={enrollFace} onChange={setEnrollFace} label="Enroll face" hint="Adds the member to the device and starts a face scan" />
-        <Toggle
-          checked={enrollFingerprint}
-          onChange={setEnrollFingerprint}
-          label="Enroll fingerprint"
-          hint="Adds the member to the device and starts a fingerprint scan"
+        <EnrollmentButtons
+          items={[
+            { key: "face", label: enrollFace ? "Face enrollment: on" : "Enroll face", toggle: true, selected: enrollFace, onClick: () => setEnrollFace((v) => !v) },
+            {
+              key: "fingerprint",
+              label: enrollFingerprint ? "Fingerprint enrollment: on" : "Enroll fingerprint",
+              toggle: true,
+              selected: enrollFingerprint,
+              onClick: () => setEnrollFingerprint((v) => !v),
+            },
+          ]}
         />
+        <p className="text-[11.5px] font-bold text-ink" aria-live="polite">
+          {enrollFace && enrollFingerprint
+            ? "Face and fingerprint will start on the device"
+            : enrollFace
+              ? "Face will start on the device"
+              : enrollFingerprint
+                ? "Fingerprint will start on the device"
+                : "Nothing selected"}
+        </p>
         <p className="text-[10.5px] leading-relaxed text-mute">
           Nothing is sent to the device until you press Add member. The member gets the next free number on the device. You can also
           start or redo it from the member&rsquo;s profile.
