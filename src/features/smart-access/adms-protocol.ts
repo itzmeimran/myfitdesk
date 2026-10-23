@@ -92,6 +92,61 @@ export function isBiometricLine(line: string): boolean {
   return BIOMETRIC_FIELD.test(line) || BIOMETRIC_RECORD.test(line);
 }
 
+/** A face photo (JPEG) the device posted after a face was enrolled, with the enrollment ID it belongs to. */
+export type FacePhoto = { pin: string; jpeg: Buffer };
+
+const PHOTO_MIN_BYTES = 2 * 1024;
+const PHOTO_MAX_BYTES = 700 * 1024;
+const PHOTO_MAX_PER_REQUEST = 3;
+const TEMPLATE_KEYS = new Set(["tmp", "tmpdata", "template", "facetmp", "biodata"]);
+const PIN_KEYS = new Set(["pin", "userid", "id"]);
+const PIN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * The JPEG photo of a face the device posts straight after a face enrollment
+ * ("TYPE=9 PIN=... TMP=... BIOPHOTO=..."), so it can become the member's profile
+ * picture. This is the ONLY biometric content that is ever read, and only the
+ * photo: the template (TMP and friends) is never decoded or kept.
+ *
+ * What the device calls the photo field is not certain, so every long value that is
+ * not a template is tried, and it counts only when the decoded bytes really begin
+ * like a JPEG and are a plausible size. A line that names a type other than 9 (face)
+ * is skipped. Run it on the RAW body, before stripBiometricLines.
+ */
+export function extractFacePhotos(body: string): FacePhoto[] {
+  const photos: FacePhoto[] = [];
+  for (const line of body.split(/\r?\n/)) {
+    if (photos.length >= PHOTO_MAX_PER_REQUEST) break;
+    if (line.length < 2800) continue;
+    const fields = new Map<string, string>();
+    for (const cell of line.split("\t")) {
+      const match = /^(?:[A-Za-z]+\s+)?([A-Za-z]+)=([\s\S]*)$/.exec(cell.trim());
+      if (match) fields.set(match[1].toLowerCase(), match[2].trim());
+    }
+    const type = fields.get("type");
+    if (type !== undefined && type !== "9") continue;
+    let pin = "";
+    for (const [key, value] of fields) {
+      if (PIN_KEYS.has(key) && PIN_PATTERN.test(value)) {
+        pin = value;
+        break;
+      }
+    }
+    if (!pin) continue;
+    for (const [key, value] of fields) {
+      if (TEMPLATE_KEYS.has(key) || value.length < 2800 || !BASE64.test(value)) continue;
+      const bytes = Buffer.from(value, "base64");
+      const isJpeg = bytes.length >= PHOTO_MIN_BYTES && bytes.length <= PHOTO_MAX_BYTES && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+      if (isJpeg) {
+        photos.push({ pin, jpeg: bytes });
+        break;
+      }
+    }
+  }
+  return photos;
+}
+
 /** Removes biometric lines. Run before a body is logged, parsed or forwarded. */
 export function stripBiometricLines(body: string): { body: string; dropped: number } {
   const kept: string[] = [];

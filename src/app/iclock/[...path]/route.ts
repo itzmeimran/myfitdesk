@@ -1,4 +1,6 @@
 import { createServiceClient } from "@/core/db/service-client";
+import { memberAvatarKey, uploadMemberAvatar } from "@/core/storage/avatar-storage";
+import { processAvatarImage } from "@/core/storage/process-avatar-image";
 import { handleAdmsRequest, type AdmsDb } from "@/features/smart-access/adms-receiver";
 
 /**
@@ -56,6 +58,71 @@ function serviceDb(): AdmsDb {
     async noteIds(serial, pins, source = "discovered") {
       const { error } = await supabase.rpc("biometric_note_device_ids", { p_serial: serial, p_pins: pins, p_source: source });
       if (error) throw new Error(error.message);
+    },
+    async saveFacePhoto(integrationId, pin, jpeg) {
+      // The ledger names the person and the gym; nothing in the request does.
+      const { data: holder, error: holderError } = await supabase
+        .from("biometric_enrollment_ids")
+        .select("organization_id, member_id, holder")
+        .eq("integration_id", integrationId)
+        .eq("enrollment_id", pin)
+        .maybeSingle();
+      if (holderError) throw new Error(holderError.message);
+      if (!holder || holder.holder !== "member" || !holder.member_id) return "skipped";
+
+      // Only for a face MyFitDesk asked the device to enroll a moment ago: a photo that arrives for
+      // anything else (someone added on the device itself, an old upload) is not used.
+      const since = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+      const { data: asked, error: askedError } = await supabase
+        .from("biometric_device_commands")
+        .select("id")
+        .eq("integration_id", integrationId)
+        .eq("enrollment_id", pin)
+        .eq("kind", "enroll_face")
+        .in("status", ["sent", "succeeded"])
+        .gte("sent_at", since)
+        .limit(1);
+      if (askedError) throw new Error(askedError.message);
+      if (!asked || asked.length === 0) return "skipped";
+
+      // A member who already has a picture keeps it.
+      const { data: member, error: memberError } = await supabase
+        .from("members")
+        .select("avatar_url, avatar_path")
+        .eq("id", holder.member_id)
+        .eq("organization_id", holder.organization_id)
+        .is("deleted_at", null)
+        .maybeSingle();
+      if (memberError) throw new Error(memberError.message);
+      if (!member || member.avatar_url || member.avatar_path) return "skipped";
+
+      const processed = await processAvatarImage(jpeg);
+      const key = memberAvatarKey(holder.organization_id, holder.member_id);
+
+      // Claim the empty slot in one statement, so a picture added at the same moment is never overwritten.
+      const { data: claimed, error: claimError } = await supabase
+        .from("members")
+        .update({ avatar_url: key, avatar_path: key })
+        .eq("id", holder.member_id)
+        .eq("organization_id", holder.organization_id)
+        .is("avatar_url", null)
+        .is("avatar_path", null)
+        .select("id");
+      if (claimError) throw new Error(claimError.message);
+      if (!claimed || claimed.length === 0) return "skipped";
+
+      const { error: uploadError } = await uploadMemberAvatar(supabase, key, processed.buffer, processed.contentType);
+      if (uploadError) {
+        // Nothing was stored: give the slot back rather than leave a picture that does not exist.
+        await supabase
+          .from("members")
+          .update({ avatar_url: null, avatar_path: null })
+          .eq("id", holder.member_id)
+          .eq("organization_id", holder.organization_id)
+          .eq("avatar_path", key);
+        throw new Error(uploadError);
+      }
+      return "saved";
     },
   };
 }

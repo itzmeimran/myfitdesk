@@ -9,6 +9,7 @@ import {
   admsReply,
   classifyAdmsRequest,
   describeUploadLines,
+  extractFacePhotos,
   firmwareFromInfo,
   isBiometricLine,
   operLogIds,
@@ -140,7 +141,7 @@ await test("batches never exceed 1000 events", () => {
 
 // ── The request handler, with a fake database ──
 function fakeDb(overrides = {}) {
-  const calls = { checkin: [], ingest: [], claim: [], complete: [], noteIds: [] };
+  const calls = { checkin: [], ingest: [], claim: [], complete: [], noteIds: [], photos: [] };
   return {
     calls,
     async checkin(serial, firmware, advance) {
@@ -164,6 +165,11 @@ function fakeDb(overrides = {}) {
     async noteIds(serial, pins, source = "discovered") {
       calls.noteIds.push({ serial, pins, source });
       if (overrides.note) await overrides.note(serial, pins);
+    },
+    async saveFacePhoto(integrationId, pin, jpeg) {
+      calls.photos.push({ integrationId, pin, bytes: jpeg.length, magic: jpeg.subarray(0, 3).toString("hex") });
+      if (overrides.photo) return overrides.photo(integrationId, pin, jpeg);
+      return "saved";
     },
   };
 }
@@ -496,6 +502,78 @@ await test("handler: the handshake uses the check-in interval the front desk nam
   assert.equal(await delayFor("1"), "1");
   assert.equal(await delayFor("30"), "30");
   for (const bad of ["yes", "0", "31", "999", "-2", "2.5", ""]) assert.equal(await delayFor(bad), "60", `header ${JSON.stringify(bad)}`);
+});
+
+// ── Face photo after a face enrollment becomes the profile picture ──
+const jpegBytes = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(6000, 7)]);
+const JPEG_B64 = jpegBytes.toString("base64");
+const TEMPLATE_B64 = Buffer.alloc(9000, 3).toString("base64");
+const photoLine = (pin = "137", type = "9") => `TYPE=${type}	PIN=${pin}	TMP=${TEMPLATE_B64}	BIOPHOTO=${JPEG_B64}
+`;
+const emptyTableUpload = (body) => new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&Stamp=9999`, { method: "POST", body });
+
+await test("face photo: the JPEG is found for its enrollment ID, the template next to it is never returned", () => {
+  const photos = extractFacePhotos(photoLine("137"));
+  assert.equal(photos.length, 1);
+  assert.equal(photos[0].pin, "137");
+  assert.deepEqual([...photos[0].jpeg.subarray(0, 3)], [0xff, 0xd8, 0xff]);
+  assert.equal(photos[0].jpeg.length, jpegBytes.length);
+  assert.equal(extractFacePhotos(`BIOPHOTO PIN=140	FileName=140.jpg	Type=9	Content=${JPEG_B64}
+`)[0].pin, "140", "the record-name shape works too");
+});
+
+await test("face photo: anything that is not a face JPEG for a plain ID is ignored", () => {
+  assert.deepEqual(extractFacePhotos(photoLine("137", "2")), [], "a fingerprint type");
+  assert.deepEqual(extractFacePhotos(`TYPE=9	PIN=137	TMP=${TEMPLATE_B64}
+`), [], "a template alone");
+  assert.deepEqual(extractFacePhotos(`TYPE=9	PIN=137	BIOPHOTO=${Buffer.alloc(6000, 9).toString("base64")}
+`), [], "not a JPEG");
+  assert.deepEqual(extractFacePhotos(photoLine("bad pin!")), [], "an ID that is not a plain ID");
+  assert.deepEqual(extractFacePhotos(`TYPE=9	PIN=137	BIOPHOTO=${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.alloc(100)]).toString("base64")}
+`), [], "too small to be a photo");
+  assert.deepEqual(extractFacePhotos(`${ATTLOG}`), [], "a punch");
+  assert.equal(extractFacePhotos(photoLine("1") + photoLine("2") + photoLine("3") + photoLine("4")).length, 3, "never more than three a request");
+});
+
+await test("handler: a face photo is handed over once, the device is answered as always, and the log holds no photo or template", async () => {
+  const db = fakeDb();
+  const { result, lines } = await run(emptyTableUpload(photoLine("137")), db);
+  assert.equal(result.status, 200);
+  assert.match(await result.text(), /^OK/);
+  assert.deepEqual(db.calls.photos, [{ integrationId: "int-1", pin: "137", bytes: jpegBytes.length, magic: "ffd8ff" }]);
+  const entry = logEntry(lines);
+  assert.equal(entry.facePhotos, 1);
+  assert.equal(entry.facePhotosSaved, 1);
+  assert.equal(entry.biometricLinesDropped, 1, "the line is still dropped from everything else");
+  assert.ok(!lines.join(" ").includes(JPEG_B64.slice(0, 40)), "no photo in the log");
+  assert.ok(!lines.join(" ").includes(TEMPLATE_B64.slice(0, 40)), "no template in the log");
+});
+
+await test("handler: nothing is saved for an unlinked or inactive device, and a failure never changes the reply", async () => {
+  const unlinked = fakeDb({ checkin: async () => ({ linked: false }) });
+  await run(emptyTableUpload(photoLine("137")), unlinked);
+  assert.equal(unlinked.calls.photos.length, 0);
+  const inactive = fakeDb({ checkin: async () => ({ linked: true, integrationId: "int-1", timezone: "Asia/Kolkata", active: false }) });
+  await run(emptyTableUpload(photoLine("137")), inactive);
+  assert.equal(inactive.calls.photos.length, 0);
+
+  const broken = fakeDb({ photo: async () => { throw new Error("storage is down"); } });
+  const { result, lines } = await run(emptyTableUpload(photoLine("137")), broken);
+  assert.equal(result.status, 200, "the device still gets its normal answer");
+  assert.equal(logEntry(lines).facePhotoError, "storage is down");
+
+  const skipped = fakeDb({ photo: async () => "skipped" });
+  const second = await run(emptyTableUpload(photoLine("137")), skipped);
+  assert.equal(logEntry(second.lines).facePhotosSaved, 0);
+});
+
+await test("handler: ordinary uploads, punches and templates alone never reach the photo path", async () => {
+  const db = fakeDb();
+  await run(attlogRequest(ATTLOG), db);
+  await run(emptyTableUpload(`TYPE=9	PIN=137	TMP=${TEMPLATE_B64}
+`), db);
+  await run(new Request(`${BASE}/iclock/getrequest.aspx?SN=${SN}`), db);
+  assert.equal(db.calls.photos.length, 0);
 });
 
 console.log(`\n${checks} ADMS receiver checks passed`);

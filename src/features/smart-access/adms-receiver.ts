@@ -7,6 +7,7 @@ import {
   describeUploadLines,
   operLogIds,
   classifyAdmsRequest,
+  extractFacePhotos,
   firmwareFromInfo,
   parseAttlog,
   parseDeviceCmdResults,
@@ -61,6 +62,12 @@ export type AdmsDb = {
   completeCommand(serial: string, deviceCmdId: number, returnCode: number, detail: string): Promise<void>;
   /** Tells the ledger which enrollment IDs this device holds. */
   noteIds(serial: string, pins: string[], source?: "discovered" | "synced"): Promise<void>;
+  /**
+   * A face photo the device posted after an enrollment: becomes the member's profile picture
+   * only when MyFitDesk asked for that face and the member has no picture. Throws when the
+   * database or storage cannot be reached.
+   */
+  saveFacePhoto(integrationId: string, pin: string, jpeg: Buffer): Promise<"saved" | "skipped">;
 };
 
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -125,6 +132,28 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
   if (request.method === "POST" && table !== "ATTLOG" && kind !== "command-result") {
     const sample = describeUploadLines(body);
     if (sample.length > 0) entry.sample = sample;
+  }
+
+  // A face photo, when the device sends one after an enrollment, can become the member's profile
+  // picture. Only the photo is read; the template next to it never is. Never allowed to change what
+  // the device is told, and a failure here is only noted in the log.
+  if (request.method === "POST") {
+    const photos = extractFacePhotos(rawBody);
+    if (photos.length > 0) {
+      entry.facePhotos = photos.length;
+      try {
+        const device = await db.checkin(serial, firmware, false);
+        if (device.linked && device.active) {
+          let saved = 0;
+          for (const photo of photos) {
+            if ((await db.saveFacePhoto(device.integrationId, photo.pin, photo.jpeg)) === "saved") saved++;
+          }
+          entry.facePhotosSaved = saved;
+        }
+      } catch (error) {
+        entry.facePhotoError = error instanceof Error ? error.message.slice(0, 120) : "unknown";
+      }
+    }
   }
 
   // What the device is told is based on everything it sent, so it considers
