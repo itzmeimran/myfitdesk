@@ -5,7 +5,7 @@ import { Button } from "@/components/Button";
 import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { SectionHeading } from "@/components/SectionHeading";
 import { Select } from "@/components/Select";
-import { CancelIcon, LinkIcon, RefreshIcon, SingleCheckIcon, SpinnerIcon, WarningIcon } from "@/core/ui/icons";
+import { CancelIcon, RefreshIcon, SingleCheckIcon, SpinnerIcon, WarningIcon } from "@/core/ui/icons";
 import { EnrollmentButtons } from "./EnrollmentButtons";
 import {
   cancelMemberEnrollment,
@@ -19,7 +19,6 @@ import {
   AUTO_RETRY_MAX,
   AUTO_RETRY_MS,
   CREDENTIAL_NAME,
-  candidateNote,
   credentialView,
   needsPolling,
   pickDevice,
@@ -222,17 +221,6 @@ export function DeviceEnrollmentSection({
     });
   };
 
-  const link = (enrollmentId: string) => {
-    setError(null);
-    startWork(async () => {
-      try {
-        apply(await api.link(memberId, enrollmentId));
-      } catch {
-        setError("Couldn't reach MyFitDesk. Check your connection and try again.");
-      }
-    });
-  };
-
   const onAction = (credential: CredentialKey, action: CredentialAction) => {
     if (action.kind === "reenroll") setConfirming(credential);
     else enroll(credential);
@@ -287,33 +275,6 @@ export function DeviceEnrollmentSection({
           <p className="border-t border-line px-3.5 py-2.5 text-[11.5px] text-mute">
             The first enrollment adds {memberName} to the device with the next free number.
           </p>
-        ) : null}
-
-        {!hasId && panel.candidates.length > 0 ? (
-          <div className="flex flex-col border-t border-line">
-            <p className="px-3.5 pt-3 text-[11.5px] font-bold text-ink">Already added on the device?</p>
-            <p className="px-3.5 pb-2 text-[11.5px] text-mute">
-              If {memberName} was added on the device itself, pick the number it gave them instead of enrolling again.
-            </p>
-            <ul className="flex flex-col" aria-label="Numbers the device has reported">
-              {panel.candidates.map((candidate) => (
-                <li
-                  key={candidate.enrollmentId}
-                  className="flex flex-col gap-2 border-t border-line px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
-                >
-                  <div className="min-w-0">
-                    <p className="text-[13px] font-bold text-ink">ID {candidate.enrollmentId}</p>
-                    <p className="text-[11.5px] text-mute">{candidateNote(candidate, timeZone)}</p>
-                  </div>
-                  {canAct ? (
-                    <Button variant="secondary" size="sm" icon={LinkIcon} disabled={working} onClick={() => link(candidate.enrollmentId)}>
-                      This is {memberName}
-                    </Button>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </div>
         ) : null}
 
         {noDevice ? (
