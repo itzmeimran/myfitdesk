@@ -4,13 +4,18 @@ import {
   admsEndpoint,
   admsRecordLines,
   admsReply,
+  admsTable,
   describeUploadLines,
+  eventCounts,
+  grantedPunches,
   operLogIds,
   classifyAdmsRequest,
   extractFacePhotos,
   firmwareFromInfo,
   parseAttlog,
   parseDeviceCmdResults,
+  parseRtlog,
+  queryRowPins,
   stripBiometricLines,
 } from "./adms-protocol";
 
@@ -60,6 +65,11 @@ export type AdmsDb = {
   claimCommand(serial: string): Promise<ClaimedCommand | null>;
   /** Records a device's result for a command it was sent. */
   completeCommand(serial: string, deviceCmdId: number, returnCode: number, detail: string): Promise<void>;
+  /**
+   * Records which language the device speaks ("acc" door-control, "att" attendance), from its
+   * handshake, so the queue writes commands it understands. Throws when the database cannot be reached.
+   */
+  noteDialect(serial: string, dialect: "tna" | "acc"): Promise<void>;
   /** Tells the ledger which enrollment IDs this device holds. */
   noteIds(serial: string, pins: string[], source?: "discovered" | "synced"): Promise<void>;
   /**
@@ -109,8 +119,8 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
   const rawBody = request.method === "POST" ? await request.text() : "";
   if (rawBody.length > MAX_BODY_BYTES) return text("Payload Too Large", 413);
 
-  const table = (url.searchParams.get("table") ?? "").toUpperCase() || null;
-  const kind = classifyAdmsRequest(request.method, endpoint, table);
+  const table = admsTable(url.searchParams);
+  const kind = classifyAdmsRequest(request.method, endpoint, table, url.searchParams.get("type"));
   const { body, dropped } = stripBiometricLines(rawBody);
   const firmware = firmwareFromInfo(url.searchParams.get("INFO"));
 
@@ -125,11 +135,18 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
   };
   const pushver = url.searchParams.get("pushver");
   if (pushver) entry.pushver = pushver;
+  // "acc" is the access-control dialect (AC Push), "att" the time-and-attendance one.
+  const deviceType = url.searchParams.get("DeviceType");
+  if (deviceType && /^[A-Za-z]{1,8}$/.test(deviceType)) entry.deviceType = deviceType.toLowerCase();
   if (dropped > 0) entry.biometricLinesDropped = dropped;
+  const isDoorLog = kind === "access-event" || (kind === "upload" && table === "RTLOG");
   // What a device sends when a user is added or changed on it is not in the
   // protocol notes yet: log the shape of every upload that is not a punch (and
-  // not a command result, which the database records), identifiers only.
-  if (request.method === "POST" && table !== "ATTLOG" && kind !== "command-result") {
+  // not a command result, which the database records), identifiers only. The AC dialect's
+  // registration, query answers and door events are described by counts further down instead.
+  // RTSTATE (door and sensor state) is volunteered every few seconds and names nobody: counted, not described.
+  const describedElsewhere = kind === "registry" || kind === "query-result" || isDoorLog || table === "RTSTATE";
+  if (request.method === "POST" && table !== "ATTLOG" && kind !== "command-result" && !describedElsewhere) {
     const sample = describeUploadLines(body);
     if (sample.length > 0) entry.sample = sample;
   }
@@ -161,7 +178,65 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
   const pollSeconds = pollSecondsFor(request.headers.get("x-essl-front-desk"));
   const reply = admsReply(kind, serial, rawBody, pollSeconds);
 
+  // The AC dialect's registration and session options need no database: the answer depends on the
+  // serial alone, and nothing here may fail because the database is slow.
+  if (kind === "registry" || kind === "session-options") {
+    log(entry);
+    return text(reply);
+  }
+
   try {
+    if (isDoorLog) {
+      // Door events the device volunteers. Verified ones that name a person are attendance, the same
+      // as a punch; the rest (refusals, door sensor rows) are only counted. Nothing identifying is logged.
+      const events = parseRtlog(body);
+      entry.records = admsRecordLines(rawBody).length;
+      entry.events = events.length;
+      entry.byEvent = eventCounts(events);
+      const punches = grantedPunches(events);
+      entry.granted = punches.length;
+      if (punches.length > 0) {
+        const device = await db.checkin(serial, firmware, false);
+        if (!device.linked || !device.active) {
+          // Door events are not buffered the way punches are, so there is nothing to gain by refusing them.
+          entry.outcome = device.linked ? "device-inactive" : "device-unlinked";
+        } else {
+          let accepted = 0;
+          let duplicates = 0;
+          let failed = 0;
+          for (const batch of inBatches(punchesToEvents(punches, serial, device.timezone))) {
+            const result = await db.ingest(device.integrationId, batch);
+            accepted += result.accepted;
+            duplicates += result.duplicates;
+            failed += result.failed;
+          }
+          entry.outcome = "ingested";
+          entry.accepted = accepted;
+          entry.duplicates = duplicates;
+          entry.failed = failed;
+        }
+      }
+      log(entry);
+      return text(kind === "access-event" ? "OK" : reply);
+    }
+
+    if (kind === "query-result") {
+      // The rows a DATA QUERY asked for. Only the user table is read, and only the IDs in it, so the
+      // allocator never hands out a number the device already holds.
+      entry.records = admsRecordLines(rawBody).length;
+      if (table === "USER") {
+        const pins = queryRowPins(body);
+        entry.syncedIds = pins.length;
+        try {
+          for (let i = 0; i < pins.length; i += 500) await db.noteIds(serial, pins.slice(i, i + 500), "synced");
+        } catch {
+          entry.noteIdsError = true;
+        }
+      }
+      log(entry);
+      return text(reply);
+    }
+
     if (kind === "upload" && table === "ATTLOG") {
       const punches = parseAttlog(body);
       entry.records = admsRecordLines(rawBody).length;
@@ -238,6 +313,15 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
       try {
         const device = await db.checkin(serial, firmware, kind === "command-poll");
         entry.linked = device.linked;
+        // The handshake says which language the device speaks, so the queue writes commands for it.
+        // A device announcing something else (or nothing) is left as it was recorded.
+        if (kind === "handshake" && device.linked && (entry.deviceType === "acc" || entry.deviceType === "att")) {
+          try {
+            await db.noteDialect(serial, entry.deviceType === "acc" ? "acc" : "tna");
+          } catch {
+            entry.dialectError = true;
+          }
+        }
         if (kind === "command-poll" && device.linked && device.active) {
           const command = await db.claimCommand(serial);
           if (command) {

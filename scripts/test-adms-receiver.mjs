@@ -3,18 +3,32 @@
 // Run: npm run test:adms
 import assert from "node:assert/strict";
 import {
+  RELAY_COMMAND_ID_BASE,
+  accessOutcome,
   admsCommandReply,
+  bioHandbackCommand,
+  isBioDataUpload,
+  isRelayCommandId,
+  parseBioDataUpload,
+  relayCommandId,
+  withoutTemplate,
   admsEndpoint,
   admsHandshakeReply,
   admsReply,
+  admsTable,
   classifyAdmsRequest,
   describeUploadLines,
+  eventCounts,
   extractFacePhotos,
   firmwareFromInfo,
+  grantedPunches,
   isBiometricLine,
   operLogIds,
   parseAttlog,
   parseDeviceCmdResults,
+  parseRtlog,
+  queryRowPins,
+  registryCodeFor,
   stripBiometricLines,
 } from "@/features/smart-access/adms-protocol";
 import { inBatches, punchesToEvents, punchType } from "@/features/smart-access/adms-ingest";
@@ -141,9 +155,13 @@ await test("batches never exceed 1000 events", () => {
 
 // ── The request handler, with a fake database ──
 function fakeDb(overrides = {}) {
-  const calls = { checkin: [], ingest: [], claim: [], complete: [], noteIds: [], photos: [] };
+  const calls = { checkin: [], ingest: [], claim: [], complete: [], noteIds: [], photos: [], dialect: [] };
   return {
     calls,
+    async noteDialect(serial, dialect) {
+      calls.dialect.push({ serial, dialect });
+      if (overrides.dialect) await overrides.dialect(serial, dialect);
+    },
     async checkin(serial, firmware, advance) {
       calls.checkin.push({ serial, firmware, advance });
       if (overrides.checkin) return overrides.checkin(serial, firmware, advance);
@@ -584,6 +602,255 @@ await test("handler: the log never holds a template, a photo or a card, and reco
   assert.ok(!text.includes(JPEG_B64.slice(0, 40)) && !text.includes(TEMPLATE_B64.slice(0, 40)) && !text.includes("998877"));
   const results = await run(new Request(`${BASE}/iclock/devicecmd.aspx?SN=${SN}`, { method: "POST", body: "ID=7&Return=-9&CMD=ENROLL_BIO\n" }), fakeDb());
   assert.deepEqual(logEntry(results.lines).resultCodes, [-9], "a failed command's code is in the log");
+});
+
+// ── The access-control (AC Push) dialect, as the real device behaved on 2026-10-24 ──
+const RTLOG =
+  "time=2026-10-24 21:51:03\tpin=9988\tcardno=\teventaddr=1\tevent=23\tinoutstatus=0\tverifytype=15\tindex=1\n" +
+  "time=2026-10-24 22:30:11\tpin=9988\tcardno=\teventaddr=1\tevent=3\tinoutstatus=0\tverifytype=15\tindex=2\n" +
+  "time=2026-10-24 22:31:00\tpin=0\tcardno=\teventaddr=1\tevent=206\tinoutstatus=0\tverifytype=200\tindex=3\n" +
+  "time=2026-10-24 22:32:09\tpin=9989\tcardno=\teventaddr=1\tevent=3\tinoutstatus=0\tverifytype=1\tindex=4\n";
+const acRequest = (path, init) => new Request(`${BASE}/iclock/${path}${path.includes("?") ? "&" : "?"}SN=${SN}`, init);
+
+await test("AC dialect: requests are classified, and a query answer's table comes from tablename", () => {
+  assert.equal(classifyAdmsRequest("POST", "registry", null), "registry");
+  assert.equal(classifyAdmsRequest("GET", "push", null), "session-options");
+  assert.equal(classifyAdmsRequest("POST", "push", null), "session-options", "the device POSTs it (seen live 2026-10-25)");
+  assert.equal(classifyAdmsRequest("POST", "querydata", "USER"), "query-result");
+  assert.equal(classifyAdmsRequest("POST", "querydata", "TEMPLATEV10"), "biometric-upload");
+  assert.equal(classifyAdmsRequest("POST", "rtlog", null), "access-event");
+  assert.equal(classifyAdmsRequest("POST", "rtstate", null), "access-event");
+  assert.equal(classifyAdmsRequest("GET", "registry", null), "unknown");
+  assert.equal(admsTable(new URLSearchParams("tablename=user")), "USER");
+  assert.equal(admsTable(new URLSearchParams("table=attlog&tablename=user")), "ATTLOG");
+  assert.equal(admsTable(new URLSearchParams("tablename=a;b")), null);
+});
+
+await test("AC dialect: the registry code is stable per device and differs between devices", () => {
+  assert.match(registryCodeFor(SN), /^[0-9a-f]{16}$/);
+  assert.equal(registryCodeFor(SN), registryCodeFor(SN));
+  assert.notEqual(registryCodeFor(SN), registryCodeFor("OTHER00000001"));
+  assert.equal(admsReply("registry", SN, ""), `RegistryCode=${registryCodeFor(SN)}`);
+});
+
+await test("AC dialect: session options ask for door transactions in real time, never the user table", () => {
+  const options = admsReply("session-options", SN, "", 2);
+  assert.match(options, /\nRequestDelay=2\n/);
+  assert.match(options, /\nTransTables=Transaction\n/);
+  assert.doesNotMatch(options, /TransTables=[^\n]*User/);
+  assert.match(options, /\nRealtime=1\n/);
+  assert.doesNotMatch(options, /TimeZone|DateTime/i);
+});
+
+await test("AC dialect: door events parse into time, person, code, door and verify type; junk is skipped", () => {
+  const events = parseRtlog(`${RTLOG}garbage\ntime=bad\tevent=3\ntime=2026-10-24 22:00:00\tpin=1\tevent=x\n`);
+  assert.equal(events.length, 4);
+  assert.deepEqual(events[1], { time: "2026-10-24 22:30:11", pin: "9988", event: 3, door: "1", verifyType: "15" });
+  assert.equal(events[2].pin, "", "pin 0 is nobody");
+  assert.deepEqual(eventCounts(events), { 23: 1, 3: 2, 206: 1 });
+  assert.equal(parseRtlog("time=2026-10-24 22:30:11,pin=7,event=3,eventaddr=1,verifytype=15")[0].pin, "7", "commas work too");
+  for (const event of events) assert.ok(!("cardno" in event));
+});
+
+await test("AC dialect: only a verified event naming a person is attendance; refusals and sensor rows are not", () => {
+  assert.equal(accessOutcome(3), "granted");
+  for (const code of [23, 29, 48]) assert.equal(accessOutcome(code), "denied", String(code));
+  assert.equal(accessOutcome(206), "other");
+  const punches = grantedPunches(parseRtlog(RTLOG));
+  assert.deepEqual(punches.map((p) => [p.pin, p.localTime, p.state, p.verify]), [
+    ["9988", "2026-10-24 22:30:11", "255", "15"],
+    ["9989", "2026-10-24 22:32:09", "255", "1"],
+  ]);
+});
+
+await test("AC dialect: user-table answers give the IDs and nothing else from the row", () => {
+  const pins = queryRowPins("uid=1 cardno= pin=9988 password=hunter2 group=1 starttime=0 endtime=0 name=MFD privilege=0 disable=0 verify=0\nuid=2\tpin=9989\tgroup=1\nuid=3 pin=0\nnopin=5\n");
+  assert.deepEqual(pins, ["9988", "9989"]);
+});
+
+await test("handler (AC): registration and session options answer without touching the database", async () => {
+  const db = fakeDb();
+  const registry = await run(acRequest("registry.aspx", { method: "POST", body: "DeviceType=acc,LockCount=1,ReaderCount=2,BioPhotoFun=1" }), db);
+  assert.equal(await registry.result.text(), `RegistryCode=${registryCodeFor(SN)}`);
+  const push = await run(acRequest("push?PushOptionsFlag=1", { method: "GET" }), db);
+  assert.match(await push.result.text(), /\nTransTables=Transaction\n/);
+  const posted = await run(acRequest("push.aspx", { method: "POST", headers: { "content-type": "application/push;charset=UTF-8" } }), db);
+  assert.match(await posted.result.text(), /\nSessionID=[0-9a-f]{16}\n/);
+  assert.deepEqual(db.calls.checkin, []);
+  assert.equal(logEntry(registry.lines).kind, "registry");
+  assert.equal(logEntry(push.lines).kind, "session-options");
+});
+
+await test("handler (AC): the handshake log notes the dialect the device announced", async () => {
+  const { lines } = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&options=all&pushver=3.1.2&DeviceType=acc`), fakeDb());
+  assert.equal(logEntry(lines).deviceType, "acc");
+});
+
+await test("handler (AC): a door log ingests verified events as attendance and logs counts only", async () => {
+  const db = fakeDb();
+  const { result, lines } = await run(acRequest("rtlog", { method: "POST", body: RTLOG }), db);
+  assert.equal(await result.text(), "OK");
+  assert.equal(db.calls.ingest.length, 1);
+  assert.deepEqual(db.calls.ingest[0].events.map((e) => [e.enrollment_id, e.timestamp, e.type, e.device_id]), [
+    ["9988", "2026-10-24T17:00:11.000Z", "unknown", SN],
+    ["9989", "2026-10-24T17:02:09.000Z", "unknown", SN],
+  ]);
+  const entry = logEntry(lines);
+  assert.equal(entry.kind, "access-event");
+  assert.deepEqual(entry.byEvent, { 23: 1, 3: 2, 206: 1 });
+  assert.equal(entry.granted, 2);
+  assert.equal(entry.accepted, 2);
+  assert.ok(!lines.join(" ").includes("9988"), "no enrollment ID in the log");
+});
+
+await test("handler (AC): a door log arriving as a cdata RTLOG upload is treated the same, with the count reply", async () => {
+  const db = fakeDb();
+  const { result } = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&table=rtlog&Stamp=1`, { method: "POST", body: RTLOG }), db);
+  assert.equal(await result.text(), "OK: 4");
+  assert.equal(db.calls.ingest.length, 1);
+});
+
+await test("handler (AC): door events from an unlinked or inactive device are acknowledged and not stored", async () => {
+  for (const checkin of [() => ({ linked: false }), () => ({ linked: true, integrationId: "int-1", timezone: "Asia/Kolkata", active: false })]) {
+    const db = fakeDb({ checkin });
+    const { result, lines } = await run(acRequest("rtlog", { method: "POST", body: RTLOG }), db);
+    assert.equal(result.status, 200);
+    assert.equal(db.calls.ingest.length, 0);
+    assert.match(logEntry(lines).outcome, /^device-(un|in)/);
+  }
+});
+
+await test("handler (AC): the exact rows the device sent live on 2026-10-25 parse, and door state is counted without a sample", async () => {
+  const live = "time=2026-10-25 08:12:03\tpin=0\tcardno=\teventaddr=1\tevent=206\tinoutstatus=2\tverifytype=200\tindex=85\tsitecode=0\tlinkid=0\tmaskflag=0\ttemperature=0\tconvtemperature=0\n";
+  assert.deepEqual(parseRtlog(live), [{ time: "2026-10-25 08:12:03", pin: "", event: 206, door: "1", verifyType: "200" }]);
+  const db = fakeDb();
+  const state = "time=2026-10-25 08:11:59\tsensor=01\trelay=00\talarm=0000000000000000\tdoor=00\n";
+  const { result, lines } = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&table=rtstate`, { method: "POST", body: state }), db);
+  assert.equal(await result.text(), "OK: 1");
+  assert.equal(logEntry(lines).sample, undefined);
+  assert.deepEqual(db.calls.checkin, []);
+});
+
+await test("handler (AC): refusals and sensor rows alone never reach the database", async () => {
+  const db = fakeDb();
+  const body = "time=2026-10-24 21:51:03\tpin=9988\teventaddr=1\tevent=23\tverifytype=15\ntime=2026-10-24 21:52:00\tpin=0\teventaddr=1\tevent=206\tverifytype=200\n";
+  const { result } = await run(acRequest("rtstate", { method: "POST", body }), db);
+  assert.equal(result.status, 200);
+  assert.deepEqual(db.calls.checkin, []);
+  assert.deepEqual(db.calls.ingest, []);
+});
+
+await test("handler (AC): an unreachable database on a verified event is a 503, so the device can resend", async () => {
+  const db = fakeDb({ checkin: () => { throw new Error("db down"); } });
+  const { result } = await run(acRequest("rtlog", { method: "POST", body: RTLOG }), db);
+  assert.equal(result.status, 503);
+});
+
+await test("handler (AC): a user-table answer teaches the ID ledger; other tables and biometric ones do not", async () => {
+  const db = fakeDb();
+  const rows = "uid=1 cardno= pin=9988 password=hunter2 group=1 name=MFD\nuid=2 pin=9989 group=1\n";
+  const { result, lines } = await run(acRequest("querydata?type=tabledata&cmdid=9&tablename=user&count=2", { method: "POST", body: rows }), db);
+  assert.equal(await result.text(), "OK");
+  assert.deepEqual(db.calls.noteIds, [{ serial: SN, pins: ["9988", "9989"], source: "synced" }]);
+  assert.equal(logEntry(lines).syncedIds, 2);
+  assert.ok(!lines.join(" ").includes("hunter2") && !lines.join(" ").includes("9988"));
+  const other = fakeDb();
+  await run(acRequest("querydata?type=tabledata&cmdid=9&tablename=userauthorize&count=2", { method: "POST", body: rows }), other);
+  await run(acRequest("querydata?type=tabledata&cmdid=9&tablename=templatev10&count=1", { method: "POST", body: "pin=9988\ttemplate=SECRETTEMPLATE" }), other);
+  assert.deepEqual(other.calls.noteIds, []);
+});
+
+await test("handler (AC): a database failure while teaching the ledger never breaks the reply", async () => {
+  const db = fakeDb({ note: () => { throw new Error("db down"); } });
+  const { result, lines } = await run(acRequest("querydata?type=tabledata&cmdid=9&tablename=user&count=1", { method: "POST", body: "pin=9988" }), db);
+  assert.equal(result.status, 200);
+  assert.equal(logEntry(lines).noteIdsError, true);
+});
+
+await test("handler (dialect): the handshake tells the queue which language the device speaks", async () => {
+  const handshake = (type) => new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&options=all&pushver=3.1.2&DeviceType=${type}`);
+  const door = fakeDb();
+  await run(handshake("acc"), door);
+  assert.deepEqual(door.calls.dialect, [{ serial: SN, dialect: "acc" }]);
+  const attendance = fakeDb();
+  await run(handshake("att"), attendance);
+  assert.deepEqual(attendance.calls.dialect, [{ serial: SN, dialect: "tna" }]);
+  const unknown = fakeDb();
+  await run(handshake("zzz"), unknown);
+  await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&options=all&pushver=2.4.1`), unknown);
+  assert.deepEqual(unknown.calls.dialect, [], "something else, or nothing, leaves it as recorded");
+});
+
+await test("handler (dialect): only a handshake from a linked device records it; polls and strangers do not; a failure never breaks the reply", async () => {
+  const stranger = fakeDb({ checkin: () => ({ linked: false }) });
+  await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&DeviceType=acc`), stranger);
+  assert.deepEqual(stranger.calls.dialect, []);
+  const poll = fakeDb();
+  await run(new Request(`${BASE}/iclock/getrequest.aspx?SN=${SN}&DeviceType=acc`), poll);
+  assert.deepEqual(poll.calls.dialect, []);
+  const failing = fakeDb({ dialect: () => { throw new Error("db down"); } });
+  const { result, lines } = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&DeviceType=acc`), failing);
+  assert.equal(result.status, 200);
+  assert.ok((await result.text()).startsWith("GET OPTION FROM"));
+  assert.equal(logEntry(lines).dialectError, true);
+});
+
+// ── Remote face enrolment in AC mode: the device uploads the capture and expects it handed back ──
+const TMP756 = Buffer.alloc(567, 5).toString("base64"); // not the photo's filler byte, or the photo would contain it
+const bioBody = (pin = "9993", extra = {}) =>
+  ["type=9", `pin=${pin}`, "no=0", `major_ver=${extra.major ?? "40"}`, "minor_ver=1", `tmp=${extra.tmp ?? TMP756}`, `biophoto=${JPEG_B64}`].join("\t");
+
+await test("BioData: only a POST to cdata with type=BioData is a face upload, and it is classed biometric", () => {
+  assert.equal(isBioDataUpload("POST", "cdata", "BioData"), true);
+  assert.equal(isBioDataUpload("POST", "cdata", "biodata"), true);
+  assert.equal(isBioDataUpload("GET", "cdata", "BioData"), false);
+  assert.equal(isBioDataUpload("POST", "cdata", null), false);
+  assert.equal(isBioDataUpload("POST", "getrequest", "BioData"), false);
+  assert.equal(classifyAdmsRequest("POST", "cdata", null, "BioData"), "biometric-upload");
+  assert.equal(classifyAdmsRequest("POST", "cdata", "ATTLOG", null), "upload");
+});
+
+await test("BioData: the template and what is needed to hand it back are read; anything implausible is refused", () => {
+  assert.deepEqual(parseBioDataUpload(bioBody()), { pin: "9993", no: "0", major: "40", minor: "1", tmp: TMP756 });
+  assert.equal(parseBioDataUpload(bioBody("9993").replace("type=9", "type=1")), null, "only faces (type 9)");
+  assert.equal(parseBioDataUpload(bioBody("0")), null, "pin 0 is nobody");
+  assert.equal(parseBioDataUpload(bioBody("bad pin!")), null);
+  assert.equal(parseBioDataUpload(bioBody("9993", { tmp: "short" })), null, "too short to be a template");
+  assert.equal(parseBioDataUpload(bioBody("9993", { tmp: "!".repeat(200) })), null, "not base64");
+  assert.equal(parseBioDataUpload(bioBody("9993", { tmp: "A".repeat(9000) })), null, "too large");
+  assert.equal(parseBioDataUpload(bioBody("9993", { major: "x" })), null);
+  assert.equal(parseBioDataUpload(""), null);
+});
+
+await test("BioData: the hand-back command is exactly the one the real device accepted", () => {
+  const command = bioHandbackCommand(parseBioDataUpload(bioBody()));
+  assert.equal(command, `DATA UPDATE biodata Pin=9993\tNo=0\tIndex=0\tValid=1\tDuress=0\tType=9\tMajorVer=40\tMinorVer=1\tFormat=0\tTmp=${TMP756}`);
+  assert.ok(!/[\r\n]/.test(command), "one line");
+});
+
+await test("BioData: the template is cut out of what travels on, the photo and the rest stay", () => {
+  const stripped = withoutTemplate(bioBody());
+  assert.ok(!stripped.includes(TMP756) && !/(^|\t)tmp=/i.test(stripped));
+  assert.ok(stripped.includes(`biophoto=${JPEG_B64}`) && stripped.includes("pin=9993") && stripped.includes("type=9"));
+  assert.equal(extractFacePhotos(stripped).length, 1, "the app can still use the photo");
+  assert.equal(withoutTemplate("a=1\ttmpdata=SECRET\tb=2\nTEMPLATE=X\tc=3"), "a=1\tb=2\nc=3");
+});
+
+await test("relay command ids are in their own range, apart from the app's queue", () => {
+  assert.equal(isRelayCommandId(RELAY_COMMAND_ID_BASE), true);
+  assert.equal(isRelayCommandId(relayCommandId(Date.now())), true);
+  assert.equal(isRelayCommandId(9800), false);
+  assert.equal(isRelayCommandId(1_999_999_999), false);
+  assert.ok(relayCommandId(1_800_000_000_000) < 2_147_483_647);
+});
+
+await test("handler (BioData): the app acknowledges a face upload, saves the photo, and neither logs nor stores the template", async () => {
+  const db = fakeDb();
+  const { result, lines } = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&type=BioData`, { method: "POST", body: withoutTemplate(bioBody("9993")) }), db);
+  assert.equal(await result.text(), "OK");
+  assert.equal(logEntry(lines).kind, "biometric-upload");
+  assert.ok(!lines.join(" ").includes(TMP756) && !lines.join(" ").includes(JPEG_B64.slice(0, 40)));
+  assert.equal(db.calls.ingest.length, 0);
 });
 
 console.log(`\n${checks} ADMS receiver checks passed`);

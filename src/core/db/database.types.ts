@@ -2356,7 +2356,16 @@ export type Database = {
           organization_id: string;
           integration_id: string;
           device_serial: string;
-          kind: "info" | "query_user" | "upsert_user" | "enroll_face" | "enroll_fingerprint";
+          kind:
+            | "info"
+            | "sync_users"
+            | "query_user"
+            | "upsert_user"
+            | "enroll_face"
+            | "enroll_fingerprint"
+            | "delete_user"
+            | "authorize_user"
+            | "delete_authorization";
           enrollment_id: string | null;
           member_id: string | null;
           command_text: string;
@@ -2468,6 +2477,10 @@ export type Database = {
       ingest_biometric_attendance: {
         Args: { p_integration_id: string; p_events: unknown; p_covered_until?: string | null };
         Returns: { job_id: string; status: string; total: number; accepted: number; duplicates: number; failed: number };
+      };
+      biometric_device_note_dialect: {
+        Args: { p_serial: string; p_dialect: "tna" | "acc" };
+        Returns: boolean;
       };
       biometric_device_checkin: {
         Args: { p_serial: string; p_firmware?: string | null; p_advance_coverage?: boolean };

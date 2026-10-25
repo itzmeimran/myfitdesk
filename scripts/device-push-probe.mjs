@@ -26,6 +26,7 @@
 // of running this.
 
 import http from "node:http";
+import https from "node:https";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -49,7 +50,9 @@ const ist = new Intl.DateTimeFormat("en-GB", {
   hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
 });
 
-function handshakeReply(serial, { history }) {
+const DEFAULT_TRANS_FLAG = "TransData AttLog OpLog";
+
+function handshakeReply(serial, { history, transFlag = DEFAULT_TRANS_FLAG }) {
   // Stamp=0 asks for everything the device holds; a high stamp asks only for
   // records newer than that (as described by third-party servers, unverified).
   const stamp = history ? "0" : "9999";
@@ -64,7 +67,7 @@ function handshakeReply(serial, { history }) {
     "Delay=10",
     "TransTimes=00:00;14:05",
     "TransInterval=1",
-    "TransFlag=TransData AttLog OpLog",
+    `TransFlag=${transFlag}`,
     "Realtime=1",
     "Encrypt=None",
     // No TimeZone/clock options: the probe must never change device settings.
@@ -77,7 +80,7 @@ function countRecords(body) {
 }
 
 /** Decide the reply and what to record for one request. Pure, for tests. */
-export function handleProbeRequest({ method, pathname, query, body, history = false }) {
+export function handleProbeRequest({ method, pathname, query, body, history = false, transFlag }) {
   const serial = query.get("SN") ?? query.get("sn") ?? null;
   const table = (query.get("table") ?? "").toUpperCase() || null;
   // eSSL firmware (seen on ZAM70 / iClock Proxy 1.09) calls the same endpoints
@@ -95,7 +98,7 @@ export function handleProbeRequest({ method, pathname, query, body, history = fa
   let reply = "OK";
   if (route === "/iclock/cdata" && method === "GET") {
     kind = "handshake";
-    reply = handshakeReply(serial ?? "", { history });
+    reply = handshakeReply(serial ?? "", { history, transFlag });
   } else if (route === "/iclock/cdata" && method === "POST") {
     kind = table ? `upload:${table}` : "upload";
     reply = `OK: ${countRecords(body)}`;
@@ -145,7 +148,9 @@ function readBody(req) {
   });
 }
 
-export function createProbeServer({ logFile, serials = null, history = false, quiet = false }) {
+// `tls` ({ key, cert }) makes it an HTTPS server. AC Push mode talks TLS even to a bare IP:port
+// (observed 2026-10-24), so a plain-HTTP probe only ever answers it "400 Bad Request".
+export function createProbeServer({ logFile, serials = null, history = false, quiet = false, transFlag, tls = null }) {
   const counts = new Map();
   const write = (entry) => {
     fs.appendFileSync(logFile, `${JSON.stringify(entry)}\n`);
@@ -157,7 +162,7 @@ export function createProbeServer({ logFile, serials = null, history = false, qu
     }
   };
 
-  const server = http.createServer(async (req, res) => {
+  const handle = async (req, res) => {
     const now = new Date();
     const url = new URL(req.url ?? "/", "http://probe.local");
     const base = {
@@ -194,10 +199,20 @@ export function createProbeServer({ logFile, serials = null, history = false, qu
       query: url.searchParams,
       body,
       history,
+      transFlag,
     });
     write({ ...base, ...record, reply });
     res.writeHead(status, { "Content-Type": "text/plain" }).end(reply);
-  });
+  };
+  const server = tls ? https.createServer(tls, handle) : http.createServer(handle);
+  if (tls) {
+    // A device that refuses the certificate shows up here as a TLS error, not a request.
+    server.on("tlsClientError", (err, sock) => {
+      const e = { atUtc: new Date().toISOString(), kind: "tls-error", remote: sock.remoteAddress ?? null, reason: err.code ?? String(err) };
+      fs.appendFileSync(logFile, `${JSON.stringify(e)}\n`);
+      if (!quiet) console.log(`${e.atUtc}  TLS error from ${e.remote}: ${e.reason}`);
+    });
+  }
 
   return { server, counts };
 }
@@ -218,6 +233,9 @@ function parseArgs(argv) {
     else if (a === "--log") opts.log = argv[++i];
     else if (a === "--serial") opts.serials = new Set(argv[++i].split(",").map((s) => s.trim()).filter(Boolean));
     else if (a === "--history") opts.history = true;
+    else if (a === "--trans-flag") opts.transFlag = argv[++i];
+    else if (a === "--tls-cert") opts.tlsCert = argv[++i];
+    else if (a === "--tls-key") opts.tlsKey = argv[++i];
     else throw new Error(`Unknown option: ${a}`);
   }
   if (!Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535) throw new Error("--port must be 1-65535");
@@ -227,7 +245,9 @@ function parseArgs(argv) {
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const opts = parseArgs(process.argv.slice(2));
   const logFile = opts.log ?? path.join(os.tmpdir(), `essl-push-probe-${Date.now()}.jsonl`);
-  const { server, counts } = createProbeServer({ logFile, serials: opts.serials, history: opts.history });
+  if (Boolean(opts.tlsCert) !== Boolean(opts.tlsKey)) throw new Error("--tls-cert and --tls-key go together");
+  const tls = opts.tlsCert ? { cert: fs.readFileSync(opts.tlsCert), key: fs.readFileSync(opts.tlsKey), minVersion: "TLSv1" } : null;
+  const { server, counts } = createProbeServer({ logFile, serials: opts.serials, history: opts.history, transFlag: opts.transFlag, tls });
 
   server.listen(opts.port, opts.host, () => {
     console.log("eSSL push probe listening.");

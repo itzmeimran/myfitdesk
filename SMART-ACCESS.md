@@ -8,6 +8,8 @@ activation workflow, and the groundwork for eSSL sync. Built 2026-10-11.
   `/api/integrations/essl/sync{,/member,/status}`.
 - Platform-admin side (AdminMyFitdesk): migration `1032_smart_access_admin.sql`,
   `/admin/smart-access`. It depends on 0113 and must be applied after it.
+- **Audit results (2026-10-25):** open P0/P1 defects for other sessions to take up are in "Audit findings, 2026-10-25"
+  below; the full report is `docs/biometric-integration-audit.md`. Read it before changing enrollment, delete or attendance code.
 - **Continuing the live device integration?** Start at "Live eSSL integration:
   start here" further down. It covers what's built, the test device's state,
   the owner's decisions and the phased plan.
@@ -134,7 +136,8 @@ entitlement, activation and configuration, then compute an allow/block **plan**
 from membership records (`sync-plan.ts`). The eSSL adapter
 (`provider.ts`) has `liveAccessSync: false`, so they return **501** with the
 plan and write no job. `GET /sync/status` returns connection state and recent
-jobs. Nothing can delete a device user; "block" means deny, never remove.
+jobs. These sync endpoints never delete a device user; "block" means deny, never remove. (Archiving a member
+is separate: migration 0130 queues a delete for them, see "Archive removes the member from the device".)
 
 ## Device push test (2026-10-21)
 
@@ -352,8 +355,14 @@ above for the exact command strings and the traps.
      opted in, used only to restore their own devices". Without opt-in,
      nothing is stored.
 7. Profile picture: **taken with the phone or computer camera** (Add member and Edit
-   member already have Take photo), not pulled from the device. Decided 2026-10-22,
-   so no photo ever has to leave the device and no extra consent flow is needed.
+   member have Take photo), or, **changed 2026-10-23 by the owner**, the face photo the
+   device posts after a face enrollment MyFitDesk asked for. The receiver reads only that
+   JPEG (never the template next to it), and only when the member has no picture yet; a
+   fingerprint-only enrollment, or a member who already has a picture, changes nothing.
+   Optional and automatic: no setting. Built in `extractFacePhotos` (adms-protocol.ts), the
+   receiver hook and `saveFacePhoto` (src/app/iclock/[...path]/route.ts). **Not yet seen on a
+   real device**: the photo field name is not recorded (the code tries any non-template field
+   that decodes to a JPEG), and the relay must forward the empty-table post unfiltered.
 8. Card enrollment: later, when a test card is available.
 
 **Still open (ask the owner / eSSL)**
@@ -368,6 +377,601 @@ above for the exact command strings and the traps.
   2. a USB "User data" export, comparing 9001 (Expired Date) with a "None" user.
   Also ask eSSL support. Fallback: staff set "Expired Date" on the device once,
   at enrollment, and MyFitDesk shows a reminder.
+  **Test tool (2026-10-22):** `node scripts/device-expiry-field-test.mjs` is the
+  laptop server for test 1. It queues only `INFO`, `DATA QUERY USERINFO` and
+  `DATA UPDATE` for PINs 9990–9997 (plus a read-only query of 9001), never a
+  delete, refuses to write if any of those PINs already exist, and drops
+  biometric lines. Candidates: 9990 control (real Start/End dates only), 9991
+  `ExpireMode`, 9992 `UseValidDate`, 9993 `UserValidTime`, 9994 the
+  access-controller shape `DATA UPDATE user … StartTime/EndTime`, 9995
+  `ExpiryMode`, 9996 `EnableExpire`, 9997 eight names at once. Verified only
+  against a simulated device, not the real one. The owner reads each user's mode
+  on the device and deletes 9990–9997 there afterwards.
+  **Results, 2026-10-22 (real device, all negative):**
+  - None of 9990–9993 or 9995–9997 came up as "Expired Date" (9994, the
+    access-controller shape, created no user). The device ignored every extra field.
+  - A `DATA QUERY USERINFO` reply for 137/140 (Expired Date) carries the same
+    fields as for 138/139 (None): only the dates differ (set via the device UI,
+    Start and End default to today; "None" stores `0`/`0`). Users sent from the
+    server with real dates still showed None, so the dates are not the switch.
+    `Grp`, `TZ`, `Pri` and `Verify` are identical for every user.
+  - The device's menu is "User Expiration Rule → Expiration Options": 1 None,
+    2 Expired Date, 3 Entries, 4 Expired Date and Entries. Setting 138 to Entries
+    (5) and 139 to option 4 (7) pushed a `USER` line with **no count and no mode**.
+  - With `TransFlag=… EnrollUser ChgUser` in the handshake the device pushes a
+    `USER` line whenever a user is saved on it (plus short `OPLOG` entries). No
+    mode in any of them.
+  - `DATA QUERY tablename=user,fielddesc=*,filter=…` is refused (`Return=-1004`).
+  - Date shapes sent at creation (9980 with times, 9981 start = end, 9982 end only):
+    stored correctly, mode still None on all three.
+  - **USB export (Menu → USB → Download → User data) holds no mode either.** It writes
+    `user.dat` (152 fixed 72-byte records: internal id, privilege, password, name,
+    card, group, timezone, user ID), `template.fp10`, `biotemplate.dat` and a
+    `biophoto` folder. The records for 137/140 (Expired Date) are byte-identical to
+    138 (None) in every field, and there are no date fields at all. So the mode and
+    the dates are stored elsewhere on the device and are not in this export.
+  - So over this push protocol the mode and the entry count are neither readable
+    nor settable. Left: the USB "User data" export (may show the stored column),
+    eSSL support, the PC SDK over port 4370 (`SetUserValidDate`, needs a program
+    inside the gym's network), or the staff-sets-it-once fallback.
+  - **PC SDK over port 4370, 2026-10-22: does not connect.** eSSL's own
+    "Expiration Rule" tool (`StandaloneSDKDemo.exe`, SDK 6.3.1.37) sets the mode
+    with `SetUserValidDate(machine, userId, Expires, ValidCount, Start, End)`,
+    `Expires` 0 None / 1 Expired Date / 2 Entries / 3 both (SDK manual §5.2.16).
+    But neither that tool nor a read-only `Connect_Net` with SDK 6.3.1.55 (64-bit,
+    all DLLs current) could connect: error -2 ("failed to initialize"), with Comm
+    Key 0, after a device restart, and with Cloud Server off. The port is open, but
+    the device answers a classic TCP `CMD_CONNECT` with command 6001 (`0x1771`),
+    not `ACK_OK`, and ignores UDP. This firmware's PC protocol is not the one the
+    SDK speaks. Next: ask eSSL support for an SDK supporting
+    `ZAM70-NF24HA-Ver3.3.11`, or the push field for the expiration rule.
+  - **Owner decision, 2026-10-22: no staff fallback.** Gym staff will not set
+    "Expired Date" per member, and eSSL support is not answering. Door control
+    must work from MyFitDesk over push alone. Next candidate: point an expired
+    member's `TZ` at a no-access time zone (one-time setup per device, done at
+    installation), and back to time zone 1 on renewal. Untested. This model shows
+    no access time-zone menu (Date Time → Select Time Zone is the clock), so the
+    current candidate is `Verify=3` (password only) plus a random `Passwd`:
+    `scripts/device-verify-lock-test.mjs` (`--mode lock|unlock`, user 137).
+  - **`Verify=3` + random `Passwd` does NOT block (corrected 2026-10-22).** The
+    device stored it (`Return=0`, readback `Verify=3`, password set, dates intact),
+    but the owner confirmed 137's face still **verified**. An earlier note here
+    said it worked: that came from the first lock run, whose dates had been
+    corrupted to `20260100` (see "Date trap"); 137 was on "Expired Date", so the
+    refusal was the expired date, not the verify mode. Per-user verify mode is
+    not enforced on this device.
+  - **Retest with well-formed dates (2026-10-22): still None.** New users
+    9970 (`Expires=1, ValidCount=0`), 9971 (dates only) and 9972
+    (`Expires=3, ValidCount=5`), created by `scripts/device-expiry-retest.mjs`,
+    all showed expiration option None. So `Expires` is the SDK's *parameter*
+    name, not the device's field name.
+  - **The device's real field names, from the SDK binaries (2026-10-22):**
+    `zkemkeeper.dll` 6.3.1.55 holds the column header it sends for
+    `SetUserValidDate`: `PIN2	valid	VaildCount	StartDatetime	EndDatetime`
+    (`VaildCount` misspelled in eSSL's own code), and `zkemsdk.dll` holds the
+    new-firmware user table columns:
+    `Pin,Name,Password,CardNo,Pri,f,Group,IsGroupTz,verified,valid,ValidCount,StartDatetime,EndDatetime,Timezone1,Timezone2,Timezone3`.
+    `StartDatetime`/`EndDatetime` are the same names push `USERINFO` already
+    uses, so `valid` (lowercase) is the mode column and the next candidate.
+    Not yet tried over push: `valid`, `VaildCount`.
+  - **`valid` / `VaildCount` / `Valid` over `DATA UPDATE USERINFO`: also None**
+    (9973–9976, 2026-10-22).
+  - **eSSL's own push server, read from its code (2026-10-22).** eSSL publishes
+    eBioServer New (`etimetracklite.com/downloads/eBioServerNew.zip`, an IIS/.NET
+    push server with per-employee "Expiry From/To"). Its `eBioServerLibrary.dll`
+    (`DeviceManagement.GetDeviceCommands`) was read as IL without running it:
+    - **Add/update user:** `DATA USER PIN=…	Name=…	Pri=…	Verify=…	Card=…	Grp=…	[TZ=0001…	]Passwd=…`
+      and, only when an expiry is set, `	Expires=1	StartDatetime=…	EndDatetime=…`.
+      The verb is **`DATA USER`**, not the `DATA UPDATE USERINFO` we send. With no
+      expiry it uses 2000-01-01 → 2037-12-31 and omits `Expires`.
+    - **Block / Unblock user** (`App_Code.dll`, `DeviceCommand_BlockUnBlockUser`):
+      `DATA UPDATE USERINFO PIN=…	Name=…	Grp=100` to block, `Grp=1` to unblock.
+      It blocks by moving the user to an access group that does not exist (1–99).
+    - It also pushes `DATA UPDATE AccGroup`, `AccUnLockComb` and `AccTimeZone`
+      (access groups and time zones), so this device class takes them over push.
+    Tested 2026-10-22: eBioServer's exact `DATA USER … Expires=1 …` command
+    (9977 date-only, 9978 date-time) created both users with `Return=0` and the
+    dates stored, but the expiration option still shows **None**. `DATA USER` is
+    an alias of `DATA UPDATE USERINFO` on this firmware.
+  - **"None" really ignores the dates (proven 2026-10-22, by face).** User 137 was
+    switched to None on the device, then given `EndDatetime` 20 Oct (past) over
+    push (readback `20261020`): its face still **verified**. So the native expiry
+    cannot be used from MyFitDesk on this firmware. Door control uses a block.
+  - **eSSL's `Grp=100` block does not work here (2026-10-22).** 137 (on None,
+    end date 31 Dec) rewritten with `Grp=100`: `Return=0`, readback `Grp=100`,
+    face still **verified**. This attendance-type device (`DeviceType=att`) does
+    not enforce access groups; eBioServer's block is meant for access-control
+    models.
+  - **Where this leaves door control (2026-10-22):** nothing MyFitDesk can send
+    over push has blocked a face on this device: not the expiry fields, not
+    `DATA USER … Expires=1`, not `Verify=3`, not `Grp=100`. The only refusal ever
+    seen is a user whose option is **Expired Date (set on the device)** with a past
+    `EndDatetime`; with that option on, moving the end date from MyFitDesk works
+    both ways. Untested candidates: the face template's own `Valid` flag
+    (eBioServer sends `DATA UPDATE FACE PIN=…	FID=…	Valid=1	…`), which needs the
+    member's template, i.e. storing biometric data (an owner and legal decision);
+    or an eSSL access-control model that enforces groups.
+  - **Step 0 of the Valid test, read only (2026-10-22, `scripts/device-biometric-probe.mjs`,
+    user 137):** the device hands templates back over push, and each one carries
+    `Valid`. `DATA QUERY BIODATA Type=9	PIN=137` → `BIODATA Pin=137 No=0 Index=0
+    Valid=1 Duress=0 Type=9 MajorVer=40 MinorVer=1 Format=0 Tmp=<756 chars>`.
+    `DATA QUERY FINGERTMP PIN=137` → `FP PIN=137 FID=0 Size=1304 Valid=1 TMP=<1304
+    chars>`. `DATA QUERY USERINFO` returns the USER line plus both. `DATA QUERY
+    BIODATA Type=1` and `DATA QUERY FACE` return Return=0 but nothing, so on this
+    firmware faces are `BIODATA` and fingerprints are the old `FP`/`FINGERTMP`
+    table. The device also sent one other member's BIODATA line unasked. Nothing
+    was written, and no template was stored.
+  - **What eBioServer itself sends, read from its DLLs (2026-10-22, inspection
+    only — `App_Code.dll`/`eBioServerLibrary.dll` under
+    `Downloads/eBioServerNew-download/extracted/.../Iclock/bin`, strings + the
+    ReflectionOnly `il-dump.ps1`, no code run).** eSSL's own push server has a
+    *small, fixed* command vocabulary and **no expiry or per-template disable in
+    it at all:**
+    - The only user-write command is
+      `C:UniqueId:DATA UPDATE USERINFO PIN=<pin>	Name=<name>	Grp=<grp>` —
+      **PIN, Name and Grp only.** No `Verify`, no `TZ`, no `StartDatetime`/
+      `EndDatetime`, no `Expires`/`ValidCount`/`ValidDate` anywhere in any
+      USERINFO command across the whole `bin` (the only `Expires` strings are
+      web-login password expiry, unrelated).
+    - "Block User"/"UnBlock User" are the UI labels; the block is the known
+      `DeviceCommand_BlockUnBlockUser`, i.e. it changes **Grp**. There is **no**
+      `DATA UPDATE FINGERTMP … Valid=` or `DATA UPDATE BIODATA … Valid=` command
+      — the `BIODATA Pin=`/`FP PIN=` strings are for *parsing uploads*, not
+      writing a Valid flag. eBioServer never touches a template's Valid field.
+    - Other commands: `ENROLL_FP PIN=`, `ENROLL_BIO	TYPE=9	NO=0	PIN=` (+ `FID`/
+      `RETRY`/`OVERWRITE`), `CHECK`, `DATA QUERY ATTLOG`, `CLEAR LOG`,
+      `SET OPTION`, `AC_UNLOCK`, `REBOOT`. Commands sit in a `DeviceCommands`
+      table and are handed out at `getrequest.aspx`.
+    - **Conclusion: eSSL's own software has no push-based way to expire or block a
+      member that this device honours.** Its block is Grp (already tested here,
+      does not block on this attendance device). It sets no end date remotely, so
+      the device-only "Expired Date" option really is the only expiry path, which
+      confirms the ruled-out per-member step is not avoidable through eSSL's own
+      mechanism. The face-template `Valid=0` idea has **no precedent in eSSL's own
+      server** — they never disable a template; they block the user via Grp or
+      re-enroll/remove the biometric.
+  - **The "Expiration Rule" SDK tool eSSL handed over, read 2026-10-22
+    (`Desktop/Expiration Rule/.../Expiration Rule Release`, inspection only).**
+    It is the standalone zkemkeeper PC SDK demo (`StandaloneSDKDemo.exe` +
+    `Interop.zkemkeeper.dll`, 32-bit SDK DLLs in `32bit/`, SDK 6.3.1.37). Its
+    "UserMng → Valid Date" screen is exactly `SetUserValidDate`: `UserID`,
+    `Expires` (**0 No limit, 1 Expired Date, 2 Entries, 3 Expired Date And
+    Entries**), `StartDate`, `EndDate`, `Count` (0–10000). The IL of
+    `SDKHelper.sta_SetUserValidDate` confirms it: it checks the connection, reads
+    those fields, formats the dates as `YYYY-M-D 00:00:00`/`23:59:59`, and calls
+    the SDK's `SetUserValidDate`. **So this IS the one software call that sets the
+    device's "Expired Date" mode AND the end date in one shot, with no per-member
+    menu step** — the thing we wanted. Its catch is the transport: the zkemkeeper
+    SDK talks the **legacy pull protocol on TCP 4370**, not push.
+  - **Why it won't connect, pinned down 2026-10-22.** The demo shows
+    `Unable to connect the device, ErrorCode=-2` (and `-307`). It is **not** a
+    closed port: `Test-NetConnection 192.168.29.83:4370` → **TcpTestSucceeded=
+    True** (ping off; the device web port 80 is closed). 4370 is open but answers
+    with the **push protocol** (the earlier raw handshake reply `6001`), so the
+    legacy SDK handshake is rejected → -2. This firmware's 4370 is bound to the
+    push/ADMS service, not the standalone SDK listener — consistent with turning
+    Cloud Server off + comm key 0 + both SDK versions + reboot all having failed.
+    **Net: the right software call exists, but this push firmware does not expose
+    the legacy SDK it needs.** The narrow question for eSSL: *does ZAM70-NF24HA
+    Ver3.3.11 support the standalone/PULL zkemkeeper SDK on 4370 at all, or is 4370
+    push-only on this firmware?* If push-only, `SetUserValidDate` can never reach
+    it, and door control needs the push "Expired Date" set on the device or
+    different hardware.
+  - **Push vs SDK field comparison, 2026-10-22 — no new field to try.** The SDK
+    and push both write the *same* user record; the only thing that blocks is the
+    per-user **expiration mode** (`Expires` 0–3). The dates (`StartDatetime`/
+    `EndDatetime`) are shared and push already writes them — but the mode flag is
+    simply **not in this firmware's push `USERINFO` command**, and all 11 candidate
+    names were already None. The native SDK DLLs (`zkemsdk.dll`, `commpro.dll`,
+    etc. in `32bit/`) are **packed — zero readable strings**, so they do not reveal
+    the wire field name either. And the device-wide Expiration Rule toggle is
+    necessary but **not sufficient** on its own: blocking still needs the per-user
+    mode = "Expired Date" (confirmed above), which push cannot set. So no field
+    from this SDK folder unlocks a push-only block; the realistic paths are
+    unchanged (one-time "Expired Date" per member at enrollment + push the dates;
+    or eSSL enabling the legacy SDK on 4370; or access-control hardware).
+  - **How `SetUserValidDate` actually works, read 2026-10-22 (IL of
+    `SDKHelper.sta_SetUserValidDate` + the interop signature).** The COM contract
+    is `SetUserValidDate(int machineNo, string UserID, int Expires, int
+    ValidCount, string StartDate, string EndDate) : bool` — plus a
+    `SetUserValidDateBatch(int machineNo, string Datas)` that takes a tab-joined
+    rows blob. The demo just: checks connect state, reads UserID + the `Expires`
+    combo (0–3), formats the dates as `YYYY-M-D 00:00:00` / `… 23:59:59` (defaults
+    to today), range-checks Count 0–10000, and calls the one COM method; the real
+    protocol work is inside the **packed** `zkemsdk.dll`, which has no readable
+    strings, so the wire bytes/table name are not recoverable from these files.
+  - **The important consequence: validity is its OWN device operation, not a
+    `USERINFO` field.** `SetUserValidDate` is a separate COM call from
+    `SSR_SetUserInfo`, and the batch columns are `PIN2	valid	VaildCount
+    	StartDatetime	EndDatetime` (ZKTeco's own misspelling "Vaild"). **That
+    explains every past failure cleanly:** we sent the mode as a field *inside*
+    `DATA UPDATE USERINFO`, but the device never stores the mode there — it lives
+    in a separate validity record. So the untried push shape is a *separate*
+    command/table, not another USERINFO field. Candidate to ask eSSL for (or try):
+    the ADMS/push equivalent of `SetUserValidDate` — e.g. a `DATA UPDATE` to a
+    user-validity table carrying `PIN/valid/VaildCount/StartDatetime/EndDatetime`,
+    distinct from `USERINFO`. The exact table name is the one thing still missing,
+    and it is the precise, narrow question for eSSL now.
+  - **Table and column found in the SDK binaries, 2026-10-22 (strings on the
+    native DLLs in `32bit/` — they are plain PE, not packed; the earlier
+    `strings -e a` run failing to 0 lines was a flag quirk, not encryption).**
+    `zkemsdk.dll` carries the device's own **`user` table schema** verbatim:
+    `Pin,Name,Password,CardNo,Pri,f,Group,IsGroupTz,verified,valid,ValidCount,
+    StartDatetime,EndDatetime,Timezone1,Timezone2,Timezone3`. So the expiry mode is
+    the **`valid`** column (+ `ValidCount`) of the **`user`** table — NOT a separate
+    table after all; it sits in the same record as `StartDatetime`/`EndDatetime`.
+    The template table is `Pin,Valid,Duress,Type,MajorVer,MinorVer,Format,No,Index,
+    Tmp`. Three protocols write the `user` table: the **standalone SDK**
+    (`zkemsdk.dll`, `Z_SetUserInfo`/`SetUserValidDate`, binary on 4370 — this
+    firmware answers push on 4370, so unavailable), the **PullSDK** for access
+    panels (`commpro.dll`/`plcommpro.dll`, `CMD_SET_DATA tablename=user`, binary —
+    a different device family), and **push/ADMS** (`DATA UPDATE USERINFO`, text —
+    what MyFitDesk uses).
+  - **Why this is the floor, not a new lever.** Push `USERINFO` is a *reduced*
+    projection of the `user` table: it renames and drops columns (`Password→Passwd`,
+    `CardNo→Card`, `Group→Grp`, `Timezone1→TZ`) and **omits `valid`/`ValidCount`
+    entirely**; and the raw-table route (`DATA QUERY tablename=user,fielddesc=*`) is
+    refused `-1004`. `valid`/`Valid`/`ValidCount`/`VaildCount` were all already None
+    as `USERINFO` fields. So the `valid` column is real and named, but on this push
+    firmware it is simply not writable: USERINFO doesn't carry it, and raw `user`
+    access is blocked. There is no hidden push table name that unlocks it — the SDK
+    writes `user` over a binary 4370 protocol this firmware doesn't serve. The only
+    push combination not yet tried is `valid=1` + correct-format dates **while the
+    device-wide Expiration Rule toggle is ON** (prior `valid` tests may have had the
+    global toggle off); worth one check, but low odds given USERINFO's field set.
+  - **That last check was run 2026-10-22 and FAILED — push cannot set the mode,
+    confirmed.** With the device-wide Expiration Rule toggle ON, user 137 was sent
+    `DATA UPDATE USERINFO PIN=137 … StartDatetime=2026-01-01 00:00:00 EndDatetime=
+    2026-10-21 00:00:00 valid=1 ValidCount=0` (correct date format, a *past* end
+    date). `Return=0`, the dates applied (readback showed `StartDatetime 20260101
+    EndDatetime 20261021`), but **137's on-device expiration setting still read
+    "None"** — so the `valid`/`ValidCount` fields were ignored exactly like every
+    other candidate. This is the end of the push road for the expiry mode: the
+    `valid` column is confirmed real (in the SDK's `user` schema) but confirmed
+    unreachable through this firmware's push `USERINFO`. **Door control over push
+    alone is not possible on this device.** The only working levers remain: (1) set
+    "Expired Date" once per member on the device at enrollment, then MyFitDesk
+    pushes the dates (proven both ways); (2) eSSL enabling the legacy SDK on 4370;
+    (3) access-control hardware. 137 was left with a past end date on mode None (so
+    it still verifies); restore its dates with
+    `device-expiry-retest.mjs --start 2026-10-22 --end 2026-12-31 --write 137:`.
+  - **A separate `DATA UPDATE <table>` expiry command is also rejected — tested on
+    the device 2026-10-23, `Return=-1004`.** A search-engine AI (Gemini) suggested
+    a second push command to a `user_ext` sub-table (`ExpiredTime`,
+    `UserExpiryType=1`). Those names appear in NO eSSL binary (fabricated), but the
+    push firmware could in principle accept names the SDK doesn't, so it was tested
+    on the real device (`device-userext-expiry-test.mjs`): throwaway users 9960/9961
+    created fine via `USERINFO` (Return=0), then **both** `DATA UPDATE user_ext Pin=…
+    ExpiredTime=… UserExpiryType=1` **and** `DATA UPDATE user Pin=… valid=1 ValidCount=0
+    StartDatetime=… EndDatetime=…` came back **`Return=-1004`** (unknown table/command),
+    and both users stayed mode "None". So the device's push parser accepts only its
+    fixed command set — `USERINFO`, `FINGERTMP`/`BIODATA`, `INFO`, `CHECK`, `CLEAR
+    LOG`, `SET OPTION`, `AC_UNLOCK`, `REBOOT`, `DATA QUERY ATTLOG` — and neither the
+    real `user` table nor any invented sub-table is reachable over push. **This is
+    the device's own final word: the expiry mode cannot be set over push on this
+    firmware.** (The AI's other idea, delete the biometric on expiry and re-enroll on
+    renewal, would work mechanically but requires MyFitDesk to STORE members' face/
+    fingerprint templates — a DPDP/privacy decision against the standing "don't store
+    biometrics" rule — and the hard-delete automation is safety-sensitive to build.)
+    Device test users to delete on the device menu: see the register under "Test
+    users on the device" below. Older list, superseded: 9960, 9961, 9970–9978, 9980,
+    9990–9997.
+  - **Legacy SDK connection retried cleanly 2026-10-23 and still fails — the SDK
+    route is closed for good on this firmware.** The owner ran `StandaloneSDKDemo.exe`
+    (SDK 6.3.1.37) with the correct device IP `192.168.29.83`, port `4370`, CommKey
+    `0` (the device's own PC Connection menu showed port 4370 / CommKey 000000, a
+    match). First attempt with the laptop IP by mistake → `-307`; with the device IP
+    → `-2`. Then the key experiment: on the device, **Cloud Server Setting →
+    Server Address changed from `192.168.29.53` to `0.0.0.0`** (push disabled) and the
+    **device rebooted** — the one sequence never cleanly done before — and the SDK
+    **still returned `-2`**. So port 4370 is a push/ADMS-only listener on this
+    firmware even with no cloud server configured; the standalone zkemkeeper SDK is
+    not served at all. `SetUserValidDate` can never reach this device. (Restore the
+    device afterward: Cloud Server Setting → Server Address back to `192.168.29.53`,
+    Port `8082`, reboot.) **This closes the last avenue. Every route to set the
+    per-user expiry mode remotely — push fields, push tables, eBioServer, the PC
+    SDK — is now exhausted and negative.** Remaining real options unchanged: one-time
+    "Expired Date" per member on the device at enrollment + MyFitDesk pushes dates;
+    delete-and-re-enroll (needs biometric storage); or access-control hardware.
+  - **Date trap, found 2026-10-22:** the device *reports* `StartDatetime` /
+    `EndDatetime` as `YYYYMMDD` but misreads that shape when it is sent back:
+    writing `20261022` stored `20260100`, which expired user 137 and spoiled the
+    first Verify test (the face failed, but the dates alone explain it). Always
+    write `YYYY-MM-DD HH:MM:SS`. `device-expiry-live-test.mjs` rewrote 138/139 the
+    old way, so their dates are probably wrong too. The app itself is not affected
+    today: 0122/0126 create users with `StartDatetime=0`/`EndDatetime=0`. Any
+    future block/unblock write that copies a user's fields back must convert them.
+- **`Valid` / `Valid_Info` retest, 2026-10-24 (`scripts/device-expiry-retest.mjs --create`).**
+  Users were created over push with the exact add-user command plus one extra field and
+  dates in `YYYY-MM-DD HH:MM:SS`. Every write returned `Return=0` and the readback kept
+  only `StartDatetime`/`EndDatetime`:
+  - 9980 `Valid=1,ValidCount=0` (2026-10-24 → 2026-12-31): option **None**.
+  - 9981 `Valid=1,ValidCount=0` (same dates): option **None**.
+  - 9982 `Valid_Info=2026102420261231` (start and end joined as `yyyyMMddyyyyMMdd`): sent,
+    `Return=0`; the owner has not yet reported its option on the device (expected None).
+  The PINs 9980–9982 had been used by the earlier date-shape test above and were free again
+  (the script aborts if a PIN still exists). From here on, test PINs are never reused.
+- **`ValidInfo` / `Valid_Info` / `ExpiredTime` as USERINFO fields, 2026-10-24: all sent
+  with `Return=0`, none echoed back.** 9983 (`ValidInfo=2026091320261026`), 9984
+  (`ExpiredTime=2026-12-31 23:59:59`) and 9985 (`ExpiredTime=2026-10-24`). The owner
+  reported that 9985 showed **None**, and that switching it to "Expired Date" on the
+  device then showed the dates MyFitDesk had pushed. That is the already-known behaviour
+  (one-time "Expired Date" on the device, dates pushed by MyFitDesk), not evidence that
+  `ExpiredTime` did anything: the dates shown are the standard `StartDatetime` /
+  `EndDatetime` (2026-10-24 → 2026-12-31), which the device stores whatever the mode.
+  Results for 9982–9984 not yet reported.
+- **Device-wide `SET OPTIONS UserTimeType=1`, 2026-10-24 (`scripts/device-set-option-test.mjs`).**
+  The command came from a search-engine AI answer (not from any eSSL/ZKTeco document, so the
+  key name is unverified). Sent exactly as `SET OPTIONS UserTimeType=1` (plural). The device
+  answered **`Return=0`**, unlike every unknown `DATA UPDATE <table>` (`-1004`), so the verb is
+  accepted; whether it stored or ignored the key is not known, and user 139 read back
+  unchanged. This is a device-wide setting, not per user; it may now be stored on the device.
+  The two alternates from the same answer, `IsExpiredTimeFun=1` and `ValidateTime=1`, are not
+  yet sent. Option on the device (139's expiration, or the device-wide Expiration Rule menu) not
+  yet reported.
+- **Push mode, reported by the owner 2026-10-24: the device is set to "T&A Push" and its menu
+  can switch between T&A Push and AC Push.** Every test above ran in T&A Push, the attendance
+  dialect, which is why the expiry, group and access fields were ignored. AC Push is the
+  access-control dialect, so it is the first thing worth trying for door control. Not yet
+  tried. Before switching: take a USB user export (Menu → USB → Download → User data) as a
+  backup, because whether a mode switch keeps or clears users and templates is unknown; point
+  the device at the laptop listener, not the production relay, so only the handshake and
+  commands are observed; and expect the handshake (`DeviceType`, push version) and the command
+  set to differ.
+- **AC Push mode observed on the real device, 2026-10-24 (this device really does switch).**
+  How it was found: after the owner switched to AC Push, the device stopped reaching a plain-HTTP
+  listener. A `pktmon` capture (`scripts/capture-device-traffic.ps1`) showed it connecting to
+  port 8082 and sending a **517-byte first packet**, and the listener replying with 47 bytes
+  (Node's "400 Bad Request") and closing. That is a **TLS ClientHello**: `scripts/device-push-probe.mjs`
+  was given `--tls-cert/--tls-key`, and with a throwaway self-signed certificate the device
+  completed the handshake, so **it does not verify the server certificate**.
+  - **Transport:** HTTPS, even to a bare `IP:8082` with Domain Name off. The ClientHello offers
+    TLS 1.0–1.3, ALPN `http/1.1`, no SNI. T&A mode used plain HTTP (see "HTTPS and domain names").
+  - **Handshake:** `GET /iclock/cdata.aspx?SN=…&options=all&pushver=3.1.2&DeviceType=acc`, user
+    agent `iClock Proxy/1.09`, then a new **`POST /iclock/registry.aspx`** (`Content-Type:
+    application/push`, ~1.7 KB, comma-separated `Key=Value`), repeated every ~15 s while the
+    handshake reply carries `Delay=10`. Neither `registry.aspx` nor `DeviceType=acc` is handled by
+    the current receiver or relay.
+  - **What the registry says about the hardware** (same firmware `ZAM70-NF24HA-Ver3.3.11`, push
+    version `Ver 3.1.0S-20241113`): `LockCount=1`, `ReaderCount=2`, `AuxInCount=1`,
+    `RelayStateFunOn=1`, `MachineTZFunOn=1` (time zones), `DisableUserFunOn=0`,
+    `StopAllVerify=0`, `AutoClearDay=0`, `FirstDelayDay=0`, `DelayDay=0`, `FaceFunOn=1`,
+    `FingerFunOn=1`, `BioPhotoFun=1`, `MultiBioDataSupport`, `AccSupportFunList=…`,
+    `~MaxUserCount=30`. So in this mode the device reports a door relay and access features that
+    T&A mode never mentioned. Not yet known: the AC command grammar, whether existing users and
+    templates survived the switch, and whether the expiry fields are accepted.
+  - **Why the production relay showed a red server icon:** the device was set to
+    `push.myfitdesk.app` with Domain Name on (plain HTTP port 80 in T&A). The relay answers plain
+    HTTP fine (`200` to a test handshake), so the likely cause is that AC mode uses HTTPS and/or the
+    new `registry.aspx` flow. Not tested against the relay.
+  - **Consequence for the code:** the T&A work stays as is. An AC dialect needs a TLS-capable
+    endpoint and a `registry.aspx` handler, and its own command builders (see the dialect split).
+- **AC Push: the user command works and dates are stored, 2026-10-24 (`scripts/device-ac-explore.mjs`,
+  HTTPS listener with a throwaway certificate; allowlist: reads, plus writes only for test PINs 99xx).**
+  - **Session flow the device wanted:** `POST /iclock/registry` answered `RegistryCode=…`, then
+    `GET /iclock/push` answered with a session options block, then it polls `GET /iclock/getrequest`
+    (a plain `?SN=` poll) and uploads `rtstate` / `rtlog` (door sensor, relay and event rows, e.g.
+    `event=206`, `eventaddr=1`) on its own. Query answers do **not** come through `cdata`: they
+    arrive on `POST /iclock/querydata?type=tabledata&cmdid=…&tablename=…&count=…`, and the
+    `Return` code of a `DATA QUERY` is the row count.
+  - **Reads that were `-1004` in T&A mode now work:** `DATA QUERY tablename=user,fielddesc=*,filter=…`
+    and `tablename=userauthorize` both returned `Return=0`.
+  - **The AC `user` table was empty (`count=0`, `filter=*`) after the mode switch.** User 139 and the
+    rest are not in it. Whether they are gone or held separately for T&A mode is unknown; the owner
+    took a USB backup before switching.
+  - **Created test user 9988**, exactly: `DATA UPDATE user CardNo=⇥Pin=9988⇥Password=⇥Group=0⇥StartTime=20261024⇥EndTime=20261231⇥Name=MFD R9988⇥Privilege=0`
+    (⇥ = tab). `Return=0`, and a query back returned one row:
+    `uid=1 cardno= pin=9988 password= group=0 starttime=20261024 endtime=20261231 name=… privilege=0 disable=0 verify=0`.
+    So the AC user table has real **`starttime` / `endtime` (`YYYYMMDD`)** and a **`disable`** flag that
+    the T&A `USERINFO` command never exposed. Dates are stored as sent, in the `YYYYMMDD` shape.
+  - **First face attempt on 9988, owner on the device: face enrolled on the device itself, then
+    verify failed with "invalid time period".** Cause found the same evening: the user had **no
+    `userauthorize` row** (the table had 0 rows). `DATA UPDATE userauthorize Pin=9988⇥AuthorizeTimezoneId=1⇥AuthorizeDoorId=1`
+    returned `Return=0` and a query back returned one row. (`tablename=timezone` is not readable:
+    `Return=-11`.) Separately, 9988 read **`disable=1`** after the enrollment and failed verify
+    although nothing of ours set it (it was `0` at creation); it was reset with `…⇥Disable=0` on
+    the full user row and reads `disable=0`. Cause of the flip unknown.
+  - **Second face attempt, after the authorization row and `disable=0`: "Error, failed to verify".**
+    The device's own door log (`rtlog`, uploaded when our listener is up) shows the face **is matched
+    to the right user** (`pin=9988`, `verifytype=15`, `eventaddr=1`) and the refusal code changed from
+    **`event=23`** (the "invalid time period" attempts, 21:51) to **`event=48`** (21:54 onward). The
+    meaning of 48 is not known; the registry's `EventTypes` bitmap was not decoded. Table reads
+    tried while looking for what is still missing: `timezone` → `-11` (any filter), `AccTimeZone` /
+    `AccGroup` / `AccUnLockComb` / `doorparams` → `-629` (no such table), `holiday` and `extuser` →
+    `0` rows. `userauthorize Pin=9988` → 1 row (its fields were not captured).
+  - **Device menus seen in AC mode (owner photos, 2026-10-24):** Access Control → Access Control
+    Options, **Time Rule Settings** (where time zone 1 lives; contents not yet seen), Holidays,
+    Combined Verification, Duress Options. Security Settings → **Standalone Communication: on**
+    (SSH on, User ID Masking on); it is unknown whether it was on in T&A mode, so the earlier SDK
+    `-2` results are not yet explained by it. Date Time → NTP off, UTC+5:30, 24-hour, `YYYY-MM-DD`.
+    Access Logs Settings → Expiration Rule on, option "Keep user, don't…", Authentication Timeout 3 s,
+    Recognition Interval 1 s.
+  - **Experiment: 9988 reset to `starttime=0`, `endtime=0` (no date limit)**, authorization and
+    `disable=0` kept, to see whether the dates cause the `event=48` refusal. Result of the face
+    attempt: still "failed to verify", `event=48` again (22:17) with `starttime=0 endtime=0`, so
+    **the dates are not the cause**. Also noticed: after the `userauthorize` write, a query of that
+    table answers `Return=1` and sends **no rows at all** (before the write it answered `Return=0`
+    with `count=0`), so whether the authorization really stored is unclear, although the refusal
+    code did change from 23 to 48 at that moment.
+  - **Breakthrough comparison, 2026-10-24 22:27: a user created on the device's own menu verifies; ours did not.**
+    The owner tried to enrol the same face on a new user 9989 and the device refused "duplicated face"
+    (so it recognises the face as 9988), then enrolled a **fingerprint** on 9989 and it **verified**
+    (`rtlog event=3, verifytype=1`). The device stored 9989 as
+    `uid=2 cardno= pin=9989 password= group=1 starttime=0 endtime=0 name= privilege=0 disable=0 verify=0`,
+    while our 9988 had **`group=0`**. Group 0 is the likely reason for `event=48` on the face: the
+    group is what ties a user to the door rules. `userauthorize` held two rows afterwards
+    (`Return=2`; row data is never uploaded for that table, `Return` is the row count), so our write
+    did store. 9988 was then rewritten with **`Group=1`** (everything else as before, dates 0/0);
+    face attempt: pending.
+  - **PROVEN 2026-10-24 22:30–22:35: in AC Push mode the device enforces `endtime` at the door, and
+    MyFitDesk can set it over push.** With 9988 on `group=1`, a face verified (`event=3`); after
+    `DATA UPDATE user … Group=1⇥StartTime=20261001⇥EndTime=20261023 …` (yesterday) the same face was
+    **refused** (`rtlog event=29`, `verifytype=15`); after `EndTime=20261231` the row was restored
+    (access back: **confirmed by the owner**, the face verified again). No on-device "Expired Date" option, no SDK, no manual step.
+  - **Refusal codes observed in `rtlog` (what each cost us to find out):** `3` = verified (face or
+    finger); `23` = no `userauthorize` row for the user (screen: "invalid time period, failed to
+    verify"); `48` = user in `group=0`; `29` = past `endtime` (expired). The registry's own
+    `EventTypes` bitmap was not needed. The three things a MyFitDesk-created user needs, in order:
+    **`group=1`**, a **`userauthorize` row** (`AuthorizeTimezoneId=1⇥AuthorizeDoorId=1`), and **`disable=0`**.
+  - **`disable=1` does NOT block, 2026-10-24 23:54.** 9988 was rewritten with `Disable=1` (everything
+    else valid: `group=1`, dates 20261001 → 20261231). A readback confirmed `disable=1` stuck, and the
+    face still verified (`event=3`, six times). So on this firmware the `disable` flag is not a block.
+    (Earlier the device itself had flipped 9988 to `disable=1` while it failed verify; that was a
+    coincidence, the refusal then was `group=0`.) Ways to block a MyFitDesk user that are proven:
+    **`endtime` in the past** (`event=29`). `group=0` also refused (`event=48`), but that was never
+    tested in isolation from the missing-authorization history, so prefer the end date. Restored to
+    `disable=0` afterwards.
+  - **AC enrolment from MyFitDesk, first attempt (9990, 2026-10-25 00:00).** 9990 was created with
+    `DATA UPDATE user` (`group=1`, dates 0/0) and `userauthorize` (`uid=3`, authorization rows now 3).
+    `ENROLL_FP PIN=9990⇥FID=0⇥RETRY=3⇥OVERWRITE=1` (the T&A shape) was accepted into the queue and the
+    device answered `Return=-725` after about **66 s**, which is roughly three retry windows, so it
+    behaved like a timed-out enrolment rather than an unknown command (an unknown command answers at once,
+    `-1004`/`-629`). `templatev10` then had **0 rows** for 9990, i.e. no finger enrolled. Whether the
+    device screen switched to a finger prompt, and whether the owner placed a finger, was not reported
+    yet. Meaning of `-725` is not known.
+  - **AC enrol and delete, 2026-10-25 00:05–00:06 (users 9988/9989/9990).**
+    - `ENROLL_FP PIN=9990⇥FID=0⇥RETRY=3⇥OVERWRITE=1`: answered `Return=-725`, **the screen did not change**,
+      no template stored. The T&A fingerprint shape does not start an enrolment in AC mode.
+    - `ENROLL_BIO TYPE=9⇥NO=0⇥PIN=9990⇥RETRY=3⇥OVERWRITE=1` (the T&A face shape): **the device screen
+      switched to face enrol**. First try answered `Return=5` after ~9 s (the face was already enrolled
+      on 9988: "duplicated face"). After deleting 9988 it was sent again and answered `Return=6` after
+      ~34 s. Meaning of 5 and 6 unknown; the owner has not yet confirmed the enrol finished or that the
+      face then verifies as 9990.
+    - **Delete works:** `DATA DELETE user Pin=9988` → `Return=0` and the `user` table then listed only
+      9989 and 9990; `DATA DELETE userauthorize Pin=9988` → `Return=0`.
+    - `DATA QUERY tablename=biodata,…,filter=Pin=…` returned `count=0` both for 9988 (after delete) and for 9990
+      (after the enrol), so `biodata` is probably **not** the table AC mode keeps faces in; do not use it
+      as proof of presence or absence.
+    - The device only polls for work every few seconds, and after a fresh listener start it can take ~15 s
+      to reconnect (registry cycle), which is the "late response" the owner saw. A permanent endpoint
+      does not have that start-up gap.
+  - **Not yet proven:** that the device *enforces* them at the door (needs a face or card enrolled for a
+    test PIN and a real attempt after the end date), that `disable=1` blocks, what `userauthorize`
+    needs for the door relay to open, and the AC commands for enroll and delete.
+- **AC Push transport measured, 2026-10-25 (`push.myfitdesk.app` can serve it).** A passive listener on
+  ports 443/8082/8443/… logged the device's TLS hello. With **Domain Name off** and the server set to an
+  IP (`192.168.1.8`) it dials the configured port (8082) with **no SNI**. With **Domain Name on** and the
+  server `192.168.1.8.nip.io` it dials **port 443 and sends SNI** (`192.168.1.8.nip.io`), ALPN `http/1.1`,
+  TLS 1.0 to 1.3 offered; the first three connections after the switch still had no SNI, then it was
+  stable. Cloudflare closes a no-SNI handshake (0 bytes) but accepts TLS 1.0 with SNI, and its Worker
+  domain answers HTTPS on 443, so **point the device at `push.myfitdesk.app` with Domain Name on**; never
+  at an IP. No separate TLS front end is needed. (Earlier worry, now settled.)
+- **AC Push dialect handlers, built 2026-10-25** (`adms-protocol.ts`, `adms-receiver.ts`, relay):
+  - `POST /iclock/registry` is answered `RegistryCode=<16 hex>` and `GET /iclock/push` with the session
+    options block (`RequestDelay`, `TransTables=Transaction`, `Realtime=1`, `SessionID`). Both depend on
+    the serial alone (`registryCodeFor` is derived, not stored), so **the relay's front desk answers them
+    itself** (no app invocation) and only forwards them when the desk is off. The options ask for door
+    transactions only: **not the user table**, so no card numbers or passwords are pushed (the 2026-10-24
+    exploration script asked for `User Transaction`; whether the device is happy with `Transaction` alone
+    is checked in the live test below).
+  - `POST /iclock/querydata?…&tablename=…` is a query answer. `tablename` is now read like `table`
+    (`admsTable`). `templatev10` joins the biometric tables (dropped at the relay and the receiver). For
+    `tablename=user` only the `pin=` of each row is read (password and name are never touched) and handed
+    to the ID ledger as `synced`, the same as the T&A user-list reply.
+  - `rtlog` / `rtstate`, whether the device posts them to their own endpoint or as `cdata?table=rtlog`:
+    parsed into `{time, pin, event, door, verifyType}` (card number discarded). Event codes on this
+    firmware: `3` verified, `23` no `userauthorize` row, `29` past `endtime`, `48` group 0; anything else
+    (`206` etc.) is a door sensor row. **Verified events that name a person are ingested as attendance**
+    (state 255, so "unknown" in/out); the rest are only counted. The log line carries a histogram of
+    event codes (`byEvent`) and never an enrollment ID. Door events from an unlinked or inactive device
+    are acknowledged and dropped (they are not buffered by the device anyway); a database failure while
+    storing a verified event answers 503 so the device can resend.
+  - The handshake log line now records `DeviceType` (`acc` / `att`).
+  - **Not built (next):** the receiver still hands an AC device the T&A command templates from
+    `claim_next_biometric_command`. `ENROLL_BIO` and `DATA DELETE user` work on AC; `DATA UPDATE USERINFO`
+    does not. The AC command builders (`DATA UPDATE user … Group=1 … EndTime`, the `userauthorize` row,
+    delete, the expiry end date) need a new migration plus a stored per-device dialect; until they exist,
+    do not queue user-upsert commands for an AC device. The rtlog line format is inferred from the field
+    names seen on 2026-10-24 and the Zkteco push convention; the live check below confirms it.
+- **Remote face enrolment in AC mode needs the server to hand the face back (found and fixed 2026-10-25).**
+  Symptom: `ENROLL_BIO TYPE=9 … PIN=…` switched the screen, the person finished, the command answered
+  `Return=0`, and yet the user had no face, nothing verified, and enrolling the same face on a second and
+  a third user raised no "duplicated face". Cause: in AC Push mode the device does not keep a remotely
+  captured face. It POSTs it to `/iclock/cdata.aspx?type=BioData` (`type=9, pin, no=0, major_ver, minor_ver,
+  tmp=<756 base64 chars>, biophoto=<JPEG>`) and expects the server to give the template back with
+  `DATA UPDATE biodata Pin=…⇥No=0⇥Index=0⇥Valid=1⇥Duress=0⇥Type=9⇥MajorVer=…⇥MinorVer=…⇥Format=0⇥Tmp=…`
+  (answered `Return=0`). **Proven on the real device**: after that command the face verified twice
+  (`event=3`, `verifytype=15`, `pin=9993`). Acknowledging the upload with `OK` or `OK: 1` made no difference.
+  - **Return codes seen for ENROLL_BIO:** `0` captured (and uploaded), `5` the face is already on the device
+    ("duplicated face"), `6` nobody presented a face within about 25 to 34 s, `-12` refused at once because
+    the device had only just (re)registered: ask again a few seconds later (the retry must be built into the
+    app's queue). `DATA UPDATE user` / `userauthorize` answer `0`.
+  - **Where it lives:** `adms-protocol.ts` (`isBioDataUpload`, `parseBioDataUpload`, `withoutTemplate`,
+    `bioHandbackCommand`, relay command ids from 2 000 000 000 up), `workers/essl-relay/src/index.ts`
+    (`bioDataUpload`) and `desk.ts` (`putHandback`; the hand-back comes out in the next poll decision).
+    On a BioData upload the relay answers `OK`, keeps the command, and gives it to the device's next
+    check-in (a held check-in is released at once); the device's report of it (an id in the relay's range)
+    is answered by the relay and never reaches the app, which has no such command.
+  - **Biometric data rule, and the one deliberate exception:** the template is held in the desk's memory
+    ONLY: a private field, never written to Durable Object storage, never forwarded to the app (the upload
+    goes upstream with the `tmp=` cell cut out; the photo stays in it for the member's profile picture),
+    deleted when handed over or after 2 minutes, and replaced by a newer capture. It is never logged. This
+    is the first time a template is held anywhere in the system, even briefly; **the owner should confirm
+    this is acceptable** (the alternative is no remote enrolment in AC mode). Only face (type 9) is handled.
+    Fingerprint remote enrolment (`ENROLL_FP` answered `-725` in AC mode) is a separate, unsolved problem.
+  - **Verified:** `npm run test:adms` (72) and `npm run test:essl-relay` (39) pass, plus `tsc` and `eslint`.
+    **Proven live, end to end, 2026-10-25 12:58 to 12:59 (real device, the real relay and receiver code, a
+    fake database):** test user 9993 (which held the face) deleted; user 9994 created and authorized;
+    `ENROLL_BIO` sent; the owner presented a face; the device uploaded it (51 KB); the relay answered `OK`,
+    forwarded the upload to the app **without the template** (the app saw the 38 KB photo for the profile
+    picture); the app received `Return=0` for the enrol; the relay handed the template back as
+    `C:2092913319:DATA UPDATE biodata Pin=9994 …`; the device answered `Return=0` (answered by the relay,
+    not forwarded); and the owner's next two scans verified as 9994 (`event=3`, `verifytype=15`).
+    The harness is `relay-live.mjs` in the session scratchpad, not in the repo.
+  - **The app's queue now speaks this mode: migration `0131` (written and tested 2026-10-25, not yet applied
+    anywhere).** Requires 0122, 0126, 0127 and 0130.
+    - Each device has `push_dialect` (`tna` default | `acc`). The receiver records it from the handshake
+      (`DeviceType=acc` or `att`) through `biometric_device_note_dialect` (service role only), so nothing is
+      configured by hand. A failure there is only noted in the log.
+    - `app.biometric_command_text_for(dialect, kind, id, name, finger)` is the one place a command is written
+      for either mode. The attendance-mode text still comes from the old function, unchanged. Door-control
+      texts are the ones the real device accepted: person `DATA UPDATE user CardNo=⇥Pin=…⇥Password=⇥Group=1⇥StartTime=0⇥EndTime=0⇥Name=…⇥Privilege=0`,
+      permission `DATA UPDATE userauthorize Pin=…⇥AuthorizeTimezoneId=1⇥AuthorizeDoorId=1`, face
+      `ENROLL_BIO TYPE=9⇥NO=0⇥PIN=…⇥RETRY=3⇥OVERWRITE=1`, read `DATA QUERY tablename=user,fielddesc=*,filter=*`,
+      remove `DATA DELETE user Pin=…` and `DATA DELETE userauthorize Pin=…`.
+    - Two new kinds only the queue writes: `authorize_user` and `delete_authorization` (clients still cannot
+      queue them, or a delete). Enrolling a new person queues, in order: person, door permission, face. Creating
+      a person on its own also queues the permission. Archiving removes the person and the permission; a restore
+      before pickup cancels both.
+    - `complete_biometric_command`: a face enrolment answered `-12` (device only just reconnected) goes back in
+      the queue and shows no failure, up to 4 tries; `5` and `6` fail it with a sentence ("already on the device
+      under another ID", "nobody presented a face in time"); a read counts as done when it answers with a row
+      count of 0 or more (the AC `Return` is the number of rows).
+    - Fingerprint enrolment is refused on a door-control device with a clear message (the working command is not
+      known; `ENROLL_FP` answers `-725`).
+    - **Tests:** `node scripts/test-biometric-enrollment-db.mjs` (83) runs the real migrations on Postgres (PGlite)
+      and covers the order, the retry, the words, archive, the closed functions and the paste-ready scripts;
+      `npm run test:adms` (74) covers the receiver recording the dialect. `npm run test:smart-access` passes.
+    - **Apply:** paste `supabase/apply/0131_combined.sql` in the SQL Editor of dev (then prod when 0121-0130 are
+      there), then `supabase/apply/0131_verify.sql` (one PASS/FAIL table). Deploy the app and the relay too.
+    - **Not covered here:** the membership end date is still not sent to the device (the door enforces `EndTime`,
+      proven 2026-10-24); a failed hand-back after a successful capture (the relay answers the device itself, so
+      the app still shows the face as enrolled); and `0131` has not run against the real dev database.
+- **Test users on the device (register, cleanup list).** Rule: test PINs are a serial,
+  never random. Take the highest PIN in this table plus 1, and add the new row here
+  *before* running the script. Real users are far below 9900; the app refuses deletes for
+  PINs below 9900 (see the delete test).
+  | PINs | What | Status |
+  |---|---|---|
+  | 9960, 9961 | `user_ext` / `DATA UPDATE user` test | delete on device |
+  | 9970–9978 | `Expires`, `valid`/`VaildCount`/`Valid`, eBioServer `DATA USER` tests | delete on device |
+  | 9980, 9981, 9982 | date-shape test, then the `Valid` / `Valid_Info` retest above | delete on device |
+  | 9990–9997 | field-name shotgun | delete on device |
+  | 9950, 9951 | delete-scope test | deleted by the test itself |
+  | 9998, 9999 | earlier Phase 0 probes | deleted (the doc also lists 9997 as deleted; it is in the 9990–9997 row above, so check it on the device) |
+  | 9983 | `ValidInfo=2026091320261026` (dates 2026-09-13 → 2026-10-26) | delete on device |
+  | 9984 | `ExpiredTime=2026-12-31 23:59:59` as a USERINFO field (dates 2026-10-24 → 2026-12-31) | delete on device |
+  | 9985 | `ExpiredTime=2026-10-24` (date only) as a USERINFO field (dates 2026-10-24 → 2026-12-31) | delete on device |
+  | 9986 | `ExpiredTime=2026-10-24` + `Expires=1` as USERINFO fields (dates 2026-10-24 → 2026-12-31) | delete on device |
+  | 139 | existing user (name "P", Grp=100 from the earlier block test), not created by us. Updated 2026-10-24 with `ExpiredTime=2026-10-24` + `Expires=1`; `EndDatetime` went 20261025 → 20261231. The same fields sent with `DATA UPDATE user` (lower case) on 139 were refused, `Return=-1004`, and 139 was left unchanged. Then `UserTimeType=1` over `DATA UPDATE USERINFO`: `Return=0`, not echoed back, dates unchanged (option on the device not yet reported). Then a separate `DATA UPDATE USER_VALID_TIME PIN=139 StartDatetime=… EndDatetime=… UserTimeType=1` (`--raw-write`): refused, `Return=-1004`, 139 unchanged. Then `TimeType=1` and `DateType=1` over `DATA UPDATE USERINFO`: each `Return=0`, not echoed back, dates unchanged (option on the device not yet reported for either). Then `Grp` changed 100 → 1 (readback confirms) together with `ExpiredType=1`: `Return=0`, `ExpiredType` not echoed back (option not yet reported) | keep; restore the end date if it matters |
+  | 9987 | same fields as 9986 but the verb `DATA UPDATE user` (lower case) instead of `USERINFO`. Refused with `Return=-1004`, user not created (reconfirms the earlier `DATA UPDATE user` result) | nothing to delete |
+  | 9988 | AC mode: `DATA UPDATE user … Pin=9988 … StartTime/EndTime` (AC user table, dates 20261024 → 20261231). **Held the owner's face; deleted by the 10-25 00:05 delete test, which also removed that face.** **Recreated 2026-10-25 12:18** at the owner's request (`group=1`, dates 0/0, `userauthorize` row, `disable=0`, uid=4) so the owner can enrol the face again on the device menu. **Do not delete 9988 while it holds the owner's face.** | keep until the owner says otherwise |
+  | 9989 | AC mode, **created on the device's own menu by the owner** (face enrolled there), to compare its stored `user` row with 9988's | delete on device |
+  | 9990 | AC mode: created from MyFitDesk's side with `DATA UPDATE user` + `userauthorize`, then `ENROLL_FP` / `ENROLL_BIO`, then deleted, to find the AC enrol and delete commands | delete on device if the delete test did not remove it |
+  | 9991, 9992 | AC mode, 2026-10-25: created with `DATA UPDATE user` + `userauthorize` (group 1) for the remote-enrol tests; remote enrol answered `0` but kept no face (the hand-back did not exist yet) | delete on device |
+  | 9993 | AC mode, 2026-10-25: remote enrol, then the template handed back with `DATA UPDATE biodata` by a probe script | **deleted** 2026-10-25 12:58 with the owner's agreement, so the same face could be enrolled on 9994 without a duplicate refusal |
+  | 9994 | AC mode, 2026-10-25: created, authorized and face-enrolled remotely through the real relay code; **holds the owner's working face (verified `event=3`)** | keep; do not delete without telling the owner it takes the face with it |
+  **Next free test PIN: 9995.**
 - Legal review of the privacy policy, gym terms and member notice before
   Phase 4.
 - Cloudflare plan and limits. Confirm the current free-plan limits for Workers
@@ -854,6 +1458,126 @@ applied to prod. Verified by the receiver, database and panel tests; the panel w
 headless Chrome against a fake backend. **Not verified:** the whole flow on the real device from a
 signed-in session.
 
+## Archive removes the member from the device (2026-10-23, migration 0130)
+
+**Problem:** archiving a member (`members.deleted_at`) only hid them in MyFitDesk; their face stayed on the
+device and still opened the door.
+
+**What was found.** eSSL's "Web API Service" manual (eTimeTrackLite 11.10, API 1.3, the cloud software's SOAP
+API, not the device protocol) lists `DeleteUser` (EmployeeCode + SerialNumber, one user) and `BlockUnblockUser`
+(`IsBlock` true/false). It confirms two things already in this file: eSSL's own delete is a plain user delete,
+and its "block" is the `Grp` change that does nothing on this attendance firmware (`Grp=100` tested 2026-10-22,
+face still verified). It adds no new push field. Its other calls (`EnrollUserFP`, `EnrollUserFace`,
+`GetCommandStatus`) are the same commands we already queue.
+
+**What was built.**
+- `app.biometric_member_archive_sync` is an `after update of deleted_at` trigger on `members`. On archive it
+  queues `DATA DELETE USERINFO PIN=<id>` (new kind `delete_user`) for the member's mapped ID on every active
+  device known to hold it (`biometric_device_users`), or, if none is known, the active devices of the member's
+  branch. It also cancels any enroll or create command still waiting for that ID and puts the credential status
+  back. On restore it cancels a delete the device has not collected. A trigger, not app code, so the web, the
+  Android API, the admin app and a SQL fix all behave the same, and it commits with the archive. A fault in it
+  is a `WARNING`, never a failed archive.
+- Clients still cannot queue a delete (`queue_biometric_command` does not know the kind). Only the trigger
+  writes one, and only for an ID the ledger still says that member holds (never a staff ID).
+- A delete must not quietly lapse: it waits 30 days (other commands 24 hours), and one the device took but never
+  answered within 2 minutes is asked again, up to 5 times, then expires.
+- When the device confirms, `biometric_device_users` forgets the device. Once no device holds the ID, face,
+  fingerprint and card are marked not enrolled. The ID stays with the member (history keeps its owner, the number
+  is never reissued). A restored member is enrolled again from the same Member Details panel as a new one.
+- Re-running an older combined script (0122, 0125, 0126) puts back that version of
+  `queue_biometric_command` / `claim_next_biometric_command` / `complete_biometric_command` /
+  `biometric_command_text` and its kind check, which would remove delete support. Run 0130 again after any of them.
+
+**Scope proof before it goes anywhere.** `DATA DELETE USERINFO` has never been sent to the real device, and the
+rule in this file is that it must be proven scoped first. `scripts/device-delete-user-test.mjs` does that with
+two throwaway users (9950, 9951): it reads the device's whole user list, creates both, deletes only 9950, reads
+the list again, and passes only if exactly 9950 went. On a pass it deletes 9951 too and checks the list is the
+original. It can queue only those five command shapes, refuses a delete for any PIN below 9900, aborts before
+writing if either test PIN exists, and never logs biometric lines. Its logic is proven against a simulated good
+device and a wiping one by `scripts/test-device-delete-user.mjs`. **Status: not yet run on the real device, and
+0130 is not applied to dev or prod.** Order: run the device test (device Cloud Server pointed at the laptop, port
+8082), and only on a PASS apply `supabase/apply/0130_combined.sql`, then `0130_verify.sql`.
+
+**Freeze is not covered and stays open (owner decision, 2026-10-23: keep pending).** Nothing sent over push has
+blocked a face on this firmware, so a freeze does not touch the device. Options, in the order the owner was
+offered them: (1) delete on freeze and re-enroll on unfreeze, which stores no biometrics but needs the member to
+scan again; (2) try two untried values (`TZ` no-access, `Pri`), low odds; (3) store face templates so unfreeze is
+automatic, which needs the privacy decision in Phase 4.
+
+**Tests:** `scripts/test-biometric-enrollment-db.mjs` gained 13 checks for 0130 (PGlite; one mutation run removing the holder check
+and the attempt cap together was caught), `scripts/test-device-delete-user.mjs` has 6.
+
+## Audit findings, 2026-10-25: open work for other sessions
+
+Full report: [docs/biometric-integration-audit.md](docs/biometric-integration-audit.md) (48 requirements: 12 Complete, 13 Partial,
+13 Missing, 6 Defective, 4 Unverified). Audit only: no code was changed. Two defects were **reproduced** on a throwaway in-memory
+Postgres built from the real migrations; the rest is from reading code and SQL. Nothing was checked against live databases or hardware,
+so what is applied on dev or prod below is taken from this file. The Android app and the admin app's screens were not audited.
+
+**Read these before touching enrollment, delete or attendance code. Each item is a task for a separate session; the IDs match the report.**
+
+### P0: could delete or overwrite the wrong person, or allow unauthorised operations
+- **P0-1 Device user IDs are treated as gym-wide, but PINs are local to each device.** `biometric_enrollment_ids` and
+  `member_biometric_enrollments` are keyed `(integration, enrollment_id)`; `biometric_device_users` only records that a device "holds"
+  an ID. Reproduced: Alice (Branch 1) on PIN 5, and a different person Bob on Branch 2's device PIN 5 (learned by a normal user-list read).
+  Archiving Alice queued `DATA DELETE USERINFO PIN=5` for **both** devices (deletes Bob), and Bob's punch on that device was ingested as
+  Alice's attendance (`member_attendance_events` has no branch or device-to-member resolution). The 0130 fallback ("no device known to hold
+  it, so every active device of the member's branch") is unsafe for the same reason, and a test asserts it
+  (`test-biometric-enrollment-db.mjs` line ~1108). Fix direction: identify users by `(device, PIN)`, delete only on a device with a confirmed row
+  for that exact member, drop the fallback, and resolve punches by device and PIN.
+- **P0-2 Enrolling an existing member on a second device does not read that device first.** The "read the device's users first" gate in
+  `queue_biometric_command` (0126:163-172) applies only when the member has no ID yet. Reproduced: Alice has ID 1 from Device 1; enrolling her on
+  never-read Device 2 queued `DATA UPDATE USERINFO PIN=1 Name=Alice One …` then `ENROLL_BIO … PIN=1 … OVERWRITE=1`, overwriting whoever holds PIN 1
+  there. Also: `sync_users` can be marked "read" (0126:278) even if recording the list failed, because the receiver swallows
+  `noteIds` errors and answers OK (`adms-receiver.ts:280-292`). Fix direction: before any create or overwrite, require a fresh complete read of
+  that device and a count match against `INFO`, and check the PIN before creating it.
+- **P0-3 The device endpoint trusts the serial number alone.** Anyone who knows a linked serial can forge punches, claim queued commands (they
+  carry PINs and short names), post fake command results (a fake `sync_users` success unlocks allocation), or POST `type=BioData` so the relay
+  hands an attacker-chosen template and PIN to the real device (`workers/essl-relay/src/index.ts:131-141`; no check that the serial is linked, an
+  enroll is outstanding, or the PIN matches). No rate limiting on the relay or `/iclock`; any valid-looking serial creates a Durable Object
+  and can hold a request up to 30 s, and the relay fails open to Vercel. Fix direction: per-device secret or allow-list at the relay, restrict
+  the hand-back, rate limits.
+- **P0-4 Uncommitted work.** The AC Push handlers (`adms-protocol.ts`, `adms-receiver.ts`, relay `index.ts`/`desk.ts`) and the **untracked
+  migration `0130`** with its apply/verify scripts exist only in the working tree at audit time. Commit them before more device code is written.
+
+### P1: core workflow unreliable or absent
+- **P1-1 Dialect.** The test unit is now in AC Push mode, but the queue still builds T&A commands (`DATA UPDATE USERINFO`, `DATA DELETE USERINFO`,
+  `ENROLL_FP`), which this file records as not working in AC mode. There is no stored per-device dialect. Needed: dialect column, AC builders
+  (user, `userauthorize`, `DATA DELETE user`, biodata), and a presence check before marking `enrolled`.
+- **"Enrolled" means the command returned 0.** In AC mode a remote capture returns 0 but the device keeps nothing unless the relay hands the
+  template back (held in memory for 120 s). A lost hand-back shows Enrolled with no face.
+- **P1-2 Door control (Phase 3) is not built.** `resolveDeviceAccess` (`sync-plan.ts:14`) matches the rule "blocked from the day after `end_date`", but
+  `liveAccessSync` is false, `/api/integrations/essl/sync*` answers 501, and nothing runs on sell, renew, cancel, freeze, unfreeze or expiry. No
+  expiry job exists. Needs a hardware test of the end-date boundary (AC `endtime` was proven only with a past date) and offline behaviour.
+- **P1-3 Replacement.** Re-enroll is `OVERWRITE=1` in place. Whether the old face survives a failed capture on the device is unknown
+  (hardware test). MyFitDesk keeps `enrolled` + `retry_failed_at` (0129), but there is no "replacement succeeded, not reconciled" state and no
+  reconcile after a timeout (the command is marked failed after 10 minutes even if the device succeeded).
+- **P1-4 Capabilities.** Device model, manufacturer and face/fingerprint/card support are not stored and `INFO` is never parsed; the panel always
+  offers face and fingerprint; card enrollment does not exist.
+- **P1-5 Delete.** The promised `INFO` before/after count guard is not built. There is no owner-initiated delete of one modality or one identity,
+  only the archive trigger.
+- **P1-6 Branch changes.** Per-device credential status does not exist (face/fingerprint status is one value per gym-wide ID). `transferMemberToBranch`
+  (`members/actions.ts:328`) has no device hook, so the old branch's device still opens. `admin_unlink_biometric_device` does not cancel queued
+  commands or clear `biometric_device_users` (only a serial change cancels commands).
+- **P1-7 Production.** 0121–0130 and AdminMyFitdesk 1034/1035 are not on prod (per this file); the relay's `UPSTREAM_ORIGIN` is dev.
+
+### P2 / P3
+Unlink leaves the biometric on the device and a later link of that ID to another member inherits the face (`linkUnassignedEnrollmentId`).
+Device-side deletions (OPLOG 103) are not reflected. Gym-facing device list and offline alerts (P1-f above) are not built. `describeUploadLines`
+logs `PIN=` and `Name=` of device users (`adms-protocol.ts:194`, used at `adms-receiver.ts:144`), which contradicts "counts only" in this file.
+Command completion is not audited. The face JPEG saved as a profile picture is not tied to the device that sent it. P3: card enrollment, closure days,
+USB backup reminder, `biometric_sync_jobs` pruning.
+
+### Open questions for the owner (they change the design)
+Which push mode is the production standard (T&A or AC); whether an enrollment ID may be shared across a member's devices or must be device-local;
+whether freeze and cancel block the door like expiry; whether the rule uses `end_date` only or also the gym's grace days; whether replacement may
+rely on the Phase 4 opt-in template backup; which other device makes are in scope; whether the Android app should expose enrollment.
+
+### Hardware or runtime tests still needed
+Failed or timed-out re-enroll leaves the old face and fingerprint working; end-date boundary and offline expiry in AC mode; fingerprint and the whole
+app flow in AC mode; `DATA DELETE user` in AC mode; a signed-in click-through of the admin device screen; confirming which migrations are applied on dev and prod.
+
 ## Plan for live eSSL
 
 Each phase ships on its own and is verified on the test device before the next
@@ -915,7 +1639,8 @@ status")
    - Use only command shapes proven in "Device commands" (`Pin=` for
      BIODATA).
    - Never send `DATA DELETE USERINFO` until it is proven scoped on a test
-     user with counts. It was not tested on 2026-10-21.
+     user. Run `scripts/device-delete-user-test.mjs` (it compares the whole user list
+     before and after); see "Archive removes the member from the device".
 6. **Device rebuild:** MyFitDesk can push every member (ID, name, end date) to
    a replacement device, and show a re-enroll list for the biometrics.
 

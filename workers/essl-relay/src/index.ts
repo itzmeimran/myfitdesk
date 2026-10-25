@@ -1,4 +1,16 @@
-import { admsEndpoint, classifyAdmsRequest } from "../../../src/features/smart-access/adms-protocol";
+import {
+  admsEndpoint,
+  admsReply,
+  admsTable,
+  bioHandbackCommand,
+  classifyAdmsRequest,
+  isBioDataUpload,
+  isRelayCommandId,
+  parseBioDataUpload,
+  parseDeviceCmdResults,
+  relayCommandId,
+  withoutTemplate,
+} from "../../../src/features/smart-access/adms-protocol";
 import { DeviceDesk, deskClient, type Desk } from "./desk";
 
 export { DeviceDesk };
@@ -6,12 +18,14 @@ export { DeviceDesk };
 /**
  * eSSL ADMS relay (Cloudflare Worker, served at push.myfitdesk.app).
  *
- * eSSL devices push over plain HTTP on port 80 only (tested 2026-10-21: no
- * HTTPS attempt, no port setting once a domain is used). Vercel answers plain
- * HTTP with a redirect to HTTPS, which the devices don't follow, so their
- * requests never reach the app. This Worker takes the device's plain HTTP
- * request and forwards it unchanged over HTTPS to the app's /iclock receiver,
- * then hands the reply back.
+ * In T&A Push mode eSSL devices push over plain HTTP on port 80 only (tested
+ * 2026-10-21). Vercel answers plain HTTP with a redirect to HTTPS, which the
+ * devices don't follow, so their requests never reach the app. In AC Push mode
+ * (2026-10-24) the same device speaks HTTPS instead: with Domain Name on it dials
+ * port 443 and sends SNI (measured 2026-10-25), so Cloudflare serves it directly;
+ * with a bare IP it sends no SNI and Cloudflare would refuse it. This Worker takes
+ * the device's request and forwards it unchanged over HTTPS to the app's /iclock
+ * receiver, then hands the reply back.
  *
  * It makes no decisions about attendance. It does these on its own:
  *   - the FRONT DESK (src/desk.ts): when the app has nothing queued for a device, a routine
@@ -106,6 +120,43 @@ export async function signal(request: Request, env: Env, desk: Desk | null = des
   return text("OK");
 }
 
+/**
+ * A face a device just captured for a remote enrolment (AC Push, `POST /iclock/cdata?type=BioData`).
+ * The device does not keep it: it expects the server to give it back (see adms-protocol.ts). So the
+ * template is held in the desk's memory for the device's next check-in and handed back as a
+ * `DATA UPDATE biodata` command, and never travels on: the app only gets the upload with the
+ * template cut out (the photo is still in it, for the member's profile picture). The device is
+ * told OK either way; if the hand-back is lost the enrolment is simply repeated.
+ */
+async function bioDataUpload(request: Request, url: URL, env: Env, fetchImpl: typeof fetch, desk: Desk | null, serial: string): Promise<Response> {
+  const raw = await request.text();
+  if (raw.length > MAX_BODY_BYTES) return text("Payload Too Large", 413);
+  const bio = parseBioDataUpload(raw);
+  if (bio && desk) {
+    try {
+      await desk.putHandback(serial, `C:${relayCommandId(Date.now())}:${bioHandbackCommand(bio)}\n`);
+    } catch {
+      // Nothing to hold it in: the device keeps no face, and the enrolment has to be repeated.
+    }
+  }
+  try {
+    const headers: Record<string, string> = { "x-essl-relay": "1" };
+    const contentType = request.headers.get("content-type");
+    if (contentType) headers["content-type"] = contentType;
+    if (env.VERCEL_PROTECTION_BYPASS) headers["x-vercel-protection-bypass"] = env.VERCEL_PROTECTION_BYPASS;
+    await fetchImpl(`${env.UPSTREAM_ORIGIN.replace(/\/+$/, "")}${url.pathname}${url.search}`, {
+      method: "POST",
+      headers,
+      body: withoutTemplate(raw),
+      redirect: "manual",
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
+  } catch {
+    // The photo is a nicety; the device is not made to resend a face for it.
+  }
+  return text("OK");
+}
+
 export async function relay(
   request: Request,
   env: Env,
@@ -121,8 +172,19 @@ export async function relay(
   if (!SERIAL_PATTERN.test(serial)) return text("Bad Request", 400);
   if (Number(request.headers.get("content-length") ?? "0") > MAX_BODY_BYTES) return text("Payload Too Large", 413);
 
-  const table = url.searchParams.get("table");
-  if (classifyAdmsRequest(request.method, endpoint, table) === "biometric-upload") return text("OK");
+  if (isBioDataUpload(request.method, endpoint, url.searchParams.get("type"))) {
+    return bioDataUpload(request, url, env, fetchImpl, desk, serial);
+  }
+
+  const kind = classifyAdmsRequest(request.method, endpoint, admsTable(url.searchParams));
+  if (kind === "biometric-upload") return text("OK");
+
+  // An access-control (AC Push) device registers and asks for its session options at the start of
+  // every session. Both answers depend on the serial alone, so the front desk gives them itself
+  // and they never cost an app invocation. With the desk off they are forwarded like anything else.
+  if (desk && (kind === "registry" || kind === "session-options")) {
+    return text(admsReply(kind, serial, "", pollDelaySeconds(env)));
+  }
 
   // A routine check-in with nothing waiting is answered here. If the desk cannot be reached
   // the check-in is forwarded as usual: it must never be the reason a command is missed.
@@ -130,6 +192,8 @@ export async function relay(
   if (desk && endpoint === "getrequest" && request.method === "GET") {
     try {
       const decision = await desk.poll(serial, holdMillis(env));
+      // A face the device just captured is given back first, before anything else is decided.
+      if (decision.handback) return text(decision.handback);
       if (!decision.forward) return text("OK");
       polled = { version: decision.version };
     } catch {
@@ -139,6 +203,13 @@ export async function relay(
 
   const body = request.method === "POST" ? await request.text() : undefined;
   if (body !== undefined && body.length > MAX_BODY_BYTES) return text("Payload Too Large", 413);
+
+  // The device's report of a hand-back the relay itself gave it is the relay's to answer: the app
+  // has no command with that id, and an error back would make the device report it again.
+  if (endpoint === "devicecmd" && body !== undefined) {
+    const reported = parseDeviceCmdResults(body);
+    if (reported.length > 0 && reported.every((result) => isRelayCommandId(result.deviceCmdId))) return text("OK");
+  }
 
   const headers: Record<string, string> = { "x-essl-relay": "1" };
   const contentType = request.headers.get("content-type");

@@ -51,7 +51,8 @@ type StateLike = {
   blockConcurrencyWhile<T>(fn: () => Promise<T>): Promise<T>;
 };
 
-export type PollDecision = { forward: boolean; version: number };
+/** `handback`: a command to give the device now instead of asking the app (a face it just captured). */
+export type PollDecision = { forward: boolean; version: number; handback?: string };
 
 /** What the relay needs from a desk, whether it is the real Durable Object or a test stand-in. */
 export type Desk = {
@@ -67,7 +68,16 @@ export type Desk = {
   signal(serial: string): Promise<void>;
   /** The device reported a command's result: the next one may already be waiting. */
   result(serial: string): Promise<void>;
+  /**
+   * A face the device just captured, to hand back at its next check-in. Held in memory only, for
+   * HANDBACK_TTL_MS at most, and any check-in being held open is released so it comes quickly.
+   * It comes out once, in the `handback` of the next poll decision, and is forgotten as it does.
+   */
+  putHandback(serial: string, command: string): Promise<void>;
 };
+
+/** A hand-back that has not been collected by then is forgotten; the enrolment is simply repeated. */
+export const HANDBACK_TTL_MS = 120_000;
 
 type Parked = {
   release: (decision: PollDecision) => void;
@@ -87,6 +97,12 @@ export class DeviceDesk {
   private hold = HOLD_START_MS;
   private holdsInARow = 0;
   private parked: Parked | null = null;
+  /**
+   * A face template waiting to be given back to the device. A private field and never written to
+   * `storage` on purpose: it is biometric data, so it lives only as long as this object does and
+   * is deleted the moment it is handed over or expires.
+   */
+  private handback: { command: string; expiresAt: number } | null = null;
 
   constructor(private readonly state: StateLike) {
     void state.blockConcurrencyWhile(async () => {
@@ -105,6 +121,19 @@ export class DeviceDesk {
     await this.state.storage.put("hold", this.hold);
   }
 
+  /** The held hand-back, once: it is forgotten as it is taken. Null when there is none or it expired. */
+  private takeHeld(): string | null {
+    const held = this.handback;
+    this.handback = null;
+    return held && held.expiresAt > this.clock() ? held.command : null;
+  }
+
+  /** The answer to a check-in: a waiting hand-back wins over everything, else `forward`. */
+  private decision(forward: boolean): PollDecision {
+    const handback = this.takeHeld();
+    return handback ? { forward: false, version: this.version, handback } : { forward, version: this.version };
+  }
+
   /** The parked check-in, if any, is answered "go to the app" now. */
   private wake() {
     const parked = this.parked;
@@ -112,7 +141,16 @@ export class DeviceDesk {
     this.parked = null;
     clearTimeout(parked.timer);
     this.lastForwardAt = this.clock();
-    parked.release({ forward: true, version: this.version });
+    parked.release(this.decision(true));
+  }
+
+  /** The parked check-in, if any, is let go now, carrying the hand-back that was just put. */
+  private wakeIdle() {
+    const parked = this.parked;
+    if (!parked) return;
+    this.parked = null;
+    clearTimeout(parked.timer);
+    parked.release(this.decision(false));
   }
 
   private async poll(maxHoldMs: number): Promise<PollDecision> {
@@ -135,11 +173,11 @@ export class DeviceDesk {
     const heartbeatDue = now - this.lastForwardAt >= HEARTBEAT_MS;
     if (this.hasWork || heartbeatDue) {
       this.lastForwardAt = now;
-      return { forward: true, version: this.version };
+      return this.decision(true);
     }
 
     const hold = Math.min(maxHoldMs, this.hold);
-    if (hold < this.tuning.min) return { forward: false, version: this.version };
+    if (hold < this.tuning.min) return this.decision(false);
     const plannedMs = Math.min(hold, HEARTBEAT_MS - (now - this.lastForwardAt));
     return new Promise<PollDecision>((resolve) => {
       const parked: Parked = {
@@ -152,7 +190,7 @@ export class DeviceDesk {
           const later = this.clock();
           if (this.hasWork || later - this.lastForwardAt >= HEARTBEAT_MS - TIMER_SLACK_MS) {
             this.lastForwardAt = later;
-            resolve({ forward: true, version: this.version });
+            resolve(this.decision(true));
             return;
           }
           // The device sat through a whole hold. After enough of those, try a longer one.
@@ -162,7 +200,7 @@ export class DeviceDesk {
             this.hold = Math.min(maxHoldMs, this.hold + this.tuning.step);
             void this.saveHold();
           }
-          resolve({ forward: false, version: this.version });
+          resolve(this.decision(false));
         }, plannedMs),
       };
       this.parked = parked;
@@ -171,8 +209,14 @@ export class DeviceDesk {
 
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
-    const body = (await request.json().catch(() => ({}))) as { version?: number; gotCommand?: boolean; maxHoldMs?: number };
+    const body = (await request.json().catch(() => ({}))) as { version?: number; gotCommand?: boolean; maxHoldMs?: number; command?: string };
     switch (path) {
+      case "/handback-put": {
+        if (typeof body.command !== "string" || body.command.length === 0) return new Response("Bad Request", { status: 400 });
+        this.handback = { command: body.command, expiresAt: this.clock() + HANDBACK_TTL_MS };
+        this.wakeIdle();
+        return Response.json({ ok: true });
+      }
       case "/poll": {
         const maxHoldMs = Number.isFinite(body.maxHoldMs) ? Math.max(0, Math.min(body.maxHoldMs as number, 55_000)) : 0;
         return Response.json(await this.poll(maxHoldMs));
@@ -227,6 +271,9 @@ export function deskClient(namespace: NamespaceLike): Desk {
     },
     async result(serial) {
       await call(serial, "result");
+    },
+    async putHandback(serial, command) {
+      await call(serial, "handback-put", { command });
     },
   };
 }

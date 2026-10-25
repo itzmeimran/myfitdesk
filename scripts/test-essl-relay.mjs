@@ -503,4 +503,171 @@ await test("kill switch: FRONT_DESK=off makes the relay behave as before the des
   assert.equal(fd.storage.size, 1, "any other value leaves the desk working");
 });
 
+// ── The access-control (AC Push) dialect ──
+const registryRequest = () =>
+  deviceRequest(`/iclock/registry.aspx?SN=${SN}`, { method: "POST", body: "DeviceType=acc,~MaxUserCount=30", headers: { "content-type": "application/push" } });
+const optionsRequest = () => deviceRequest(`/iclock/push?SN=${SN}&PushOptionsFlag=1`);
+
+await test("AC dialect: registration and session options are answered by the front desk and never reach the app", async () => {
+  const fd = frontDesk();
+  const env = DESK_ENV(fd.namespace);
+  const upstream = fakeFetch();
+  const registry = await relay(registryRequest(), env, upstream.impl);
+  assert.equal(registry.status, 200);
+  const code = /^RegistryCode=([0-9a-f]{16})$/.exec(await registry.text());
+  assert.ok(code, "a RegistryCode");
+  const options = await (await relay(optionsRequest(), env, upstream.impl)).text();
+  assert.match(options, /\nRequestDelay=3\n/, "the desk's own check-in delay");
+  assert.match(options, /\nTransTables=Transaction\n/, "door transactions only, no user table");
+  assert.ok(options.includes(`SessionID=${code[1]}`), "the session id is the registry code");
+  const posted = await relay(deviceRequest(`/iclock/push.aspx?SN=${SN}`, { method: "POST", body: "", headers: { "content-type": "application/push;charset=UTF-8" } }), env, upstream.impl);
+  assert.match(await posted.text(), /\nTransTables=Transaction\n/, "the device POSTs it, as seen live");
+  assert.equal(upstream.calls.length, 0, "no app invocation");
+  const again = await (await relay(registryRequest(), env, upstream.impl)).text();
+  assert.equal(again, `RegistryCode=${code[1]}`, "the same device always gets the same code");
+});
+
+await test("AC dialect: with the desk off, registration and options are forwarded like anything else", async () => {
+  const upstream = fakeFetch(() => new Response("RegistryCode=from-app"));
+  const res = await relay(registryRequest(), ENV, upstream.impl);
+  assert.equal(await res.text(), "RegistryCode=from-app");
+  assert.equal(upstream.calls.length, 1);
+  const off = DESK_ENV(frontDesk().namespace);
+  await relay(registryRequest(), { ...off, FRONT_DESK: "off" }, upstream.impl);
+  assert.equal(upstream.calls.length, 2, "the kill switch forwards them too");
+});
+
+await test("AC dialect: a query answer for a biometric table is dropped at the edge, a user table answer is forwarded", async () => {
+  for (const name of ["templatev10", "biodata", "biophoto"]) {
+    const upstream = fakeFetch();
+    const res = await relay(deviceRequest(`/iclock/querydata?SN=${SN}&type=tabledata&cmdid=9&tablename=${name}&count=1`, { method: "POST", body: "pin=9988\ttemplate=SECRET" }), ENV, upstream.impl);
+    assert.equal(await res.text(), "OK", name);
+    assert.equal(upstream.calls.length, 0, name);
+  }
+  const upstream = fakeFetch(() => new Response("OK"));
+  await relay(deviceRequest(`/iclock/querydata?SN=${SN}&type=tabledata&cmdid=9&tablename=user&count=1`, { method: "POST", body: "pin=9988" }), ENV, upstream.impl);
+  assert.equal(upstream.calls.length, 1);
+});
+
+// ── Remote face enrolment: the device captures and uploads; the relay hands the face back ──
+const TMP = Buffer.alloc(567, 7).toString("base64");
+const PHOTO = Buffer.alloc(3000, 9).toString("base64");
+const bioUpload = (pin = "9993") =>
+  deviceRequest(`/iclock/cdata.aspx?SN=${SN}&type=BioData`, {
+    method: "POST",
+    body: ["type=9", `pin=${pin}`, "no=0", "major_ver=40", "minor_ver=1", `tmp=${TMP}`, `biophoto=${PHOTO}`].join("\t"),
+    headers: { "content-type": "application/push;charset=UTF-8" },
+  });
+const HANDBACK = (pin = "9993") => new RegExp(`^C:(2\\d{9}):DATA UPDATE biodata Pin=${pin}\\tNo=0\\tIndex=0\\tValid=1\\tDuress=0\\tType=9\\tMajorVer=40\\tMinorVer=1\\tFormat=0\\tTmp=${TMP}\\n$`);
+
+await test("hand-back: the device is told OK, and its next check-in gets the face back as DATA UPDATE biodata, once", async () => {
+  const fd = frontDesk();
+  const env = DESK_ENV(fd.namespace);
+  const upstream = fakeFetch(() => new Response("OK"));
+  await relay(poll(), env, upstream.impl); // heartbeat, so the following check-ins are the desk's own
+  upstream.calls.length = 0;
+  const upload = await relay(bioUpload(), env, upstream.impl);
+  assert.equal(upload.status, 200);
+  assert.equal(await upload.text(), "OK");
+  fd.clock.now += 3000;
+  const reply = await (await relay(poll(), env, upstream.impl)).text();
+  assert.match(reply, HANDBACK());
+  fd.clock.now += 3000;
+  assert.equal(await (await relay(poll(), env, upstream.impl)).text(), "OK", "given back once, then forgotten");
+});
+
+await test("hand-back: the template never reaches the app, the photo and the rest do", async () => {
+  const fd = frontDesk();
+  const upstream = fakeFetch(() => new Response("OK"));
+  await relay(bioUpload(), DESK_ENV(fd.namespace), upstream.impl);
+  assert.equal(upstream.calls.length, 1);
+  const sent = upstream.calls[0].init.body;
+  assert.ok(!sent.includes(TMP) && !/(^|\t)tmp=/i.test(sent), "no template upstream");
+  assert.ok(sent.includes(`biophoto=${PHOTO}`) && sent.includes("pin=9993"));
+  assert.equal(upstream.calls[0].url, `https://www.myfitdesk.app/iclock/cdata.aspx?SN=${SN}&type=BioData`);
+});
+
+await test("hand-back: a check-in being held open is released at once with the face", async () => {
+  const fd = frontDesk({ hold: 400, tuning: TINY });
+  const env = HOLD_ENV(fd.namespace);
+  const upstream = fakeFetch(() => new Response("OK"));
+  await relay(poll(), env, upstream.impl); // heartbeat
+  const held = settled(relay(poll(), env, upstream.impl));
+  await sleep(20);
+  assert.equal(held.done, false, "held open");
+  await relay(bioUpload(), env, upstream.impl);
+  await sleep(20);
+  assert.equal(held.done, true, "released by the hand-back");
+  assert.match(await held.value.text(), HANDBACK());
+});
+
+await test("hand-back: the device's report of it is answered by the relay and never reaches the app", async () => {
+  const fd = frontDesk();
+  const env = DESK_ENV(fd.namespace);
+  const upstream = fakeFetch(() => new Response("OK"));
+  await relay(bioUpload(), env, upstream.impl);
+  const id = /^C:(\d+):/.exec(await (await relay(poll(), env, upstream.impl)).text())[1];
+  upstream.calls.length = 0;
+  const report = await relay(deviceRequest(`/iclock/devicecmd.aspx?SN=${SN}`, { method: "POST", body: `ID=${id}&Return=0&CMD=DATA UPDATE\n` }), env, upstream.impl);
+  assert.equal(await report.text(), "OK");
+  assert.equal(upstream.calls.length, 0);
+  const real = await relay(deviceRequest(`/iclock/devicecmd.aspx?SN=${SN}`, { method: "POST", body: "ID=7&Return=0&CMD=ENROLL_BIO\n" }), env, upstream.impl);
+  assert.equal(real.status, 200);
+  assert.equal(upstream.calls.length, 1, "a real command's result still goes to the app");
+});
+
+await test("hand-back: it is forgotten after two minutes, and a newer capture replaces an older one", async () => {
+  const fd = frontDesk();
+  const env = DESK_ENV(fd.namespace);
+  const upstream = fakeFetch(() => new Response("OK"));
+  await relay(poll(), env, upstream.impl);
+  await relay(bioUpload("9993"), env, upstream.impl);
+  fd.clock.now += 121_000;
+  const expired = await (await relay(poll(), env, upstream.impl)).text();
+  assert.doesNotMatch(expired, /DATA UPDATE biodata/, "too late to use");
+  await relay(bioUpload("9993"), env, upstream.impl);
+  await relay(bioUpload("9994"), env, upstream.impl);
+  fd.clock.now += 3000;
+  assert.match(await (await relay(poll(), env, upstream.impl)).text(), HANDBACK("9994"));
+});
+
+await test("hand-back: held for the right device only, in memory only, and nothing implausible is held", async () => {
+  const fd = frontDesk();
+  const env = DESK_ENV(fd.namespace);
+  const upstream = fakeFetch(() => new Response("OK"));
+  await relay(bioUpload(), env, upstream.impl);
+  assert.equal(await (await relay(poll("OTHER00000001"), env, upstream.impl)).text(), "OK", "another device is not given it");
+  for (const stored of fd.storage.values()) for (const value of stored.values()) assert.ok(!String(value).includes(TMP), "never written to storage");
+  // A fresh desk: the face above is still waiting for its own device.
+  const fresh = frontDesk();
+  const freshEnv = DESK_ENV(fresh.namespace);
+  for (const body of [
+    `type=1\tpin=9993\tno=0\tmajor_ver=40\tminor_ver=1\ttmp=${TMP}`,
+    `type=9\tpin=9993\tno=0\tmajor_ver=40\tminor_ver=1\ttmp=short`,
+    `type=9\tpin=0\tno=0\tmajor_ver=40\tminor_ver=1\ttmp=${TMP}`,
+  ]) {
+    await relay(deviceRequest(`/iclock/cdata.aspx?SN=${SN}&type=BioData`, { method: "POST", body }), freshEnv, upstream.impl);
+    fresh.clock.now += 3000;
+    assert.doesNotMatch(await (await relay(poll(), freshEnv, upstream.impl)).text(), /DATA UPDATE biodata/, body.slice(0, 30));
+  }
+});
+
+await test("hand-back: with no desk nothing can be held, but the template still never goes upstream", async () => {
+  const upstream = fakeFetch(() => new Response("OK"));
+  const res = await relay(bioUpload(), ENV, upstream.impl);
+  assert.equal(await res.text(), "OK");
+  assert.equal(upstream.calls.length, 1);
+  assert.ok(!upstream.calls[0].init.body.includes(TMP));
+});
+
+await test("hand-back: an app that is down never makes the device resend the face", async () => {
+  const fd = frontDesk();
+  const env = DESK_ENV(fd.namespace);
+  const down = fakeFetch(() => { throw new Error("offline"); });
+  const res = await relay(bioUpload(), env, down.impl);
+  assert.equal(res.status, 200);
+  fd.clock.now += 3000;
+  assert.match(await (await relay(poll(), env, down.impl)).text(), HANDBACK(), "and the face is still handed back");
+});
+
 console.log(`\n${checks} eSSL relay checks passed`);

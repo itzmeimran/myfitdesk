@@ -25,10 +25,12 @@ with checks(section, check_name, ok) as (
                           'source', 'origin_device_serial', 'enrollment_number')) = 12),
   ('schema', 'a double click cannot queue the same command twice',
     exists (select 1 from pg_indexes where schemaname = 'public' and indexname = 'biometric_device_commands_one_outstanding')),
-  ('schema', 'no delete kind exists in the queue yet',
+  -- 0130 added the delete_user kind, but only the archive trigger writes it; a signed-in user cannot queue one.
+  ('schema', 'a signed-in user cannot queue a delete',
     exists (select 1 from pg_constraint where conrelid = to_regclass('public.biometric_device_commands') and contype = 'c'
-              and pg_get_constraintdef(oid) like '%info%query_user%upsert_user%enroll_face%enroll_fingerprint%'
-              and pg_get_constraintdef(oid) not like '%delete%')),
+              and pg_get_constraintdef(oid) like '%info%query_user%upsert_user%enroll_face%enroll_fingerprint%')
+    and not exists (select 1 from pg_proc where oid = to_regprocedure('public.queue_biometric_command(text, uuid, uuid, integer)')
+                      and pg_get_functiondef(oid) like '%delete_user%')),
 
   ('rls', 'RLS enabled AND forced on all three tables',
     (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace

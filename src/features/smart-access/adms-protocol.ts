@@ -27,12 +27,17 @@ export type AdmsKind =
   | "command-result"
   | "ping"
   | "biometric-upload"
+  // Access-control ("AC Push") dialect, seen on 2026-10-24 once the device was switched to AC Push:
+  | "registry"
+  | "session-options"
+  | "query-result"
+  | "access-event"
   | "unknown";
 
 /** Tables whose payloads can carry face/fingerprint/palm templates or photos. Never logged or stored. */
 const BIOMETRIC_TABLES = new Set([
   "BIODATA", "BIOPHOTO", "FACE", "FINGERTMP", "FP", "FVEIN", "PALM",
-  "USERPIC", "ATTPHOTO", "BIOPHOTOLOG",
+  "USERPIC", "ATTPHOTO", "BIOPHOTOLOG", "TEMPLATEV10",
 ]);
 
 /** "/iclock/CData.aspx/" -> "cdata"; null when the path isn't under /iclock. */
@@ -42,16 +47,32 @@ export function admsEndpoint(pathname: string): string | null {
   return match[1].toLowerCase().replace(/\.aspx$/, "");
 }
 
-export function classifyAdmsRequest(method: string, endpoint: string | null, table: string | null): AdmsKind {
+/**
+ * The table a request names, upper-cased: `table=` on an upload, `tablename=` on the AC dialect's
+ * query answer (`/iclock/querydata?type=tabledata&cmdid=…&tablename=…`). Null when it names none.
+ */
+export function admsTable(query: URLSearchParams): string | null {
+  const name = query.get("table") ?? query.get("tablename") ?? "";
+  return /^[A-Za-z0-9_]{1,40}$/.test(name) ? name.toUpperCase() : null;
+}
+
+export function classifyAdmsRequest(method: string, endpoint: string | null, table: string | null, dataType: string | null = null): AdmsKind {
   if (endpoint === null) return "unknown";
   if (endpoint === "fdata") return "biometric-upload";
+  const biometric = table !== null && BIOMETRIC_TABLES.has(table.toUpperCase());
   if (endpoint === "cdata") {
     if (method === "GET") return "handshake";
-    if (method === "POST") return table && BIOMETRIC_TABLES.has(table.toUpperCase()) ? "biometric-upload" : "upload";
+    // An AC device posts the face it just captured as `?type=BioData` (no table name).
+    if (method === "POST") return biometric || dataType?.toLowerCase() === "biodata" ? "biometric-upload" : "upload";
   }
   if (endpoint === "getrequest") return "command-poll";
   if (endpoint === "devicecmd") return "command-result";
   if (endpoint === "ping") return "ping";
+  if (endpoint === "registry" && method === "POST") return "registry";
+  // The device POSTs an empty body to /iclock/push.aspx (seen live 2026-10-25); the vendor docs say GET.
+  if (endpoint === "push" && (method === "GET" || method === "POST")) return "session-options";
+  if (endpoint === "querydata" && method === "POST") return biometric ? "biometric-upload" : "query-result";
+  if ((endpoint === "rtlog" || endpoint === "rtstate") && method === "POST") return "access-event";
   return "unknown";
 }
 
@@ -307,9 +328,242 @@ export function parseDeviceCmdResults(body: string): AdmsCommandResult[] {
   return results;
 }
 
+/* ------------------------------------------------------------------------------------------
+ * Access-control ("AC Push") dialect. Observed on the real device on 2026-10-24 after its menu
+ * was switched from T&A Push to AC Push (firmware ZAM70-NF24HA-Ver3.3.11, push 3.1.0S):
+ *
+ *   GET  /iclock/cdata.aspx?SN=…&options=all&pushver=3.1.2&DeviceType=acc   handshake (the T&A reply works)
+ *   POST /iclock/registry.aspx?SN=…   ~1.7 KB of comma-separated Key=Value, answered with RegistryCode=…
+ *   POST /iclock/push.aspx?SN=…       (empty body; GET is accepted too) answered with a session options block
+ *   GET  /iclock/getrequest?SN=…      a plain poll; commands come back as C:<id>:<command>
+ *   POST /iclock/devicecmd            command results, as in T&A mode
+ *   POST /iclock/querydata?type=tabledata&cmdid=…&tablename=…&count=…   the rows a DATA QUERY asked for
+ *   POST /iclock/cdata.aspx?SN=…&table=rtlog | rtstate   door events and door state the device volunteers
+ *        (confirmed live 2026-10-25; also accepted as their own /iclock/rtlog and /iclock/rtstate endpoints).
+ *        rtlog row: time, pin, cardno, eventaddr, event, inoutstatus, verifytype, index, sitecode, linkid,
+ *        maskflag, temperature, convtemperature. rtstate row: time, sensor, relay, alarm, door.
+ *
+ * The transport is HTTPS (TLS 1.0-1.3, no certificate check). With "Domain Name" switched on it dials
+ * port 443 and sends SNI; with an IP address it uses the configured port and sends none.
+ * ------------------------------------------------------------------------------------------ */
+
+/**
+ * The code the device is told at registration. The device only echoes it back, so it is derived from
+ * the serial rather than kept: the same device always gets the same code, and the relay can answer
+ * without the app. It is not a secret and proves nothing.
+ */
+export function registryCodeFor(serial: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x01000193;
+  for (const ch of `essl-registry:${serial}`) {
+    a = Math.imul(a ^ ch.charCodeAt(0), 0x01000193) >>> 0;
+    b = Math.imul(b + ch.charCodeAt(0), 0x85ebca6b) >>> 0;
+  }
+  return a.toString(16).padStart(8, "0") + b.toString(16).padStart(8, "0");
+}
+
+export function admsRegistryReply(serial: string): string {
+  return `RegistryCode=${registryCodeFor(serial)}`;
+}
+
+/**
+ * The session options an AC device asks for after registering. Asks for door transactions only (no
+ * user table, so no card numbers or passwords are pushed), real time, and a check-in every
+ * `pollSeconds`. Same shape the device accepted in the 2026-10-24 session, minus the user table.
+ */
+export function admsSessionOptionsReply(serial: string, pollSeconds = 3): string {
+  return [
+    "ServerVersion=3.1.2",
+    "ServerName=ADMS",
+    "PushVersion=3.1.2",
+    "ErrorDelay=30",
+    `RequestDelay=${pollSeconds}`,
+    "TransTimes=00:00;14:05",
+    "TransInterval=1",
+    "TransTables=Transaction",
+    "Realtime=1",
+    `SessionID=${registryCodeFor(serial)}`,
+    "TimeoutSec=10",
+    "",
+  ].join("\n");
+}
+
+/**
+ * One row the AC device volunteered about a door event, as `key=value` cells separated by tabs
+ * (commas are accepted too). Only the fields below are kept; a card number, if there is one, is not.
+ */
+export type AccessEvent = { time: string; pin: string; event: number; door: string; verifyType: string };
+
+const DEVICE_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/;
+
+export function parseRtlog(body: string): AccessEvent[] {
+  const events: AccessEvent[] = [];
+  for (const line of admsRecordLines(body)) {
+    const fields = new Map<string, string>();
+    for (const cell of line.split(line.includes("\t") ? "\t" : ",")) {
+      const eq = cell.indexOf("=");
+      if (eq > 0) fields.set(cell.slice(0, eq).trim().toLowerCase(), cell.slice(eq + 1).trim());
+    }
+    const time = fields.get("time") ?? "";
+    const event = fields.get("event") ?? "";
+    if (!DEVICE_TIME.test(time) || !/^\d{1,4}$/.test(event)) continue;
+    const pin = fields.get("pin") ?? "";
+    events.push({
+      time,
+      pin: ENROLLMENT_ID.test(pin) && pin !== "0" ? pin : "",
+      event: Number(event),
+      door: (fields.get("eventaddr") ?? "").slice(0, 8),
+      verifyType: (fields.get("verifytype") ?? "").slice(0, 8),
+    });
+  }
+  return events;
+}
+
+/**
+ * What an event code means on the test device (firmware ZAM70-NF24HA-Ver3.3.11), measured from its own
+ * door log on 2026-10-24: 3 = verified; 23 = no door authorization row for the user, 29 = past the
+ * user's end date, 48 = user in access group 0. Anything else (206 and friends are door sensor and
+ * relay rows) is neither. These numbers are this firmware's, not a standard.
+ */
+export function accessOutcome(event: number): "granted" | "denied" | "other" {
+  if (event === 3) return "granted";
+  if (event === 23 || event === 29 || event === 48) return "denied";
+  return "other";
+}
+
+/** Verified events that name a person, in the shape the attendance ingest takes. No in/out key exists, so state is 255. */
+export function grantedPunches(events: AccessEvent[]): AdmsPunch[] {
+  const punches: AdmsPunch[] = [];
+  for (const event of events) {
+    if (event.pin && accessOutcome(event.event) === "granted") {
+      punches.push({ pin: event.pin, localTime: event.time, state: "255", verify: event.verifyType });
+    }
+  }
+  return punches;
+}
+
+/** How many events of each code a body held, e.g. {"3": 2, "206": 1}: the only thing about door events that is logged. */
+export function eventCounts(events: AccessEvent[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const event of events) counts[String(event.event)] = (counts[String(event.event)] ?? 0) + 1;
+  return counts;
+}
+
+const ROW_PIN = /(?:^|[\s,;\t])pin=([A-Za-z0-9][A-Za-z0-9_-]{0,31})(?=$|[\s,;\t])/i;
+
+/**
+ * The enrollment IDs in a `tablename=user` query answer (one row per line, `pin=9988 …`). Nothing else
+ * on those rows is read: they also carry a password and a name.
+ */
+export function queryRowPins(body: string): string[] {
+  const pins = new Set<string>();
+  for (const line of admsRecordLines(body)) {
+    const pin = ROW_PIN.exec(line)?.[1];
+    if (pin && pin !== "0") pins.add(pin);
+  }
+  return [...pins];
+}
+
+/* ------------------------------------------------------------------------------------------
+ * Remote face enrolment in AC Push mode (measured on the real device, 2026-10-25).
+ *
+ * `ENROLL_BIO TYPE=9 …` switches the device to its face screen and, when the person finishes, the
+ * device POSTs the capture to /iclock/cdata.aspx?type=BioData:
+ *     type=9 ⇥ pin=… ⇥ no=0 ⇥ major_ver=… ⇥ minor_ver=… ⇥ tmp=<template> ⇥ biophoto=<JPEG>
+ * and answers the command `Return=0`. It does NOT keep the face: three remote enrolments of the same
+ * face on three users were all accepted (no "duplicated face"), nothing verified, and the user showed
+ * no face. In this mode the server is expected to give the template back:
+ *     DATA UPDATE biodata Pin=…⇥No=…⇥Index=0⇥Valid=1⇥Duress=0⇥Type=9⇥MajorVer=…⇥MinorVer=…⇥Format=0⇥Tmp=…
+ * answered `Return=0`, and the very next scans verified (`event=3`, `verifytype=15`).
+ *
+ * MyFitDesk never stores a template. The relay's front desk holds it in memory for the seconds
+ * until the device's next check-in, hands it back, and forgets it (see workers/essl-relay/src/desk.ts).
+ * ------------------------------------------------------------------------------------------ */
+
+export type BioDataUpload = { pin: string; no: string; major: string; minor: string; tmp: string };
+
+const TEMPLATE_CELLS = new Set(["tmp", "tmpdata", "template"]);
+const BASE64_TEXT = /^[A-Za-z0-9+/]+={0,2}$/;
+const BIO_TEMPLATE_MAX_CHARS = 8192;
+
+/** `POST /iclock/cdata?type=BioData`: the face a device just captured for a remote enrolment. */
+export function isBioDataUpload(method: string, endpoint: string | null, dataType: string | null): boolean {
+  return method === "POST" && endpoint === "cdata" && dataType?.toLowerCase() === "biodata";
+}
+
+/**
+ * The face template from a BioData upload, with what is needed to hand it back, or null when it is
+ * not a plausible face upload (wrong type, no template, a template that is not base64 or is huge).
+ * Only face (type 9) is handled: that is the only kind measured.
+ */
+export function parseBioDataUpload(body: string): BioDataUpload | null {
+  const fields = new Map<string, string>();
+  for (const cell of body.split(/\t|\r?\n/)) {
+    const eq = cell.indexOf("=");
+    if (eq > 0) fields.set(cell.slice(0, eq).trim().toLowerCase(), cell.slice(eq + 1).trim());
+  }
+  const pin = fields.get("pin") ?? "";
+  const no = fields.get("no") ?? "";
+  const major = fields.get("major_ver") ?? "";
+  const minor = fields.get("minor_ver") ?? "";
+  const tmp = fields.get("tmp") ?? "";
+  if (fields.get("type") !== "9" || !ENROLLMENT_ID.test(pin) || pin === "0") return null;
+  if (!/^\d{1,2}$/.test(no) || !/^\d{1,3}$/.test(major) || !/^\d{1,3}$/.test(minor)) return null;
+  if (tmp.length < 100 || tmp.length > BIO_TEMPLATE_MAX_CHARS || !BASE64_TEXT.test(tmp)) return null;
+  return { pin, no, major, minor, tmp };
+}
+
+/** The same upload with the template removed: what may travel on to the app (the photo is still in it). */
+export function withoutTemplate(body: string): string {
+  return body
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .split("\t")
+        .filter((cell) => {
+          const eq = cell.indexOf("=");
+          return eq < 1 || !TEMPLATE_CELLS.has(cell.slice(0, eq).trim().toLowerCase());
+        })
+        .join("\t"),
+    )
+    .join("\n");
+}
+
+/** The command that gives a captured face back to the device so it keeps it. */
+export function bioHandbackCommand(bio: BioDataUpload): string {
+  return [
+    `DATA UPDATE biodata Pin=${bio.pin}`,
+    `No=${bio.no}`,
+    "Index=0",
+    "Valid=1",
+    "Duress=0",
+    "Type=9",
+    `MajorVer=${bio.major}`,
+    `MinorVer=${bio.minor}`,
+    "Format=0",
+    `Tmp=${bio.tmp}`,
+  ].join("\t");
+}
+
+/**
+ * Command ids from this range belong to the relay, never to the app's queue, so the relay can tell
+ * the device's report of a hand-back from a report of a real command and answer it itself.
+ */
+export const RELAY_COMMAND_ID_BASE = 2_000_000_000;
+
+export function isRelayCommandId(id: number): boolean {
+  return Number.isInteger(id) && id >= RELAY_COMMAND_ID_BASE && id < 2_147_483_647;
+}
+
+export function relayCommandId(now: number): number {
+  return RELAY_COMMAND_ID_BASE + (Math.floor(now / 1000) % 100_000_000);
+}
+
 /** The reply a device expects for each kind of request. Never contains a command. */
 export function admsReply(kind: AdmsKind, serial: string, body: string, pollSeconds?: number): string {
   if (kind === "handshake") return admsHandshakeReply(serial, pollSeconds);
   if (kind === "upload") return `OK: ${admsRecordLines(body).length}`;
+  if (kind === "registry") return admsRegistryReply(serial);
+  if (kind === "session-options") return admsSessionOptionsReply(serial, pollSeconds);
   return "OK";
 }
