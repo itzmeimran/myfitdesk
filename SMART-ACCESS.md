@@ -944,9 +944,67 @@ above for the exact command strings and the traps.
       `npm run test:adms` (74) covers the receiver recording the dialect. `npm run test:smart-access` passes.
     - **Apply:** paste `supabase/apply/0131_combined.sql` in the SQL Editor of dev (then prod when 0121-0130 are
       there), then `supabase/apply/0131_verify.sql` (one PASS/FAIL table). Deploy the app and the relay too.
-    - **Not covered here:** the membership end date is still not sent to the device (the door enforces `EndTime`,
-      proven 2026-10-24); a failed hand-back after a successful capture (the relay answers the device itself, so
-      the app still shows the face as enrolled); and `0131` has not run against the real dev database.
+    - **Not covered here:** a failed hand-back after a successful capture (the relay answers the device itself,
+      so the app still shows the face as enrolled). (`0131` has since been applied to dev and verified 12/12;
+      the membership dates are now sent, see 0132 below.)
+  - **Date tests on the real device, 2026-10-25 (fingerprints, as the owner chose).** User `ZZ84748A` (and
+    `9989`, which holds the same finger) in door-control mode, `DATA UPDATE user … StartTime=⇥EndTime=…` with
+    dates as `YYYYMMDD`, `0` = no limit. Today was 2026-10-25; the device clock was right.
+    | Set | Scan | Result |
+    |---|---|---|
+    | `EndTime=20261025` (today) | 14:58:46, `ZZ84748A` | **`event=3` verified: the last day itself still opens the door** |
+    | `StartTime=20261026` (tomorrow), `EndTime=20261231`, on both users | 14:59:27, 14:59:31, 14:59:38, 14:59:40, 15:00:06, 15:00:29 | **every one `event=29` (refused)**; a face scan of the real member `145` in the same minutes still opened the door |
+    | back to `0 / 0` | read back from the device | both users `starttime=0 endtime=0` |
+    So both rules the app needs are proven: the end day is inclusive, and a future start date blocks, with the
+    same refusal code (29) as a past end date. Not tested: the exact midnight rollover. Side effects: the
+    two test users' names were rewritten to `FingerTest` / `FingerTest2`. Remote capture of a fingerprint
+    (`ENROLL_BIO TYPE=1`, 1208-char template) handed back as `DATA UPDATE templatev10 … Template=` also works
+    on a letter ID (`ZZ84748A`), but the relay's hand-back and the queue still only do faces.
+  - **Membership dates on the door: migration `0132` (written and tested 2026-10-25; the owner pasted the verify
+    result, 13/13 PASS, after applying it. The project was not stated, so it is presumably dev: confirm, and
+    prod is pending).**
+    Requires 0131. Strict: start and end enforced by the device itself, no grace days, even with the network
+    down.
+    - `app.member_door_window(member)` is the one place that turns terms into the device's window. Terms that are
+      `active`, not deleted and not over (end date today or later; live or booked) give **earliest start .. latest
+      end**, so a renewal paid in advance extends the end with no gap at the door. No such term (never had one,
+      cancelled, frozen, lapsed) gives an end date of **yesterday**, which the door refuses (start left as 0).
+      "Today" is the member's branch's own calendar day. A frozen term does not open the door; unfreezing
+      (which moves the end date by the paused days) opens it again.
+    - New command kind `set_validity` (only the queue writes it; clients cannot queue it): rewrites the person's
+      row with the dates. A trigger on `member_subscriptions` (insert, delete, and update of status, dates,
+      deleted_at, member) queues it on every door-control device that holds the person, so every path (web,
+      Android, admin, SQL) is covered; the trigger only warns on a fault and can never stop a sale.
+    - Waiting updates are **merged**: while one is queued, the next change rewrites it. One the device is
+      already answering does not block the next (the one-outstanding index excludes this kind), so the final
+      state always follows. A person still waiting to be created has the newest window written into the creating
+      row instead. A new person is always created with their window in the row, so there is no moment when they
+      can open the door unrestricted.
+    - A `set_validity` the device took but never answered is asked again (up to 5 tries, like a delete); an old
+      one is dropped if a newer is queued; it waits 30 days, not 24 hours. A refusal by the device (non-zero
+      return) is recorded as failed; a later change queues the correct window again.
+    - Only IDs MyFitDesk **allocated** are rewritten (the row blanks card and password), only on door-control
+      devices that hold the person (or are about to). Attendance-mode devices cannot enforce dates and get
+      nothing. `public.queue_validity_backfill(device)` (owner only) queues the window for everyone MyFitDesk
+      put on a device, one time, for people created before 0132; asking twice merges.
+    - **A member with no membership is refused at the door from the moment they are created.** That is the
+      strict rule, and it changes the earlier test flow: enrolling someone with no plan no longer lets them in.
+    - **Known limits:** the device keeps one window per person, so two terms with a gap between them (for
+      example two groups) leave the gap open; a UPI renewal creates its term only when the payment is
+      confirmed, so the door moves then; nothing re-sends the window at midnight (the device enforces the dates
+      it was given); a failed update leaves the device on the older window until the next change or a backfill;
+      the row blanks any card number, so card assignment will need to carry `CardNo` when it is built.
+    - **Tests:** `node scripts/test-biometric-enrollment-db.mjs` (92) now has 9 checks for 0132: the window for
+      no history, current, paid in advance, last day, ended yesterday, future start, frozen, cancelled/expired/
+      deleted; the date format and hostile names; creation with the window; sell, renew in advance, merge,
+      in-flight, freeze, unfreeze, cancel, rollback delete; a term before the person exists; IDs it must not
+      touch; the retry and 30-day wait; closed functions and the backfill. Mutation-tested: excluding the last
+      day, letting a frozen term in, and dropping the start date each fail the suite.
+    - **Apply:** paste `supabase/apply/0132_combined.sql` in the SQL Editor of dev (then prod when 0121-0131 are
+      there), then `supabase/apply/0132_verify.sql` (one PASS/FAIL table). Then, as the owner, run the backfill
+      once for the test device: `select public.queue_validity_backfill('<device id>')`. Real members such as `145`
+      (an ID from the device, not allocated by MyFitDesk) are never touched. Not yet run against the real dev
+      database or the device through the relay.
 - **Test users on the device (register, cleanup list).** Rule: test PINs are a serial,
   never random. Take the highest PIN in this table plus 1, and add the new row here
   *before* running the script. Real users are far below 9900; the app refuses deletes for
@@ -971,6 +1029,9 @@ above for the exact command strings and the traps.
   | 9991, 9992 | AC mode, 2026-10-25: created with `DATA UPDATE user` + `userauthorize` (group 1) for the remote-enrol tests; remote enrol answered `0` but kept no face (the hand-back did not exist yet) | delete on device |
   | 9993 | AC mode, 2026-10-25: remote enrol, then the template handed back with `DATA UPDATE biodata` by a probe script | **deleted** 2026-10-25 12:58 with the owner's agreement, so the same face could be enrolled on 9994 without a duplicate refusal |
   | 9994 | AC mode, 2026-10-25: created, authorized and face-enrolled remotely through the real relay code; **holds the owner's working face (verified `event=3`)** | keep; do not delete without telling the owner it takes the face with it |
+  | 9989 (update) | holds a fingerprint (same finger as `ZZ84748A`); name rewritten to `FingerTest2` and dates tested 2026-10-25, back to 0/0 | delete on device |
+  | ZZ84748A | letter-ID test user (ZZ-shape allowed by the probe), **holds the owner's fingerprint** (remote capture + `templatev10` hand-back); date tests 2026-10-25, back to 0/0; name `FingerTest` | keep; do not delete without telling the owner it takes the fingerprint with it |
+  | ZZ12A, ZZ123A, ZZ1234A, 99000001 | letter/long-ID tests, no biometric | delete on device |
   **Next free test PIN: 9995.**
 - Legal review of the privacy policy, gym terms and member notice before
   Phase 4.

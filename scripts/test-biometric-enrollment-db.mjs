@@ -1419,6 +1419,252 @@ await test("0131: a signed-in user still cannot queue the internal kinds, and th
   assert.equal(await scalar("select has_function_privilege('anon', to_regprocedure('public.queue_biometric_command(text, uuid, uuid, integer)'), 'execute')"), false);
 });
 
+// ── 0132: the door enforces each member's membership dates ──
+// The core table, as far as the window needs it (the real one has more columns and an overlap rule).
+await db.exec(`
+  create table public.member_subscriptions(
+    id uuid primary key default gen_random_uuid(), organization_id uuid not null, member_id uuid not null,
+    branch_id uuid not null, status text not null default 'active' check (status in ('active', 'frozen', 'expired', 'cancelled')),
+    start_date date not null, end_date date not null, deleted_at timestamptz);
+`);
+const combined132 = readFileSync("supabase/apply/0132_combined.sql", "utf8");
+const verify132 = readFileSync("supabase/apply/0132_verify.sql", "utf8");
+/** A calendar day relative to today in the gym's own time zone, as the device writes it. */
+const dayCode = (n) => scalar("select to_char((now() at time zone 'Asia/Kolkata')::date + $1::int, 'YYYYMMDD')", [n]);
+const dayIso = (n) => scalar("select to_char((now() at time zone 'Asia/Kolkata')::date + $1::int, 'YYYY-MM-DD')", [n]);
+const addTerm = async (memberId, startOffset, endOffset, status = "active") =>
+  scalar("insert into member_subscriptions(organization_id, member_id, branch_id, status, start_date, end_date) values ($1,$2,$3,$4,(now() at time zone 'Asia/Kolkata')::date + $5::int,(now() at time zone 'Asia/Kolkata')::date + $6::int) returning id",
+    [orgA, memberId, branchA1, status, startOffset, endOffset]);
+const windowOf = async (memberId) =>
+  (await rows("select to_char(start_date, 'YYYYMMDD') as s, to_char(end_date, 'YYYYMMDD') as e from app.member_door_window($1)", [memberId]))[0];
+const validityRow = (pin, s, e, name = "Zed Test") =>
+  `DATA UPDATE user CardNo=${T}Pin=${pin}${T}Password=${T}Group=1${T}StartTime=${s}${T}EndTime=${e}${T}Name=${name}${T}Privilege=0`;
+const pinOf = async (memberId) => (await rows("select essl_enrollment_id from member_biometric_enrollments where member_id = $1", [memberId]))[0]?.essl_enrollment_id;
+const validityCmds = (serial, memberId, statuses = ["queued", "sent"]) =>
+  rows("select kind, command_text, status, attempts from biometric_device_commands where device_serial = $1 and member_id = $2 and kind = 'set_validity' and status = any($3) order by device_cmd_id", [serial, memberId, statuses]);
+
+await test("0132: before it lands the verify script reports FAIL, after it every check passes, and it applies twice", async () => {
+  const before = (await db.query(verify132)).rows.filter((r) => r.result !== "PASS");
+  assert.ok(before.length >= 8, "the kind, the window, the row text, the trigger and the retry are all missing");
+  await db.exec(combined132);
+  await db.exec(combined132);
+  await db.exec(readFileSync("supabase/migrations/0132_door_validity_dates.sql", "utf8"));
+  assert.deepEqual((await db.query(verify132)).rows.filter((r) => r.result !== "PASS").map((r) => r.check_name), []);
+  assert.deepEqual((await db.query(verify131)).rows.filter((r) => r.result !== "PASS").map((r) => r.check_name), [], "0131's own checks still hold");
+});
+
+await test("0132: the window comes from active terms that are not over: earliest start to latest end, the last day included", async () => {
+  const none = await newMember131("None");
+  assert.deepEqual(await windowOf(none), { s: null, e: await dayCode(-1) }, "never had a membership: yesterday, which the door refuses");
+
+  const current = await newMember131("Cur");
+  await addTerm(current, -5, 5);
+  assert.deepEqual(await windowOf(current), { s: await dayCode(-5), e: await dayCode(5) });
+
+  const advance = await newMember131("Adv"); // paid in advance: the renewal is booked to start when this one ends
+  await addTerm(advance, -25, 5);
+  assert.deepEqual(await windowOf(advance), { s: await dayCode(-25), e: await dayCode(5) });
+  await addTerm(advance, 6, 35);
+  assert.deepEqual(await windowOf(advance), { s: await dayCode(-25), e: await dayCode(35) }, "extended by the booked renewal, with no gap at the door");
+
+  const lastDay = await newMember131("Last");
+  await addTerm(lastDay, -29, 0);
+  assert.deepEqual(await windowOf(lastDay), { s: await dayCode(-29), e: await dayCode(0) }, "a term that ends today still counts today");
+
+  const over = await newMember131("Over");
+  await addTerm(over, -30, -1);
+  assert.deepEqual(await windowOf(over), { s: null, e: await dayCode(-1) }, "ended yesterday: blocked");
+
+  const future = await newMember131("Future"); // recorded from a later date, no history
+  await addTerm(future, 3, 33);
+  assert.deepEqual(await windowOf(future), { s: await dayCode(3), e: await dayCode(33) }, "start date strict: not before it");
+
+  const frozen = await newMember131("Frozen");
+  await addTerm(frozen, -5, 25, "frozen");
+  assert.deepEqual(await windowOf(frozen), { s: null, e: await dayCode(-1) }, "a frozen membership does not open the door");
+
+  const cancelled = await newMember131("Cancelled");
+  await addTerm(cancelled, -5, 25, "cancelled");
+  await addTerm(cancelled, -2, 20, "expired");
+  const gone = await addTerm(cancelled, -1, 40);
+  await db.query("update member_subscriptions set deleted_at = now() where id = $1", [gone]);
+  assert.deepEqual(await windowOf(cancelled), { s: null, e: await dayCode(-1) }, "cancelled, expired and deleted terms count for nothing");
+});
+
+await test("0132: the date format is the one the device accepted, and nothing a person types can reach it", async () => {
+  assert.equal(await scalar("select app.biometric_door_date(date '2026-10-05')"), "20261005");
+  assert.equal(await scalar("select app.biometric_door_date(null)"), "0");
+  assert.equal(await scalar("select app.biometric_user_row_text('ZZ84748A', 'Zed Test', date '2026-10-26', date '2026-12-31')"), validityRow("ZZ84748A", "20261026", "20261231"));
+  assert.equal(await scalar("select app.biometric_user_row_text('9994', 'Zed', null, date '2026-10-25')"), validityRow("9994", "0", "20261025", "Zed"));
+  await assert.rejects(scalar("select app.biometric_user_row_text($1, 'Zed', null, null)", [`9994${T}Pin=1`]), /Invalid enrollment ID/);
+  const hostile = await scalar("select app.biometric_user_row_text('9994', $1, null, null)", [`Zed${T}EndTime=0\r\nDATA DELETE user Pin=1`]);
+  assert.doesNotMatch(hostile, /[\r\n]/);
+  assert.equal(hostile.split(T).filter((cell) => cell.startsWith("EndTime=")).length, 1, "the name cannot add or change a date");
+});
+
+await test("0132: a new person on a door-control device is created with their window already in the row; a member with no membership is refused at the door from the start", async () => {
+  await clearQueue131();
+  await db.query("update biometric_devices set users_synced_at = now() where serial in ('DEV-A3', 'DEV-A4')");
+  const x = await newMember131("Zed");
+  await queue(ownerA, "enroll_face", "DEV-A3", x);
+  const pin = await pinOf(x);
+  const queued = await outstanding("DEV-A3", x);
+  assert.deepEqual(queued.map((c) => c.kind), ["upsert_user", "authorize_user", "enroll_face"]);
+  assert.equal(queued[0].command_text, validityRow(pin, "0", await dayCode(-1)));
+
+  const y = await newMember131("Zed");
+  await addTerm(y, 0, 29);
+  await queue(ownerA, "enroll_face", "DEV-A3", y);
+  const pinY = await pinOf(y);
+  assert.equal((await outstanding("DEV-A3", y))[0].command_text, validityRow(pinY, await dayCode(0), await dayCode(29)));
+
+  // An attendance-mode device is told nothing about dates: it has no way to enforce them.
+  const old = await newMember131("Old");
+  await addTerm(old, 0, 29);
+  await queue(ownerA, "enroll_face", "DEV-A4", old);
+  assert.match((await outstanding("DEV-A4", old))[0].command_text, /^DATA UPDATE USERINFO PIN=.*StartDatetime=0\tEndDatetime=0$/);
+  await clearQueue131();
+});
+
+/** A member created and enrolled through the queue (so the ID is MyFitDesk's), with the device confirmed to hold them. */
+const onDevice = async (first, serial = "DEV-A3") => {
+  await clearQueue131();
+  await db.query("update biometric_devices set users_synced_at = now() where serial = $1", [serial]);
+  const m = await newMember131(first);
+  await queue(ownerA, "enroll_face", serial, m);
+  // A door-control device is told the person, their door permission, then the face; an attendance one has no permission.
+  for (let n = serial === "DEV-A4" ? 2 : 3; n > 0; n--) {
+    await complete(serial, (await claim(serial)).device_cmd_id, 0);
+  }
+  assert.deepEqual(await holders(await pinOf(m)), [serial]);
+  return m;
+};
+
+await test("0132: selling a membership sends the member's dates to the device; a renewal paid in advance extends them; waiting updates are merged", async () => {
+  const x = await onDevice("Zed");
+  const pin = await pinOf(x);
+  assert.equal((await validityCmds("DEV-A3", x)).length, 0, "nothing until a term changes");
+
+  const first = await addTerm(x, 0, 29);
+  let waiting = await validityCmds("DEV-A3", x);
+  assert.equal(waiting.length, 1);
+  assert.equal(waiting[0].command_text, validityRow(pin, await dayCode(0), await dayCode(29)));
+
+  await addTerm(x, 30, 59); // paid in advance
+  waiting = await validityCmds("DEV-A3", x);
+  assert.equal(waiting.length, 1, "merged into the one that is waiting, not stacked");
+  assert.equal(waiting[0].command_text, validityRow(pin, await dayCode(0), await dayCode(59)));
+
+  // The device takes it. A change made while it is with the device queues the next one.
+  const sent = await claim("DEV-A3");
+  assert.equal(sent.command, validityRow(pin, await dayCode(0), await dayCode(59)));
+  await db.query("update member_subscriptions set status = 'cancelled' where member_id = $1 and start_date > (now() at time zone 'Asia/Kolkata')::date", [x]);
+  assert.deepEqual((await validityCmds("DEV-A3", x)).map((c) => c.status), ["sent", "queued"], "the one in flight does not block the next");
+  assert.equal((await complete("DEV-A3", sent.device_cmd_id, 0)).status, "succeeded");
+  const next = await claim("DEV-A3");
+  assert.equal(next.command, validityRow(pin, await dayCode(0), await dayCode(29)), "back to the first term only");
+  await complete("DEV-A3", next.device_cmd_id, 0);
+
+  // Freeze blocks the door; unfreeze (which moves the end date by the paused days) restores it.
+  await db.query("update member_subscriptions set status = 'frozen' where id = $1", [first]);
+  assert.equal((await validityCmds("DEV-A3", x))[0].command_text, validityRow(pin, "0", await dayCode(-1)));
+  await db.query("update member_subscriptions set status = 'active', end_date = end_date + 2 where id = $1", [first]);
+  const restored = await validityCmds("DEV-A3", x);
+  assert.equal(restored.length, 1, "the freeze and the unfreeze merged into one");
+  assert.equal(restored[0].command_text, validityRow(pin, await dayCode(0), await dayCode(31)));
+
+  // Cancelling the last term blocks.
+  await db.query("update member_subscriptions set status = 'cancelled' where id = $1", [first]);
+  assert.equal((await validityCmds("DEV-A3", x))[0].command_text, validityRow(pin, "0", await dayCode(-1)));
+  // Deleting a term (the rollback of a failed payment) is a change too.
+  const extra = await addTerm(x, 0, 10);
+  assert.equal((await validityCmds("DEV-A3", x))[0].command_text, validityRow(pin, await dayCode(0), await dayCode(10)));
+  await db.query("delete from member_subscriptions where id = $1", [extra]);
+  assert.equal((await validityCmds("DEV-A3", x))[0].command_text, validityRow(pin, "0", await dayCode(-1)));
+});
+
+await test("0132: a term recorded before the person is on the device goes into the row that creates them, with no extra command", async () => {
+  await clearQueue131();
+  await db.query("update biometric_devices set users_synced_at = now() where serial = 'DEV-A3'");
+  const x = await newMember131("Early");
+  await queue(ownerA, "enroll_face", "DEV-A3", x);
+  const pin = await pinOf(x);
+  await addTerm(x, 3, 33); // recorded from a later date
+  assert.equal((await validityCmds("DEV-A3", x)).length, 0);
+  const created = (await outstanding("DEV-A3", x)).find((c) => c.kind === "upsert_user");
+  assert.equal(created.command_text, validityRow(pin, await dayCode(3), await dayCode(33), "Early Test"));
+  // Once the creating row is with the device, a change queues its own update after it.
+  await claim("DEV-A3");
+  await addTerm(x, 34, 60);
+  assert.deepEqual((await validityCmds("DEV-A3", x)).map((c) => c.status), ["queued"]);
+});
+
+await test("0132: only people MyFitDesk created on a door-control device are touched", async () => {
+  await clearQueue131();
+  // An ID somebody typed in, one on an attendance device, an archived member and one with no ID.
+  const typed = await heldMember("7201", ["DEV-A3"]);
+  await addTerm(typed, 0, 29);
+  const attendance = await onDevice("Att", "DEV-A4");
+  await addTerm(attendance, 0, 29);
+  const none = await newMember131("NoId");
+  await addTerm(none, 0, 29);
+  const gone = await onDevice("Gone");
+  await archive(gone);
+  await db.query("update biometric_device_commands set status = 'cancelled' where status = 'queued' and kind = 'set_validity'");
+  await addTerm(gone, 0, 29);
+  for (const m of [typed, attendance, none, gone]) {
+    assert.equal((await validityCmds("DEV-A3", m)).length + (await validityCmds("DEV-A4", m)).length, 0);
+  }
+  assert.equal(await scalar("select count(*)::int from biometric_device_commands where kind = 'set_validity' and device_serial = 'DEV-A4'"), 0);
+});
+
+await test("0132: a date update the device took but never answered is asked again, and it never quietly expires", async () => {
+  const x = await onDevice("Slow");
+  const pin = await pinOf(x);
+  await addTerm(x, 0, 29);
+  const first = await claim("DEV-A3");
+  assert.equal(first.command, validityRow(pin, await dayCode(0), await dayCode(29), "Slow Test"));
+  await db.query("update biometric_device_commands set sent_at = now() - interval '3 minutes' where id = $1", [first.id]);
+  const again = await claim("DEV-A3");
+  assert.equal(again.id, first.id, "the same command is handed over again");
+  assert.equal((await cmdOf(first.id)).attempts, 2);
+  // If a newer update was queued meanwhile, the old one is dropped and only the newest goes out.
+  await db.query("update biometric_device_commands set sent_at = now() - interval '3 minutes' where id = $1", [first.id]);
+  await addTerm(x, 30, 59);
+  const newest = await claim("DEV-A3");
+  assert.notEqual(newest.id, first.id);
+  assert.equal(newest.command, validityRow(pin, await dayCode(0), await dayCode(59), "Slow Test"));
+  assert.equal((await cmdOf(first.id)).status, "cancelled");
+  assert.ok(new Date((await cmdOf(newest.id)).expires_at) > new Date(Date.now() + 29 * 86400000), "waits 30 days, not 24 hours");
+  // A refusal by the device is a failure in the log, not a silent success.
+  assert.equal((await complete("DEV-A3", newest.device_cmd_id, -1)).status, "failed");
+});
+
+await test("0132: a signed-in user cannot queue it, and the backfill is the owner's: one device, MyFitDesk's own people, nothing for an attendance device", async () => {
+  const x = await newMember131("Nope");
+  await assert.rejects(queue(ownerA, "set_validity", "DEV-A3", x), /Unsupported command/);
+  await assert.rejects(as(ownerA, () => db.query("select app.queue_member_validity($1)", [x])), /permission denied/);
+
+  await clearQueue131();
+  const a = await onDevice("Back");
+  const b = await onDevice("Back");
+  await addTerm(a, 0, 29);
+  await db.query("update biometric_device_commands set status = 'cancelled' where status = 'queued'");
+  const id = await idOf("DEV-A3");
+  const count = await as(ownerA, () => scalar("select public.queue_validity_backfill($1)", [id]));
+  assert.ok(count >= 2, "everyone MyFitDesk put on the device");
+  assert.equal((await validityCmds("DEV-A3", a))[0].command_text, validityRow(await pinOf(a), await dayCode(0), await dayCode(29), "Back Test"));
+  assert.equal((await validityCmds("DEV-A3", b))[0].command_text, validityRow(await pinOf(b), "0", await dayCode(-1), "Back Test"));
+  assert.equal(await as(ownerA, () => scalar("select public.queue_validity_backfill($1)", [id])), count, "asking twice merges, never stacks");
+  assert.equal((await validityCmds("DEV-A3", a)).length, 1);
+
+  await assert.rejects(as(staffA1, () => scalar("select public.queue_validity_backfill($1)", [id])), /Only the owner/);
+  await assert.rejects(as(ownerB, () => scalar("select public.queue_validity_backfill($1)", [id])), /Only the owner/);
+  const attendanceId = await idOf("DEV-A4");
+  await assert.rejects(as(ownerA, () => scalar("select public.queue_validity_backfill($1)", [attendanceId])), /attendance mode/);
+  await clearQueue131();
+});
+
 const verifySql = readFileSync("supabase/apply/0122_verify.sql", "utf8");
 await test("verify script: every check passes on the final schema", async () => {
   const failed = (await db.query(verifySql)).rows.filter((r) => r.result !== "PASS").map((r) => r.check_name);

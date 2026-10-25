@@ -2365,7 +2365,8 @@ export type Database = {
             | "enroll_fingerprint"
             | "delete_user"
             | "authorize_user"
-            | "delete_authorization";
+            | "delete_authorization"
+            | "set_validity";
           enrollment_id: string | null;
           member_id: string | null;
           command_text: string;
@@ -2505,6 +2506,7 @@ export type Database = {
         Args: { p_kind: string; p_device_id: string; p_member_id?: string | null; p_finger_id?: number };
         Returns: string;
       };
+      queue_validity_backfill: { Args: { p_device_id: string }; Returns: number };
       cancel_biometric_command: { Args: { p_command_id: string }; Returns: undefined };
       list_member_devices: {
         Args: { p_member_id: string };
