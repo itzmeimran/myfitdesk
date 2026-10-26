@@ -17,7 +17,7 @@ full hardware acceptance testing remain a separate stage after the priority fixe
 | 3. Complete read-before-write and inventory guards | Completed — 0135 on dev; receiver changes pushed to dev | Pending |
 | 4. Confirm installation and recover enrollment/replacement attempts | Completed — 0136 on dev; app and relay deployed | Pending |
 | 5. Membership validity coverage and reconciliation | Completed — 0137 on dev; app pushed to dev | Pending; sparse date writes gated on preservation checks |
-| 6. Safe deletion and branch/device lifecycle | Implementation completed — 0138 applied to dev; app delivery in progress | Pending; physical removal gated on scope/preservation checks |
+| 6. Safe deletion and branch/device lifecycle | Implementation completed — 0138 applied to dev; app pushed and Ready | Pending; physical removal gated on scope/preservation checks |
 
 **Priority 2 (0134):** `biometric_device_enrollments` binds a person to one device/PIN
 and carries the face/fingerprint/card states for that device. The preferred gym ID
@@ -116,11 +116,13 @@ passed. Physical `delete_user` and `delete_authorization` dispatch require an
 explicit acceptance record for the device's exact firmware. The migration does not
 enable either capability. Before a removal, the device must have a fresh, complete,
 counted inventory; the command must target the confirmed device/PIN identity and
-match the fixed command text. The service privately records the full before set and
-the expected set with only the target removed. Sending the command invalidates the
-inventory. No subsequent mutation is dispatched until a complete post-removal read
-proves the result, including when the acknowledgement is lost. An unexpected change
-quarantines writes on that device without stopping other devices or gyms.
+match the fixed command text. For `delete_user`, the service privately records the
+full before set and the expected set with only the target removed. Sending that
+command invalidates the inventory. No subsequent mutation is dispatched until a
+complete post-removal read proves the user-list result, including when the
+acknowledgement is lost. An unexpected change quarantines writes on that device
+without stopping other devices or gyms. A `delete_authorization` leaves the user
+row in place; its permission effect requires a physical door-access check.
 
 Archive cleanup uses confirmed device identities with bounded retries and no
 branch-wide fallback. A restored member can reuse their reserved PIN after a
@@ -145,6 +147,16 @@ device. Staff offboarding and unmanaged device users are separate open cases.
 
 Ten isolated Postgres removal invariants, TypeScript and targeted lint passed.
 These checks do not replace the hardware acceptance stage.
+
+**Dev landing check, 2026-10-26:** commit `3c25d8a` reached `origin/dev`;
+its Vercel commit status succeeded, and `dev.myfitdesk.app` resolved to a Ready
+deployment created at 14:50 IST. The relay remained on version
+`f94c2f0c-43eb-4ebe-a28e-294a39e0b959`. Dev Supabase
+`pgedlnxuuelmtpmbkdwm` passed the combined 0133–0138 read-only structural check
+(70/70). At 14:54 IST a read-only device inventory completed with 7 expected,
+7 received and 7 distinct persisted IDs. This confirms the count and persistence
+path for that read, not credential preservation or physical access. Four validity
+updates were queued; both exact-firmware capability gates remained closed.
 
 ### Owner's implementation and acceptance sequence (confirmed 2026-10-26)
 
