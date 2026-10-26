@@ -1,7 +1,7 @@
 import { createServiceClient } from "@/core/db/service-client";
 import { memberAvatarKey, uploadMemberAvatar } from "@/core/storage/avatar-storage";
 import { processAvatarImage } from "@/core/storage/process-avatar-image";
-import { handleAdmsRequest, type AdmsDb } from "@/features/smart-access/adms-receiver";
+import { handleTrustedAdmsRequest, type TrustedAdmsDb } from "@/features/smart-access/adms-gateway";
 
 /**
  * eSSL / ZKTeco ADMS push receiver (Smart Access). The protocol, the trust
@@ -13,9 +13,21 @@ import { handleAdmsRequest, type AdmsDb } from "@/features/smart-access/adms-rec
  * session or auth work runs, and it is not wrapped in withApiMonitoring.
  */
 
-function serviceDb(): AdmsDb {
+function serviceDb(): TrustedAdmsDb {
   const supabase = createServiceClient();
   return {
+    async acceptRelayRequest(serial, nonce, sentAt) {
+      const { data, error } = await supabase.rpc("accept_biometric_relay_request", {
+        p_serial: serial, p_nonce: nonce, p_sent_at: sentAt,
+      });
+      if (error) throw new Error("Device request admission failed");
+      return data;
+    },
+    async authorizeHandback(serial, pin) {
+      const { data, error } = await supabase.rpc("authorize_biometric_handback", { p_serial: serial, p_pin: pin });
+      if (error) throw new Error("Device enrollment authorization failed");
+      return data;
+    },
     async checkin(serial, firmware, advanceCoverage) {
       const { data, error } = await supabase.rpc("biometric_device_checkin", {
         p_serial: serial,
@@ -63,7 +75,7 @@ function serviceDb(): AdmsDb {
       const { error } = await supabase.rpc("biometric_note_device_ids", { p_serial: serial, p_pins: pins, p_source: source });
       if (error) throw new Error(error.message);
     },
-    async saveFacePhoto(integrationId, pin, jpeg) {
+    async saveFacePhoto(integrationId, pin, jpeg, serial) {
       // The ledger names the person and the gym; nothing in the request does.
       const { data: holder, error: holderError } = await supabase
         .from("biometric_enrollment_ids")
@@ -81,6 +93,7 @@ function serviceDb(): AdmsDb {
         .from("biometric_device_commands")
         .select("id")
         .eq("integration_id", integrationId)
+        .eq("device_serial", serial.toUpperCase())
         .eq("enrollment_id", pin)
         .eq("kind", "enroll_face")
         .in("status", ["sent", "succeeded"])
@@ -132,7 +145,7 @@ function serviceDb(): AdmsDb {
 }
 
 function handle(request: Request) {
-  return handleAdmsRequest(request, serviceDb());
+  return handleTrustedAdmsRequest(request, process.env.ESSL_RELAY_SECRET, serviceDb);
 }
 
 export const GET = handle;

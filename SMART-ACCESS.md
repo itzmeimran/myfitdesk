@@ -3,6 +3,52 @@
 Optional premium module: eSSL enrollment-ID mapping, member attendance, an
 activation workflow, and the groundwork for eSSL sync. Built 2026-10-11.
 
+## Current dev work — 2026-10-26
+
+The dev audit is `docs/smart-access-dev-audit-2026-10-26.md`. It supersedes the older
+open-work lists where later implementation exists: 0121–0132 are present on dev;
+AC commands and subscription-driven membership dates are implemented. Production
+rollout is deferred until development and dev acceptance tests are complete.
+
+**Priority 1 — device-facing security (0133):** applied to dev on 2026-10-26,
+verified 7/7 PASS. App/relay deployment and live connection verification are in progress.
+- The relay requires an exact serial/public-IP pair in `DEVICE_NETWORK_ALLOWLIST`
+  (a JSON secret), rejects Worker subrequests and applies a per-serial edge rate limit.
+  Unknown devices do not allocate Durable Objects or reach the app. IP changes must
+  be approved and updated; addresses are never learned from incoming traffic.
+- Every forwarded request is HMAC-signed with the dedicated `ESSL_RELAY_SECRET`.
+  The signature binds method, full path/query, body digest, timestamp, nonce and
+  hand-back PIN. The app rejects unsigned/stale/modified requests before creating
+  its service client. Missing configuration fails closed.
+- Migration `0133_secure_essl_relay.sql` stores short-lived nonces in a private
+  RLS-protected `app` table. A service-only RPC rejects replay, inactive/unlinked
+  devices, and more than 240 forwarded requests per device per minute. Nonces are
+  pruned after five minutes. No secret, photo or template is stored there.
+- A captured face is handed back only after the app authorizes the exact recent
+  sent/succeeded face-enrollment command for that device, PIN and current member.
+  Authorization is single-use. No authorization or an app outage means no template
+  write. The avatar hook also checks the originating device.
+- The device network rule is **network admission, not cryptographic device identity**.
+  This firmware has no demonstrated per-device secret transport and does not verify
+  the server certificate. Devices behind the same trusted public IP are not isolated
+  cryptographically. A stronger device identity needs a supported firmware mechanism
+  or a trusted local gateway/VPN. The HMAC authenticates the relay-to-app leg.
+- Priority 2 (device-specific member/PIN identity) and priority 4 (confirmed template
+  installation before “Enrolled”) remain open. Single-use hand-back authorization
+  does not prove the device installed the credential.
+
+Deploy order: apply 0133 to **dev** and run `supabase/apply/0133_verify.sql`; provision
+the same new HMAC key in the dev app and relay; set the relay's network allow-list;
+deploy the app on `dev`, then the relay. Reconnect the test device and verify fresh
+dev check-ins plus rejection of unsigned requests. These settings must stay dev-only.
+Never roll back by reopening unsigned `/iclock`; keep requests rejected while fixing
+configuration, or deploy the app and relay together with a retained valid key.
+
+Connection: on the test device set **Domain Name ON**, server `push.myfitdesk.app`.
+`192.168.29.53` is the laptop address and only applies while a deliberate local test
+listener is running. The relay provides the logs and dev database evidence for
+end-to-end checks without routing through that laptop.
+
 - Gym side (this repo): migration `0113_smart_access.sql`, `src/features/smart-access/`,
   `/dashboard/smart-access`, Add/Edit Member, Member Details, `/api/webhooks/essl`,
   `/api/integrations/essl/sync{,/member,/status}`.

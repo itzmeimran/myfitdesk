@@ -1679,4 +1679,69 @@ await test("verify script: reports FAIL for what is missing, instead of erroring
   assert.ok(result.every((r) => r.result === "FAIL"));
 });
 
+// ── 0133: only trusted relay traffic and matching enrollment attempts are admitted ──
+const migration133 = readFileSync("supabase/migrations/0133_secure_essl_relay.sql", "utf8");
+await db.exec(migration133);
+await db.exec(migration133);
+const admit = (serial, nonce = crypto.randomUUID(), sentAt = new Date().toISOString()) =>
+  asService(() => scalar("select public.accept_biometric_relay_request($1,$2,$3)", [serial, nonce, sentAt]));
+const handback = (serial, pin) => asService(() => scalar("select public.authorize_biometric_handback($1,$2)", [serial, pin]));
+
+await test("0133: signed-in clients cannot admit requests, authorize template writes or read nonces", async () => {
+  await assert.rejects(as(ownerA, () => scalar("select public.accept_biometric_relay_request('DEV-A3',gen_random_uuid(),now())")), /permission denied/);
+  await assert.rejects(as(ownerA, () => scalar("select public.authorize_biometric_handback('DEV-A3','1')")), /permission denied/);
+  await assert.rejects(as(ownerA, () => rows("select * from app.biometric_relay_requests")), /permission denied/);
+  assert.equal(await scalar("select has_function_privilege('anon','public.authorize_biometric_handback(text,text)','execute')"), false);
+});
+await test("0133: active device requests are admitted once; replay, old/future envelopes and unknown or disabled devices are rejected", async () => {
+  const nonce = crypto.randomUUID();
+  assert.equal(await admit("DEV-A3", nonce), "accepted");
+  assert.equal(await admit("DEV-A3", nonce), "replay");
+  for (const offset of [-61_000,61_000]) assert.equal(await admit("DEV-A3", crypto.randomUUID(), new Date(Date.now()+offset).toISOString()), "stale");
+  assert.equal(await admit("UNKNOWN"), "inactive");
+  await db.query("update biometric_devices set status='disabled' where serial='DEV-A3'");
+  assert.equal(await admit("DEV-A3"), "inactive");
+  await db.query("update biometric_devices set status='active' where serial='DEV-A3'");
+});
+await test("0133: the origin enforces a per-device rate limit and keeps replay memory longer than the signature lifetime", async () => {
+  await db.exec("delete from app.biometric_relay_requests");
+  await db.exec("insert into app.biometric_relay_requests(nonce,device_serial) select gen_random_uuid(),'DEV-A3' from generate_series(1,240)");
+  assert.equal(await admit("DEV-A3"), "rate_limited");
+  assert.equal(await admit("DEV-A4"), "accepted", "another device has its own budget");
+  await db.exec("update app.biometric_relay_requests set received_at=now()-interval '6 minutes' where device_serial='DEV-A3'");
+  assert.equal(await admit("DEV-A3"), "accepted");
+  assert.equal(await scalar("select count(*)::int from app.biometric_relay_requests where received_at<now()-interval '5 minutes'"), 0);
+});
+await test("0133: hand-back requires the exact device/PIN of a recent member face capture and is single-use", async () => {
+  await clearQueue131();
+  const member = await newMember131("Secure");
+  await queue(ownerA,"enroll_face","DEV-A3",member);
+  const pin = await pinOf(member);
+  assert.equal(await handback("DEV-A3",pin),null,"not yet delivered");
+  let next = await claim("DEV-A3"); await complete("DEV-A3",next.device_cmd_id,0);
+  next = await claim("DEV-A3"); await complete("DEV-A3",next.device_cmd_id,0);
+  next = await claim("DEV-A3");
+  assert.equal(await handback("DEV-A4",pin),null,"wrong device");
+  assert.equal(await handback("DEV-A3","WRONGPIN"),null,"wrong PIN");
+  assert.equal(await handback("DEV-A3",pin),next.id);
+  assert.equal(await handback("DEV-A3",pin),null,"not reusable");
+  await complete("DEV-A3",next.device_cmd_id,0);
+});
+await test("0133: failed, old and archived-member captures cannot authorize hand-back", async () => {
+  await clearQueue131();
+  const member = await newMember131("Denied");
+  await queue(ownerA,"enroll_face","DEV-A3",member);
+  const pin = await pinOf(member);
+  let next = await claim("DEV-A3"); await complete("DEV-A3",next.device_cmd_id,0);
+  next = await claim("DEV-A3"); await complete("DEV-A3",next.device_cmd_id,0);
+  next = await claim("DEV-A3");
+  await db.query("update biometric_device_commands set sent_at=now()-interval '11 minutes' where id=$1",[next.id]);
+  assert.equal(await handback("DEV-A3",pin),null);
+  await db.query("update biometric_device_commands set sent_at=now(),status='failed' where id=$1",[next.id]);
+  assert.equal(await handback("DEV-A3",pin),null);
+  await db.query("update biometric_device_commands set status='succeeded' where id=$1",[next.id]);
+  await archive(member);
+  assert.equal(await handback("DEV-A3",pin),null);
+});
+
 console.log(`\n${checks} checks passed`);

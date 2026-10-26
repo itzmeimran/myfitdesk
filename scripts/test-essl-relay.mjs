@@ -14,7 +14,15 @@ async function test(name, run) {
 
 const SN = "NYU7252101091";
 const DEVICE = "http://push.myfitdesk.app";
-const ENV = { UPSTREAM_ORIGIN: "https://www.myfitdesk.app/" };
+const ENV = {
+  UPSTREAM_ORIGIN: "https://www.myfitdesk.app/",
+  ESSL_RELAY_SECRET: "test-relay-key-with-at-least-32-characters",
+  DEVICE_NETWORK_ALLOWLIST: JSON.stringify(Object.fromEntries(
+    [SN, "DEVICE-A", "DEVICE-B", "DEVICE-ABC", "DEVICE-5", "DEVICE-NAN", "DEVICE-0", "OTHER00000001"]
+      .map((serial) => [serial, ["203.0.113.7"]]),
+  )),
+  DEVICE_RATE_LIMITER: { limit: async () => ({ success: true }) },
+};
 const ATTLOG = "9001\t2026-10-21 18:37:21\t255\t15\t0\t0\t0\t0\t0\t0\t\n";
 
 /** A fetch stand-in that records calls and replies with `reply` (a Response, or a function returning one, or throwing). */
@@ -22,7 +30,13 @@ function fakeFetch(reply = () => new Response("OK", { status: 200 })) {
   const calls = [];
   const impl = async (url, init) => {
     calls.push({ url, init });
-    return typeof reply === "function" ? reply(url, init) : reply;
+    const response = await (typeof reply === "function" ? reply(url, init) : reply);
+    // Simulate the app authorizing the exact outstanding face attempt. Negative cases below
+    // return failures or omit authorization deliberately.
+    if (response.ok && init.headers?.["x-essl-handback-pin"]) {
+      response.headers.set("x-essl-handback-authorized", init.headers["x-essl-handback-pin"]);
+    }
+    return response;
   };
   return { calls, impl };
 }
@@ -652,12 +666,11 @@ await test("hand-back: held for the right device only, in memory only, and nothi
   }
 });
 
-await test("hand-back: with no desk nothing can be held, but the template still never goes upstream", async () => {
+await test("hand-back: with no desk nothing can be held or authorized", async () => {
   const upstream = fakeFetch(() => new Response("OK"));
   const res = await relay(bioUpload(), ENV, upstream.impl);
   assert.equal(await res.text(), "OK");
-  assert.equal(upstream.calls.length, 1);
-  assert.ok(!upstream.calls[0].init.body.includes(TMP));
+  assert.equal(upstream.calls.length, 0);
 });
 
 await test("hand-back: an app that is down never makes the device resend the face", async () => {
@@ -667,7 +680,35 @@ await test("hand-back: an app that is down never makes the device resend the fac
   const res = await relay(bioUpload(), env, down.impl);
   assert.equal(res.status, 200);
   fd.clock.now += 3000;
-  assert.match(await (await relay(poll(), env, down.impl)).text(), HANDBACK(), "and the face is still handed back");
+  assert.doesNotMatch(await (await relay(poll(), env, down.impl)).text(), /DATA UPDATE biodata/, "no authorization, no template installation");
+});
+
+await test("security: unknown serials and wrong/missing network addresses are rejected before creating a desk or forwarding", async () => {
+  for (const [serial, ip] of [["UNKNOWN", "203.0.113.7"], [SN, "203.0.113.8"], [SN, ""]]) {
+    const upstream = fakeFetch(); let addressed = false;
+    const env = { ...ENV, DESK: { idFromName() { addressed = true; throw Error("must not run"); } } };
+    const res = await relay(deviceRequest(`/iclock/getrequest?SN=${serial}`, { headers: { "cf-connecting-ip": ip } }), env, upstream.impl);
+    assert.equal(res.status,403); assert.equal(addressed,false); assert.equal(upstream.calls.length,0);
+  }
+  assert.equal((await relay(deviceRequest(`/iclock/getrequest?SN=${SN}`, { headers: { "cf-worker":"same-zone.example" } }),ENV,fakeFetch().impl)).status,403);
+});
+await test("security: missing configuration, rate limiting and limiter outages fail closed", async () => {
+  for (const missing of ["ESSL_RELAY_SECRET","DEVICE_NETWORK_ALLOWLIST","DEVICE_RATE_LIMITER"]) {
+    const env = { ...ENV, [missing]:undefined };
+    assert.equal((await relay(poll(),env,fakeFetch().impl)).status,503);
+  }
+  const upstream = fakeFetch();
+  assert.equal((await relay(poll(),{...ENV,DEVICE_RATE_LIMITER:{limit:async()=>({success:false})}},upstream.impl)).status,429);
+  assert.equal((await relay(poll(),{...ENV,DEVICE_RATE_LIMITER:{limit:async()=>{throw Error("offline");}}},upstream.impl)).status,503);
+  assert.equal(upstream.calls.length,0);
+});
+await test("security: a successful upstream without explicit authorization, or a mismatched PIN, cannot install a template", async () => {
+  for (const pin of [null,"other-pin"]) {
+    const fd = frontDesk(); const env = DESK_ENV(fd.namespace);
+    const upstream = async () => new Response("OK",{headers:pin?{"x-essl-handback-authorized":pin}:{}});
+    await relay(bioUpload(),env,upstream);
+    assert.doesNotMatch(await (await relay(poll(),env,upstream)).text(),/DATA UPDATE biodata/);
+  }
 });
 
 console.log(`\n${checks} eSSL relay checks passed`);

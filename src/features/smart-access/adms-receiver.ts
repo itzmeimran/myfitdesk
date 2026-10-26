@@ -77,7 +77,7 @@ export type AdmsDb = {
    * only when MyFitDesk asked for that face and the member has no picture. Throws when the
    * database or storage cannot be reached.
    */
-  saveFacePhoto(integrationId: string, pin: string, jpeg: Buffer): Promise<"saved" | "skipped">;
+  saveFacePhoto(integrationId: string, pin: string, jpeg: Buffer, serial: string): Promise<"saved" | "skipped">;
 };
 
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -163,7 +163,9 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
         if (device.linked && device.active) {
           let saved = 0;
           for (const photo of photos) {
-            if ((await db.saveFacePhoto(device.integrationId, photo.pin, photo.jpeg)) === "saved") saved++;
+            const expectedPin = request.headers.get("x-essl-handback-pin");
+            if (expectedPin && photo.pin !== expectedPin) continue;
+            if ((await db.saveFacePhoto(device.integrationId, photo.pin, photo.jpeg, serial)) === "saved") saved++;
           }
           entry.facePhotosSaved = saved;
         }

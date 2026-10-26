@@ -22,10 +22,19 @@ class_name = "DeviceDesk"
 tag = "v1"
 new_sqlite_classes = ["DeviceDesk"]
 
+# Applied before any Durable Object is addressed. The app also enforces a strict global limit.
+[[ratelimits]]
+name = "DEVICE_RATE_LIMITER"
+namespace_id = "13301"
+simple = { limit = 240, period = 60 }
+
 [vars]
 # The /iclock receiver is on dev only until it is merged to main; switch to
 # "https://www.myfitdesk.app" then and delete the bypass secret.
 UPSTREAM_ORIGIN = "https://dev.myfitdesk.app"
+# Required secrets (missing values reject traffic): ESSL_RELAY_SECRET and DEVICE_NETWORK_ALLOWLIST.
+# The allow-list is JSON: {"LINKED_SERIAL":["203.0.113.7"]}. Store it with `wrangler secret put`.
+# Set the same ESSL_RELAY_SECRET in the dev app. Deploy migration 0133 before enabling the gate.
 # The longest an idle check-in is held open. Each device starts at 10 s and grows towards this
 # while it keeps waiting, and shrinks if it gives up. Set to "0" to answer every check-in at once.
 HOLD_SECONDS = "30"

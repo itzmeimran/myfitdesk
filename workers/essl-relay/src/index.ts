@@ -12,6 +12,7 @@ import {
   withoutTemplate,
 } from "../../../src/features/smart-access/adms-protocol";
 import { DeviceDesk, deskClient, type Desk } from "./desk";
+import { AdmsBodyError, deviceNetworkAllowed, readAdmsBody, signRelayRequest } from "../../../src/features/smart-access/adms-security";
 
 export { DeviceDesk };
 
@@ -60,6 +61,11 @@ export type Env = {
   POLL_DELAY_SECONDS?: string;
   /** "off" is the kill switch: the desk is ignored, every check-in is forwarded and the app asks for 60 s again. */
   FRONT_DESK?: string;
+  /** JSON object mapping linked serials to exact trusted public IP addresses. No automatic learning. */
+  DEVICE_NETWORK_ALLOWLIST?: string;
+  /** Dedicated HMAC key, shared with the app's ESSL_RELAY_SECRET. */
+  ESSL_RELAY_SECRET?: string;
+  DEVICE_RATE_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 };
 
 /** The desk for this request, or null when there is none or it has been switched off. */
@@ -126,33 +132,37 @@ export async function signal(request: Request, env: Env, desk: Desk | null = des
  * template is held in the desk's memory for the device's next check-in and handed back as a
  * `DATA UPDATE biodata` command, and never travels on: the app only gets the upload with the
  * template cut out (the photo is still in it, for the member's profile picture). The device is
- * told OK either way; if the hand-back is lost the enrolment is simply repeated.
+ * told OK either way; only a recent matching enrollment authorized by the app is handed back.
+ * A missing authorization or lost hand-back requires another enrollment attempt.
  */
 async function bioDataUpload(request: Request, url: URL, env: Env, fetchImpl: typeof fetch, desk: Desk | null, serial: string): Promise<Response> {
-  const raw = await request.text();
-  if (raw.length > MAX_BODY_BYTES) return text("Payload Too Large", 413);
+  const raw = await readAdmsBody(request);
   const bio = parseBioDataUpload(raw);
-  if (bio && desk) {
-    try {
-      await desk.putHandback(serial, `C:${relayCommandId(Date.now())}:${bioHandbackCommand(bio)}\n`);
-    } catch {
-      // Nothing to hold it in: the device keeps no face, and the enrolment has to be repeated.
-    }
-  }
+  if (!bio || !desk) return text("OK");
   try {
-    const headers: Record<string, string> = { "x-essl-relay": "1" };
+    const upstreamUrl = `${env.UPSTREAM_ORIGIN.replace(/\/+$/, "")}${url.pathname}${url.search}`;
+    const body = withoutTemplate(raw);
+    const headers: Record<string, string> = {
+      ...await signRelayRequest(upstreamUrl, "POST", body, env.ESSL_RELAY_SECRET!, bio.pin),
+      "x-essl-relay": "1",
+    };
     const contentType = request.headers.get("content-type");
     if (contentType) headers["content-type"] = contentType;
     if (env.VERCEL_PROTECTION_BYPASS) headers["x-vercel-protection-bypass"] = env.VERCEL_PROTECTION_BYPASS;
-    await fetchImpl(`${env.UPSTREAM_ORIGIN.replace(/\/+$/, "")}${url.pathname}${url.search}`, {
+    const authorized = await fetchImpl(upstreamUrl, {
       method: "POST",
       headers,
-      body: withoutTemplate(raw),
+      body,
       redirect: "manual",
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
+    // The app checks an active device and an exact, recent, one-use enrollment attempt. A
+    // failed request must never cause the relay to install a caller-supplied template.
+    if (authorized.ok && authorized.headers.get("x-essl-handback-authorized") === bio.pin) {
+      await desk.putHandback(serial, `C:${relayCommandId(Date.now())}:${bioHandbackCommand(bio)}\n`);
+    }
   } catch {
-    // The photo is a nicety; the device is not made to resend a face for it.
+    // A failed authorization never installs the template. The device is not made to resend it.
   }
   return text("OK");
 }
@@ -168,12 +178,24 @@ export async function relay(
   if (endpoint === null) return text("Not Found", 404);
   if (request.method !== "GET" && request.method !== "POST") return text("Method Not Allowed", 405);
 
-  const serial = url.searchParams.get("SN") ?? url.searchParams.get("sn") ?? "";
+  const serial = (url.searchParams.get("SN") ?? url.searchParams.get("sn") ?? "").toUpperCase();
   if (!SERIAL_PATTERN.test(serial)) return text("Bad Request", 400);
   if (Number(request.headers.get("content-length") ?? "0") > MAX_BODY_BYTES) return text("Payload Too Large", 413);
 
+  if (!env.ESSL_RELAY_SECRET || env.ESSL_RELAY_SECRET.length < 32 || !env.DEVICE_RATE_LIMITER
+    || !env.DEVICE_NETWORK_ALLOWLIST) return text("Relay unavailable", 503);
+  if (!deviceNetworkAllowed(env.DEVICE_NETWORK_ALLOWLIST, serial, request.headers.get("cf-connecting-ip"))) {
+    return text("Forbidden", 403);
+  }
+  // Same-zone Worker subrequests can rewrite x-real-ip/CF-Connecting-IP. Devices call directly.
+  if (request.headers.has("cf-worker")) return text("Forbidden", 403);
+  try {
+    if (!(await env.DEVICE_RATE_LIMITER.limit({ key: serial })).success) return text("Too Many Requests", 429);
+  } catch { return text("Relay unavailable", 503); }
+
   if (isBioDataUpload(request.method, endpoint, url.searchParams.get("type"))) {
-    return bioDataUpload(request, url, env, fetchImpl, desk, serial);
+    try { return await bioDataUpload(request, url, env, fetchImpl, desk, serial); }
+    catch (error) { return text("Invalid upload", error instanceof AdmsBodyError ? error.status : 503); }
   }
 
   const kind = classifyAdmsRequest(request.method, endpoint, admsTable(url.searchParams));
@@ -201,8 +223,9 @@ export async function relay(
     }
   }
 
-  const body = request.method === "POST" ? await request.text() : undefined;
-  if (body !== undefined && body.length > MAX_BODY_BYTES) return text("Payload Too Large", 413);
+  let body: string | undefined;
+  try { body = request.method === "POST" ? await readAdmsBody(request) : undefined; }
+  catch (error) { return text("Invalid upload", error instanceof AdmsBodyError ? error.status : 503); }
 
   // The device's report of a hand-back the relay itself gave it is the relay's to answer: the app
   // has no command with that id, and an error back would make the device report it again.
@@ -223,6 +246,7 @@ export async function relay(
   if (desk) headers["x-essl-front-desk"] = String(pollDelaySeconds(env));
 
   const origin = env.UPSTREAM_ORIGIN.replace(/\/+$/, "");
+  Object.assign(headers, await signRelayRequest(`${origin}${url.pathname}${url.search}`, request.method, body ?? "", env.ESSL_RELAY_SECRET));
   let upstream: Response;
   try {
     upstream = await fetchImpl(`${origin}${url.pathname}${url.search}`, {

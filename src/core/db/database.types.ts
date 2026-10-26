@@ -2507,6 +2507,8 @@ export type Database = {
         Returns: string;
       };
       queue_validity_backfill: { Args: { p_device_id: string }; Returns: number };
+      accept_biometric_relay_request: { Args: { p_serial: string; p_nonce: string; p_sent_at: string }; Returns: string };
+      authorize_biometric_handback: { Args: { p_serial: string; p_pin: string }; Returns: string | null };
       cancel_biometric_command: { Args: { p_command_id: string }; Returns: undefined };
       list_member_devices: {
         Args: { p_member_id: string };
