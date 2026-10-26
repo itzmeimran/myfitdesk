@@ -11,7 +11,12 @@ AC commands and subscription-driven membership dates are implemented. Production
 rollout is deferred until development and dev acceptance tests are complete.
 
 **Priority 1 — device-facing security (0133):** applied to dev on 2026-10-26,
-verified 7/7 PASS. App/relay deployment and live connection verification are in progress.
+verified 7/7 PASS. The app is deployed on `dev.myfitdesk.app` and the relay is
+deployed at `push.myfitdesk.app` (Worker version `38e2f8e4-9789-4c62-a9cc-eeaecbce2a39`).
+The real device was online after deployment (11:35:31 IST check-in), with signed
+traffic admitted by dev. Its pending user-list read completed at 11:31:29 IST.
+The allow-list is pinned to the device's observed IPv6 address, stored only in
+the relay secret; this computer's public IPv4 is not allowed for that serial.
 - The relay requires an exact serial/public-IP pair in `DEVICE_NETWORK_ALLOWLIST`
   (a JSON secret), rejects Worker subrequests and applies a per-serial edge rate limit.
   Unknown devices do not allocate Durable Objects or reach the app. IP changes must
@@ -36,6 +41,17 @@ verified 7/7 PASS. App/relay deployment and live connection verification are in 
 - Priority 2 (device-specific member/PIN identity) and priority 4 (confirmed template
   installation before “Enrolled”) remain open. Single-use hand-back authorization
   does not prove the device installed the credential.
+
+Verification: 221 focused local checks passed (97 enrollment DB, 74 receiver,
+8 gateway/security, 42 relay); TypeScript, targeted lint, the Worker bundle and
+the dev deployment passed. Live: unsigned app request 403, signed registry request
+200, replay 403, hand-back without a matching enrollment 403, and relay access
+from the computer's non-device address 403. The registry check does not claim a
+device command or manufacture a check-in. No face enrollment/deletion was started
+by this task. A positive capture/install hardware run through the new authorization
+gate remains part of the enrollment-confirmation checkpoint. Database security
+advisors were inspected; their existing project-wide warnings are outside this
+change, with none referencing 0133's new objects.
 
 Deploy order: apply 0133 to **dev** and run `supabase/apply/0133_verify.sql`; provision
 the same new HMAC key in the dev app and relay; set the relay's network allow-list;
