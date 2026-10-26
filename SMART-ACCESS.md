@@ -162,6 +162,23 @@ Review those six physical users and their local permissions before treating the
 unknown-person denial workflow as accepted. No ID or credential was altered by
 this inventory read.
 
+**Acceptance progress, 2026-10-26:** the current `dev` commit passed Vercel's
+deployment status and the canonical dev alias was Ready. The combined dev schema
+check passed 70/70 again. Focused software checks passed: seven device-identity,
+eight inventory, six installation, nine validity, ten removal, nine receiver
+security, 43 relay and 14 enrollment-panel checks. An unsigned request to the
+canonical dev receiver returned 403, as did a request from this computer's
+non-allowlisted network address to the relay. Neither request reached the device
+queue. The live counted inventory
+above is the only device interaction in this acceptance run. Face/fingerprint
+presentation, door grants and denials, card/password preservation, scoped deletion
+and offline recovery require an isolated test setup and an operator at the device;
+none is marked accepted from these software checks. Existing-user date writes and
+physical removals remain gated. AC remote fingerprint enrollment is still refused
+by the current command builder; the earlier device probe established a candidate
+`ENROLL_BIO TYPE=1`/`templatev10` path, but the application and relay do not yet
+complete that path. Its hardware workflow remains pending.
+
 ### Owner's implementation and acceptance sequence (confirmed 2026-10-26)
 
 Finish the priority fixes in order before starting the combined testing activities.
