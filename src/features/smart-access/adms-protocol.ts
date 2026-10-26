@@ -251,6 +251,24 @@ export function describeUploadLines(body: string): string[] {
  * needs. Codes not seen yet are left out on purpose, because their first field
  * may be something other than a user (a time period, an access group).
  */
+/** Exact user count only; MaxUserCount is capacity, never an inventory count. */
+export function deviceUserCount(info: string | null, commandDetail?: string): number | null {
+  const value = commandDetail === undefined
+    ? info?.split(",")[1]?.trim()
+    : /(?:^|[&,\t\r\n ])~?UserCount=(\d+)(?=$|[&,\t\r\n ])/i.exec(commandDetail)?.[1];
+  if (!value || !/^\d{1,6}$/.test(value)) return null;
+  const count = Number(value);
+  return count <= 100000 ? count : null;
+}
+
+/** User additions, edits and deletions make a prior inventory unsuitable for writes. */
+export function hasUserMutation(body: string): boolean {
+  return admsRecordLines(body).some(line => {
+    const op = OPLOG_LINE.exec(line.trim());
+    return op !== null && (OPLOG_USER_OPS.has(Number(op[1])) || Number(op[1]) === 103);
+  });
+}
+
 export const OPLOG_USER_OPS: ReadonlySet<number> = new Set([30, 68, 70, 101]);
 
 const OPLOG_LINE = /^OPLOG\s+(\d{1,4})\t[^\t]*\t[^\t]*\t([^\t]*)/;

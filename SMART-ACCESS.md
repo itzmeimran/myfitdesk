@@ -13,9 +13,9 @@ full hardware acceptance testing remain a separate stage after the priority fixe
 | Priority | Implementation | Acceptance testing |
 | --- | --- | --- |
 | 1. Secure device-facing traffic | Completed — 0133, dev app and relay deployed | Pending; basic signed/unsigned/replay checks passed |
-| 2. Device-specific PIN ownership and credential state | Completed — 0134 on dev; app changes being delivered | Pending |
-| 3. Complete read-before-write and inventory guards | In progress | Pending |
-| 4. Confirm installation and recover enrollment/replacement attempts | Pending | Pending |
+| 2. Device-specific PIN ownership and credential state | Completed — 0134 on dev; app changes pushed to dev | Pending |
+| 3. Complete read-before-write and inventory guards | Completed — 0135 on dev; receiver changes pushed to dev | Pending |
+| 4. Confirm installation and recover enrollment/replacement attempts | In progress | Pending |
 | 5. Membership validity coverage and reconciliation | Pending | Pending |
 | 6. Safe deletion and branch/device lifecycle | Pending; 0134 adds scoped archive and stale-registration cancellation | Pending |
 
@@ -41,6 +41,26 @@ Lightweight implementation checks: TypeScript, targeted lint, rollback SQL compi
 12 schema checks and seven isolated Postgres identity invariants. These are not the
 full device workflow tests. Read-before-write completeness, verified template presence,
 delete count guards and validity recovery remain in the later priorities above.
+
+**Priority 3 (0135):** applied to dev on 2026-10-26; 12/12 structural checks
+passed. Device IDs are staged against the current sent read command. Only a complete,
+uniquely counted list is promoted atomically. AC reads use the returned row count;
+T&A reads require a fresh INFO user count. Partial uploads, persistence errors and
+mismatched command replies cannot establish readiness. Upload persistence errors
+return 503 so the device can retry. No biometric templates enter the inventory.
+
+A verified inventory is required both when requesting writes and when dispatching
+queued writes, including for existing members. A fresh read is requested after five
+minutes, reconnect, registration changes or observed user mutations. Reserved PINs
+that appear unexpectedly are quarantined before any write. A short, identity-bound
+exception lets a pre-verified create finish its own authorization/capture sequence.
+Concurrent polls cannot claim two commands for the same device.
+
+Lightweight checks: TypeScript and targeted lint passed, eight isolated Postgres
+inventory invariants passed, and 76 receiver checks passed. Full landing and hardware
+acceptance remain pending; applying this migration did not initiate an enrollment
+or deletion. Priority 4 is next: distinguish capture from verified installation and
+recover failed/replacement attempts without losing an existing credential.
 
 ### Owner's implementation and acceptance sequence (confirmed 2026-10-26)
 

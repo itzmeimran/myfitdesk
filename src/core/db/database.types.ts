@@ -2354,6 +2354,7 @@ export type Database = {
           id: string; serial: string; organization_id: string; integration_id: string; branch_id: string;
           label: string | null; firmware: string | null; status: "active" | "disabled";
           first_seen_at: string | null; last_seen_at: string | null; covered_until: string | null;
+          reported_user_count: number | null; reported_user_count_at: string | null;
           users_synced_at: string | null; push_dialect: "tna" | "acc"; created_at: string; updated_at: string;
         };
         Insert: never; Update: never; Relationships: [];
@@ -2380,6 +2381,7 @@ export type Database = {
           integration_id: string;
           device_serial: string;
           device_enrollment_id: string | null;
+          inventory_verified_at: string | null; inventory_read_command_id: string | null;
           kind:
             | "info"
             | "sync_users"
@@ -2503,6 +2505,9 @@ export type Database = {
         Args: { p_integration_id: string; p_events: unknown; p_covered_until?: string | null };
         Returns: { job_id: string; status: string; total: number; accepted: number; duplicates: number; failed: number };
       };
+      biometric_note_user_count: { Args: { p_serial: string; p_count: number }; Returns: undefined };
+      record_biometric_inventory_ids: { Args: { p_serial: string; p_pins: string[]; p_device_cmd_id?: number | null }; Returns: boolean };
+      invalidate_biometric_device_inventory: { Args: { p_serial: string }; Returns: undefined };
       biometric_device_note_dialect: {
         Args: { p_serial: string; p_dialect: "tna" | "acc" };
         Returns: boolean;

@@ -21,6 +21,8 @@ import {
   eventCounts,
   extractFacePhotos,
   firmwareFromInfo,
+  deviceUserCount,
+  hasUserMutation,
   grantedPunches,
   isBiometricLine,
   operLogIds,
@@ -155,7 +157,7 @@ await test("batches never exceed 1000 events", () => {
 
 // ── The request handler, with a fake database ──
 function fakeDb(overrides = {}) {
-  const calls = { checkin: [], ingest: [], claim: [], complete: [], noteIds: [], photos: [], dialect: [] };
+  const calls = { checkin: [], ingest: [], claim: [], complete: [], noteIds: [], photos: [], dialect: [], stages: [], counts: [], invalidations: [] };
   return {
     calls,
     async noteDialect(serial, dialect) {
@@ -180,6 +182,14 @@ function fakeDb(overrides = {}) {
       calls.complete.push({ serial, id, code, detail });
       if (overrides.complete) await overrides.complete(serial, id, code, detail);
     },
+    async stageInventory(serial, pins, deviceCmdId) {
+      calls.stages.push({ serial, pins, deviceCmdId });
+      if (overrides.stage) return overrides.stage(serial, pins, deviceCmdId);
+      if (overrides.note) await overrides.note(serial, pins);
+      return true;
+    },
+    async noteUserCount(serial, count) { calls.counts.push({ serial, count }); },
+    async invalidateInventory(serial) { calls.invalidations.push(serial); },
     async noteIds(serial, pins, source = "discovered") {
       calls.noteIds.push({ serial, pins, source });
       if (overrides.note) await overrides.note(serial, pins);
@@ -477,32 +487,32 @@ await test("operLogIds: a USER line is a user the device holds (synced), and not
   assert.deepEqual(mixed, { discovered: ["7"], synced: ["8"] });
 });
 
-await test("handler: the user list from the device is recorded as synced, in batches, and a failure changes nothing", async () => {
+await test("handler: full user lists are staged in batches; persistence failures request retry", async () => {
   const lines = Array.from({ length: 1203 }, (_, i) => `USER PIN=${i + 1}\tName=P${i + 1}\tPri=0`).join("\n");
   const db = fakeDb();
   const { result, lines: logs } = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&table=OPERLOG`, { method: "POST", body: lines }), db);
   assert.equal(result.status, 200);
-  assert.equal(db.calls.noteIds.length, 3, "500 + 500 + 203");
-  assert.ok(db.calls.noteIds.every((c) => c.source === "synced" && c.pins.length <= 500));
-  assert.equal(db.calls.noteIds.reduce((n, c) => n + c.pins.length, 0), 1203);
+  assert.equal(db.calls.stages.length, 3, "500 + 500 + 203");
+  assert.ok(db.calls.stages.every((c) => c.pins.length <= 500));
+  assert.equal(db.calls.stages.reduce((n, c) => n + c.pins.length, 0), 1203);
   assert.equal(logEntry(logs).syncedIds, 1203);
   const failing = fakeDb({ note: async () => { throw new Error("db down"); } });
   const second = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&table=OPERLOG`, { method: "POST", body: "USER PIN=1\tName=A" }), failing);
-  assert.equal(second.result.status, 200);
-  assert.equal(logEntry(second.lines).noteIdsError, true);
+  assert.equal(second.result.status, 503);
+  assert.equal(logEntry(second.lines).outcome, "error");
 });
 
-await test("handler: an OPERLOG that names a new user records the ID without any punch; a failure there changes nothing", async () => {
+await test("handler: user mutations invalidate inventory and record discovery; failures request retry", async () => {
   const body = "OPLOG 30\t0\t2026-10-22 10:24:45\t137\t0\t0\t0\nOPLOG 4\t0\t2026-10-22 10:24:50\t0\t0\t0\t0\n";
   const db = fakeDb();
   const { result, lines } = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&table=OPERLOG`, { method: "POST", body }), db);
   assert.equal(await result.text(), "OK: 2");
   assert.deepEqual(db.calls.noteIds, [{ serial: SN, pins: ["137"], source: "discovered" }]);
-  assert.deepEqual(logEntry(lines).userIds, ["137"]);
+  assert.equal(logEntry(lines).discoveredIds, 1);
   const failing = fakeDb({ note: async () => { throw new Error("db down"); } });
   const second = await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&table=OPERLOG`, { method: "POST", body }), failing);
-  assert.equal(second.result.status, 200);
-  assert.equal(logEntry(second.lines).noteIdsError, true);
+  assert.equal(second.result.status, 503);
+  assert.equal(logEntry(second.lines).outcome, "error");
   const quiet = fakeDb();
   await run(new Request(`${BASE}/iclock/cdata.aspx?SN=${SN}&table=OPERLOG`, { method: "POST", body: "OPLOG 4\t0\t2026-10-22 10:02:17\t0\t0\t0\t0\n" }), quiet);
   assert.equal(quiet.calls.noteIds.length, 0, "no ID, no database call");
@@ -751,7 +761,7 @@ await test("handler (AC): a user-table answer teaches the ID ledger; other table
   const rows = "uid=1 cardno= pin=9988 password=hunter2 group=1 name=MFD\nuid=2 pin=9989 group=1\n";
   const { result, lines } = await run(acRequest("querydata?type=tabledata&cmdid=9&tablename=user&count=2", { method: "POST", body: rows }), db);
   assert.equal(await result.text(), "OK");
-  assert.deepEqual(db.calls.noteIds, [{ serial: SN, pins: ["9988", "9989"], source: "synced" }]);
+  assert.deepEqual(db.calls.stages, [{ serial: SN, pins: ["9988", "9989"], deviceCmdId: 9 }]);
   assert.equal(logEntry(lines).syncedIds, 2);
   assert.ok(!lines.join(" ").includes("hunter2") && !lines.join(" ").includes("9988"));
   const other = fakeDb();
@@ -760,11 +770,11 @@ await test("handler (AC): a user-table answer teaches the ID ledger; other table
   assert.deepEqual(other.calls.noteIds, []);
 });
 
-await test("handler (AC): a database failure while teaching the ledger never breaks the reply", async () => {
+await test("handler (AC): a database failure while teaching the ledger returns 503 to request retry", async () => {
   const db = fakeDb({ note: () => { throw new Error("db down"); } });
   const { result, lines } = await run(acRequest("querydata?type=tabledata&cmdid=9&tablename=user&count=1", { method: "POST", body: "pin=9988" }), db);
-  assert.equal(result.status, 200);
-  assert.equal(logEntry(lines).noteIdsError, true);
+  assert.equal(result.status, 503);
+  assert.equal(logEntry(lines).outcome, "error");
 });
 
 await test("handler (dialect): the handshake tells the queue which language the device speaks", async () => {
@@ -851,6 +861,24 @@ await test("handler (BioData): the app acknowledges a face upload, saves the pho
   assert.equal(logEntry(lines).kind, "biometric-upload");
   assert.ok(!lines.join(" ").includes(TMP756) && !lines.join(" ").includes(JPEG_B64.slice(0, 40)));
   assert.equal(db.calls.ingest.length, 0);
+});
+
+
+
+await test("inventory metadata: exact count, never capacity; deletions invalidate", () => {
+  assert.equal(deviceUserCount("firmware,12,9,0"), 12);
+  assert.equal(deviceUserCount(null, "ID=1&Return=0&CMD=INFO&~UserCount=12&MaxUserCount=9999"), 12);
+  assert.equal(deviceUserCount(null, "ID=1&MaxUserCount=9999"), null);
+  assert.equal(hasUserMutation("OPLOG 103\t0\tt\t17"), true);
+});
+await test("inventory metadata: handshake invalidates; unsolicited AC IDs are only discovery", async () => {
+  const db = fakeDb();
+  await run(new Request(`${BASE}/iclock/cdata?SN=${SN}&INFO=firmware,12,0`), db);
+  assert.deepEqual(db.calls.invalidations, [SN]);
+  assert.deepEqual(db.calls.counts, [{serial:SN,count:12}]);
+  await run(acRequest("querydata?tablename=user", {method:"POST",body:"pin=42"}), db);
+  assert.equal(db.calls.stages.length,0);
+  assert.equal(db.calls.noteIds[0].source,"discovered");
 });
 
 console.log(`\n${checks} ADMS receiver checks passed`);

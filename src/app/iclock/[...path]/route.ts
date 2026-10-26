@@ -71,6 +71,21 @@ function serviceDb(): TrustedAdmsDb {
       const { error } = await supabase.rpc("biometric_device_note_dialect", { p_serial: serial, p_dialect: dialect });
       if (error) throw new Error(error.message);
     },
+    async noteUserCount(serial, count) {
+      const { error } = await supabase.rpc("biometric_note_user_count", { p_serial: serial, p_count: count });
+      if (error) throw new Error(error.message);
+    },
+    async stageInventory(serial, pins, deviceCmdId) {
+      const { data, error } = await supabase.rpc("record_biometric_inventory_ids", {
+        p_serial: serial, p_pins: pins, p_device_cmd_id: deviceCmdId,
+      });
+      if (error) throw new Error(error.message);
+      return data;
+    },
+    async invalidateInventory(serial) {
+      const { error } = await supabase.rpc("invalidate_biometric_device_inventory", { p_serial: serial });
+      if (error) throw new Error(error.message);
+    },
     async noteIds(serial, pins, source = "discovered") {
       const { error } = await supabase.rpc("biometric_note_device_ids", { p_serial: serial, p_pins: pins, p_source: source });
       if (error) throw new Error(error.message);

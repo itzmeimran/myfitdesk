@@ -12,6 +12,8 @@ import {
   classifyAdmsRequest,
   extractFacePhotos,
   firmwareFromInfo,
+  deviceUserCount,
+  hasUserMutation,
   parseAttlog,
   parseDeviceCmdResults,
   parseRtlog,
@@ -70,6 +72,9 @@ export type AdmsDb = {
    * handshake, so the queue writes commands it understands. Throws when the database cannot be reached.
    */
   noteDialect(serial: string, dialect: "tna" | "acc"): Promise<void>;
+  noteUserCount(serial: string, count: number): Promise<void>;
+  stageInventory(serial: string, pins: string[], deviceCmdId: number | null): Promise<boolean>;
+  invalidateInventory(serial: string): Promise<void>;
   /** Tells the ledger which enrollment IDs this device holds. */
   noteIds(serial: string, pins: string[], source?: "discovered" | "synced"): Promise<void>;
   /**
@@ -229,10 +234,13 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
       if (table === "USER") {
         const pins = queryRowPins(body);
         entry.syncedIds = pins.length;
-        try {
-          for (let i = 0; i < pins.length; i += 500) await db.noteIds(serial, pins.slice(i, i + 500), "synced");
-        } catch {
-          entry.noteIdsError = true;
+        const rawId = url.searchParams.get("cmdid");
+        const commandId = rawId && /^\d{1,15}$/.test(rawId) ? Number(rawId) : null;
+        // An uncorrelated AC reply is discovery only; it cannot complete a read.
+        for (let i = 0; i < Math.max(1, pins.length); i += 500) {
+          const batch = pins.slice(i, i + 500);
+          const staged = commandId !== null && await db.stageInventory(serial, batch, commandId);
+          if (!staged && batch.length > 0) await db.noteIds(serial, batch, "discovered");
         }
       }
       log(entry);
@@ -280,22 +288,18 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
     if (kind === "upload") entry.records = admsRecordLines(rawBody).length;
 
     if (kind === "upload" && table === "OPERLOG") {
-      // A person added on the device is named here the moment they are saved, long before
-      // a first punch, and a reply to the user-list request names everyone the device
-      // holds. Learn both now so MyFitDesk never hands out a number somebody on the device
-      // has. The reply never depends on this: a database problem is only noted in the log.
       const { discovered, synced } = operLogIds(body);
-      try {
-        if (discovered.length > 0) {
-          entry.userIds = discovered;
-          await db.noteIds(serial, discovered, "discovered");
+      if (hasUserMutation(body)) await db.invalidateInventory(serial);
+      if (discovered.length > 0) {
+        entry.discoveredIds = discovered.length;
+        await db.noteIds(serial, discovered, "discovered");
+      }
+      if (synced.length > 0) {
+        entry.syncedIds = synced.length;
+        for (let i = 0; i < synced.length; i += 500) {
+          const batch = synced.slice(i, i + 500);
+          if (!await db.stageInventory(serial, batch, null)) await db.noteIds(serial, batch, "discovered");
         }
-        if (synced.length > 0) {
-          entry.syncedIds = synced.length;
-          for (let i = 0; i < synced.length; i += 500) await db.noteIds(serial, synced.slice(i, i + 500), "synced");
-        }
-      } catch {
-        entry.noteIdsError = true;
       }
     }
 
@@ -304,6 +308,10 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
       entry.results = results.length;
       entry.resultCodes = results.map((result) => result.returnCode);
       for (const result of results) {
+        if (/(?:^|&)CMD=INFO(?:&|$)/i.test(result.detail)) {
+          const count = deviceUserCount(null, result.detail);
+          if (count !== null) await db.noteUserCount(serial, count);
+        }
         await db.completeCommand(serial, result.deviceCmdId, result.returnCode, result.detail);
       }
     }
@@ -315,6 +323,9 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
       try {
         const device = await db.checkin(serial, firmware, kind === "command-poll");
         entry.linked = device.linked;
+        if (device.linked && kind === "handshake") await db.invalidateInventory(serial);
+        const count = deviceUserCount(url.searchParams.get("INFO"));
+        if (device.linked && count !== null) await db.noteUserCount(serial, count);
         // The handshake says which language the device speaks, so the queue writes commands for it.
         // A device announcing something else (or nothing) is left as it was recorded.
         if (kind === "handshake" && device.linked && (entry.deviceType === "acc" || entry.deviceType === "att")) {
