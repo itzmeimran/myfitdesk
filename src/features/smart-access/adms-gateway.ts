@@ -1,10 +1,10 @@
 import { AdmsBodyError, readAdmsBody, verifyRelayRequest } from "./adms-security";
-import { isBioDataUpload, admsEndpoint } from "./adms-protocol";
+import { isBioDataUpload, bioDataIdentity, admsEndpoint } from "./adms-protocol";
 import { handleAdmsRequest, type AdmsDb } from "./adms-receiver";
 
 export type TrustedAdmsDb = AdmsDb & {
   acceptRelayRequest(serial: string, nonce: string, sentAt: string): Promise<string>;
-  authorizeHandback(serial: string, pin: string): Promise<{ commandId: string; deviceCmdId: number } | null>;
+  authorizeHandback(serial: string, pin: string, type: "1" | "9", no: number): Promise<{ commandId: string; deviceCmdId: number } | null>;
   validateHandback(serial: string, deviceCmdId: number): Promise<boolean>;
 };
 const response = (status: number) => new Response(status === 503 ? "Service Unavailable" : "Forbidden", {
@@ -35,7 +35,9 @@ export async function handleTrustedAdmsRequest(request: Request, secret: string 
     let handbackId: number | null = null;
     if (verified.pin) {
       if (!isBioDataUpload(request.method, admsEndpoint(url.pathname), url.searchParams.get("type"))) return response(403);
-      const commandId = await db.authorizeHandback(serial, verified.pin);
+      const identity = bioDataIdentity(body);
+      if (!identity || identity.pin !== verified.pin) return response(403);
+      const commandId = await db.authorizeHandback(serial, verified.pin, identity.type, identity.no);
       if (!commandId) return response(403);
       handbackId = commandId.deviceCmdId;
     }

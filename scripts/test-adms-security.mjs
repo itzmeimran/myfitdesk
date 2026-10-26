@@ -16,7 +16,7 @@ function database() {
   return {
     calls,
     async acceptRelayRequest(serial, nonce) { calls.push("admit"); if (seen.has(nonce)) return "replay"; seen.add(nonce); return "accepted"; },
-    async authorizeHandback(serial, pin) { calls.push("authorize:" + serial + ":" + pin); return pin === "7" ? { commandId: "command-id", deviceCmdId: 2000000000 } : null; },
+    async authorizeHandback(serial, pin, type, no) { calls.push("authorize:" + serial + ":" + pin + ":" + type + ":" + no); return pin === "7" ? { commandId: "command-id", deviceCmdId: 2000000000 } : null; },
     async validateHandback(serial, id) { calls.push("validate"); return id === 2000000000; },
     async invalidateInventory() {}, async noteUserCount() {}, async stageInventory() { return true; },
     async checkin() { calls.push("checkin"); return { linked: true, active: true, integrationId: "integration", timezone: "Asia/Kolkata" }; },
@@ -86,7 +86,7 @@ await test("database admission failures, inactive devices and rate limits stop a
 await test("hand-back is authorized only on BioData for an exact outstanding PIN, never on another endpoint", async () => {
   for (const pin of ["7", "8"]) {
     const db = database();
-    const request = await signed({ target: "https://dev.myfitdesk.app/iclock/cdata?SN=DEVICE1&type=BioData", method: "POST", body: `pin=${pin}\ttype=9`, pin });
+    const request = await signed({ target: "https://dev.myfitdesk.app/iclock/cdata?SN=DEVICE1&type=BioData", method: "POST", body: `pin=${pin}\ttype=9\tno=0`, pin });
     const res = await handleTrustedAdmsRequest(request, secret, () => db);
     assert.equal(res.status, pin === "7" ? 200 : 403);
     assert.equal(res.headers.get("x-essl-handback-authorized"), pin === "7" ? pin : null);
@@ -94,6 +94,15 @@ await test("hand-back is authorized only on BioData for an exact outstanding PIN
   const db = database();
   assert.equal((await handleTrustedAdmsRequest(await signed({ pin: "7" }), secret, () => db)).status, 403);
   assert.ok(!db.calls.some((c) => c.startsWith("authorize:")));
+});
+await test("fingerprint hand-back binds the signed PIN and modality", async () => {
+  const db = database();
+  const target = "https://dev.myfitdesk.app/iclock/cdata?SN=DEVICE1&type=BioData";
+  const response = await handleTrustedAdmsRequest(await signed({ target, method: "POST", body: "pin=7\ttype=1\tno=6", pin: "7" }), secret, () => db);
+  assert.equal(response.status, 200);
+  assert.ok(db.calls.includes("authorize:DEVICE1:7:1:6"));
+  const mismatch = await handleTrustedAdmsRequest(await signed({ target, method: "POST", body: "pin=8\ttype=1\tno=6", pin: "7" }), secret, () => database());
+  assert.equal(mismatch.status, 403);
 });
 await test("held installation check is signed and checks the exact attempt without claiming a queue command", async () => {
   const db=database();

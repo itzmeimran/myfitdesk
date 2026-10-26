@@ -821,8 +821,9 @@ await test("BioData: only a POST to cdata with type=BioData is a face upload, an
 });
 
 await test("BioData: the template and what is needed to hand it back are read; anything implausible is refused", () => {
-  assert.deepEqual(parseBioDataUpload(bioBody()), { pin: "9993", no: "0", major: "40", minor: "1", tmp: TMP756 });
-  assert.equal(parseBioDataUpload(bioBody("9993").replace("type=9", "type=1")), null, "only faces (type 9)");
+  assert.deepEqual(parseBioDataUpload(bioBody()), { pin: "9993", no: "0", type: "9", major: "40", minor: "1", tmp: TMP756 });
+  assert.deepEqual(parseBioDataUpload(bioBody("9993").replace("type=9", "type=1").replace("no=0", "no=6")), { pin: "9993", no: "6", type: "1", major: "40", minor: "1", tmp: TMP756 });
+  assert.equal(parseBioDataUpload(bioBody("9993").replace("type=9", "type=1").replace("no=0", "no=10")), null, "finger numbers stop at 9");
   assert.equal(parseBioDataUpload(bioBody("0")), null, "pin 0 is nobody");
   assert.equal(parseBioDataUpload(bioBody("bad pin!")), null);
   assert.equal(parseBioDataUpload(bioBody("9993", { tmp: "short" })), null, "too short to be a template");
@@ -836,6 +837,8 @@ await test("BioData: the hand-back command is exactly the one the real device ac
   const command = bioHandbackCommand(parseBioDataUpload(bioBody()));
   assert.equal(command, `DATA UPDATE biodata Pin=9993\tNo=0\tIndex=0\tValid=1\tDuress=0\tType=9\tMajorVer=40\tMinorVer=1\tFormat=0\tTmp=${TMP756}`);
   assert.ok(!/[\r\n]/.test(command), "one line");
+  assert.equal(bioHandbackCommand(parseBioDataUpload(bioBody().replace("type=9", "type=1").replace("no=0", "no=6"))),
+    `DATA UPDATE templatev10 Pin=9993\tFingerID=6\tValid=1\tTemplate=${TMP756}`);
 });
 
 await test("BioData: the template is cut out of what travels on, the photo and the rest stay", () => {

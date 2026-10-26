@@ -23,8 +23,8 @@ function serviceDb(): TrustedAdmsDb {
       if (error) throw new Error("Device request admission failed");
       return data;
     },
-    async authorizeHandback(serial, pin) {
-      const { data, error } = await supabase.rpc("prepare_biometric_handback", { p_serial: serial, p_pin: pin });
+    async authorizeHandback(serial, pin, type, no) {
+      const { data, error } = await supabase.rpc("prepare_biometric_handback_for_type", { p_serial: serial, p_pin: pin, p_bio_type: Number(type), p_no: no });
       if (error) throw new Error("Device enrollment authorization failed");
       return data ? { commandId: data.command_id, deviceCmdId: data.device_cmd_id } : null;
     },

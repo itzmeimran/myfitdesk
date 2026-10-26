@@ -2516,6 +2516,7 @@ export type Database = {
         Returns: { job_id: string; status: string; total: number; accepted: number; duplicates: number; failed: number };
       };
       prepare_biometric_handback: { Args: { p_serial: string; p_pin: string }; Returns: { command_id: string; device_cmd_id: number } | null };
+      prepare_biometric_handback_for_type: { Args: { p_serial: string; p_pin: string; p_bio_type: number; p_no: number }; Returns: { command_id: string; device_cmd_id: number } | null };
       validate_biometric_handback: { Args: { p_serial: string; p_device_cmd_id: number }; Returns: boolean };
       biometric_note_user_count: { Args: { p_serial: string; p_count: number }; Returns: undefined };
       record_biometric_inventory_ids: { Args: { p_serial: string; p_pins: string[]; p_device_cmd_id?: number | null }; Returns: boolean };

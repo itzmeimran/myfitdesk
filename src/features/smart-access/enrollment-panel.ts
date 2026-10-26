@@ -162,7 +162,7 @@ export function credentialView(
         cancelCommandId: null,
       };
     case "installing":
-      return { headline: "Saving on the device", detail: "The face was captured. Waiting for the device to confirm it is saved.", tone: "busy", busy: true, action: null, cancelCommandId: null };
+      return { headline: "Saving on the device", detail: `The ${name} was captured. Waiting for the device to confirm it is saved.`, tone: "busy", busy: true, action: null, cancelCommandId: null };
     case "unverified":
       return { headline: "Enrollment not confirmed", detail: "An earlier capture was reported, but saving it on the device was not confirmed. Check it at the device before enrolling again.", tone: "idle", busy: false, action: act("reenroll", `Re-enroll ${name}`), cancelCommandId: null };
     case "enrolled": {

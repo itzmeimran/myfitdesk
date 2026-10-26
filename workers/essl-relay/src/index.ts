@@ -125,11 +125,11 @@ export async function signal(request: Request, env: Env, desk: Desk | null = des
 }
 
 /**
- * A face a device just captured for a remote enrolment (AC Push, `POST /iclock/cdata?type=BioData`).
+ * A face or fingerprint just captured for remote enrolment (AC Push, `POST /iclock/cdata?type=BioData`).
  * The device does not keep it: it expects the server to give it back (see adms-protocol.ts). So the
  * template is held in the desk's memory for the device's next check-in and handed back as a
- * `DATA UPDATE biodata` command, and never travels on: the app only gets the upload with the
- * template cut out (the photo is still in it, for the member's profile picture). The device is
+ * `DATA UPDATE biodata` or `templatev10` command, and never travels on: the app only gets the
+ * upload with the template cut out (a face photo, when present, can become the profile picture). The device is
  * told OK either way; only a recent matching enrollment authorized by the app is handed back.
  * A missing authorization or lost hand-back requires another enrollment attempt.
  */

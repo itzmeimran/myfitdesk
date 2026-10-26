@@ -498,7 +498,7 @@ export function queryRowPins(body: string): string[] {
  * until the device's next check-in, hands it back, and forgets it (see workers/essl-relay/src/desk.ts).
  * ------------------------------------------------------------------------------------------ */
 
-export type BioDataUpload = { pin: string; no: string; major: string; minor: string; tmp: string };
+export type BioDataUpload = { pin: string; no: string; type: "1" | "9"; major: string; minor: string; tmp: string };
 
 const TEMPLATE_CELLS = new Set(["tmp", "tmpdata", "template"]);
 const BASE64_TEXT = /^[A-Za-z0-9+/]+={0,2}$/;
@@ -510,9 +510,8 @@ export function isBioDataUpload(method: string, endpoint: string | null, dataTyp
 }
 
 /**
- * The face template from a BioData upload, with what is needed to hand it back, or null when it is
- * not a plausible face upload (wrong type, no template, a template that is not base64 or is huge).
- * Only face (type 9) is handled: that is the only kind measured.
+ * A face (type 9) or fingerprint (type 1) template, with what is needed to hand it back.
+ * Reject unknown types, invalid finger numbers and malformed templates before any hand-back.
  */
 export function parseBioDataUpload(body: string): BioDataUpload | null {
   const fields = new Map<string, string>();
@@ -522,13 +521,30 @@ export function parseBioDataUpload(body: string): BioDataUpload | null {
   }
   const pin = fields.get("pin") ?? "";
   const no = fields.get("no") ?? "";
+  const type = fields.get("type") ?? "";
   const major = fields.get("major_ver") ?? "";
   const minor = fields.get("minor_ver") ?? "";
   const tmp = fields.get("tmp") ?? "";
-  if (fields.get("type") !== "9" || !ENROLLMENT_ID.test(pin) || pin === "0") return null;
+  if ((type !== "1" && type !== "9") || !ENROLLMENT_ID.test(pin) || pin === "0") return null;
   if (!/^\d{1,2}$/.test(no) || !/^\d{1,3}$/.test(major) || !/^\d{1,3}$/.test(minor)) return null;
+  if (type === "9" ? no !== "0" : Number(no) > 9) return null;
   if (tmp.length < 100 || tmp.length > BIO_TEMPLATE_MAX_CHARS || !BASE64_TEXT.test(tmp)) return null;
-  return { pin, no, major, minor, tmp };
+  return { pin, no, type, major, minor, tmp };
+}
+
+/** Signed relay body retains the type and PIN even after its template is removed. */
+export function bioDataIdentity(body: string): { pin: string; no: number; type: "1" | "9" } | null {
+  const fields = new Map<string, string>();
+  for (const cell of body.split(/\t|\r?\n/)) {
+    const eq = cell.indexOf("=");
+    if (eq > 0) fields.set(cell.slice(0, eq).trim().toLowerCase(), cell.slice(eq + 1).trim());
+  }
+  const pin = fields.get("pin") ?? "";
+  const no = fields.get("no") ?? "";
+  const type = fields.get("type") ?? "";
+  if (!ENROLLMENT_ID.test(pin) || pin === "0" || !/^\d{1,2}$/.test(no) || (type !== "1" && type !== "9")) return null;
+  if (type === "9" ? no !== "0" : Number(no) > 9) return null;
+  return { pin, no: Number(no), type };
 }
 
 /** The same upload with the template removed: what may travel on to the app (the photo is still in it). */
@@ -547,8 +563,11 @@ export function withoutTemplate(body: string): string {
     .join("\n");
 }
 
-/** The command that gives a captured face back to the device so it keeps it. */
+/** The command that gives a captured credential back to the device so it keeps it. */
 export function bioHandbackCommand(bio: BioDataUpload): string {
+  if (bio.type === "1") {
+    return [`DATA UPDATE templatev10 Pin=${bio.pin}`, `FingerID=${bio.no}`, "Valid=1", `Template=${bio.tmp}`].join("\t");
+  }
   return [
     `DATA UPDATE biodata Pin=${bio.pin}`,
     `No=${bio.no}`,

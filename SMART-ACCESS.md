@@ -179,6 +179,50 @@ by the current command builder; the earlier device probe established a candidate
 `ENROLL_BIO TYPE=1`/`templatev10` path, but the application and relay do not yet
 complete that path. Its hardware workflow remains pending.
 
+**Dev device reset and fresh test baseline, 2026-10-26:** the owner requested
+clearing only the users on device `NYU7252101091`, leaving MyFitDesk member
+records and device/cloud settings intact. A counted pre-clear read found seven
+PINs: `145`, `9989`, `99000001`, `ZZ12A`, `ZZ123A`, `ZZ1234A`, and `ZZ84748A`.
+The owner cleared them from the device's User Mgt menu; a counted read then
+confirmed 0/0 users. That removed the previously enrolled face/fingerprint
+templates. The read disabled the stale PIN 145 device mapping and left no queued
+or sent writes. Do not treat the old face or fingerprint checks as preserved
+credential evidence.
+
+Dev members `Smart Access Test 146` and `Smart Access Test 147` were created in
+the device's branch, with no phone/email and zero-price test memberships from
+2026-10-26 through 2026-11-02. Their PINs 146 and 147 were reserved in the
+historical ledger; PINs 100–145 had already been recorded and were not reused.
+For each new PIN, the AC user creation and door authorization returned 0, and a
+separate complete inventory read proved the row exists. The final read was 2/2,
+exactly `{146,147}`. Physical fingerprint enrollment and door presentation are
+pending. Both exact-firmware capability gates remain closed; the fresh-user
+creation path does not establish sparse-update preservation or scoped removal.
+
+**App-created member acceptance, 2026-10-26:** the owner asked that subsequent
+members be created through `dev.myfitdesk.app`, not by direct database writes.
+Using the Add Member screen, `Smart Access Test 148` and `149` were created on
+the seven-day dev test plan (26 Oct–1 Nov). The form requires a positive payment;
+each used a ₹1 test joining fee recorded as cash in dev. Member 148 requested
+face enrollment in the form. The app allocated PIN 148; device creation,
+authorization, capture and template installation all returned success. The
+owner presented their face and confirmed that PIN 148 opened the door. The
+prompt appeared after about five seconds. Member 149 requested fingerprint
+enrollment through the form, but the AC command builder refused it and sent
+no fingerprint command; 149 has no device PIN yet. The earlier 146/147 direct
+database setup is only a device baseline and does not prove the app flow.
+
+**AC remote fingerprint fix (0139):** `ENROLL_BIO TYPE=1` now queues for AC
+devices, and a matching, signed `BioData` capture is returned as
+`DATA UPDATE templatev10` with an acknowledged installation result. The
+template is held only in relay memory, never in the database or app logs.
+The new hand-back checks device, PIN, type and finger number against the
+outstanding command; lost acknowledgements fail safely. Applied to dev on
+2026-10-26; `supabase/apply/0139_verify.sql` passed 6/6. Physical fingerprint
+acceptance and app/relay rollout must still be recorded before calling it
+working on the device. Production remains pending. The date-update and scoped
+removal capability gates remain closed.
+
 ### Owner's implementation and acceptance sequence (confirmed 2026-10-26)
 
 Finish the priority fixes in order before starting the combined testing activities.

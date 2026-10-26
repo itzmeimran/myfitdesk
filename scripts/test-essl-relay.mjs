@@ -591,6 +591,17 @@ await test("hand-back: the device is told OK, and its next check-in gets the fac
   assert.equal(await (await relay(poll(), env, upstream.impl)).text(), "OK", "given back once, then forgotten");
 });
 
+await test("hand-back: fingerprint capture is returned as templatev10 without forwarding its template", async () => {
+  const fd = frontDesk();
+  const upstream = fakeFetch(() => new Response("OK"));
+  const body = ["type=1", "pin=149", "no=6", "major_ver=10", "minor_ver=0", `tmp=${TMP}`].join("\t");
+  const upload = await relay(deviceRequest(`/iclock/cdata.aspx?SN=${SN}&type=BioData`, { method: "POST", body }), DESK_ENV(fd.namespace), upstream.impl);
+  assert.equal(upload.status, 200);
+  assert.ok(!upstream.calls[0].init.body.includes(TMP));
+  const reply = await (await relay(poll(), DESK_ENV(fd.namespace), upstream.impl)).text();
+  assert.match(reply, new RegExp(`^C:2\\d{9}:DATA UPDATE templatev10 Pin=149\\tFingerID=6\\tValid=1\\tTemplate=${TMP}\\n$`));
+});
+
 await test("hand-back: the template never reaches the app, the photo and the rest do", async () => {
   const fd = frontDesk();
   const upstream = fakeFetch(() => new Response("OK"));
