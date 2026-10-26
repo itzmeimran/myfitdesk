@@ -145,4 +145,13 @@ test("a candidate says when the device reported it and whether a face is already
   assert.equal(candidateNote({ enrollmentId: "137", firstSeenAt: "bad", faceEnrolled: false }, TZ, now), "Reported by the device");
 });
 
+
+
+test("installation: capture remains busy, historical capture is unverified", () => {
+ const saving=view("face","installing");assert.equal(saving.busy,true);assert.match(saving.headline,/Saving/);
+ const previous=view("face","unverified");assert.equal(previous.busy,false);assert.match(previous.headline,/not confirmed/);
+ assert.equal(previous.action.kind,"reenroll");
+ assert.equal(needsPolling({credentials:{face:{status:"installing"},fingerprint:{status:"none"}}}),true);
+});
+
 console.log(`\n${checks} enrollment panel checks passed`);

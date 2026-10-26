@@ -35,7 +35,10 @@ function fakeFetch(reply = () => new Response("OK", { status: 200 })) {
     // return failures or omit authorization deliberately.
     if (response.ok && init.headers?.["x-essl-handback-pin"]) {
       response.headers.set("x-essl-handback-authorized", init.headers["x-essl-handback-pin"]);
+      response.headers.set("x-essl-handback-command", "2000000000");
     }
+    const checkId = new URL(url).searchParams.get("mfd_handback_check");
+    if (response.ok && checkId) response.headers.set("x-essl-handback-command", checkId);
     return response;
   };
   return { calls, impl };
@@ -613,7 +616,7 @@ await test("hand-back: a check-in being held open is released at once with the f
   assert.match(await held.value.text(), HANDBACK());
 });
 
-await test("hand-back: the device's report of it is answered by the relay and never reaches the app", async () => {
+await test("hand-back: installation results reach the app and are never swallowed by the relay", async () => {
   const fd = frontDesk();
   const env = DESK_ENV(fd.namespace);
   const upstream = fakeFetch(() => new Response("OK"));
@@ -622,10 +625,10 @@ await test("hand-back: the device's report of it is answered by the relay and ne
   upstream.calls.length = 0;
   const report = await relay(deviceRequest(`/iclock/devicecmd.aspx?SN=${SN}`, { method: "POST", body: `ID=${id}&Return=0&CMD=DATA UPDATE\n` }), env, upstream.impl);
   assert.equal(await report.text(), "OK");
-  assert.equal(upstream.calls.length, 0);
+  assert.equal(upstream.calls.length, 1);
   const real = await relay(deviceRequest(`/iclock/devicecmd.aspx?SN=${SN}`, { method: "POST", body: "ID=7&Return=0&CMD=ENROLL_BIO\n" }), env, upstream.impl);
   assert.equal(real.status, 200);
-  assert.equal(upstream.calls.length, 1, "a real command's result still goes to the app");
+  assert.equal(upstream.calls.length, 2, "a real command's result still goes to the app");
 });
 
 await test("hand-back: it is forgotten after two minutes, and a newer capture replaces an older one", async () => {
@@ -709,4 +712,10 @@ await test("security: a successful upstream without explicit authorization, or a
   }
 });
 
+await test("hand-back: a revoked held attempt is discarded without installing", async () => {
+ const fd=frontDesk();const env=DESK_ENV(fd.namespace);
+ const upstream=fakeFetch();await relay(bioUpload(),env,upstream.impl);
+ const refused=async()=>new Response("Forbidden",{status:403});
+ assert.doesNotMatch(await (await relay(poll(),env,refused)).text(),/DATA UPDATE biodata/);
+});
 console.log(`\n${checks} eSSL relay checks passed`);

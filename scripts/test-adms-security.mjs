@@ -16,7 +16,9 @@ function database() {
   return {
     calls,
     async acceptRelayRequest(serial, nonce) { calls.push("admit"); if (seen.has(nonce)) return "replay"; seen.add(nonce); return "accepted"; },
-    async authorizeHandback(serial, pin) { calls.push("authorize:" + serial + ":" + pin); return pin === "7" ? "command-id" : null; },
+    async authorizeHandback(serial, pin) { calls.push("authorize:" + serial + ":" + pin); return pin === "7" ? { commandId: "command-id", deviceCmdId: 2000000000 } : null; },
+    async validateHandback(serial, id) { calls.push("validate"); return id === 2000000000; },
+    async invalidateInventory() {}, async noteUserCount() {}, async stageInventory() { return true; },
     async checkin() { calls.push("checkin"); return { linked: true, active: true, integrationId: "integration", timezone: "Asia/Kolkata" }; },
     async claimCommand() { calls.push("claim"); return null; },
     async ingest() { calls.push("ingest"); return { accepted: 0, failed: 0, duplicates: 0 }; },
@@ -92,5 +94,13 @@ await test("hand-back is authorized only on BioData for an exact outstanding PIN
   const db = database();
   assert.equal((await handleTrustedAdmsRequest(await signed({ pin: "7" }), secret, () => db)).status, 403);
   assert.ok(!db.calls.some((c) => c.startsWith("authorize:")));
+});
+await test("held installation check is signed and checks the exact attempt without claiming a queue command", async () => {
+  const db=database();
+  const res=await handleTrustedAdmsRequest(await signed({target:url+"&mfd_handback_check=2000000000"}),secret,()=>db);
+  assert.equal(res.status,200);assert.equal(res.headers.get("x-essl-handback-command"),"2000000000");
+  assert.deepEqual(db.calls,["admit","validate"]);
+  const refused=await handleTrustedAdmsRequest(await signed({target:url+"&mfd_handback_check=2000000001"}),secret,()=>db);
+  assert.equal(refused.status,403);
 });
 console.log(`\n${checks} ADMS security checks passed`);

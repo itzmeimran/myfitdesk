@@ -7,8 +7,6 @@ import {
   isBioDataUpload,
   isRelayCommandId,
   parseBioDataUpload,
-  parseDeviceCmdResults,
-  relayCommandId,
   withoutTemplate,
 } from "../../../src/features/smart-access/adms-protocol";
 import { DeviceDesk, deskClient, type Desk } from "./desk";
@@ -159,7 +157,8 @@ async function bioDataUpload(request: Request, url: URL, env: Env, fetchImpl: ty
     // The app checks an active device and an exact, recent, one-use enrollment attempt. A
     // failed request must never cause the relay to install a caller-supplied template.
     if (authorized.ok && authorized.headers.get("x-essl-handback-authorized") === bio.pin) {
-      await desk.putHandback(serial, `C:${relayCommandId(Date.now())}:${bioHandbackCommand(bio)}\n`);
+      const commandId = Number(authorized.headers.get("x-essl-handback-command"));
+      if (isRelayCommandId(commandId)) await desk.putHandback(serial, `C:${commandId}:${bioHandbackCommand(bio)}\n`);
     }
   } catch {
     // A failed authorization never installs the template. The device is not made to resend it.
@@ -215,7 +214,19 @@ export async function relay(
     try {
       const decision = await desk.poll(serial, holdMillis(env));
       // A face the device just captured is given back first, before anything else is decided.
-      if (decision.handback) return text(decision.handback);
+      if (decision.handback) {
+        // Re-check the exact attempt after the memory hold: archive/unlink/cancellation may have happened.
+        const id = /^C:(\d+):/.exec(decision.handback)?.[1];
+        if (!id || !isRelayCommandId(Number(id))) return text("OK");
+        const checkUrl = new URL(`${env.UPSTREAM_ORIGIN.replace(/\/+$/, "")}/iclock/getrequest`);
+        checkUrl.searchParams.set("SN", serial);
+        checkUrl.searchParams.set("mfd_handback_check", id);
+        const headers = await signRelayRequest(checkUrl.href, "GET", "", env.ESSL_RELAY_SECRET);
+        if (env.VERCEL_PROTECTION_BYPASS) headers["x-vercel-protection-bypass"] = env.VERCEL_PROTECTION_BYPASS;
+        const allowed = await fetchImpl(checkUrl.href, { headers, redirect: "manual", signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+        if (allowed.ok && allowed.headers.get("x-essl-handback-command") === id) return text(decision.handback);
+        return text("OK");
+      }
       if (!decision.forward) return text("OK");
       polled = { version: decision.version };
     } catch {
@@ -227,13 +238,7 @@ export async function relay(
   try { body = request.method === "POST" ? await readAdmsBody(request) : undefined; }
   catch (error) { return text("Invalid upload", error instanceof AdmsBodyError ? error.status : 503); }
 
-  // The device's report of a hand-back the relay itself gave it is the relay's to answer: the app
-  // has no command with that id, and an error back would make the device report it again.
-  if (endpoint === "devicecmd" && body !== undefined) {
-    const reported = parseDeviceCmdResults(body);
-    if (reported.length > 0 && reported.every((result) => isRelayCommandId(result.deviceCmdId))) return text("OK");
-  }
-
+  // Installation results, including relay IDs, go to the app's tracked attempt.
   const headers: Record<string, string> = { "x-essl-relay": "1" };
   const contentType = request.headers.get("content-type");
   if (contentType) headers["content-type"] = contentType;

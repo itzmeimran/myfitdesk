@@ -4,7 +4,8 @@ import { handleAdmsRequest, type AdmsDb } from "./adms-receiver";
 
 export type TrustedAdmsDb = AdmsDb & {
   acceptRelayRequest(serial: string, nonce: string, sentAt: string): Promise<string>;
-  authorizeHandback(serial: string, pin: string): Promise<string | null>;
+  authorizeHandback(serial: string, pin: string): Promise<{ commandId: string; deviceCmdId: number } | null>;
+  validateHandback(serial: string, deviceCmdId: number): Promise<boolean>;
 };
 const response = (status: number) => new Response(status === 503 ? "Service Unavailable" : "Forbidden", {
   status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
@@ -25,14 +26,25 @@ export async function handleTrustedAdmsRequest(request: Request, secret: string 
     const db = createDb();
     const admission = await db.acceptRelayRequest(serial, verified.nonce, verified.sentAt);
     if (admission !== "accepted") return response(admission === "rate_limited" ? 429 : 403);
+    const checkId = url.searchParams.get("mfd_handback_check");
+    if (checkId !== null) {
+      if (request.method !== "GET" || admsEndpoint(url.pathname) !== "getrequest" || !/^2\d{9}$/.test(checkId)) return response(403);
+      if (!await db.validateHandback(serial, Number(checkId))) return response(403);
+      return new Response("OK", { headers: { "x-essl-handback-command": checkId, "cache-control": "no-store" } });
+    }
+    let handbackId: number | null = null;
     if (verified.pin) {
       if (!isBioDataUpload(request.method, admsEndpoint(url.pathname), url.searchParams.get("type"))) return response(403);
       const commandId = await db.authorizeHandback(serial, verified.pin);
       if (!commandId) return response(403);
+      handbackId = commandId.deviceCmdId;
     }
     const forwarded = new Request(request.url, { method: request.method, headers: request.headers, ...(request.method === "POST" ? { body } : {}) });
     const result = await handleAdmsRequest(forwarded, db);
-    if (result.ok && verified.pin) result.headers.set("x-essl-handback-authorized", verified.pin);
+    if (result.ok && verified.pin && handbackId !== null) {
+      result.headers.set("x-essl-handback-authorized", verified.pin);
+      result.headers.set("x-essl-handback-command", String(handbackId));
+    }
     return result;
   } catch (error) {
     return response(error instanceof AdmsBodyError ? error.status : 503);

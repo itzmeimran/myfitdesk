@@ -24,8 +24,13 @@ function serviceDb(): TrustedAdmsDb {
       return data;
     },
     async authorizeHandback(serial, pin) {
-      const { data, error } = await supabase.rpc("authorize_biometric_handback", { p_serial: serial, p_pin: pin });
+      const { data, error } = await supabase.rpc("prepare_biometric_handback", { p_serial: serial, p_pin: pin });
       if (error) throw new Error("Device enrollment authorization failed");
+      return data ? { commandId: data.command_id, deviceCmdId: data.device_cmd_id } : null;
+    },
+    async validateHandback(serial, deviceCmdId) {
+      const { data, error } = await supabase.rpc("validate_biometric_handback", { p_serial: serial, p_device_cmd_id: deviceCmdId });
+      if (error) throw new Error("Device installation authorization failed");
       return data;
     },
     async checkin(serial, firmware, advanceCoverage) {

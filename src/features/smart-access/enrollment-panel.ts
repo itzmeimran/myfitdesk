@@ -11,7 +11,7 @@
  */
 
 export type CredentialKey = "face" | "fingerprint";
-export type CredentialStatus = "none" | "pending" | "awaiting_device" | "enrolled" | "failed";
+export type CredentialStatus = "none" | "pending" | "awaiting_device" | "installing" | "unverified" | "enrolled" | "failed";
 
 export type CredentialInfo = {
   status: CredentialStatus;
@@ -86,7 +86,7 @@ export const EMPTY_ENROLLMENT_PANEL: EnrollmentPanelData = {
 
 export const CREDENTIAL_NAME: Record<CredentialKey, string> = { face: "Face", fingerprint: "Fingerprint" };
 
-const STATUSES: readonly CredentialStatus[] = ["none", "pending", "awaiting_device", "enrolled", "failed"];
+const STATUSES: readonly CredentialStatus[] = ["none", "pending", "awaiting_device", "installing", "unverified", "enrolled", "failed"];
 
 export function parseCredentialStatus(value: unknown): CredentialStatus {
   return typeof value === "string" && (STATUSES as readonly string[]).includes(value) ? (value as CredentialStatus) : "none";
@@ -160,12 +160,16 @@ export function credentialView(
         action: null,
         cancelCommandId: null,
       };
+    case "installing":
+      return { headline: "Saving on the device", detail: "The face was captured. Waiting for the device to confirm it is saved.", tone: "busy", busy: true, action: null, cancelCommandId: null };
+    case "unverified":
+      return { headline: "Enrollment not confirmed", detail: "An earlier capture was reported, but saving it on the device was not confirmed. Check it at the device before enrolling again.", tone: "idle", busy: false, action: act("reenroll", `Re-enroll ${name}`), cancelCommandId: null };
     case "enrolled": {
       const date = info.enrolledAt ? formatEnrolledDate(info.enrolledAt, options.timeZone) : null;
       return {
         headline: "Enrolled",
         detail: info.lastAttemptFailed
-          ? `The last re-enroll didn't finish. ${date ? `The one from ${date}` : `The existing ${name}`} is still saved.`
+          ? `The last re-enroll didn't finish. ${date ? `The one from ${date}` : `The existing ${name}`} was previously confirmed saved. Check it at the device before relying on it.`
           : date
             ? `Since ${date}`
             : null,
@@ -231,7 +235,7 @@ export const AUTO_RETRY_MAX = 18;
 export function needsPolling(panel: EnrollmentPanelData): boolean {
   const states = panel.deviceEnrollments ? Object.values(panel.deviceEnrollments) : [panel];
   return states.some((state) => (["face", "fingerprint"] as const).some((key) =>
-    state.credentials[key].status === "pending" || state.credentials[key].status === "awaiting_device"));
+    state.credentials[key].status === "pending" || state.credentials[key].status === "awaiting_device" || state.credentials[key].status === "installing"));
 }
 
 /** The device to use: the person's pick if still offered, else the member's own branch (online first), else the first. */

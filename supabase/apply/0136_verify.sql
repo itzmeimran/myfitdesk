@@ -1,0 +1,15 @@
+-- Read-only checks; physical face verification remains part of acceptance testing.
+with checks(check_name,ok) as(values
+ ('installation metadata retained',(select count(*) from information_schema.columns where table_schema='public' and table_name='biometric_device_commands' and column_name in('capture_completed_at','handback_device_cmd_id','handback_completed_at','handback_result_code'))=4),
+ ('unique installation command IDs',exists(select 1 from pg_constraint where conrelid='public.biometric_device_commands'::regclass and contype='u' and pg_get_constraintdef(oid)='UNIQUE (handback_device_cmd_id)')),
+ ('historical capture report date preserved',exists(select 1 from information_schema.columns where table_schema='public' and table_name='biometric_device_enrollments' and column_name='face_preverification_reported_at')),
+ ('face states distinguish installation and unverified history',exists(select 1 from pg_constraint where conrelid='public.biometric_device_enrollments'::regclass and conname='biometric_device_enrollments_face_status_check' and pg_get_constraintdef(oid) like '%installing%' and pg_get_constraintdef(oid) like '%unverified%')),
+ ('old untracked API disabled',not has_function_privilege('service_role','public.authorize_biometric_handback(text,text)','execute')),
+ ('tracked APIs service-only',has_function_privilege('service_role','public.prepare_biometric_handback(text,text)','execute') and not has_function_privilege('authenticated','public.prepare_biometric_handback(text,text)','execute') and not has_function_privilege('anon','public.validate_biometric_handback(text,bigint)','execute')),
+ ('internal completion helper closed',not has_function_privilege('authenticated','app.complete_biometric_command_before_install(text,bigint,integer,text)','execute') and not has_function_privilege('service_role','app.complete_biometric_command_before_install(text,bigint,integer,text)','execute')),
+ ('capture waits for install',pg_get_functiondef('public.complete_biometric_command(text,bigint,integer,text)'::regprocedure) like '%capture_completed_at=clock_timestamp()%' and pg_get_functiondef('public.complete_biometric_command(text,bigint,integer,text)'::regprocedure) like '%public.validate_biometric_handback(p_serial,p_device_cmd_id)%'),
+ ('installation ID sequence not client accessible',not has_sequence_privilege('authenticated','app.biometric_handback_command_ids','usage')),
+ ('lost handback becomes a retryable failure',pg_get_functiondef('public.claim_next_biometric_command(text)'::regprocedure) like '%c.handback_authorized_at<now()-interval ''2 minutes''%'),
+ ('held attempt checks current identity',pg_get_functiondef('public.validate_biometric_handback(text,bigint)'::regprocedure) like '%e.id=c.device_enrollment_id%' and pg_get_functiondef('public.validate_biometric_handback(text,bigint)'::regprocedure) like '%c.status=''sent''%')
+)
+select check_name,case when coalesce(ok,false) then 'PASS' else 'FAIL' end result from checks order by result,check_name;

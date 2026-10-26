@@ -15,8 +15,8 @@ full hardware acceptance testing remain a separate stage after the priority fixe
 | 1. Secure device-facing traffic | Completed — 0133, dev app and relay deployed | Pending; basic signed/unsigned/replay checks passed |
 | 2. Device-specific PIN ownership and credential state | Completed — 0134 on dev; app changes pushed to dev | Pending |
 | 3. Complete read-before-write and inventory guards | Completed — 0135 on dev; receiver changes pushed to dev | Pending |
-| 4. Confirm installation and recover enrollment/replacement attempts | In progress | Pending |
-| 5. Membership validity coverage and reconciliation | Pending | Pending |
+| 4. Confirm installation and recover enrollment/replacement attempts | Completed — 0136 on dev; matching app/relay delivery in progress | Pending |
+| 5. Membership validity coverage and reconciliation | In progress | Pending |
 | 6. Safe deletion and branch/device lifecycle | Pending; 0134 adds scoped archive and stale-registration cancellation | Pending |
 
 **Priority 2 (0134):** `biometric_device_enrollments` binds a person to one device/PIN
@@ -61,6 +61,24 @@ inventory invariants passed, and 76 receiver checks passed. Full landing and har
 acceptance remain pending; applying this migration did not initiate an enrollment
 or deletion. Priority 4 is next: distinguish capture from verified installation and
 recover failed/replacement attempts without losing an existing credential.
+
+**Priority 4 (0136):** applied to dev on 2026-10-26; 11/11 structural checks
+passed. AC face capture success now stays pending until the device reports success
+for a unique, tracked template-installation command. The relay forwards that result
+and rechecks the current attempt before releasing the template from memory. A
+cancelled/unlinked/archived attempt cannot authorize a held installation. Missing
+results and lost in-memory handbacks become retryable failures. A failed replacement
+keeps the last confirmed installation date, without asserting that the physical
+credential still works; check that during acceptance.
+
+Historical AC capture-only enrollment dates are retained as reported metadata and
+shown as unverified. Applying 0136 does not alter physical device credentials, back
+up templates, or initiate enrollment/deletion. Replacing a device still requires
+fresh enrollment or its supported vendor transfer; MyFitDesk has no template backup.
+The AC fingerprint capability remains a separate pending hardware/product check.
+Six isolated Postgres installation invariants, nine security checks, 43 relay checks,
+TypeScript, targeted lint and the enrollment-panel checks passed. These do not
+replace physical acceptance tests. Priority 5 is now in progress.
 
 ### Owner's implementation and acceptance sequence (confirmed 2026-10-26)
 

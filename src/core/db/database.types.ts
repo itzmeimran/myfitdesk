@@ -2365,7 +2365,8 @@ export type Database = {
           enrollment_id: string; member_id: string | null; staff_membership_id: string | null;
           source: "allocated" | "manual" | "legacy"; enabled: boolean; is_present: boolean;
           confirmed_at: string; confirmed_by: string | null; created_at: string; updated_at: string;
-          face_status: "none" | "pending" | "awaiting_device" | "enrolled" | "failed";
+          face_preverification_reported_at: string | null;
+          face_status: "none" | "pending" | "awaiting_device" | "installing" | "unverified" | "enrolled" | "failed";
           face_enrolled_at: string | null; face_retry_failed_at: string | null;
           fingerprint_status: "none" | "pending" | "awaiting_device" | "enrolled" | "failed";
           fingerprint_enrolled_at: string | null; fingerprint_retry_failed_at: string | null;
@@ -2381,6 +2382,7 @@ export type Database = {
           integration_id: string;
           device_serial: string;
           device_enrollment_id: string | null;
+          capture_completed_at: string | null; handback_device_cmd_id: number | null; handback_result_code: number | null; handback_completed_at: string | null;
           inventory_verified_at: string | null; inventory_read_command_id: string | null;
           kind:
             | "info"
@@ -2505,6 +2507,8 @@ export type Database = {
         Args: { p_integration_id: string; p_events: unknown; p_covered_until?: string | null };
         Returns: { job_id: string; status: string; total: number; accepted: number; duplicates: number; failed: number };
       };
+      prepare_biometric_handback: { Args: { p_serial: string; p_pin: string }; Returns: { command_id: string; device_cmd_id: number } | null };
+      validate_biometric_handback: { Args: { p_serial: string; p_device_cmd_id: number }; Returns: boolean };
       biometric_note_user_count: { Args: { p_serial: string; p_count: number }; Returns: undefined };
       record_biometric_inventory_ids: { Args: { p_serial: string; p_pins: string[]; p_device_cmd_id?: number | null }; Returns: boolean };
       invalidate_biometric_device_inventory: { Args: { p_serial: string }; Returns: undefined };
