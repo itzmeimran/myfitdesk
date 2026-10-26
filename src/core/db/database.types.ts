@@ -2349,6 +2349,29 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      biometric_devices: {
+        Row: {
+          id: string; serial: string; organization_id: string; integration_id: string; branch_id: string;
+          label: string | null; firmware: string | null; status: "active" | "disabled";
+          first_seen_at: string | null; last_seen_at: string | null; covered_until: string | null;
+          users_synced_at: string | null; push_dialect: "tna" | "acc"; created_at: string; updated_at: string;
+        };
+        Insert: never; Update: never; Relationships: [];
+      };
+      biometric_device_enrollments: {
+        Row: {
+          id: string; device_id: string; device_serial: string; organization_id: string; integration_id: string;
+          enrollment_id: string; member_id: string | null; staff_membership_id: string | null;
+          source: "allocated" | "manual" | "legacy"; enabled: boolean; is_present: boolean;
+          confirmed_at: string; confirmed_by: string | null; created_at: string; updated_at: string;
+          face_status: "none" | "pending" | "awaiting_device" | "enrolled" | "failed";
+          face_enrolled_at: string | null; face_retry_failed_at: string | null;
+          fingerprint_status: "none" | "pending" | "awaiting_device" | "enrolled" | "failed";
+          fingerprint_enrolled_at: string | null; fingerprint_retry_failed_at: string | null;
+          card_status: "none" | "pending" | "awaiting_device" | "enrolled" | "failed"; card_enrolled_at: string | null;
+        };
+        Insert: never; Update: never; Relationships: [];
+      };
       biometric_device_commands: {
         Row: {
           id: string;
@@ -2356,6 +2379,7 @@ export type Database = {
           organization_id: string;
           integration_id: string;
           device_serial: string;
+          device_enrollment_id: string | null;
           kind:
             | "info"
             | "sync_users"
@@ -2509,6 +2533,12 @@ export type Database = {
       queue_validity_backfill: { Args: { p_device_id: string }; Returns: number };
       accept_biometric_relay_request: { Args: { p_serial: string; p_nonce: string; p_sent_at: string }; Returns: string };
       authorize_biometric_handback: { Args: { p_serial: string; p_pin: string }; Returns: string | null };
+      link_member_device_enrollment: { Args: { p_member_id: string; p_device_id: string; p_enrollment_id: string }; Returns: string };
+      link_staff_device_enrollment: { Args: { p_membership_id: string; p_device_id: string; p_enrollment_id: string }; Returns: string };
+      list_unassigned_device_enrollments: {
+        Args: { p_member_id?: string | null; p_org?: string | null };
+        Returns: { device_id: string; device_label: string; device_serial: string; enrollment_id: string; first_seen_at: string }[];
+      };
       cancel_biometric_command: { Args: { p_command_id: string }; Returns: undefined };
       list_member_devices: {
         Args: { p_member_id: string };

@@ -203,7 +203,6 @@ export function AddMemberForm({
   const [phone, setPhone] = useState(prefillPhone);
   const [email, setEmail] = useState(prefillEmail);
   const [gender, setGender] = useState<"male" | "female" | null>(prefillGender);
-  const [esslEnrollmentId, setEsslEnrollmentId] = useState("");
   // Device enrollment (page variant, Smart Access active): what to start on the device the
   // moment the member is saved, and what came back.
   const [enrollFace, setEnrollFace] = useState(false);
@@ -364,7 +363,6 @@ export function AddMemberForm({
     setPhone("");
     setEmail("");
     setGender(null);
-    setEsslEnrollmentId("");
     setEnrollFace(false);
     setEnrollFingerprint(false);
     setEnrollPanel(null);
@@ -461,7 +459,6 @@ export function AddMemberForm({
         fd.set("email", email);
         fd.set("branchId", branchId);
         if (gender) fd.set("gender", gender);
-        if (smartAccessActive && esslEnrollmentId.trim()) fd.set("esslEnrollmentId", esslEnrollmentId);
         // A membership sale follows, and that call announces the whole
         // enrolment once; without this the member, the sale and the payment
         // each add their own notification and badge count.
@@ -692,23 +689,6 @@ export function AddMemberForm({
           ))}
         </div>
       </div>
-      {smartAccessActive ? (
-        <label className="flex flex-col gap-1.5">
-          <FieldLabel optional="optional">eSSL Enrollment ID</FieldLabel>
-          <input
-            value={esslEnrollmentId}
-            onChange={(e) => setEsslEnrollmentId(e.target.value)}
-            inputMode="text"
-            autoComplete="off"
-            maxLength={32}
-            placeholder="e.g. 1042"
-            className={fieldClass(false)}
-          />
-          <span className="text-[10.5px] text-mute">
-            Only if the person is already on the device. Otherwise leave it blank: MyFitDesk gives them the next free number when you enroll a face.
-          </span>
-        </label>
-      ) : null}
       <div className="flex flex-col gap-1.5">
         <FieldLabel optional="optional">ID card</FieldLabel>
         <button
@@ -1031,6 +1011,9 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
         <p className="text-[10.5px] leading-relaxed text-mute">
           Nothing is sent to the device until you press Add member. The member gets the next free number on the device. You can also
           start or redo it from the member&rsquo;s profile.
+        </p>
+        <p className="text-[10.5px] leading-relaxed text-mute">
+          Already registered on a device? Leave enrollment off here, then link their existing ID on their profile after saving.
         </p>
       </Section>
     ) : null;

@@ -51,7 +51,7 @@ export default async function SmartAccessPage({ searchParams }: { searchParams: 
   const state = await getSmartAccessState(supabase, ctx.organization.id);
   const { outcome, steps } = deriveActivation(state);
   const jobs = state.active || state.integration ? await listRecentSyncJobs(supabase, ctx.organization.id) : [];
-  const unassigned = state.active && state.integration ? await listUnassignedEnrollmentIds(supabase) : [];
+  const unassigned = state.active && state.integration ? await listUnassignedEnrollmentIds(supabase, ctx.organization.id) : [];
   const copy = OUTCOME_COPY[outcome];
   const request = state.request;
   const canRequest = !request || request.status === "rejected" || request.status === "cancelled";

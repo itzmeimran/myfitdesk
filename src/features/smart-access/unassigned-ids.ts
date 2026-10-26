@@ -12,6 +12,8 @@ import { formatEnrolledDate } from "./enrollment-panel";
 export type UnassignedSource = "allocated" | "manual" | "discovered";
 
 export type UnassignedEnrollmentId = {
+  deviceId?: string;
+  deviceLabel?: string;
   enrollmentId: string;
   source: UnassignedSource;
   /** The device that reported it, when one did. */
@@ -19,6 +21,10 @@ export type UnassignedEnrollmentId = {
   firstSeenAt: string;
   faceEnrolled: boolean;
 };
+
+export function unassignedRowKey(row: UnassignedEnrollmentId): string {
+  return `${row.deviceId ?? row.deviceSerial ?? "legacy"}:${row.enrollmentId}`;
+}
 
 type LedgerRow = {
   enrollment_id: string;

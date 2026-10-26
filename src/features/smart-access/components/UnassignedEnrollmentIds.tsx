@@ -6,12 +6,12 @@ import { Button } from "@/components/Button";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { FaceScanIcon, LinkIcon } from "@/core/ui/icons";
 import { linkUnassignedEnrollmentId, searchMembersForEnrollment, type EnrollmentMemberChoice } from "../actions";
-import { linkedMessage, unassignedNote, type UnassignedEnrollmentId } from "../unassigned-ids";
+import { linkedMessage, unassignedNote, unassignedRowKey, type UnassignedEnrollmentId } from "../unassigned-ids";
 
 /** The two calls the list makes. Real ones by default; a preview or test can supply its own. */
 export type UnassignedIdsApi = {
-  search(query: string): Promise<EnrollmentMemberChoice[]>;
-  link(enrollmentId: string, memberId: string): Promise<{ error: string | null }>;
+  search(query: string, deviceId?: string): Promise<EnrollmentMemberChoice[]>;
+  link(enrollmentId: string, memberId: string, deviceId?: string): Promise<{ error: string | null }>;
 };
 
 const realApi: UnassignedIdsApi = { search: searchMembersForEnrollment, link: linkUnassignedEnrollmentId };
@@ -33,7 +33,7 @@ export function UnassignedEnrollmentIds({
   api?: UnassignedIdsApi;
 }) {
   const [done, setDone] = useState<Record<string, string>>({});
-  const open = rows.filter((row) => !(row.enrollmentId in done));
+  const open = rows.filter((row) => !(unassignedRowKey(row) in done));
 
   if (rows.length === 0) {
     return (
@@ -54,11 +54,11 @@ export function UnassignedEnrollmentIds({
         <ul className="flex flex-col border-[1.5px] border-line bg-paper">
           {open.map((row) => (
             <UnassignedRow
-              key={row.enrollmentId}
+              key={unassignedRowKey(row)}
               row={row}
               timeZone={timeZone}
               api={api}
-              onLinked={(memberName) => setDone((prev) => ({ ...prev, [row.enrollmentId]: linkedMessage(row.enrollmentId, memberName) }))}
+              onLinked={(memberName) => setDone((prev) => ({ ...prev, [unassignedRowKey(row)]: linkedMessage(row.enrollmentId, memberName) }))}
             />
           ))}
         </ul>
@@ -106,10 +106,10 @@ function UnassignedRow({
         return;
       }
       try {
-        const found = await api.search(query);
+        const found = await api.search(query, row.deviceId);
         if (current !== revision.current) return;
         setResults(found);
-        setStatus("No members without an ID match this search.");
+        setStatus("No members available for this device match this search.");
       } catch {
         if (current !== revision.current) return;
         setResults([]);
@@ -120,7 +120,7 @@ function UnassignedRow({
       clearTimeout(timer);
       revision.current += 1;
     };
-  }, [query, api]);
+  }, [query, api, row.deviceId]);
 
   const choices = selected ? [selected, ...results.filter((m) => m.id !== selected.id)] : results;
 
@@ -129,7 +129,7 @@ function UnassignedRow({
     setError(null);
     startLink(async () => {
       try {
-        const result = await api.link(row.enrollmentId, selected.id);
+        const result = await api.link(row.enrollmentId, selected.id, row.deviceId);
         if (result.error) {
           setError(result.error);
           return;
@@ -147,6 +147,7 @@ function UnassignedRow({
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <p className="flex items-center gap-2 text-[14px] font-bold text-ink">
           <span>ID {row.enrollmentId}</span>
+          {row.deviceLabel ? <span className="text-[11.5px] font-medium text-mute">{row.deviceLabel}</span> : null}
           {row.faceEnrolled ? (
             <span className="flex items-center gap-1 text-[11.5px] font-bold text-positive">
               <FaceScanIcon size={13} aria-hidden /> Face on file

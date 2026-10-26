@@ -5,6 +5,76 @@ activation workflow, and the groundwork for eSSL sync. Built 2026-10-11.
 
 ## Current dev work — 2026-10-26
 
+### Priority checklist
+
+“Completed” below means implementation is complete. Combined landing checks and
+full hardware acceptance testing remain a separate stage after the priority fixes.
+
+| Priority | Implementation | Acceptance testing |
+| --- | --- | --- |
+| 1. Secure device-facing traffic | Completed — 0133, dev app and relay deployed | Pending; basic signed/unsigned/replay checks passed |
+| 2. Device-specific PIN ownership and credential state | Completed — 0134 on dev; app changes being delivered | Pending |
+| 3. Complete read-before-write and inventory guards | In progress | Pending |
+| 4. Confirm installation and recover enrollment/replacement attempts | Pending | Pending |
+| 5. Membership validity coverage and reconciliation | Pending | Pending |
+| 6. Safe deletion and branch/device lifecycle | Pending; 0134 adds scoped archive and stale-registration cancellation | Pending |
+
+**Priority 2 (0134):** `biometric_device_enrollments` binds a person to one device/PIN
+and carries the face/fingerprint/card states for that device. The preferred gym ID
+is retained internally for compatibility and is never used to infer another device's
+owner. Known collisions receive another free device PIN when MyFitDesk creates a
+user. Existing physical IDs require explicit device-specific linking.
+
+Commands snapshot that identity; attendance resolves `(device, PIN)` and records
+the originating device/branch. Archive has no all-branch-devices fallback. Unlinking
+disables attribution and pending writes without erasing biometrics; device unlink
+or serial replacement cancels stale work and clears cached inventory. Confirmed
+identity rows cannot be reassigned to a different person, including after unlink.
+
+Legacy backfill is conservative: only one current registered device holding the PIN,
+the matching branch/person, and no conflicting device-command history. Ambiguous
+rows stay unresolved and require confirmation. Existing attendance is not rewritten.
+Member/owner linking screens and staff linking now choose the actual device. The
+old editable gym-wide member PIN input is replaced by the device-specific controls.
+
+Lightweight implementation checks: TypeScript, targeted lint, rollback SQL compilation,
+12 schema checks and seven isolated Postgres identity invariants. These are not the
+full device workflow tests. Read-before-write completeness, verified template presence,
+delete count guards and validity recovery remain in the later priorities above.
+
+### Owner's implementation and acceptance sequence (confirmed 2026-10-26)
+
+Finish the priority fixes in order before starting the combined testing activities.
+During implementation keep verification lightweight; defer hardware enrollment,
+access-control and deletion acceptance runs until the priority fixes are ready.
+The acceptance stage must first confirm that the intended changes have landed in
+the dev branch, dev app, relay and dev Supabase, with matching versions and schema.
+Production remains a later checkpoint.
+
+Then verify these complete workflows against the device, using clearly identified
+test users and preserving existing members and their credentials:
+
+1. Register a member remotely from MyFitDesk and confirm the intended person exists
+   on the intended gym/branch device.
+2. Enroll face and fingerprint remotely; confirm the credentials actually work on
+   the device and that MyFitDesk reports the correct device-specific outcome.
+3. Deny an unknown/unauthorized person and a member whose membership has expired.
+4. Extend/renew a membership and verify that the device receives the new expiry
+   dates and restores access for the correct member.
+5. Freeze a member and verify entry is restricted at the door; unfreeze and confirm
+   the intended membership dates/access are restored.
+6. Delete/archive a member and confirm only that member's intended device records
+   and credentials are removed.
+7. For every create, update, replacement, restriction and deletion, verify that
+   other members' records, faces and fingerprints are preserved. Include two
+   devices reusing the same PIN and a separate gym; neither may be affected by
+   an operation targeting the test member.
+
+Record expected versus actual results, device readback and failures for each
+workflow. Do not treat command acknowledgement alone as proof. Include offline
+reconnect and date-boundary cases in this acceptance stage, after the priority
+implementation work is complete.
+
 The dev audit is `docs/smart-access-dev-audit-2026-10-26.md`. It supersedes the older
 open-work lists where later implementation exists: 0121–0132 are present on dev;
 AC commands and subscription-driven membership dates are implemented. Production

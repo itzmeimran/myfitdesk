@@ -78,13 +78,15 @@ function serviceDb(): TrustedAdmsDb {
     async saveFacePhoto(integrationId, pin, jpeg, serial) {
       // The ledger names the person and the gym; nothing in the request does.
       const { data: holder, error: holderError } = await supabase
-        .from("biometric_enrollment_ids")
-        .select("organization_id, member_id, holder")
+        .from("biometric_device_enrollments")
+        .select("id, organization_id, member_id")
         .eq("integration_id", integrationId)
+        .eq("device_serial", serial.toUpperCase())
         .eq("enrollment_id", pin)
+        .eq("enabled", true)
         .maybeSingle();
       if (holderError) throw new Error(holderError.message);
-      if (!holder || holder.holder !== "member" || !holder.member_id) return "skipped";
+      if (!holder?.member_id) return "skipped";
 
       // Only for a face MyFitDesk asked the device to enroll a moment ago: a photo that arrives for
       // anything else (someone added on the device itself, an old upload) is not used.
@@ -94,6 +96,7 @@ function serviceDb(): TrustedAdmsDb {
         .select("id")
         .eq("integration_id", integrationId)
         .eq("device_serial", serial.toUpperCase())
+        .eq("device_enrollment_id", holder.id)
         .eq("enrollment_id", pin)
         .eq("kind", "enroll_face")
         .in("status", ["sent", "succeeded"])

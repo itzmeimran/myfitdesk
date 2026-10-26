@@ -113,10 +113,10 @@ export type EnrollmentMemberChoice = { id: string; name: string; phone: string |
 
 /**
  * Members the owner can link a device ID to: gym-wide (a device may serve
- * several branches), name / phone / member ID, and only people who do not
- * already have an ID, since a second link would be refused anyway.
+ * several branches), name / phone / member ID, excluding people already
+ * linked on the selected device. A different device has its own mapping.
  */
-export async function searchMembersForEnrollment(query: string): Promise<EnrollmentMemberChoice[]> {
+export async function searchMembersForEnrollment(query: string, deviceId?: string): Promise<EnrollmentMemberChoice[]> {
   const ctx = await getSessionContext();
   if (ctx.role !== "owner") return [];
   const trimmed = query.trim().replace(/%/g, "");
@@ -134,10 +134,9 @@ export async function searchMembersForEnrollment(query: string): Promise<Enrollm
     .limit(12);
   if (error || !data?.length) return [];
 
-  const { data: linked } = await supabase
-    .from("member_biometric_enrollments")
-    .select("member_id")
-    .in("member_id", data.map((m) => m.id));
+  const { data: linked } = deviceId && z.string().uuid().safeParse(deviceId).success
+    ? await supabase.from("biometric_device_enrollments").select("member_id").eq("device_id", deviceId).eq("enabled", true)
+    : { data: [] };
   const hasId = new Set((linked ?? []).map((row) => row.member_id));
 
   return data
@@ -158,50 +157,12 @@ export async function searchMembersForEnrollment(query: string): Promise<Enrollm
  * member from now on. Earlier check-ins under the ID were not stored (the
  * receiver counted them as unmatched), so none are added.
  */
-export async function linkUnassignedEnrollmentId(enrollmentId: string, memberId: string): Promise<{ error: string | null }> {
-  const normalized = normalizeEnrollmentId(enrollmentId);
-  if (!normalized.ok || !normalized.value) return { error: "That ID isn't valid." };
-  if (!z.string().uuid().safeParse(memberId).success) return { error: "Choose a member." };
-
+export async function linkUnassignedEnrollmentId(enrollmentId: string, memberId: string, deviceId?: string): Promise<{ error: string | null }> {
   const ctx = await getSessionContext();
   if (ctx.role !== "owner") return { error: "Only the gym owner can link device IDs." };
-  const billingError = billingWriteError(ctx);
-  if (billingError) return { error: billingError };
-
-  const supabase = await createClient();
-  const state = await getSmartAccessState(supabase, ctx.organization.id);
-  if (!state.active || !state.integration) return { error: "Smart Access isn't active for this gym." };
-
-  const { data: ledger } = await supabase
-    .from("biometric_enrollment_ids")
-    .select("holder")
-    .eq("integration_id", state.integration.id)
-    .eq("enrollment_id", normalized.value)
-    .maybeSingle();
-  if (!ledger) return { error: "That ID isn't on the list any more. Refresh the page." };
-  if (ledger.holder !== "unassigned") return { error: "That ID is already linked to someone. Refresh the page." };
-
-  const { data: member } = await supabase
-    .from("members")
-    .select("id")
-    .eq("id", memberId)
-    .eq("organization_id", ctx.organization.id)
-    .is("deleted_at", null)
-    .maybeSingle();
-  if (!member) return { error: "Member not found." };
-
-  const { error } = await supabase.from("member_biometric_enrollments").insert({
-    organization_id: ctx.organization.id,
-    member_id: memberId,
-    integration_id: state.integration.id,
-    essl_enrollment_id: normalized.value,
-  });
-  if (error) {
-    return { error: enrollmentConflictMessage(error) ?? "Couldn't link the ID. Check you can manage this member." };
-  }
-  revalidatePath("/dashboard/smart-access");
-  revalidatePath(`/dashboard/members/${memberId}`);
-  return { error: null };
+  const result = await linkDeviceIdToMember(memberId, enrollmentId, deviceId);
+  if (!result.error) revalidatePath("/dashboard/smart-access");
+  return { error: result.error };
 }
 
 export type EnrollmentPanelResult = {
@@ -226,34 +187,29 @@ export async function getMemberEnrollmentPanelAction(memberId: string): Promise<
  * unique keys refuse an ID or a member that is already taken. Returns the refreshed
  * panel so the member page shows the enrollment controls at once.
  */
-export async function linkDeviceIdToMember(memberId: string, enrollmentId: string): Promise<EnrollmentPanelResult> {
+export async function linkDeviceIdToMember(memberId: string, enrollmentId: string, deviceId?: string): Promise<EnrollmentPanelResult> {
   if (!z.string().uuid().safeParse(memberId).success) return { error: "Member not found." };
   const normalized = normalizeEnrollmentId(enrollmentId);
   if (!normalized.ok || !normalized.value) return { error: "That number isn't valid." };
-
+  if (deviceId && !z.string().uuid().safeParse(deviceId).success) return { error: "Choose a device." };
   const ctx = await getSessionContext();
   if (ctx.role === "trainer") return { error: "Only owners and staff can link device IDs." };
   const billingError = billingWriteError(ctx);
   if (billingError) return { error: billingError };
-
   const supabase = await createClient();
-  const state = await getSmartAccessState(supabase, ctx.organization.id);
-  if (!state.active || !state.integration) return { error: "Smart Access isn't active for this gym." };
-
-  const { data: candidates } = await supabase.rpc("list_device_id_candidates", { p_member_id: memberId });
-  if (!(candidates ?? []).some((c) => c.enrollment_id === normalized.value)) {
-    return { error: "That number isn't on the list any more. Check again and pick it from the list." };
+  let selectedDevice = deviceId;
+  if (!selectedDevice) {
+    const { data: candidates, error } = await supabase.rpc("list_unassigned_device_enrollments", { p_member_id: memberId });
+    if (error) return { error: "Couldn't read the device IDs. Try again." };
+    const matches = (candidates ?? []).filter((c) => c.enrollment_id === normalized.value);
+    if (matches.length !== 1) return { error: "Choose the device this ID belongs to before linking it." };
+    selectedDevice = matches[0].device_id;
   }
-
-  const { error } = await supabase.from("member_biometric_enrollments").insert({
-    organization_id: ctx.organization.id,
-    member_id: memberId,
-    integration_id: state.integration.id,
-    essl_enrollment_id: normalized.value,
+  const { error } = await supabase.rpc("link_member_device_enrollment", {
+    p_member_id: memberId, p_device_id: selectedDevice, p_enrollment_id: normalized.value,
   });
-  if (error) {
-    return { error: enrollmentConflictMessage(error) ?? "Couldn't link the number. Check you can manage this member." };
-  }
+  if (error) return { error: enrollmentErrorMessage(error) };
+  revalidatePath("/dashboard/smart-access");
   revalidatePath(`/dashboard/members/${memberId}`);
   return { error: null, panel: await getMemberEnrollmentPanel(supabase, memberId) };
 }
@@ -389,16 +345,12 @@ export async function setStaffEnrollment(_prev: EnrollmentState, formData: FormD
   const state = await getSmartAccessState(supabase, ctx.organization.id);
   if (!state.active || !state.integration) return { error: "Smart Access isn't active for this gym." };
 
-  const { error } = await supabase.from("staff_biometric_enrollments").upsert(
-    {
-      organization_id: ctx.organization.id,
-      staff_membership_id: membershipId,
-      integration_id: state.integration.id,
-      essl_enrollment_id: normalized.value,
-    },
-    { onConflict: "integration_id,staff_membership_id" },
-  );
-  if (error) return { error: enrollmentConflictMessage(error) ?? "Couldn't save the enrollment ID." };
+  const deviceId = formData.get("deviceId");
+  if (typeof deviceId !== "string" || !z.string().uuid().safeParse(deviceId).success) return { error: "Choose the device this ID belongs to." };
+  const { error } = await supabase.rpc("link_staff_device_enrollment", {
+    p_membership_id: membershipId, p_device_id: deviceId, p_enrollment_id: normalized.value,
+  });
+  if (error) return { error: enrollmentErrorMessage(error) };
   revalidatePath("/dashboard/staff");
   return { error: null, ok: true, value: normalized.value };
 }
@@ -436,4 +388,19 @@ export async function getStaffAttendanceDay(dayIso: string | null): Promise<Staf
   const day = valid ? (dayIso as string) : todayIso;
   const people = await listStaffPunchesForDay(supabase, ctx.organization.id, day, timeZone);
   return { error: null, dayIso: day, timeZone, people };
+}
+
+/** Device choices and local IDs for the owner's staff-link form. */
+export async function getStaffDeviceEnrollmentOptions(membershipId: string): Promise<{ id: string; label: string; enrollmentId: string | null }[]> {
+  if (!z.string().uuid().safeParse(membershipId).success) return [];
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") return [];
+  const supabase = await createClient();
+  const [devices, identities] = await Promise.all([
+    supabase.from("biometric_devices").select("id, label, serial").eq("organization_id", ctx.organization.id).eq("status", "active"),
+    supabase.from("biometric_device_enrollments").select("device_id, enrollment_id").eq("staff_membership_id", membershipId).eq("enabled", true),
+  ]);
+  if (devices.error || identities.error) return [];
+  return (devices.data ?? []).map((d) => ({ id: d.id, label: d.label ?? ("Device " + d.serial.slice(-4)),
+    enrollmentId: (identities.data ?? []).find((e) => e.device_id === d.id)?.enrollment_id ?? null }));
 }

@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { isMissingColumnError, isMissingFunctionError, isMissingTableError } from "@/core/db/missing-table";
+import { isMissingFunctionError, isMissingTableError } from "@/core/db/missing-table";
 import { startOfZonedDayUtcIso } from "@/core/dates/timezone";
 import { addDaysIso } from "@/core/membership/status";
 import { parseSmartAccessState, UNAVAILABLE_SMART_ACCESS, type SmartAccessState } from "./activation";
@@ -9,11 +9,13 @@ import type { AttendanceEvent, AttendanceTerm, TrackingPeriod } from "./attendan
 import {
   credentialInfo,
   credentialOfKind,
+  pickDevice,
+  type DeviceEnrollmentState,
   EMPTY_ENROLLMENT_PANEL,
   type EnrollmentPanelData,
   type OutstandingCommand,
 } from "./enrollment-panel";
-import { parseUnassignedRows, type UnassignedEnrollmentId } from "./unassigned-ids";
+import { type UnassignedEnrollmentId } from "./unassigned-ids";
 
 type Client = SupabaseClient<Database>;
 
@@ -29,8 +31,8 @@ export async function getSmartAccessState(client: Client, organizationId: string
   return parseSmartAccessState(data as Record<string, unknown>);
 }
 
-/** The member's current eSSL enrollment ID, or null. RLS returns nothing
- * unless Smart Access is active for the gym. */
+/** The preferred gym reference kept for legacy forms. Actual device PINs come
+ * from getMemberEnrollmentPanel and may differ between devices. */
 export async function getMemberEnrollmentId(client: Client, memberId: string): Promise<string | null> {
   const { data, error } = await client
     .from("member_biometric_enrollments")
@@ -48,95 +50,61 @@ export async function getMemberEnrollmentId(client: Client, memberId: string): P
  * Everything the "Device enrollment" panel shows for one member: the ID, the
  * state of each credential, the devices this person may use, and the commands
  * still waiting on a device. RLS returns nothing unless Smart Access is active,
- * and a database without migration 0122 reads as an empty panel (degrades
+ * and a database without migration 0134 reads as an empty panel (degrades
  * closed, never throws), so the rest of Member Details always renders.
  */
 export async function getMemberEnrollmentPanel(client: Client, memberId: string): Promise<EnrollmentPanelData> {
-  const readLedger = async () => {
-    // 0129 added the "last re-enroll failed" columns. Before it lands they do not exist, and a missing
-    // column must not blank the whole panel, so ask again without them.
-    const withRetry = await client
-      .from("biometric_enrollment_ids")
-      .select("enrollment_id, face_status, face_enrolled_at, fingerprint_status, fingerprint_enrolled_at, face_retry_failed_at, fingerprint_retry_failed_at")
-      .eq("member_id", memberId)
-      .maybeSingle();
-    if (!withRetry.error || !isMissingColumnError(withRetry.error)) return withRetry;
-    const plain = await client
-      .from("biometric_enrollment_ids")
-      .select("enrollment_id, face_status, face_enrolled_at, fingerprint_status, fingerprint_enrolled_at")
-      .eq("member_id", memberId)
-      .maybeSingle();
-    return { ...plain, data: plain.data ? { ...plain.data, face_retry_failed_at: null, fingerprint_retry_failed_at: null } : null };
-  };
-  const [ledger, commands, devices] = await Promise.all([
-    readLedger(),
-    client
-      .from("biometric_device_commands")
-      .select("id, kind, status")
-      .eq("member_id", memberId)
-      .in("status", ["queued", "sent"])
-      .order("created_at", { ascending: true }),
+  const [identities, commands, devices, candidates] = await Promise.all([
+    client.from("biometric_device_enrollments")
+      .select("id, device_id, enrollment_id, enabled, face_status, face_enrolled_at, face_retry_failed_at, fingerprint_status, fingerprint_enrolled_at, fingerprint_retry_failed_at")
+      .eq("member_id", memberId).eq("enabled", true),
+    client.from("biometric_device_commands").select("id, kind, status, device_enrollment_id")
+      .eq("member_id", memberId).in("status", ["queued", "sent"]).order("created_at", { ascending: true }),
     client.rpc("list_member_devices", { p_member_id: memberId }),
+    client.rpc("list_unassigned_device_enrollments", { p_member_id: memberId }),
   ]);
-
-  for (const result of [ledger, commands, devices]) {
+  for (const result of [identities, commands, devices, candidates]) {
     if (result.error && !isMissingTableError(result.error) && !isMissingFunctionError(result.error)) {
       console.error("enrollment panel read failed", result.error.message);
     }
   }
-  if (ledger.error) return EMPTY_ENROLLMENT_PANEL;
-
-  const row = ledger.data;
-  // Numbers the device has reported that nobody holds: only worth asking for while this
-  // member has no ID of their own. Never fatal: without them the panel just shows none.
-  let candidates: EnrollmentPanelData["candidates"] = [];
-  if (!row?.enrollment_id) {
-    const found = await client.rpc("list_device_id_candidates", { p_member_id: memberId });
-    if (found.error) {
-      if (!isMissingFunctionError(found.error)) console.error("device ID candidates read failed", found.error.message);
-    } else {
-      candidates = (found.data ?? []).map((c) => ({ enrollmentId: c.enrollment_id, firstSeenAt: c.first_seen_at, faceEnrolled: c.face_enrolled }));
-    }
+  if (identities.error || devices.error) return EMPTY_ENROLLMENT_PANEL;
+  const offeredDevices = (devices.data ?? []).map((d) => ({ id: d.id, label: d.label, branchName: d.branch_name, sameBranch: d.same_branch, online: d.online }));
+  const deviceEnrollments: Record<string, DeviceEnrollmentState> = {};
+  for (const device of offeredDevices) {
+    const row = (identities.data ?? []).find((identity) => identity.device_id === device.id);
+    deviceEnrollments[device.id] = {
+      enrollmentId: row?.enrollment_id ?? null,
+      candidates: row ? [] : (candidates.data ?? []).filter((c) => c.device_id === device.id)
+        .map((c) => ({ enrollmentId: c.enrollment_id, firstSeenAt: c.first_seen_at, faceEnrolled: false })),
+      credentials: {
+        face: credentialInfo(row?.face_status, row?.face_enrolled_at, row?.face_retry_failed_at),
+        fingerprint: credentialInfo(row?.fingerprint_status, row?.fingerprint_enrolled_at, row?.fingerprint_retry_failed_at),
+      },
+      commands: (commands.data ?? []).flatMap((c): OutstandingCommand[] =>
+        row && c.device_enrollment_id === row.id && (c.status === "queued" || c.status === "sent")
+          ? [{ id: c.id, kind: c.kind, status: c.status, credential: credentialOfKind(c.kind) }] : []),
+    };
   }
-  return {
-    enrollmentId: row?.enrollment_id ?? null,
-    candidates,
-    credentials: {
-      face: credentialInfo(row?.face_status, row?.face_enrolled_at, row?.face_retry_failed_at),
-      fingerprint: credentialInfo(row?.fingerprint_status, row?.fingerprint_enrolled_at, row?.fingerprint_retry_failed_at),
-    },
-    devices: (devices.data ?? []).map((d) => ({
-      id: d.id,
-      label: d.label,
-      branchName: d.branch_name,
-      sameBranch: d.same_branch,
-      online: d.online,
-    })),
-    commands: (commands.data ?? []).flatMap((c): OutstandingCommand[] =>
-      c.status === "queued" || c.status === "sent"
-        ? [{ id: c.id, kind: c.kind, status: c.status, credential: credentialOfKind(c.kind) }]
-        : [],
-    ),
-  };
+  const selected = pickDevice(offeredDevices, null);
+  const initial = selected ? deviceEnrollments[selected.id] : undefined;
+  return { ...EMPTY_ENROLLMENT_PANEL, ...initial, devices: offeredDevices, deviceEnrollments };
 }
 
 /**
- * IDs the device holds that no member or staff member owns, newest first. The
- * ledger's select policy gives these rows to the gym owner only, and only
- * while Smart Access is active, so anyone else simply gets an empty list.
+ * Unclaimed device/PIN pairs, newest first. A PIN held by another person on a
+ * different device does not hide this row. The page uses this for its owner list.
  */
-export async function listUnassignedEnrollmentIds(client: Client, limit = 200): Promise<UnassignedEnrollmentId[]> {
-  const { data, error } = await client
-    .from("biometric_enrollment_ids")
-    .select("enrollment_id, source, origin_device_serial, created_at, face_status")
-    .eq("holder", "unassigned")
-    .order("created_at", { ascending: false })
-    .limit(limit);
+export async function listUnassignedEnrollmentIds(client: Client, organizationId: string, limit = 200): Promise<UnassignedEnrollmentId[]> {
+  const { data, error } = await client.rpc("list_unassigned_device_enrollments", { p_org: organizationId });
   if (error) {
-    if (!isMissingTableError(error)) console.error("unassigned enrollment IDs read failed", error.message);
+    if (!isMissingFunctionError(error)) console.error("unassigned device IDs read failed", error.message);
     return [];
   }
-  return parseUnassignedRows(data);
+  return (data ?? []).slice(0, limit).map((row) => ({
+    deviceId: row.device_id, deviceLabel: row.device_label, deviceSerial: row.device_serial,
+    enrollmentId: row.enrollment_id, source: "discovered" as const, firstSeenAt: row.first_seen_at, faceEnrolled: false,
+  }));
 }
 
 const MAX_EVENTS = 5000;

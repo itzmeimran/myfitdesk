@@ -5,7 +5,7 @@ import { Button } from "@/components/Button";
 import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { SectionHeading } from "@/components/SectionHeading";
 import { Select } from "@/components/Select";
-import { CancelIcon, RefreshIcon, SingleCheckIcon, SpinnerIcon, WarningIcon } from "@/core/ui/icons";
+import { CancelIcon, LinkIcon, RefreshIcon, SingleCheckIcon, SpinnerIcon, WarningIcon } from "@/core/ui/icons";
 import { EnrollmentButtons } from "./EnrollmentButtons";
 import {
   cancelMemberEnrollment,
@@ -21,6 +21,7 @@ import {
   CREDENTIAL_NAME,
   credentialView,
   needsPolling,
+  panelForDevice,
   pickDevice,
   type CredentialAction,
   type CredentialKey,
@@ -33,7 +34,7 @@ export type EnrollmentApi = {
   poll(memberId: string): Promise<EnrollmentPanelResult>;
   request(memberId: string, credential: CredentialKey, deviceId: string): Promise<EnrollmentPanelResult>;
   cancel(memberId: string, commandId: string): Promise<EnrollmentPanelResult>;
-  link(memberId: string, enrollmentId: string): Promise<EnrollmentPanelResult>;
+  link(memberId: string, enrollmentId: string, deviceId?: string): Promise<EnrollmentPanelResult>;
   /** Optional: ask for the device's users to be read ahead of time. */
   prepare?(deviceId: string): Promise<void>;
 };
@@ -103,17 +104,19 @@ export function DeviceEnrollmentSection({
   const [waiting, setWaiting] = useState<CredentialKey[]>(autoRequest);
   const [attempt, setAttempt] = useState(0);
   const [confirming, setConfirming] = useState<CredentialKey | null>(null);
+  const [candidateId, setCandidateId] = useState("");
   const [working, startWork] = useTransition();
   const inFlight = useRef(false);
 
   const device = pickDevice(panel.devices, deviceId);
-  const hasId = Boolean(panel.enrollmentId);
+  const selectedPanel = panelForDevice(panel, device?.id ?? null);
+  const hasId = Boolean(selectedPanel.enrollmentId);
   const polling = needsPolling(panel);
 
   // A member with no number yet will need the device's users read before the first enrollment.
   // Ask for that now, once, so it is done by the time someone presses enroll.
   const preparedFor = useRef<string | null>(null);
-  const deviceToPrepare = canAct && !hasId ? (device?.id ?? null) : null;
+  const deviceToPrepare = canAct ? (device?.id ?? null) : null;
   useEffect(() => {
     if (!deviceToPrepare || preparedFor.current === deviceToPrepare) return;
     preparedFor.current = deviceToPrepare;
@@ -226,14 +229,22 @@ export function DeviceEnrollmentSection({
     else enroll(credential);
   };
 
+  const linkExisting = () => {
+    if (!device || !selectedPanel.candidates.some((c) => c.enrollmentId === candidateId)) return;
+    startWork(async () => {
+      try { apply(await api.link(memberId, candidateId, device.id)); }
+      catch { setError("Couldn't link the device ID. Try again."); }
+    });
+  };
+
   const credentialViews = (["face", "fingerprint"] as const).map((key) => ({
     key,
     view: waiting.includes(key)
       ? READING_VIEW
-      : credentialView(key, panel.credentials[key], {
+      : credentialView(key, selectedPanel.credentials[key], {
           canAct: canAct && Boolean(device),
           timeZone,
-          commands: panel.commands,
+          commands: selectedPanel.commands,
         }),
   }));
   const noDevice = panel.devices.length === 0;
@@ -241,7 +252,7 @@ export function DeviceEnrollmentSection({
 
   return (
     <div className="flex flex-col gap-2.5">
-      <SectionHeading label="Device enrollment" note={panel.enrollmentId ? `ID ${panel.enrollmentId}` : undefined} />
+      <SectionHeading label="Device enrollment" note={selectedPanel.enrollmentId ? `ID ${selectedPanel.enrollmentId}` : undefined} />
 
       <div className="flex flex-col border-[1.5px] border-line bg-paper">
         {canAct && panel.devices.length > 1 ? (
@@ -249,7 +260,9 @@ export function DeviceEnrollmentSection({
             <span className="text-[11px] font-bold text-mute" id={`enroll-device-${memberId}`}>
               Enroll on
             </span>
-            <Select options={deviceOptions} value={device?.id ?? ""} onChange={setDeviceId} aria-label="Device to enroll on" />
+            <Select options={deviceOptions} value={device?.id ?? ""} onChange={(id) => {
+              setDeviceId(id); setCandidateId(""); setWaiting([]); setNotice(null); setConfirming(null); setError(null);
+            }} aria-label="Device to enroll on" />
           </div>
         ) : null}
 
@@ -258,7 +271,7 @@ export function DeviceEnrollmentSection({
             items={credentialViews.map(({ key, view }) => ({
               key,
               label: view.action?.label ?? `${CREDENTIAL_NAME[key]}: ${view.headline}`,
-              enrolled: panel.credentials[key].status === "enrolled",
+              enrolled: selectedPanel.credentials[key].status === "enrolled",
               busy: view.busy,
               disabled: working || !view.action,
               onClick: () => view.action && onAction(key, view.action),
@@ -270,6 +283,15 @@ export function DeviceEnrollmentSection({
             ))}
           </ul>
         </div>
+
+        {!hasId && canAct && device && selectedPanel.candidates.length > 0 ? (
+          <div className="flex flex-col gap-2 border-t border-line px-3.5 py-3">
+            <p className="text-[11.5px] text-mute">Already on {device.label}? Confirm which device ID belongs to {memberName} before linking it.</p>
+            <Select aria-label="Existing ID on this device" value={candidateId} onChange={setCandidateId}
+              options={[{ value: "", label: "Choose an existing device ID" }, ...selectedPanel.candidates.map((c) => ({ value: c.enrollmentId, label: `ID ${c.enrollmentId}` }))]} />
+            <Button variant="text" size="sm" icon={LinkIcon} disabled={!candidateId || working} onClick={linkExisting}>Link ID to {memberName}</Button>
+          </div>
+        ) : null}
 
         {!hasId && canAct && device ? (
           <p className="border-t border-line px-3.5 py-2.5 text-[11.5px] text-mute">

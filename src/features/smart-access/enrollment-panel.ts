@@ -45,7 +45,17 @@ export type EnrollmentPanelData = {
   credentials: Record<CredentialKey, CredentialInfo>;
   devices: PanelDevice[];
   commands: OutstandingCommand[];
+  /** 0134: the selected device's PIN and credential state; no cross-device fallback. */
+  deviceEnrollments?: Record<string, DeviceEnrollmentState>;
 };
+
+export type DeviceEnrollmentState = Pick<EnrollmentPanelData, "enrollmentId" | "candidates" | "credentials" | "commands">;
+
+export function panelForDevice(panel: EnrollmentPanelData, deviceId: string | null): EnrollmentPanelData {
+  if (!panel.deviceEnrollments || !deviceId) return panel;
+  const state = panel.deviceEnrollments[deviceId];
+  return { ...panel, ...(state ?? { enrollmentId: null, candidates: [], credentials: EMPTY_ENROLLMENT_PANEL.credentials, commands: [] }) };
+}
 
 /**
  * One credential as the panel shows it, from the ledger's columns.
@@ -219,10 +229,9 @@ export const AUTO_RETRY_MAX = 18;
 
 /** Keep asking the server while the device still owes an answer. */
 export function needsPolling(panel: EnrollmentPanelData): boolean {
-  return (["face", "fingerprint"] as const).some((key) => {
-    const status = panel.credentials[key].status;
-    return status === "pending" || status === "awaiting_device";
-  });
+  const states = panel.deviceEnrollments ? Object.values(panel.deviceEnrollments) : [panel];
+  return states.some((state) => (["face", "fingerprint"] as const).some((key) =>
+    state.credentials[key].status === "pending" || state.credentials[key].status === "awaiting_device"));
 }
 
 /** The device to use: the person's pick if still offered, else the member's own branch (online first), else the first. */
