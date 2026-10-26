@@ -156,7 +156,11 @@ deployment created at 14:50 IST. The relay remained on version
 (70/70). At 14:54 IST a read-only device inventory completed with 7 expected,
 7 received and 7 distinct persisted IDs. This confirms the count and persistence
 path for that read, not credential preservation or physical access. Four validity
-updates were queued; both exact-firmware capability gates remained closed.
+updates were queued; both exact-firmware capability gates remained closed. One of
+the seven device IDs had an active confirmed MyFitDesk mapping; six had no mapping.
+Review those six physical users and their local permissions before treating the
+unknown-person denial workflow as accepted. No ID or credential was altered by
+this inventory read.
 
 ### Owner's implementation and acceptance sequence (confirmed 2026-10-26)
 
