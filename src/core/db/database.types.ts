@@ -2354,6 +2354,7 @@ export type Database = {
           id: string; serial: string; organization_id: string; integration_id: string; branch_id: string;
           label: string | null; firmware: string | null; status: "active" | "disabled";
           first_seen_at: string | null; last_seen_at: string | null; covered_until: string | null;
+          validity_update_firmware: string | null; validity_update_verified_at: string | null;
           reported_user_count: number | null; reported_user_count_at: string | null;
           users_synced_at: string | null; push_dialect: "tna" | "acc"; created_at: string; updated_at: string;
         };
@@ -2365,6 +2366,9 @@ export type Database = {
           enrollment_id: string; member_id: string | null; staff_membership_id: string | null;
           source: "allocated" | "manual" | "legacy"; enabled: boolean; is_present: boolean;
           confirmed_at: string; confirmed_by: string | null; created_at: string; updated_at: string;
+          desired_valid_from: string | null; desired_valid_until: string | null; desired_validity_revision: number;
+          confirmed_valid_from: string | null; confirmed_valid_until: string | null; confirmed_validity_revision: number;
+          validity_confirmed_at: string | null; validity_evaluated_at: string | null; validity_last_error: string | null;
           face_preverification_reported_at: string | null;
           face_status: "none" | "pending" | "awaiting_device" | "installing" | "unverified" | "enrolled" | "failed";
           face_enrolled_at: string | null; face_retry_failed_at: string | null;
@@ -2382,6 +2386,7 @@ export type Database = {
           integration_id: string;
           device_serial: string;
           device_enrollment_id: string | null;
+          validity_start_date: string | null; validity_end_date: string | null; validity_revision: number | null;
           capture_completed_at: string | null; handback_device_cmd_id: number | null; handback_result_code: number | null; handback_completed_at: string | null;
           inventory_verified_at: string | null; inventory_read_command_id: string | null;
           kind:
@@ -2539,6 +2544,7 @@ export type Database = {
         Args: { p_kind: string; p_device_id: string; p_member_id?: string | null; p_finger_id?: number };
         Returns: string;
       };
+      reconcile_member_door_access: { Args: { p_member_id: string; p_device_id: string }; Returns: number };
       queue_validity_backfill: { Args: { p_device_id: string }; Returns: number };
       accept_biometric_relay_request: { Args: { p_serial: string; p_nonce: string; p_sent_at: string }; Returns: string };
       authorize_biometric_handback: { Args: { p_serial: string; p_pin: string }; Returns: string | null };

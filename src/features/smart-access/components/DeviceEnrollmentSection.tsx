@@ -13,6 +13,7 @@ import {
   linkDeviceIdToMember,
   prepareDeviceForEnrollment,
   requestMemberEnrollment,
+  syncMemberDoorAccess,
   type EnrollmentPanelResult,
 } from "../actions";
 import {
@@ -37,6 +38,7 @@ export type EnrollmentApi = {
   link(memberId: string, enrollmentId: string, deviceId?: string): Promise<EnrollmentPanelResult>;
   /** Optional: ask for the device's users to be read ahead of time. */
   prepare?(deviceId: string): Promise<void>;
+  syncAccess?(memberId: string, deviceId: string): Promise<EnrollmentPanelResult>;
 };
 
 const realApi: EnrollmentApi = {
@@ -45,6 +47,7 @@ const realApi: EnrollmentApi = {
   cancel: cancelMemberEnrollment,
   link: linkDeviceIdToMember,
   prepare: prepareDeviceForEnrollment,
+  syncAccess: syncMemberDoorAccess,
 };
 
 const POLL_MS = 4000;
@@ -283,6 +286,20 @@ export function DeviceEnrollmentSection({
             ))}
           </ul>
         </div>
+
+        {selectedPanel.access ? (
+          <div className="flex flex-col gap-1.5 border-t border-line px-3.5 py-3 text-[11.5px] text-mute">
+            <p>{selectedPanel.access.pending ? "Door access update pending" : "Membership dates confirmed on this device"}</p>
+            {selectedPanel.access.pending && !selectedPanel.access.canSync ? <p>Waiting for this device&apos;s access-update checks to be completed.</p> : null}
+            {selectedPanel.access.error ? <p>{selectedPanel.access.error}</p> : null}
+            {canAct && device && selectedPanel.access.canSync && api.syncAccess ? (
+              <Button variant="text" size="sm" icon={RefreshIcon} disabled={working} onClick={() => startWork(async () => {
+                try { apply(await api.syncAccess!(memberId, device.id)); }
+                catch { setError("Could not request the access update. Try again."); }
+              })}>Sync door access</Button>
+            ) : null}
+          </div>
+        ) : null}
 
         {!hasId && canAct && device && selectedPanel.candidates.length > 0 ? (
           <div className="flex flex-col gap-2 border-t border-line px-3.5 py-3">

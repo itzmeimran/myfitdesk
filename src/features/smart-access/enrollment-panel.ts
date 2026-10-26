@@ -40,6 +40,7 @@ export type DeviceIdCandidate = { enrollmentId: string; firstSeenAt: string; fac
 
 export type EnrollmentPanelData = {
   enrollmentId: string | null;
+  access?: { pending: boolean; canSync: boolean; confirmedAt: string | null; error: string | null };
   /** Only filled while the member has no ID: the numbers the device has reported that no one holds. */
   candidates: DeviceIdCandidate[];
   credentials: Record<CredentialKey, CredentialInfo>;
@@ -49,12 +50,12 @@ export type EnrollmentPanelData = {
   deviceEnrollments?: Record<string, DeviceEnrollmentState>;
 };
 
-export type DeviceEnrollmentState = Pick<EnrollmentPanelData, "enrollmentId" | "candidates" | "credentials" | "commands">;
+export type DeviceEnrollmentState = Pick<EnrollmentPanelData, "enrollmentId" | "candidates" | "credentials" | "commands" | "access">;
 
 export function panelForDevice(panel: EnrollmentPanelData, deviceId: string | null): EnrollmentPanelData {
   if (!panel.deviceEnrollments || !deviceId) return panel;
   const state = panel.deviceEnrollments[deviceId];
-  return { ...panel, ...(state ?? { enrollmentId: null, candidates: [], credentials: EMPTY_ENROLLMENT_PANEL.credentials, commands: [] }) };
+  return { ...panel, ...(state ?? { access: undefined, enrollmentId: null, candidates: [], credentials: EMPTY_ENROLLMENT_PANEL.credentials, commands: [] }) };
 }
 
 /**
@@ -234,7 +235,7 @@ export const AUTO_RETRY_MAX = 18;
 /** Keep asking the server while the device still owes an answer. */
 export function needsPolling(panel: EnrollmentPanelData): boolean {
   const states = panel.deviceEnrollments ? Object.values(panel.deviceEnrollments) : [panel];
-  return states.some((state) => (["face", "fingerprint"] as const).some((key) =>
+  return states.some((state) => (state.access?.pending && state.access.canSync && panel.devices.some((d) => d.online)) || (["face", "fingerprint"] as const).some((key) =>
     state.credentials[key].status === "pending" || state.credentials[key].status === "awaiting_device" || state.credentials[key].status === "installing"));
 }
 

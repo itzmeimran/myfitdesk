@@ -276,6 +276,20 @@ export async function prepareDeviceForEnrollment(deviceId: string): Promise<void
   await supabase.rpc("prepare_device_for_enrollment", { p_device_id: deviceId });
 }
 
+/** Retry a membership access update only for this member's confirmed device identity. */
+export async function syncMemberDoorAccess(memberId: string, deviceId: string): Promise<EnrollmentPanelResult> {
+  if (!z.string().uuid().safeParse(memberId).success || !z.string().uuid().safeParse(deviceId).success) return { error: "Choose a device and try again." };
+  const ctx = await getSessionContext();
+  if (ctx.role === "trainer") return { error: "Only owners and staff can update door access." };
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+  if (!(await checkRateLimit(`door-sync:${ctx.organization.id}`, 30, 60_000))) return { error: "Wait a minute and try again." };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("reconcile_member_door_access", { p_member_id: memberId, p_device_id: deviceId });
+  if (error) return { error: enrollmentErrorMessage(error) };
+  return { error: null, panel: await getMemberEnrollmentPanel(supabase, memberId) };
+}
+
 /** Withdraws an enrollment the device has not picked up yet. */
 export async function cancelMemberEnrollment(memberId: string, commandId: string): Promise<EnrollmentPanelResult> {
   if (!z.string().uuid().safeParse(memberId).success || !z.string().uuid().safeParse(commandId).success) {

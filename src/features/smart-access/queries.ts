@@ -54,14 +54,15 @@ export async function getMemberEnrollmentId(client: Client, memberId: string): P
  * closed, never throws), so the rest of Member Details always renders.
  */
 export async function getMemberEnrollmentPanel(client: Client, memberId: string): Promise<EnrollmentPanelData> {
-  const [identities, commands, devices, candidates] = await Promise.all([
+  const [identities, commands, devices, candidates, capabilities] = await Promise.all([
     client.from("biometric_device_enrollments")
-      .select("id, device_id, enrollment_id, enabled, face_status, face_enrolled_at, face_retry_failed_at, fingerprint_status, fingerprint_enrolled_at, fingerprint_retry_failed_at")
+      .select("id, device_id, enrollment_id, enabled, face_status, face_enrolled_at, face_retry_failed_at, fingerprint_status, fingerprint_enrolled_at, fingerprint_retry_failed_at, desired_validity_revision, confirmed_validity_revision, validity_confirmed_at, validity_last_error")
       .eq("member_id", memberId).eq("enabled", true),
     client.from("biometric_device_commands").select("id, kind, status, device_enrollment_id")
       .eq("member_id", memberId).in("status", ["queued", "sent"]).order("created_at", { ascending: true }),
     client.rpc("list_member_devices", { p_member_id: memberId }),
     client.rpc("list_unassigned_device_enrollments", { p_member_id: memberId }),
+    client.from("biometric_devices").select("id, firmware, push_dialect, validity_update_firmware, validity_update_verified_at"),
   ]);
   for (const result of [identities, commands, devices, candidates]) {
     if (result.error && !isMissingTableError(result.error) && !isMissingFunctionError(result.error)) {
@@ -73,7 +74,14 @@ export async function getMemberEnrollmentPanel(client: Client, memberId: string)
   const deviceEnrollments: Record<string, DeviceEnrollmentState> = {};
   for (const device of offeredDevices) {
     const row = (identities.data ?? []).find((identity) => identity.device_id === device.id);
+    const capability = (capabilities.data ?? []).find((d) => d.id === device.id);
     deviceEnrollments[device.id] = {
+      access: row && capability?.push_dialect === "acc" ? {
+        pending: row.desired_validity_revision === 0 || row.desired_validity_revision !== row.confirmed_validity_revision || !row.validity_confirmed_at,
+        canSync: !!capability.validity_update_verified_at && !!capability.firmware && capability.firmware === capability.validity_update_firmware,
+        confirmedAt: row.validity_confirmed_at,
+        error: row.validity_last_error,
+      } : undefined,
       enrollmentId: row?.enrollment_id ?? null,
       candidates: row ? [] : (candidates.data ?? []).filter((c) => c.device_id === device.id)
         .map((c) => ({ enrollmentId: c.enrollment_id, firstSeenAt: c.first_seen_at, faceEnrolled: false })),

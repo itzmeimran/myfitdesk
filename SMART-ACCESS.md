@@ -15,9 +15,9 @@ full hardware acceptance testing remain a separate stage after the priority fixe
 | 1. Secure device-facing traffic | Completed — 0133, dev app and relay deployed | Pending; basic signed/unsigned/replay checks passed |
 | 2. Device-specific PIN ownership and credential state | Completed — 0134 on dev; app changes pushed to dev | Pending |
 | 3. Complete read-before-write and inventory guards | Completed — 0135 on dev; receiver changes pushed to dev | Pending |
-| 4. Confirm installation and recover enrollment/replacement attempts | Completed — 0136 on dev; matching app/relay delivery in progress | Pending |
-| 5. Membership validity coverage and reconciliation | In progress | Pending |
-| 6. Safe deletion and branch/device lifecycle | Pending; 0134 adds scoped archive and stale-registration cancellation | Pending |
+| 4. Confirm installation and recover enrollment/replacement attempts | Completed — 0136 on dev; app and relay deployed | Pending |
+| 5. Membership validity coverage and reconciliation | Completed — 0137 on dev; app delivery in progress | Pending; sparse date writes gated on preservation checks |
+| 6. Safe deletion and branch/device lifecycle | In progress | Pending |
 
 **Priority 2 (0134):** `biometric_device_enrollments` binds a person to one device/PIN
 and carries the face/fingerprint/card states for that device. The preferred gym ID
@@ -79,6 +79,37 @@ The AC fingerprint capability remains a separate pending hardware/product check.
 Six isolated Postgres installation invariants, nine security checks, 43 relay checks,
 TypeScript, targeted lint and the enrollment-panel checks passed. These do not
 replace physical acceptance tests. Priority 5 is now in progress.
+
+**Priority 5 (0137):** applied to dev on 2026-10-26; 14/14 structural checks
+passed. The active or next contiguous membership interval is sent, never min/max
+across a gap. Only active, non-deleted terms grant access; dates are inclusive and
+use IST without grace. A future interval cannot open the intervening gap. Poll-time
+reconciliation moves to the next interval after the earlier one ends; if the device
+is offline, it remains restricted until its dates can be updated.
+
+Every confirmed local member/device mapping is covered, including manually linked
+IDs. Desired and device-confirmed revisions are separate, so an older acknowledgement
+cannot mark newer dates synced. Subscription/link triggers plus bounded poll-time
+reconciliation repair missed updates; the chosen write is refreshed before dispatch.
+Member enrollment panels show pending access and offer scoped **Sync door access**.
+
+Existing-user updates contain only PIN and start/end dates. They do not send blank
+card/password fields or replace name/group/privilege. **Dispatch remains gated** until
+the sparse-update preservation check passes for that exact firmware. No capability
+has been enabled by this migration. In the acceptance stage, use an isolated test
+user with nonempty card/password, prove both survive the date update, then record
+`biometric_devices.validity_update_firmware = firmware` and
+`validity_update_verified_at = now()` through the service/admin database context.
+If sparse updates do not preserve omitted fields, leave the gate closed and implement
+a supported preservation method; do not enable it merely because Return=0.
+A firmware change automatically makes the stored capability inapplicable. New-user
+creation remains separate and includes restrictive membership dates from the outset;
+an existing user cannot be overwritten by the full creation row.
+
+Nine isolated Postgres validity invariants, TypeScript, targeted lint and panel
+checks passed. Full date/freeze/renewal and credential-preservation hardware tests
+remain pending. Dev relay version for priority 4:
+`f94c2f0c-43eb-4ebe-a28e-294a39e0b959`; matching dev app was Ready.
 
 ### Owner's implementation and acceptance sequence (confirmed 2026-10-26)
 
