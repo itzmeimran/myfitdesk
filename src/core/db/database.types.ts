@@ -2354,6 +2354,8 @@ export type Database = {
           id: string; serial: string; organization_id: string; integration_id: string; branch_id: string;
           label: string | null; firmware: string | null; status: "active" | "disabled";
           first_seen_at: string | null; last_seen_at: string | null; covered_until: string | null;
+          scoped_removal_firmware: string | null; scoped_removal_verified_at: string | null;
+          writes_quarantined_at: string | null; writes_quarantine_reason: string | null;
           validity_update_firmware: string | null; validity_update_verified_at: string | null;
           reported_user_count: number | null; reported_user_count_at: string | null;
           users_synced_at: string | null; push_dialect: "tna" | "acc"; created_at: string; updated_at: string;
@@ -2366,6 +2368,7 @@ export type Database = {
           enrollment_id: string; member_id: string | null; staff_membership_id: string | null;
           source: "allocated" | "manual" | "legacy"; enabled: boolean; is_present: boolean;
           confirmed_at: string; confirmed_by: string | null; created_at: string; updated_at: string;
+          disabled_reason: string | null;
           desired_valid_from: string | null; desired_valid_until: string | null; desired_validity_revision: number;
           confirmed_valid_from: string | null; confirmed_valid_until: string | null; confirmed_validity_revision: number;
           validity_confirmed_at: string | null; validity_evaluated_at: string | null; validity_last_error: string | null;

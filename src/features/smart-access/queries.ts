@@ -62,7 +62,7 @@ export async function getMemberEnrollmentPanel(client: Client, memberId: string)
       .eq("member_id", memberId).in("status", ["queued", "sent"]).order("created_at", { ascending: true }),
     client.rpc("list_member_devices", { p_member_id: memberId }),
     client.rpc("list_unassigned_device_enrollments", { p_member_id: memberId }),
-    client.from("biometric_devices").select("id, firmware, push_dialect, validity_update_firmware, validity_update_verified_at"),
+    client.from("biometric_devices").select("id, firmware, push_dialect, validity_update_firmware, validity_update_verified_at, writes_quarantined_at"),
   ]);
   for (const result of [identities, commands, devices, candidates]) {
     if (result.error && !isMissingTableError(result.error) && !isMissingFunctionError(result.error)) {
@@ -78,9 +78,9 @@ export async function getMemberEnrollmentPanel(client: Client, memberId: string)
     deviceEnrollments[device.id] = {
       access: row && capability?.push_dialect === "acc" ? {
         pending: row.desired_validity_revision === 0 || row.desired_validity_revision !== row.confirmed_validity_revision || !row.validity_confirmed_at,
-        canSync: !!capability.validity_update_verified_at && !!capability.firmware && capability.firmware === capability.validity_update_firmware,
+        canSync: !capability.writes_quarantined_at && !!capability.validity_update_verified_at && !!capability.firmware && capability.firmware === capability.validity_update_firmware,
         confirmedAt: row.validity_confirmed_at,
-        error: row.validity_last_error,
+        error: capability.writes_quarantined_at ? "Device updates are paused for review. Contact MyFitDesk support." : row.validity_last_error,
       } : undefined,
       enrollmentId: row?.enrollment_id ?? null,
       candidates: row ? [] : (candidates.data ?? []).filter((c) => c.device_id === device.id)

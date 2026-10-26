@@ -16,8 +16,8 @@ full hardware acceptance testing remain a separate stage after the priority fixe
 | 2. Device-specific PIN ownership and credential state | Completed — 0134 on dev; app changes pushed to dev | Pending |
 | 3. Complete read-before-write and inventory guards | Completed — 0135 on dev; receiver changes pushed to dev | Pending |
 | 4. Confirm installation and recover enrollment/replacement attempts | Completed — 0136 on dev; app and relay deployed | Pending |
-| 5. Membership validity coverage and reconciliation | Completed — 0137 on dev; app delivery in progress | Pending; sparse date writes gated on preservation checks |
-| 6. Safe deletion and branch/device lifecycle | In progress | Pending |
+| 5. Membership validity coverage and reconciliation | Completed — 0137 on dev; app pushed to dev | Pending; sparse date writes gated on preservation checks |
+| 6. Safe deletion and branch/device lifecycle | Implementation completed — 0138 applied to dev; app delivery in progress | Pending; physical removal gated on scope/preservation checks |
 
 **Priority 2 (0134):** `biometric_device_enrollments` binds a person to one device/PIN
 and carries the face/fingerprint/card states for that device. The preferred gym ID
@@ -110,6 +110,41 @@ Nine isolated Postgres validity invariants, TypeScript, targeted lint and panel
 checks passed. Full date/freeze/renewal and credential-preservation hardware tests
 remain pending. Dev relay version for priority 4:
 `f94c2f0c-43eb-4ebe-a28e-294a39e0b959`; matching dev app was Ready.
+
+**Priority 6 (0138):** applied to dev on 2026-10-26; 14/14 structural checks
+passed. Physical `delete_user` and `delete_authorization` dispatch require an
+explicit acceptance record for the device's exact firmware. The migration does not
+enable either capability. Before a removal, the device must have a fresh, complete,
+counted inventory; the command must target the confirmed device/PIN identity and
+match the fixed command text. The service privately records the full before set and
+the expected set with only the target removed. Sending the command invalidates the
+inventory. No subsequent mutation is dispatched until a complete post-removal read
+proves the result, including when the acknowledgement is lost. An unexpected change
+quarantines writes on that device without stopping other devices or gyms.
+
+Archive cleanup uses confirmed device identities with bounded retries and no
+branch-wide fallback. A restored member can reuse their reserved PIN after a
+complete read proves it absent; explicit unlink, branch move and device replacement
+do not silently restore a mapping. Moving a member to another branch cancels old
+work and queues only a scoped door-permission revocation. Changing a device's
+branch, serial or status cancels work, clears readiness and disables old mappings.
+Cross-gym reassignment with retained identities is rejected.
+
+**Acceptance remains pending.** On an isolated device user, record the full user
+inventory and another person's working face, fingerprint and card before each
+removal. Remove only the test PIN, read back the complete counted inventory, and
+prove the other person's record and all three credentials still work. Repeat for
+door authorization revocation, identical PINs on two devices, a separate gym, a
+lost result/reconnect and a failed removal. The user-list comparison proves IDs;
+it cannot prove that other biometric templates survived. Enable
+`scoped_removal_firmware` and `scoped_removal_verified_at` only after this physical
+preservation check passes for the exact firmware. If scope or preservation fails,
+leave the gate closed and quarantine the affected device for review. Physical
+contents and permissions also need review before activating a moved or replacement
+device. Staff offboarding and unmanaged device users are separate open cases.
+
+Ten isolated Postgres removal invariants, TypeScript and targeted lint passed.
+These checks do not replace the hardware acceptance stage.
 
 ### Owner's implementation and acceptance sequence (confirmed 2026-10-26)
 
