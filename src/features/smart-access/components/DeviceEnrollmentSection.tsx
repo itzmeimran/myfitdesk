@@ -5,6 +5,7 @@ import { Button } from "@/components/Button";
 import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { SectionHeading } from "@/components/SectionHeading";
 import { Select } from "@/components/Select";
+import { createClient } from "@/core/db/browser-client";
 import { AddIcon, BiometricIcon, CancelIcon, CardIcon, FaceScanIcon, LinkIcon, RefreshIcon, SingleCheckIcon, SpinnerIcon, WarningIcon } from "@/core/ui/icons";
 import type { IconType } from "@/core/ui/icons";
 import {
@@ -50,7 +51,8 @@ const realApi: EnrollmentApi = {
   syncAccess: syncMemberDoorAccess,
 };
 
-const POLL_MS = 4000;
+// Realtime handles normal device replies; this covers a missed socket event.
+const POLL_MS = 15_000;
 
 const REPLACES: Record<CredentialKey, string> = {
   face: "The device will replace the face it holds for this member.",
@@ -119,6 +121,7 @@ export function DeviceEnrollmentSection({
   const [localQueued, setLocalQueued] = useState<Array<{ deviceId: string; credential: CredentialKey; commandId: string; startedAt: number }>>([]);
   const [clock, setClock] = useState(() => Date.now());
   const inFlight = useRef(false);
+  const refreshAgain = useRef(false);
 
   const device = pickDevice(panel.devices, deviceId);
   const selectedPanel = panelForDevice(panel, device?.id ?? null);
@@ -143,7 +146,9 @@ export function DeviceEnrollmentSection({
   // A member with no number yet will need the device's users read before the first enrollment.
   // Ask for that now, once, so it is done by the time someone presses enroll.
   const preparedFor = useRef<string | null>(null);
-  const deviceToPrepare = canAct ? (device?.id ?? null) : null;
+  // A confirmed member/device ID can be retried directly. The full user read is
+  // only needed before assigning an ID to a new member.
+  const deviceToPrepare = canAct && !hasId ? (device?.id ?? null) : null;
   useEffect(() => {
     if (!deviceToPrepare || preparedFor.current === deviceToPrepare) return;
     preparedFor.current = deviceToPrepare;
@@ -151,24 +156,30 @@ export function DeviceEnrollmentSection({
   }, [deviceToPrepare, api]);
 
   const refresh = useCallback(async () => {
-    if (inFlight.current) return;
+    if (inFlight.current) {
+      refreshAgain.current = true;
+      return;
+    }
     inFlight.current = true;
     try {
-      const result = await api.poll(memberId);
-      if (result.panel) {
-        setPanel(result.panel);
-        setLocalQueued((prev) => {
-          const remaining = prev.filter((item) => {
-            const state = panelForDevice(result.panel!, item.deviceId);
-            const credential = state.credentials[item.credential];
-            return !state.commands.some((command) => command.id === item.commandId)
-              && credential.status !== "failed"
-              && !credential.lastAttemptFailed
-              && credential.status !== "enrolled";
+      do {
+        refreshAgain.current = false;
+        const result = await api.poll(memberId);
+        if (result.panel) {
+          setPanel(result.panel);
+          setLocalQueued((prev) => {
+            const remaining = prev.filter((item) => {
+              const state = panelForDevice(result.panel!, item.deviceId);
+              const credential = state.credentials[item.credential];
+              return !state.commands.some((command) => command.id === item.commandId)
+                && credential.status !== "failed"
+                && !credential.lastAttemptFailed
+                && credential.status !== "enrolled";
+            });
+            return remaining.length === prev.length ? prev : remaining;
           });
-          return remaining.length === prev.length ? prev : remaining;
-        });
-      }
+        }
+      } while (refreshAgain.current);
     } catch {
       // The next tick tries again.
     } finally {
@@ -182,6 +193,47 @@ export function DeviceEnrollmentSection({
     const timer = setTimeout(() => void refresh(), 0);
     return () => clearTimeout(timer);
   }, [refresh]);
+
+  // The device writes credential results to biometric_device_enrollments. Listen
+  // for this member only, then fetch the complete RLS-scoped panel so command
+  // and credential state arrive together. A quiet poll remains as a fallback.
+  useEffect(() => {
+    const supabase = createClient();
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let cancelled = false;
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    const onChange = () => {
+      if (cancelled || document.visibilityState !== "visible") return;
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => void refresh(), 250);
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    void supabase.realtime.setAuth().then(() => {
+      if (cancelled) return;
+      channel = supabase.channel(`rt:member-enrollment:${memberId}`)
+        .on("postgres_changes", {
+          event: "INSERT", schema: "public", table: "biometric_device_enrollments",
+          filter: `member_id=eq.${memberId}`,
+        }, onChange)
+        .on("postgres_changes", {
+          event: "UPDATE", schema: "public", table: "biometric_device_enrollments",
+          filter: `member_id=eq.${memberId}`,
+        }, onChange)
+        .subscribe((status) => {
+          // Close the gap between the first panel read and the socket joining.
+          if (status === "SUBSCRIBED") void refresh();
+        });
+    }).catch(() => {});
+    return () => {
+      cancelled = true;
+      if (debounce) clearTimeout(debounce);
+      document.removeEventListener("visibilitychange", onVisible);
+      if (channel) void supabase.removeChannel(channel);
+    };
+  }, [memberId, refresh]);
 
   useEffect(() => {
     if (!polling) return;
@@ -418,9 +470,8 @@ function CredentialStatus({
   const Icon = CREDENTIAL_ICON[credential];
   const toneClass =
     view.tone === "ok" ? "text-positive" : view.tone === "bad" || view.tone === "busy" ? "text-accent" : "text-mute";
-  // Not enrolled and failed attempts get a worded button ("Enroll face", "Retry face enrollment") so
-  // nobody has to guess that the icon is pressable. The icon stays as a larger tap target.
-  const wordedAction = view.action && (view.action.kind === "enroll" || view.action.kind === "retry") ? view.action : null;
+  // Keep Enroll, Retry and Re-enroll visible as words; the icon is a second tap target.
+  const wordedAction = view.action;
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3.5" aria-live="polite">
       <button
@@ -451,7 +502,7 @@ function CredentialStatus({
           <Button
             variant="primary"
             size="sm"
-            icon={wordedAction.kind === "retry" ? RefreshIcon : AddIcon}
+            icon={wordedAction.kind === "enroll" ? AddIcon : RefreshIcon}
             disabled={disabled}
             onClick={() => onAction(wordedAction)}
           >

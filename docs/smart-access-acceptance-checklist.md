@@ -3,7 +3,7 @@
 Dev device: `NYU7252101091` (`ZAM70-NF24HA-Ver3.3.11`). Record the member/device PIN, date, result and evidence for each completed run. A checked box means it was observed on the physical device, not inferred from a database or code check.
 
 - [x] 1. Created new user with successful face enrollment and correct expiry date.
-- [ ] 2. Create a new user with fingerprint enrollment — needs fix and repeat test.
+- [x] 2. Create a new user with fingerprint enrollment. PIN 149: the device showed the fingerprint attached on 27 Oct 2026; the verified installation command and MyFitDesk credential state both succeeded. The owner confirmed the first fingerprint enrollment granted entry. The later re-enrollment's door result is tracked separately below.
 - [ ] 3. Extend an existing member's membership and verify that device expiry date updates.
 - [ ] 4. Assign or update member enrollment ID and verify expiry date synchronization.
 - [ ] 5. Freeze a member's membership and check whether gym entry is blocked.
@@ -38,7 +38,9 @@ Dev device: `NYU7252101091` (`ZAM70-NF24HA-Ver3.3.11`). Record the member/device
 ## Current gates and evidence
 
 - The first face enrollment and its expiry date are owner-confirmed. PIN 148's face opened the door on 26 October 2026. The exact member/date pair for item 1 should be recorded before relying on it as renewal evidence.
-- Dev migrations 0140 and 0141 were applied on 27 October 2026 and verified. The app and Cloudflare relay code require delivery before repeating item 2; a prior PIN 149 fingerprint capture did not get a confirmed installation.
+- PIN 148 face re-enrollment completed on 27 Oct 2026. The owner confirmed the device recognized their face. A separate save acknowledgment and door-unlock result have not been recorded for this repeat attempt.
+- PIN 149 fingerprint re-enrollment received a successful device save acknowledgment at 4:25:42 pm IST on 27 Oct 2026. Its physical door result is pending owner confirmation.
+- Dev migrations 0140, 0141, 0143, 0144 and 0145 were applied on 27 October 2026. The first PIN 149 capture failed to install because the fingerprint `installing` status violated a database constraint; 0143 corrected it. Migration 0144 allows a retry for an already confirmed device member. Migration 0145 publishes credential status changes for the live panel.
 - Items 3–5, 7–8, 10–12, 17, 19, 23–25, 30–32 need the exact-firmware sparse date-write preservation check first. The device's `validity_update_verified_at` gate is currently closed, so existing-user date writes do not dispatch.
 - Item 6 and the device-removal side of items 20–21 need the exact-firmware scoped-removal gate and before/after inventory proof. The gate is currently closed.
 - Item 28 is not yet a passed product behavior: rejected door events are counted by code but are not stored as per-member attendance. Verify the requirement and implement a privacy-scoped rejection log before marking it complete.

@@ -825,6 +825,7 @@ await test("BioData: only a POST to cdata with type=BioData is a face upload, an
 await test("BioData: the template and what is needed to hand it back are read; anything implausible is refused", () => {
   assert.deepEqual(parseBioDataUpload(bioBody()), { pin: "9993", no: "0", type: "9", major: "40", minor: "1", tmp: TMP756 });
   assert.deepEqual(parseBioDataUpload(bioBody("9993").replace("type=9", "type=1").replace("no=0", "no=6")), { pin: "9993", no: "6", type: "1", major: "40", minor: "1", tmp: TMP756 });
+  assert.deepEqual(parseBioDataUpload(`type=1\tno=0\tpin=149\ttmp=${TMP756}`), { pin: "149", no: "0", type: "1", major: "0", minor: "0", tmp: TMP756 }, "real AC fingerprint uploads omit face version fields");
   assert.equal(parseBioDataUpload(bioBody("9993").replace("type=9", "type=1").replace("no=0", "no=10")), null, "finger numbers stop at 9");
   assert.equal(parseBioDataUpload(bioBody("0")), null, "pin 0 is nobody");
   assert.equal(parseBioDataUpload(bioBody("bad pin!")), null);

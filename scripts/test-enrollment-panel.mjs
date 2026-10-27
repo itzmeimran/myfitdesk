@@ -170,6 +170,14 @@ test("an unanswered scan stops spinning after two minutes and offers a retry", (
 test("a captured scan has its own save-confirmation deadline", () => {
  const now = new Date("2026-10-27T05:00:00Z");
  const command = { id:"c", kind:"enroll_face", status:"sent", credential:"face", sentAt:"2026-10-27T04:55:00Z", captureCompletedAt:"2026-10-27T04:59:00Z" };
+ const captured = { status:"awaiting_device", enrolledAt:null };
+ const saving = credentialView("face", captured, { canAct:true, timeZone:TZ, commands:[command], now });
+ assert.equal(saving.headline, "Saving on the device", "a successful capture must stop asking for another scan");
+ assert.equal(saving.busy, true);
+ const saveTimedOut = credentialView("face", captured, { canAct:true, timeZone:TZ, commands:[{ ...command, captureCompletedAt:"2026-10-27T04:57:00Z" }], now });
+ assert.equal(saveTimedOut.headline, "Save timed out");
+ assert.equal(saveTimedOut.busy, false);
+ assert.equal(saveTimedOut.action?.kind, "retry");
  const info = { status:"installing", enrolledAt:null };
  assert.equal(credentialView("face", info, { canAct:true, timeZone:TZ, commands:[command], now }).busy, true);
  assert.equal(credentialView("face", info, { canAct:true, timeZone:TZ, commands:[{ ...command, captureCompletedAt:"2026-10-27T04:57:00Z" }], now }).action?.kind, "retry");

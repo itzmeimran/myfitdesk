@@ -181,6 +181,18 @@ export function credentialView(
         detail: "MyFitDesk cannot find an active scan request. Try again while standing at the device.",
         tone: "bad", busy: false, action: act("retry", `Retry ${name} enrollment`), cancelCommandId: null,
       };
+      if (sent.captureCompletedAt) {
+        if (timedOut(sent.captureCompletedAt)) return {
+          headline: "Save timed out",
+          detail: `The device captured the ${name}, but did not confirm saving it. Try again.`,
+          tone: "bad", busy: false, action: act("retry", `Retry ${name} enrollment`), cancelCommandId: null,
+        };
+        return {
+          headline: "Saving on the device",
+          detail: `The ${name} was captured. Waiting for the device to confirm it is saved.`,
+          tone: "busy", busy: true, action: null, cancelCommandId: null,
+        };
+      }
       if (sent && timedOut(sent.sentAt)) return {
         headline: "Scan timed out",
         detail: "The device did not finish this scan within two minutes. Try again while standing at the device.",

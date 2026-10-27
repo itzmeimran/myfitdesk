@@ -527,10 +527,14 @@ export function parseBioDataUpload(body: string): BioDataUpload | null {
   const minor = fields.get("minor_ver") ?? "";
   const tmp = fields.get("tmp") ?? "";
   if ((type !== "1" && type !== "9") || !ENROLLMENT_ID.test(pin) || pin === "0") return null;
-  if (!/^\d{1,2}$/.test(no) || !/^\d{1,3}$/.test(major) || !/^\d{1,3}$/.test(minor)) return null;
+  if (!/^\d{1,2}$/.test(no)) return null;
+  // Fingerprint uploads from this AC firmware have only type/no/pin/tmp. The
+  // version fields are needed for a face's biodata hand-back, not templatev10.
+  if (type === "9" && (!/^\d{1,3}$/.test(major) || !/^\d{1,3}$/.test(minor))) return null;
+  if (type === "1" && ((major && !/^\d{1,3}$/.test(major)) || (minor && !/^\d{1,3}$/.test(minor)))) return null;
   if (type === "9" ? no !== "0" : Number(no) > 9) return null;
   if (tmp.length < 100 || tmp.length > BIO_TEMPLATE_MAX_CHARS || !BASE64_TEXT.test(tmp)) return null;
-  return { pin, no, type, major, minor, tmp };
+  return { pin, no, type, major: major || "0", minor: minor || "0", tmp };
 }
 
 /** Signed relay body retains the type and PIN even after its template is removed. */
