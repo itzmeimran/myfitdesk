@@ -16,7 +16,7 @@ Dev device: `NYU7252101091` (`ZAM70-NF24HA-Ver3.3.11`). Record the member/device
 - [ ] 12. Unfreeze a member and confirm gym access is restored based on remaining validity.
 - [ ] 13. Change a member's name, phone number or photo and check whether the changes sync without creating duplicates.
 - [ ] 14. Attempt to enroll the same member twice using the same enrollment ID (edge case).
-- [ ] 15. Attempt to register two different members using the same face or fingerprint (edge case).
+- [ ] 15. Attempt to register two different members using the same face or fingerprint (edge case). **Known failure:** the owner enrolled the same fingerprint for different users. Repeat only after a duplicate-prevention fix is installed, then confirm the second enrollment is refused and the first user's entry still works.
 - [ ] 16. Create a member without a membership or with an invalid expiry date (edge case).
 - [ ] 17. Check entry at 11:59 PM on the expiry date and 12:01 AM the next day (edge case).
 - [ ] 18. Attempt entry by fingerprint when face access is blocked, and vice versa (edge case).
@@ -34,15 +34,21 @@ Dev device: `NYU7252101091` (`ZAM70-NF24HA-Ver3.3.11`). Record the member/device
 - [ ] 30. Test access after device restart or power failure; verify credentials and expiry policies remain intact (edge case).
 - [ ] 31. Test renewal when the member's old expiry command is still pending in the device queue (edge case).
 - [ ] 32. Test incorrect device date/time and timezone to ensure membership expiry is enforced correctly (edge case).
+- [ ] 33. From an idle device, request face enrollment and fingerprint enrollment separately. Record button-to-device-prompt time for each; confirm neither has the reported 6–10 second idle delay after the relay wake-up version is deployed.
+- [ ] 34. Renew an expired member with cash. Confirm MyFitDesk creates the new period, the terminal User Mgt start/end dates match it, and the member can enter afterward. Record the member code and PIN.
+- [ ] 35. Edit a membership start or expiry date in MyFitDesk. Confirm the terminal dates update without removing that user's face, fingerprint, card or password, or another user's credentials.
 
 ## Current gates and evidence
 
 - The first face enrollment and its expiry date are owner-confirmed. PIN 148's face opened the door on 26 October 2026. The exact member/date pair for item 1 should be recorded before relying on it as renewal evidence.
 - PIN 148 face re-enrollment completed on 27 Oct 2026. The owner confirmed the device recognized their face. A separate save acknowledgment and door-unlock result have not been recorded for this repeat attempt.
 - PIN 149 fingerprint re-enrollment received a successful device save acknowledgment at 4:25:42 pm IST on 27 Oct 2026. Its physical door result is pending owner confirmation.
+- The owner reported that the same finger can be enrolled for two different users. Item 15 therefore fails today. The AC Push hand-back installs a captured fingerprint under the requested PIN without a one-to-many identity match. No code, database or device setting has yet been verified to reject that duplicate. A template hash is not a biometric match. Keep this as a product-readiness blocker until a compatible matcher or a proven device-side duplicate check rejects the second user before installation.
 - GS96938A was added on 27 Oct 2026 with MyFitDesk membership dates 27 Oct–27 Nov 2026. The owner saw 27 Oct for both dates in terminal User Mgt. Face enrollment succeeded, but the transition to fingerprint kept scanning the face and reported "Expired user". This does not pass item 9. The Add Member form had started device enrollment before recording the membership, so the initial device user row lacked the intended window. A local flow fix now queues enrollment after the membership sale. The owner later reported that face verification worked after correcting the terminal date manually; automatic date sync and the separate fingerprint test remain unproven.
 - Dev migrations 0140, 0141, 0143, 0144 and 0145 were applied on 27 October 2026. The first PIN 149 capture failed to install because the fingerprint `installing` status violated a database constraint; 0143 corrected it. Migration 0144 allows a retry for an already confirmed device member. Migration 0145 publishes credential status changes for the live panel.
-- Items 3–5, 7–8, 10–12, 17, 19, 23–25, 30–32 need the exact-firmware sparse date-write preservation check first. The device's `validity_update_verified_at` gate is currently closed, so existing-user date writes do not dispatch.
+- Migration 0146 is applied to dev and its verification passed 5/5 on 27 Oct 2026. It is not armed. The PIN 148 scoped trial still needs baseline face/fingerprint/card/password checks, one date write, then terminal-date and credential checks. Only a passing result permits the exact-firmware gate to open.
+- The app's direct relay wake-up code is pushed to `dev` (`89ab3e9`), but the Worker has not been redeployed with the signed signal endpoint. Item 33 needs both deployment and a physical timing result.
+- Items 3–5, 7–8, 10–12, 17, 19, 23–25, 30–32 and 34–35 need the exact-firmware sparse date-write preservation check first. The device's `validity_update_verified_at` gate is currently closed, so existing-user date writes do not dispatch.
 - Item 6 and the device-removal side of items 20–21 need the exact-firmware scoped-removal gate and before/after inventory proof. The gate is currently closed.
 - Item 28 is not yet a passed product behavior: rejected door events are counted by code but are not stored as per-member attendance. Verify the requirement and implement a privacy-scoped rejection log before marking it complete.
 - Keep test members isolated. A physical access result is required for every door-entry item, including offline and midnight boundaries.
