@@ -13,6 +13,11 @@ begin
      or v_device.validity_update_verified_at is not null then
     raise exception 'This device is not in the closed-gate trial state.';
   end if;
+  perform pg_advisory_xact_lock(hashtextextended('essl-validity-trial:'||v_device.id::text,0));
+  if exists(select 1 from app.biometric_validity_trials
+      where device_id=v_device.id and expires_at>now()) then
+    raise exception 'Another date trial is active for this device.';
+  end if;
   select * into strict v_identity from public.biometric_device_enrollments
     where device_id=v_device.id and enrollment_id='148' and member_id is not null
       and enabled and is_present;
@@ -33,6 +38,10 @@ begin
   if v_command.validity_start_date is distinct from v_identity.desired_valid_from
      or v_command.validity_end_date is distinct from v_identity.desired_valid_until then
     raise exception 'The queued dates do not match MyFitDesk.';
+  end if;
+  if v_command.validity_start_date is null or v_command.validity_end_date is null
+     or v_command.validity_end_date < (now() at time zone 'Asia/Kolkata')::date then
+    raise exception 'The trial member needs a current, valid membership window.';
   end if;
   insert into app.biometric_validity_trials(command_id,device_id,member_id,firmware,expires_at)
     values(v_command.id,v_device.id,v_identity.member_id,v_device.firmware,
