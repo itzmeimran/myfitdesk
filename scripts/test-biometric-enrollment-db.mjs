@@ -1744,4 +1744,37 @@ await test("0133: failed, old and archived-member captures cannot authorize hand
   assert.equal(await handback("DEV-A3",pin),null);
 });
 
+// -- 0142: the member ID is the device ID --
+await db.exec("alter table public.members add column if not exists member_code text");
+await db.exec(readFileSync("supabase/migrations/0142_member_code_as_device_id.sql", "utf8"));
+const withCode = async (phone, code) => {
+  const id = await mk(orgA, branchA1, "Code", "Holder", phone);
+  await db.query("update members set member_code = $2 where id = $1", [id, code]);
+  return id;
+};
+await test("0142: a member's first enrollment ID is their member ID", async () => {
+  const member = await withCode("+919800009901", "GS99398A");
+  assert.deepEqual(await allocate(ownerA, member), { enrollment_id: "GS99398A", allocated: true });
+  const row = await ledger("GS99398A");
+  assert.equal(row.source, "allocated");
+  assert.equal(row.holder, "member");
+  assert.equal(row.member_id, member);
+  assert.equal(row.enrollment_number, null, "a letter ID is outside the numbering");
+  assert.equal(await scalar("select essl_enrollment_id from member_biometric_enrollments where member_id = $1", [member]), "GS99398A");
+  assert.deepEqual(await allocate(ownerA, member), { enrollment_id: "GS99398A", allocated: false }, "asking again returns the same ID");
+});
+await test("0142: a member ID already held in the gym, or a member without one, falls back to a free number", async () => {
+  const clash = await withCode("+919800009902", "GS99398A");
+  const numeric = (await allocate(ownerA, clash)).enrollment_id;
+  assert.match(numeric, /^[0-9]+$/, "the member ID is taken, so a number is used");
+  const none = await mk(orgA, branchA1, "No", "Code", "+919800009903");
+  assert.match((await allocate(ownerA, none)).enrollment_id, /^[0-9]+$/, "no member ID, so a number is used");
+});
+await test("0142: a member who already holds a number keeps it", async () => {
+  const held = await mk(orgA, branchA1, "Held", "Number", "+919800009904");
+  const first = (await allocate(ownerA, held)).enrollment_id;
+  await db.query("update members set member_code = 'GS11111A' where id = $1", [held]);
+  assert.deepEqual(await allocate(ownerA, held), { enrollment_id: first, allocated: false });
+});
+
 console.log(`\n${checks} checks passed`);

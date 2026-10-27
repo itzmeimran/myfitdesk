@@ -5,7 +5,7 @@ import { Button } from "@/components/Button";
 import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { SectionHeading } from "@/components/SectionHeading";
 import { Select } from "@/components/Select";
-import { BiometricIcon, CancelIcon, CardIcon, FaceScanIcon, LinkIcon, RefreshIcon, SingleCheckIcon, SpinnerIcon, WarningIcon } from "@/core/ui/icons";
+import { AddIcon, BiometricIcon, CancelIcon, CardIcon, FaceScanIcon, LinkIcon, RefreshIcon, SingleCheckIcon, SpinnerIcon, WarningIcon } from "@/core/ui/icons";
 import type { IconType } from "@/core/ui/icons";
 import {
   cancelMemberEnrollment,
@@ -62,7 +62,7 @@ const CREDENTIAL_ICON: Record<CredentialKey, IconType> = { face: FaceScanIcon, f
 /** A credential whose request is waiting for MyFitDesk to finish reading the device's users. */
 const READING_VIEW: CredentialView = {
   headline: "Reading device",
-  detail: "Picking a free number",
+  detail: "Checking the device first",
   tone: "busy",
   busy: true,
   action: null,
@@ -332,7 +332,7 @@ export function DeviceEnrollmentSection({
 
         {!hasId && canAct && device ? (
           <p className="px-1 pt-3 text-[11.5px] leading-relaxed text-mute">
-            {memberName} gets the next free number on the device.
+            {memberName} is added to the device with their member ID.
           </p>
         ) : selectedPanel.enrollmentId ? (
           <p className="px-1 pt-3 text-[11.5px] text-mute">Device ID {selectedPanel.enrollmentId}</p>
@@ -418,6 +418,9 @@ function CredentialStatus({
   const Icon = CREDENTIAL_ICON[credential];
   const toneClass =
     view.tone === "ok" ? "text-positive" : view.tone === "bad" || view.tone === "busy" ? "text-accent" : "text-mute";
+  // Not enrolled and failed attempts get a worded button ("Enroll face", "Retry face enrollment") so
+  // nobody has to guess that the icon is pressable. The icon stays as a larger tap target.
+  const wordedAction = view.action && (view.action.kind === "enroll" || view.action.kind === "retry") ? view.action : null;
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3.5" aria-live="polite">
       <button
@@ -425,6 +428,7 @@ function CredentialStatus({
         title={view.action?.label ?? `${CREDENTIAL_NAME[credential]}: ${view.headline}`}
         aria-label={view.action?.label ?? `${CREDENTIAL_NAME[credential]}: ${view.headline}`}
         aria-busy={view.busy || undefined}
+        tabIndex={wordedAction ? -1 : undefined}
         disabled={disabled || !view.action}
         onClick={() => view.action && onAction(view.action)}
         className={`flex size-[46px] flex-shrink-0 items-center justify-center border-[1.5px] bg-paper transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink enabled:hover:bg-accent/8 ${view.tone === "busy" || view.tone === "bad" ? "border-accent text-ink" : "border-line text-ink"} ${view.action ? "cursor-pointer" : "cursor-default"}`}
@@ -435,11 +439,26 @@ function CredentialStatus({
         <p className="text-[13px] font-bold leading-snug text-ink">{CREDENTIAL_NAME[credential]}</p>
         {view.detail ? <p className="mt-0.5 text-[11.5px] leading-snug text-mute">{view.detail}</p> : null}
       </div>
-      <span className={`flex min-w-[7.5rem] items-center gap-1.5 text-[11.5px] font-bold leading-snug sm:justify-end ${toneClass}`}>
-        {view.busy ? <SpinnerIcon size={14} aria-hidden className="flex-shrink-0 animate-spin" /> : null}
-        {view.tone === "ok" ? <SingleCheckIcon size={14} aria-hidden className="flex-shrink-0" /> : null}
-        {view.headline}
-      </span>
+      <div className="flex min-w-[7.5rem] flex-col items-start gap-1.5 sm:items-end">
+        {wordedAction?.kind === "enroll" ? null : (
+          <span className={`flex items-center gap-1.5 text-[11.5px] font-bold leading-snug sm:justify-end ${toneClass}`}>
+            {view.busy ? <SpinnerIcon size={14} aria-hidden className="flex-shrink-0 animate-spin" /> : null}
+            {view.tone === "ok" ? <SingleCheckIcon size={14} aria-hidden className="flex-shrink-0" /> : null}
+            {view.headline}
+          </span>
+        )}
+        {wordedAction ? (
+          <Button
+            variant="primary"
+            size="sm"
+            icon={wordedAction.kind === "retry" ? RefreshIcon : AddIcon}
+            disabled={disabled}
+            onClick={() => onAction(wordedAction)}
+          >
+            {wordedAction.label}
+          </Button>
+        ) : null}
+      </div>
       {view.cancelCommandId ? (
         <Button
           variant="text"

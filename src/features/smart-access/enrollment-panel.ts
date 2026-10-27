@@ -159,7 +159,7 @@ export function credentialView(
       if (!queued) return {
         headline: "Status needs checking",
         detail: "MyFitDesk cannot find the waiting request. Refresh the page, then try again.",
-        tone: "bad", busy: false, action: act("retry", `Try ${name} again`), cancelCommandId: null,
+        tone: "bad", busy: false, action: act("retry", `Retry ${name} enrollment`), cancelCommandId: null,
       };
       if (queued && timedOut(queued.createdAt)) return {
         headline: "Device has not responded",
@@ -179,12 +179,12 @@ export function credentialView(
       if (!sent) return {
         headline: "Scan not confirmed",
         detail: "MyFitDesk cannot find an active scan request. Try again while standing at the device.",
-        tone: "bad", busy: false, action: act("retry", `Try ${name} again`), cancelCommandId: null,
+        tone: "bad", busy: false, action: act("retry", `Retry ${name} enrollment`), cancelCommandId: null,
       };
       if (sent && timedOut(sent.sentAt)) return {
         headline: "Scan timed out",
         detail: "The device did not finish this scan within two minutes. Try again while standing at the device.",
-        tone: "bad", busy: false, action: act("retry", `Try ${name} again`), cancelCommandId: null,
+        tone: "bad", busy: false, action: act("retry", `Retry ${name} enrollment`), cancelCommandId: null,
       };
       return {
         headline: "Go to the device",
@@ -202,12 +202,12 @@ export function credentialView(
       if (!sent) return {
         headline: "Save not confirmed",
         detail: `MyFitDesk cannot find an active ${name} save request. Try again.`,
-        tone: "bad", busy: false, action: act("retry", `Try ${name} again`), cancelCommandId: null,
+        tone: "bad", busy: false, action: act("retry", `Retry ${name} enrollment`), cancelCommandId: null,
       };
       if (sent && timedOut(sent.handbackAuthorizedAt ?? sent.captureCompletedAt ?? sent.sentAt)) return {
         headline: "Save not confirmed",
         detail: `The device did not confirm saving the ${name} within two minutes. Try again.`,
-        tone: "bad", busy: false, action: act("retry", `Try ${name} again`), cancelCommandId: null,
+        tone: "bad", busy: false, action: act("retry", `Retry ${name} enrollment`), cancelCommandId: null,
       };
       return { headline: "Saving on the device", detail: `The ${name} was captured. Waiting for the device to confirm it is saved.`, tone: "busy", busy: true, action: null, cancelCommandId: null };
     case "unverified":
@@ -234,7 +234,7 @@ export function credentialView(
         detail: "The device did not finish this. Try again.",
         tone: "bad",
         busy: false,
-        action: act("retry", `Try ${name} again`),
+        action: act("retry", `Retry ${name} enrollment`),
         cancelCommandId: null,
       };
     default:

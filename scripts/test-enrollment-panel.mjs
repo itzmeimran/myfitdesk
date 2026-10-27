@@ -67,7 +67,7 @@ test("enrolled: shows since when, in the gym's timezone, and offers re-enroll", 
 test("failed: says so plainly and offers to try again", () => {
   const v = view("fingerprint", "failed");
   assert.equal(v.headline, "Didn't work");
-  assert.deepEqual(v.action, { kind: "retry", label: "Try fingerprint again" });
+  assert.deepEqual(v.action, { kind: "retry", label: "Retry fingerprint enrollment" });
   assert.equal(v.tone, "bad");
 });
 
