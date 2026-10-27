@@ -494,13 +494,22 @@ export function AddMemberForm({
           const idCardResult = await replaceMemberIdCard(createdId, idCardFormData);
           if (idCardResult.error) setError(idCardResult.error);
         }
-        // Device enrollment: the member exists now, so the device can be asked. Never fatal:
-        // a problem here is shown on the success screen and the same buttons are on the
-        // member's profile.
-        if (smartAccessActive && variant === "page") await startDeviceEnrollment(createdId);
       }
 
       if (!hasMembership) {
+        if (smartAccessActive && variant === "page") {
+          // Without an active membership the door correctly gives this member
+          // an expired window. Wait for a membership before sending scan commands.
+          try {
+            const result = await getMemberEnrollmentPanelAction(createdId);
+            setEnrollPanel(result.panel ?? null);
+          } catch {
+            setEnrollPanel(null);
+          }
+          if (enrollFace || enrollFingerprint || enrollCard) {
+            setEnrollNote("Add a membership before starting device enrollment, so the terminal receives the right access dates.");
+          }
+        }
         // No plans exist to sell — the member alone is the whole flow.
         router.refresh();
         setDone({ subscriptionId: null, paid: false });
@@ -537,6 +546,9 @@ export function AddMemberForm({
         setError(result.error);
         return;
       }
+      // The initial device user row carries the membership window. Queue it
+      // only after the sale has committed, never while this member has no term.
+      if (smartAccessActive && variant === "page") await startDeviceEnrollment(createdId);
       const paid = !!result.paymentRecorded;
       router.refresh();
       setDone({ subscriptionId: result.subscriptionId ?? null, paid });
@@ -613,21 +625,23 @@ export function AddMemberForm({
             </Button>
           </div>
         </div>
-        {smartAccessActive && memberId && enrollPanel ? (
+        {smartAccessActive && memberId && (enrollPanel || enrollNote) ? (
           <div className="mx-auto flex w-full max-w-md flex-col gap-2.5">
             {enrollNote ? (
               <p role="alert" className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
                 {enrollNote}
               </p>
             ) : null}
-            <DeviceEnrollmentSection
-              memberId={memberId}
-              memberName={doneName.split(/\s+/)[0] || "them"}
-              initial={enrollPanel}
-              canAct
-              timeZone={timeZone}
-              autoRequest={enrollWaiting}
-            />
+            {enrollPanel ? (
+              <DeviceEnrollmentSection
+                memberId={memberId}
+                memberName={doneName.split(/\s+/)[0] || "them"}
+                initial={enrollPanel}
+                canAct={Boolean(done.subscriptionId)}
+                timeZone={timeZone}
+                autoRequest={enrollWaiting}
+              />
+            ) : null}
           </div>
         ) : null}
       </div>
