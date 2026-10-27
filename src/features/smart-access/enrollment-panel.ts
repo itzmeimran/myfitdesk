@@ -10,7 +10,7 @@
  *        -> enrolled | failed
  */
 
-export type CredentialKey = "face" | "fingerprint";
+export type CredentialKey = "face" | "fingerprint" | "card";
 export type CredentialStatus = "none" | "pending" | "awaiting_device" | "installing" | "unverified" | "enrolled" | "failed";
 
 export type CredentialInfo = {
@@ -33,7 +33,14 @@ export type OutstandingCommand = {
   kind: string;
   status: "queued" | "sent";
   credential: CredentialKey | null;
+  createdAt?: string;
+  sentAt?: string | null;
+  captureCompletedAt?: string | null;
+  handbackAuthorizedAt?: string | null;
 };
+
+/** Give a person time to complete the scan, then offer a fresh attempt. */
+export const ENROLLMENT_RESPONSE_MS = 2 * 60 * 1000;
 
 /** A number the device reported that nobody holds yet: possibly the person who was just added on it. */
 export type DeviceIdCandidate = { enrollmentId: string; firstSeenAt: string; faceEnrolled: boolean };
@@ -80,12 +87,13 @@ export const EMPTY_ENROLLMENT_PANEL: EnrollmentPanelData = {
   credentials: {
     face: { status: "none", enrolledAt: null },
     fingerprint: { status: "none", enrolledAt: null },
+    card: { status: "none", enrolledAt: null },
   },
   devices: [],
   commands: [],
 };
 
-export const CREDENTIAL_NAME: Record<CredentialKey, string> = { face: "Face", fingerprint: "Fingerprint" };
+export const CREDENTIAL_NAME: Record<CredentialKey, string> = { face: "Face", fingerprint: "Fingerprint", card: "RFID card" };
 
 const STATUSES: readonly CredentialStatus[] = ["none", "pending", "awaiting_device", "installing", "unverified", "enrolled", "failed"];
 
@@ -96,6 +104,7 @@ export function parseCredentialStatus(value: unknown): CredentialStatus {
 export function credentialOfKind(kind: string): CredentialKey | null {
   if (kind === "enroll_face") return "face";
   if (kind === "enroll_fingerprint") return "fingerprint";
+  if (kind === "enroll_card") return "card";
   return null;
 }
 
@@ -132,15 +141,32 @@ export function formatEnrolledDate(iso: string, timeZone: string): string | null
 export function credentialView(
   key: CredentialKey,
   info: CredentialInfo,
-  options: { canAct: boolean; timeZone: string; commands?: OutstandingCommand[] },
+  options: { canAct: boolean; timeZone: string; commands?: OutstandingCommand[]; now?: Date },
 ): CredentialView {
-  const name = CREDENTIAL_NAME[key].toLowerCase();
+  const name = key === "card" ? "RFID card" : CREDENTIAL_NAME[key].toLowerCase();
   const act = (kind: CredentialAction["kind"], label: string): CredentialAction | null =>
     options.canAct ? { kind, label } : null;
   const queued = (options.commands ?? []).find((c) => c.credential === key && c.status === "queued");
+  const sent = (options.commands ?? []).find((c) => c.credential === key && c.status === "sent");
+  const now = options.now?.getTime() ?? Date.now();
+  const timedOut = (stamp: string | null | undefined) => {
+    const at = stamp ? new Date(stamp).getTime() : NaN;
+    return Number.isFinite(at) && now - at >= ENROLLMENT_RESPONSE_MS;
+  };
 
   switch (info.status) {
     case "pending":
+      if (!queued) return {
+        headline: "Status needs checking",
+        detail: "MyFitDesk cannot find the waiting request. Refresh the page, then try again.",
+        tone: "bad", busy: false, action: act("retry", `Try ${name} again`), cancelCommandId: null,
+      };
+      if (queued && timedOut(queued.createdAt)) return {
+        headline: "Device has not responded",
+        detail: "This request is still waiting for the device. Cancel it here and try again when the device is ready.",
+        tone: "bad", busy: false, action: null,
+        cancelCommandId: options.canAct ? queued.id : null,
+      };
       return {
         headline: "Waiting for the device",
         detail: "The device collects this within about a minute.",
@@ -150,27 +176,49 @@ export function credentialView(
         cancelCommandId: options.canAct && queued ? queued.id : null,
       };
     case "awaiting_device":
+      if (!sent) return {
+        headline: "Scan not confirmed",
+        detail: "MyFitDesk cannot find an active scan request. Try again while standing at the device.",
+        tone: "bad", busy: false, action: act("retry", `Try ${name} again`), cancelCommandId: null,
+      };
+      if (sent && timedOut(sent.sentAt)) return {
+        headline: "Scan timed out",
+        detail: "The device did not finish this scan within two minutes. Try again while standing at the device.",
+        tone: "bad", busy: false, action: act("retry", `Try ${name} again`), cancelCommandId: null,
+      };
       return {
         headline: "Go to the device",
         detail:
           key === "face"
             ? "Look at the device screen and keep still until it confirms."
-            : "Place the finger on the sensor when the device asks for it.",
+            : key === "fingerprint" ? "Place the finger on the sensor when the device asks for it."
+              : "Tap the RFID card on the device when it asks for it.",
         tone: "busy",
         busy: true,
         action: null,
         cancelCommandId: null,
       };
     case "installing":
+      if (!sent) return {
+        headline: "Save not confirmed",
+        detail: `MyFitDesk cannot find an active ${name} save request. Try again.`,
+        tone: "bad", busy: false, action: act("retry", `Try ${name} again`), cancelCommandId: null,
+      };
+      if (sent && timedOut(sent.handbackAuthorizedAt ?? sent.captureCompletedAt ?? sent.sentAt)) return {
+        headline: "Save not confirmed",
+        detail: `The device did not confirm saving the ${name} within two minutes. Try again.`,
+        tone: "bad", busy: false, action: act("retry", `Try ${name} again`), cancelCommandId: null,
+      };
       return { headline: "Saving on the device", detail: `The ${name} was captured. Waiting for the device to confirm it is saved.`, tone: "busy", busy: true, action: null, cancelCommandId: null };
     case "unverified":
       return { headline: "Enrollment not confirmed", detail: "An earlier capture was reported, but saving it on the device was not confirmed. Check it at the device before enrolling again.", tone: "idle", busy: false, action: act("reenroll", `Re-enroll ${name}`), cancelCommandId: null };
     case "enrolled": {
       const date = info.enrolledAt ? formatEnrolledDate(info.enrolledAt, options.timeZone) : null;
       return {
-        headline: "Enrolled",
+        headline: key === "card" ? "Registered on device" : "Enrolled",
         detail: info.lastAttemptFailed
           ? `The last re-enroll didn't finish. ${date ? `The one from ${date}` : `The existing ${name}`} was previously confirmed saved. Check it at the device before relying on it.`
+          : key === "card" ? "The device reported registration. Test the card at the door before relying on it."
           : date
             ? `Since ${date}`
             : null,
@@ -228,15 +276,15 @@ export function candidateNote(candidate: DeviceIdCandidate, timeZone: string, no
   return parts.join(" · ");
 }
 
-/** While MyFitDesk reads a device's users, the panel asks for the enrollment again this often, this many times (about three minutes). */
+/** Inventory preflight is bounded to about one minute before the action becomes retryable. */
 export const AUTO_RETRY_MS = 10_000;
-export const AUTO_RETRY_MAX = 18;
+export const AUTO_RETRY_MAX = 6;
 
 /** Keep asking the server while the device still owes an answer. */
 export function needsPolling(panel: EnrollmentPanelData): boolean {
   const states = panel.deviceEnrollments ? Object.values(panel.deviceEnrollments) : [panel];
-  return states.some((state) => (state.access?.pending && state.access.canSync && panel.devices.some((d) => d.online)) || (["face", "fingerprint"] as const).some((key) =>
-    state.credentials[key].status === "pending" || state.credentials[key].status === "awaiting_device" || state.credentials[key].status === "installing"));
+  return states.some((state) => (state.access?.pending && state.access.canSync && panel.devices.some((d) => d.online)) || (["face", "fingerprint", "card"] as const).some((key) =>
+    state.credentials[key]?.status === "pending" || state.credentials[key]?.status === "awaiting_device" || state.credentials[key]?.status === "installing"));
 }
 
 /** The device to use: the person's pick if still offered, else the member's own branch (online first), else the first. */

@@ -197,7 +197,7 @@ export async function relay(
     catch (error) { return text("Invalid upload", error instanceof AdmsBodyError ? error.status : 503); }
   }
 
-  const kind = classifyAdmsRequest(request.method, endpoint, admsTable(url.searchParams));
+  const kind = classifyAdmsRequest(request.method, endpoint, admsTable(url.searchParams), url.searchParams.get("type"));
   if (kind === "biometric-upload") return text("OK");
 
   // An access-control (AC Push) device registers and asks for its session options at the start of

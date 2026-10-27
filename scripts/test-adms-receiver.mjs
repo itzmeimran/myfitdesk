@@ -71,6 +71,8 @@ await test("requests are classified like the device uses them", () => {
   assert.equal(classifyAdmsRequest("POST", "cdata", "ATTLOG"), "upload");
   assert.equal(classifyAdmsRequest("POST", "cdata", "OPERLOG"), "upload");
   assert.equal(classifyAdmsRequest("POST", "cdata", "biodata"), "biometric-upload");
+  assert.equal(classifyAdmsRequest("POST", "cdata", "EnrollInfoData"), "biometric-upload", "RFID card numbers are never logged as ordinary uploads");
+  assert.equal(classifyAdmsRequest("POST", "cdata", null, "EnrollInfoData"), "biometric-upload");
   assert.equal(classifyAdmsRequest("POST", "fdata", "USERPIC"), "biometric-upload");
   assert.equal(classifyAdmsRequest("GET", "getrequest", null), "command-poll");
   assert.equal(classifyAdmsRequest("POST", "devicecmd", null), "command-result");

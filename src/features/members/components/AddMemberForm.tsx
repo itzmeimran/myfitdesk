@@ -207,6 +207,7 @@ export function AddMemberForm({
   // moment the member is saved, and what came back.
   const [enrollFace, setEnrollFace] = useState(false);
   const [enrollFingerprint, setEnrollFingerprint] = useState(false);
+  const [enrollCard, setEnrollCard] = useState(false);
   const [enrollPanel, setEnrollPanel] = useState<EnrollmentPanelData | null>(null);
   const [enrollNote, setEnrollNote] = useState<string | null>(null);
   const [enrollWaiting, setEnrollWaiting] = useState<CredentialKey[]>([]);
@@ -365,6 +366,7 @@ export function AddMemberForm({
     setGender(null);
     setEnrollFace(false);
     setEnrollFingerprint(false);
+    setEnrollCard(false);
     setEnrollPanel(null);
     setEnrollNote(null);
     setEnrollWaiting([]);
@@ -392,7 +394,7 @@ export function AddMemberForm({
 
   /** Asks the default device to enroll what was switched on, and keeps what came back for the success screen. */
   async function startDeviceEnrollment(newMemberId: string) {
-    const wanted: CredentialKey[] = [...(enrollFace ? (["face"] as const) : []), ...(enrollFingerprint ? (["fingerprint"] as const) : [])];
+    const wanted: CredentialKey[] = [...(enrollFace ? (["face"] as const) : []), ...(enrollFingerprint ? (["fingerprint"] as const) : []), ...(enrollCard ? (["card"] as const) : [])];
     const result = await startEnrollment(
       { panel: getMemberEnrollmentPanelAction, request: requestMemberEnrollment },
       newMemberId,
@@ -983,39 +985,27 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
 
   const deviceEnrollment =
     smartAccessActive && variant === "page" ? (
-      <Section
-        title="Device enrollment"
-        hint="Face and fingerprint are captured on the device itself. Switch on what to start as soon as the member is saved; the member then goes to the device."
-      >
-        <EnrollmentButtons
-          items={[
-            { key: "face", label: enrollFace ? "Face enrollment: on" : "Enroll face", toggle: true, selected: enrollFace, onClick: () => setEnrollFace((v) => !v) },
-            {
-              key: "fingerprint",
-              label: enrollFingerprint ? "Fingerprint enrollment: on" : "Enroll fingerprint",
-              toggle: true,
-              selected: enrollFingerprint,
-              onClick: () => setEnrollFingerprint((v) => !v),
-            },
-          ]}
-        />
-        <p className="text-[11.5px] font-bold text-ink" aria-live="polite">
-          {enrollFace && enrollFingerprint
-            ? "Face and fingerprint will start on the device"
-            : enrollFace
-              ? "Face will start on the device"
-              : enrollFingerprint
-                ? "Fingerprint will start on the device"
-                : "Nothing selected"}
+      <section className="flex flex-col gap-5 border-[1.5px] border-line bg-paper px-5 py-6 sm:px-6" aria-labelledby="add-member-device-enrollment">
+        <div className="flex flex-col gap-1.5">
+          <h2 id="add-member-device-enrollment" className="font-display text-[18px] tracking-[-0.02em] text-ink">Device enrollment</h2>
+          <p className="max-w-[44ch] text-[12.5px] leading-relaxed text-mute">Choose what to capture. It starts on the device once the member is saved.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
+          <EnrollmentButtons
+            items={[
+              { key: "face", label: enrollFace ? "Face enrollment: on" : "Enroll face", toggle: true, selected: enrollFace, onClick: () => setEnrollFace((v) => !v) },
+              { key: "fingerprint", label: enrollFingerprint ? "Fingerprint enrollment: on" : "Enroll fingerprint", toggle: true, selected: enrollFingerprint, onClick: () => setEnrollFingerprint((v) => !v) },
+              { key: "card", label: enrollCard ? "RFID card enrollment: on" : "Enroll RFID card", toggle: true, selected: enrollCard, onClick: () => setEnrollCard((v) => !v) },
+            ]}
+          />
+          <p className="min-w-0 text-[12px] font-medium leading-snug text-mute" aria-live="polite">
+            {([enrollFace && "Face", enrollFingerprint && "fingerprint", enrollCard && "RFID card"].filter(Boolean) as string[]).join(", ") || "Nothing selected"}{enrollFace || enrollFingerprint || enrollCard ? " will start on the device" : ""}
+          </p>
+        </div>
+        <p className="border-t border-line pt-4 text-[11.5px] leading-relaxed text-mute">
+          Nothing is sent until you press Add member. You can redo enrollment or link an existing device ID from the member&rsquo;s profile.
         </p>
-        <p className="text-[10.5px] leading-relaxed text-mute">
-          Nothing is sent to the device until you press Add member. The member gets the next free number on the device. You can also
-          start or redo it from the member&rsquo;s profile.
-        </p>
-        <p className="text-[10.5px] leading-relaxed text-mute">
-          Already registered on a device? Leave enrollment off here, then link their existing ID on their profile after saving.
-        </p>
-      </Section>
+      </section>
     ) : null;
 
   const summaryRows = [

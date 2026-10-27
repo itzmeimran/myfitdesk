@@ -168,6 +168,8 @@ export async function linkUnassignedEnrollmentId(enrollmentId: string, memberId:
 export type EnrollmentPanelResult = {
   error: string | null;
   panel?: EnrollmentPanelData;
+  /** The command is committed; the UI can show it without waiting for five panel reads. */
+  queuedCommandId?: string;
   /** Not a failure: the request is waiting on something MyFitDesk is doing (reading the device's users). */
   notice?: string;
 };
@@ -216,12 +218,12 @@ export async function linkDeviceIdToMember(memberId: string, enrollmentId: strin
 
 const enrollRequestSchema = z.object({
   memberId: z.string().uuid(),
-  credential: z.enum(["face", "fingerprint"]),
+  credential: z.enum(["face", "fingerprint", "card"]),
   deviceId: z.string().uuid(),
 });
 
 /**
- * Asks a device to enroll a member's face or fingerprint. The database builds
+ * Asks a device to enroll a member's face, fingerprint or RFID card. The database builds
  * the device command itself (nothing here can supply one), allocates the
  * member an enrollment ID the first time, and creates the user on the device
  * first when it does not hold them yet.
@@ -242,12 +244,23 @@ export async function requestMemberEnrollment(
   }
 
   const supabase = await createClient();
-  const { error } = await supabase.rpc("queue_biometric_command", {
+  const request = {
     p_kind: parsed.data.credential === "face" ? "enroll_face" : "enroll_fingerprint",
     p_device_id: parsed.data.deviceId,
     p_member_id: parsed.data.memberId,
     p_finger_id: 0,
-  });
+  } as const;
+  const queued = parsed.data.credential === "card"
+    ? await supabase.rpc("queue_card_enrollment", { p_device_id: parsed.data.deviceId, p_member_id: parsed.data.memberId })
+    : await supabase.rpc("queue_biometric_command", request);
+  let { data: commandId, error } = queued;
+  if (parsed.data.credential !== "card" && error?.code === "23505") {
+    // The owner can explicitly retry an attempt that the device has not finished in two minutes.
+    // On databases without 0140 this returns the original safe duplicate error.
+    const retried = await supabase.rpc("retry_stale_biometric_enrollment", request);
+    if (!retried.error) { commandId = retried.data; error = null; }
+    else if (retried.error.code !== "PGRST202") error = retried.error;
+  }
   if (error?.code === "55000") {
     // MyFitDesk has not read this device's users yet, so it cannot pick a number nobody on
     // it holds. Ask the device for them now (read-only); a second request while one is
@@ -260,7 +273,7 @@ export async function requestMemberEnrollment(
     };
   }
   if (error) return { error: enrollmentErrorMessage(error) };
-  return { error: null, panel: await getMemberEnrollmentPanel(supabase, parsed.data.memberId) };
+  return { error: null, queuedCommandId: commandId ?? undefined };
 }
 
 /**

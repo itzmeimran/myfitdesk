@@ -56,9 +56,9 @@ export async function getMemberEnrollmentId(client: Client, memberId: string): P
 export async function getMemberEnrollmentPanel(client: Client, memberId: string): Promise<EnrollmentPanelData> {
   const [identities, commands, devices, candidates, capabilities] = await Promise.all([
     client.from("biometric_device_enrollments")
-      .select("id, device_id, enrollment_id, enabled, face_status, face_enrolled_at, face_retry_failed_at, fingerprint_status, fingerprint_enrolled_at, fingerprint_retry_failed_at, desired_validity_revision, confirmed_validity_revision, validity_confirmed_at, validity_last_error")
+      .select("id, device_id, enrollment_id, enabled, face_status, face_enrolled_at, face_retry_failed_at, fingerprint_status, fingerprint_enrolled_at, fingerprint_retry_failed_at, card_status, card_enrolled_at, card_retry_failed_at, desired_validity_revision, confirmed_validity_revision, validity_confirmed_at, validity_last_error")
       .eq("member_id", memberId).eq("enabled", true),
-    client.from("biometric_device_commands").select("id, kind, status, device_enrollment_id")
+    client.from("biometric_device_commands").select("id, kind, status, device_enrollment_id, created_at, sent_at, capture_completed_at, handback_authorized_at")
       .eq("member_id", memberId).in("status", ["queued", "sent"]).order("created_at", { ascending: true }),
     client.rpc("list_member_devices", { p_member_id: memberId }),
     client.rpc("list_unassigned_device_enrollments", { p_member_id: memberId }),
@@ -88,10 +88,13 @@ export async function getMemberEnrollmentPanel(client: Client, memberId: string)
       credentials: {
         face: credentialInfo(row?.face_status, row?.face_enrolled_at, row?.face_retry_failed_at),
         fingerprint: credentialInfo(row?.fingerprint_status, row?.fingerprint_enrolled_at, row?.fingerprint_retry_failed_at),
+        card: credentialInfo(row?.card_status, row?.card_enrolled_at, row?.card_retry_failed_at),
       },
       commands: (commands.data ?? []).flatMap((c): OutstandingCommand[] =>
         row && c.device_enrollment_id === row.id && (c.status === "queued" || c.status === "sent")
-          ? [{ id: c.id, kind: c.kind, status: c.status, credential: credentialOfKind(c.kind) }] : []),
+          ? [{ id: c.id, kind: c.kind, status: c.status, credential: credentialOfKind(c.kind),
+              createdAt: c.created_at, sentAt: c.sent_at, captureCompletedAt: c.capture_completed_at,
+              handbackAuthorizedAt: c.handback_authorized_at }] : []),
     };
   }
   const selected = pickDevice(offeredDevices, null);

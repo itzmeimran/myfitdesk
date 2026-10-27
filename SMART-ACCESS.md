@@ -5,6 +5,17 @@ activation workflow, and the groundwork for eSSL sync. Built 2026-10-11.
 
 ## Current dev work — 2026-10-26
 
+### 27 October 2026: dev schema applied; app and relay delivery pending
+
+- The owner authorized applying schema to dev and local commits, but explicitly prohibited pushing the `dev` branch without asking. `0140` and `0141` were applied to dev `pgedlnxuuelmtpmbkdwm` on 27 October: 0140 verified 3/3 and 0141 verified 5/5. The app and relay changes remain local. `0139` is on dev, but its matching relay deployment failed because the Wrangler session expired. Fingerprint PIN 149 captured on 26 October, then timed out without a template installation acknowledgement. It is **not enrolled** yet.
+- `0140` gives active face/fingerprint scans a two-minute visible deadline and a retry path. The button acknowledges a committed command without waiting for a full five-query panel refresh. Attendance refreshes from RLS-scoped insert notifications, with a 30-second visible-page fallback; neither calls the eSSL Worker. `0140` adds the attendance table to the Realtime publication and a scoped retry RPC. It does not change the relay's idle hold or poll rate.
+- `0141` prepares remote RFID registration on AC Push via `ENROLL_INFO TYPE=0 ... MODE=1`, using the existing inventory guard, device-specific identity and command queue. Card numbers and registration payloads stay out of application logs and storage. A successful command response marks the card as device-reported; physical door acceptance must be tested with a real card before calling it proven. Only AC Push is supported by this implementation.
+- The Add Member choices and live device-enrollment rows now follow the owner's minimal reference layout. Face, fingerprint and RFID card remain available; offline, timeout and retry states stay visible. This app UI is local until an approved `dev` push.
+- Cloudflare `myfitdesk-essl-relay` dashboard (IST): 25 Oct **672** invocations; 26 Oct **about 8.87k**; 27 Oct **366 through 10:15**. The relay had zero Worker errors in the viewed 24-hour overview; the dashboard displayed 444 ms wall time. Most idle check-ins are held and answered at the relay; removing the hold would increase calls. A first-time member still needs sequential user creation and authorization before a scan prompt, so an instantaneous physical prompt cannot be guaranteed on this device protocol.
+- Read-only dev database check: device `NYU7252101091` was online at 10:10 IST on 27 Oct. PIN 148 face events on 26 Oct reached the database about 1–7 seconds after their device timestamp; the open attendance calendar did not refetch them. The UI refresh in `0140` addresses that stale view.
+- Read-only dev check on 27 Oct: the subscription renewal trigger, contiguous date-window function and reconciliation function exist. Device `NYU7252101091` has **no firmware preservation acceptance** (`app.biometric_validity_supported=false`), so existing-user renewal/expiry date updates remain gated. Hardware proof that sparse date writes preserve existing credentials is still required; 0140/0141 did not open that gate.
+
+
 ### Priority checklist
 
 “Completed” below means implementation is complete. Combined landing checks and

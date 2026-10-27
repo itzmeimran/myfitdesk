@@ -38,6 +38,7 @@ export type AdmsKind =
 const BIOMETRIC_TABLES = new Set([
   "BIODATA", "BIOPHOTO", "FACE", "FINGERTMP", "FP", "FVEIN", "PALM",
   "USERPIC", "ATTPHOTO", "BIOPHOTOLOG", "TEMPLATEV10",
+  "ENROLLINFODATA",
 ]);
 
 /** "/iclock/CData.aspx/" -> "cdata"; null when the path isn't under /iclock. */
@@ -63,7 +64,7 @@ export function classifyAdmsRequest(method: string, endpoint: string | null, tab
   if (endpoint === "cdata") {
     if (method === "GET") return "handshake";
     // An AC device posts the face it just captured as `?type=BioData` (no table name).
-    if (method === "POST") return biometric || dataType?.toLowerCase() === "biodata" ? "biometric-upload" : "upload";
+    if (method === "POST") return biometric || ["biodata", "enrollinfodata"].includes(dataType?.toLowerCase() ?? "") ? "biometric-upload" : "upload";
   }
   if (endpoint === "getrequest") return "command-poll";
   if (endpoint === "devicecmd") return "command-result";

@@ -1,10 +1,10 @@
 "use client";
 
-import { BiometricIcon, FaceScanIcon, SpinnerIcon } from "@/core/ui/icons";
+import { BiometricIcon, CardIcon, FaceScanIcon, SpinnerIcon } from "@/core/ui/icons";
 import type { IconType } from "@/core/ui/icons";
 import type { CredentialKey } from "../enrollment-panel";
 
-const ICON: Record<CredentialKey, IconType> = { face: FaceScanIcon, fingerprint: BiometricIcon };
+const ICON: Record<CredentialKey, IconType> = { face: FaceScanIcon, fingerprint: BiometricIcon, card: CardIcon };
 
 export type EnrollmentButtonItem = {
   key: CredentialKey;
@@ -24,10 +24,9 @@ export type EnrollmentButtonItem = {
 
 /**
  * The check-in method buttons: one bordered group, a hairline between the buttons, light 1.5px
- * icons, rust on hover (design 2a, "Inset hairlines"). Used for the face and fingerprint
- * controls on Add member, Edit member and Member Details so they look and behave the same
- * everywhere. A membership card button is in the design but there is no card enrollment in
- * MyFitDesk, so it is not drawn.
+ * icons, rust on hover (design 2a, "Inset hairlines"). Used for the face,
+ * fingerprint and RFID card choices on Add member. Card acceptance is verified
+ * at the device when a card is available.
  */
 export function EnrollmentButtons({ items, ariaLabel = "Device enrollment" }: { items: EnrollmentButtonItem[]; ariaLabel?: string }) {
   return (

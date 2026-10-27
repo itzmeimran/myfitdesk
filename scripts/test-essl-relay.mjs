@@ -376,6 +376,16 @@ await test("hold: an idle check-in is held, and a signal answers it at once with
   assert.equal(upstream.calls.length, 2);
 });
 
+await test("RFID enrollment uploads are acknowledged privately without forwarding card numbers", async () => {
+  const upstream = fakeFetch(() => new Response("OK"));
+  const payload = "Pin=149\tCardNo=0012345678\tTMP=PRIVATE\n";
+  const result = await relay(deviceRequest(`/iclock/cdata.aspx?SN=${SN}&type=EnrollInfoData`, {
+    method: "POST", body: payload,
+  }), DESK_ENV(frontDesk().namespace), upstream.impl);
+  assert.equal(await result.text(), "OK");
+  assert.equal(upstream.calls.length, 0);
+});
+
 await test("hold: with nothing to say the check-in is answered OK when the hold runs out, without calling the app", async () => {
   const fd = frontDesk({ hold: 60, tuning: TINY });
   const env = HOLD_ENV(fd.namespace);

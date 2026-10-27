@@ -2377,7 +2377,8 @@ export type Database = {
           face_enrolled_at: string | null; face_retry_failed_at: string | null;
           fingerprint_status: "none" | "pending" | "awaiting_device" | "enrolled" | "failed";
           fingerprint_enrolled_at: string | null; fingerprint_retry_failed_at: string | null;
-          card_status: "none" | "pending" | "awaiting_device" | "enrolled" | "failed"; card_enrolled_at: string | null;
+          card_status: "none" | "pending" | "awaiting_device" | "enrolled" | "failed";
+          card_enrolled_at: string | null; card_retry_failed_at: string | null;
         };
         Insert: never; Update: never; Relationships: [];
       };
@@ -2390,7 +2391,8 @@ export type Database = {
           device_serial: string;
           device_enrollment_id: string | null;
           validity_start_date: string | null; validity_end_date: string | null; validity_revision: number | null;
-          capture_completed_at: string | null; handback_device_cmd_id: number | null; handback_result_code: number | null; handback_completed_at: string | null;
+          capture_completed_at: string | null; handback_authorized_at: string | null;
+          handback_device_cmd_id: number | null; handback_result_code: number | null; handback_completed_at: string | null;
           inventory_verified_at: string | null; inventory_read_command_id: string | null;
           kind:
             | "info"
@@ -2399,6 +2401,7 @@ export type Database = {
             | "upsert_user"
             | "enroll_face"
             | "enroll_fingerprint"
+            | "enroll_card"
             | "delete_user"
             | "authorize_user"
             | "delete_authorization"
@@ -2564,6 +2567,11 @@ export type Database = {
         Returns: { id: string; label: string; branch_name: string; same_branch: boolean; online: boolean }[];
       };
       prepare_device_for_enrollment: { Args: { p_device_id: string }; Returns: boolean };
+      retry_stale_biometric_enrollment: {
+        Args: { p_kind: string; p_device_id: string; p_member_id: string; p_finger_id?: number };
+        Returns: string;
+      };
+      queue_card_enrollment: { Args: { p_device_id: string; p_member_id: string }; Returns: string };
       list_device_id_candidates: {
         Args: { p_member_id: string };
         Returns: { enrollment_id: string; first_seen_at: string; face_enrolled: boolean }[];

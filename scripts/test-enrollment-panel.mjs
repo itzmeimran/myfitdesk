@@ -33,6 +33,7 @@ test("not enrolled: offers to enroll, names the credential in the button", () =>
   assert.deepEqual(v.action, { kind: "enroll", label: "Enroll face" });
   assert.equal(v.busy, false);
   assert.equal(view("fingerprint", "none").action.label, "Enroll fingerprint");
+  assert.equal(view("card", "none").action.label, "Enroll RFID card");
 });
 
 test("pending: waiting for the device, cancellable only while it is still queued", () => {
@@ -51,7 +52,7 @@ test("awaiting the device: tells the person to go to it, with advice for that cr
   assert.match(face.detail, /Look at the device screen/);
   assert.equal(face.cancelCommandId, null, "once the device has it, it cannot be withdrawn");
   assert.equal(face.busy, true);
-  assert.match(view("fingerprint", "awaiting_device").detail, /sensor/);
+  assert.match(view("fingerprint", "awaiting_device", { commands: [{ id: "c2", kind: "enroll_fingerprint", status: "sent", credential: "fingerprint" }] }).detail, /sensor/);
 });
 
 test("enrolled: shows since when, in the gym's timezone, and offers re-enroll", () => {
@@ -127,6 +128,7 @@ test("statuses and command kinds are parsed defensively", () => {
   assert.equal(parseCredentialStatus(null), "none");
   assert.equal(credentialOfKind("enroll_face"), "face");
   assert.equal(credentialOfKind("enroll_fingerprint"), "fingerprint");
+  assert.equal(credentialOfKind("enroll_card"), "card");
   assert.equal(credentialOfKind("upsert_user"), null);
 });
 
@@ -148,10 +150,37 @@ test("a candidate says when the device reported it and whether a face is already
 
 
 test("installation: capture remains busy, historical capture is unverified", () => {
- const saving=view("face","installing");assert.equal(saving.busy,true);assert.match(saving.headline,/Saving/);
+ const saving=view("face","installing",{ commands: [{ id:"c",kind:"enroll_face",status:"sent",credential:"face" }] });assert.equal(saving.busy,true);assert.match(saving.headline,/Saving/);
  const previous=view("face","unverified");assert.equal(previous.busy,false);assert.match(previous.headline,/not confirmed/);
  assert.equal(previous.action.kind,"reenroll");
  assert.equal(needsPolling({credentials:{face:{status:"installing"},fingerprint:{status:"none"}}}),true);
+});
+
+test("an unanswered scan stops spinning after two minutes and offers a retry", () => {
+ const now = new Date("2026-10-27T05:00:00Z");
+ const sent = { id:"c", kind:"enroll_fingerprint", status:"sent", credential:"fingerprint", sentAt:"2026-10-27T04:57:59Z" };
+ const v = credentialView("fingerprint", { status:"awaiting_device", enrolledAt:null }, { canAct:true, timeZone:TZ, commands:[sent], now });
+ assert.equal(v.busy, false);
+ assert.equal(v.headline, "Scan timed out");
+ assert.equal(v.action?.kind, "retry");
+ const recent = { ...sent, sentAt:"2026-10-27T04:59:00Z" };
+ assert.equal(credentialView("fingerprint", { status:"awaiting_device", enrolledAt:null }, { canAct:true, timeZone:TZ, commands:[recent], now }).busy, true);
+});
+
+test("a captured scan has its own save-confirmation deadline", () => {
+ const now = new Date("2026-10-27T05:00:00Z");
+ const command = { id:"c", kind:"enroll_face", status:"sent", credential:"face", sentAt:"2026-10-27T04:55:00Z", captureCompletedAt:"2026-10-27T04:59:00Z" };
+ const info = { status:"installing", enrolledAt:null };
+ assert.equal(credentialView("face", info, { canAct:true, timeZone:TZ, commands:[command], now }).busy, true);
+ assert.equal(credentialView("face", info, { canAct:true, timeZone:TZ, commands:[{ ...command, captureCompletedAt:"2026-10-27T04:57:00Z" }], now }).action?.kind, "retry");
+});
+
+test("RFID card registration prompts for a tap and reports physical acceptance as pending", () => {
+ const waiting = view("card", "awaiting_device", { commands: [{ id:"c",kind:"enroll_card",status:"sent",credential:"card" }] });
+ assert.match(waiting.detail, /Tap the RFID card/);
+ const enrolled = view("card", "enrolled", { enrolledAt:"2026-10-27T05:00:00Z" });
+ assert.equal(enrolled.headline, "Registered on device");
+ assert.match(enrolled.detail, /Test the card at the door/);
 });
 
 console.log(`\n${checks} enrollment panel checks passed`);

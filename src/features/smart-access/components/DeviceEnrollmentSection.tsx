@@ -5,8 +5,8 @@ import { Button } from "@/components/Button";
 import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { SectionHeading } from "@/components/SectionHeading";
 import { Select } from "@/components/Select";
-import { CancelIcon, LinkIcon, RefreshIcon, SingleCheckIcon, SpinnerIcon, WarningIcon } from "@/core/ui/icons";
-import { EnrollmentButtons } from "./EnrollmentButtons";
+import { BiometricIcon, CancelIcon, CardIcon, FaceScanIcon, LinkIcon, RefreshIcon, SingleCheckIcon, SpinnerIcon, WarningIcon } from "@/core/ui/icons";
+import type { IconType } from "@/core/ui/icons";
 import {
   cancelMemberEnrollment,
   getMemberEnrollmentPanelAction,
@@ -55,22 +55,29 @@ const POLL_MS = 4000;
 const REPLACES: Record<CredentialKey, string> = {
   face: "The device will replace the face it holds for this member.",
   fingerprint: "The device will replace the first fingerprint it holds for this member.",
+  card: "The device will replace the RFID card it holds for this member.",
 };
+const CREDENTIAL_ICON: Record<CredentialKey, IconType> = { face: FaceScanIcon, fingerprint: BiometricIcon, card: CardIcon };
 
 /** A credential whose request is waiting for MyFitDesk to finish reading the device's users. */
 const READING_VIEW: CredentialView = {
-  headline: "Reading the device",
-  detail: "MyFitDesk is reading the users on the device so it can pick a number nobody has. This starts by itself.",
+  headline: "Reading device",
+  detail: "Picking a free number",
   tone: "busy",
   busy: true,
   action: null,
   cancelCommandId: null,
 };
 
+const QUEUED_VIEW: CredentialView = {
+  headline: "Sending to device",
+  detail: "The request is saved. The device will ask for the scan as soon as it collects the command.",
+  tone: "busy", busy: true, action: null, cancelCommandId: null,
+};
+
 /**
- * Device enrollment on Member Details, Edit member and the Add member success screen. Two
- * icon buttons (design 2a, each carrying its action as its accessible name and tooltip); the
- * words live in the status lines under them. The panel keeps asking the server while
+ * Device enrollment on Member Details, Edit member and the Add member success screen.
+ * Each credential has a compact row with its icon, detail and live status. The panel keeps asking the server while
  * the device owes an answer, so "Go to the device" turns into "Enrolled" without a
  * refresh.
  *
@@ -109,12 +116,29 @@ export function DeviceEnrollmentSection({
   const [confirming, setConfirming] = useState<CredentialKey | null>(null);
   const [candidateId, setCandidateId] = useState("");
   const [working, startWork] = useTransition();
+  const [localQueued, setLocalQueued] = useState<Array<{ deviceId: string; credential: CredentialKey; commandId: string; startedAt: number }>>([]);
+  const [clock, setClock] = useState(() => Date.now());
   const inFlight = useRef(false);
 
   const device = pickDevice(panel.devices, deviceId);
   const selectedPanel = panelForDevice(panel, device?.id ?? null);
   const hasId = Boolean(selectedPanel.enrollmentId);
-  const polling = needsPolling(panel);
+  const polling = needsPolling(panel) || localQueued.length > 0;
+
+  useEffect(() => {
+    if (!polling) return;
+    const timer = setInterval(() => setClock(Date.now()), 5_000);
+    return () => clearInterval(timer);
+  }, [polling]);
+
+  useEffect(() => {
+    if (localQueued.length === 0) return;
+    const timer = setTimeout(() => {
+      setError("Couldn't confirm the device status. Refresh the page before trying again.");
+      setLocalQueued((prev) => prev.filter((item) => Date.now() - item.startedAt < 20_000));
+    }, Math.max(0, Math.min(...localQueued.map((item) => item.startedAt + 20_000)) - Date.now()));
+    return () => clearTimeout(timer);
+  }, [localQueued]);
 
   // A member with no number yet will need the device's users read before the first enrollment.
   // Ask for that now, once, so it is done by the time someone presses enroll.
@@ -131,7 +155,20 @@ export function DeviceEnrollmentSection({
     inFlight.current = true;
     try {
       const result = await api.poll(memberId);
-      if (result.panel) setPanel(result.panel);
+      if (result.panel) {
+        setPanel(result.panel);
+        setLocalQueued((prev) => {
+          const remaining = prev.filter((item) => {
+            const state = panelForDevice(result.panel!, item.deviceId);
+            const credential = state.credentials[item.credential];
+            return !state.commands.some((command) => command.id === item.commandId)
+              && credential.status !== "failed"
+              && !credential.lastAttemptFailed
+              && credential.status !== "enrolled";
+          });
+          return remaining.length === prev.length ? prev : remaining;
+        });
+      }
     } catch {
       // The next tick tries again.
     } finally {
@@ -161,8 +198,12 @@ export function DeviceEnrollmentSection({
 
   // Take what a request answered: a notice means "reading the device, ask again", anything else ends the wait.
   const settle = useCallback(
-    (credential: CredentialKey, result: EnrollmentPanelResult) => {
+    (credential: CredentialKey, result: EnrollmentPanelResult, targetDeviceId: string) => {
       apply(result);
+      if (result.queuedCommandId) {
+        setLocalQueued((prev) => [...prev.filter((item) => item.deviceId !== targetDeviceId || item.credential !== credential),
+          { deviceId: targetDeviceId, credential, commandId: result.queuedCommandId!, startedAt: Date.now() }]);
+      }
       if (result.notice) {
         setNotice(result.notice);
         setWaiting((prev) => (prev.includes(credential) ? prev : [...prev, credential]));
@@ -184,14 +225,14 @@ export function DeviceEnrollmentSection({
       let stillReading = false;
       try {
         const result = await api.request(memberId, credential, deviceIdForRetry);
-        settle(credential, result);
+        settle(credential, result, deviceIdForRetry);
         stillReading = Boolean(result.notice);
       } catch {
         stillReading = true; // a network blip: try again on the next round
       }
       const next = attempt + 1;
       if (stillReading && next >= AUTO_RETRY_MAX) {
-        setError("Reading the device is taking longer than expected. Press the button again in a minute.");
+        setError("The device did not finish its ID check within a minute. Try the enrollment again.");
         setNotice(null);
         setWaiting([]);
         setAttempt(0);
@@ -208,7 +249,8 @@ export function DeviceEnrollmentSection({
     setAttempt(0);
     startWork(async () => {
       try {
-        settle(credential, await api.request(memberId, credential, device.id));
+        settle(credential, await api.request(memberId, credential, device.id), device.id);
+        void refresh();
       } catch {
         setError("Couldn't reach MyFitDesk. Check your connection and try again.");
       }
@@ -240,24 +282,28 @@ export function DeviceEnrollmentSection({
     });
   };
 
-  const credentialViews = (["face", "fingerprint"] as const).map((key) => ({
+  const readingView = hasId ? { ...READING_VIEW, detail: "Checking device users" } : READING_VIEW;
+  const credentialViews = (["face", "fingerprint", "card"] as const).map((key) => ({
     key,
     view: waiting.includes(key)
-      ? READING_VIEW
+      ? readingView
+      : localQueued.some((item) => item.deviceId === device?.id && item.credential === key)
+        ? QUEUED_VIEW
       : credentialView(key, selectedPanel.credentials[key], {
           canAct: canAct && Boolean(device),
           timeZone,
           commands: selectedPanel.commands,
+          now: new Date(clock),
         }),
   }));
   const noDevice = panel.devices.length === 0;
   const deviceOptions = panel.devices.map((d) => ({ value: d.id, label: `${d.label} (${d.branchName})` }));
 
   return (
-    <div className="flex flex-col gap-2.5">
-      <SectionHeading label="Device enrollment" note={selectedPanel.enrollmentId ? `ID ${selectedPanel.enrollmentId}` : undefined} />
+    <div className="flex flex-col border-[1.5px] border-line bg-paper px-4 py-5 sm:px-5">
+      <SectionHeading label="Device enrollment" note={device?.label ?? undefined} />
 
-      <div className="flex flex-col border-[1.5px] border-line bg-paper">
+      <div className="mt-3 flex flex-col">
         {canAct && panel.devices.length > 1 ? (
           <div className="flex flex-col gap-1.5 border-b border-line px-3.5 py-3">
             <span className="text-[11px] font-bold text-mute" id={`enroll-device-${memberId}`}>
@@ -269,23 +315,28 @@ export function DeviceEnrollmentSection({
           </div>
         ) : null}
 
-        <div className="flex flex-col gap-3 px-3.5 py-3.5">
-          <EnrollmentButtons
-            items={credentialViews.map(({ key, view }) => ({
-              key,
-              label: view.action?.label ?? `${CREDENTIAL_NAME[key]}: ${view.headline}`,
-              enrolled: selectedPanel.credentials[key].status === "enrolled",
-              busy: view.busy,
-              disabled: working || !view.action,
-              onClick: () => view.action && onAction(key, view.action),
-            }))}
-          />
-          <ul className="flex flex-col gap-2.5">
+        <div className="px-1">
+          <ul className="divide-y divide-line">
             {credentialViews.map(({ key, view }) => (
-              <CredentialStatus key={key} credential={key} view={view} disabled={working} onCancel={cancel} />
+              <CredentialStatus key={key} credential={key} view={view} disabled={working} onAction={(action) => onAction(key, action)} onCancel={cancel} />
             ))}
           </ul>
         </div>
+
+        {device && !device.online && canAct ? (
+          <p className="flex gap-2 px-1 py-3 text-[11.5px] leading-relaxed text-accent">
+            <WarningIcon size={15} aria-hidden className="mt-0.5 flex-shrink-0" />
+            {device.label} hasn&rsquo;t been in touch for a few minutes. Enrollment starts when it reconnects.
+          </p>
+        ) : null}
+
+        {!hasId && canAct && device ? (
+          <p className="px-1 pt-3 text-[11.5px] leading-relaxed text-mute">
+            {memberName} gets the next free number on the device.
+          </p>
+        ) : selectedPanel.enrollmentId ? (
+          <p className="px-1 pt-3 text-[11.5px] text-mute">Device ID {selectedPanel.enrollmentId}</p>
+        ) : null}
 
         {selectedPanel.access ? (
           <div className="flex flex-col gap-1.5 border-t border-line px-3.5 py-3 text-[11.5px] text-mute">
@@ -310,25 +361,13 @@ export function DeviceEnrollmentSection({
           </div>
         ) : null}
 
-        {!hasId && canAct && device ? (
-          <p className="border-t border-line px-3.5 py-2.5 text-[11.5px] text-mute">
-            The first enrollment adds {memberName} to the device with the next free number.
-          </p>
-        ) : null}
-
         {noDevice ? (
           <p className="flex gap-2 border-t border-line px-3.5 py-2.5 text-[11.5px] text-mute">
             <WarningIcon size={14} aria-hidden className="mt-0.5 flex-shrink-0" />
             No device is linked to this branch yet. Contact MyFitDesk support to link one.
           </p>
         ) : null}
-        {device && !device.online && canAct ? (
-          <p className="flex gap-2 border-t border-line px-3.5 py-2.5 text-[11.5px] text-mute">
-            <WarningIcon size={14} aria-hidden className="mt-0.5 flex-shrink-0" />
-            {device.label} hasn&rsquo;t been in touch for a few minutes. Enrollment starts when it reconnects.
-          </p>
-        ) : null}
-        {notice ? (
+        {notice && waiting.length === 0 ? (
           <p role="status" className="flex items-center gap-2 border-t border-line px-3.5 py-2.5 text-[11.5px] text-mute">
             <SpinnerIcon size={13} aria-hidden className="flex-shrink-0 animate-spin" />
             {notice}
@@ -367,28 +406,40 @@ function CredentialStatus({
   credential,
   view,
   disabled,
+  onAction,
   onCancel,
 }: {
   credential: CredentialKey;
   view: CredentialView;
   disabled: boolean;
+  onAction: (action: CredentialAction) => void;
   onCancel: (commandId: string) => void;
 }) {
+  const Icon = CREDENTIAL_ICON[credential];
   const toneClass =
     view.tone === "ok" ? "text-positive" : view.tone === "bad" || view.tone === "busy" ? "text-accent" : "text-mute";
   return (
-    <li className="flex items-start justify-between gap-3" aria-live="polite">
-      <div className="min-w-0">
-        <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] font-bold text-ink">
-          {CREDENTIAL_NAME[credential]}
-          <span className={`flex items-center gap-1 text-[12px] font-bold ${toneClass}`}>
-            {view.busy ? <SpinnerIcon size={13} aria-hidden className="animate-spin" /> : null}
-            {view.tone === "ok" ? <SingleCheckIcon size={13} aria-hidden /> : null}
-            {view.headline}
-          </span>
-        </p>
-        {view.detail ? <p className="text-[11.5px] leading-snug text-mute">{view.detail}</p> : null}
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3.5" aria-live="polite">
+      <button
+        type="button"
+        title={view.action?.label ?? `${CREDENTIAL_NAME[credential]}: ${view.headline}`}
+        aria-label={view.action?.label ?? `${CREDENTIAL_NAME[credential]}: ${view.headline}`}
+        aria-busy={view.busy || undefined}
+        disabled={disabled || !view.action}
+        onClick={() => view.action && onAction(view.action)}
+        className={`flex size-[46px] flex-shrink-0 items-center justify-center border-[1.5px] bg-paper transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink enabled:hover:bg-accent/8 ${view.tone === "busy" || view.tone === "bad" ? "border-accent text-ink" : "border-line text-ink"} ${view.action ? "cursor-pointer" : "cursor-default"}`}
+      >
+        <Icon size={23} strokeWidth={1.5} aria-hidden />
+      </button>
+      <div className="min-w-[9rem] flex-1">
+        <p className="text-[13px] font-bold leading-snug text-ink">{CREDENTIAL_NAME[credential]}</p>
+        {view.detail ? <p className="mt-0.5 text-[11.5px] leading-snug text-mute">{view.detail}</p> : null}
       </div>
+      <span className={`flex min-w-[7.5rem] items-center gap-1.5 text-[11.5px] font-bold leading-snug sm:justify-end ${toneClass}`}>
+        {view.busy ? <SpinnerIcon size={14} aria-hidden className="flex-shrink-0 animate-spin" /> : null}
+        {view.tone === "ok" ? <SingleCheckIcon size={14} aria-hidden className="flex-shrink-0" /> : null}
+        {view.headline}
+      </span>
       {view.cancelCommandId ? (
         <Button
           variant="text"
