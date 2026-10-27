@@ -1,5 +1,9 @@
 -- DEV ONLY (pgedlnxuuelmtpmbkdwm), after applying 0146 and recording PIN 148's
--- baseline face/fingerprint/card/password behavior. Arms one queued date write.
+-- baseline face behavior. The owner confirmed PIN 148 has face only.
+-- This one-command trial can prove face preservation, not preservation of
+-- fingerprint/card/password. Keep the general firmware gate closed afterward
+-- until those methods are tested on another enrolled user.
+-- Arms one queued date write.
 -- The terminal may collect it immediately. Do not run against production.
 do $$
 declare
