@@ -5,6 +5,8 @@ activation workflow, and the groundwork for eSSL sync. Built 2026-10-11.
 
 ## Current dev work — 2026-10-26
 
+The owner’s 32-item physical acceptance checklist is tracked in [docs/smart-access-acceptance-checklist.md](docs/smart-access-acceptance-checklist.md). Only the first face-enrollment item is currently checked.
+
 ### 27 October 2026: dev schema applied; app and relay delivery pending
 
 - The owner authorized applying schema to dev and local commits, but explicitly prohibited pushing the `dev` branch without asking. `0140` and `0141` were applied to dev `pgedlnxuuelmtpmbkdwm` on 27 October: 0140 verified 3/3 and 0141 verified 5/5. The app and relay changes remain local. `0139` is on dev, but its matching relay deployment failed because the Wrangler session expired. Fingerprint PIN 149 captured on 26 October, then timed out without a template installation acknowledgement. It is **not enrolled** yet.

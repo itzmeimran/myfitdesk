@@ -1,0 +1,45 @@
+# Smart Access device acceptance checklist
+
+Dev device: `NYU7252101091` (`ZAM70-NF24HA-Ver3.3.11`). Record the member/device PIN, date, result and evidence for each completed run. A checked box means it was observed on the physical device, not inferred from a database or code check.
+
+- [x] 1. Created new user with successful face enrollment and correct expiry date.
+- [ ] 2. Create a new user with fingerprint enrollment — needs fix and repeat test.
+- [ ] 3. Extend an existing member's membership and verify that device expiry date updates.
+- [ ] 4. Assign or update member enrollment ID and verify expiry date synchronization.
+- [ ] 5. Freeze a member's membership and check whether gym entry is blocked.
+- [ ] 6. Delete a member and verify access is blocked without deleting unrelated attendance, payment or membership history.
+- [ ] 7. Check whether an expired member can enter the gym.
+- [ ] 8. Check whether a member can enter the gym on their membership expiry date.
+- [ ] 9. Enroll a member with both face and fingerprint, and verify both authentication methods work.
+- [ ] 10. Renew an already expired member and confirm gym access is restored.
+- [ ] 11. Change a member's membership plan and verify the new expiry date updates on the device.
+- [ ] 12. Unfreeze a member and confirm gym access is restored based on remaining validity.
+- [ ] 13. Change a member's name, phone number or photo and check whether the changes sync without creating duplicates.
+- [ ] 14. Attempt to enroll the same member twice using the same enrollment ID (edge case).
+- [ ] 15. Attempt to register two different members using the same face or fingerprint (edge case).
+- [ ] 16. Create a member without a membership or with an invalid expiry date (edge case).
+- [ ] 17. Check entry at 11:59 PM on the expiry date and 12:01 AM the next day (edge case).
+- [ ] 18. Attempt entry by fingerprint when face access is blocked, and vice versa (edge case).
+- [ ] 19. Freeze a member whose membership has already expired and then unfreeze them (edge case).
+- [ ] 20. Delete a member while their device enrollment is still pending (edge case).
+- [ ] 21. Change an enrollment ID after face/fingerprint registration and verify old credentials cannot bypass access rules (edge case).
+- [ ] 22. Check whether one gym's member enrollment ID conflicts with another gym's device or member (edge case).
+- [ ] 23. Disconnect device Wi-Fi and verify what happens when an expired or frozen member tries to enter (edge case).
+- [ ] 24. Change membership expiry in MyFitDesk while the device is offline; reconnect and verify latest expiry syncs (edge case).
+- [ ] 25. Simultaneously renew and freeze the same member; verify the final access state is correct (edge case).
+- [ ] 26. Simulate duplicate attendance events and confirm only one attendance record is saved (edge case).
+- [ ] 27. Check whether attendance is recorded correctly when a valid member enters the gym.
+- [ ] 28. Check if rejected access attempts are logged with the correct reason (expired, frozen, deleted).
+- [ ] 29. Check whether door or turnstile unlocks only for approved members and locks again after the configured duration.
+- [ ] 30. Test access after device restart or power failure; verify credentials and expiry policies remain intact (edge case).
+- [ ] 31. Test renewal when the member's old expiry command is still pending in the device queue (edge case).
+- [ ] 32. Test incorrect device date/time and timezone to ensure membership expiry is enforced correctly (edge case).
+
+## Current gates and evidence
+
+- The first face enrollment and its expiry date are owner-confirmed. PIN 148's face opened the door on 26 October 2026. The exact member/date pair for item 1 should be recorded before relying on it as renewal evidence.
+- Dev migrations 0140 and 0141 were applied on 27 October 2026 and verified. The app and Cloudflare relay code require delivery before repeating item 2; a prior PIN 149 fingerprint capture did not get a confirmed installation.
+- Items 3–5, 7–8, 10–12, 17, 19, 23–25, 30–32 need the exact-firmware sparse date-write preservation check first. The device's `validity_update_verified_at` gate is currently closed, so existing-user date writes do not dispatch.
+- Item 6 and the device-removal side of items 20–21 need the exact-firmware scoped-removal gate and before/after inventory proof. The gate is currently closed.
+- Item 28 is not yet a passed product behavior: rejected door events are counted by code but are not stored as per-member attendance. Verify the requirement and implement a privacy-scoped rejection log before marking it complete.
+- Keep test members isolated. A physical access result is required for every door-entry item, including offline and midnight boundaries.
