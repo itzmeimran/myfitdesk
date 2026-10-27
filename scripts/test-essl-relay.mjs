@@ -3,6 +3,7 @@
 // Run: npm run test:essl-relay
 import assert from "node:assert/strict";
 import { relay, signal } from "../workers/essl-relay/src/index.ts";
+import { signRelayRequest } from "../src/features/smart-access/adms-security.ts";
 import { DeviceDesk, HEARTBEAT_MS, deskClient } from "../workers/essl-relay/src/desk.ts";
 
 let checks = 0;
@@ -331,6 +332,18 @@ await test("front desk: the signal endpoint needs the secret, a good serial and 
   fd.clock.now += 3000;
   await relay(poll(), env, upstream.impl);
   assert.equal(upstream.calls.length, 1);
+});
+
+await test("front desk: a signed app signal wakes the idle device without the Vault secret", async () => {
+  const fd = frontDesk();
+  const env = { ...ENV, DESK: fd.namespace };
+  const url = "https://push.myfitdesk.app/_desk/signal";
+  const body = JSON.stringify({ serial: SN });
+  const headers = await signRelayRequest(url, "POST", body, env.ESSL_RELAY_SECRET);
+  assert.equal((await signal(new Request(url, { method: "POST", headers, body }), env)).status, 200);
+  const upstream = fakeFetch(() => new Response("C:7:ENROLL_BIO\n"));
+  assert.equal(await (await relay(poll(), env, upstream.impl)).text(), "C:7:ENROLL_BIO\n");
+  assert.equal((await signal(new Request(url, { method: "POST", headers, body: JSON.stringify({ serial: "OTHER00000001" }) }), env)).status, 404);
 });
 
 await test("front desk: the state survives the object being recreated (it is stored), and starts empty for a new one", async () => {

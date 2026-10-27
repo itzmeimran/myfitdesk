@@ -11,6 +11,7 @@ import { buildAttendance, resolveAttendanceRange, type AttendanceResult } from "
 import { checkRateLimit } from "@/core/rate-limit";
 import { enrollmentConflictMessage, normalizeEnrollmentId } from "./enrollment";
 import { enrollmentErrorMessage, type CredentialKey, type EnrollmentPanelData } from "./enrollment-panel";
+import { signalRelayDesk } from "./signal-relay-desk";
 import {
   getMemberEnrollmentPanel,
   getSmartAccessState,
@@ -250,9 +251,12 @@ export async function requestMemberEnrollment(
     p_member_id: parsed.data.memberId,
     p_finger_id: 0,
   } as const;
-  const queued = parsed.data.credential === "card"
-    ? await supabase.rpc("queue_card_enrollment", { p_device_id: parsed.data.deviceId, p_member_id: parsed.data.memberId })
-    : await supabase.rpc("queue_biometric_command", request);
+  const [queued, device] = await Promise.all([
+    parsed.data.credential === "card"
+      ? supabase.rpc("queue_card_enrollment", { p_device_id: parsed.data.deviceId, p_member_id: parsed.data.memberId })
+      : supabase.rpc("queue_biometric_command", request),
+    supabase.from("biometric_devices").select("serial").eq("id", parsed.data.deviceId).maybeSingle(),
+  ]);
   let { data: commandId, error } = queued;
   if (parsed.data.credential !== "card" && error?.code === "23505") {
     // The owner can explicitly retry an attempt that the device has not finished in two minutes.
@@ -265,7 +269,8 @@ export async function requestMemberEnrollment(
     // MyFitDesk has not read this device's users yet, so it cannot pick a number nobody on
     // it holds. Ask the device for them now (read-only); a second request while one is
     // already waiting is fine, and the caller tries the enrollment again in a moment.
-    await supabase.rpc("queue_biometric_command", { p_kind: "sync_users", p_device_id: parsed.data.deviceId });
+    const sync = await supabase.rpc("queue_biometric_command", { p_kind: "sync_users", p_device_id: parsed.data.deviceId });
+    if (!sync.error && device.data?.serial) await signalRelayDesk(device.data.serial);
     return {
       error: null,
       notice: "Reading the users on the device first, so this member gets a number nobody else has. It starts by itself in about a minute.",
@@ -273,6 +278,7 @@ export async function requestMemberEnrollment(
     };
   }
   if (error) return { error: enrollmentErrorMessage(error) };
+  if (device.data?.serial) await signalRelayDesk(device.data.serial);
   return { error: null, queuedCommandId: commandId ?? undefined };
 }
 

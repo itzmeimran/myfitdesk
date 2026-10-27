@@ -10,7 +10,7 @@ import {
   withoutTemplate,
 } from "../../../src/features/smart-access/adms-protocol";
 import { DeviceDesk, deskClient, type Desk } from "./desk";
-import { AdmsBodyError, deviceNetworkAllowed, readAdmsBody, signRelayRequest } from "../../../src/features/smart-access/adms-security";
+import { AdmsBodyError, deviceNetworkAllowed, readAdmsBody, signRelayRequest, verifyRelayRequest } from "../../../src/features/smart-access/adms-security";
 
 export { DeviceDesk };
 
@@ -110,10 +110,16 @@ function sameSecret(given: string, expected: string): boolean {
  * here. Does not exist (404) unless DESK and DESK_SECRET are configured.
  */
 export async function signal(request: Request, env: Env, desk: Desk | null = deskFor(env)): Promise<Response> {
-  if (!desk || !env.DESK_SECRET) return text("Not Found", 404);
+  if (!desk) return text("Not Found", 404);
   if (request.method !== "POST") return text("Method Not Allowed", 405);
-  if (!sameSecret(request.headers.get("x-desk-secret") ?? "", env.DESK_SECRET)) return text("Not Found", 404);
-  const body = (await request.json().catch(() => null)) as { serial?: unknown } | null;
+  let bodyText: string;
+  try { bodyText = await readAdmsBody(request); }
+  catch { return text("Bad Request", 400); }
+  const vaultAuthorized = Boolean(env.DESK_SECRET && sameSecret(request.headers.get("x-desk-secret") ?? "", env.DESK_SECRET));
+  const appAuthorized = Boolean(env.ESSL_RELAY_SECRET && await verifyRelayRequest(request, bodyText, env.ESSL_RELAY_SECRET));
+  if (!vaultAuthorized && !appAuthorized) return text("Not Found", 404);
+  let body: { serial?: unknown } | null = null;
+  try { body = JSON.parse(bodyText) as { serial?: unknown }; } catch { return text("Bad Request", 400); }
   const serial = typeof body?.serial === "string" ? body.serial : "";
   if (!SERIAL_PATTERN.test(serial)) return text("Bad Request", 400);
   try {
