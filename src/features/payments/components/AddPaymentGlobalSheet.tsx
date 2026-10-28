@@ -346,6 +346,7 @@ export function AddPaymentGlobalSheet({
             {context ? (
               <RecordPaymentForm
                 context={context}
+                warmDoorInventory
                 // The form's own member card carries "Change" — there is one
                 // card for the member, not this sheet's plus the form's.
                 onChangeMember={() => {

@@ -295,6 +295,50 @@ export async function prepareDeviceForEnrollment(deviceId: string): Promise<void
   await supabase.rpc("prepare_device_for_enrollment", { p_device_id: deviceId });
 }
 
+/** Keep a renewal's read-only device inventory warm while its payment form is open.
+ * Dispatch still requires its own counted, current inventory and identity checks. */
+export async function prepareMemberDevicesForRenewal(memberId: string): Promise<void> {
+  if (!z.string().uuid().safeParse(memberId).success) return;
+  const ctx = await getSessionContext();
+  if (ctx.role === "trainer" || !ctx.paymentPermissions.canRecord) return;
+  const supabase = await createClient();
+  const { data: links, error: linkError } = await supabase.from("biometric_device_enrollments")
+    .select("device_id, device_serial")
+    .eq("organization_id", ctx.organization.id)
+    .eq("member_id", memberId)
+    .eq("enabled", true)
+    .eq("is_present", true);
+  if (linkError || !links?.length) return;
+  const deviceIds = [...new Set(links.map((link) => link.device_id))];
+  // Device rows are owner-only under RLS. Staff can still ask the existing
+  // branch-checked RPC to prepare each device once its inventory is stale.
+  const { data: devices, error: deviceError } = await supabase.from("biometric_devices")
+    .select("id, serial, users_synced_at")
+    .eq("organization_id", ctx.organization.id)
+    .eq("status", "active")
+    .in("id", deviceIds);
+  if (deviceError) return;
+  if (!devices?.length) {
+    await Promise.all(links.map(async (link) => {
+      const { data, error } = await supabase.rpc("prepare_device_for_enrollment", { p_device_id: link.device_id });
+      if (!error && data) {
+        if (link.device_serial) await signalRelayDesk(link.device_serial);
+      }
+    }));
+    return;
+  }
+  const refreshBefore = Date.now() - 3 * 60_000;
+  await Promise.all(devices.filter((device) => !device.users_synced_at || !(Date.parse(device.users_synced_at) >= refreshBefore))
+    .map(async (device) => {
+      // The RPC checks Smart Access, role, branch and device status again. It
+      // deduplicates an in-flight read and backs off after a recent failure.
+      const { data, error } = await supabase.rpc("queue_biometric_command", {
+        p_kind: "sync_users", p_device_id: device.id,
+      });
+      if (!error && data) await signalRelayDesk(device.serial);
+    }));
+}
+
 /** Retry a membership access update only for this member's confirmed device identity. */
 export async function syncMemberDoorAccess(memberId: string, deviceId: string): Promise<EnrollmentPanelResult> {
   if (!z.string().uuid().safeParse(memberId).success || !z.string().uuid().safeParse(deviceId).success) return { error: "Choose a device and try again." };

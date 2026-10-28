@@ -5,7 +5,10 @@ activation workflow, and the groundwork for eSSL sync. Built 2026-10-11.
 
 ## Current dev work — 2026-10-28
 
-The owner’s 35-item physical acceptance checklist is tracked in [docs/smart-access-acceptance-checklist.md](docs/smart-access-acceptance-checklist.md). Two items are checked; the remaining items require device evidence or a fix.
+The owner’s 35-item physical acceptance checklist is tracked in [docs/smart-access-acceptance-checklist.md](docs/smart-access-acceptance-checklist.md). Items 1, 2 and 15 are checked; the remaining items require device evidence or a fix.
+
+- On 28 October the renewal form gained a read-only inventory warm-up for the member's enabled, present device links. For owners it requests a counted user read when the last one is over three minutes old; for staff, whose RLS policy does not expose device timestamps, the existing branch-checked preparation RPC starts a read once inventory is stale. The form checks every minute while open. Dispatch still requires its five-minute counted inventory and exact device/PIN identity. An invalidated or failed read still falls back to the existing read-before-write path. This is code-only; it has not yet been measured on another terminal renewal.
+- The GS80037A expired renewal confirmed the new 28 Oct–27 Nov dates 3.726 seconds after membership creation. The PIN 149 early renewal confirmed the continuous 26 Oct–28 Nov dates in 7.287 seconds; its queued date command waited for a user inventory read from 07:40:59.804 to 07:41:02.875 IST, then sent at 07:41:04.096. This motivates the warm-up. The logs did not establish whether the direct signed wake-up fired. Recheck queue, send, device acknowledgment and confirmation timestamps in the next trial; record the terminal's displayed dates and a verification attempt separately. There is no connected lock, so neither trial proves unlocking.
 
 ### 27 October 2026: dev delivery and remaining acceptance
 

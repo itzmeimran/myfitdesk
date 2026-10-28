@@ -35,6 +35,7 @@ import { DatePicker } from "@/components/DatePicker";
 import { Select } from "@/components/Select";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { CardIcon, RefreshIcon, WarningIcon } from "@/core/ui/icons";
+import { prepareMemberDevicesForRenewal } from "@/features/smart-access/actions";
 
 const initialState: RecordMemberPaymentState = { error: null };
 
@@ -126,6 +127,7 @@ export function RecordPaymentForm({
   onSuccess,
   onChangeMember,
   action = recordMemberPayment,
+  warmDoorInventory = false,
 }: {
   context: MemberPaymentContext;
   /** Overrides the resolved default — set by the member page's "Renew"
@@ -141,6 +143,8 @@ export function RecordPaymentForm({
    * outside tests; a test page passes a stand-in so the confirmation
    * round trip can be driven without a database. */
   action?: typeof recordMemberPayment;
+  /** True only while a real payment sheet is open. */
+  warmDoorInventory?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(action, initialState);
   const formRef = useRef<HTMLFormElement>(null);
@@ -188,6 +192,14 @@ export function RecordPaymentForm({
     requestedTarget === "none" || (requestedTarget === "current" && !canPayExisting) ? "renew" : requestedTarget;
 
   const [target, setTarget] = useState<PaymentTarget>(defaultTarget);
+
+  useEffect(() => {
+    if (!warmDoorInventory || target !== "renew") return;
+    const refresh = () => { void prepareMemberDevicesForRenewal(context.memberId).catch(() => {}); };
+    refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    return () => window.clearInterval(timer);
+  }, [warmDoorInventory, target, context.memberId]);
   const [subscriptionId, setSubscriptionId] = useState(
     (currentOwes ? current?.id : undefined) ?? owingTerms[0]?.id ?? "",
   );

@@ -50,6 +50,7 @@ export function RecordPaymentSheet({
         <RecordPaymentForm
           context={context}
           initialTarget={initialTarget}
+          warmDoorInventory={open}
           onSuccess={() => setOpen(false)}
         />
       </Sheet>
