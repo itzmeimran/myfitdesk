@@ -32,10 +32,10 @@ import { TransferMemberSheet } from "@/features/members/components/TransferMembe
 import { EnrolledClassesSection } from "@/features/members/components/EnrolledClassesSection";
 import { MemberPurchaseHistory } from "@/features/members/components/MemberPurchaseHistory";
 import { MemberValueSummary } from "@/features/members/components/MemberValueSummary";
-import { getMemberEnrollmentId, getMemberEnrollmentPanel, getSmartAccessState } from "@/features/smart-access/queries";
+import { getMemberEnrollmentId, getSmartAccessState } from "@/features/smart-access/queries";
 import { getMemberAttendance } from "@/features/smart-access/actions";
 import { AttendanceSection } from "@/features/smart-access/components/AttendanceSection";
-import { DeviceEnrollmentSection } from "@/features/smart-access/components/DeviceEnrollmentSection";
+import { EnrollBiometricCard } from "@/features/smart-access/components/EnrollBiometricCard";
 import { formatMinor } from "@/core/money/format";
 import { formatE164ForDisplay } from "@/core/phone/normalize";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
@@ -295,13 +295,12 @@ export default async function MemberDetailPage({
   // Smart Access (0113): only an ACTIVE gym gets enrollment controls and the
   // attendance calendar. RLS enforces the same gate on the rows themselves.
   const smartAccess = await getSmartAccessState(supabase, ctx.organization.id);
-  const [enrollmentId, initialAttendance, enrollmentPanel] = smartAccess.active
+  const [enrollmentId, initialAttendance] = smartAccess.active
     ? await Promise.all([
         getMemberEnrollmentId(supabase, member.id),
         getMemberAttendance(member.id, null, null),
-        getMemberEnrollmentPanel(supabase, member.id),
       ])
-    : [null, null, null];
+    : [null, null];
   const [autoWhatsApp, autoReceiptStatuses] = await withTransientRetry(
     supabase,
     (client) =>
@@ -600,14 +599,8 @@ export default async function MemberDetailPage({
         ) : null}
       </div>
 
-      {smartAccess.active && enrollmentPanel ? (
-        <DeviceEnrollmentSection
-          memberId={member.id}
-          memberName={member.first_name}
-          initial={enrollmentPanel}
-          canAct={ctx.role !== "trainer"}
-          timeZone={ctx.currentBranch.timezone}
-        />
+      {smartAccess.active && ctx.role !== "trainer" ? (
+        <EnrollBiometricCard href={`/dashboard/members/${member.id}/enroll?branch=${ctx.currentBranch.id}`} />
       ) : null}
 
       {smartAccess.active ? (

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { billingWriteError } from "@/core/auth/billing-guard";
@@ -270,7 +271,8 @@ export async function requestMemberEnrollment(
     // it holds. Ask the device for them now (read-only); a second request while one is
     // already waiting is fine, and the caller tries the enrollment again in a moment.
     const sync = await supabase.rpc("queue_biometric_command", { p_kind: "sync_users", p_device_id: parsed.data.deviceId });
-    if (!sync.error && device.data?.serial) await signalRelayDesk(device.data.serial);
+    const syncSerial = device.data?.serial;
+    if (!sync.error && syncSerial) after(() => signalRelayDesk(syncSerial));
     return {
       error: null,
       notice: "Reading the users on the device first, so this member gets a number nobody else has. It starts by itself in about a minute.",
@@ -278,7 +280,10 @@ export async function requestMemberEnrollment(
     };
   }
   if (error) return { error: enrollmentErrorMessage(error) };
-  if (device.data?.serial) await signalRelayDesk(device.data.serial);
+  // Wake the device right after answering. The database also signals when the command is saved, so
+  // the screen never waits on this call (it can take up to 1.5 seconds).
+  const serial = device.data?.serial;
+  if (serial) after(() => signalRelayDesk(serial));
   return { error: null, queuedCommandId: commandId ?? undefined };
 }
 
