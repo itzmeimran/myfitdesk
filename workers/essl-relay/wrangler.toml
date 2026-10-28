@@ -38,6 +38,10 @@ UPSTREAM_ORIGIN = "https://dev.myfitdesk.app"
 # The longest an idle check-in is held open. Each device starts at 10 s and grows towards this
 # while it keeps waiting, and shrinks if it gives up. Set to "0" to answer every check-in at once.
 HOLD_SECONDS = "30"
+# Tables an AC device pushes itself. "User Transaction" also reports users added, edited or deleted on the
+# device menu (card numbers and passwords are emptied at the relay). Roll back with "Transaction", deploy,
+# then restart the device: it only reads this when it starts a session.
+TRANS_TABLES = "User Transaction"
 # Roll-back switches (change, then `npx wrangler deploy`, then restart the device so it re-reads its interval):
 #   HOLD_SECONDS = "0"     keep the front desk but answer every check-in at once (plain 3 s polling)
 #   FRONT_DESK = "off"     no front desk at all: every check-in goes to the app and the device asks every 60 s

@@ -53,8 +53,30 @@ export function admsEndpoint(pathname: string): string | null {
  * query answer (`/iclock/querydata?type=tabledata&cmdid=…&tablename=…`). Null when it names none.
  */
 export function admsTable(query: URLSearchParams): string | null {
-  const name = query.get("table") ?? query.get("tablename") ?? "";
+  const table = query.get("table");
+  // An AC device pushing a table it was asked for says `table=tabledata&tablename=user`: the real
+  // table is the second one, and it must be the one checked for face/fingerprint data.
+  const name = (table?.toLowerCase() === "tabledata" ? query.get("tablename") : null) ?? table ?? query.get("tablename") ?? "";
   return /^[A-Za-z0-9_]{1,40}$/.test(name) ? name.toUpperCase() : null;
+}
+
+/** Tables an AC device may be asked to push itself. Never a face/fingerprint/photo table. */
+const PUSHABLE_TABLES = new Set(["User", "Transaction"]);
+
+/** The `TransTables` value from a setting such as "User Transaction"; "Transaction" when it is anything else. */
+export function admsTransTables(setting: string | undefined): string {
+  const names = (setting ?? "").trim().split(/\s+/).filter(Boolean);
+  return names.length > 0 && names.every((n) => PUSHABLE_TABLES.has(n)) && names.includes("Transaction")
+    ? [...new Set(names)].join(" ")
+    : "Transaction";
+}
+
+/**
+ * A pushed user-table row with its card number and password values emptied, so neither ever leaves the
+ * relay. PIN, name and dates are kept: they are what keeps MyFitDesk's copy of the device's users current.
+ */
+export function withoutUserSecrets(body: string): string {
+  return body.replace(/(^|[\s,])(password|passwd|pwd|cardno|card)=[^\s,]*/gim, "$1$2=");
 }
 
 export function classifyAdmsRequest(method: string, endpoint: string | null, table: string | null, dataType: string | null = null): AdmsKind {
@@ -386,11 +408,12 @@ export function admsRegistryReply(serial: string): string {
 }
 
 /**
- * The session options an AC device asks for after registering. Asks for door transactions only (no
- * user table, so no card numbers or passwords are pushed), real time, and a check-in every
- * `pollSeconds`. Same shape the device accepted in the 2026-10-24 session, minus the user table.
+ * The session options an AC device asks for after registering. By default asks for door transactions
+ * only, real time, and a check-in every `pollSeconds`. `transTables` (see admsTransTables) can add the
+ * user table, so changes made on the device's own menu are pushed; the relay then empties card numbers
+ * and passwords before anything leaves it (withoutUserSecrets).
  */
-export function admsSessionOptionsReply(serial: string, pollSeconds = 3): string {
+export function admsSessionOptionsReply(serial: string, pollSeconds = 3, transTables = "Transaction"): string {
   return [
     "ServerVersion=3.1.2",
     "ServerName=ADMS",
@@ -399,7 +422,7 @@ export function admsSessionOptionsReply(serial: string, pollSeconds = 3): string
     `RequestDelay=${pollSeconds}`,
     "TransTimes=00:00;14:05",
     "TransInterval=1",
-    "TransTables=Transaction",
+    `TransTables=${admsTransTables(transTables)}`,
     "Realtime=1",
     `SessionID=${registryCodeFor(serial)}`,
     "TimeoutSec=10",
@@ -602,10 +625,10 @@ export function relayCommandId(now: number): number {
 }
 
 /** The reply a device expects for each kind of request. Never contains a command. */
-export function admsReply(kind: AdmsKind, serial: string, body: string, pollSeconds?: number): string {
+export function admsReply(kind: AdmsKind, serial: string, body: string, pollSeconds?: number, transTables?: string): string {
   if (kind === "handshake") return admsHandshakeReply(serial, pollSeconds);
   if (kind === "upload") return `OK: ${admsRecordLines(body).length}`;
   if (kind === "registry") return admsRegistryReply(serial);
-  if (kind === "session-options") return admsSessionOptionsReply(serial, pollSeconds);
+  if (kind === "session-options") return admsSessionOptionsReply(serial, pollSeconds, transTables);
   return "OK";
 }

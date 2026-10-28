@@ -580,6 +580,32 @@ await test("AC dialect: pings are answered OK by the front desk and never reach 
   assert.equal(blocked.status, 403, "the network allow-list still applies first");
 });
 
+await test("AC dialect: TRANS_TABLES asks for the user table too; anything unsafe falls back to door events only", async () => {
+  const env = DESK_ENV(frontDesk().namespace);
+  const options = async (value) => (await (await relay(optionsRequest(), { ...env, TRANS_TABLES: value }, fakeFetch().impl)).text());
+  assert.match(await options("User Transaction"), /\nTransTables=User Transaction\n/);
+  assert.match(await options(undefined), /\nTransTables=Transaction\n/, "unset is today's behaviour");
+  assert.match(await options("User\nTransaction"), /\nTransTables=User Transaction\n/, "a newline can never reach the reply");
+  for (const bad of ["User", "Transaction BioPhoto", "User Transaction templatev10", "*"]) {
+    assert.match(await options(bad), /\nTransTables=Transaction\n/, JSON.stringify(bad));
+  }
+});
+
+await test("AC dialect: a pushed user row is forwarded with its card number and password emptied; a pushed template is not", async () => {
+  const upstream = fakeFetch(() => new Response("OK"));
+  const row = "user uid=7 cardno=12345678 pin=GS1A password=4321 group=1 starttime=20260101 endtime=20261231 name=Test privilege=0\n";
+  await relay(deviceRequest(`/iclock/cdata.aspx?SN=${SN}&table=tabledata&tablename=user&count=1`, { method: "POST", body: row }), ENV, upstream.impl);
+  assert.equal(upstream.calls.length, 1);
+  const sent = upstream.calls[0].init.body;
+  assert.ok(sent.includes("pin=GS1A") && sent.includes("name=Test") && sent.includes("endtime=20261231"), sent);
+  assert.ok(!sent.includes("12345678") && !sent.includes("4321"), sent);
+  assert.ok(sent.includes("cardno= ") && sent.includes("password= "), sent);
+  const templates = fakeFetch();
+  const res = await relay(deviceRequest(`/iclock/cdata.aspx?SN=${SN}&table=tabledata&tablename=templatev10&count=1`, { method: "POST", body: "templatev10 pin=GS1A template=SECRET\n" }), ENV, templates.impl);
+  assert.equal(await res.text(), "OK");
+  assert.equal(templates.calls.length, 0, "a template the device pushed never leaves the relay");
+});
+
 await test("AC dialect: with the desk off, registration and options are forwarded like anything else", async () => {
   const upstream = fakeFetch(() => new Response("RegistryCode=from-app"));
   const res = await relay(registryRequest(), ENV, upstream.impl);

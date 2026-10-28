@@ -8,6 +8,7 @@ import {
   isRelayCommandId,
   parseBioDataUpload,
   withoutTemplate,
+  withoutUserSecrets,
 } from "../../../src/features/smart-access/adms-protocol";
 import { DeviceDesk, deskClient, type Desk } from "./desk";
 import { AdmsBodyError, deviceNetworkAllowed, readAdmsBody, signRelayRequest, verifyRelayRequest } from "../../../src/features/smart-access/adms-security";
@@ -64,6 +65,11 @@ export type Env = {
   /** Dedicated HMAC key, shared with the app's ESSL_RELAY_SECRET. */
   ESSL_RELAY_SECRET?: string;
   DEVICE_RATE_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  /**
+   * Tables an AC device is asked to push itself (session options `TransTables`). Unset: "Transaction"
+   * (door events only). "User Transaction" also pushes changes made on the device menu.
+   */
+  TRANS_TABLES?: string;
 };
 
 /** The desk for this request, or null when there is none or it has been switched off. */
@@ -210,7 +216,7 @@ export async function relay(
   // every session. Both answers depend on the serial alone, so the front desk gives them itself
   // and they never cost an app invocation. With the desk off they are forwarded like anything else.
   if (desk && (kind === "registry" || kind === "session-options")) {
-    return text(admsReply(kind, serial, "", pollDelaySeconds(env)));
+    return text(admsReply(kind, serial, "", pollDelaySeconds(env), env.TRANS_TABLES));
   }
 
   // An AC Push device pings every few seconds while it is online (about 20 a minute, measured
@@ -248,6 +254,8 @@ export async function relay(
   let body: string | undefined;
   try { body = request.method === "POST" ? await readAdmsBody(request) : undefined; }
   catch (error) { return text("Invalid upload", error instanceof AdmsBodyError ? error.status : 503); }
+  // A user-table row the device pushed: its card number and password never leave the relay.
+  if (body !== undefined && admsTable(url.searchParams) === "USER") body = withoutUserSecrets(body);
 
   // Installation results, including relay IDs, go to the app's tracked attempt.
   const headers: Record<string, string> = { "x-essl-relay": "1" };
