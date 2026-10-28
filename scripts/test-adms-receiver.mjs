@@ -373,6 +373,26 @@ await test("handler: a poll from a linked, active device carries its queued comm
   assert.equal(lines.length, 1);
 });
 
+await test("handler: a combined claim is answered as one reply, lines in order", async () => {
+  const db = fakeDb({
+    claim: async () => ({
+      deviceCmdId: 21,
+      command: "DATA UPDATE user Pin=GS1A",
+      batch: [
+        { deviceCmdId: 22, command: "DATA UPDATE userauthorize Pin=GS1A" },
+        { deviceCmdId: 23, command: "ENROLL_BIO TYPE=1\tNO=0\tPIN=GS1A" },
+      ],
+    }),
+  });
+  const { result, lines } = await run(new Request(`${BASE}/iclock/getrequest.aspx?SN=${SN}`), db);
+  assert.equal(await result.text(),
+    "C:21:DATA UPDATE user Pin=GS1A\nC:22:DATA UPDATE userauthorize Pin=GS1A\nC:23:ENROLL_BIO TYPE=1\tNO=0\tPIN=GS1A\n");
+  assert.equal(logEntry(lines).batched, 3);
+  const single = await run(new Request(`${BASE}/iclock/getrequest.aspx?SN=${SN}`), fakeDb({ claim: async () => ({ deviceCmdId: 7, command: "INFO", batch: [] }) }));
+  assert.equal(await single.result.text(), "C:7:INFO\n", "an empty batch is the plain single reply");
+  assert.equal(logEntry(single.lines).batched, undefined);
+});
+
 await test("handler: a poll with nothing queued is a plain OK", async () => {
   const { result } = await run(new Request(`${BASE}/iclock/getrequest.aspx?SN=${SN}`), fakeDb());
   assert.equal(await result.text(), "OK");

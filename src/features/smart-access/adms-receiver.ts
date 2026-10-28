@@ -56,7 +56,11 @@ export type DeviceCheckin =
 
 export type IngestResult = { accepted: number; duplicates: number; failed: number };
 
-export type ClaimedCommand = { deviceCmdId: number; command: string };
+/**
+ * `batch`: further commands sent in the same reply, in order (0152). Only a new member's door
+ * permission and scan ride along with their user creation, and only while a trial allows it.
+ */
+export type ClaimedCommand = { deviceCmdId: number; command: string; batch?: { deviceCmdId: number; command: string }[] };
 
 export type AdmsDb = {
   /** Records the sighting. Throws when the database cannot be reached. */
@@ -339,8 +343,10 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
           const command = await db.claimCommand(serial);
           if (command) {
             entry.commandSent = true;
+            const extra = command.batch ?? [];
+            if (extra.length > 0) entry.batched = extra.length + 1;
             log(entry);
-            return text(admsCommandReply(command.deviceCmdId, command.command));
+            return text([command, ...extra].map((c) => admsCommandReply(c.deviceCmdId, c.command)).join(""));
           }
         }
       } catch (error) {

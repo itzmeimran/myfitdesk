@@ -2580,6 +2580,15 @@ export type Database = {
         Args: { p_serial: string };
         Returns: { id: string; device_cmd_id: number; command: string } | null;
       };
+      claim_biometric_command_batch: {
+        Args: { p_serial: string };
+        Returns: {
+          id: string;
+          device_cmd_id: number;
+          command: string;
+          batch?: { id: string; device_cmd_id: number; command: string; kind: string }[];
+        } | null;
+      };
       complete_biometric_command: {
         Args: { p_serial: string; p_device_cmd_id: number; p_return_code: number; p_detail?: string | null };
         Returns: { found: boolean; status?: string; changed?: boolean };

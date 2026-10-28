@@ -1,3 +1,4 @@
+import { isMissingFunctionError } from "@/core/db/missing-table";
 import { createServiceClient } from "@/core/db/service-client";
 import { memberAvatarKey, uploadMemberAvatar } from "@/core/storage/avatar-storage";
 import { processAvatarImage } from "@/core/storage/process-avatar-image";
@@ -58,10 +59,19 @@ function serviceDb(): TrustedAdmsDb {
       return { accepted: data.accepted, duplicates: data.duplicates, failed: data.failed };
     },
     async claimCommand(serial) {
-      const { data, error } = await supabase.rpc("claim_next_biometric_command", { p_serial: serial });
-      if (error) throw new Error(error.message);
+      // 0152 can hand a new member's door permission and scan over with their user creation.
+      // Before 0152 is applied, the single-command claim is used exactly as before.
+      const combined = await supabase.rpc("claim_biometric_command_batch", { p_serial: serial });
+      if (combined.error && isMissingFunctionError(combined.error)) {
+        const single = await supabase.rpc("claim_next_biometric_command", { p_serial: serial });
+        if (single.error) throw new Error(single.error.message);
+        return single.data ? { deviceCmdId: single.data.device_cmd_id, command: single.data.command } : null;
+      }
+      if (combined.error) throw new Error(combined.error.message);
+      const data = combined.data;
       if (!data) return null;
-      return { deviceCmdId: data.device_cmd_id, command: data.command };
+      const batch = (data.batch ?? []).map((c) => ({ deviceCmdId: c.device_cmd_id, command: c.command }));
+      return { deviceCmdId: data.device_cmd_id, command: data.command, batch };
     },
     async completeCommand(serial, deviceCmdId, returnCode, detail) {
       const { error } = await supabase.rpc("complete_biometric_command", {
