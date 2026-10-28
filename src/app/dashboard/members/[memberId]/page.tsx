@@ -42,6 +42,7 @@ import { resolveBranchParam } from "@/core/navigation/branch-param";
 import {
   bookedStartDate,
   deriveMemberStatus,
+  isExpiringToday,
   membershipCoverageEndDate,
   pickCurrentTerm,
   todayIsoInTimeZone,
@@ -192,6 +193,8 @@ export default async function MemberDetailPage({
   const membershipStatus = deriveMemberStatus(subscriptions, todayIso);
   const bookedStart = bookedStartDate(subscriptions, todayIso);
   const coverageEnd = membershipCoverageEndDate(subscriptions, todayIso);
+  // The day a membership ends reads "Expiring today" on screen; the status itself stays Expired.
+  const expiringToday = isExpiringToday(membershipStatus, coverageEnd, todayIso);
   // Mirrors the members_update RLS policy (owner + staff, not trainer) — see
   // CLAUDE.md's roles decision on why trainers stay read-only on members.
   const canManageMember = ctx.role !== "trainer";
@@ -210,9 +213,10 @@ export default async function MemberDetailPage({
         if (coverageEnd && coverageEnd > currentSub.end_date) {
           return `Renewed · active through ${formatIsoDate(coverageEnd, true)}`;
         }
+        if (expiringToday) return "Expires today";
         if (membershipStatus === "Expired") {
           const daysAgo = daysBetweenIso(currentSub.end_date, todayIso);
-          return daysAgo === 0 ? "Expired today" : `Expired · ${daysAgo === 1 ? "1 day ago" : `${daysAgo} days ago`}`;
+          return `Expired · ${daysAgo === 1 ? "1 day ago" : `${daysAgo} days ago`}`;
         }
         if (membershipStatus === "Expiring") {
           const daysLeft = daysBetweenIso(todayIso, currentSub.end_date);
@@ -280,7 +284,7 @@ export default async function MemberDetailPage({
     ? null
     : paymentContext?.pendingRenewal
       ? { label: "Next renewal", value: formatIsoDate(paymentContext.pendingRenewal.startDate, true) }
-      : membershipStatus === "Expired"
+      : membershipStatus === "Expired" && !expiringToday
         ? { label: "Expired since", value: formatIsoDate(currentSub.end_date, true) }
         : lastSucceededPayment
           ? { label: "Last payment", value: paymentDateLabel(lastSucceededPayment.paid_at, branchTimeZone, true) }
@@ -387,9 +391,9 @@ export default async function MemberDetailPage({
           </div>
           <div className="flex shrink-0 flex-col items-end">
             <span
-              className={`inline-flex min-h-7 items-center whitespace-nowrap px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ring-1 ring-inset ring-paper/20 ${statusPillClass(membershipStatus)}`}
+              className={`inline-flex min-h-7 items-center whitespace-nowrap px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ring-1 ring-inset ring-paper/20 ${statusPillClass(expiringToday ? "Expiring" : membershipStatus)}`}
             >
-              {bookedStart ? `Starts ${formatIsoDate(bookedStart, false)}` : membershipStatus}
+              {bookedStart ? `Starts ${formatIsoDate(bookedStart, false)}` : expiringToday ? "Expiring today" : membershipStatus}
             </span>
             <MemberDetailMenu
               memberId={member.id}

@@ -174,13 +174,14 @@ export function EnrollmentFlow({
     else setSkipped((prev) => [...prev, key]);
   };
 
+  // Requests still waiting for the device. A scan already under way has no id here: it can't be withdrawn.
+  const waitingIds = steps.map((s) => s.view.cancelCommandId).filter((id): id is string => Boolean(id));
   const leave = () => {
-    const ids = steps.map((s) => s.view.cancelCommandId).filter((id): id is string => Boolean(id));
-    if (ids.length === 0) {
+    if (waitingIds.length === 0) {
       router.push(memberHref);
       return;
     }
-    enrollment.cancelMany(ids, () => router.push(memberHref));
+    enrollment.cancelMany(waitingIds, () => router.push(memberHref));
   };
 
   const deviceStrip = (
@@ -472,11 +473,18 @@ export function EnrollmentFlow({
                   <InfoIcon size={15} aria-hidden className="mt-0.5 flex-shrink-0" />
                   {summary.needsAttention
                     ? `Retry, or skip a method. ${firstName} stays a member either way.`
-                    : `Stay with ${firstName} at the device. A scan already under way can't be cancelled from here.`}
+                    : `Stay with ${firstName} at the device. A scan already under way can't be cancelled from here, and carries on if you leave this page.`}
                 </p>
-                <Button variant="secondary" icon={CancelIcon} disabled={working} onClick={leave}>
-                  Skip for now
-                </Button>
+                {/* "Skip for now" only means something while a request is still waiting to be collected. */}
+                {waitingIds.length > 0 ? (
+                  <Button variant="secondary" icon={CancelIcon} disabled={working} onClick={leave}>
+                    Skip for now
+                  </Button>
+                ) : (
+                  <Button variant="secondary" icon={MembersIcon} href={memberHref}>
+                    View member
+                  </Button>
+                )}
               </>
             )}
           </div>

@@ -188,6 +188,15 @@ export function deriveMembershipStatus(
 }
 
 /**
+ * Wording only: on the day a membership ends, the person at the desk reads it as "Expiring today",
+ * not "Expired". The derived status stays "Expired" (counts, reminders and door access all key off
+ * it), so this must never be used to decide anything — only to pick the label.
+ */
+export function isExpiringToday(status: MembershipStatus, coverageEndIso: string | null | undefined, todayIso: string): boolean {
+  return status === "Expired" && coverageEndIso === todayIso;
+}
+
+/**
  * The start date of a paid term that hasn't begun yet, when that is why the
  * member reads "No plan" — otherwise null. Lets a screen say "Starts 7 Oct"
  * rather than "No plan" next to a plan, a price and a period that are all

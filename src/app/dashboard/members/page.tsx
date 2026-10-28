@@ -2,7 +2,7 @@ import Link from "next/link";
 import { EmptyState } from "@/components/EmptyState";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { canSeeFinancialReports, canHandlePayments } from "@/core/auth/permissions";
-import { todayIsoInTimeZone } from "@/core/membership/status";
+import { isExpiringToday, todayIsoInTimeZone } from "@/core/membership/status";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
 import { listMembersWithStatus, countDeletedMembers, type MemberListItem } from "@/features/members/queries";
@@ -299,15 +299,17 @@ export default async function MembersPage({
                   </div>
                   <div className="col-start-2 flex min-w-0 items-center gap-1.5 sm:ml-auto sm:flex-shrink-0 sm:flex-col sm:items-end sm:gap-1">
                     <span
-                      className={`px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(m.status)}`}
+                      className={`px-2 py-1 text-[9px] font-bold uppercase tracking-[0.1em] ${statusPillClass(isExpiringToday(m.status, m.endsOn, todayIso) ? "Expiring" : m.status)}`}
                     >
                       {m.startsOn
                         ? `Starts ${new Date(m.startsOn).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" })}`
-                        : m.status}
+                        : isExpiringToday(m.status, m.endsOn, todayIso)
+                          ? "Expiring today"
+                          : m.status}
                     </span>
                     {m.startsOn ? null : m.endsOn ? (
                       <span className="whitespace-nowrap text-[10px] text-mute">
-                        {m.status === "Expired" ? "ended" : "ends"}{" "}
+                        {m.status === "Expired" && !isExpiringToday(m.status, m.endsOn, todayIso) ? "ended" : "ends"}{" "}
                         {new Date(m.endsOn).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" })}
                       </span>
                     ) : null}
