@@ -9,6 +9,7 @@ import { daysBetweenIso, todayIsoInTimeZone } from "@/core/membership/status";
 import { AMOUNT_OUT_OF_RANGE, isAcceptableAmountMinor } from "@/core/validation/limits";
 import { isMissingFunctionError } from "@/core/db/missing-table";
 import { recordMembershipCreated } from "@/features/subscriptions/membership-created-effects";
+import { signalMemberDoorDevices } from "@/features/smart-access/signal-member-door-devices";
 import { resolveCarriedOverTrainerId } from "@/features/subscriptions/trainer-carry-over";
 import type { PaymentMethod } from "@/features/payments/record-payment-core";
 
@@ -310,6 +311,10 @@ export async function sellMembershipCore(
   if (write.error !== null) {
     return { error: write.error };
   }
+
+  // The subscription trigger has already queued the new device window in the
+  // committed write. Wake its held poll now instead of waiting for pg_net.
+  if (!write.replayed) await signalMemberDoorDevices(supabase, ctx.organization.id, input.memberId);
 
   if (!write.replayed) await recordMembershipCreated(supabase, {
     organizationId: ctx.organization.id,
