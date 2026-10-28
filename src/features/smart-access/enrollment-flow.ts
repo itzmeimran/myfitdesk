@@ -114,12 +114,12 @@ export function outcomeText(
   };
 }
 
-/** Credentials worth offering by default: the ones the device does not hold yet. */
-export function defaultSelection(credentials: Record<CredentialKey, { status: CredentialStatus }>): CredentialKey[] {
-  return STEP_ORDER.filter((key) => {
-    const status = credentials[key].status;
-    return status === "none" || status === "failed" || status === "unverified";
-  });
+/**
+ * What is ticked when the screen opens: nothing. Enrolling needs a person at the device, so the
+ * owner picks each method on purpose rather than starting from a pre-chosen set.
+ */
+export function defaultSelection(): CredentialKey[] {
+  return [];
 }
 
 /** Credentials already being worked on, so reloading the screen picks the flow back up. */

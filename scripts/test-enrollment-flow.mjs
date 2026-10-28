@@ -76,9 +76,8 @@ test("outcome wording", () => {
   assert.equal(outcomeText("Uffat", [{ key: "face", status: "skipped" }]).title, "Nothing enrolled yet");
 });
 
-test("default selection offers what the device does not hold", () => {
-  const creds = { face: { status: "enrolled" }, fingerprint: { status: "none" }, card: { status: "failed" } };
-  assert.deepEqual(defaultSelection(creds), ["fingerprint", "card"]);
+test("nothing is selected when the screen opens", () => {
+  assert.deepEqual(defaultSelection(), []);
 });
 
 test("reloading picks up work already under way", () => {

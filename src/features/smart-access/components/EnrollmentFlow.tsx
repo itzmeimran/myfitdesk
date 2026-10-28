@@ -135,7 +135,7 @@ export function EnrollmentFlow({
 
   // First render, before anyone picks a device: the device the hook will choose.
   const [tracked, setTracked] = useState<CredentialKey[]>(() => initialTracked(firstCredentials(initial)));
-  const [selected, setSelected] = useState<CredentialKey[]>(() => defaultSelection(firstCredentials(initial)));
+  const [selected, setSelected] = useState<CredentialKey[]>(defaultSelection);
   const [skipped, setSkipped] = useState<CredentialKey[]>([]);
   const [starting, setStarting] = useState<CredentialKey[]>([]);
 
@@ -256,7 +256,8 @@ export function EnrollmentFlow({
             </div>
           ) : null}
 
-          <ul className="flex flex-col divide-y divide-line border-y border-line">
+          {/* Edge to edge inside the card, so a selected row's tint has no gaps and the content keeps the card's own side padding. */}
+          <ul className="-mx-4 flex flex-col divide-y divide-line border-y border-line sm:-mx-6">
             {STEP_ORDER.map((key) => {
               const view = viewOf(key);
               const Icon = ICON[key];
@@ -270,7 +271,7 @@ export function EnrollmentFlow({
                     aria-pressed={on}
                     disabled={!selectable}
                     onClick={() => setSelected((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]))}
-                    className={`flex w-full items-center gap-3.5 px-1 py-3.5 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink enabled:hover:bg-accent/5 disabled:cursor-not-allowed disabled:opacity-60 ${on ? "bg-accent/8" : ""}`}
+                    className={`flex w-full items-center gap-3.5 px-4 py-4 text-left sm:px-6 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink enabled:hover:bg-accent/5 disabled:cursor-not-allowed disabled:opacity-60 ${on ? "bg-accent/8" : ""}`}
                   >
                     <span className={`flex size-[46px] flex-shrink-0 items-center justify-center border-[1.5px] bg-paper ${on ? "border-accent text-accent" : "border-line text-ink"}`}>
                       <Icon size={23} strokeWidth={1.5} aria-hidden />
@@ -296,6 +297,10 @@ export function EnrollmentFlow({
               );
             })}
           </ul>
+
+          {canAct && device && hasMembership && selected.length === 0 ? (
+            <p className="text-[12px] text-mute">Select at least one method to start.</p>
+          ) : null}
 
           {selected.some((k) => viewOf(k).tone === "ok") ? (
             <p className="flex gap-2 text-[12px] leading-relaxed text-mute">
@@ -453,7 +458,7 @@ export function EnrollmentFlow({
           <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
             {summary.finished ? (
               <>
-                <Button variant="text" icon={AddIcon} onClick={() => { setTracked([]); setSkipped([]); setSelected(defaultSelection(selectedPanel.credentials)); }}>
+                <Button variant="text" icon={AddIcon} onClick={() => { setTracked([]); setSkipped([]); setSelected(defaultSelection()); }}>
                   Enroll another method
                 </Button>
                 <div className="flex flex-wrap gap-2">

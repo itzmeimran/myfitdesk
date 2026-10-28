@@ -29,18 +29,25 @@ export default async function EnrollMemberPage({
   const ctx = await getSessionContext(resolveBranchParam(await searchParams));
   if (!ctx.currentBranch) notFound();
 
+  // One round trip's worth of waiting, not four in a row: none of these needs another's result.
+  // The panel and memberships are RLS-scoped, so for a member who doesn't exist (or a gym without
+  // Smart Access) they simply come back empty and the checks below still decide what to show.
   const supabase = await createClient();
-  const member = await withTransientRetry(
+  const [member, smartAccess, panel, subscriptions] = await withTransientRetry(
     supabase,
-    (client) => getMemberById(client, ctx.organization.id, memberId),
-    "dashboard/members/[memberId]/enroll: member",
+    (client) => Promise.all([
+      getMemberById(client, ctx.organization.id, memberId),
+      getSmartAccessState(client, ctx.organization.id),
+      getMemberEnrollmentPanel(client, memberId),
+      listSubscriptionsForMember(client, ctx.organization.id, memberId),
+    ]),
+    "dashboard/members/[memberId]/enroll",
   );
   if (!member) notFound();
 
   const branchSuffix = `?branch=${ctx.currentBranch.id}`;
   const memberName = `${member.first_name} ${member.last_name ?? ""}`.trim();
 
-  const smartAccess = await getSmartAccessState(supabase, ctx.organization.id);
   if (!smartAccess.active) {
     return (
       <div className="px-4 py-10">
@@ -49,14 +56,6 @@ export default async function EnrollMemberPage({
     );
   }
 
-  const [panel, subscriptions] = await withTransientRetry(
-    supabase,
-    (client) => Promise.all([
-      getMemberEnrollmentPanel(client, member.id),
-      listSubscriptionsForMember(client, ctx.organization.id, member.id),
-    ]),
-    "dashboard/members/[memberId]/enroll: panel",
-  );
   const todayIso = todayIsoInTimeZone(ctx.currentBranch.timezone);
   const hasMembership = pickCurrentTerm(subscriptions, todayIso) !== null;
 
