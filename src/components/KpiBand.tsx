@@ -100,23 +100,43 @@ export function KpiBand({
         </div>
 
         {items.map((item) => {
-          const Tag = item.onActivate ? "button" : "div";
+          const body = (
+            <>
+              <span className="text-[9.5px] font-bold uppercase leading-tight tracking-[0.16em] text-mute2">
+                {item.label}
+              </span>
+              <span
+                style={fitVars(item.value)}
+                className={`whitespace-nowrap font-display text-[length:clamp(14px,var(--fit),21px)] leading-none tracking-[-0.02em] md:text-[length:clamp(14px,var(--fit),23px)] ${
+                  TONE_CLASS[item.tone ?? "default"]
+                }`}
+              >
+                {item.value}
+              </span>
+              {item.note ? <span className="text-[11px] leading-snug text-mute">{item.note}</span> : null}
+            </>
+          );
+          const interactive = "text-left transition-colors hover:bg-sand/50 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ink";
+          if (item.href) {
+            return (
+              <Link key={item.label} href={item.href} className={`${CELL} ${interactive}`}>
+                {body}
+              </Link>
+            );
+          }
+          if (item.onActivate) {
+            return (
+              <button key={item.label} type="button" onClick={item.onActivate} className={`${CELL} ${interactive}`}>
+                {body}
+              </button>
+            );
+          }
           return (
-          <Tag key={item.label} type={item.onActivate ? "button" : undefined} onClick={item.onActivate} className={`${CELL} ${item.onActivate ? "text-left transition-colors hover:bg-sand/50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink" : ""}`}>
-            <span className="text-[9.5px] font-bold uppercase leading-tight tracking-[0.16em] text-mute2">
-              {item.label}
-            </span>
-            <span
-              style={fitVars(item.value)}
-              className={`whitespace-nowrap font-display text-[length:clamp(14px,var(--fit),21px)] leading-none tracking-[-0.02em] md:text-[length:clamp(14px,var(--fit),23px)] ${
-                TONE_CLASS[item.tone ?? "default"]
-              }`}
-            >
-              {item.value}
-            </span>
-            {item.note ? <span className="text-[11px] leading-snug text-mute">{item.note}</span> : null}
-          </Tag>
-        );})}
+            <div key={item.label} className={CELL}>
+              {body}
+            </div>
+          );
+        })}
       </div>
     </div>
   );

@@ -234,8 +234,9 @@ export default async function MembersPage({
             value: String(expiringWithin7),
             note: expiringWithin7 > 0 ? "Within 7 days" : null,
             tone: "accent",
+            href: `/dashboard/expiry-watch${branchSuffix}`,
           },
-          { label: "Expired", value: String(expiredCount) },
+          { label: "Expired", value: String(expiredCount), href: `/dashboard/expiry-watch${branchSuffix}` },
           { label: "Frozen", value: String(frozenCount) },
           ...(canSeeRevenue
             ? [
