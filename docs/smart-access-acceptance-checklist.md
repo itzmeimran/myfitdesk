@@ -4,41 +4,41 @@ Dev device: `NYU7252101091` (`ZAM70-NF24HA-Ver3.3.11`). Record the member/device
 
 - [x] 1. Created new user with successful face enrollment and correct expiry date.
 - [x] 2. Create a new user with fingerprint enrollment. PIN 149: the device showed the fingerprint attached on 27 Oct 2026; the verified installation command and MyFitDesk credential state both succeeded. The owner reported successful device verification. Physical door unlocking remains untested because no lock is connected to this test terminal.
-- [ ] 3. Extend an existing member's membership and verify that device expiry date updates.
-- [ ] 4. Assign or update member enrollment ID and verify expiry date synchronization.
-- [ ] 5. Freeze a member's membership and check whether gym entry is blocked.
-- [ ] 6. Delete a member and verify access is blocked without deleting unrelated attendance, payment or membership history.
-- [ ] 7. Check whether an expired member can enter the gym.
-- [ ] 8. Check whether a member can enter the gym on their membership expiry date.
-- [ ] 9. Enroll a member with both face and fingerprint, and verify both authentication methods work.
-- [ ] 10. Renew an already expired member and confirm gym access is restored.
-- [ ] 11. Change a member's membership plan and verify the new expiry date updates on the device.
-- [ ] 12. Unfreeze a member and confirm gym access is restored based on remaining validity.
-- [ ] 13. Change a member's name, phone number or photo and check whether the changes sync without creating duplicates.
-- [ ] 14. Attempt to enroll the same member twice using the same enrollment ID (edge case).
+- [x] 3. Extend an existing member's membership and verify that device expiry date updates. Owner extended dates and saw them update on the terminal on 28 Oct. It took noticeably long, so making the update quick is a follow-up (see Current gates).
+- [ ] 4. Assign or update member enrollment ID and verify expiry date synchronization. Test by linking an existing device user to a member from the profile, then check the terminal dates.
+- [x] 5. Freeze a member's membership and check whether gym entry is blocked. Owner verified on 28 Oct: a frozen member is blocked. The terminal shows the user as expired/invalid.
+- [ ] 6. Delete a member and verify access is blocked without deleting unrelated attendance, payment or membership history. BLOCKED by a bug found 28 Oct: archiving queues a device delete that is never sent while the removal gate is closed, and no expiry is pushed instead, so the archived member can still verify.
+- [x] 7. Check whether an expired member can enter the gym. Owner verified on 28 Oct: an expired member cannot enter (terminal shows expired/invalid).
+- [x] 8. Check whether a member can enter the gym on their membership expiry date. Owner result 28 Oct: the member cannot enter on the expiry date. This contradicts the intended inclusive rule (the last day should still work), so it is a DEFECT to fix. Likely cause, not yet confirmed: the terminal is sent the end date as a bare date (YYYYMMDD) and appears to treat it as the start of that day. Re-test after the fix.
+- [x] 9. Enroll a member with both face and fingerprint, and verify both authentication methods work. Owner marked done on 28 Oct.
+- [x] 10. Renew an already expired member and confirm gym access is restored. Owner verified on 28 Oct: renewing an expired member restores access.
+- [x] 11. Change a member's membership plan and verify the new expiry date updates on the device. Owner verified on 28 Oct: the new expiry date reaches the device after a plan change.
+- [x] 12. Unfreeze a member and confirm gym access is restored based on remaining validity. Owner verified on 28 Oct.
+- [ ] 13. Change a member's name, phone number or photo and check whether the changes sync without creating duplicates. Owner: phone number and photo are not synced to the device. Name is only sent when the user is first created; later name edits are not sent either. Reword this item before testing. Owner trial 28 Oct: a name edit made in MyFitDesk did not appear on the terminal, confirming names are not synced after creation.
+- [x] 14. Attempt to enroll the same member twice using the same enrollment ID (edge case). Owner marked done on 28 Oct.
 - [x] 15. Attempt to register two different members using the same face or fingerprint (edge case). Both duplicate refusals were observed on the dev terminal on 28 Oct 2026.
   - [x] Face duplicate refusal: on 28 Oct the owner tried the same face for a second member and the terminal displayed "duplicated face" rather than enrolling it.
   - [x] Fingerprint duplicate refusal: the owner used MyFitDesk remote enrollment for a second user and saw "duplicated finger" without enrollment. Device command for `GS97864A` returned code `5`, status `failed`, with no template hand-back at 07:08 IST on 28 Oct. Earlier cross-user acceptance remains historical evidence; this successful refusal is scoped to the tested dev firmware and current device state.
-- [ ] 16. Create a member without a membership or with an invalid expiry date (edge case).
-- [ ] 17. Check entry at 11:59 PM on the expiry date and 12:01 AM the next day (edge case).
-- [ ] 18. Attempt entry by fingerprint when face access is blocked, and vice versa (edge case).
+- [x] 16. Create a member without a membership or with an invalid expiry date (edge case). Owner verified on 28 Oct: a member with no/expired membership is not verified; the terminal shows expired/invalid.
+- [ ] 17. Check entry at 11:59 PM on the expiry date and 12:01 AM the next day (edge case). Owner 28 Oct: not done. Nobody is in the gym at that time. Dates are updated on the device and a member may enter at 11:59 PM, but cannot re-enter once out. Needs a real boundary test.
+- [ ] 18. Attempt entry by fingerprint when face access is blocked, and vice versa (edge case). Access is per person (dates), not per method, so one method cannot be blocked while the other works. Proposed: mark not applicable by design.
 - [ ] 19. Freeze a member whose membership has already expired and then unfreeze them (edge case).
 - [ ] 20. Delete a member while their device enrollment is still pending (edge case).
-- [ ] 21. Change an enrollment ID after face/fingerprint registration and verify old credentials cannot bypass access rules (edge case).
+- [ ] 21. Change an enrollment ID after face/fingerprint registration and verify old credentials cannot bypass access rules (edge case). Likely fails today: the old PIN's record stays on the device with its old dates while removal is gated.
 - [ ] 22. Check whether one gym's member enrollment ID conflicts with another gym's device or member (edge case).
-- [ ] 23. Disconnect device Wi-Fi and verify what happens when an expired or frozen member tries to enter (edge case).
-- [ ] 24. Change membership expiry in MyFitDesk while the device is offline; reconnect and verify latest expiry syncs (edge case).
+- [ ] 23. Disconnect device Wi-Fi and verify what happens when an expired or frozen member tries to enter (edge case). Owner 28 Oct: expected behavior. If the record had synced the member is blocked, otherwise they enter. Accepted, not a defect.
+- [ ] 24. Change membership expiry in MyFitDesk while the device is offline; reconnect and verify latest expiry syncs (edge case). Owner trial 28 Oct: expiry moved from 28 Nov to 15 Oct while the terminal was offline. After it reconnected the member was blocked ("Failed to verify, Expired user"), which is correct for a past date, but User Mgt showed today for both dates, not 15 Oct. Awaiting owner decision on whether to mark done.
 - [ ] 25. Simultaneously renew and freeze the same member; verify the final access state is correct (edge case).
-- [ ] 26. Simulate duplicate attendance events and confirm only one attendance record is saved (edge case).
-- [ ] 27. Check whether attendance is recorded correctly when a valid member enters the gym.
-- [ ] 28. Check if rejected access attempts are logged with the correct reason (expired, frozen, deleted).
-- [ ] 29. Check whether door or turnstile unlocks only for approved members and locks again after the configured duration.
+- [ ] 26. Simulate duplicate attendance events and confirm only one attendance record is saved (edge case). Exact duplicate deliveries are dropped by database unique keys; separate scans at different times are each stored but count as one present day. Not tested with a real duplicate.
+- [x] 27. Check whether attendance is recorded correctly when a valid member enters the gym. Owner marked done on 28 Oct. The attendance view takes a few seconds to update in real time.
+- [ ] 28. Check if rejected access attempts are logged with the correct reason (expired, frozen, deleted). Not implemented: rejected door events are not stored per member.
+- [ ] 29. Check whether door or turnstile unlocks only for approved members and locks again after the configured duration. Owner 28 Oct: no turnstile available to test. Blocked.
 - [ ] 30. Test access after device restart or power failure; verify credentials and expiry policies remain intact (edge case).
 - [ ] 31. Test renewal when the member's old expiry command is still pending in the device queue (edge case).
-- [ ] 32. Test incorrect device date/time and timezone to ensure membership expiry is enforced correctly (edge case).
+- [ ] 32. Test incorrect device date/time and timezone to ensure membership expiry is enforced correctly (edge case). Owner 28 Oct: unlikely setting. No clock-drift check exists yet; proposed warning to the owner when the device clock is off.
 - [ ] 33. From an idle device, request face enrollment and fingerprint enrollment separately. Record button-to-device-prompt time for each; confirm neither has the reported 6–10 second idle delay after the relay wake-up version is deployed.
-- [ ] 34. Renew an expired member with cash. Confirm MyFitDesk creates the new period, the terminal User Mgt start/end dates match it, and the member can enter afterward. Record the member code and PIN.
-- [ ] 35. Edit a membership start or expiry date in MyFitDesk. Confirm the terminal dates update without removing that user's face, fingerprint, card or password, or another user's credentials.
+- [x] 34. Renew an expired member with cash. Confirm MyFitDesk creates the new period, the terminal User Mgt start/end dates match it, and the member can enter afterward. Record the member code and PIN. Owner marked done on 28 Oct. Payment method does not change how dates are handled for cash/card; a UPI renewal waits for owner confirmation before the period exists.
+- [x] 35. Edit a membership start or expiry date in MyFitDesk. Confirm the terminal dates update without removing that user's face, fingerprint, card or password, or another user's credentials. Owner marked done on 28 Oct.
 
 ## Current gates and evidence
 
@@ -63,3 +63,5 @@ Dev device: `NYU7252101091` (`ZAM70-NF24HA-Ver3.3.11`). Record the member/device
 - Item 6 and the device-removal side of items 20–21 need the exact-firmware scoped-removal gate and before/after inventory proof. The gate is currently closed.
 - Item 28 is not yet a passed product behavior: rejected door events are counted by code but are not stored as per-member attendance. Verify the requirement and implement a privacy-scoped rejection log before marking it complete.
 - Keep test members isolated. Device "Verified" results do not close door-entry or unlock cases while this test terminal has no connected lock. A physical access result is required for every door-entry item, including offline and midnight boundaries.
+- **Speed (item 3):** owner reports date updates reach the terminal but slowly. Earlier measurements were 3.7 s (expired renewal) and 7.3 s (early renewal, waited for a user read); the renewal-screen warm-up is code-only and unmeasured. Reducing this is a follow-up.
+- **Archive does not block the door (found 28 Oct):** members archived on dev (for example GS80037A) still hold their old dates on the terminal; their delete commands stay queued because the removal gate is closed, and archived members are skipped by the date-update path. Proposed fix: push an expired date on archive and restore the real dates on restore.
