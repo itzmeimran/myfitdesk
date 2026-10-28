@@ -414,7 +414,7 @@ export default async function MemberDetailPage({
               defaultOpenEdit={sp.edit === "1"}
               enrollment={
                 smartAccess.active
-                  ? { enrollmentId, panel: enrollmentPanel, canAct: ctx.role !== "trainer", timeZone: ctx.currentBranch.timezone }
+                  ? { enrollmentId, enrollHref: `/dashboard/members/${member.id}/enroll?branch=${ctx.currentBranch.id}` }
                   : null
               }
             />

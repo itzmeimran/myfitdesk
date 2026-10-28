@@ -9,11 +9,6 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createMember, replaceMemberAvatar, replaceMemberIdCard } from "@/features/members/actions";
-import { getMemberEnrollmentPanelAction, requestMemberEnrollment } from "@/features/smart-access/actions";
-import { DeviceEnrollmentSection } from "@/features/smart-access/components/DeviceEnrollmentSection";
-import { EnrollmentButtons } from "@/features/smart-access/components/EnrollmentButtons";
-import type { CredentialKey, EnrollmentPanelData } from "@/features/smart-access/enrollment-panel";
-import { startEnrollment } from "@/features/smart-access/start-enrollment";
 import {
   sellMembershipWithPayment,
   type SellMembershipWithPaymentState,
@@ -37,6 +32,7 @@ import {
   CameraIcon,
   CardIcon,
   CancelIcon,
+  BiometricIcon,
   MembersIcon,
   MaleIcon,
   FemaleIcon,
@@ -157,7 +153,6 @@ export function AddMemberForm({
   prefillGender = null,
   prefillPlanId = "",
   smartAccessActive = false,
-  timeZone = "Asia/Kolkata",
   onCompleted,
   onCancel,
 }: {
@@ -181,11 +176,10 @@ export function AddMemberForm({
    * ignored if it isn't one of this branch's own `plans` (a different
    * branch/group's plan, or one since archived). */
   prefillPlanId?: string;
-  /** Smart Access is active for this gym: show the optional eSSL enrollment
-   * ID field. The server re-checks activation before saving it. */
+  /** Smart Access is active for this gym: the success screen offers "Enroll user",
+   * which opens the member's own device enrollment screen. Nothing about the
+   * device is chosen or started on this form. */
   smartAccessActive?: boolean;
-  /** The branch's timezone, for the dates the device enrollment status shows. */
-  timeZone?: string;
   /** Fired once the flow succeeds, with whatever it actually achieved.
    * `paymentRecorded` is false when no plan was available to sell. */
   onCompleted?: (result: AddMemberResult) => void;
@@ -203,14 +197,6 @@ export function AddMemberForm({
   const [phone, setPhone] = useState(prefillPhone);
   const [email, setEmail] = useState(prefillEmail);
   const [gender, setGender] = useState<"male" | "female" | null>(prefillGender);
-  // Device enrollment (page variant, Smart Access active): what to start on the device the
-  // moment the member is saved, and what came back.
-  const [enrollFace, setEnrollFace] = useState(false);
-  const [enrollFingerprint, setEnrollFingerprint] = useState(false);
-  const [enrollCard, setEnrollCard] = useState(false);
-  const [enrollPanel, setEnrollPanel] = useState<EnrollmentPanelData | null>(null);
-  const [enrollNote, setEnrollNote] = useState<string | null>(null);
-  const [enrollWaiting, setEnrollWaiting] = useState<CredentialKey[]>([]);
   const [branchId, setBranchId] = useState(defaultBranchId);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
@@ -364,12 +350,6 @@ export function AddMemberForm({
     setPhone("");
     setEmail("");
     setGender(null);
-    setEnrollFace(false);
-    setEnrollFingerprint(false);
-    setEnrollCard(false);
-    setEnrollPanel(null);
-    setEnrollNote(null);
-    setEnrollWaiting([]);
     setBranchId(defaultBranchId);
     setAvatarFile(null);
     setAvatarPreviewUrl(null);
@@ -390,19 +370,6 @@ export function AddMemberForm({
     setMethod("cash");
     setPaymentIdempotencyKey(crypto.randomUUID());
     setDone(null);
-  }
-
-  /** Asks the default device to enroll what was switched on, and keeps what came back for the success screen. */
-  async function startDeviceEnrollment(newMemberId: string) {
-    const wanted: CredentialKey[] = [...(enrollFace ? (["face"] as const) : []), ...(enrollFingerprint ? (["fingerprint"] as const) : []), ...(enrollCard ? (["card"] as const) : [])];
-    const result = await startEnrollment(
-      { panel: getMemberEnrollmentPanelAction, request: requestMemberEnrollment },
-      newMemberId,
-      wanted,
-    );
-    setEnrollPanel(result.panel);
-    setEnrollNote(result.note);
-    setEnrollWaiting(result.waiting);
   }
 
   /**
@@ -497,19 +464,6 @@ export function AddMemberForm({
       }
 
       if (!hasMembership) {
-        if (smartAccessActive && variant === "page") {
-          // Without an active membership the door correctly gives this member
-          // an expired window. Wait for a membership before sending scan commands.
-          try {
-            const result = await getMemberEnrollmentPanelAction(createdId);
-            setEnrollPanel(result.panel ?? null);
-          } catch {
-            setEnrollPanel(null);
-          }
-          if (enrollFace || enrollFingerprint || enrollCard) {
-            setEnrollNote("Add a membership before starting device enrollment, so the terminal receives the right access dates.");
-          }
-        }
         // No plans exist to sell — the member alone is the whole flow.
         router.refresh();
         setDone({ subscriptionId: null, paid: false });
@@ -546,9 +500,6 @@ export function AddMemberForm({
         setError(result.error);
         return;
       }
-      // The initial device user row carries the membership window. Queue it
-      // only after the sale has committed, never while this member has no term.
-      if (smartAccessActive && variant === "page") await startDeviceEnrollment(createdId);
       const paid = !!result.paymentRecorded;
       router.refresh();
       setDone({ subscriptionId: result.subscriptionId ?? null, paid });
@@ -615,8 +566,15 @@ export function AddMemberForm({
               : "Member added — sell them a membership any time from their profile."}
           </p>
           <div className="mt-2 flex w-full flex-col gap-2">
+            {/* Door enrollment needs a membership: the terminal is given the
+                member's access dates when the user is created on it. */}
+            {smartAccessActive && memberId && done.subscriptionId ? (
+              <Button variant="primary" icon={BiometricIcon} href={`/dashboard/members/${memberId}/enroll${branchSuffix}`}>
+                Enroll user
+              </Button>
+            ) : null}
             {memberId ? (
-              <Button variant="primary" icon={MembersIcon} href={`/dashboard/members/${memberId}${branchSuffix}`}>
+              <Button variant={smartAccessActive && done.subscriptionId ? "secondary" : "primary"} icon={MembersIcon} href={`/dashboard/members/${memberId}${branchSuffix}`}>
                 View member
               </Button>
             ) : null}
@@ -625,25 +583,6 @@ export function AddMemberForm({
             </Button>
           </div>
         </div>
-        {smartAccessActive && memberId && (enrollPanel || enrollNote) ? (
-          <div className="mx-auto flex w-full max-w-md flex-col gap-2.5">
-            {enrollNote ? (
-              <p role="alert" className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
-                {enrollNote}
-              </p>
-            ) : null}
-            {enrollPanel ? (
-              <DeviceEnrollmentSection
-                memberId={memberId}
-                memberName={doneName.split(/\s+/)[0] || "them"}
-                initial={enrollPanel}
-                canAct={Boolean(done.subscriptionId)}
-                timeZone={timeZone}
-                autoRequest={enrollWaiting}
-              />
-            ) : null}
-          </div>
-        ) : null}
       </div>
     );
   }
@@ -997,31 +936,6 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
     </Section>
   ) : null;
 
-  const deviceEnrollment =
-    smartAccessActive && variant === "page" ? (
-      <section className="flex flex-col gap-5 border-[1.5px] border-line bg-paper px-5 py-6 sm:px-6" aria-labelledby="add-member-device-enrollment">
-        <div className="flex flex-col gap-1.5">
-          <h2 id="add-member-device-enrollment" className="font-display text-[18px] tracking-[-0.02em] text-ink">Device enrollment</h2>
-          <p className="max-w-[44ch] text-[12.5px] leading-relaxed text-mute">Choose what to capture. It starts on the device once the member is saved.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
-          <EnrollmentButtons
-            items={[
-              { key: "face", label: enrollFace ? "Face enrollment: on" : "Enroll face", toggle: true, selected: enrollFace, onClick: () => setEnrollFace((v) => !v) },
-              { key: "fingerprint", label: enrollFingerprint ? "Fingerprint enrollment: on" : "Enroll fingerprint", toggle: true, selected: enrollFingerprint, onClick: () => setEnrollFingerprint((v) => !v) },
-              { key: "card", label: enrollCard ? "RFID card enrollment: on" : "Enroll RFID card", toggle: true, selected: enrollCard, onClick: () => setEnrollCard((v) => !v) },
-            ]}
-          />
-          <p className="min-w-0 text-[12px] font-medium leading-snug text-mute" aria-live="polite">
-            {([enrollFace && "Face", enrollFingerprint && "fingerprint", enrollCard && "RFID card"].filter(Boolean) as string[]).join(", ") || "Nothing selected"}{enrollFace || enrollFingerprint || enrollCard ? " will start on the device" : ""}
-          </p>
-        </div>
-        <p className="border-t border-line pt-4 text-[11.5px] leading-relaxed text-mute">
-          Nothing is sent until you press Add member. You can redo enrollment or link an existing device ID from the member&rsquo;s profile.
-        </p>
-      </section>
-    ) : null;
-
   const summaryRows = [
     { k: "Name", v: fullName.trim() || "—" },
     { k: "Mobile", v: phone.trim() ? `+91 ${phone.trim()}` : "—" },
@@ -1106,7 +1020,6 @@ options={[({ value: String(""), label: "No trainer" }), ...(branchTrainers.map((
             {personal}
             {contact}
             {membership}
-            {deviceEnrollment}
           </div>
           <div className="flex flex-col gap-4 lg:sticky lg:top-5">
             {payment}

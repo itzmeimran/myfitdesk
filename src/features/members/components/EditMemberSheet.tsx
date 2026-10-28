@@ -6,17 +6,14 @@ import { Sheet } from "@/components/Sheet";
 import { EditMemberForm } from "./EditMemberForm";
 import { MemberAvatarUpload } from "./MemberAvatarUpload";
 import { MemberIdCardUpload } from "./MemberIdCardUpload";
-import { DeviceEnrollmentSection } from "@/features/smart-access/components/DeviceEnrollmentSection";
 import { MemberEnrollmentField } from "@/features/smart-access/components/MemberEnrollmentField";
-import type { EnrollmentPanelData } from "@/features/smart-access/enrollment-panel";
-import { EditIcon } from "@/core/ui/icons";
+import { BiometricIcon, EditIcon } from "@/core/ui/icons";
 
-/** What Edit member needs for Smart Access: the ID, and the device enrollment panel when it could be read. */
+/** What Edit member needs for Smart Access: the ID, and where the member's Enroll screen lives. */
 export type EditMemberEnrollment = {
   enrollmentId: string | null;
-  panel?: EnrollmentPanelData | null;
-  canAct?: boolean;
-  timeZone?: string;
+  /** The member's Enroll screen, which shows what is already enrolled and offers to re-enroll it. */
+  enrollHref: string;
 };
 
 export function EditMemberSheet({
@@ -101,15 +98,15 @@ export function EditMemberSheet({
             <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">ID card</span>
             <MemberIdCardUpload memberId={memberId} idCardUrl={idCardUrl ?? null} />
           </div>
-          {enrollment?.panel ? (
-            <div className="border-t border-line pt-3.5">
-              <DeviceEnrollmentSection
-                memberId={memberId}
-                memberName={firstName}
-                initial={enrollment.panel}
-                canAct={enrollment.canAct ?? true}
-                timeZone={enrollment.timeZone ?? "Asia/Kolkata"}
-              />
+          {enrollment ? (
+            <div className="flex flex-col gap-1.5 border-t border-line pt-3.5">
+              <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Device enrollment</span>
+              <Button variant="secondary" icon={BiometricIcon} href={enrollment.enrollHref}>
+                Face, fingerprint &amp; card
+              </Button>
+              <p className="text-[11.5px] leading-relaxed text-mute">
+                See what is already enrolled and enroll or re-enroll it on the device.
+              </p>
             </div>
           ) : null}
           {enrollment ? <MemberEnrollmentField memberId={memberId} enrollmentId={enrollment.enrollmentId} /> : null}
