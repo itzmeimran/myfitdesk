@@ -565,6 +565,21 @@ await test("AC dialect: registration and session options are answered by the fro
   assert.equal(again, `RegistryCode=${code[1]}`, "the same device always gets the same code");
 });
 
+await test("AC dialect: pings are answered OK by the front desk and never reach the app; with the desk off they are forwarded", async () => {
+  const env = DESK_ENV(frontDesk().namespace);
+  const upstream = fakeFetch();
+  for (let i = 0; i < 20; i++) {
+    const res = await relay(deviceRequest(`/iclock/ping.aspx?SN=${SN}`), env, upstream.impl);
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), "OK");
+  }
+  assert.equal(upstream.calls.length, 0, "a minute of pings costs no app invocation");
+  await relay(deviceRequest(`/iclock/ping.aspx?SN=${SN}`), { ...env, FRONT_DESK: "off" }, upstream.impl);
+  assert.equal(upstream.calls.length, 1, "the kill switch forwards them");
+  const blocked = await relay(deviceRequest(`/iclock/ping.aspx?SN=${SN}`, { headers: { "cf-connecting-ip": "198.51.100.9" } }), env, upstream.impl);
+  assert.equal(blocked.status, 403, "the network allow-list still applies first");
+});
+
 await test("AC dialect: with the desk off, registration and options are forwarded like anything else", async () => {
   const upstream = fakeFetch(() => new Response("RegistryCode=from-app"));
   const res = await relay(registryRequest(), ENV, upstream.impl);

@@ -213,6 +213,11 @@ export async function relay(
     return text(admsReply(kind, serial, "", pollDelaySeconds(env)));
   }
 
+  // An AC Push device pings every few seconds while it is online (about 20 a minute, measured
+  // 2026-10-28). The app only ever answers "OK" and records nothing, so forwarding them was most of
+  // the app's invocations. Being online is already proven by the once-a-minute check-in heartbeat.
+  if (desk && kind === "ping") return text("OK");
+
   // A routine check-in with nothing waiting is answered here. If the desk cannot be reached
   // the check-in is forwarded as usual: it must never be the reason a command is missed.
   let polled: { version: number } | null = null;
