@@ -56,19 +56,6 @@ export async function recordMembershipCreated(
 ): Promise<void> {
   const amountLabel = formatMinor(input.amountMinor, input.currency);
 
-  if (!input.skipNotification) {
-    await createNotification(supabase, {
-      organizationId: input.organizationId,
-      branchId: input.branchId,
-      type: "plan_changed",
-      title: input.notificationTitle,
-      description: `${input.planName} — ${amountLabel}`,
-      entityType: "member_subscription",
-      entityId: input.subscriptionId,
-      createdBy: input.createdBy ?? null,
-    });
-  }
-
   const {
     organizationId,
     gymName,
@@ -80,6 +67,26 @@ export async function recordMembershipCreated(
   } = input;
 
   after(async () => {
+    // The notification is written here, after the response, so the person
+    // saving a membership isn't kept waiting on an insert they never see. A
+    // failure is logged by createNotification; it must not stop the email.
+    if (!input.skipNotification) {
+      try {
+        await createNotification(supabase, {
+          organizationId: input.organizationId,
+          branchId: input.branchId,
+          type: "plan_changed",
+          title: input.notificationTitle,
+          description: `${input.planName} — ${amountLabel}`,
+          entityType: "member_subscription",
+          entityId: input.subscriptionId,
+          createdBy: input.createdBy ?? null,
+        });
+      } catch (error) {
+        console.error("membership notification failed:", error);
+      }
+    }
+
     const { data: member } = await supabase
       .from("members")
       .select("email, first_name, last_name")

@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
@@ -165,26 +166,39 @@ export async function sellMembershipWithPayment(
       // combined new-member one below); a second "Payment recorded" row would
       // be a second badge count and a second push for the same moment.
       skipNotification: true,
+      deferred: true,
     });
   }
 
   if (announceNewMember && !sellResult.replayed) {
-    const { data: member } = await supabase
-      .from("members")
-      .select("first_name, last_name")
-      .eq("organization_id", ctx.organization.id)
-      .eq("id", parsed.data.memberId)
-      .maybeSingle();
-    const memberName = member ? [member.first_name, member.last_name].filter(Boolean).join(" ") : "";
-    await createNotification(supabase, {
-      organizationId: ctx.organization.id,
-      branchId: sellResult.branchId,
-      type: "member_added",
-      title: "New member added",
-      description: `${memberName || "New member"} · ${sellResult.planNameSnapshot} — ${formatMinor(sellResult.agreedPriceMinor, sellResult.currency)}`,
-      entityType: "member",
-      entityId: parsed.data.memberId,
-      createdBy: ctx.userId,
+    // After the response: the notification is for the team's feed, nobody at
+    // the desk is waiting on it.
+    const organizationId = ctx.organization.id;
+    const userId = ctx.userId;
+    const memberId = parsed.data.memberId;
+    const { branchId, planNameSnapshot, agreedPriceMinor, currency } = sellResult;
+    after(async () => {
+      try {
+        const { data: member } = await supabase
+          .from("members")
+          .select("first_name, last_name")
+          .eq("organization_id", organizationId)
+          .eq("id", memberId)
+          .maybeSingle();
+        const memberName = member ? [member.first_name, member.last_name].filter(Boolean).join(" ") : "";
+        await createNotification(supabase, {
+          organizationId,
+          branchId,
+          type: "member_added",
+          title: "New member added",
+          description: `${memberName || "New member"} · ${planNameSnapshot} — ${formatMinor(agreedPriceMinor, currency)}`,
+          entityType: "member",
+          entityId: memberId,
+          createdBy: userId,
+        });
+      } catch (error) {
+        console.error("member_added notification failed:", error);
+      }
     });
   }
 

@@ -1,6 +1,7 @@
 "use client";
 
-import { RefreshIcon } from "@/core/ui/icons";
+import { useEffect } from "react";
+import { OverviewIcon, RefreshIcon } from "@/core/ui/icons";
 
 /**
  * Last-resort boundary: this only renders when the *root layout itself*
@@ -16,11 +17,18 @@ import { RefreshIcon } from "@/core/ui/icons";
 
 export default function GlobalError({
   error,
-  reset,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  useEffect(() => {
+    console.error("Root error", error);
+  }, [error]);
+
+  // Not `reset()`: it only re-renders the same tree in the same document, so a
+  // failure caused by the page itself (a stale tab after a new deploy, a chunk
+  // that no longer exists, a broken root layout) fails again identically. A full
+  // reload fetches a fresh document and fresh code, which is what recovers it.
   return (
     <html lang="en">
       <body
@@ -62,12 +70,12 @@ export default function GlobalError({
           </h1>
           <p style={{ fontSize: "13.5px", lineHeight: 1.6, color: "#6f6259", margin: "0 0 20px" }}>
             Something failed before the app could load. Your gym&apos;s data is safe — nothing was
-            changed. Try again in a moment.
+            changed. Reloading usually fixes this, especially right after an update.
           </p>
 
           <button
             type="button"
-            onClick={reset}
+            onClick={() => window.location.reload()}
             style={{
               width: "100%",
               minHeight: "44px",
@@ -86,8 +94,32 @@ export default function GlobalError({
             }}
           >
             <RefreshIcon size={15} aria-hidden />
-            Try again
+            Reload page
           </button>
+
+          {/* A plain anchor, not next/link: the router itself may be what failed. */}
+          <a
+            href="/dashboard"
+            style={{
+              width: "100%",
+              minHeight: "44px",
+              marginTop: "10px",
+              boxSizing: "border-box",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "8px",
+              border: "1.5px solid #1b1512",
+              background: "transparent",
+              color: "#1b1512",
+              fontSize: "12.5px",
+              fontWeight: 700,
+              textDecoration: "none",
+            }}
+          >
+            <OverviewIcon size={15} aria-hidden />
+            Go to dashboard
+          </a>
 
           {error.digest ? (
             <p style={{ fontSize: "11px", color: "#b3a99d", marginTop: "16px" }}>

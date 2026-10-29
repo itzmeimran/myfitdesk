@@ -1,4 +1,5 @@
 import "server-only";
+import { after } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SessionContext } from "@/core/auth/get-session-context";
 import type { Database } from "@/core/db/database.types";
@@ -113,13 +114,37 @@ export async function sellMembershipCore(
   // membership that vanishes from the member's own branch view and shows
   // up as revenue on the wrong one. RLS (members_select) already limits
   // this to a branch the caller can actually see.
-  const { data: member, error: memberError } = await supabase
-    .from("members")
-    .select("branch_id")
-    .eq("organization_id", ctx.organization.id)
-    .eq("id", input.memberId)
-    .is("deleted_at", null)
-    .maybeSingle();
+  // The member, the plan and the "was this payment already recorded?" check
+  // don't depend on each other, so they go out together: three sequential
+  // round trips become one. Each result is still checked in the original
+  // order below, so the same error wins when more than one lookup fails.
+  const [memberResult, planResult, previousPaymentResult] = await Promise.all([
+    supabase
+      .from("members")
+      .select("branch_id")
+      .eq("organization_id", ctx.organization.id)
+      .eq("id", input.memberId)
+      .is("deleted_at", null)
+      .maybeSingle(),
+    input.planId
+      ? supabase
+          .from("membership_plans")
+          .select("*")
+          .eq("organization_id", ctx.organization.id)
+          .eq("id", input.planId)
+          .eq("status", "active")
+          .maybeSingle()
+      : null,
+    input.collectedPayment
+      ? supabase
+          .from("payments")
+          .select("subscription_id")
+          .eq("organization_id", ctx.organization.id)
+          .eq("idempotency_key", input.collectedPayment.idempotencyKey)
+          .maybeSingle()
+      : null,
+  ]);
+  const { data: member, error: memberError } = memberResult;
 
   if (memberError || !member) {
     return { error: "Couldn't find this member." };
@@ -152,13 +177,8 @@ export async function sellMembershipCore(
   let groupIdFromPlan: string | null = null;
 
   if (input.planId) {
-    const { data: plan, error: planError } = await supabase
-      .from("membership_plans")
-      .select("*")
-      .eq("organization_id", ctx.organization.id)
-      .eq("id", input.planId)
-      .eq("status", "active")
-      .maybeSingle();
+    const plan = planResult?.data ?? null;
+    const planError = planResult?.error ?? null;
 
     if (planError || !plan) {
       return { error: "That plan couldn't be found — it may have been archived." };
@@ -238,13 +258,8 @@ export async function sellMembershipCore(
   // which validates the complete request before returning the same receipt.
   let recordedSubscriptionId: string | null = null;
   if (input.collectedPayment) {
-    const { data: previous, error: previousError } = await supabase.from("payments")
-      .select("subscription_id")
-      .eq("organization_id", ctx.organization.id)
-      .eq("idempotency_key", input.collectedPayment.idempotencyKey)
-      .maybeSingle();
-    if (previousError) return { error: "Couldn't check whether this payment was already recorded. Please try again." };
-    recordedSubscriptionId = previous?.subscription_id ?? null;
+    if (previousPaymentResult?.error) return { error: "Couldn't check whether this payment was already recorded. Please try again." };
+    recordedSubscriptionId = previousPaymentResult?.data?.subscription_id ?? null;
   }
   const superseded = (overlapping ?? []).filter((term) => term.id !== recordedSubscriptionId);
 
@@ -314,7 +329,10 @@ export async function sellMembershipCore(
 
   // The subscription trigger has already queued the new device window in the
   // committed write. Wake its held poll now instead of waiting for pg_net.
-  if (!write.replayed) await signalMemberDoorDevices(supabase, ctx.organization.id, input.memberId);
+  // Runs after the response is sent: it only nudges the door relay to poll
+  // sooner (and swallows its own errors), so the person at the desk need not
+  // wait for it.
+  if (!write.replayed) after(() => signalMemberDoorDevices(supabase, ctx.organization.id, input.memberId));
 
   if (!write.replayed) await recordMembershipCreated(supabase, {
     organizationId: ctx.organization.id,
