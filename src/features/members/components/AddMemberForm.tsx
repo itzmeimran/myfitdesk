@@ -9,6 +9,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createMember, replaceMemberAvatar, replaceMemberIdCard } from "@/features/members/actions";
+import { prepareDeviceForNewMember } from "@/features/smart-access/actions";
 import {
   sellMembershipWithPayment,
   type SellMembershipWithPaymentState,
@@ -439,6 +440,9 @@ export function AddMemberForm({
         }
         createdId = result.memberId;
         setMemberId(createdId);
+        // Start reading the door device now, so the read overlaps with saving the membership
+        // instead of starting only once the "member added" screen is up. Never blocks or fails the save.
+        if (smartAccessActive) void prepareDeviceForNewMember(createdId).catch(() => {});
         setDoneName(trimmedName);
 
         // Uploaded only now that a real member id exists (replaceMemberAvatar

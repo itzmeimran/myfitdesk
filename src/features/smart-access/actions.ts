@@ -323,6 +323,26 @@ export async function prepareDeviceForEnrollment(deviceId: string): Promise<void
 
 /** Keep a renewal's read-only device inventory warm while its payment form is open.
  * Dispatch still requires its own counted, current inventory and identity checks. */
+/**
+ * Starts reading the door device's users for a member who has just been saved, while their
+ * membership and payment are still being written. The read takes a few seconds and has to be
+ * recent before anyone can enroll, so doing it here means it overlaps with the save instead of
+ * starting only after the "member added" screen appears. Best effort: it never fails the save.
+ * Only online devices are asked, and a read that is already fresh or already waiting is reused by
+ * the database, so calling this for every new member costs nothing when the device was just read.
+ */
+export async function prepareDeviceForNewMember(memberId: string): Promise<void> {
+  if (!z.string().uuid().safeParse(memberId).success) return;
+  const ctx = await getSessionContext();
+  if (ctx.role === "trainer") return;
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("list_member_devices", { p_member_id: memberId });
+  if (error || !data?.length) return;
+  await Promise.all(
+    data.filter((d) => d.online).map((d) => supabase.rpc("prepare_device_for_enrollment", { p_device_id: d.id })),
+  );
+}
+
 export async function prepareMemberDevicesForRenewal(memberId: string): Promise<void> {
   if (!z.string().uuid().safeParse(memberId).success) return;
   const ctx = await getSessionContext();

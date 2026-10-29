@@ -292,9 +292,12 @@ export function candidateNote(candidate: DeviceIdCandidate, timeZone: string, no
   return parts.join(" · ");
 }
 
-/** Inventory preflight is bounded to about one minute before the action becomes retryable. */
-export const AUTO_RETRY_MS = 10_000;
-export const AUTO_RETRY_MAX = 6;
+/** Inventory preflight is bounded to about one minute before the action becomes retryable.
+ * The device read itself takes about 3 to 6 seconds, so the screen asks again every 2 seconds:
+ * with the old 10-second gap, a read that finished after 4 seconds still left the member waiting
+ * another 6. 30 tries at 2 seconds keeps the same one-minute limit. */
+export const AUTO_RETRY_MS = 2_000;
+export const AUTO_RETRY_MAX = 30;
 
 /** Keep asking the server while the device still owes an answer. */
 export function needsPolling(panel: EnrollmentPanelData): boolean {
