@@ -11,7 +11,7 @@ import { todayIsoInTimeZone } from "@/core/membership/status";
 import { buildAttendance, resolveAttendanceRange, type AttendanceResult } from "./attendance-calendar";
 import { checkRateLimit } from "@/core/rate-limit";
 import { enrollmentConflictMessage, normalizeEnrollmentId } from "./enrollment";
-import { enrollmentErrorMessage, type CredentialKey, type EnrollmentPanelData } from "./enrollment-panel";
+import { DEVICE_OFFLINE_MESSAGE, enrollmentErrorMessage, type CredentialKey, type EnrollmentPanelData } from "./enrollment-panel";
 import { signalRelayDesk } from "./signal-relay-desk";
 import {
   getMemberEnrollmentPanel,
@@ -185,6 +185,21 @@ export async function getMemberEnrollmentPanelAction(memberId: string): Promise<
 }
 
 /**
+ * Which of this member's devices are connected right now, and nothing else. The Enroll screen asks
+ * this every few seconds so a device coming back online (or dropping off) shows without a refresh;
+ * the full panel is far heavier than a single read of the device list. Returns null when it could
+ * not be read, so the screen keeps what it already shows instead of flipping to offline.
+ */
+export async function getMemberDeviceStatusAction(memberId: string): Promise<Array<{ id: string; online: boolean }> | null> {
+  if (!z.string().uuid().safeParse(memberId).success) return null;
+  await getSessionContext();
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("list_member_devices", { p_member_id: memberId });
+  if (error) return null;
+  return (data ?? []).map((d) => ({ id: d.id, online: d.online }));
+}
+
+/**
  * Links a number the device reported to the member it belongs to: the owner or staff
  * confirming "this is them". Only a number the device actually reported and nobody
  * holds can be linked here (the candidate list says which), and the mapping's own
@@ -252,6 +267,12 @@ export async function requestMemberEnrollment(
     p_member_id: parsed.data.memberId,
     p_finger_id: 0,
   } as const;
+  // A face, fingerprint or card scan needs the member at the device, so a request for a device that
+  // is not connected would only sit in the queue. Refuse it before anything is saved. A device list
+  // that cannot be read does not block (the database still decides what is allowed).
+  const offered = await supabase.rpc("list_member_devices", { p_member_id: parsed.data.memberId });
+  const target = offered.error ? null : (offered.data ?? []).find((d) => d.id === parsed.data.deviceId);
+  if (target && !target.online) return { error: DEVICE_OFFLINE_MESSAGE };
   const [queued, device] = await Promise.all([
     parsed.data.credential === "card"
       ? supabase.rpc("queue_card_enrollment", { p_device_id: parsed.data.deviceId, p_member_id: parsed.data.memberId })

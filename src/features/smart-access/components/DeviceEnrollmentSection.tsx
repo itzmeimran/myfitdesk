@@ -87,7 +87,7 @@ export function DeviceEnrollmentSection({
         {device && !device.online && canAct ? (
           <p className="flex gap-2 px-1 py-3 text-[11.5px] leading-relaxed text-accent">
             <WarningIcon size={15} aria-hidden className="mt-0.5 flex-shrink-0" />
-            {device.label} hasn&rsquo;t been in touch for a few minutes. Enrollment starts when it reconnects.
+            {device.label} isn&rsquo;t connected right now. Check that it&rsquo;s powered on and on the network. This updates by itself when it&rsquo;s back.
           </p>
         ) : null}
 

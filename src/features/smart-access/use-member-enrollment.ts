@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { createClient } from "@/core/db/browser-client";
 import {
   cancelMemberEnrollment,
+  getMemberDeviceStatusAction,
   getMemberEnrollmentPanelAction,
   linkDeviceIdToMember,
   prepareDeviceForEnrollment,
@@ -14,10 +15,12 @@ import {
 import {
   AUTO_RETRY_MAX,
   AUTO_RETRY_MS,
+  DEVICE_OFFLINE_MESSAGE,
   credentialView,
   needsPolling,
   panelForDevice,
   pickDevice,
+  withDeviceStatus,
   type CredentialAction,
   type CredentialKey,
   type CredentialView,
@@ -33,9 +36,18 @@ export type EnrollmentApi = {
   /** Optional: ask for the device's users to be read ahead of time. */
   prepare?(deviceId: string): Promise<void>;
   syncAccess?(memberId: string, deviceId: string): Promise<EnrollmentPanelResult>;
+  /** Optional: just which devices are connected, asked often so the status stays live. Null when it could not be read. */
+  deviceStatus?(memberId: string): Promise<Array<{ id: string; online: boolean }> | null>;
+};
+
+/** Where the screen speaks up: a toast in the app, left out in a preview (the message then shows as the screen's error). */
+export type EnrollmentNotify = {
+  offline(message: string): void;
+  backOnline(deviceLabel: string): void;
 };
 
 export const realEnrollmentApi: EnrollmentApi = {
+  deviceStatus: getMemberDeviceStatusAction,
   poll: getMemberEnrollmentPanelAction,
   request: requestMemberEnrollment,
   cancel: cancelMemberEnrollment,
@@ -46,6 +58,11 @@ export const realEnrollmentApi: EnrollmentApi = {
 
 // Realtime handles normal device replies; this covers a missed socket event.
 const POLL_MS = 15_000;
+
+// Whether the device is connected is not in any table a staff member can subscribe to, so it is asked.
+// Quickly while it is down, so "back online" shows within seconds; more gently while it is up.
+const STATUS_POLL_OFFLINE_MS = 5_000;
+const STATUS_POLL_ONLINE_MS = 20_000;
 
 /** A credential whose request is waiting for MyFitDesk to finish reading the device's users. */
 const READING_VIEW: CredentialView = {
@@ -82,6 +99,7 @@ export function useMemberEnrollment({
   timeZone,
   autoRequest = [],
   api = realEnrollmentApi,
+  notify,
 }: {
   memberId: string;
   initial: EnrollmentPanelData;
@@ -91,6 +109,7 @@ export function useMemberEnrollment({
   /** Credentials already asked for, waiting on the device's users being read. */
   autoRequest?: CredentialKey[];
   api?: EnrollmentApi;
+  notify?: EnrollmentNotify;
 }) {
   const [panel, setPanel] = useState(initial);
   const [deviceId, setDeviceId] = useState<string | null>(null);
@@ -110,6 +129,55 @@ export function useMemberEnrollment({
   const selectedPanel = panelForDevice(panel, device?.id ?? null);
   const hasId = Boolean(selectedPanel.enrollmentId);
   const polling = needsPolling(panel) || localQueued.length > 0;
+
+  const notifyRef = useRef(notify);
+  useEffect(() => {
+    notifyRef.current = notify;
+  }, [notify]);
+
+  // Keep "connected" live without a refresh: ask for just the device list on a short timer, and only
+  // while this tab is showing. An unreadable answer (null) leaves what is on screen alone.
+  const hasDevices = panel.devices.length > 0;
+  const statusEvery = device && !device.online ? STATUS_POLL_OFFLINE_MS : STATUS_POLL_ONLINE_MS;
+  useEffect(() => {
+    if (!api.deviceStatus || !hasDevices) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      if (document.visibilityState === "visible") {
+        try {
+          const status = await api.deviceStatus!(memberId);
+          if (!cancelled && status) setPanel((prev) => withDeviceStatus(prev, status));
+        } catch {
+          // The next tick tries again.
+        }
+      }
+      if (!cancelled) timer = setTimeout(tick, statusEvery);
+    };
+    timer = setTimeout(tick, statusEvery);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [api, memberId, hasDevices, statusEvery]);
+
+  // Say so once when the device being used comes back, from whichever read noticed it first.
+  const seenOnline = useRef<Record<string, boolean>>({});
+  useEffect(() => {
+    for (const d of panel.devices) {
+      const before = seenOnline.current[d.id];
+      seenOnline.current[d.id] = d.online;
+      if (before === false && d.online && d.id === device?.id) notifyRef.current?.backOnline(d.label);
+    }
+  }, [panel.devices, device?.id]);
+
+  /** False, after telling the person, when the device is not connected: a scan needs it. */
+  const requireOnline = () => {
+    if (!device || device.online) return true;
+    if (notifyRef.current) notifyRef.current.offline(DEVICE_OFFLINE_MESSAGE);
+    else setError(DEVICE_OFFLINE_MESSAGE);
+    return false;
+  };
 
   useEffect(() => {
     if (!polling) return;
@@ -278,7 +346,7 @@ export function useMemberEnrollment({
   }, [waiting, attempt, deviceIdForRetry, api, memberId, settle]);
 
   const enroll = (credential: CredentialKey) => {
-    if (!device) return;
+    if (!device || !requireOnline()) return;
     setError(null);
     setAttempt(0);
     startWork(async () => {
@@ -294,7 +362,7 @@ export function useMemberEnrollment({
 
   /** Ask the device for several credentials one after another; it works through them in order. */
   const enrollMany = (credentials: readonly CredentialKey[], onSettled?: () => void) => {
-    if (!device || credentials.length === 0) return;
+    if (!device || credentials.length === 0 || !requireOnline()) return;
     setError(null);
     setAttempt(0);
     startWork(async () => {
@@ -390,6 +458,6 @@ export function useMemberEnrollment({
   return {
     panel, device, selectedPanel, hasId, credentialViews, noDevice, deviceOptions,
     error, notice, waiting, working, confirming, setConfirming, candidateId, setCandidateId,
-    enroll, enrollMany, cancel, cancelMany, onAction, linkExisting, syncAccess, selectDevice,
+    enroll, enrollMany, cancel, cancelMany, onAction, linkExisting, syncAccess, selectDevice, requireOnline,
   };
 }

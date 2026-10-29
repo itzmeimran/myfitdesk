@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/Button";
 import { Select } from "@/components/Select";
+import { useToast } from "@/components/Toast";
 import {
   AddIcon,
   AddMemberIcon,
@@ -129,8 +130,16 @@ export function EnrollmentFlow({
   api?: EnrollmentApi;
 }) {
   const router = useRouter();
+  const toast = useToast();
+  const notify = useMemo(
+    () => ({
+      offline: (message: string) => toast.error(message),
+      backOnline: (label: string) => toast.success(`${label} is connected again.`),
+    }),
+    [toast],
+  );
   const firstName = memberName.split(/\s+/)[0] || "them";
-  const enrollment = useMemberEnrollment({ memberId, initial, canAct, timeZone, api });
+  const enrollment = useMemberEnrollment({ memberId, initial, canAct, timeZone, api, notify });
   const { device, selectedPanel, credentialViews, waiting, working, error, notice, noDevice, deviceOptions } = enrollment;
 
   // First render, before anyone picks a device: the device the hook will choose.
@@ -148,7 +157,7 @@ export function EnrollmentFlow({
 
   const start = () => {
     const keys = STEP_ORDER.filter((k) => selected.includes(k));
-    if (keys.length === 0) return;
+    if (keys.length === 0 || !enrollment.requireOnline()) return;
     setTracked(keys);
     setSkipped([]);
     setStarting(keys);
@@ -208,7 +217,7 @@ export function EnrollmentFlow({
       {canAct && device && !connected ? (
         <p className="flex gap-2 text-[12px] leading-relaxed text-accent">
           <WarningIcon size={15} aria-hidden className="mt-0.5 flex-shrink-0" />
-          {device.label} hasn&rsquo;t been in touch for a few minutes. Enrollment starts when it reconnects.
+          {device.label} isn&rsquo;t connected right now. Check that it&rsquo;s powered on and on the network. This updates by itself when it&rsquo;s back.
         </p>
       ) : null}
       {noDevice ? (

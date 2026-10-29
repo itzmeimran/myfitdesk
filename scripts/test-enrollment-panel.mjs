@@ -14,6 +14,8 @@ import {
   needsPolling,
   parseCredentialStatus,
   pickDevice,
+  withDeviceStatus,
+  DEVICE_OFFLINE_MESSAGE,
 } from "@/features/smart-access/enrollment-panel";
 
 let checks = 0;
@@ -189,6 +191,25 @@ test("RFID card registration prompts for a tap and reports physical acceptance a
  const enrolled = view("card", "enrolled", { enrolledAt:"2026-10-27T05:00:00Z" });
  assert.equal(enrolled.headline, "Registered on device");
  assert.match(enrolled.detail, /Test the card at the door/);
+});
+
+test("a live device status flips only the devices that changed, and returns the same panel when nothing did", () => {
+ const dev = (id, online) => ({ id, label: id, branchName: "Main", sameBranch: true, online });
+ const panel = { ...EMPTY_ENROLLMENT_PANEL, devices: [dev("a", false), dev("b", true)] };
+ const back = withDeviceStatus(panel, [{ id: "a", online: true }, { id: "b", online: true }]);
+ assert.equal(back.devices[0].online, true);
+ assert.equal(back.devices[1], panel.devices[1], "an unchanged device keeps its object");
+ assert.equal(withDeviceStatus(panel, [{ id: "a", online: false }, { id: "b", online: true }]), panel, "nothing changed: same panel, no re-render");
+ assert.equal(withDeviceStatus(panel, [{ id: "zzz", online: true }]), panel, "an unknown device is ignored");
+ assert.equal(withDeviceStatus(panel, []), panel);
+ const dropped = withDeviceStatus(panel, [{ id: "b", online: false }]);
+ assert.equal(dropped.devices[1].online, false);
+ assert.equal(dropped.devices[0].online, false, "a device missing from the answer keeps its last known state");
+});
+
+test("the offline message tells the person what to check", () => {
+ assert.match(DEVICE_OFFLINE_MESSAGE, /powered on/);
+ assert.match(DEVICE_OFFLINE_MESSAGE, /network/);
 });
 
 console.log(`\n${checks} enrollment panel checks passed`);

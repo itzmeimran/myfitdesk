@@ -39,6 +39,10 @@ export type OutstandingCommand = {
   handbackAuthorizedAt?: string | null;
 };
 
+/** What a person is told when they try to enroll while the door device is not connected. Shared by the screen and the server. */
+export const DEVICE_OFFLINE_MESSAGE =
+  "Can't reach the door device. Check that it's powered on and connected to the network, then try again.";
+
 /** Give a person time to complete the scan, then offer a fresh attempt. */
 export const ENROLLMENT_RESPONSE_MS = 2 * 60 * 1000;
 
@@ -297,6 +301,18 @@ export function needsPolling(panel: EnrollmentPanelData): boolean {
   const states = panel.deviceEnrollments ? Object.values(panel.deviceEnrollments) : [panel];
   return states.some((state) => (state.access?.pending && state.access.canSync && panel.devices.some((d) => d.online)) || (["face", "fingerprint", "card"] as const).some((key) =>
     state.credentials[key]?.status === "pending" || state.credentials[key]?.status === "awaiting_device" || state.credentials[key]?.status === "installing"));
+}
+
+/** The panel with each device's connected flag brought up to date; the same object back when nothing changed. */
+export function withDeviceStatus(panel: EnrollmentPanelData, status: ReadonlyArray<{ id: string; online: boolean }>): EnrollmentPanelData {
+  let changed = false;
+  const devices = panel.devices.map((device) => {
+    const latest = status.find((s) => s.id === device.id);
+    if (!latest || latest.online === device.online) return device;
+    changed = true;
+    return { ...device, online: latest.online };
+  });
+  return changed ? { ...panel, devices } : panel;
 }
 
 /** The device to use: the person's pick if still offered, else the member's own branch (online first), else the first. */
