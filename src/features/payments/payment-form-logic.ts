@@ -54,9 +54,10 @@ export type ReferenceSpec = {
 };
 
 /**
- * What each method asks for. UPI, bank transfer and cheque are the three that
- * leave a trail somebody may need to trace later, so the reference is required
- * there; card and other stay optional; cash has no field.
+ * What each method asks for. Bank transfer and cheque leave a trail somebody
+ * may need to trace later, so the reference is required there; UPI, card and
+ * other stay optional (a UPI transaction ID is welcome but never blocks a
+ * payment); cash has no field.
  *
  * Enforced in the web form only. The Android app calls the same server action
  * and does not send a reference, so making the server refuse an empty one
@@ -65,7 +66,7 @@ export type ReferenceSpec = {
 export function referenceSpec(method: string): ReferenceSpec {
   switch (method) {
     case "upi":
-      return { show: true, required: true, label: "UPI Transaction / UTR ID", missing: "Enter the UPI transaction ID." };
+      return { show: true, required: false, label: "UPI Transaction / UTR ID — optional", missing: "" };
     case "bank_transfer":
       return {
         show: true,

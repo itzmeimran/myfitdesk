@@ -63,11 +63,11 @@ console.log("reference field per method");
 test("cash shows no reference field at all", () => {
   assert.equal(referenceSpec("cash").show, false);
 });
-test("UPI asks for the UTR and requires it", () => {
+test("UPI asks for the UTR but does not require it", () => {
   const s = referenceSpec("upi");
   assert.equal(s.show, true);
-  assert.equal(s.required, true);
-  assert.equal(s.label, "UPI Transaction / UTR ID");
+  assert.equal(s.required, false);
+  assert.equal(s.label, "UPI Transaction / UTR ID — optional");
 });
 test("bank transfer asks for the bank reference and requires it", () => {
   const s = referenceSpec("bank_transfer");
@@ -168,9 +168,9 @@ test("today and an earlier (backdated) date are fine", () => {
 
 console.log("reference requirement");
 
-test("UPI without a UTR is refused; with one it passes", () => {
-  assert.equal(validatePaymentForm(valid({ method: "upi" })).reference, "Enter the UPI transaction ID.");
-  assert.equal(validatePaymentForm(valid({ method: "upi", reference: "  " })).reference, "Enter the UPI transaction ID.");
+test("UPI passes with or without a UTR", () => {
+  assert.equal(validatePaymentForm(valid({ method: "upi" })).reference, undefined);
+  assert.equal(validatePaymentForm(valid({ method: "upi", reference: "  " })).reference, undefined);
   assert.equal(validatePaymentForm(valid({ method: "upi", reference: "412345678901" })).reference, undefined);
 });
 test("bank transfer and cheque require their reference", () => {
