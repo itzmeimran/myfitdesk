@@ -61,8 +61,8 @@ const POLL_MS = 15_000;
 
 // Whether the device is connected is not in any table a staff member can subscribe to, so it is asked.
 // Quickly while it is down, so "back online" shows within seconds; more gently while it is up.
-const STATUS_POLL_OFFLINE_MS = 5_000;
-const STATUS_POLL_ONLINE_MS = 20_000;
+const STATUS_POLL_OFFLINE_MS = 2_000;
+const STATUS_POLL_ONLINE_MS = 10_000;
 
 /** A credential whose request is waiting for MyFitDesk to finish reading the device's users. */
 const READING_VIEW: CredentialView = {

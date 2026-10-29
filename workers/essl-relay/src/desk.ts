@@ -41,10 +41,21 @@ const ABANDON_SLACK_MS = 500;
 const SHRINK_TO = 0.6;
 /** Timers can fire a hair early. */
 const TIMER_SLACK_MS = 50;
+/**
+ * A device that has said nothing for this long is reported to the app as offline, once. Its pings
+ * come every 2-3 seconds, so this is several missed pings, not one slow one.
+ */
+export const OFFLINE_AFTER_MS = 12_000;
+/** How often a device that is talking is checked for having gone quiet. */
+export const OFFLINE_CHECK_MS = 5_000;
+/** A report the app did not accept is tried this many times in all, then left to the app's own 3-minute rule. */
+const OFFLINE_REPORT_ATTEMPTS = 4;
 
 type StorageLike = {
   get<T>(key: string): Promise<T | undefined>;
   put(key: string, value: unknown): Promise<void>;
+  /** Wakes `alarm()` at this time. Absent in a test stand-in, where the test calls `alarm()` itself. */
+  setAlarm?(scheduledTime: number): Promise<void>;
 };
 type StateLike = {
   storage: StorageLike;
@@ -74,6 +85,11 @@ export type Desk = {
    * It comes out once, in the `handback` of the next poll decision, and is forgotten as it does.
    */
   putHandback(serial: string, command: string): Promise<void>;
+  /**
+   * The device was just heard (a ping, an upload): it is connected. The desk reports it to the app
+   * as offline if it then goes quiet for OFFLINE_AFTER_MS. A check-in does this by itself.
+   */
+  touch(serial: string): Promise<void>;
 };
 
 /** A hand-back that has not been collected by then is forgotten; the enrolment is simply repeated. */
@@ -103,13 +119,84 @@ export class DeviceDesk {
    * is deleted the moment it is handed over or expires.
    */
   private handback: { command: string; expiresAt: number } | null = null;
+  /** Which device this desk belongs to; learned from the first request and remembered. */
+  private serial: string | null = null;
+  /** When the device was last heard. Memory only: after a restart it is learned again. */
+  private lastTouchAt = 0;
+  /** The app has been told this device is silent, and it has not been heard from since. */
+  private offlineReported = false;
+  private alarmArmed = false;
+  private reportFailures = 0;
 
   constructor(private readonly state: StateLike) {
     void state.blockConcurrencyWhile(async () => {
       this.hasWork = (await state.storage.get<boolean>("hasWork")) ?? false;
       this.version = (await state.storage.get<number>("version")) ?? 0;
       this.hold = (await state.storage.get<number>("hold")) ?? HOLD_START_MS;
+      this.serial = (await state.storage.get<string>("serial")) ?? null;
     });
+  }
+
+  /** Tells the app this device has gone quiet. The Worker supplies the real call; throwing means "try again". */
+  protected async reportOffline(serial: string): Promise<void> {
+    void serial;
+  }
+
+  private async armAlarm() {
+    if (this.alarmArmed || !this.state.storage.setAlarm) return;
+    this.alarmArmed = true;
+    try {
+      await this.state.storage.setAlarm(this.clock() + OFFLINE_CHECK_MS);
+    } catch {
+      this.alarmArmed = false;
+    }
+  }
+
+  private async heard(serial: string | undefined) {
+    if (serial && this.serial !== serial) {
+      this.serial = serial;
+      await this.state.storage.put("serial", serial);
+    }
+    if (!this.serial) return;
+    this.lastTouchAt = this.clock();
+    this.offlineReported = false;
+    this.reportFailures = 0;
+    await this.armAlarm();
+  }
+
+  /**
+   * Runs every OFFLINE_CHECK_MS while the device is talking. A check-in being held open counts as
+   * talking (the connection is up even though nothing new arrives). Once the device has been quiet
+   * for OFFLINE_AFTER_MS the app is told, and the alarm stops until the device is heard again. The
+   * next check-in is then forwarded at once, so the app learns the device is back without waiting
+   * for the minute heartbeat.
+   */
+  async alarm() {
+    this.alarmArmed = false;
+    if (!this.serial) return;
+    const now = this.clock();
+    if (this.parked || this.lastTouchAt === 0) {
+      this.lastTouchAt = now;
+      await this.armAlarm();
+      return;
+    }
+    if (now - this.lastTouchAt < OFFLINE_AFTER_MS) {
+      await this.armAlarm();
+      return;
+    }
+    if (this.offlineReported) return;
+    const heardAt = this.lastTouchAt;
+    try {
+      await this.reportOffline(this.serial);
+    } catch {
+      this.reportFailures += 1;
+      if (this.reportFailures < OFFLINE_REPORT_ATTEMPTS) await this.armAlarm();
+      return;
+    }
+    this.lastForwardAt = 0;
+    // If the device spoke while the report was in flight it is not offline; the app's own check
+    // protects against the report landing after that check-in.
+    this.offlineReported = this.lastTouchAt === heardAt;
   }
 
   private async save() {
@@ -209,8 +296,12 @@ export class DeviceDesk {
 
   async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
-    const body = (await request.json().catch(() => ({}))) as { version?: number; gotCommand?: boolean; maxHoldMs?: number; command?: string };
+    const body = (await request.json().catch(() => ({}))) as { version?: number; gotCommand?: boolean; maxHoldMs?: number; command?: string; serial?: string };
     switch (path) {
+      case "/touch": {
+        await this.heard(typeof body.serial === "string" ? body.serial : undefined);
+        return Response.json({ ok: true });
+      }
       case "/handback-put": {
         if (typeof body.command !== "string" || body.command.length === 0) return new Response("Bad Request", { status: 400 });
         this.handback = { command: body.command, expiresAt: this.clock() + HANDBACK_TTL_MS };
@@ -218,6 +309,7 @@ export class DeviceDesk {
         return Response.json({ ok: true });
       }
       case "/poll": {
+        await this.heard(typeof body.serial === "string" ? body.serial : undefined);
         const maxHoldMs = Number.isFinite(body.maxHoldMs) ? Math.max(0, Math.min(body.maxHoldMs as number, 55_000)) : 0;
         return Response.json(await this.poll(maxHoldMs));
       }
@@ -261,7 +353,10 @@ export function deskClient(namespace: NamespaceLike): Desk {
   };
   return {
     async poll(serial, maxHoldMs = 0) {
-      return (await (await call(serial, "poll", { maxHoldMs })).json()) as PollDecision;
+      return (await (await call(serial, "poll", { maxHoldMs, serial })).json()) as PollDecision;
+    },
+    async touch(serial) {
+      await call(serial, "touch", { serial });
     },
     async settle(serial, version, gotCommand) {
       await call(serial, "settle", { version, gotCommand });

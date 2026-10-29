@@ -6,6 +6,8 @@ export type TrustedAdmsDb = AdmsDb & {
   acceptRelayRequest(serial: string, nonce: string, sentAt: string): Promise<string>;
   authorizeHandback(serial: string, pin: string, type: "1" | "9", no: number): Promise<{ commandId: string; deviceCmdId: number } | null>;
   validateHandback(serial: string, deviceCmdId: number): Promise<boolean>;
+  /** The relay noticed the device has gone quiet (0153). */
+  reportOffline(serial: string): Promise<void>;
 };
 const response = (status: number) => new Response(status === 503 ? "Service Unavailable" : "Forbidden", {
   status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
@@ -26,6 +28,14 @@ export async function handleTrustedAdmsRequest(request: Request, secret: string 
     const db = createDb();
     const admission = await db.acceptRelayRequest(serial, verified.nonce, verified.sentAt);
     if (admission !== "accepted") return response(admission === "rate_limited" ? 429 : 403);
+    // The relay's own message, not a device request: it noticed the device has been silent for
+    // several seconds. The signature covers the whole URL, so only the relay can send it.
+    const presence = url.searchParams.get("mfd_presence");
+    if (presence !== null) {
+      if (presence !== "offline" || request.method !== "GET" || admsEndpoint(url.pathname) !== "getrequest") return response(403);
+      await db.reportOffline(serial);
+      return new Response("OK", { headers: { "cache-control": "no-store" } });
+    }
     const checkId = url.searchParams.get("mfd_handback_check");
     if (checkId !== null) {
       if (request.method !== "GET" || admsEndpoint(url.pathname) !== "getrequest" || !/^2\d{9}$/.test(checkId)) return response(403);

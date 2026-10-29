@@ -18,6 +18,7 @@ function database() {
     async acceptRelayRequest(serial, nonce) { calls.push("admit"); if (seen.has(nonce)) return "replay"; seen.add(nonce); return "accepted"; },
     async authorizeHandback(serial, pin, type, no) { calls.push("authorize:" + serial + ":" + pin + ":" + type + ":" + no); return pin === "7" ? { commandId: "command-id", deviceCmdId: 2000000000 } : null; },
     async validateHandback(serial, id) { calls.push("validate"); return id === 2000000000; },
+    async reportOffline(serial) { calls.push("offline:" + serial); },
     async invalidateInventory() {}, async noteUserCount() {}, async stageInventory() { return true; },
     async checkin() { calls.push("checkin"); return { linked: true, active: true, integrationId: "integration", timezone: "Asia/Kolkata" }; },
     async claimCommand() { calls.push("claim"); return null; },
@@ -111,5 +112,33 @@ await test("held installation check is signed and checks the exact attempt witho
   assert.deepEqual(db.calls,["admit","validate"]);
   const refused=await handleTrustedAdmsRequest(await signed({target:url+"&mfd_handback_check=2000000001"}),secret,()=>db);
   assert.equal(refused.status,403);
+});
+await test("the relay's offline report is signed, admitted once, recorded, and answers OK without touching the device queue", async () => {
+  const db = database();
+  const request = await signed({ target: url + "&mfd_presence=offline" });
+  const res = await handleTrustedAdmsRequest(request, secret, () => db);
+  assert.equal(res.status, 200);
+  assert.equal(await res.text(), "OK");
+  assert.deepEqual(db.calls, ["admit", "offline:DEVICE1"], "no check-in, no command claim");
+  const replay = await handleTrustedAdmsRequest(request, secret, () => db);
+  assert.equal(replay.status, 403, "the same signed report cannot be replayed");
+  assert.equal(db.calls.filter((c) => c.startsWith("offline")).length, 1);
+});
+await test("an offline report is refused unless it is a signed GET to getrequest saying exactly 'offline'", async () => {
+  const db = database();
+  for (const query of ["&mfd_presence=online", "&mfd_presence=", "&mfd_presence=OFFLINE"]) {
+    const res = await handleTrustedAdmsRequest(await signed({ target: url + query }), secret, () => db);
+    assert.equal(res.status, 403, query);
+  }
+  const post = await handleTrustedAdmsRequest(await signed({ target: url + "&mfd_presence=offline", method: "POST", body: "x" }), secret, () => db);
+  assert.equal(post.status, 403);
+  const wrongEndpoint = await handleTrustedAdmsRequest(await signed({ target: "https://dev.myfitdesk.app/iclock/cdata?SN=DEVICE1&mfd_presence=offline" }), secret, () => db);
+  assert.equal(wrongEndpoint.status, 403);
+  const unsigned = await handleTrustedAdmsRequest(new Request(url + "&mfd_presence=offline"), secret, () => db);
+  assert.equal(unsigned.status, 403);
+  const tampered = new Request(url + "&mfd_presence=offline", { headers: (await signed({ target: url + "&mfd_presence=offline" })).headers });
+  const swapped = new Request(url + "&mfd_presence=offline&SN=OTHER", { headers: tampered.headers });
+  assert.equal((await handleTrustedAdmsRequest(swapped, secret, () => db)).status, 403, "a signature for one URL does not cover another");
+  assert.ok(!db.calls.some((c) => c.startsWith("offline")), "none of those reached the database");
 });
 console.log(`\n${checks} ADMS security checks passed`);

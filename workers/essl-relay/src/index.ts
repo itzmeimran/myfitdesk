@@ -10,10 +10,8 @@ import {
   withoutTemplate,
   withoutUserSecrets,
 } from "../../../src/features/smart-access/adms-protocol";
-import { DeviceDesk, deskClient, type Desk } from "./desk";
+import { DeviceDesk as BaseDeviceDesk, deskClient, type Desk } from "./desk";
 import { AdmsBodyError, deviceNetworkAllowed, readAdmsBody, signRelayRequest, verifyRelayRequest } from "../../../src/features/smart-access/adms-security";
-
-export { DeviceDesk };
 
 /**
  * eSSL ADMS relay (Cloudflare Worker, served at push.myfitdesk.app).
@@ -71,6 +69,54 @@ export type Env = {
    */
   TRANS_TABLES?: string;
 };
+
+/**
+ * Tells the app a device has gone quiet, so it shows as offline within seconds instead of after the
+ * app's own 3-minute rule. Signed like every other relay request; the app answers 200 once it has
+ * recorded it. A failure throws, and the desk tries again a few times.
+ */
+export async function reportDeviceOffline(env: Env, serial: string, fetchImpl: typeof fetch = fetch): Promise<void> {
+  if (!env.ESSL_RELAY_SECRET) throw new Error("no relay secret");
+  const url = `${env.UPSTREAM_ORIGIN.replace(/\/+$/, "")}/iclock/getrequest?SN=${encodeURIComponent(serial)}&mfd_presence=offline`;
+  const headers: Record<string, string> = { "x-essl-relay": "1", ...await signRelayRequest(url, "GET", "", env.ESSL_RELAY_SECRET) };
+  if (env.VERCEL_PROTECTION_BYPASS) headers["x-vercel-protection-bypass"] = env.VERCEL_PROTECTION_BYPASS;
+  const response = await fetchImpl(url, { headers, redirect: "manual", signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+  if (!response.ok) throw new Error(`offline report refused (${response.status})`);
+}
+
+/**
+ * The Durable Object Cloudflare instantiates (the class name is fixed in wrangler.toml). It is the
+ * desk plus the one thing the desk cannot do without a network: tell the app a device went quiet.
+ */
+export class DeviceDesk extends BaseDeviceDesk {
+  private readonly relayEnv: Env;
+  constructor(state: ConstructorParameters<typeof BaseDeviceDesk>[0], env: Env) {
+    super(state);
+    this.relayEnv = env;
+  }
+  protected override async reportOffline(serial: string): Promise<void> {
+    await reportDeviceOffline(this.relayEnv, serial);
+  }
+}
+
+/**
+ * A device pings every 2-3 seconds. The desk does not need every one: telling it about a device at
+ * most every few seconds keeps its "heard from" time fresh at a fraction of the Durable Object
+ * requests. Per Worker instance, so another instance may touch too; that only means a touch or two
+ * more, never a missed one.
+ */
+const TOUCH_EVERY_MS = 4_000;
+const lastTouch = new Map<string, number>();
+/** Test hook: forget when each device was last touched. */
+export function resetTouchThrottle() { lastTouch.clear(); }
+
+function touchDesk(desk: Desk, serial: string, ctx?: { waitUntil(promise: Promise<unknown>): void }) {
+  const now = Date.now();
+  if (now - (lastTouch.get(serial) ?? 0) < TOUCH_EVERY_MS) return;
+  lastTouch.set(serial, now);
+  const sent = desk.touch?.(serial)?.catch(() => {});
+  if (sent) ctx?.waitUntil(sent);
+}
 
 /** The desk for this request, or null when there is none or it has been switched off. */
 function deskFor(env: Env): Desk | null {
@@ -183,6 +229,7 @@ export async function relay(
   env: Env,
   fetchImpl: typeof fetch = fetch,
   desk: Desk | null = deskFor(env),
+  ctx?: { waitUntil(promise: Promise<unknown>): void },
 ): Promise<Response> {
   const url = new URL(request.url);
   const endpoint = admsEndpoint(url.pathname);
@@ -211,6 +258,9 @@ export async function relay(
 
   const kind = classifyAdmsRequest(request.method, endpoint, admsTable(url.searchParams), url.searchParams.get("type"));
   if (kind === "biometric-upload") return text("OK");
+
+  // Anything but a check-in proves the device is there (a check-in tells the desk by itself).
+  if (desk && endpoint !== "getrequest") touchDesk(desk, serial, ctx);
 
   // An access-control (AC Push) device registers and asks for its session options at the start of
   // every session. Both answers depend on the serial alone, so the front desk gives them itself
@@ -302,9 +352,9 @@ export async function relay(
 }
 
 const worker = {
-  fetch(request: Request, env: Env) {
+  fetch(request: Request, env: Env, ctx?: { waitUntil(promise: Promise<unknown>): void }) {
     if (new URL(request.url).pathname === "/_desk/signal") return signal(request, env);
-    return relay(request, env);
+    return relay(request, env, fetch, deskFor(env), ctx);
   },
 };
 

@@ -2123,3 +2123,39 @@ time. Owner reads all staff punches; a staff member or trainer reads only their
 own (RLS). UI: Team Access → Edit (enrollment ID, owner only) and a "Staff
 attendance" day view showing first check-in and last punch. No staff calendar or
 percentages yet. Apply 0115 on dev, then confirm with a real session.
+
+## Connection status: "connected" within seconds, "offline" within about 15 (0153, 29 Oct)
+
+**The problem.** `list_member_devices(...).online` meant "the app recorded a check-in in the last 3 minutes". Since 28 Oct
+the relay answers pings itself and the app hears from a device only once a minute, so an unplugged device kept showing
+"Connected" for up to 3 minutes, and a returning one could take up to a minute to show.
+
+**How it works now.**
+- **Coming back:** after the relay has reported a device silent, the desk forgets when it last forwarded a check-in, so the
+  device's very next check-in goes to the app at once. `biometric_device_checkin` treats a check-in from a device that was
+  reported silent as a heartbeat whatever the 1-minute rule says, records `last_seen_at` and clears the report. The screen
+  asks the device list every 2 s while the device is offline, so it shows within a few seconds of the device's first
+  check-in.
+- **Going quiet:** the relay's desk (one Durable Object per serial) is told about the device at most every 4 s (pings and
+  uploads call `touch`; a check-in tells the desk by itself). It runs an alarm every 5 s while the device is talking. After
+  `OFFLINE_AFTER_MS` (12 s) of silence it makes one signed `GET /iclock/getrequest?SN=...&mfd_presence=offline` to the app,
+  which calls `biometric_device_report_offline` and sets `biometric_devices.offline_reported_at`. A check-in being held open
+  counts as talking. The alarm then stops until the device is heard again, so an unplugged device costs nothing.
+- **The rule:** connected = `last_seen_at` under 3 minutes old **and** `offline_reported_at` is null. If the report is lost
+  or the relay is down, the old 3-minute rule still applies, so this can only show "offline" sooner, never hide a dead device.
+- **Races:** the app ignores a report if the device checked in within the last 5 s (the report was decided before the device
+  came back); the desk retries a failed report up to 4 times in all, then leaves it to the 3-minute rule.
+
+**Deploying it.** Apply `supabase/apply/0153_combined.sql` (dev: applied 29 Oct, `0153_verify.sql` 9/9), deploy the app, then
+`npx wrangler deploy` from `workers/essl-relay`. The app must be deployed first: until it is, the relay's report gets a 403
+and the desk retries four times, then stops. No new secrets. The migration is safe to apply before either deploy.
+
+**Cost.** Per connected device up to about 20k desk calls/day from touches plus about 17k alarms/day, on top of the Worker requests.
+Cloudflare's free plan allows 100k Durable Object requests/day in total, so one or two devices fit; more need the paid plan.
+Raise `TOUCH_EVERY_MS` (index.ts) and `OFFLINE_CHECK_MS` (desk.ts) together to trade speed for cost.
+
+**Tested.** 61 relay checks (`npm run test:essl-relay`), 12 gateway checks (`test:adms`), and on dev inside a rolled-back
+transaction: a report makes staff see "offline" at once; a check-in 30 s after the last one clears it and shows "online"; a
+report for a device seen 2 s ago is ignored; with no report and 4 minutes of silence staff still see "offline"; a signed-in
+user cannot call the report. **Not tested on the real device:** the relay deploy, the alarm firing in Cloudflare, and the
+end-to-end time from unplugging to "Not responding".

@@ -2354,6 +2354,7 @@ export type Database = {
           id: string; serial: string; organization_id: string; integration_id: string; branch_id: string;
           label: string | null; firmware: string | null; status: "active" | "disabled";
           first_seen_at: string | null; last_seen_at: string | null; covered_until: string | null;
+          offline_reported_at: string | null;
           scoped_removal_firmware: string | null; scoped_removal_verified_at: string | null;
           writes_quarantined_at: string | null; writes_quarantine_reason: string | null;
           validity_update_firmware: string | null; validity_update_verified_at: string | null;
@@ -2526,6 +2527,10 @@ export type Database = {
       invalidate_biometric_device_inventory: { Args: { p_serial: string }; Returns: undefined };
       biometric_device_note_dialect: {
         Args: { p_serial: string; p_dialect: "tna" | "acc" };
+        Returns: boolean;
+      };
+      biometric_device_report_offline: {
+        Args: { p_serial: string };
         Returns: boolean;
       };
       biometric_device_checkin: {

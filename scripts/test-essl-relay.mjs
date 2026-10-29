@@ -2,9 +2,9 @@
 // itself, and how it fails. Request shapes are a real device's (2026-10-21).
 // Run: npm run test:essl-relay
 import assert from "node:assert/strict";
-import { relay, signal } from "../workers/essl-relay/src/index.ts";
+import { relay, signal, reportDeviceOffline, resetTouchThrottle } from "../workers/essl-relay/src/index.ts";
 import { signRelayRequest } from "../src/features/smart-access/adms-security.ts";
-import { DeviceDesk, HEARTBEAT_MS, deskClient } from "../workers/essl-relay/src/desk.ts";
+import { DeviceDesk, HEARTBEAT_MS, OFFLINE_AFTER_MS, OFFLINE_CHECK_MS, deskClient } from "../workers/essl-relay/src/desk.ts";
 
 let checks = 0;
 async function test(name, run) {
@@ -792,5 +792,190 @@ await test("hand-back: a revoked held attempt is discarded without installing", 
  const upstream=fakeFetch();await relay(bioUpload(),env,upstream.impl);
  const refused=async()=>new Response("Forbidden",{status:403});
  assert.doesNotMatch(await (await relay(poll(),env,refused)).text(),/DATA UPDATE biodata/);
+});
+
+// ── Offline detection: the desk tells the app once when a device goes quiet (0153) ──
+/** A real desk whose "tell the app" step is recorded, with a clock and alarm the test drives. */
+function watchedDesk(options = {}) {
+  const stored = new Map();
+  const clock = { now: 1_000_000 };
+  const reports = [];
+  const alarms = [];
+  class Watched extends DeviceDesk {
+    async reportOffline(serial) {
+      if (options.onReport) await options.onReport(serial, this);
+      if (options.failures > 0) { options.failures--; throw new Error("app unavailable"); }
+      reports.push(serial);
+    }
+  }
+  const desk = new Watched({
+    storage: { get: async (k) => stored.get(k), put: async (k, v) => void stored.set(k, v), setAlarm: async (t) => void alarms.push(t) },
+    blockConcurrencyWhile: (fn) => fn(),
+  });
+  desk.clock = () => clock.now;
+  if (options.hold) stored.set("hold", options.hold);
+  if (options.tuning) desk.tuning = { ...desk.tuning, ...options.tuning };
+  const call = (op, body = {}) => desk.fetch(new Request(`https://desk/${op}`, { method: "POST", body: JSON.stringify(body) }));
+  const touch = () => call("touch", { serial: SN });
+  const checkin = async (maxHoldMs = 0) => (await call("poll", { serial: SN, maxHoldMs })).json();
+  /** Move time on and let the alarm look, as Cloudflare would. */
+  const tick = async (ms) => { clock.now += ms; await desk.alarm(); };
+  return { desk, clock, reports, alarms, touch, checkin, tick, call };
+}
+
+await test("offline: a device that goes quiet is reported once, after OFFLINE_AFTER_MS, and the alarm then stops", async () => {
+  const w = watchedDesk();
+  await w.touch();
+  assert.equal(w.alarms.length, 1, "hearing it arms the alarm");
+  for (let elapsed = OFFLINE_CHECK_MS; elapsed < OFFLINE_AFTER_MS; elapsed += OFFLINE_CHECK_MS) await w.tick(OFFLINE_CHECK_MS);
+  assert.deepEqual(w.reports, [], "quiet for less than the limit: not yet");
+  await w.tick(OFFLINE_CHECK_MS);
+  assert.deepEqual(w.reports, [SN], "past the limit: told once");
+  const armed = w.alarms.length;
+  await w.tick(60_000);
+  await w.tick(60_000);
+  assert.deepEqual(w.reports, [SN], "never told twice for one outage");
+  assert.equal(w.alarms.length, armed, "and the alarm stops, costing nothing while the device is away");
+});
+
+await test("offline: a device that keeps pinging is never reported", async () => {
+  const w = watchedDesk();
+  await w.touch();
+  for (let i = 0; i < 40; i++) {
+    w.clock.now += 3000;
+    await w.touch();
+    if (i % 2 === 0) await w.desk.alarm();
+  }
+  assert.deepEqual(w.reports, []);
+});
+
+await test("offline: after a report, the very next check-in goes to the app even though one was forwarded seconds ago", async () => {
+  const w = watchedDesk();
+  assert.equal((await w.checkin()).forward, true, "first check-in is a heartbeat");
+  w.clock.now += 3000;
+  assert.equal((await w.checkin()).forward, false, "a routine one is answered at the desk");
+  await w.tick(OFFLINE_AFTER_MS + OFFLINE_CHECK_MS);
+  assert.deepEqual(w.reports, [SN]);
+  w.clock.now += 2000;
+  assert.equal((await w.checkin()).forward, true, "the device is back: the app learns it now, not at the next minute");
+  w.clock.now += 3000;
+  assert.equal((await w.checkin()).forward, false, "then routine again");
+});
+
+await test("offline: a device that returns and goes quiet again is reported again", async () => {
+  const w = watchedDesk();
+  await w.touch();
+  await w.tick(OFFLINE_AFTER_MS + OFFLINE_CHECK_MS);
+  await w.touch();
+  await w.tick(OFFLINE_AFTER_MS + OFFLINE_CHECK_MS);
+  assert.deepEqual(w.reports, [SN, SN]);
+});
+
+await test("offline: a check-in being held open counts as the device talking", async () => {
+  const w = watchedDesk({ hold: 400, tuning: { min: 10 } });
+  await w.checkin(); // heartbeat
+  w.clock.now += 3000;
+  const held = w.checkin(30_000); // parks for the hold; the device sends nothing else meanwhile
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  await w.tick(OFFLINE_AFTER_MS * 3);
+  assert.deepEqual(w.reports, [], "a long hold is not silence");
+  await w.call("signal", {});
+  await held;
+});
+
+await test("offline: a report the app did not take is retried a few times, then left to the app's own 3-minute rule", async () => {
+  const options = { failures: 100 };
+  const w = watchedDesk(options);
+  await w.touch();
+  await w.tick(OFFLINE_AFTER_MS + OFFLINE_CHECK_MS);
+  const armedAfterFirst = w.alarms.length;
+  // Cloudflare only wakes the desk when an alarm is set, so tick only while one is.
+  let armed = w.alarms.length;
+  for (let i = 0; i < 10; i++) {
+    await w.tick(OFFLINE_CHECK_MS);
+    if (w.alarms.length === armed) break;
+    armed = w.alarms.length;
+  }
+  assert.deepEqual(w.reports, []);
+  assert.equal(options.failures, 96, "exactly four attempts were made, not one every five seconds forever");
+  assert.equal(w.alarms.length - armedAfterFirst, 2, "the first retry was armed by the first attempt; two more follow, then it gives up");
+});
+
+await test("offline: one failed report followed by a good one still tells the app", async () => {
+  const w = watchedDesk({ failures: 1 });
+  await w.touch();
+  await w.tick(OFFLINE_AFTER_MS + OFFLINE_CHECK_MS);
+  assert.deepEqual(w.reports, []);
+  await w.tick(OFFLINE_CHECK_MS);
+  assert.deepEqual(w.reports, [SN]);
+});
+
+await test("offline: a device that speaks while its report is in flight is not left marked offline in the desk", async () => {
+  const w = watchedDesk({ onReport: async (_serial, desk) => { desk.clock = () => w.clock.now; await w.touch(); } });
+  await w.touch();
+  await w.tick(OFFLINE_AFTER_MS + OFFLINE_CHECK_MS);
+  assert.equal(w.reports.length, 1);
+  await w.tick(OFFLINE_AFTER_MS + OFFLINE_CHECK_MS);
+  assert.equal(w.reports.length, 2, "heard during the report, so quiet again later is a new outage");
+});
+
+await test("offline: a desk that has never been told which device it is cannot report anything", async () => {
+  const w = watchedDesk();
+  await w.tick(60_000);
+  assert.deepEqual(w.reports, []);
+});
+
+await test("offline: after the desk restarts, a device that is still there is not reported, one that is gone is", async () => {
+  const w = watchedDesk();
+  await w.touch();
+  const stored = new Map([["serial", SN]]);
+  const reborn = new DeviceDesk({ storage: { get: async (k) => stored.get(k), put: async (k, v) => void stored.set(k, v), setAlarm: async () => {} }, blockConcurrencyWhile: (fn) => fn() });
+  const reports = [];
+  reborn.reportOffline = async (serial) => void reports.push(serial);
+  await new Promise((resolve) => setTimeout(resolve, 0)); // Cloudflare finishes loading before delivering any event
+  let now = 5_000_000;
+  reborn.clock = () => now;
+  await reborn.alarm();
+  assert.deepEqual(reports, [], "a fresh desk gives the device a full window before judging");
+  now += OFFLINE_AFTER_MS + OFFLINE_CHECK_MS;
+  await reborn.alarm();
+  assert.deepEqual(reports, [SN]);
+});
+
+await test("relay: pings tell the desk the device is there, at most every few seconds, and a check-in does not (it tells the desk itself)", async () => {
+  resetTouchThrottle();
+  const touched = [];
+  const waited = [];
+  const stub = {
+    touch: async (serial) => void touched.push(serial),
+    poll: async () => ({ forward: false, version: 0 }),
+    settle: async () => {}, signal: async () => {}, result: async () => {}, putHandback: async () => {},
+  };
+  const ctx = { waitUntil: (p) => void waited.push(p) };
+  for (let i = 0; i < 5; i++) assert.equal(await (await relay(deviceRequest(`/iclock/ping.aspx?SN=${SN}`), ENV, fakeFetch().impl, stub, ctx)).text(), "OK");
+  assert.deepEqual(touched, [SN], "five pings in a moment: one touch");
+  assert.equal(waited.length, 1, "the touch is allowed to finish after the reply");
+  touched.length = 0; resetTouchThrottle();
+  await relay(poll(), ENV, fakeFetch().impl, stub, ctx);
+  assert.deepEqual(touched, [], "a check-in reaches the desk through poll, not touch");
+  const failing = { ...stub, touch: async () => { throw new Error("desk down"); } };
+  resetTouchThrottle();
+  assert.equal((await relay(deviceRequest(`/iclock/ping.aspx?SN=${SN}`), ENV, fakeFetch().impl, failing, ctx)).status, 200, "a desk that cannot be reached never fails the device's ping");
+  await Promise.all(waited);
+});
+
+await test("relay: the offline report is a signed GET to the app saying exactly which device, and fails loudly when the app refuses", async () => {
+  const upstream = fakeFetch(() => new Response("OK"));
+  await reportDeviceOffline({ ...ENV, VERCEL_PROTECTION_BYPASS: "bypass" }, SN, upstream.impl);
+  assert.equal(upstream.calls.length, 1);
+  const { url, init } = upstream.calls[0];
+  assert.equal(url, `https://www.myfitdesk.app/iclock/getrequest?SN=${SN}&mfd_presence=offline`);
+  assert.equal(init.method ?? "GET", "GET");
+  assert.ok(init.headers["x-essl-relay-signature"], "signed");
+  assert.equal(init.headers["x-vercel-protection-bypass"], "bypass");
+  assert.equal(init.redirect, "manual");
+  const refused = fakeFetch(() => new Response("Forbidden", { status: 403 }));
+  await assert.rejects(reportDeviceOffline(ENV, SN, refused.impl), /refused/);
+  await assert.rejects(reportDeviceOffline({ ...ENV, ESSL_RELAY_SECRET: undefined }, SN, upstream.impl), /secret/);
 });
 console.log(`\n${checks} eSSL relay checks passed`);

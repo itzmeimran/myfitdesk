@@ -34,6 +34,11 @@ function serviceDb(): TrustedAdmsDb {
       if (error) throw new Error("Device installation authorization failed");
       return data;
     },
+    async reportOffline(serial) {
+      // Before 0153 is applied the function is missing; the old 3-minute rule still shows the device offline.
+      const { error } = await supabase.rpc("biometric_device_report_offline", { p_serial: serial });
+      if (error && !isMissingFunctionError(error)) throw new Error(error.message);
+    },
     async checkin(serial, firmware, advanceCoverage) {
       const { data, error } = await supabase.rpc("biometric_device_checkin", {
         p_serial: serial,
