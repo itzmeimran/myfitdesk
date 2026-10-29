@@ -67,7 +67,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
           >
             {t.message}
             {t.action ? (
-              <Link href={t.action.href} onClick={() => dismiss(t.id)} className="mt-2 block w-fit text-accent underline underline-offset-2">
+              <Link href={t.action.href} prefetch={false} onClick={() => dismiss(t.id)} className="mt-2 block w-fit text-accent underline underline-offset-2">
                 {t.action.label} →
               </Link>
             ) : null}

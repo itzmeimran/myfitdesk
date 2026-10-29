@@ -45,6 +45,9 @@ export function SubscriptionStatusPill({
   return (
     <Link
       href="/dashboard/billing"
+      // No automatic prefetch: this link is on every dashboard page, and each prefetch renders the
+      // whole dashboard layout. After any server action the cache goes stale and they all re-fetch.
+      prefetch={false}
       // The whole pill is the target, not just its text: it is a block-level
       // flex row, so padding and the gap between halves are clickable too.
       className={`${pill.tone === "neutral" && pill.label === "Active" ? "hidden md:flex" : "flex"} h-[34px] flex-shrink-0 items-center gap-1.5 border-[1.5px] px-2.5 text-[11px] font-bold leading-none outline-offset-2 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink ${tone}`}

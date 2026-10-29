@@ -370,6 +370,7 @@ export default async function MemberDetailPage({
       />
       <Link
         href={`/dashboard/members?branch=${ctx.currentBranch.id}`}
+        prefetch={false}
         className="group flex w-fit items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] text-mute transition-colors hover:text-ink"
       >
         <BackIcon size={12} aria-hidden className="transition-transform group-hover:-translate-x-0.5" />

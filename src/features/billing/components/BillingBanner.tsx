@@ -54,6 +54,7 @@ export function BillingBanner({
       {role === "owner" ? (
         <Link
           href="/dashboard/billing"
+          prefetch={false}
           className={`flex h-9 flex-shrink-0 items-center justify-center border-[1.5px] px-3.5 text-[12px] font-bold outline-offset-2 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink ${button}`}
         >
           {notice.ctaLabel}

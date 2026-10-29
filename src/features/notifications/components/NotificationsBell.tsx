@@ -28,6 +28,7 @@ export function NotificationsBell({ initialCount }: { initialCount: number }) {
   return (
     <Link
       href={`/dashboard/notifications${branchSuffix}`}
+      prefetch={false}
       aria-label={count > 0 ? `Notifications, ${count} unread` : "Notifications"}
       className="press-scale relative flex h-[34px] w-[34px] flex-shrink-0 items-center justify-center border-[1.5px] border-ink text-ink"
     >

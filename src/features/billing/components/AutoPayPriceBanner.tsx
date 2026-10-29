@@ -8,6 +8,6 @@ export async function AutoPayPriceBanner({ client, organizationId }: { client: S
   if (!data?.renewal_price_status || data.renewal_price_minor === null) return null;
   return <div className="border-b-[1.5px] border-accent bg-accent/8 px-4 py-3 text-[12px] text-accent">
     Your MyFitDesk renewal price changed to {formatMinor(data.renewal_price_minor, data.renewal_currency ?? "INR")}. Action is required to continue automatic renewals.
-    {" "}<Link className="font-bold underline" href="/dashboard/billing#autopay">Review in Billing</Link>
+    {" "}<Link className="font-bold underline" href="/dashboard/billing#autopay" prefetch={false}>Review in Billing</Link>
   </div>;
 }
