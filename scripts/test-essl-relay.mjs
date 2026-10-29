@@ -978,4 +978,70 @@ await test("relay: the offline report is a signed GET to the app saying exactly 
   await assert.rejects(reportDeviceOffline(ENV, SN, refused.impl), /refused/);
   await assert.rejects(reportDeviceOffline({ ...ENV, ESSL_RELAY_SECRET: undefined }, SN, upstream.impl), /secret/);
 });
+const MIRROR = {
+  MIRROR_ORIGIN: "https://dev.myfitdesk.app/",
+  MIRROR_RELAY_SECRET: "a-different-mirror-key-with-32-or-more-chars",
+  MIRROR_VERCEL_PROTECTION_BYPASS: "dev-bypass",
+};
+function waitUntilBag() {
+  const pending = [];
+  return { ctx: { waitUntil: (p) => pending.push(p) }, settle: () => Promise.all(pending) };
+}
+
+await test("mirror: a forwarded upload is also sent, signed with the mirror's own key, flagged mfd_mirror, and the device only sees the owner's reply", async () => {
+  const upstream = fakeFetch((url) => new Response(url.includes("dev.") ? "MIRROR-REPLY" : "OK: 1"));
+  const bag = waitUntilBag();
+  const res = await relay(
+    deviceRequest(`/iclock/cdata.aspx?SN=${SN}&table=ATTLOG&Stamp=9999`, { method: "POST", body: ATTLOG, headers: { "content-type": "text/plain" } }),
+    { ...ENV, ...MIRROR }, upstream.impl, null, bag.ctx,
+  );
+  await bag.settle();
+  assert.equal(await res.text(), "OK: 1");
+  assert.equal(upstream.calls.length, 2);
+  assert.equal(upstream.calls[0].url, `https://www.myfitdesk.app/iclock/cdata.aspx?SN=${SN}&table=ATTLOG&Stamp=9999`);
+  const copy = upstream.calls[1];
+  assert.equal(copy.url, `https://dev.myfitdesk.app/iclock/cdata.aspx?SN=${SN}&table=ATTLOG&Stamp=9999&mfd_mirror=1`);
+  assert.equal(copy.init.body, ATTLOG);
+  assert.equal(copy.init.headers["x-vercel-protection-bypass"], "dev-bypass");
+  assert.notEqual(copy.init.headers["x-essl-relay-signature"], upstream.calls[0].init.headers["x-essl-relay-signature"]);
+  assert.equal(upstream.calls[0].init.headers["x-vercel-protection-bypass"], undefined, "the owner does not get the mirror's bypass");
+});
+
+await test("mirror: a failing mirror never changes the device's answer, and nothing is mirrored when the owner refused", async () => {
+  const down = fakeFetch((url) => { if (url.includes("dev.")) throw new Error("dev down"); return new Response("OK"); });
+  const bag = waitUntilBag();
+  const res = await relay(deviceRequest(`/iclock/cdata.aspx?SN=${SN}&table=ATTLOG&Stamp=1`, { method: "POST", body: ATTLOG }), { ...ENV, ...MIRROR }, down.impl, null, bag.ctx);
+  await bag.settle();
+  assert.equal(res.status, 200);
+  const refused = fakeFetch(() => new Response("no", { status: 503 }));
+  const bag2 = waitUntilBag();
+  const res2 = await relay(deviceRequest(`/iclock/cdata.aspx?SN=${SN}&table=ATTLOG&Stamp=1`, { method: "POST", body: ATTLOG }), { ...ENV, ...MIRROR }, refused.impl, null, bag2.ctx);
+  await bag2.settle();
+  assert.equal(res2.status, 503);
+  assert.equal(refused.calls.length, 1, "no mirror copy of something the owner did not accept");
+});
+
+await test("mirror: off without an origin or with a short key, and biometric uploads are never mirrored", async () => {
+  for (const env of [{ ...ENV }, { ...ENV, MIRROR_ORIGIN: MIRROR.MIRROR_ORIGIN, MIRROR_RELAY_SECRET: "short" }]) {
+    const upstream = fakeFetch();
+    const bag = waitUntilBag();
+    await relay(deviceRequest(`/iclock/cdata.aspx?SN=${SN}&table=ATTLOG&Stamp=1`, { method: "POST", body: ATTLOG }), env, upstream.impl, null, bag.ctx);
+    await bag.settle();
+    assert.equal(upstream.calls.length, 1);
+  }
+  const upstream = fakeFetch();
+  const bag = waitUntilBag();
+  await relay(deviceRequest(`/iclock/cdata.aspx?SN=${SN}&table=BIODATA`, { method: "POST", body: "BIODATA Pin=7\tNo=0\tType=9\tTmp=AAAA\n" }), { ...ENV, ...MIRROR }, upstream.impl, null, bag.ctx);
+  await bag.settle();
+  assert.ok(upstream.calls.every((c) => !c.url.includes("dev.myfitdesk.app")), "no template ever goes to the mirror");
+});
+
+await test("mirror: the offline report reaches both environments, and a dead mirror does not fail it", async () => {
+  const both = fakeFetch();
+  await reportDeviceOffline({ ...ENV, ...MIRROR }, SN, both.impl);
+  assert.deepEqual(both.calls.map((c) => new URL(c.url).origin), ["https://www.myfitdesk.app", "https://dev.myfitdesk.app"]);
+  assert.equal(both.calls[1].init.headers["x-vercel-protection-bypass"], "dev-bypass");
+  const deadMirror = fakeFetch((url) => { if (url.includes("dev.")) throw new Error("down"); return new Response("OK"); });
+  await reportDeviceOffline({ ...ENV, ...MIRROR }, SN, deadMirror.impl);
+});
 console.log(`\n${checks} eSSL relay checks passed`);

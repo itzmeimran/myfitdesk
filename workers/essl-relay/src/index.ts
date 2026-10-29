@@ -68,7 +68,46 @@ export type Env = {
    * (door events only). "User Transaction" also pushes changes made on the device menu.
    */
   TRANS_TABLES?: string;
+  /**
+   * A second environment (e.g. dev while UPSTREAM_ORIGIN is prod) that gets a read-only copy of what is
+   * forwarded, so the device shows as connected there and its punches are recorded. It never sends the
+   * device anything: only UPSTREAM_ORIGIN's replies reach the device. Needs MIRROR_RELAY_SECRET (that
+   * environment's own ESSL_RELAY_SECRET). A failed mirror is ignored.
+   */
+  MIRROR_ORIGIN?: string;
+  MIRROR_RELAY_SECRET?: string;
+  /** Vercel automation-bypass secret for the mirror, when it is a protected (dev) deployment. */
+  MIRROR_VERCEL_PROTECTION_BYPASS?: string;
 };
+
+/** Where one environment is reached, and how this relay proves itself to it. */
+type Target = { origin: string; secret: string; bypass?: string };
+
+function mirrorTarget(env: Env): Target | null {
+  if (!env.MIRROR_ORIGIN || !env.MIRROR_RELAY_SECRET || env.MIRROR_RELAY_SECRET.length < 32) return null;
+  return { origin: env.MIRROR_ORIGIN.replace(/\/+$/, ""), secret: env.MIRROR_RELAY_SECRET, bypass: env.MIRROR_VERCEL_PROTECTION_BYPASS };
+}
+
+/** Sends the read-only copy. Never throws and never delays the device: callers hand it to waitUntil. */
+async function sendMirror(
+  target: Target,
+  fetchImpl: typeof fetch,
+  method: string,
+  pathname: string,
+  search: string,
+  body: string | undefined,
+  base: Record<string, string>,
+): Promise<void> {
+  try {
+    const url = new URL(`${target.origin}${pathname}${search}`);
+    url.searchParams.set("mfd_mirror", "1");
+    const headers: Record<string, string> = { ...base, ...await signRelayRequest(url.href, method, body ?? "", target.secret) };
+    if (target.bypass) headers["x-vercel-protection-bypass"] = target.bypass;
+    await fetchImpl(url.href, { method, headers, body, redirect: "manual", signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+  } catch {
+    // The mirror is best effort: the device was already answered by the environment that owns it.
+  }
+}
 
 /**
  * Tells the app a device has gone quiet, so it shows as offline within seconds instead of after the
@@ -77,9 +116,16 @@ export type Env = {
  */
 export async function reportDeviceOffline(env: Env, serial: string, fetchImpl: typeof fetch = fetch): Promise<void> {
   if (!env.ESSL_RELAY_SECRET) throw new Error("no relay secret");
-  const url = `${env.UPSTREAM_ORIGIN.replace(/\/+$/, "")}/iclock/getrequest?SN=${encodeURIComponent(serial)}&mfd_presence=offline`;
-  const headers: Record<string, string> = { "x-essl-relay": "1", ...await signRelayRequest(url, "GET", "", env.ESSL_RELAY_SECRET) };
-  if (env.VERCEL_PROTECTION_BYPASS) headers["x-vercel-protection-bypass"] = env.VERCEL_PROTECTION_BYPASS;
+  await postOffline({ origin: env.UPSTREAM_ORIGIN.replace(/\/+$/, ""), secret: env.ESSL_RELAY_SECRET, bypass: env.VERCEL_PROTECTION_BYPASS }, serial, fetchImpl);
+  // The mirror shows the device offline too, but its failure never makes the report itself fail.
+  const mirror = mirrorTarget(env);
+  if (mirror) await postOffline(mirror, serial, fetchImpl).catch(() => {});
+}
+
+async function postOffline(target: Target, serial: string, fetchImpl: typeof fetch): Promise<void> {
+  const url = `${target.origin}/iclock/getrequest?SN=${encodeURIComponent(serial)}&mfd_presence=offline`;
+  const headers: Record<string, string> = { "x-essl-relay": "1", ...await signRelayRequest(url, "GET", "", target.secret) };
+  if (target.bypass) headers["x-vercel-protection-bypass"] = target.bypass;
   const response = await fetchImpl(url, { headers, redirect: "manual", signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
   if (!response.ok) throw new Error(`offline report refused (${response.status})`);
 }
@@ -337,6 +383,14 @@ export async function relay(
 
   if (!upstream.ok) return text("Upstream unavailable", 503);
   const reply = await upstream.text();
+  // Only after the owning environment accepted it, so a device resending after a failure is not mirrored twice.
+  const mirror = mirrorTarget(env);
+  if (mirror) {
+    const copy: Record<string, string> = { "x-essl-relay": "1" };
+    for (const name of ["content-type", "user-agent", "x-forwarded-for"]) if (headers[name]) copy[name] = headers[name];
+    const sent = sendMirror(mirror, fetchImpl, request.method, url.pathname, url.search, body, copy);
+    if (ctx) ctx.waitUntil(sent);
+  }
   if (desk) {
     try {
       // A forwarded check-in that came back with a command: more may follow. One that came back

@@ -141,4 +141,33 @@ await test("an offline report is refused unless it is a signed GET to getrequest
   assert.equal((await handleTrustedAdmsRequest(swapped, secret, () => db)).status, 403, "a signature for one URL does not cover another");
   assert.ok(!db.calls.some((c) => c.startsWith("offline")), "none of those reached the database");
 });
+await test("a mirrored copy is recorded but never gets a command, completes one, touches the ID ledger or takes a face", async () => {
+  const calls = [];
+  const db = { ...database(),
+    async claimCommand() { calls.push("claim"); return { deviceCmdId: 1, command: "x" }; },
+    async completeCommand() { calls.push("complete"); },
+    async noteIds() { calls.push("noteIds"); }, async stageInventory() { calls.push("stage"); return true; },
+    async invalidateInventory() { calls.push("invalidate"); },
+    async checkin() { calls.push("checkin"); return { linked: true, active: true, integrationId: "integration", timezone: "Asia/Kolkata" }; },
+    async ingest() { calls.push("ingest"); return { accepted: 1, failed: 0, duplicates: 0 }; } };
+  const poll = await handleTrustedAdmsRequest(await signed({ target: url + "&mfd_mirror=1" }), secret, () => db);
+  assert.equal(poll.status, 200);
+  assert.ok(!(await poll.text()).startsWith("C:"), "no command is handed out");
+  const punch = await handleTrustedAdmsRequest(await signed({ target: "https://dev.myfitdesk.app/iclock/cdata?SN=DEVICE1&table=ATTLOG&mfd_mirror=1", method: "POST", body: "9001\t2026-10-21 18:37:21\t255\t15\t0\t0\t0\t0\t0\t0\t\n" }), secret, () => db);
+  assert.equal(punch.status, 200);
+  const result = await handleTrustedAdmsRequest(await signed({ target: "https://dev.myfitdesk.app/iclock/devicecmd?SN=DEVICE1&mfd_mirror=1", method: "POST", body: "ID=5&Return=0&CMD=DATA\n" }), secret, () => db);
+  assert.equal(result.status, 200);
+  for (const never of ["claim", "complete", "noteIds", "stage", "invalidate"]) assert.ok(!calls.includes(never), never + " must not run for a mirror");
+  assert.ok(calls.includes("checkin") && calls.includes("ingest"), "online state and punches are recorded");
+});
+await test("the mirror flag has one valid value and cannot carry a hand-back or an installation check", async () => {
+  const db = database();
+  for (const flag of ["0", "", "true"]) {
+    assert.equal((await handleTrustedAdmsRequest(await signed({ target: url + "&mfd_mirror=" + flag }), secret, () => db)).status, 403);
+  }
+  assert.equal((await handleTrustedAdmsRequest(await signed({ target: url + "&mfd_mirror=1&mfd_handback_check=2000000000" }), secret, () => db)).status, 403);
+  const bio = "https://dev.myfitdesk.app/iclock/cdata?SN=DEVICE1&table=BIODATA&mfd_mirror=1";
+  assert.equal((await handleTrustedAdmsRequest(await signed({ target: bio, method: "POST", body: "BIODATA Pin=7\tNo=0\tType=9\tTmp=AAAA\n", pin: "7" }), secret, () => db)).status, 403);
+  assert.ok(!db.calls.some((c) => c.startsWith("authorize")), "no authorization for a mirror");
+});
 console.log(`\n${checks} ADMS security checks passed`);

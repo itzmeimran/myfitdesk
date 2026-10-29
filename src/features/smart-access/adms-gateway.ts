@@ -9,6 +9,24 @@ export type TrustedAdmsDb = AdmsDb & {
   /** The relay noticed the device has gone quiet (0153). */
   reportOffline(serial: string): Promise<void>;
 };
+/**
+ * A mirrored copy of a device's traffic: the relay sends it to a second environment so the device shows
+ * as connected there and its punches are recorded, while another environment owns the device's commands.
+ * Everything that would send the device something, change its queue or its ID ledger, or take a
+ * face, is switched off here; the signature covers `mfd_mirror`, so only the relay can ask for it.
+ */
+function mirrorOf(db: TrustedAdmsDb): TrustedAdmsDb {
+  return {
+    ...db,
+    claimCommand: async () => null,
+    completeCommand: async () => {},
+    stageInventory: async () => false,
+    invalidateInventory: async () => {},
+    noteIds: async () => {},
+    saveFacePhoto: async () => "skipped",
+  };
+}
+
 const response = (status: number) => new Response(status === 503 ? "Service Unavailable" : "Forbidden", {
   status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
 });
@@ -36,6 +54,9 @@ export async function handleTrustedAdmsRequest(request: Request, secret: string 
       await db.reportOffline(serial);
       return new Response("OK", { headers: { "cache-control": "no-store" } });
     }
+    const mirrored = url.searchParams.get("mfd_mirror");
+    // A mirror never carries a hand-back or its installation check, and the flag has one valid value.
+    if (mirrored !== null && (mirrored !== "1" || verified.pin || url.searchParams.has("mfd_handback_check"))) return response(403);
     const checkId = url.searchParams.get("mfd_handback_check");
     if (checkId !== null) {
       if (request.method !== "GET" || admsEndpoint(url.pathname) !== "getrequest" || !/^2\d{9}$/.test(checkId)) return response(403);
@@ -52,7 +73,7 @@ export async function handleTrustedAdmsRequest(request: Request, secret: string 
       handbackId = commandId.deviceCmdId;
     }
     const forwarded = new Request(request.url, { method: request.method, headers: request.headers, ...(request.method === "POST" ? { body } : {}) });
-    const result = await handleAdmsRequest(forwarded, db);
+    const result = await handleAdmsRequest(forwarded, mirrored === "1" ? mirrorOf(db) : db);
     if (result.ok && verified.pin && handbackId !== null) {
       result.headers.set("x-essl-handback-authorized", verified.pin);
       result.headers.set("x-essl-handback-command", String(handbackId));
