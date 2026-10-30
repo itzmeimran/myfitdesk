@@ -78,7 +78,7 @@ export async function getMemberEnrollmentPanel(client: Client, memberId: string)
     deviceEnrollments[device.id] = {
       access: row && capability?.push_dialect === "acc" ? {
         pending: row.desired_validity_revision === 0 || row.desired_validity_revision !== row.confirmed_validity_revision || !row.validity_confirmed_at,
-        canSync: !capability.writes_quarantined_at && !!capability.validity_update_verified_at && !!capability.firmware && capability.firmware === capability.validity_update_firmware,
+        canSync: !capability.writes_quarantined_at,
         confirmedAt: row.validity_confirmed_at,
         error: capability.writes_quarantined_at ? "Device updates are paused for review. Contact MyFitDesk support." : row.validity_last_error,
       } : undefined,
