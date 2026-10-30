@@ -89,7 +89,7 @@ export function WhatsAppLoginPanel({ onUseEmail, returnTo }: { onUseEmail: () =>
   }
 
   return (
-    <div className="flex flex-col gap-4 p-6 sm:p-7">
+    <div className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
         <h2 className="font-display text-xl tracking-[-0.02em]">
           {step === "phone" ? "Continue with WhatsApp" : "Enter verification code"}

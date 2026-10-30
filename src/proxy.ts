@@ -78,12 +78,13 @@ export async function proxy(request: NextRequest) {
     request.nextUrl.pathname.startsWith("/signup");
   const isProtectedRoute = request.nextUrl.pathname.startsWith("/dashboard");
 
-  // The root URL only ever redirects. Answering it here, with the claims
-  // already verified above, saves a whole serverless page render (and a
-  // network `getUser()`) per visit. Cookies refreshed above are carried over.
-  if (request.nextUrl.pathname === "/") {
+  // The root URL is the public landing page. A signed-in visitor is sent
+  // straight to the dashboard here, with the claims already verified above
+  // (no extra render or network getUser() call); a signed-out one falls through
+  // to the page. Cookies refreshed above are carried over on the redirect.
+  if (request.nextUrl.pathname === "/" && user) {
     const url = request.nextUrl.clone();
-    url.pathname = user ? "/dashboard" : "/login";
+    url.pathname = "/dashboard";
     const redirect = NextResponse.redirect(url);
     for (const cookie of response.cookies.getAll()) redirect.cookies.set(cookie);
     return redirect;

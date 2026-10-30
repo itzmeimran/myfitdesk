@@ -6067,6 +6067,31 @@ the managed number. The real per-run CPU cost was the automatic receipt image: `
 now draws at 2x and encodes JPEG q90 (992px wide) instead of 4x PNG, **~900ms -> ~100ms CPU per receipt**.
 `pg_net` keeps `net._http_response` for ~6h only, so check older runs in `cron.job_run_details`.
 
+### Public landing page at `/`, sign-in restyled at `/login` (2026-10-30, no migration)
+
+Imported from the Claude Design project's `MyFitDesk Website.dc.html` (project `43a4f435`).
+
+- **`/` is now the marketing page** (`src/features/marketing/`, rendered by `src/app/page.tsx`). It is fully static;
+  `src/proxy.ts` still handles `/` but only to send a **signed-in** visitor to `/dashboard`. A signed-out one falls
+  through to the page. Sign-in is `/login`, unchanged in route and logic.
+- **Reusable pieces, not one-offs:** `Button` gained an `outline` variant and `lg`/`nav` sizes (tracked capitals, no
+  wrap); `BrandLockup` gained `surface="light"`; `Section`/`Eyebrow`/`SectionIntro`/`StatRow` in
+  `marketing/components/primitives.tsx`; `Reveal` (scroll fade-in that never hides above-the-fold or no-JS content);
+  `hooks.ts` (`useInterval`, `useInView`, `useProgress`, reduced-motion aware). New tokens (`--ok`, `--wash`, `--tint`,
+  `--ink-rule`, ...) and `lp-*` keyframes live in `globals.css`.
+- **Every figure on the page is an illustration** (`marketing/content.ts`), not tenant data. Sections: hero dashboard
+  preview, features, biometric access + member lifecycle, enrolment, finance chart, inventory, leads, WhatsApp, CTA.
+- **`/login` keeps all its logic** (`signIn`, resend-verification, caps-lock, `returnTo`, `?authError`/`?reason`) and
+  the existing `WhatsAppLoginPanel` OTP component; only the layout changed to the design's split screen with an
+  Email | WhatsApp OTP `SegmentedControl` and a live door-scanner panel (`DoorScanner`, hidden below `lg`).
+- **"Book a demo" is a `mailto:` link** (`BOOK_DEMO_HREF` in `content.ts`): the design's separate booking page was
+  not part of this import and no such route exists. Change that one constant when it does. The design's
+  "Keep me logged in" checkbox was not added: it implies session-length logic that does not exist.
+- **Verified** in the Browser pane against the dev server: every section renders and animates at 1024px, no
+  horizontal overflow at 375px on `/` or `/login`, the OTP tab opens the existing panel, no console errors, `tsc`
+  and `eslint` clean. **Not verified:** a signed-in redirect from `/` (no credentials here), a real sign-in submit,
+  `next build`, and the landing in Safari/Firefox.
+
 ## Not built yet
 
 From the original `Gym Owner Dashboard.dc.html` design (imported from Claude Design, project id

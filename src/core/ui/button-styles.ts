@@ -24,8 +24,8 @@
  * outside a button's own 1.5px border instead of overlapping it. */
 export const FOCUS_RING = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink";
 
-export type ButtonVariant = "primary" | "secondary" | "text" | "danger" | "ink";
-export type ButtonSize = "md" | "sm";
+export type ButtonVariant = "primary" | "secondary" | "outline" | "text" | "danger" | "ink";
+export type ButtonSize = "md" | "sm" | "lg" | "nav";
 
 /** What `SubmitButton`/`AsyncButton` always had: centred icon + label, the
  * press animation, the disabled treatment, the focus ring. Used on its own
@@ -41,9 +41,15 @@ const SIZE: Record<ButtonSize, string> = {
   md: "min-h-[44px] gap-2 text-[12.5px]",
   /** 34px — a section header's own trailing action, a dense row. */
   sm: "min-h-[34px] gap-1.5 text-[11px]",
+  /** 52px, tracked capitals — the marketing site's hero and closing actions. */
+  lg: "min-h-[52px] gap-2.5 px-6 text-[12.5px] whitespace-nowrap uppercase tracking-[0.11em]",
+  /** 42px, tracked capitals — the marketing site's sticky header. */
+  nav: "min-h-[42px] gap-2 px-4 text-[12px] whitespace-nowrap uppercase tracking-[0.11em]",
 };
 
-const VARIANT: Record<ButtonVariant, Record<ButtonSize, string>> = {
+/** `lg`/`nav` take their padding from `SIZE`, so a variant only spells out the
+ * two sizes whose padding differs from the rest of the app's defaults. */
+const VARIANT: Record<ButtonVariant, { md: string; sm: string }> = {
   primary: {
     md: "border-none bg-accent px-5 text-paper hover:bg-ink",
     sm: "border-none bg-accent px-3.5 text-paper hover:bg-ink",
@@ -51,6 +57,12 @@ const VARIANT: Record<ButtonVariant, Record<ButtonSize, string>> = {
   secondary: {
     md: "border-[1.5px] border-line bg-paper px-4 text-ink hover:border-ink",
     sm: "border-[1.5px] border-line bg-paper px-3 text-mute hover:border-ink hover:text-ink",
+  },
+  /** Ink-bordered, transparent, fills with ink on hover — the marketing site's
+   * "Log in" beside a solid action. */
+  outline: {
+    md: "border-[1.5px] border-ink bg-transparent px-4 text-ink hover:bg-ink hover:text-paper",
+    sm: "border-[1.5px] border-ink bg-transparent px-3 text-ink hover:bg-ink hover:text-paper",
   },
   /** Ink fill with the highlight-yellow label — the subscription card's
    * "Choose a plan" action, which has to read as the card's one decision. */
@@ -79,7 +91,10 @@ export function buttonClasses({
   size?: ButtonSize;
   fullWidth?: boolean;
 }): string {
-  const parts = variant ? [BUTTON_BASE, SIZE[size], VARIANT[variant][size]] : [STRUCTURE];
+  const tones = variant ? VARIANT[variant] : null;
+  // lg/nav carry their own padding (SIZE), so the variant contributes colour only.
+  const tone = tones ? (size === "lg" || size === "nav" ? tones.md.replace(/ ?px-[^ ]+/, "").trim() : tones[size]) : "";
+  const parts = variant ? [BUTTON_BASE, SIZE[size], tone] : [STRUCTURE];
   if (fullWidth) parts.push("w-full");
   return parts.join(" ");
 }

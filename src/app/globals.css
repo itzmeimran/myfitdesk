@@ -46,6 +46,15 @@
      rather than --paper/--sand, where --positive's darker green reads too
      close to the background. */
   --positive-on-ink: #3fc79a;
+  /* Marketing landing page (src/features/marketing) — the few tones its design uses
+     that the app tokens above do not already cover. */
+  --ok: #2f6b3a;
+  --ok-on-ink: #8fc79a;
+  --deny-on-ink: #ff8a66;
+  --wash: #efe8dd;
+  --tint: #fbeee8;
+  --ink-rule: #4a3f38;
+  --on-ink-mute: #c9bfb3;
 }
 
 @theme inline {
@@ -69,6 +78,13 @@
   --color-warning: var(--warning);
   --color-on-warning: var(--on-warning);
   --color-positive-on-ink: var(--positive-on-ink);
+  --color-ok: var(--ok);
+  --color-ok-on-ink: var(--ok-on-ink);
+  --color-deny-on-ink: var(--deny-on-ink);
+  --color-wash: var(--wash);
+  --color-tint: var(--tint);
+  --color-ink-rule: var(--ink-rule);
+  --color-on-ink-mute: var(--on-ink-mute);
   --font-display: var(--font-archivo-black);
   --font-body: var(--font-space-grotesk);
 }
@@ -88,6 +104,21 @@ body {
   height: 0;
   display: none;
 }
+
+/* Marketing landing page animations (src/features/marketing). Named lp-* so
+   they cannot collide with the app's own keyframes; the reduced-motion safety
+   net further down collapses their durations like every other animation. */
+@keyframes lp-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@keyframes lp-scan { 0% { top: 8%; } 100% { top: 88%; } }
+@keyframes lp-pop { 0% { transform: scale(.6); opacity: 0; } 60% { transform: scale(1.08); opacity: 1; } 100% { transform: scale(1); } }
+@keyframes lp-in { 0% { transform: translateY(-10px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@keyframes lp-ring { 0% { transform: scale(.7); opacity: .8; } 100% { transform: scale(1.5); opacity: 0; } }
+@keyframes lp-rise { 0% { transform: translateY(14px); opacity: 0; } 100% { transform: none; opacity: 1; } }
+@keyframes lp-progress { from { width: 0; } to { width: 100%; } }
+@keyframes lp-swap { 0% { opacity: 0; transform: translateX(14px); } 100% { opacity: 1; transform: none; } }
+@keyframes lp-grow-x { 0% { transform: scaleX(0); } 100% { transform: scaleX(1); } }
+@keyframes lp-grow { 0% { transform: scaleY(0); } 100% { transform: scaleY(1); } }
+@keyframes lp-bump { 0% { transform: translateY(6px); opacity: 0; } 100% { transform: none; opacity: 1; } }
 
 @keyframes shimmer {
   0% {
