@@ -8,6 +8,12 @@ export type TrustedAdmsDb = AdmsDb & {
   validateHandback(serial: string, deviceCmdId: number): Promise<boolean>;
   /** The relay noticed the device has gone quiet (0153). */
   reportOffline(serial: string): Promise<void>;
+  /**
+   * The relay asks whether a gym has this serial. If none does, it is recorded in the platform admin's
+   * unclaimed pool; if one does, nothing at all is written: such a ping must never make a linked device
+   * look online. Returns whether the serial is linked.
+   */
+  discover(serial: string): Promise<boolean>;
 };
 /**
  * A mirrored copy of a device's traffic: the relay sends it to a second environment so the device shows
@@ -46,6 +52,15 @@ export async function handleTrustedAdmsRequest(request: Request, secret: string 
     const db = createDb();
     const admission = await db.acceptRelayRequest(serial, verified.nonce, verified.sentAt);
     if (admission !== "accepted") return response(admission === "rate_limited" ? 429 : 403);
+    // The relay's registry ping: is this serial linked to a gym? An unlinked one is recorded for the
+    // platform admin's pool. It carries nothing from the device and changes nothing for a linked one.
+    const discover = url.searchParams.get("mfd_discover");
+    if (discover !== null) {
+      if (discover !== "1" || request.method !== "GET" || admsEndpoint(url.pathname) !== "getrequest" || verified.pin
+        || ["mfd_presence", "mfd_mirror", "mfd_handback_check"].some((name) => url.searchParams.has(name))) return response(403);
+      const linked = await db.discover(serial);
+      return new Response("OK", { headers: { "cache-control": "no-store", "x-essl-known": linked ? "1" : "0" } });
+    }
     // The relay's own message, not a device request: it noticed the device has been silent for
     // several seconds. The signature covers the whole URL, so only the relay can send it.
     const presence = url.searchParams.get("mfd_presence");

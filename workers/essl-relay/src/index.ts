@@ -58,7 +58,16 @@ export type Env = {
   POLL_DELAY_SECONDS?: string;
   /** "off" is the kill switch: the desk is ignored, every check-in is forwarded and the app asks for 60 s again. */
   FRONT_DESK?: string;
-  /** JSON object mapping linked serials to exact trusted public IP addresses. No automatic learning. */
+  /**
+   * Optional strict mode, off by default: "strict" refuses a device unless its serial is in
+   * DEVICE_NETWORK_ALLOWLIST and it calls from one of the listed addresses. Without it a device is
+   * trusted by its serial being linked to a gym, from any address (a gym's address changes, and a new
+   * device is not in any list yet), and an unlinked serial is only ever offered to the platform admin.
+   */
+  NETWORK_PINNING?: string;
+  /** "off" is the kill switch for the registry question: every serial is treated as linked, as it was before. */
+  REGISTRY_CHECK?: string;
+  /** JSON object mapping serials to exact trusted public IP addresses. Only read in strict mode. */
   DEVICE_NETWORK_ALLOWLIST?: string;
   /** Dedicated HMAC key, shared with the app's ESSL_RELAY_SECRET. */
   ESSL_RELAY_SECRET?: string;
@@ -270,6 +279,42 @@ async function bioDataUpload(request: Request, url: URL, env: Env, fetchImpl: ty
   return text("OK");
 }
 
+const LINKED_TTL_MS = 5 * 60_000;
+const UNLINKED_TTL_MS = 60_000;
+const REGISTRY_CACHE_MAX = 2000;
+const registryCache = new Map<string, { linked: boolean; until: number }>();
+class RegistryBusy extends Error {}
+/** For tests: forget what this isolate has learned about serials. */
+export function resetRegistryCache(): void { registryCache.clear(); }
+
+/**
+ * Whether a gym has this serial. Asked of the app with a signed, body-less ping (`mfd_discover`), which
+ * also makes the app record an unlinked serial in the platform admin's pool, so a device that has only
+ * just been switched on shows up there within a minute. The answer is remembered per isolate: a short
+ * time for an unlinked serial (so a link is noticed quickly), longer for a linked one. A serial the app
+ * refuses (linked but switched off) counts as linked, so the normal path answers it as it always did.
+ * Throws if the app cannot say; the device then retries.
+ */
+async function serialIsLinked(env: Env, serial: string, fetchImpl: typeof fetch): Promise<boolean> {
+  const cached = registryCache.get(serial);
+  if (cached && cached.until > Date.now()) return cached.linked;
+  // Distinct serials are the only thing that costs an app call, so that is what is bounded.
+  if (!(await env.DEVICE_RATE_LIMITER!.limit({ key: "registry-lookup" })).success) throw new RegistryBusy();
+  const target = new URL(`${env.UPSTREAM_ORIGIN.replace(/\/+$/, "")}/iclock/getrequest`);
+  target.searchParams.set("SN", serial);
+  target.searchParams.set("mfd_discover", "1");
+  const headers = await signRelayRequest(target.href, "GET", "", env.ESSL_RELAY_SECRET!);
+  if (env.VERCEL_PROTECTION_BYPASS) headers["x-vercel-protection-bypass"] = env.VERCEL_PROTECTION_BYPASS;
+  const res = await fetchImpl(target.href, { headers, redirect: "manual", signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS) });
+  // 403: the serial exists but its gym is switched off. Anything else not OK means the app could not answer.
+  if (!res.ok && res.status !== 403) throw new Error(`registry ${res.status}`);
+  // An app that predates the ping treats it as an ordinary check-in and does not say: that is "linked".
+  const linked = res.status === 403 || res.headers.get("x-essl-known") !== "0";
+  if (registryCache.size >= REGISTRY_CACHE_MAX) registryCache.clear();
+  registryCache.set(serial, { linked, until: Date.now() + (linked ? LINKED_TTL_MS : UNLINKED_TTL_MS) });
+  return linked;
+}
+
 export async function relay(
   request: Request,
   env: Env,
@@ -286,9 +331,10 @@ export async function relay(
   if (!SERIAL_PATTERN.test(serial)) return text("Bad Request", 400);
   if (Number(request.headers.get("content-length") ?? "0") > MAX_BODY_BYTES) return text("Payload Too Large", 413);
 
+  const strict = env.NETWORK_PINNING === "strict";
   if (!env.ESSL_RELAY_SECRET || env.ESSL_RELAY_SECRET.length < 32 || !env.DEVICE_RATE_LIMITER
-    || !env.DEVICE_NETWORK_ALLOWLIST) return text("Relay unavailable", 503);
-  if (!deviceNetworkAllowed(env.DEVICE_NETWORK_ALLOWLIST, serial, request.headers.get("cf-connecting-ip"))) {
+    || (strict && !env.DEVICE_NETWORK_ALLOWLIST)) return text("Relay unavailable", 503);
+  if (strict && !deviceNetworkAllowed(env.DEVICE_NETWORK_ALLOWLIST, serial, request.headers.get("cf-connecting-ip"))) {
     return text("Forbidden", 403);
   }
   // Same-zone Worker subrequests can rewrite x-real-ip/CF-Connecting-IP. Devices call directly.
@@ -296,6 +342,15 @@ export async function relay(
   try {
     if (!(await env.DEVICE_RATE_LIMITER.limit({ key: serial })).success) return text("Too Many Requests", 429);
   } catch { return text("Relay unavailable", 503); }
+
+  // Who may talk to the app is decided by the registry, not by the device's address. A serial no gym has
+  // is recorded for the platform admin (the app does that when asked) and gets a bare "OK": no desk is
+  // created for it, nothing is forwarded, nothing it sends is kept.
+  try {
+    if (env.REGISTRY_CHECK !== "off" && !await serialIsLinked(env, serial, fetchImpl)) return text("OK");
+  } catch (error) {
+    return error instanceof RegistryBusy ? text("Too Many Requests", 429) : text("Upstream unavailable", 503);
+  }
 
   if (isBioDataUpload(request.method, endpoint, url.searchParams.get("type"))) {
     try { return await bioDataUpload(request, url, env, fetchImpl, desk, serial); }

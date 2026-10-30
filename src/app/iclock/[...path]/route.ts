@@ -39,6 +39,16 @@ function serviceDb(): TrustedAdmsDb {
       const { error } = await supabase.rpc("biometric_device_report_offline", { p_serial: serial });
       if (error && !isMissingFunctionError(error)) throw new Error(error.message);
     },
+    async discover(serial) {
+      // A linked serial is left exactly as it is: this is a question, not a sign the device is online.
+      const { data: linked, error: lookupError } = await supabase.from("biometric_devices").select("id").eq("serial", serial).maybeSingle();
+      if (lookupError) throw new Error(lookupError.message);
+      if (linked) return true;
+      // For a serial no gym has, check-in only records it as unclaimed and returns { linked: false }.
+      const { error } = await supabase.rpc("biometric_device_checkin", { p_serial: serial, p_firmware: null, p_advance_coverage: false });
+      if (error) throw new Error(error.message);
+      return false;
+    },
     async checkin(serial, firmware, advanceCoverage) {
       const { data, error } = await supabase.rpc("biometric_device_checkin", {
         p_serial: serial,

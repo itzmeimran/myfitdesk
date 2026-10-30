@@ -19,6 +19,7 @@ function database() {
     async authorizeHandback(serial, pin, type, no) { calls.push("authorize:" + serial + ":" + pin + ":" + type + ":" + no); return pin === "7" ? { commandId: "command-id", deviceCmdId: 2000000000 } : null; },
     async validateHandback(serial, id) { calls.push("validate"); return id === 2000000000; },
     async reportOffline(serial) { calls.push("offline:" + serial); },
+    async discover(serial) { calls.push("discover:" + serial); return serial === "LINKED1"; },
     async invalidateInventory() {}, async noteUserCount() {}, async stageInventory() { return true; },
     async checkin() { calls.push("checkin"); return { linked: true, active: true, integrationId: "integration", timezone: "Asia/Kolkata" }; },
     async claimCommand() { calls.push("claim"); return null; },
@@ -123,6 +124,29 @@ await test("the relay's offline report is signed, admitted once, recorded, and a
   const replay = await handleTrustedAdmsRequest(request, secret, () => db);
   assert.equal(replay.status, 403, "the same signed report cannot be replayed");
   assert.equal(db.calls.filter((c) => c.startsWith("offline")).length, 1);
+});
+await test("the relay's registry question is signed and admitted once, says linked or not, and touches nothing else", async () => {
+  const db = database();
+  const unlinked = await handleTrustedAdmsRequest(await signed({ target: url + "&mfd_discover=1" }), secret, () => db);
+  assert.equal(unlinked.status, 200);
+  assert.equal(unlinked.headers.get("x-essl-known"), "0");
+  const linked = await handleTrustedAdmsRequest(await signed({ target: "https://dev.myfitdesk.app/iclock/getrequest?SN=LINKED1&mfd_discover=1" }), secret, () => db);
+  assert.equal(linked.headers.get("x-essl-known"), "1");
+  assert.deepEqual(db.calls, ["admit", "discover:DEVICE1", "admit", "discover:LINKED1"], "no check-in, no command claim, no ingest");
+  const replayed = await signed({ target: url + "&mfd_discover=1" });
+  assert.equal((await handleTrustedAdmsRequest(replayed, secret, () => db)).status, 200);
+  assert.equal((await handleTrustedAdmsRequest(replayed, secret, () => db)).status, 403, "the same signed question cannot be replayed");
+});
+await test("the registry question is refused unless it is a plain signed GET to getrequest with the flag exactly '1'", async () => {
+  const db = database();
+  for (const query of ["&mfd_discover=", "&mfd_discover=2", "&mfd_discover=1&mfd_presence=offline", "&mfd_discover=1&mfd_mirror=1", "&mfd_discover=1&mfd_handback_check=2000000000"]) {
+    assert.equal((await handleTrustedAdmsRequest(await signed({ target: url + query }), secret, () => db)).status, 403, query);
+  }
+  assert.equal((await handleTrustedAdmsRequest(await signed({ target: url + "&mfd_discover=1", method: "POST", body: "x" }), secret, () => db)).status, 403);
+  assert.equal((await handleTrustedAdmsRequest(await signed({ target: "https://dev.myfitdesk.app/iclock/cdata?SN=DEVICE1&mfd_discover=1" }), secret, () => db)).status, 403);
+  assert.equal((await handleTrustedAdmsRequest(await signed({ target: url + "&mfd_discover=1", pin: "7" }), secret, () => db)).status, 403);
+  assert.equal((await handleTrustedAdmsRequest(new Request(url + "&mfd_discover=1"), secret, () => db)).status, 403, "unsigned");
+  assert.ok(!db.calls.some((c) => c.startsWith("discover")), "none of those reached the database");
 });
 await test("an offline report is refused unless it is a signed GET to getrequest saying exactly 'offline'", async () => {
   const db = database();

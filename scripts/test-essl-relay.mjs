@@ -2,7 +2,7 @@
 // itself, and how it fails. Request shapes are a real device's (2026-10-21).
 // Run: npm run test:essl-relay
 import assert from "node:assert/strict";
-import { relay, signal, reportDeviceOffline, resetTouchThrottle } from "../workers/essl-relay/src/index.ts";
+import { relay, signal, reportDeviceOffline, resetTouchThrottle, resetRegistryCache } from "../workers/essl-relay/src/index.ts";
 import { signRelayRequest } from "../src/features/smart-access/adms-security.ts";
 import { DeviceDesk, HEARTBEAT_MS, OFFLINE_AFTER_MS, OFFLINE_CHECK_MS, deskClient } from "../workers/essl-relay/src/desk.ts";
 
@@ -18,6 +18,10 @@ const DEVICE = "http://push.myfitdesk.app";
 const ENV = {
   UPSTREAM_ORIGIN: "https://www.myfitdesk.app/",
   ESSL_RELAY_SECRET: "test-relay-key-with-at-least-32-characters",
+  // The tests below were written for the forwarding and strict address rules; the registry question
+  // (which would add one app call per serial) is switched off here and tested on its own further down.
+  REGISTRY_CHECK: "off",
+  NETWORK_PINNING: "strict",
   DEVICE_NETWORK_ALLOWLIST: JSON.stringify(Object.fromEntries(
     [SN, "DEVICE-A", "DEVICE-B", "DEVICE-ABC", "DEVICE-5", "DEVICE-NAN", "DEVICE-0", "OTHER00000001"]
       .map((serial) => [serial, ["203.0.113.7"]]),
@@ -778,6 +782,85 @@ await test("security: missing configuration, rate limiting and limiter outages f
   assert.equal((await relay(poll(),{...ENV,DEVICE_RATE_LIMITER:{limit:async()=>{throw Error("offline");}}},upstream.impl)).status,503);
   assert.equal(upstream.calls.length,0);
 });
+// ── The registry decides, not the device's address ──
+const REGISTRY_ENV = { ...ENV, REGISTRY_CHECK: undefined, NETWORK_PINNING: undefined, DEVICE_NETWORK_ALLOWLIST: undefined };
+/** An app that knows the serial or not, answering the relay's `mfd_discover` ping like the real receiver. */
+const registryApp = (known) => fakeFetch((url) =>
+  new URL(url).searchParams.has("mfd_discover") ? new Response("OK", { status: 200, headers: { "x-essl-known": known ? "1" : "0" } }) : new Response("OK"));
+const ipv6 = "2405:201:c038:e064:ba41:d9ff:fe11:b6d9";
+
+await test("registry: an unlinked serial is offered to the admin from ANY address, gets a bare OK, and costs no desk or forwarding", async () => {
+  for (const ip of ["203.0.113.7", "223.185.46.97", ipv6, ""]) {
+    resetRegistryCache();
+    const upstream = registryApp(false); let addressed = false;
+    const env = { ...REGISTRY_ENV, DESK: { idFromName() { addressed = true; throw Error("must not run"); } } };
+    const res = await relay(deviceRequest(`/iclock/cdata.aspx?SN=NEWDEVICE001&options=all&DeviceType=acc`, { headers: { "cf-connecting-ip": ip } }), env, upstream.impl);
+    assert.equal(res.status, 200); assert.equal(await res.text(), "OK");
+    assert.equal(addressed, false, "no front desk is created for an unknown serial");
+    assert.equal(upstream.calls.length, 1, "exactly one question to the app");
+    const asked = new URL(upstream.calls[0].url);
+    assert.equal(asked.pathname, "/iclock/getrequest"); assert.equal(asked.searchParams.get("mfd_discover"), "1");
+    assert.equal(asked.searchParams.get("SN"), "NEWDEVICE001");
+    assert.equal(upstream.calls[0].init.method ?? "GET", "GET"); assert.equal(upstream.calls[0].init.body, undefined);
+    assert.ok(upstream.calls[0].init.headers["x-essl-relay-signature"], "signed");
+  }
+});
+await test("registry: the answer is remembered, so a device calling every 15 s costs one question a minute at most", async () => {
+  resetRegistryCache();
+  const upstream = registryApp(false);
+  for (let i = 0; i < 5; i++) await relay(deviceRequest(`/iclock/cdata.aspx?SN=NEWDEVICE002&options=all`), REGISTRY_ENV, upstream.impl);
+  assert.equal(upstream.calls.length, 1);
+});
+await test("registry: a linked serial is served from an address nobody listed, ipv4 or ipv6", async () => {
+  for (const ip of ["198.51.100.99", ipv6]) {
+    resetRegistryCache();
+    const upstream = registryApp(true);
+    const res = await relay(deviceRequest(`/iclock/getrequest?SN=${SN}`, { headers: { "cf-connecting-ip": ip } }), REGISTRY_ENV, upstream.impl);
+    assert.equal(res.status, 200);
+    assert.equal(upstream.calls.length, 2, "the question, then the device's own request");
+    assert.equal(new URL(upstream.calls[1].url).searchParams.has("mfd_discover"), false);
+  }
+});
+await test("registry: an app that predates the question (no answer header) is treated as linked, as before", async () => {
+  resetRegistryCache();
+  const upstream = fakeFetch();
+  await relay(deviceRequest(`/iclock/getrequest?SN=${SN}`), REGISTRY_ENV, upstream.impl);
+  assert.equal(upstream.calls.length, 2);
+});
+await test("registry: a linked serial whose gym is switched off (403) still takes the normal path", async () => {
+  resetRegistryCache();
+  const upstream = fakeFetch(() => new Response("Forbidden", { status: 403 }));
+  const res = await relay(deviceRequest(`/iclock/getrequest?SN=${SN}`), REGISTRY_ENV, upstream.impl);
+  assert.equal(res.status, 503, "answered as before: the device keeps its records");
+  assert.equal(upstream.calls.length, 2);
+});
+await test("registry: an app that cannot answer makes the device retry; a flood of new serials is limited", async () => {
+  resetRegistryCache();
+  const down = fakeFetch(() => { throw new Error("offline"); });
+  assert.equal((await relay(deviceRequest(`/iclock/getrequest?SN=${SN}`), REGISTRY_ENV, down.impl)).status, 503);
+  resetRegistryCache();
+  const busy = { ...REGISTRY_ENV, DEVICE_RATE_LIMITER: { limit: async ({ key }) => ({ success: key !== "registry-lookup" }) } };
+  const upstream = registryApp(false);
+  assert.equal((await relay(deviceRequest(`/iclock/getrequest?SN=FLOOD0001`), busy, upstream.impl)).status, 429);
+  assert.equal(upstream.calls.length, 0, "the app is not asked once the limit is hit");
+});
+await test("registry: strict address pinning is still available as an opt-in, and the registry switch turns the question off", async () => {
+  resetRegistryCache();
+  const upstream = registryApp(true);
+  const strict = { ...REGISTRY_ENV, NETWORK_PINNING: "strict", DEVICE_NETWORK_ALLOWLIST: JSON.stringify({ [SN]: ["203.0.113.7"] }) };
+  assert.equal((await relay(deviceRequest(`/iclock/getrequest?SN=${SN}`, { headers: { "cf-connecting-ip": "198.51.100.9" } }), strict, upstream.impl)).status, 403);
+  assert.equal(upstream.calls.length, 0);
+  const off = fakeFetch();
+  await relay(deviceRequest(`/iclock/getrequest?SN=${SN}`), { ...REGISTRY_ENV, REGISTRY_CHECK: "off" }, off.impl);
+  assert.equal(off.calls.length, 1, "no question when switched off");
+});
+await test("registry: a same-zone Worker subrequest is still refused", async () => {
+  resetRegistryCache();
+  const upstream = registryApp(true);
+  assert.equal((await relay(deviceRequest(`/iclock/getrequest?SN=${SN}`, { headers: { "cf-worker": "x.example" } }), REGISTRY_ENV, upstream.impl)).status, 403);
+  assert.equal(upstream.calls.length, 0);
+});
+
 await test("security: a successful upstream without explicit authorization, or a mismatched PIN, cannot install a template", async () => {
   for (const pin of [null,"other-pin"]) {
     const fd = frontDesk(); const env = DESK_ENV(fd.namespace);

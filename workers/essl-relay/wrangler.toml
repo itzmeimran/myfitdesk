@@ -29,13 +29,21 @@ namespace_id = "13301"
 simple = { limit = 240, period = 60 }
 
 [vars]
-# The /iclock receiver is on dev only until it is merged to main; switch to
-# "https://www.myfitdesk.app" then and delete the bypass secret.
-UPSTREAM_ORIGIN = "https://dev.myfitdesk.app"
-# Required secrets (missing values reject traffic): ESSL_RELAY_SECRET and DEVICE_NETWORK_ALLOWLIST.
-# The allow-list is JSON: {"LINKED_SERIAL":["203.0.113.7"]}. Store it with `wrangler secret put`.
-# Set the same ESSL_RELAY_SECRET in the dev app. Deploy migration 0133 before enabling the gate.
-# One device, two environments (prod drives, dev mirrors). Cutover, in this order:
+# Production. Dev (https://dev.myfitdesk.app) is Vercel-protected and needs VERCEL_PROTECTION_BYPASS; production does not.
+UPSTREAM_ORIGIN = "https://www.myfitdesk.app"
+# Required secret (missing value rejects traffic): ESSL_RELAY_SECRET, the same value as the app's.
+# Who may talk to the app is decided by the registry, not by the device's address: the relay asks the app
+# whether a gym has the serial (a signed ping, remembered for a minute when no, five when yes). A serial no
+# gym has is recorded in Platform Admin's unlinked-devices pool and gets a bare "OK"; a linked one is served
+# from whatever address it calls from, so a gym's changing IPv4/IPv6 address never matters.
+# Optional strict mode: NETWORK_PINNING = "strict" (below) also requires DEVICE_NETWORK_ALLOWLIST, a JSON
+# secret like {"LINKED_SERIAL":["203.0.113.7"]}. Off by default. It is not needed any more and is ignored otherwise.
+# Roll-back switch: REGISTRY_CHECK = "off" treats every serial as linked (the old behaviour, minus addresses).
+# NETWORK_PINNING = "strict"
+# REGISTRY_CHECK = "off"
+# Deploy migration 0133 and 0156 first.
+# OPTIONAL, OFF: one device shown in two environments (prod drives, dev mirrors). Not used at present.
+# To turn it on, in this order:
 #   1. dev is merged to main and prod's app has the /iclock receiver; prod Vault has essl_desk_url/secret.
 #   2. Give prod its own ESSL_RELAY_SECRET (different from dev's), then set the relay's secrets:
 #        npx wrangler secret put ESSL_RELAY_SECRET          (prod's key)
