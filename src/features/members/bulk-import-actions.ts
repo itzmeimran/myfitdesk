@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getSessionContext } from "@/core/auth/get-session-context";
+import { billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
 import { toE164 } from "@/core/phone/normalize";
 import { createMemberSchema } from "@/features/members/member-schema";
@@ -44,6 +45,17 @@ export async function bulkImportMembers(
   }
 
   const ctx = await getSessionContext();
+  const billingError = billingWriteError(ctx);
+  if (billingError) {
+    return {
+      results: rows.map((r, i) => ({
+        row: rowOffset + i,
+        ok: false,
+        name: `${r.firstName} ${r.lastName}`.trim(),
+        error: billingError,
+      })),
+    };
+  }
   if (ctx.role === "trainer") {
     return {
       results: rows.map((r, i) => ({
@@ -113,6 +125,7 @@ export async function bulkImportMembers(
  * batch or per row. */
 export async function notifyCsvImportCompleted(successCount: number, failCount: number): Promise<void> {
   const ctx = await getSessionContext();
+  if (billingWriteError(ctx)) return;
   const supabase = await createClient();
   await createNotification(supabase, {
     organizationId: ctx.organization.id,

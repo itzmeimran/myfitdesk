@@ -412,6 +412,12 @@ export async function setTeamAccessStatus(formData: FormData): Promise<void> {
   }).parse({ membershipId: formData.get("membershipId"), status: formData.get("status") });
   const ctx = await getSessionContext();
   if (ctx.role !== "owner") throw new Error("Only an owner can change team access.");
+  // Disabling access remains available as an account-security action. A
+  // lapsed gym cannot reactivate someone and resume gym activity.
+  if (parsed.status === "active") {
+    const billingError = billingWriteError(ctx);
+    if (billingError) throw new Error(billingError);
+  }
   const supabase = await createClient();
   const { data: target } = await supabase
     .from("staff_memberships")

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
+import { billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
 import { createServiceClient } from "@/core/db/service-client";
 import { checkRateLimit } from "@/core/rate-limit";
@@ -57,6 +58,8 @@ export async function createWhatsAppCreditOrder(packageId: string): Promise<Crea
   if (ctx.role !== "owner") {
     return { error: "Only an owner can buy WhatsApp credits." };
   }
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
   if (!(await checkRateLimit(`whatsapp:credits:order:${ctx.organization.id}`, 20, 10 * 60 * 1000))) {
     return { error: "Too many attempts. Wait a few minutes and try again." };
   }

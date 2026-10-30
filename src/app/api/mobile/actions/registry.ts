@@ -95,10 +95,22 @@ import { convertLead, createLead, updateLead, updateLeadStatus,markLeadLost,sche
 import { sendExpiryWatchReminder, setExpiredReminderEnabled } from "@/features/expiry-watch/actions";
 import { getReminderDashboard, getReminderTimeline, getTrackedReminder, getReminderContactStates, actOnReminder, setReminderSchedule } from "@/features/expiry-watch/tracking-actions";
 import {
+  cancelMemberEnrollment,
   cancelSmartAccessRequest,
+  getStaffAttendanceDay,
+  getStaffDeviceEnrollmentOptions,
+  getMemberEnrollmentPanelAction,
   getMemberAttendance,
+  linkDeviceIdToMember,
+  linkUnassignedEnrollmentId,
+  prepareDeviceForEnrollment,
+  requestMemberEnrollment,
   requestSmartAccess,
+  searchMembersForEnrollment,
+  setStaffEnrollment,
   setMemberEnrollment,
+  syncMemberDoorAccess,
+  unlinkStaffEnrollment,
   unlinkMemberEnrollment,
 } from "@/features/smart-access/actions";
 import {
@@ -297,6 +309,18 @@ export const MOBILE_ACTIONS: Record<string, MobileAction> = {
   "smartAccess.setEnrollment": formState(setMemberEnrollment, { error: null }),
   "smartAccess.unlinkEnrollment": args(unlinkMemberEnrollment),
   "smartAccess.getMemberAttendance": args(getMemberAttendance),
+  "smartAccess.getEnrollmentPanel": args(getMemberEnrollmentPanelAction),
+  "smartAccess.requestEnrollment": args(requestMemberEnrollment),
+  "smartAccess.cancelEnrollment": args(cancelMemberEnrollment),
+  "smartAccess.prepareDevice": args(prepareDeviceForEnrollment),
+  "smartAccess.linkDeviceId": args(linkDeviceIdToMember),
+  "smartAccess.searchMembersForEnrollment": args(searchMembersForEnrollment),
+  "smartAccess.linkUnassignedEnrollmentId": args(linkUnassignedEnrollmentId),
+  "smartAccess.syncDoorAccess": args(syncMemberDoorAccess),
+  "smartAccess.setStaffEnrollment": formState(setStaffEnrollment, { error: null }),
+  "smartAccess.unlinkStaffEnrollment": args(unlinkStaffEnrollment),
+  "smartAccess.getStaffAttendanceDay": args(getStaffAttendanceDay),
+  "smartAccess.getStaffDeviceEnrollmentOptions": args(getStaffDeviceEnrollmentOptions),
   // Roles
   "staff.invite": formState(inviteStaff, { error: null }),
   "staff.revokeInvitation": form(revokeInvitation),

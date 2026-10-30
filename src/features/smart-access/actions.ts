@@ -34,6 +34,8 @@ export async function requestSmartAccess(
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Check the note." };
   const ctx = await getSessionContext();
   if (ctx.role !== "owner") return { error: "Only the gym owner can request Smart Access." };
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
   const supabase = await createClient();
   const { error } = await supabase.rpc("request_smart_access", { p_org: ctx.organization.id, p_note: parsed.data || null });
   if (error) return { error: "Couldn't send your request. Please try again." };
@@ -321,8 +323,6 @@ export async function prepareDeviceForEnrollment(deviceId: string): Promise<void
   await supabase.rpc("prepare_device_for_enrollment", { p_device_id: deviceId });
 }
 
-/** Keep a renewal's read-only device inventory warm while its payment form is open.
- * Dispatch still requires its own counted, current inventory and identity checks. */
 /**
  * Starts reading the door device's users for a member who has just been saved, while their
  * membership and payment are still being written. The read takes a few seconds and has to be
@@ -343,6 +343,8 @@ export async function prepareDeviceForNewMember(memberId: string): Promise<void>
   );
 }
 
+/** Keep a renewal's read-only device inventory warm while its payment form is open.
+ * Dispatch still requires its own counted, current inventory and identity checks. */
 export async function prepareMemberDevicesForRenewal(memberId: string): Promise<void> {
   if (!z.string().uuid().safeParse(memberId).success) return;
   const ctx = await getSessionContext();

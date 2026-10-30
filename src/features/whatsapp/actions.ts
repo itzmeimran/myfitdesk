@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
+import { billingWriteError } from "@/core/auth/billing-guard";
 import { createClient } from "@/core/db/server-client";
 import { getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
 import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
@@ -355,6 +356,10 @@ export async function setWhatsAppAutomationPreference(
 
   const supabase = await createClient();
   const turningOn = typeof value === "boolean" ? value : true;
+  // An expired gym may still turn automation off, but it cannot enable or
+  // reconfigure future member-facing activity until the package is renewed.
+  const billingError = billingWriteError(ctx);
+  if (billingError && turningOn) return { error: billingError };
 
   if (turningOn) {
     try {

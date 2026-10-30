@@ -48,6 +48,14 @@ export default async function NewMemberPage({
     );
   }
 
+  if (!ctx.billing.canWrite) {
+    return (
+      <div className="px-4 py-10">
+        <EmptyState title="Subscription expired" body="Renew under Settings → Billing before adding another member." />
+      </div>
+    );
+  }
+
   const supabase = await createClient();
   const [plans, staff, smartAccess] = await withTransientRetry(
     supabase,

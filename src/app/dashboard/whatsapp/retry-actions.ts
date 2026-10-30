@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
+import { billingWriteError } from "@/core/auth/billing-guard";
 import { createServiceClient } from "@/core/db/service-client";
 import { checkRateLimit } from "@/core/rate-limit";
 import { dispatchQueuedWhatsAppMessage, drainWhatsAppQueue, type DrainQueueSummary, type QueuedMessageRow } from "@/features/whatsapp/queue";
@@ -41,6 +42,8 @@ export async function retryWhatsAppMessage(messageId: string): Promise<RetryWhat
 
   const ctx = await getSessionContext();
   if (ctx.role !== "owner") return { error: "Only an owner can retry a WhatsApp message." };
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
 
   if (!(await checkRateLimit(`whatsapp:retry:${ctx.organization.id}`, 20, 10 * 60 * 1000))) {
     return { error: "Too many retry attempts. Wait a few minutes and try again." };

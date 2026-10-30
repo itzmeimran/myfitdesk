@@ -193,7 +193,7 @@ export default async function MembersPage({
   const expiringWithin7 = allMembers.filter((m) => m.status === "Expiring").length;
   const expiredCount = allMembers.filter((m) => m.status === "Expired").length;
   const frozenCount = allMembers.filter((m) => m.status === "Frozen").length;
-  const canManageMembers = ctx.role !== "trainer";
+  const canManageMembers = ctx.role !== "trainer" && ctx.billing.canWrite;
 
   return (
     <div className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-8">
