@@ -19,7 +19,7 @@ await db.query('insert into organizations values($1),($2)',[orgA,orgB]);
 await db.query('insert into owner_whatsapp_automation_settings(organization_id) values($1)',[orgA]);
 assert.equal((await db.query('select saas_receipts_enabled from owner_whatsapp_automation_settings')).rows[0].saas_receipts_enabled,false);
 const receiptJob=JSON.stringify([{organization_id:orgA,recipient_user_id:owner,phone_number_e164:'+919876543210',
-  template_name:'saas_subscription_receipt',notification_type:'saas_subscription_receipt',scheduled_for:new Date().toISOString(),
+  template_name:'platform_purchase_confirmation',notification_type:'saas_subscription_receipt',scheduled_for:new Date().toISOString(),
   idempotency_key:'saas_receipt:payment-test',payload:{platformPaymentId:'payment-test'},deep_link:'https://dev.myfitdesk.app/dashboard/billing',
   web_fallback_url:'https://dev.myfitdesk.app/dashboard/billing'}]);
 assert.equal((await db.query('select enqueue_owner_whatsapp_notifications($1) n',[receiptJob])).rows[0].n,1);

@@ -1199,7 +1199,7 @@ export type Database = {
           credits_used: number;
           failed_meta_message_ids: string[];
           payload: Record<string, unknown> | null;
-          origin: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "auto_invoice" | "owner_notification" | "webhook_inbound";
+          origin: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "auto_invoice" | "auto_welcome" | "owner_notification" | "webhook_inbound";
           reminder_due_date: string | null;
           reminder_offset_days: number | null;
           subscription_id: string | null;
@@ -1248,7 +1248,7 @@ export type Database = {
           credits_used?: number;
           failed_meta_message_ids?: string[];
           payload?: Record<string, unknown> | null;
-          origin?: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "auto_invoice" | "owner_notification" | "webhook_inbound";
+          origin?: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "auto_invoice" | "auto_welcome" | "owner_notification" | "webhook_inbound";
           reminder_due_date?: string | null;
           reminder_offset_days?: number | null;
           subscription_id?: string | null;

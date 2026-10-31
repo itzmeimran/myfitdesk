@@ -128,6 +128,33 @@ export function resolveTemplatePayload(
   input: { variables: string[]; namedVariables?: Record<string, string>; category?: WhatsAppMessageCategory },
 ): ResolvedTemplatePayload {
   if (sender.mode === "own_waba") {
+    // The new welcome contract is explicitly NAMED on every WABA. Keep all
+    // historical gym-owned templates positional, but do not downgrade these
+    // six named values to {{1}}..{{6}} for a connected gym sender.
+    if (templateKey === "welcome_member" && input.namedVariables) {
+      const required = [
+        "member_name",
+        "gym_name",
+        "member_id",
+        "plan_name",
+        "date_of_joining",
+        "expiry_date",
+      ] as const;
+      const missing = required.filter((name) => !input.namedVariables?.[name]);
+      if (missing.length > 0) {
+        return { ok: false, error: `This message is missing required values: ${missing.join(", ")}.` };
+      }
+      const templateDef = WHATSAPP_TEMPLATES[templateKey];
+      return {
+        ok: true,
+        metaTemplateName: templateDef.name,
+        metaLanguage: templateDef.language,
+        category: templateDef.category,
+        parameterFormat: "named",
+        positionalValues: null,
+        namedValues: Object.fromEntries(required.map((name) => [name, input.namedVariables![name]])),
+      };
+    }
     let variables: string[];
     try {
       variables = resolveTemplateVariables(templateKey, input.variables);

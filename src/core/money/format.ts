@@ -39,3 +39,15 @@ export function formatMinorTrimmed(minor: number, currency = "INR"): string {
     maximumFractionDigits: EXPONENT,
   }).format(minor / 10 ** EXPONENT);
 }
+
+/** Formats a stored minor-unit amount as the nearest whole major unit.
+ * Subscription pricing uses this display so paise never leak into package
+ * cards, monthly equivalents or billing summaries. */
+export function formatMinorRounded(minor: number, currency = "INR"): string {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(Math.round(minor / 10 ** EXPONENT));
+}

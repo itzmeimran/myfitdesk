@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { isMissingColumnError, isMissingFunctionError, isMissingTableError } from "@/core/db/missing-table";
 import { scheduleWhatsAppCreditReceipt } from "@/features/whatsapp/credit-receipt";
+import { enqueueWhatsAppCreditPurchaseConfirmation } from "@/features/owner-notifications/saas-receipts";
 
 export type WhatsAppMessageCategory = "utility" | "marketing" | "authentication";
 
@@ -300,6 +301,13 @@ export async function settleWhatsAppCreditPurchase(
       .select("status")
       .eq("id", input.purchaseId)
       .maybeSingle();
+    if (existing?.status === "succeeded") {
+      // Replays may repair a transient outbox failure, while the receipt and
+      // owner-message claims keep both effects at-most-once.
+      await scheduleWhatsAppCreditReceipt(supabase, input.purchaseId, null);
+      await enqueueWhatsAppCreditPurchaseConfirmation(supabase, input.purchaseId);
+      return { outcome: "already_settled" };
+    }
     return existing ? { outcome: "already_settled" } : { outcome: "not_found" };
   }
 
@@ -307,6 +315,7 @@ export async function settleWhatsAppCreditPurchase(
   // after the response, claimed at-most-once, and it never throws — see
   // credit-receipt.ts.
   await scheduleWhatsAppCreditReceipt(supabase, input.purchaseId, row.balance ?? null);
+  await enqueueWhatsAppCreditPurchaseConfirmation(supabase, input.purchaseId);
 
   return { outcome: "settled", balance: row.balance ?? 0, credits: row.credits ?? 0 };
 }

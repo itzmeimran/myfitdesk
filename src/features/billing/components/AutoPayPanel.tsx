@@ -7,7 +7,7 @@ import { Sheet } from "@/components/Sheet";
 import { Select } from "@/components/Select";
 import { useToast } from "@/components/Toast";
 import { PaymentProcessingOverlay } from "@/components/PaymentProcessingOverlay";
-import { formatMinor } from "@/core/money/format";
+import { formatMinorRounded } from "@/core/money/format";
 import { loadCheckoutScript, type CheckoutResponse } from "@/features/payment-gateway/checkout-script";
 import { createAutoPay, verifyAutoPayAuthorization, cancelAutoPay, refreshAutoPayStatus, setSaasWhatsAppReceipts } from "@/app/dashboard/billing/autopay-actions";
 import { Toggle } from "@/components/Toggle";
@@ -76,7 +76,7 @@ export function AutoPayPanel({ view, timeZone }: { view: AutoPayView; timeZone: 
     </div>
     <p className="text-[12px] leading-relaxed text-mute">Authorize once and your MyFitDesk subscription will renew automatically. You can cancel AutoPay from your subscription settings.</p>
     {priceChange ? <div role="status" className="border-[1.5px] border-accent bg-accent/8 p-3 text-[12px] text-accent">
-      <p className="font-bold">Your renewal price is now {formatMinor(priceChange.amountMinor, priceChange.currency)} from {fmt(priceChange.effectiveAt)}.</p>
+      <p className="font-bold">Your renewal price is now {formatMinorRounded(priceChange.amountMinor, priceChange.currency)} from {fmt(priceChange.effectiveAt)}.</p>
       <p className="mt-1">Your current paid access is unchanged. {priceChange.status === "pending_cancel"
         ? "We are stopping your previous AutoPay mandate. Refresh status to continue."
         : priceChange.status === "review_required" ? "A debit from your previous mandate needs refund/reconciliation. Contact support before paying again."
@@ -86,10 +86,10 @@ export function AutoPayPanel({ view, timeZone }: { view: AutoPayView; timeZone: 
     {sub?.id ? <dl className="grid gap-3 text-[12px] sm:grid-cols-3">
       {sub.name ? <div><dt className="text-mute">Plan</dt><dd className="font-bold">{sub.name}</dd></div> : null}
       <div><dt className="text-mute">AutoPay</dt><dd className="font-bold">{priceChange?.status === "pending_cancel" ? "Stopping previous mandate" : priceChange?.status === "review_required" ? "Requires reconciliation" : priceChange ? "Authorization required" : sub.enabled ? "Enabled" : sub.cancelAtEnd ? "Cancellation scheduled" : sub.status === "created" ? "Awaiting authorization" : "Disabled"}</dd></div>
-      {sub.amountMinor !== null && sub.period ? <div><dt className="text-mute">Billing</dt><dd className="font-bold">{formatMinor(sub.amountMinor, sub.currency)} / {sub.period}</dd></div> : null}
+      {sub.amountMinor !== null && sub.period ? <div><dt className="text-mute">Billing</dt><dd className="font-bold">{formatMinorRounded(sub.amountMinor, sub.currency)} / {sub.period}</dd></div> : null}
       {recurringMethodLabel(sub.method) ? <div><dt className="text-mute">Payment method</dt><dd className="font-bold">{recurringMethodLabel(sub.method)}</dd></div> : null}
       {sub.currentStart ? <div><dt className="text-mute">Current access period</dt><dd className="font-bold">{fmt(sub.currentStart)} – {fmt(sub.currentEnd)}</dd></div> : null}
-      {!priceChange && sub.nextBillingAt && sub.amountMinor !== null ? <div><dt className="text-mute">Next payment</dt><dd className="font-bold">{formatMinor(sub.amountMinor, sub.currency)} on {fmt(sub.nextBillingAt)}</dd></div> : null}
+      {!priceChange && sub.nextBillingAt && sub.amountMinor !== null ? <div><dt className="text-mute">Next payment</dt><dd className="font-bold">{formatMinorRounded(sub.amountMinor, sub.currency)} on {fmt(sub.nextBillingAt)}</dd></div> : null}
     </dl> : null}
     {attention ? <p className="border-[1.5px] border-accent bg-accent/8 p-3 text-[12px] text-accent">Your automatic subscription payment could not be completed. Razorpay manages retries. To make a manual payment, cancel AutoPay immediately and refresh status first; any unresolved charge must be reconciled before checkout.</p> : null}
     {sub?.setupPending ? <p className="text-[12px] text-mute">Mandate setup is saved. Resume authorization with Enable AutoPay, or refresh status if a previous request was interrupted.</p> : null}
@@ -98,9 +98,9 @@ export function AutoPayPanel({ view, timeZone }: { view: AutoPayView; timeZone: 
         <span>Plan and billing cycle</span>
         <Select aria-label="Plan and billing cycle" value={selected} disabled={busy} onChange={setSelected}
           className="font-medium" options={view.choices.map((c) => ({ value: c.id,
-            label: `${c.name} — ${formatMinor(c.amountMinor, c.currency)} / ${c.period}` }))} />
+            label: `${c.name} — ${formatMinorRounded(c.amountMinor, c.currency)} / ${c.period}` }))} />
       </div>
-      <p className="text-[12px] text-mute">{formatMinor(choice.amountMinor, choice.currency)} will be automatically charged on {firstAt} and then every {choice.period} until cancelled, for up to {choice.totalCount} billing cycles. Razorpay may require a small mandate authentication transaction; this does not buy a subscription period.</p>
+      <p className="text-[12px] text-mute">{formatMinorRounded(choice.amountMinor, choice.currency)} will be automatically charged on {firstAt} and then every {choice.period} until cancelled, for up to {choice.totalCount} billing cycles. Razorpay may require a small mandate authentication transaction; this does not buy a subscription period.</p>
       <Button variant="primary" icon={ConnectIcon} onClick={() => void enable()} pending={busy} pendingLabel="Opening Checkout…">Enable AutoPay</Button>
     </> : !sub?.id && view.choices.length === 0 ? <p className="text-[12px] text-mute">AutoPay is not available for the current catalogue yet. Manual subscription payments remain available below.</p> : null}
     <div className="flex flex-wrap gap-2">

@@ -7,6 +7,7 @@ import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { sendEmail } from "@/features/email/email.service";
 import { membershipCreatedEmail, gymContactInfoFromOrg } from "@/features/email/templates";
 import { createNotification } from "@/features/notifications/create-notification";
+import { enqueueFirstMembershipWelcome } from "@/features/whatsapp/member-welcome";
 
 type OrganizationContactRow = Parameters<typeof gymContactInfoFromOrg>[0];
 
@@ -85,6 +86,16 @@ export async function recordMembershipCreated(
       } catch (error) {
         console.error("membership notification failed:", error);
       }
+    }
+
+    const welcome = await enqueueFirstMembershipWelcome(supabase, {
+      organizationId,
+      gymName,
+      memberId,
+      subscriptionId: input.subscriptionId,
+    });
+    if (welcome.outcome === "failed") {
+      console.error("member WhatsApp welcome enqueue failed:", welcome.error);
     }
 
     const { data: member } = await supabase

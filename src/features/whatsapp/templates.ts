@@ -71,14 +71,14 @@ export type WhatsAppTemplateDefinition = {
 
 export const WHATSAPP_TEMPLATES: Record<WhatsAppTemplateKey, WhatsAppTemplateDefinition> = {
   welcome_member: {
-    name: "welcome_member",
+    name: "gym_member_welcome",
     language: "en",
-    variableCount: 2,
-    description: "Sent when a new member joins.",
+    variableCount: 6,
+    description: "Sent once, after a member's first membership is confirmed.",
     category: "utility",
     approval: "assumed_approved",
-    usedBy: [],
-    sample: "Hi {{1}}, welcome to {{2}}! We're glad to have you.",
+    usedBy: ["First confirmed membership"],
+    sample: "Hi {{member_name}}, welcome to {{gym_name}}! Member ID: {{member_id}} · Plan: {{plan_name}} · Joined: {{date_of_joining}} · Expires: {{expiry_date}}.",
   },
   membership_renewal: {
     name: "membership_renewal",

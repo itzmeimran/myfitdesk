@@ -2,8 +2,7 @@
 
 import { CalendarIcon, ConfirmIcon } from "@/core/ui/icons";
 import { Button } from "@/components/Button";
-import { useMemo, useState } from "react";
-import { formatMinor } from "@/core/money/format";
+import { formatMinorRounded } from "@/core/money/format";
 import type { PlanWithCycles } from "@/features/billing/queries";
 import { PlanCheckoutButton } from "@/features/billing/components/PlanCheckoutButton";
 import {
@@ -28,10 +27,8 @@ import {
  *
  * Each plan can offer a different set of billing cycles (a "Business" plan
  * might have Monthly/Quarterly/Annual while a "Studio" plan only has
- * Monthly/Annual) — the shared selection is the union of every label seen
- * across all plans, and a plan that doesn't have the selected cycle falls
- * back to its first one, mirroring PackagePicker's own `tier.monthly ??
- * tier.yearly` fallback for the same situation.
+ * Monthly/Annual). Each card owns its selection so owners can compare
+ * different durations side by side.
  */
 export function PlanPicker({
   plans,
@@ -46,18 +43,6 @@ export function PlanPicker({
   canRenewCurrent?: boolean;
   mode?: "billing" | "onboarding";
 }) {
-  const periods = useMemo(() => {
-    const seen: string[] = [];
-    for (const p of plans) {
-      for (const c of p.cycles) {
-        if (!seen.includes(c.billingPeriod)) seen.push(c.billingPeriod);
-      }
-    }
-    return seen;
-  }, [plans]);
-
-  const [period, setPeriod] = useState<string | null>(periods[0] ?? null);
-
   // Middle plan is "Recommended" — same good/better/best convention as
   // PackagePicker, computed by position so it still makes sense as plans
   // are added or removed, and skipped entirely for a lone plan.
@@ -108,7 +93,7 @@ export function PlanPicker({
               mode === "onboarding"
                 ? // Payment happens immediately here too — see PackagePicker's
                   // identical reasoning.
-                  `Subscribe for ${formatMinor(effectiveTotalMinor, cycle.currency)}`
+                  `Subscribe for ${formatMinorRounded(effectiveTotalMinor, cycle.currency)}`
                 : isCurrent
                   ? `Renew ${cycle.billingPeriod}`
                   : currentPackageId
@@ -136,7 +121,7 @@ export function PlanPicker({
 
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
-      <PricingGrid cards={cards} period={period} onPeriodChange={setPeriod} />
+      <PricingGrid cards={cards} />
     </div>
   );
 }

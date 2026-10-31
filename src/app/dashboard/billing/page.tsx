@@ -7,7 +7,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
-import { formatMinor } from "@/core/money/format";
+import { formatMinorRounded } from "@/core/money/format";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { DownloadIcon, SubscriptionIcon } from "@/core/ui/icons";
 import type { BillingAccess } from "@/features/billing/access";
@@ -207,7 +207,7 @@ function BillingHistory({
         <dl className="flex shrink-0 gap-5 text-right">
           <div>
             <dt className="text-[9.5px] font-bold uppercase tracking-[0.1em] text-mute">Total paid</dt>
-            <dd className="mt-0.5 text-[12.5px] font-bold text-ink">{formatMinor(totalPaidMinor, totalPaidCurrency)}</dd>
+            <dd className="mt-0.5 text-[12.5px] font-bold text-ink">{formatMinorRounded(totalPaidMinor, totalPaidCurrency)}</dd>
           </div>
           <div className="hidden sm:block">
             <dt className="text-[9.5px] font-bold uppercase tracking-[0.1em] text-mute">Invoices</dt>
@@ -251,7 +251,7 @@ function BillingHistory({
                         </span>
                       ) : null}
                     </span>
-                    <span className="font-bold tabular-nums">{formatMinor(entry.amountMinor, entry.currency)}</span>
+                    <span className="font-bold tabular-nums">{formatMinorRounded(entry.amountMinor, entry.currency)}</span>
                     <span><StatusBadge label={status.label} tone={status.tone} /></span>
                     <span className="text-right">
                       {entry.invoiceNumber && entry.status === "succeeded" ? (
@@ -282,7 +282,7 @@ function BillingHistory({
                       <StatusBadge label={status.label} tone={status.tone} />
                     </div>
                     <div className="mt-3 flex min-h-7 items-center justify-between gap-3 border-t border-line pt-2.5">
-                      <span className="text-[14px] font-bold tabular-nums text-ink">{formatMinor(entry.amountMinor, entry.currency)}</span>
+                      <span className="text-[14px] font-bold tabular-nums text-ink">{formatMinorRounded(entry.amountMinor, entry.currency)}</span>
                       {entry.invoiceNumber && entry.status === "succeeded" ? (
                         <a href={invoiceHref} className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-ink underline decoration-line underline-offset-4 hover:decoration-ink">
                           <DownloadIcon size={13} aria-hidden /> Invoice
@@ -450,7 +450,7 @@ export default async function BillingPage({
             <>
               {currentPriceMinor !== null ? (
                 <p className="mt-2 text-[16px] font-bold text-ink">
-                  {formatMinor(currentPriceMinor, currentCurrency)} / {periodNoun(subscription?.packageBillingPeriod ?? null)}
+                  {formatMinorRounded(currentPriceMinor, currentCurrency)} / {periodNoun(subscription?.packageBillingPeriod ?? null)}
                 </p>
               ) : null}
               <p className="mt-1 text-[12px] text-mute">
@@ -499,7 +499,7 @@ export default async function BillingPage({
             </div>
             {pending.priceMinor !== null ? (
               <p className="mt-2 text-[16px] font-bold text-ink">
-                {formatMinor(pending.priceMinor, pending.currency ?? ctx.organization.default_currency)} / {periodNoun(pending.billingPeriod)}
+                {formatMinorRounded(pending.priceMinor, pending.currency ?? ctx.organization.default_currency)} / {periodNoun(pending.billingPeriod)}
               </p>
             ) : null}
             <dl className="mt-3 grid border-t border-line sm:grid-cols-2 sm:divide-x sm:divide-line">

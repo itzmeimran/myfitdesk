@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { formatMinorTrimmed } from "@/core/money/format";
+import { formatMinorRounded } from "@/core/money/format";
 
 /**
  * The shared pricing-card system behind both subscription pickers —
@@ -14,8 +14,8 @@ import { formatMinorTrimmed } from "@/core/money/format";
  *
  * The billing-period tabs live INSIDE each card and the card leads with the
  * billed total (design "2a — toggle inside, total first"). The selected
- * period is still shared state owned by the picker, so choosing "Quarterly"
- * on one card switches every card in step.
+ * period is local to each card, so comparing one package at a different
+ * duration never changes the other packages.
  *
  * The grid layout is driven by HOW MANY cards there are, which is the whole
  * point: the catalogue genuinely varies between one, two and three-or-more
@@ -98,14 +98,14 @@ export function derivePriceDisplay({
   breakdownLabel: string;
   savingsLabel: string | null;
 } {
-  const priceLabel = formatMinorTrimmed(effectiveTotalMinor, currency);
+  const priceLabel = formatMinorRounded(effectiveTotalMinor, currency);
   const months = durationDays > 0 ? Math.round(durationDays / 30) : 1;
 
   let breakdownLabel: string;
   if (months <= 1) {
     breakdownLabel = `per ${fallbackPeriodLabel} · ${durationDays} days`;
   } else {
-    const monthly = formatMinorTrimmed(Math.round(effectiveTotalMinor / months), currency);
+    const monthly = formatMinorRounded(Math.round(effectiveTotalMinor / months), currency);
     const billed = months === 12 ? "billed yearly" : `billed every ${months} months`;
     breakdownLabel = `${monthly}/mo · ${billed}`;
   }
@@ -116,9 +116,9 @@ export function derivePriceDisplay({
   if (regularTotalMinor != null && regularTotalMinor > effectiveTotalMinor) {
     const savedMinor = regularTotalMinor - effectiveTotalMinor;
     const percent = Math.round((savedMinor / regularTotalMinor) * 100);
-    strikePriceLabel = formatMinorTrimmed(regularTotalMinor, currency);
+    strikePriceLabel = formatMinorRounded(regularTotalMinor, currency);
     if (percent >= 1) badgeLabel = `${percent}% OFF`;
-    savingsLabel = `You save ${formatMinorTrimmed(savedMinor, currency)} ${months > 1 ? "vs monthly" : "with this offer"}`;
+    savingsLabel = `You save ${formatMinorRounded(savedMinor, currency)} ${months > 1 ? "vs monthly" : "with this offer"}`;
   }
 
   return { priceLabel, strikePriceLabel, badgeLabel, breakdownLabel, savingsLabel };
@@ -286,13 +286,10 @@ export function PeriodTabs({
 
 export function PricingCard({
   data,
-  period,
-  onPeriodChange,
 }: {
   data: PricingCardData;
-  period: string | null;
-  onPeriodChange: (value: string) => void;
 }) {
+  const [period, setPeriod] = useState<string | null>(data.options[0]?.value ?? null);
   const f = data.isFeatured;
   const selected = data.options.find((o) => o.value === period) ?? data.options[0];
   if (!selected) return null;
@@ -359,7 +356,7 @@ export function PricingCard({
         <PeriodTabs
           options={data.options.map((o) => ({ value: o.value, label: o.label }))}
           value={selected.value}
-          onChange={onPeriodChange}
+          onChange={setPeriod}
           onInk={f}
         />
 
@@ -409,17 +406,13 @@ export function PricingCard({
 
 export function PricingGrid({
   cards,
-  period,
-  onPeriodChange,
 }: {
   cards: PricingCardData[];
-  period: string | null;
-  onPeriodChange: (value: string) => void;
 }) {
   return (
     <div className={pricingGridClass(cards.length)}>
       {cards.map((card) => (
-        <PricingCard key={card.key} data={card} period={period} onPeriodChange={onPeriodChange} />
+        <PricingCard key={card.key} data={card} />
       ))}
     </div>
   );

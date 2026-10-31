@@ -2,8 +2,6 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { formatMinor } from "@/core/money/format";
-import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
-import { getWhatsAppCreditRate, getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
 import {
   dispatchQueuedWhatsAppMessage,
   enqueueAutoInvoice,
@@ -12,7 +10,17 @@ import {
 } from "@/features/whatsapp/queue";
 import { getInvoiceAutomationEnabled } from "@/features/whatsapp/queries";
 import { WHATSAPP_TEMPLATES } from "@/features/whatsapp/templates";
-import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
+import {
+  resolveAutoNotificationState,
+  type AutoNotificationBlockedReason,
+  type AutoNotificationState,
+} from "@/features/whatsapp/auto-notification-state";
+
+export {
+  resolveAutoNotificationState,
+  type AutoNotificationBlockedReason,
+  type AutoNotificationState,
+} from "@/features/whatsapp/auto-notification-state";
 
 /**
  * "Is this gym set up to have MyFitDesk send WhatsApp on its behalf, without
@@ -39,88 +47,6 @@ import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolut
  * visible consequence is the manual Share receipt button staying put, which
  * is the pre-0069 behaviour and harms nothing.
  */
-export type AutoNotificationState =
-  | {
-      enabled: true;
-      creditBalance: number;
-      expiryRemindersEnabled: boolean;
-      reminderDays: number;
-      /** The receipt sub-switch (whatsapp_integrations.receipt_enabled). The
-       * master being on is necessary but no longer sufficient for an automatic
-       * receipt — see sendAutoPaymentReceipt and the Share-button gate. */
-      receiptsEnabled: boolean;
-    }
-  | { enabled: false; reason: AutoNotificationBlockedReason };
-
-export type AutoNotificationBlockedReason =
-  /** No connected WhatsApp Business number for this gym. */
-  | "not_connected"
-  /** Connected, but the gym has not switched Auto Notifications on. */
-  | "disabled"
-  /** Switched on, but the balance can't cover even one message. */
-  | "no_credits"
-  /** The feature isn't available on this deployment (migration not applied,
-   * or the read failed) — treated as off rather than assumed on. */
-  | "unavailable";
-
-export async function resolveAutoNotificationState(
-  supabase: SupabaseClient<Database>,
-  organizationId: string,
-): Promise<AutoNotificationState> {
-  // MyFitDesk's managed sender counts as "connected" for this purpose too —
-  // a gym that never completed Embedded Signup can still turn Auto
-  // Notifications on once it has configured reminder settings (see
-  // updateWhatsAppReminderSettings's upsert). Reusing resolveWhatsAppSender
-  // is what keeps this decision identical to what the actual send path will
-  // do — this function is presentation only, per its own doc comment above.
-  const sender = await resolveWhatsAppSender(supabase, organizationId);
-  if (sender.mode === "none") return { enabled: false, reason: "not_connected" };
-
-  let { data: integration, error } = await supabase
-    .from("whatsapp_integrations")
-    .select("auto_notifications_enabled, expiry_reminder_enabled, expiry_reminder_days, receipt_enabled")
-    .eq("organization_id", organizationId)
-    .maybeSingle();
-  if (error && isMissingColumnError(error)) {
-    // receipt_enabled arrived after the other three: a deployment that hasn't
-    // applied that migration keeps the old behaviour (receipts follow the
-    // master switch) instead of resolving to "unavailable" and silently
-    // switching off reminders that were working.
-    const legacy = await supabase
-      .from("whatsapp_integrations")
-      .select("auto_notifications_enabled, expiry_reminder_enabled, expiry_reminder_days")
-      .eq("organization_id", organizationId)
-      .maybeSingle();
-    error = legacy.error;
-    integration = legacy.data ? { ...legacy.data, receipt_enabled: true } : null;
-  }
-
-  if (error) {
-    if (isMissingTableError(error) || isMissingColumnError(error)) return { enabled: false, reason: "unavailable" };
-    return { enabled: false, reason: "unavailable" };
-  }
-  // A sender resolved (own WABA or managed) but this org has never saved
-  // reminder settings at all — nothing to read, so default to "disabled"
-  // rather than assuming on.
-  if (!integration || !integration.auto_notifications_enabled) return { enabled: false, reason: "disabled" };
-
-  // "> 0" is not the right test: a marketing message costs 3, so a balance of
-  // 1 is zero deliverable messages for it. Compare against the real rate.
-  const [{ balance }, rate] = await Promise.all([
-    getWhatsAppCreditSummary(supabase, organizationId),
-    getWhatsAppCreditRate(supabase, "utility"),
-  ]);
-  if (balance < rate) return { enabled: false, reason: "no_credits" };
-
-  return {
-    enabled: true,
-    creditBalance: balance,
-    expiryRemindersEnabled: integration.expiry_reminder_enabled,
-    reminderDays: integration.expiry_reminder_days,
-    receiptsEnabled: integration.receipt_enabled ?? true,
-  };
-}
-
 export type AutoReceiptOutcome =
   | { outcome: "sent"; messageId: string }
   | { outcome: "queued" }

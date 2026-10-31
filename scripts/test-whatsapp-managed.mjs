@@ -193,7 +193,10 @@ await test("4: every managed template is approved, and the production mappings h
   // mappings with confirmed internal counterparts and parameter names.
   assert.equal(MANAGED_TEMPLATE_CATALOG.every((m) => m.status === "approved"), true);
   const withInternalKey = MANAGED_TEMPLATE_CATALOG.filter((m) => m.internalKey !== null);
-  assert.equal(withInternalKey.length, 5);
+  assert.equal(withInternalKey.length, 6);
+  const welcome = findManagedMappingForInternalKey("welcome_member");
+  assert.equal(welcome.metaTemplateName, "gym_member_welcome");
+  assert.deepEqual(welcome.namedParameters, ["member_name", "gym_name", "member_id", "plan_name", "date_of_joining", "expiry_date"]);
   const expiry = findManagedMappingForInternalKey("membership_expiry");
   assert.equal(expiry.metaTemplateName, "membership_expiry_reminder");
   assert.deepEqual(expiry.namedParameters, ["name", "plan_name", "gym_name", "date", "contact_gym_name"]);
@@ -230,7 +233,7 @@ await test("5: every mapping without a real internal key is genuinely unsendable
   // structural guarantee that keeps "approved" from being reachable by an
   // actual send: findManagedMappingForInternalKey only ever returns a
   // mapping whose internalKey is non-null.
-  for (const key of ["welcome_member", "membership_renewal", "membership_due", "payment_reminder"]) {
+  for (const key of ["membership_renewal", "membership_due", "payment_reminder"]) {
     const found = findManagedMappingForInternalKey(key);
     assert.equal(found, null, key);
   }
@@ -462,6 +465,27 @@ await test("12: MANAGED payload missing one required named key names it", async 
   });
   assert.equal(result.ok, false);
   assert.match(result.error, /contact_gym_name/);
+});
+
+await test("12b: member welcome keeps the exact named contract on managed and gym-owned WABAs", async () => {
+  const namedVariables = {
+    member_name: "Priya Shah",
+    gym_name: "Iron Yard",
+    member_id: "GYM-101",
+    plan_name: "Gold Monthly",
+    date_of_joining: "31 Oct 2026",
+    expiry_date: "30 Nov 2026",
+  };
+  for (const sender of [
+    { mode: "managed", phoneNumberId: "managed-phone-1", accessToken: "managed-token-1", wabaId: "managed-waba-1" },
+    { mode: "own_waba", phoneNumberId: "own-phone-1", accessToken: "own-token", wabaId: "own-waba-1" },
+  ]) {
+    const result = resolveTemplatePayload("welcome_member", sender, { variables: [], namedVariables });
+    assert.equal(result.ok, true);
+    assert.equal(result.metaTemplateName, "gym_member_welcome");
+    assert.equal(result.parameterFormat, "named");
+    assert.deepEqual(result.namedValues, namedVariables);
+  }
 });
 
 // ── dispatchQueuedWhatsAppMessage, end to end against the fake backends ────

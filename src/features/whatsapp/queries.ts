@@ -99,7 +99,7 @@ export type WhatsAppMessageRow = {
   templateName: string | null;
   category: "utility" | "marketing" | "authentication";
   status: "queued" | "processing" | "sent" | "delivered" | "read" | "failed" | "skipped";
-  origin: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "auto_invoice" | "owner_notification" | "webhook_inbound";
+  origin: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "auto_invoice" | "auto_welcome" | "owner_notification" | "webhook_inbound";
   recipientRole: string | null;
   notificationType: string | null;
   createdAt: string;

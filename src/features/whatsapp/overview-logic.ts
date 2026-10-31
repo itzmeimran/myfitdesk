@@ -276,6 +276,7 @@ export const CREDIT_USAGE_LABEL: Record<string, string> = {
   cron_reminder: "Expiry reminders",
   auto_receipt: "Payment receipts",
   auto_invoice: "Product invoices",
+  auto_welcome: "Member welcomes",
   bulk: "Broadcasts",
   single: "Manual messages",
   owner_notification: "Owner alerts",

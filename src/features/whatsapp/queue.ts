@@ -87,7 +87,7 @@ export type QueuedMessageRow = {
   payload: Record<string, unknown> | null;
   bulk_run_id?: string | null;
   bulk_recipient_id?: string | null;
-  origin?: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "auto_invoice" | "owner_notification" | "webhook_inbound";
+  origin?: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "auto_invoice" | "auto_welcome" | "owner_notification" | "webhook_inbound";
   recipient_user_id?: string | null;
   notification_type?: string | null;
   scheduled_for?: string | null;
@@ -418,6 +418,18 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
     }
   }
 
+  if (row.origin === "auto_welcome") {
+    const { data: integration, error: integrationError } = await supabase
+      .from("whatsapp_integrations")
+      .select("auto_notifications_enabled")
+      .eq("organization_id", row.organization_id)
+      .maybeSingle();
+    if (integrationError) return retry("Couldn't recheck WhatsApp automation before sending the welcome.", null);
+    if (!integration?.auto_notifications_enabled) {
+      return skip("WhatsApp automation is off; the member welcome was not sent.", false, "AUTOMATION_DISABLED");
+    }
+  }
+
   if (row.origin === "auto_receipt") {
     if (!row.payment_id) return skip("Receipt payment is missing; nothing was sent.");
     const { data: payment, error: paymentError } = await supabase
@@ -548,6 +560,41 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
     // and (below) confirm the sending phone number actually belongs to that
     // same WABA — both checks happen before spending a credit.
     let liveTemplate: WhatsAppTemplateMetadata | null = null;
+    if (row.origin === "auto_welcome") {
+      if (!sender.wabaId) {
+        throw new MetaGraphError("The sending WhatsApp Business Account is unavailable for template validation.", 132001);
+      }
+      liveTemplate = await getWhatsAppTemplateMetadata({
+        wabaId: sender.wabaId,
+        accessToken: sender.accessToken,
+        templateName: "gym_member_welcome",
+        preferredLanguage: "en",
+      });
+      const category = String(liveTemplate.category ?? "").toLowerCase();
+      if (category !== "utility" || liveTemplate.parameterFormat !== "named") {
+        throw new MetaGraphError(
+          "gym_member_welcome must be an approved Utility template with named parameters.",
+          132018,
+        );
+      }
+      const required = [
+        "member_name",
+        "gym_name",
+        "member_id",
+        "plan_name",
+        "date_of_joining",
+        "expiry_date",
+      ];
+      const names = getTemplateBodyParameterNames(liveTemplate);
+      const mismatch = required.some((name) => !names.includes(name)) || names.some((name) => !required.includes(name));
+      const missingValues = required.some((name) => !resolved.namedValues?.[name]);
+      if (mismatch || missingValues) {
+        throw new MetaGraphError(
+          "The approved gym_member_welcome variables do not match the required welcome-message contract.",
+          132018,
+        );
+      }
+    }
     if (resolved.headerImage === "payment_receipt") {
       if (sender.mode !== "managed" || !sender.wabaId) {
         throw new MetaGraphError("The managed WhatsApp WABA ID isn't configured for receipt templates.");

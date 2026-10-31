@@ -9,7 +9,7 @@ export const OWNER_NOTIFICATION_TYPES = [
 export type OwnerNotificationType = (typeof OWNER_NOTIFICATION_TYPES)[number];
 
 export type OwnerNotificationTemplateConfig = {
-  templateName: OwnerNotificationType;
+  templateName: string;
   fallbackLanguage: string;
   destination: "dashboard" | "subscription" | "whatsapp_credits";
 };
@@ -21,7 +21,7 @@ export type OwnerNotificationTemplateConfig = {
  */
 export const OWNER_NOTIFICATION_TEMPLATES: Record<OwnerNotificationType, OwnerNotificationTemplateConfig> = {
   saas_subscription_receipt: {
-    templateName: "saas_subscription_receipt",
+    templateName: "platform_purchase_confirmation",
     fallbackLanguage: "en",
     destination: "subscription",
   },

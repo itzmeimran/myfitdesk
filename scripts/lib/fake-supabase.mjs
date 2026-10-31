@@ -248,6 +248,23 @@ class Query {
           });
         }
       }
+      if (this.table === "whatsapp_messages" && row.origin === "auto_welcome" && row.member_id != null) {
+        // Mirrors whatsapp_messages_auto_welcome_uq (migration 0158): a
+        // member can receive this lifecycle message once, full stop. Unlike
+        // reminders, a skipped welcome is not re-created by a renewal.
+        const clash = table.find(
+          (existing) =>
+            existing.origin === "auto_welcome" &&
+            existing.organization_id === row.organization_id &&
+            existing.member_id === row.member_id,
+        );
+        if (clash) {
+          return new Result(null, {
+            code: "23505",
+            message: 'duplicate key value violates unique constraint "whatsapp_messages_auto_welcome_uq"',
+          });
+        }
+      }
       if (this.table === "member_subscriptions") {
         row.status ??= "active";
         // Since migration 0067 a term belongs to a plan group, and

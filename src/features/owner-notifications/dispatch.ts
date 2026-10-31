@@ -3,7 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { toE164 } from "@/core/phone/normalize";
 import { zonedDayIso } from "@/core/dates/timezone";
-import { formatMinor } from "@/core/money/format";
 import {
   getTemplateBodyParameterCount,
   getTemplateBodyParameterNames,
@@ -116,7 +115,7 @@ function urlButtonParameter(template: WhatsAppTemplateMetadata, link: string | n
 }
 
 const POSITIONAL_ORDER: Record<OwnerNotificationType, readonly string[]> = {
-  saas_subscription_receipt: ["owner_name", "gym_name", "plan_name", "amount", "invoice_number", "period_end"],
+  saas_subscription_receipt: ["owner_name", "gym_name", "purchase_item", "amount_paid", "order_id"],
   daily_breif: ["owner_name", "gym_name", "summary_date", "yesterday_summary", "today_summary"],
   subscription_expiry_reminder: ["owner_name", "gym_name", "plan_name", "expiry_date", "status"],
   owner_inactivity_reminder: ["owner_name", "gym_name", "inactive_days"],
@@ -128,6 +127,28 @@ function bindTemplateValues(
   template: WhatsAppTemplateMetadata,
   values: Record<string, string>,
 ): { named: Record<string, string> | null; positional: string[] | null } {
+  if (type === "saas_subscription_receipt") {
+    if (template.parameterFormat !== "named") {
+      throw new OwnerNotificationSkipError(
+        "TEMPLATE_PARAMETER_MISMATCH",
+        "The approved platform_purchase_confirmation template must use named parameters.",
+      );
+    }
+    const required = POSITIONAL_ORDER[type];
+    const names = getTemplateBodyParameterNames(template);
+    const missing = required.filter((name) => !names.includes(name));
+    const extra = names.filter((name) => !required.includes(name));
+    if (missing.length > 0 || extra.length > 0) {
+      throw new OwnerNotificationSkipError(
+        "TEMPLATE_PARAMETER_MISMATCH",
+        `The approved ${template.name} variables do not match the purchase-confirmation contract.`,
+      );
+    }
+    return {
+      named: Object.fromEntries(required.map((name) => [name, ownerTemplateParameter(values[name])])),
+      positional: null,
+    };
+  }
   if (template.parameterFormat === "named") {
     const names = getTemplateBodyParameterNames(template);
     const missing = names.filter((name) => !(name in values));
@@ -170,21 +191,58 @@ async function buildValues(
 
   if (type === "saas_subscription_receipt") {
     const paymentId = stringValue(payload, "platformPaymentId");
-    if (!paymentId) throw new OwnerNotificationSkipError("INSUFFICIENT_CONFIGURATION", "SaaS receipt has no platform payment.");
+    const creditPurchaseId = stringValue(payload, "whatsappCreditPurchaseId");
+    if (!paymentId && !creditPurchaseId) {
+      throw new OwnerNotificationSkipError("INSUFFICIENT_CONFIGURATION", "Purchase confirmation has no purchase reference.");
+    }
     const { data: settings, error: settingsError } = await supabase.from("owner_whatsapp_automation_settings")
       .select("saas_receipts_enabled").eq("organization_id", row.organization_id).maybeSingle();
     if (settingsError) throw new Error(settingsError.message);
-    if (!settings?.saas_receipts_enabled) throw new OwnerNotificationSkipError("ACCOUNT_INELIGIBLE", "Owner disabled SaaS WhatsApp receipts.");
-    const { data: payment, error } = await supabase.from("platform_payments")
-      .select("amount_minor, currency, invoice_number, period_end, status, pricing_review_required, platform_packages(name)")
-      .eq("id", paymentId).eq("organization_id", row.organization_id).maybeSingle();
-    if (error) throw new Error(error.message);
-    if (payment?.status !== "succeeded" || !payment.invoice_number || !payment.period_end || payment.pricing_review_required) {
-      throw new OwnerNotificationSkipError("ACCOUNT_INELIGIBLE", "SaaS payment is not a settled invoiced charge.");
+    if (!settings?.saas_receipts_enabled) {
+      throw new OwnerNotificationSkipError("ACCOUNT_INELIGIBLE", "Owner disabled purchase confirmations.");
     }
-    const plan = payment.platform_packages as unknown as { name: string } | null;
-    return { ...common, plan_name: plan?.name ?? "MyFitDesk", amount: formatMinor(payment.amount_minor, payment.currency),
-      invoice_number: payment.invoice_number, period_end: new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" }).format(new Date(payment.period_end)) };
+
+    if (paymentId) {
+      const { data: payment, error } = await supabase.from("platform_payments")
+        .select("amount_minor, currency, invoice_number, status, pricing_review_required, platform_packages(name)")
+        .eq("id", paymentId).eq("organization_id", row.organization_id).maybeSingle();
+      if (error) throw new Error(error.message);
+      if (payment?.status !== "succeeded" || !payment.invoice_number || payment.pricing_review_required) {
+        throw new OwnerNotificationSkipError("ACCOUNT_INELIGIBLE", "Subscription purchase is not a settled invoiced charge.");
+      }
+      if (payment.currency !== "INR") {
+        throw new OwnerNotificationSkipError("INSUFFICIENT_CONFIGURATION", "The rupee purchase template cannot represent this currency.");
+      }
+      const plan = payment.platform_packages as unknown as { name: string } | null;
+      if (!plan?.name) {
+        throw new OwnerNotificationSkipError("INSUFFICIENT_CONFIGURATION", "Subscription purchase has no package description.");
+      }
+      return {
+        ...common,
+        purchase_item: `${plan.name} subscription`,
+        amount_paid: (payment.amount_minor / 100).toFixed(2),
+        order_id: payment.invoice_number,
+      };
+    }
+
+    const { data: purchase, error } = await supabase.from("whatsapp_credit_purchases")
+      .select("amount_minor, currency, credits, invoice_number, status, whatsapp_credit_packages(name)")
+      .eq("id", creditPurchaseId!).eq("organization_id", row.organization_id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (purchase?.status !== "succeeded" || !purchase.invoice_number) {
+      throw new OwnerNotificationSkipError("ACCOUNT_INELIGIBLE", "WhatsApp credit purchase is not a settled invoiced charge.");
+    }
+    if (purchase.currency !== "INR") {
+      throw new OwnerNotificationSkipError("INSUFFICIENT_CONFIGURATION", "The rupee purchase template cannot represent this currency.");
+    }
+    const pack = purchase.whatsapp_credit_packages as unknown as { name: string } | null;
+    const creditCount = new Intl.NumberFormat("en-IN").format(purchase.credits);
+    return {
+      ...common,
+      purchase_item: pack?.name?.trim() || `${creditCount} WhatsApp credits`,
+      amount_paid: (purchase.amount_minor / 100).toFixed(2),
+      order_id: purchase.invoice_number,
+    };
   }
 
   if (type === "daily_breif") {
@@ -365,6 +423,12 @@ export async function dispatchOwnerNotificationToMeta(
     );
   }
   const category = categoryFromMeta(template);
+  if (type === "saas_subscription_receipt" && category !== "utility") {
+    throw new OwnerNotificationSkipError(
+      "TEMPLATE_PARAMETER_MISMATCH",
+      "platform_purchase_confirmation must be approved as a Utility template.",
+    );
+  }
   const { error: metadataError } = await supabase
     .from("whatsapp_messages")
     .update({ category, template_name: template.name })

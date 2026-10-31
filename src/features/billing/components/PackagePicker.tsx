@@ -2,8 +2,8 @@
 
 import { CalendarIcon, ConfirmIcon } from "@/core/ui/icons";
 import { Button } from "@/components/Button";
-import { useMemo, useState } from "react";
-import { formatMinor } from "@/core/money/format";
+import { useMemo } from "react";
+import { formatMinorRounded } from "@/core/money/format";
 import type { PlatformPackage } from "@/features/billing/queries";
 import { BillingCheckoutButton } from "@/features/billing/components/BillingCheckoutButton";
 import {
@@ -103,8 +103,6 @@ export function PackagePicker({
   const featuredIndex =
     positionalFeaturedIndex === -1 ? -1 : namedFeaturedIndex !== -1 ? namedFeaturedIndex : positionalFeaturedIndex;
 
-  const [period, setPeriod] = useState<Period>("monthly");
-
   const cards: PricingCardData[] = tiers.flatMap((tier, index) => {
     const first = tier.monthly ?? tier.yearly;
     if (!first) return [];
@@ -155,7 +153,7 @@ export function PackagePicker({
                   ? // Payment happens immediately on this screen — the CTA says
                     // so rather than a generic "Choose", per the spec's own
                     // rule that wording must match actual business behavior.
-                    `Subscribe for ${formatMinor(p.priceMinor, p.currency)}`
+                    `Subscribe for ${formatMinorRounded(p.priceMinor, p.currency)}`
                   : isCurrent
                     ? `Renew ${PERIOD_LABEL[periodKey]}`
                     : currentPackageId
@@ -186,7 +184,7 @@ export function PackagePicker({
 
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
-      <PricingGrid cards={cards} period={period} onPeriodChange={(next) => setPeriod(next as Period)} />
+      <PricingGrid cards={cards} />
     </div>
   );
 }

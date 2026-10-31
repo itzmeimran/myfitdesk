@@ -89,6 +89,26 @@ export type ManagedTemplateMapping = {
 
 export const MANAGED_TEMPLATE_CATALOG: readonly ManagedTemplateMapping[] = [
   {
+    // Exact Utility template supplied for the first-membership workflow.
+    // Dispatch also reads the live WABA definition before debiting credits,
+    // so a different language/format/body contract fails closed.
+    metaTemplateName: "gym_member_welcome",
+    metaCategory: "utility",
+    metaLanguage: "en",
+    status: "approved",
+    parameterFormat: "named",
+    namedParameters: [
+      "member_name",
+      "gym_name",
+      "member_id",
+      "plan_name",
+      "date_of_joining",
+      "expiry_date",
+    ],
+    internalKey: "welcome_member",
+    description: "One-time welcome after a member's first membership is confirmed.",
+  },
+  {
     // Created by the owner in WhatsApp Manager (Utility, English, PDF header).
     // Body: "Hi, your invoice {{invoice_number}} is attached. Thank you for
     // purchasing from {{gym_name}}. We hope to see you again soon!" — so the
