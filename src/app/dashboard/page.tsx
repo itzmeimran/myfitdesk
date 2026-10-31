@@ -427,7 +427,7 @@ export default async function OverviewPage({
           { table: "whatsapp_credit_balances", filter: `organization_id=eq.${ctx.organization.id}` },
         ]}
       />
-      <div className="db-in flex flex-col items-stretch gap-4 sm:flex-row sm:items-end sm:justify-between">
+      <div className="db-in flex flex-col gap-4">
         <div className="flex flex-col gap-2">
           <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-accent">{today}</p>
           <h1 className="text-pretty font-display text-[26px] leading-[1.05] tracking-[-0.02em] md:text-4xl">
@@ -437,8 +437,9 @@ export default async function OverviewPage({
         {/* AddPaymentGlobalSheet gates itself on role now (trainer-roles
             audit #3) — this used to be the one call site that remembered
             to check first; kept here as the prop it now always needs, not
-            as a second copy of the check. */}
-        <div className="flex flex-wrap items-center gap-2.5 sm:justify-end">
+            as a second copy of the check. The actions sit on their own line
+            under the greeting, right-aligned at every width. */}
+        <div className="flex flex-wrap items-center justify-end gap-2.5">
           {/* Trainers cannot write members (members_insert RLS), so no CTA. */}
           {ctx.role !== "trainer" ? (
             <Button variant="secondary" icon={AddMemberIcon} href={`/dashboard/members/new${branchSuffix}`}>
