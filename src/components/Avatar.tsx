@@ -20,6 +20,7 @@ export function Avatar({
   size = 36,
   dark = false,
   preview = true,
+  squareFallback = false,
 }: {
   url: string | null;
   name: string;
@@ -27,6 +28,9 @@ export function Avatar({
   dark?: boolean;
   /** Disable the photo lightbox when the avatar should follow its parent link. */
   preview?: boolean;
+  /** Draw the initials badge square, so a member with a photo (round) and one
+   * without (square) are told apart at a glance. Photos stay round either way. */
+  squareFallback?: boolean;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -126,9 +130,9 @@ export function Avatar({
   return (
     <span
       style={style}
-      className={`flex flex-shrink-0 items-center justify-center rounded-full font-bold ${
-        dark ? "bg-ink text-hi" : "bg-sand text-ink"
-      }`}
+      className={`flex flex-shrink-0 items-center justify-center font-bold ${
+        squareFallback ? "" : "rounded-full"
+      } ${dark ? "bg-ink text-hi" : "bg-sand text-ink"}`}
     >
       {initials}
     </span>

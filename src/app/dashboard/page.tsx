@@ -1,7 +1,6 @@
 import { Suspense } from "react";
-import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/Button";
-import { KpiStrip } from "@/components/KpiBand";
+import { Rise } from "@/components/Rise";
 import Link from "next/link";
 import { getSessionContext, type SessionContext } from "@/core/auth/get-session-context";
 import { listMembershipDues } from "@/features/payments/membership-dues";
@@ -16,9 +15,11 @@ import {
   EMPTY_REVENUE,
 } from "@/features/dashboard/queries";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { NextIcon, WhatsAppIcon, CallIcon, RenewIcon, AddMemberIcon } from "@/core/ui/icons";
-import { relativeDayLabel } from "@/features/expiry-watch/message";
-import { ICON_SIZE } from "@/core/ui/icon-size";
+import { AddMemberIcon } from "@/core/ui/icons";
+import { StatTile } from "@/features/dashboard/components/StatTile";
+import { DashSectionHeader } from "@/features/dashboard/components/DashSectionHeader";
+import { ExpiringMemberCard } from "@/features/dashboard/components/ExpiringMemberCard";
+import type { DashTone } from "@/features/dashboard/components/tones";
 import { CollectedCard } from "@/features/dashboard/components/CollectedCard";
 import { OverviewAlerts } from "@/features/dashboard/components/OverviewAlerts";
 import { RecentActivity } from "@/features/dashboard/components/RecentActivity";
@@ -47,12 +48,6 @@ import { getPlanUsage } from "@/features/billing/plan-usage";
  * some of what's fetched, so a busy day still has headroom to fill 5 rows. */
 const ACTIVITY_ROWS = 5;
 const ACTIVITY_FETCH_LIMIT = 30;
-
-function waLink(phone: string, memberName: string): string {
-  const digits = phone.replace(/[^0-9]/g, "");
-  const text = `Hi ${memberName}, your membership is expiring soon — reply here to renew.`;
-  return `https://wa.me/${digits}?text=${encodeURIComponent(text)}`;
-}
 
 function greetingForHour(timezone: string): string {
   const hour = Number(
@@ -197,9 +192,30 @@ async function OverviewStats({
   // already went to Expiry Watch. `sub` is a small supporting line under the
   // number stating the tile's own timeframe (section 12: each metric states
   // its own period rather than a global filter that doesn't exist here).
-  const tiles: Array<{ label: string; value: number; href: string; tone?: string; sub?: string }> = [
-    { label: "Active memberships", value: stats.activeMembers, href: `/dashboard/members${branchSuffix}&status=Active` },
-    { label: "Total members", value: stats.totalMembers, href: `/dashboard/members${branchSuffix}` },
+  const tiles: Array<{
+    label: string;
+    value: number;
+    href: string;
+    tone: DashTone;
+    sub: string;
+    /** A zero here is good news, so it is drawn grey rather than in its alarm colour. */
+    quietAtZero?: boolean;
+    live?: boolean;
+  }> = [
+    {
+      label: "Active memberships",
+      value: stats.activeMembers,
+      sub: `of ${stats.totalMembers} members`,
+      tone: "ok",
+      href: `/dashboard/members${branchSuffix}&status=Active`,
+    },
+    {
+      label: "Total members",
+      value: stats.totalMembers,
+      sub: "All time",
+      tone: "ink",
+      href: `/dashboard/members${branchSuffix}`,
+    },
     {
       // "Expiring in 7 days" wrapped awkwardly onto two lines at tile width;
       // "Expiring soon" is the heading, "Next 7 days" is the supporting
@@ -207,7 +223,9 @@ async function OverviewStats({
       label: "Expiring soon",
       sub: "Next 7 days",
       value: stats.expiringIn7Days,
-      tone: "text-accent",
+      tone: "caution",
+      quietAtZero: true,
+      live: stats.expiringIn7Days > 0,
       href: `/dashboard/expiry-watch${branchSuffix}`,
     },
     {
@@ -218,22 +236,29 @@ async function OverviewStats({
       label: "Expired",
       sub: "Last 30 days",
       value: lapsed.last30Days,
-      tone: "text-accent",
+      tone: "alert",
+      quietAtZero: true,
       href: `/dashboard/expiry-watch${branchSuffix}`,
     },
   ];
   return (
     <>
       <WhatsAppCreditReminder organizationId={ctx.organization.id} userId={ctx.userId} reminder={creditReminder} />
-      <KpiStrip
-        items={tiles.map((t) => ({
-          label: t.label,
-          value: String(t.value),
-          note: t.sub ?? null,
-          tone: t.tone ? "accent" : "default",
-          href: t.href,
-        }))}
-      />
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-3.5">
+        {tiles.map((t, i) => (
+          <StatTile
+            key={t.label}
+            label={t.label}
+            value={t.value}
+            sub={t.sub}
+            href={t.href}
+            tone={t.tone}
+            live={t.live}
+            muted={t.quietAtZero && t.value === 0}
+            step={i}
+          />
+        ))}
+      </div>
 
       {/* Above the empty state on purpose: leads, stock and pending payments
           can all exist before the first member does (a gym typically works
@@ -253,14 +278,16 @@ async function OverviewStats({
 
       {/* Granted trial credits and prior usage qualify too. */}
       {showFinancials && hasWhatsAppCredits(whatsappCredits) ? (
-        <WhatsAppCreditsCard
-          balance={alertData.whatsappCredits}
-          purchasedTotal={alertData.whatsappPurchasedTotal}
-          usedTotal={alertData.whatsappUsedTotal}
-          creditsPerMessage={creditsPerMessage}
-          mode={alertData.whatsappMode}
-          href="/dashboard/whatsapp"
-        />
+        <Rise delay={0.45}>
+          <WhatsAppCreditsCard
+            balance={alertData.whatsappCredits}
+            purchasedTotal={alertData.whatsappPurchasedTotal}
+            usedTotal={alertData.whatsappUsedTotal}
+            creditsPerMessage={creditsPerMessage}
+            mode={alertData.whatsappMode}
+            href="/dashboard/whatsapp"
+          />
+        </Rise>
       ) : null}
 
       {stats.totalMembers === 0 ? (
@@ -292,20 +319,15 @@ async function OverviewStats({
           />
           ) : null}
 
-          {planUsage ? <PlanUsageCompact usage={planUsage} /> : null}
+          {planUsage ? (
+            <Rise delay={0.65}>
+              <PlanUsageCompact usage={planUsage} />
+            </Rise>
+          ) : null}
 
           {ctx.branches.length > 1 ? (
-            <div className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between gap-2.5">
-                <h2 className="text-[10.5px] font-bold uppercase tracking-[0.1em]">Across branches</h2>
-                <Link
-                  href="/dashboard/branches"
-                  className="flex items-center gap-1.5 text-[11px] font-bold text-accent"
-                >
-                  Compare
-                  <NextIcon size={ICON_SIZE.button} aria-hidden />
-                </Link>
-              </div>
+            <div className="flex flex-col gap-3">
+              <DashSectionHeader title="Across branches" actionLabel="Compare" actionHref="/dashboard/branches" />
               <div className="flex gap-2.5 overflow-x-auto pb-0.5">
                 {branchStrip.map((b) => {
                   const active = b.id === branchId;
@@ -330,78 +352,18 @@ async function OverviewStats({
           ) : null}
 
           {expiringSoon.length > 0 ? (
-            <div className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between gap-2.5">
-                <h2 className="text-[10.5px] font-bold uppercase tracking-[0.1em]">Expiring this week</h2>
-                <Link
-                  href={`/dashboard/members${branchSuffix}`}
-                  className="flex items-center gap-1.5 text-[11px] font-bold text-accent"
-                >
-                  All {stats.expiringIn7Days}
-                  <NextIcon size={ICON_SIZE.button} aria-hidden />
-                </Link>
-              </div>
-              {expiringSoon.map((m) => (
-                <div key={m.subscriptionId} className="flex flex-col gap-2.5 border border-line p-3">
-                  <div className="flex items-center gap-2.5">
-                    <Link
-                      href={`/dashboard/members/${m.memberId}${branchSuffix}`}
-                      className="flex min-w-0 flex-1 items-center gap-2.5"
-                    >
-                      <Avatar url={m.avatarUrl} name={m.name} size={36} />
-                      <span className="flex min-w-0 flex-col gap-0.5">
-                        <span className="truncate text-[13px] font-bold">{m.name}</span>
-                        <span className="text-[10.5px] text-mute">
-                          {m.plan} · ends{" "}
-                          {new Date(m.endsOn).toLocaleDateString("en-GB", { timeZone: "UTC", day: "numeric", month: "short" })}
-                        </span>
-                      </span>
-                    </Link>
-                    {/* "2D" read as a cryptic label rather than a countdown —
-                        spelled out, with correct singular/plural, matches
-                        the wording Expiry Watch already uses elsewhere in
-                        this app (section 8). */}
-                    <span className="flex-shrink-0 bg-accent/8 px-1.5 py-1 text-[9.5px] font-bold uppercase tracking-[0.1em] text-accent">
-                      {m.daysLeft === 0 ? "Expires today" : `Expires ${relativeDayLabel(m.daysLeft)}`}
-                    </span>
-                  </div>
-                  {/* Renew stays the one primary action (solid accent fill);
-                      Remind/Call are visually quieter now — a thin outline
-                      that only darkens on hover/focus, so they read as
-                      secondary without losing their own tap target or
-                      contrast (section 8). */}
-                  <div className="flex gap-1.5">
-                    {m.phone ? (
-                      <a
-                        href={waLink(m.phone, m.name)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex flex-1 items-center justify-center gap-2 border border-line py-2 text-center text-[11.5px] font-bold text-mute transition-colors hover:border-ink hover:bg-ink hover:text-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink"
-                      >
-                        <WhatsAppIcon size={ICON_SIZE.button} aria-hidden />
-                        Remind
-                      </a>
-                    ) : null}
-                    {m.phone ? (
-                      <a
-                        href={`tel:${m.phone}`}
-                        className="flex flex-1 items-center justify-center gap-2 border border-line py-2 text-center text-[11.5px] font-bold text-mute transition-colors hover:border-ink hover:bg-ink hover:text-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink"
-                      >
-                        <CallIcon size={ICON_SIZE.button} aria-hidden />
-                        Call
-                      </a>
-                    ) : null}
-                    <Link
-                      href={`/dashboard/members/${m.memberId}${branchSuffix}`}
-                      className="flex flex-1 items-center justify-center gap-2 bg-hi py-2 text-center text-[11.5px] font-bold text-ink transition-colors hover:bg-ink hover:text-paper focus-visible:outline focus-visible:outline-2 focus-visible:outline-ink focus-visible:outline-offset-2"
-                    >
-                      <RenewIcon size={ICON_SIZE.button} aria-hidden />
-                      Renew
-                    </Link>
-                  </div>
-                </div>
+            <section className="flex flex-col gap-3">
+              <DashSectionHeader
+                title="Expiring this week"
+                count={stats.expiringIn7Days}
+                badgeTone="caution"
+                actionLabel={`All ${stats.expiringIn7Days}`}
+                actionHref={`/dashboard/expiry-watch${branchSuffix}`}
+              />
+              {expiringSoon.map((m, i) => (
+                <ExpiringMemberCard key={m.subscriptionId} member={m} branchSuffix={branchSuffix} step={i} />
               ))}
-            </div>
+            </section>
           ) : null}
 
           {/* Opening an activity marks its source notifications read for this
@@ -465,19 +427,21 @@ export default async function OverviewPage({
           { table: "whatsapp_credit_balances", filter: `organization_id=eq.${ctx.organization.id}` },
         ]}
       />
-      <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex flex-col gap-1">
-          <h1 className="font-display text-2xl tracking-[-0.025em]">{greeting}</h1>
-          <p className="text-xs text-mute">{today}</p>
+      <div className="db-in flex flex-col items-stretch gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex flex-col gap-2">
+          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-accent">{today}</p>
+          <h1 className="text-pretty font-display text-[26px] leading-[1.05] tracking-[-0.02em] md:text-4xl">
+            {greeting}
+          </h1>
         </div>
         {/* AddPaymentGlobalSheet gates itself on role now (trainer-roles
             audit #3) — this used to be the one call site that remembered
             to check first; kept here as the prop it now always needs, not
             as a second copy of the check. */}
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center gap-2.5 sm:justify-end">
           {/* Trainers cannot write members (members_insert RLS), so no CTA. */}
           {ctx.role !== "trainer" ? (
-            <Button variant="secondary" size="sm" icon={AddMemberIcon} href={`/dashboard/members/new${branchSuffix}`}>
+            <Button variant="secondary" icon={AddMemberIcon} href={`/dashboard/members/new${branchSuffix}`}>
               Add new member
             </Button>
           ) : null}
@@ -485,7 +449,6 @@ export default async function OverviewPage({
             canRecord={ctx.paymentPermissions.canRecord}
             label="New Payment"
             variant="primary"
-            size="sm"
           />
         </div>
       </div>

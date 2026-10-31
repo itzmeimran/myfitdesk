@@ -55,6 +55,15 @@
   --tint: #fbeee8;
   --ink-rule: #4a3f38;
   --on-ink-mute: #c9bfb3;
+  /* Dashboard v4 status tones (ok / caution / alert), each a text colour, a
+     soft border and a wash. `ok` and `accent` reuse the tokens above. */
+  --ok-line: #b9d3bd;
+  --ok-bg: #eef4ec;
+  --caution: #8a5a0f;
+  --caution-line: #ead59f;
+  --caution-bg: #fbf4e2;
+  --alert-line: #e9b9a6;
+  --alert-bg: #f9ebe3;
 }
 
 @theme inline {
@@ -85,6 +94,13 @@
   --color-tint: var(--tint);
   --color-ink-rule: var(--ink-rule);
   --color-on-ink-mute: var(--on-ink-mute);
+  --color-ok-line: var(--ok-line);
+  --color-ok-bg: var(--ok-bg);
+  --color-caution: var(--caution);
+  --color-caution-line: var(--caution-line);
+  --color-caution-bg: var(--caution-bg);
+  --color-alert-line: var(--alert-line);
+  --color-alert-bg: var(--alert-bg);
   --font-display: var(--font-archivo-black);
   --font-body: var(--font-space-grotesk);
 }
@@ -260,6 +276,44 @@ body {
   }
   .press-scale:active {
     transform: scale(0.97);
+  }
+}
+
+/* Dashboard (Overview) motion. Each element sets its own stagger through the
+   `--d` custom property (see components/Rise.tsx), so a delay is data, not a
+   class per step. Only runs when motion is allowed; with reduce, everything
+   simply renders in its final state. */
+@keyframes db-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes db-grow {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@keyframes db-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+@keyframes db-ring {
+  from { transform: scale(0.6); opacity: 0.8; }
+  to { transform: scale(2.2); opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .db-in {
+    animation: db-in 0.45s ease-out both;
+    animation-delay: var(--d, 0s);
+  }
+  .db-grow {
+    transform-origin: left;
+    animation: db-grow 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation-delay: var(--d, 0s);
+  }
+  .db-pulse {
+    animation: db-pulse 1.8s ease-in-out infinite;
+  }
+  .db-ring {
+    animation: db-ring 1.8s ease-out infinite;
   }
 }
 
