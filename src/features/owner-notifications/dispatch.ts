@@ -10,6 +10,7 @@ import {
   MetaGraphError,
   sendNamedTemplateMessage,
   sendTemplateMessage,
+  uploadWhatsAppMedia,
   type WhatsAppTemplateMetadata,
 } from "@/features/whatsapp/server/graph-client";
 import {
@@ -18,6 +19,7 @@ import {
 } from "@/features/whatsapp/server/sender-resolution";
 import type { WhatsAppMessageCategory } from "@/features/whatsapp/credits";
 import { buildDailyBrief } from "./daily-brief";
+import { buildPurchaseInvoiceDocument } from "./purchase-invoice-document";
 import { DEFAULT_CREDIT_THRESHOLDS, isOwnerNotificationType, OWNER_NOTIFICATION_TEMPLATES, type OwnerNotificationType } from "./config";
 import { calendarDayDifference, currentCreditThreshold, localDateParts, ownerDisplayName, ownerTemplateParameter, whatsappCreditCycle } from "./rules";
 
@@ -70,6 +72,16 @@ function stringValue(payload: Record<string, unknown>, key: string): string | nu
 function numberValue(payload: Record<string, unknown>, key: string): number | null {
   const value = payload[key];
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** True when the approved template declares a DOCUMENT (PDF) header, which
+ * Meta then requires on every send. */
+function templateHasDocumentHeader(template: WhatsAppTemplateMetadata): boolean {
+  return template.components.some(
+    (component) =>
+      String(component.type ?? "").toUpperCase() === "HEADER" &&
+      String(component.format ?? "").toUpperCase() === "DOCUMENT",
+  );
 }
 
 function categoryFromMeta(template: WhatsAppTemplateMetadata): WhatsAppMessageCategory {
@@ -460,6 +472,37 @@ export async function dispatchOwnerNotificationToMeta(
   const values = await buildValues(supabase, row, type, owner, organization.name);
   const bound = bindTemplateValues(type, template, values);
   const buttonParameter = urlButtonParameter(template, row.deep_link);
+
+  // A purchase confirmation whose approved template has a DOCUMENT header
+  // carries the invoice PDF in that header — the same document the Download
+  // button gives. The header is read from the live template, so the older
+  // text-only version keeps sending as before. Meta rejects a send that omits
+  // a header the template declares, so a PDF that can't be built is skipped
+  // here rather than sent without it; an upload failure throws and is retried.
+  let headerDocument: { id: string; filename: string } | undefined;
+  if (type === "saas_subscription_receipt" && templateHasDocumentHeader(template)) {
+    const payload = row.payload ?? {};
+    const document = await buildPurchaseInvoiceDocument(supabase, {
+      organizationId: row.organization_id,
+      platformPaymentId: stringValue(payload, "platformPaymentId"),
+      creditPurchaseId: stringValue(payload, "whatsappCreditPurchaseId"),
+    });
+    if (!document) {
+      throw new OwnerNotificationSkipError(
+        "INSUFFICIENT_CONFIGURATION",
+        "The invoice PDF for this purchase couldn't be built, so the confirmation was not sent.",
+      );
+    }
+    const { mediaId } = await uploadWhatsAppMedia(
+      sender.phoneNumberId,
+      sender.accessToken,
+      document.pdf,
+      "application/pdf",
+      document.filename,
+    );
+    headerDocument = { id: mediaId, filename: document.filename };
+  }
+
   const result =
     template.parameterFormat === "named" && bound.named
       ? await sendNamedTemplateMessage({
@@ -469,6 +512,7 @@ export async function dispatchOwnerNotificationToMeta(
           templateName: template.name,
           languageCode: template.language,
           namedParameters: bound.named,
+          headerDocument,
           urlButtonParameter: buttonParameter,
           bizOpaqueCallbackData: row.id,
         })
