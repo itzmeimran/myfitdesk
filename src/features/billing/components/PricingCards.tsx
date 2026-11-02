@@ -144,12 +144,10 @@ export function derivePriceDisplay({
  * downwards instead of shrinking each card past legible.
  */
 export function pricingGridClass(count: number): string {
-  const base = "grid w-full items-stretch gap-4 lg:gap-6 xl:-mx-12 xl:w-[calc(100%+6rem)]";
-  if (count <= 1) return "mx-auto w-full max-w-md";
-  if (count === 2 || count === 4) {
-    return `${base} grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))]`;
-  }
-  return `${base} grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))]`;
+  if (count <= 1) return "mx-auto w-full max-w-[26rem]";
+  // Cards keep a natural width (the design's 450px) and the row is centred, so
+  // a pair does not stretch across the whole screen.
+  return "grid w-full items-stretch justify-center gap-4 lg:gap-6 grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),26rem))]";
 }
 
 /**
@@ -193,6 +191,67 @@ export function periodNoun(label: string): string {
  * without the panel. */
 export function isAccessPlanName(name: string): boolean {
   return /smart\s*access|biometric/i.test(name);
+}
+
+/** What a package lists when nothing was entered for it, so the card is never
+ * a price with an empty body. Both lists are capabilities every gym has. */
+export function fallbackFeatures(accessPreview: boolean): string[] {
+  return accessPreview
+    ? [
+        "Everything in Standard",
+        "Face, fingerprint & RFID card entry",
+        "Smart lock — expired members can’t enter",
+        "Automatic check-in on every entry",
+      ]
+    : [
+        "Members, packages & renewals",
+        "Billing, invoices & payments",
+        "Manual & QR attendance",
+        "WhatsApp reminders & reports",
+      ];
+}
+
+/**
+ * The big price. When the label changes it counts to the new figure (450ms,
+ * ease-out) instead of swapping, matching the design. The label's own prefix and
+ * suffix are kept; only its first number is animated, and reduced-motion users
+ * get the new value at once.
+ */
+function AnimatedPrice({ label, className }: { label: string; className?: string }) {
+  const match = /\d[\d,]*(?:\.\d+)?/.exec(label);
+  const target = match ? Number(match[0].replace(/,/g, "")) : null;
+  const [shown, setShown] = useState<number | null>(target);
+  const shownRef = useRef<number | null>(target);
+
+  useEffect(() => {
+    if (target == null) return;
+    const from = shownRef.current ?? target;
+    if (from === target) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const start = performance.now();
+    let frame = 0;
+    const tick = (now: number) => {
+      const k = reduce ? 1 : Math.min(1, (now - start) / 450);
+      const eased = 1 - Math.pow(1 - k, 3);
+      const value = Math.round(from + (target - from) * eased);
+      shownRef.current = value;
+      setShown(value);
+      if (k < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, [target]);
+
+  if (!match || target == null || shown == null) return <span className={className}>{label}</span>;
+  const text =
+    label.slice(0, match.index) +
+    shown.toLocaleString("en-IN", { maximumFractionDigits: 2 }) +
+    label.slice(match.index + match[0].length);
+  return (
+    <span className={className} aria-label={label}>
+      {text}
+    </span>
+  );
 }
 
 /**
@@ -318,6 +377,7 @@ export function PricingCard({
     (data.options.find((o) => o.isCurrent) ?? data.options[0])?.value ?? null,
   );
   const f = data.isFeatured;
+  const features = data.features.length > 0 ? data.features : fallbackFeatures(Boolean(data.accessPreview));
   const selected = data.options.find((o) => o.value === period) ?? data.options[0];
   if (!selected) return null;
   const isCurrent = selected.isCurrent;
@@ -342,7 +402,7 @@ export function PricingCard({
     // dashboard column (sidebar, max-width, one-vs-two columns) decides that.
     <div className="pc-rise @container h-full" style={{ animationDelay: `${index * 0.12}s` }}>
       <article
-        className={`relative flex h-full flex-col gap-5 overflow-hidden p-5 transition-[transform,box-shadow,border-color] duration-300 motion-safe:hover:-translate-y-1 @[24rem]:gap-6 @[24rem]:p-7 @[34rem]:p-10 ${
+        className={`relative flex h-full flex-col gap-4 overflow-hidden p-5 transition-[transform,box-shadow,border-color] duration-300 motion-safe:hover:-translate-y-1 @[24rem]:gap-5 @[24rem]:p-6 ${
           f
             ? "border-[1.5px] border-gold-line bg-caution-bg hover:shadow-[0_22px_46px_-22px_rgba(192,57,26,0.35)]"
             : "border border-line bg-card hover:border-[#cbbda8] hover:shadow-[0_18px_40px_-22px_rgba(60,40,20,0.35)]"
@@ -375,11 +435,12 @@ export function PricingCard({
             and its three lines always occupy the same height — the savings
             line is reserved even when empty — so switching tabs never makes
             the card jump. */}
-        <div key={selected.value} className="price-swap flex flex-col gap-1.5" aria-live="polite">
+        <div className="flex flex-col gap-1.5" aria-live="polite">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
-            <span className="font-display text-[clamp(2.25rem,12cqw,3.5rem)] leading-none tracking-tight tabular-nums">
-              {selected.priceLabel}
-            </span>
+            <AnimatedPrice
+              label={selected.priceLabel}
+              className="font-display text-[clamp(2rem,11cqw,2.75rem)] leading-none tracking-tight tabular-nums"
+            />
             {selected.strikePriceLabel ? (
               <span className="text-[16px] font-bold tabular-nums text-mute3 line-through">{selected.strikePriceLabel}</span>
             ) : null}
@@ -397,8 +458,8 @@ export function PricingCard({
 
         {/* `flex-1` on the feature list is what bottom-aligns every card's CTA
             across a row, however many features each one lists. */}
-        <ul className="flex flex-1 flex-col gap-3 text-[14.5px]">
-          {data.features.map((feature, i) => (
+        <ul className="flex flex-1 flex-col gap-2.5 text-[14.5px]">
+          {features.map((feature, i) => (
             <li
               key={feature}
               className="pc-feature flex items-start gap-2.5 leading-snug"
