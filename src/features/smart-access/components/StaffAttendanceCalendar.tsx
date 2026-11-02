@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { Select } from "@/components/Select";
+import { createClient } from "@/core/db/browser-client";
 import { getStaffAttendance } from "../actions";
 import { monthRange, type AttendanceResult } from "../attendance-calendar";
 import { AttendanceCalendar, type AttendanceMonth } from "./AttendanceCalendar";
@@ -11,7 +12,8 @@ export type StaffCalendarPerson = { id: string; name: string; role: string };
 /**
  * One team member's month: the same calendar a member's profile uses, loading a month at a time for the person
  * chosen. The owner chooses anyone; everyone else is offered only themselves (the database enforces it too).
- * A quiet 30-second refresh covers a punch arriving while the screen is open.
+ * Realtime refreshes the selected person's current month as soon as a punch is stored. A quiet
+ * 30-second refresh remains as a fallback for a lost socket event.
  */
 export function StaffAttendanceCalendar({
   people,
@@ -56,6 +58,40 @@ export function StaffAttendanceCalendar({
   useEffect(() => {
     load(personId, month.year, month.month);
   }, [personId, month, load]);
+
+  useEffect(() => {
+    if (!personId) return;
+    const supabase = createClient();
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let cancelled = false;
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+
+    const refreshCurrentMonth = () => {
+      if (cancelled || document.visibilityState !== "visible") return;
+      const [year, monthNumber] = currentTodayIso.split("-").map(Number);
+      if (month.year !== year || month.month !== monthNumber) return;
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => load(personId, month.year, month.month, false), 150);
+    };
+
+    void supabase.realtime.setAuth().then(() => {
+      if (cancelled) return;
+      channel = supabase.channel(`rt:staff-attendance:${personId}`)
+        .on("postgres_changes", {
+          event: "INSERT",
+          schema: "public",
+          table: "staff_attendance_events",
+          filter: `staff_membership_id=eq.${personId}`,
+        }, refreshCurrentMonth)
+        .subscribe();
+    }).catch(() => {});
+
+    return () => {
+      cancelled = true;
+      if (debounce) clearTimeout(debounce);
+      if (channel) void supabase.removeChannel(channel);
+    };
+  }, [personId, month.year, month.month, currentTodayIso, load]);
 
   useEffect(() => {
     const refresh = () => {

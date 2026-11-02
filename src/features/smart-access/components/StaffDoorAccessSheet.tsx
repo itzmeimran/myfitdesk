@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { Button } from "@/components/Button";
 import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { Sheet } from "@/components/Sheet";
+import { createClient } from "@/core/db/browser-client";
 import { BiometricIcon, FaceScanIcon, RejectIcon } from "@/core/ui/icons";
 import {
   getStaffDoorAccess,
@@ -63,6 +64,41 @@ export function StaffDoorAccessSheet({ membershipId, name }: { membershipId: str
       if (timer.current) clearTimeout(timer.current);
     };
   }, [open, refresh, anyActive]);
+
+  // Device acknowledgements update this row. Realtime removes the visible polling delay after a
+  // scan; the timer above remains as a fallback if the socket is unavailable.
+  useEffect(() => {
+    if (!open) return;
+    const supabase = createClient();
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let cancelled = false;
+    let debounce: ReturnType<typeof setTimeout> | null = null;
+    const onChange = () => {
+      if (cancelled || document.visibilityState !== "visible") return;
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(() => void refresh(), 150);
+    };
+
+    void supabase.realtime.setAuth().then(() => {
+      if (cancelled) return;
+      channel = supabase.channel(`rt:staff-door:${membershipId}`)
+        .on("postgres_changes", {
+          event: "*",
+          schema: "public",
+          table: "biometric_device_enrollments",
+          filter: `staff_membership_id=eq.${membershipId}`,
+        }, onChange)
+        .subscribe((status) => {
+          if (status === "SUBSCRIBED") void refresh();
+        });
+    }).catch(() => {});
+
+    return () => {
+      cancelled = true;
+      if (debounce) clearTimeout(debounce);
+      if (channel) void supabase.removeChannel(channel);
+    };
+  }, [open, membershipId, refresh]);
 
   async function start(deviceId: string, credential: StaffCredentialKey) {
     const key = `${deviceId}:${credential}`;

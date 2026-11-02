@@ -249,7 +249,20 @@ export async function signal(request: Request, env: Env, desk: Desk | null = des
 async function bioDataUpload(request: Request, url: URL, env: Env, fetchImpl: typeof fetch, desk: Desk | null, serial: string): Promise<Response> {
   const raw = await readAdmsBody(request);
   const bio = parseBioDataUpload(raw);
-  if (!bio || !desk) return text("OK");
+  if (!bio) {
+    // Never log a PIN, template or photo. The field names and lengths are enough to diagnose a
+    // firmware payload-shape change without putting biometric data or a person's identity in logs.
+    const fields = raw.split(/\t|\r?\n/).map((cell) => {
+      const eq = cell.indexOf("=");
+      return eq > 0 ? { name: cell.slice(0, eq).trim().toLowerCase().slice(0, 32), length: cell.slice(eq + 1).trim().length } : { name: "<record>", length: cell.length };
+    }).slice(0, 20);
+    console.error(JSON.stringify({ event: "biometric_handback_parse_failed", bodyLength: raw.length, fields }));
+    return text("OK");
+  }
+  if (!desk) {
+    console.error(JSON.stringify({ event: "biometric_handback_desk_unavailable", credential: bio.type === "1" ? "fingerprint" : "face" }));
+    return text("OK");
+  }
   try {
     const upstreamUrl = `${env.UPSTREAM_ORIGIN.replace(/\/+$/, "")}${url.pathname}${url.search}`;
     const body = withoutTemplate(raw);
@@ -271,10 +284,26 @@ async function bioDataUpload(request: Request, url: URL, env: Env, fetchImpl: ty
     // failed request must never cause the relay to install a caller-supplied template.
     if (authorized.ok && authorized.headers.get("x-essl-handback-authorized") === bio.pin) {
       const commandId = Number(authorized.headers.get("x-essl-handback-command"));
-      if (isRelayCommandId(commandId)) await desk.putHandback(serial, `C:${commandId}:${bioHandbackCommand(bio)}\n`);
+      if (isRelayCommandId(commandId)) {
+        await desk.putHandback(serial, `C:${commandId}:${bioHandbackCommand(bio)}\n`);
+        console.log(JSON.stringify({ event: "biometric_handback_staged", credential: bio.type === "1" ? "fingerprint" : "face" }));
+        return text("OK");
+      }
     }
-  } catch {
+    console.error(JSON.stringify({
+      event: "biometric_handback_authorization_failed",
+      credential: bio.type === "1" ? "fingerprint" : "face",
+      upstreamStatus: authorized.status,
+      authorizationHeader: authorized.headers.has("x-essl-handback-authorized"),
+      commandHeader: authorized.headers.has("x-essl-handback-command"),
+    }));
+  } catch (error) {
     // A failed authorization never installs the template. The device is not made to resend it.
+    console.error(JSON.stringify({
+      event: "biometric_handback_staging_failed",
+      credential: bio.type === "1" ? "fingerprint" : "face",
+      error: error instanceof Error ? error.name : "unknown",
+    }));
   }
   return text("OK");
 }
