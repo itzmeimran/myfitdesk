@@ -20,7 +20,7 @@ import {
 import type { WhatsAppMessageCategory } from "@/features/whatsapp/credits";
 import { buildDailyBrief } from "./daily-brief";
 import { buildPurchaseInvoiceDocument } from "./purchase-invoice-document";
-import { DEFAULT_CREDIT_THRESHOLDS, isOwnerNotificationType, OWNER_NOTIFICATION_TEMPLATES, type OwnerNotificationType } from "./config";
+import { isDailyBriefPaused, DEFAULT_CREDIT_THRESHOLDS, isOwnerNotificationType, OWNER_NOTIFICATION_TEMPLATES, type OwnerNotificationType } from "./config";
 import { calendarDayDifference, currentCreditThreshold, localDateParts, ownerDisplayName, ownerTemplateParameter, whatsappCreditCycle } from "./rules";
 
 type Client = SupabaseClient<Database>;
@@ -251,6 +251,10 @@ async function buildValues(
   }
 
   if (type === "daily_breif") {
+    // Catches a job queued before the brief was paused, so it is never sent.
+    if (isDailyBriefPaused()) {
+      throw new OwnerNotificationSkipError("INSUFFICIENT_CONFIGURATION", "The daily brief is switched off.");
+    }
     const localDate = stringValue(payload, "localDate");
     const timeZone = stringValue(payload, "timeZone");
     if (!localDate || !timeZone) {

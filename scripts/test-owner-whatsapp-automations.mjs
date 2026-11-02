@@ -10,6 +10,8 @@ process.env.WHATSAPP_MANAGED_WABA_ID ??= "managed-waba-test";
 process.env.WHATSAPP_MANAGED_PHONE_NUMBER_ID ??= "managed-phone-test";
 process.env.WHATSAPP_MANAGED_ACCESS_TOKEN ??= "managed-token-test";
 process.env.MYFITDESK_APP_BASE_URL ??= "https://dev.myfitdesk.app";
+// The daily brief is paused by default; these tests cover the feature itself.
+process.env.OWNER_DAILY_BRIEF_ENABLED = "true";
 
 import assert from "node:assert/strict";
 import { createFakeSupabase } from "./lib/fake-supabase.mjs";
@@ -481,6 +483,19 @@ await asyncTest("daily briefs send valid summary parameters for named and positi
   } finally {
     liveTemplateParameterFormat = "POSITIONAL";
     liveTemplateBody = "Owner update";
+  }
+});
+
+await asyncTest("a paused daily brief never reaches Meta, even for a valid queued job", async () => {
+  process.env.OWNER_DAILY_BRIEF_ENABLED = "false";
+  try {
+    const before = sentMessageCount;
+    await expectSkip("INSUFFICIENT_CONFIGURATION", () => dispatchOwnerNotificationToMeta(
+      dispatchSeed(), queuedRow("daily_breif", { localDate: localDateParts(new Date(), "Asia/Kolkata").date, timeZone: "Asia/Kolkata" }),
+    ));
+    assert.equal(sentMessageCount, before);
+  } finally {
+    process.env.OWNER_DAILY_BRIEF_ENABLED = "true";
   }
 });
 

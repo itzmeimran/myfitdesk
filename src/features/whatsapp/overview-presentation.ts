@@ -8,6 +8,7 @@ import {
   type OverviewSignals,
 } from "@/features/whatsapp/overview-logic";
 import { zonedDayIso } from "@/core/dates/timezone";
+import { isDailyBriefPaused } from "@/features/owner-notifications/config";
 
 /** Shared display model for the web view and native API. Never return sender credentials. */
 export function buildOverviewPresentation(data: OverviewData, timezone: string) {
@@ -80,7 +81,8 @@ export function buildOverviewPresentation(data: OverviewData, timezone: string) 
           expiryReminderDays: integration?.expiryReminderDays ?? 3,
           expiredNoticeOn: Boolean(integration?.expiredReminderEnabled),
           upcomingExpiryCount: automations.data.upcomingExpiryCount,
-          dailyBrief: automations.data.dailyBrief,
+          // The owner daily brief is switched off, so it is not listed or scheduled.
+          dailyBrief: isDailyBriefPaused() ? null : automations.data.dailyBrief,
           creditBalance: creditsData?.summary.balance ?? null,
           timeZone: timezone,
           now,

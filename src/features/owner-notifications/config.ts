@@ -8,6 +8,18 @@ export const OWNER_NOTIFICATION_TYPES = [
 
 export type OwnerNotificationType = (typeof OWNER_NOTIFICATION_TYPES)[number];
 
+/**
+ * The owner's morning "daily brief" is switched off for everyone (owner
+ * decision 2026-11-02: not useful, and each send costs a Meta message). Nothing
+ * is queued or sent while it is paused, whatever `daily_brief_enabled` says in
+ * the database, and the setting is hidden in the app. Set
+ * OWNER_DAILY_BRIEF_ENABLED=true to bring it back; the settings, template and
+ * builder are untouched.
+ */
+export function isDailyBriefPaused(): boolean {
+  return process.env.OWNER_DAILY_BRIEF_ENABLED !== "true";
+}
+
 export type OwnerNotificationTemplateConfig = {
   templateName: string;
   fallbackLanguage: string;

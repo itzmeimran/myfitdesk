@@ -5,6 +5,7 @@ import { toE164 } from "@/core/phone/normalize";
 import { zonedDayIso } from "@/core/dates/timezone";
 import { buildOwnerAppLink } from "./app-links";
 import {
+  isDailyBriefPaused,
   DEFAULT_CREDIT_THRESHOLDS,
   OWNER_NOTIFICATION_TEMPLATES,
   type OwnerNotificationType,
@@ -232,7 +233,7 @@ async function discoverOwnerNotificationsForSettings(
     const scheduledFor = now.toISOString();
 
     if (wants("daily_breif")) {
-      if (!setting.daily_brief_enabled) bump(summary, "AUTOMATION_DISABLED");
+      if (isDailyBriefPaused() || !setting.daily_brief_enabled) bump(summary, "AUTOMATION_DISABLED");
       else if (!insideWindow) bump(summary, "NOT_DUE");
       else if (accountExpired) bump(summary, "ACCOUNT_INELIGIBLE");
       else if (!balance || balance.balance <= 0) bump(summary, "NO_WHATSAPP_CREDITS");

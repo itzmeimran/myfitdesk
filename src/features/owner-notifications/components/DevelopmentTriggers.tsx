@@ -30,7 +30,6 @@ export function DevelopmentTriggers() {
     <div className="flex flex-col gap-3 border-[1.5px] border-dashed border-line p-4">
       <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">Development-only triggers</span>
       <div className="grid gap-2 sm:grid-cols-2">
-        <Trigger type="daily_breif" label="Send Daily Brief Now" />
         <Trigger type="subscription_expiry_reminder" label="Simulate Subscription Expiry" />
         <Trigger type="owner_inactivity_reminder" label="Simulate Owner Inactivity" />
         <Trigger type="whatsapp_credits_low" label="Simulate Low Credit" />
