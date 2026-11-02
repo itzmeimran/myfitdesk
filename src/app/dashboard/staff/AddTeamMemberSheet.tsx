@@ -9,7 +9,7 @@ import type { Database } from "@/core/db/database.types";
 
 type Branch = Database["public"]["Tables"]["branches"]["Row"];
 
-export function AddTeamMemberSheet({ branches }: { branches: Branch[] }) {
+export function AddTeamMemberSheet({ branch }: { branch: Pick<Branch, "id" | "name"> | null }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -17,7 +17,7 @@ export function AddTeamMemberSheet({ branches }: { branches: Branch[] }) {
         Add team member
       </Button>
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow="Team Access" title="Add team member">
-        <AddTeamMemberForm branches={branches} onSuccess={() => setOpen(false)} />
+        <AddTeamMemberForm branch={branch} onSuccess={() => setOpen(false)} />
       </Sheet>
     </>
   );

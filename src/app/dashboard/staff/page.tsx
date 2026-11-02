@@ -63,7 +63,7 @@ export default async function StaffPage({
   // email and login username and are owner-only at the database now, so a
   // non-owner asking for them would get back only their own row; the page
   // therefore doesn't ask.
-  const [directory, staff, invitations] = await withTransientRetry(
+  const [allDirectory, allStaff, allInvitations] = await withTransientRetry(
     supabase,
     (client) =>
       Promise.all([
@@ -73,6 +73,16 @@ export default async function StaffPage({
       ]),
     "dashboard/staff",
   );
+
+  // The list follows the branch selected in the header: that branch's staff
+  // and trainers, plus owners (who belong to every branch). A person with no
+  // branch at all (legacy rows) stays visible rather than vanishing.
+  const currentBranchId = ctx.currentBranch?.id ?? null;
+  const inSelectedBranch = (person: { role: string; branch_id: string | null }) =>
+    !currentBranchId || person.role === "owner" || person.branch_id === null || person.branch_id === currentBranchId;
+  const directory = allDirectory.filter(inSelectedBranch);
+  const staff = allStaff.filter(inSelectedBranch);
+  const invitations = allInvitations.filter(inSelectedBranch);
 
   // Smart Access (eSSL): staff enrollment IDs and the day's punches. Both are
   // RLS-scoped, so a non-owner only ever gets their own punches.
@@ -257,10 +267,20 @@ export default async function StaffPage({
       <PageHeader
         eyebrow="Administration"
         title="Team Access"
-        subtitle="Who can access this gym, what they can do, and where."
+        subtitle={
+          ctx.currentBranch
+            ? `Owners and the team at ${ctx.currentBranch.name}. Switch branch to see another team.`
+            : "Who can access this gym, what they can do, and where."
+        }
         actions={
           isOwner ? (
-            <AddTeamMemberSheet branches={ctx.branches.filter((branch) => branch.status === "active")} />
+            <AddTeamMemberSheet
+              branch={
+                ctx.currentBranch && ctx.currentBranch.status === "active"
+                  ? { id: ctx.currentBranch.id, name: ctx.currentBranch.name }
+                  : null
+              }
+            />
           ) : null
         }
       />

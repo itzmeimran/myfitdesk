@@ -13,7 +13,9 @@ type Branch = Database["public"]["Tables"]["branches"]["Row"];
 const initialState: AddTeamMemberState = { error: null, warning: null, created: false };
 const FIELD = "w-full border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink";
 
-export function AddTeamMemberForm({ branches, onSuccess }: { branches: Branch[]; onSuccess: () => void }) {
+/** `branch` is the branch selected in the header; staff and trainers are created
+ * there, so the form never asks for one. The server re-checks it. */
+export function AddTeamMemberForm({ branch, onSuccess }: { branch: Pick<Branch, "id" | "name"> | null; onSuccess: () => void }) {
   const [state, action, pending] = useActionState(addTeamMember, initialState);
   const [role, setRole] = useState<"owner" | "staff" | "trainer">("staff");
   const wasPending = useRef(false);
@@ -54,17 +56,11 @@ value={String(role)}
 onChange={(event) => setRole(event as typeof role)}
 aria-label={"role"}
 options={[({ value: String("staff"), label: "Staff" }), ({ value: String("trainer"), label: "Trainer" }), ({ value: String("owner"), label: "Owner" })]} />
-        {role === "owner" ? (
-          <span className="flex items-center border-[1.5px] border-line px-3 text-[11px] text-mute">All branches</span>
-        ) : (
-          <Select name="branchId"
-required
-defaultValue={String("")}
-aria-label={"branchId"}
-options={[...(branches.map((branch) => ({ value: String(branch.id), label: String(branch.name) })))]}
-placeholder={"Pick a branch *"} />
-        )}
+        <span className="flex items-center border-[1.5px] border-line px-3 text-[11px] text-mute">
+          {role === "owner" ? "All branches" : branch ? `Adding to: ${branch.name}` : "No active branch"}
+        </span>
       </div>
+      {role !== "owner" && branch ? <input type="hidden" name="branchId" value={branch.id} /> : null}
       {state.error ? <p role="alert" className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">{state.error}</p> : null}
       <Button type="submit" variant="primary" fullWidth icon={SendIcon} pending={pending} pendingLabel="Adding…">Add & Send WhatsApp Invite</Button>
     </form>
