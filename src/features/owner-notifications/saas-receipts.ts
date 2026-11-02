@@ -34,14 +34,6 @@ async function enqueuePurchaseConfirmation(
     if (payment?.pricing_review_required) return;
   }
 
-  const { data: settings, error: settingsError } = await client
-    .from("owner_whatsapp_automation_settings")
-    .select("saas_receipts_enabled")
-    .eq("organization_id", purchase.organization_id)
-    .maybeSingle();
-  if (settingsError) throw new Error(settingsError.message);
-  if (!settings?.saas_receipts_enabled) return;
-
   const { data: owner, error: ownerError } = await client
     .from("staff_memberships")
     .select("user_id, phone_e164")

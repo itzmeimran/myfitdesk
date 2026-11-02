@@ -207,13 +207,6 @@ async function buildValues(
     if (!paymentId && !creditPurchaseId) {
       throw new OwnerNotificationSkipError("INSUFFICIENT_CONFIGURATION", "Purchase confirmation has no purchase reference.");
     }
-    const { data: settings, error: settingsError } = await supabase.from("owner_whatsapp_automation_settings")
-      .select("saas_receipts_enabled").eq("organization_id", row.organization_id).maybeSingle();
-    if (settingsError) throw new Error(settingsError.message);
-    if (!settings?.saas_receipts_enabled) {
-      throw new OwnerNotificationSkipError("ACCOUNT_INELIGIBLE", "Owner disabled purchase confirmations.");
-    }
-
     if (paymentId) {
       const { data: payment, error } = await supabase.from("platform_payments")
         .select("amount_minor, currency, invoice_number, status, pricing_review_required, platform_packages(name)")

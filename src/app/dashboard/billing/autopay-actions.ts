@@ -4,10 +4,6 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createServiceClient } from "@/core/db/service-client";
-import { createClient } from "@/core/db/server-client";
-import { resolveManagedWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
-import { getWhatsAppTemplateMetadataAnyStatus } from "@/features/whatsapp/server/graph-client";
-import { buildOwnerAppLink } from "@/features/owner-notifications/app-links";
 import { checkRateLimit } from "@/core/rate-limit";
 import { getRecurringGateway } from "@/features/billing/server/platform-gateway";
 import { razorpayClient, RazorpayError } from "@/features/payment-gateway/providers/razorpay";
@@ -170,29 +166,5 @@ export async function cancelAutoPay(atPeriodEnd: boolean) {
     return { error: null, message: atEnd && remote.status !== "cancelled"
       ? "Razorpay accepted cancellation at the end of this billing period. Paid access continues."
       : "Razorpay confirmed AutoPay cancellation. Your already-paid access continues until its period ends." };
-  } catch (error) { return { error: safeError(error) }; }
-}
-
-export async function setSaasWhatsAppReceipts(enabled: boolean) {
-  try {
-    if (typeof enabled !== "boolean") throw new Error("Invalid receipt preference.");
-    const ctx = await ownerContext();
-    if (enabled) {
-      const sender = resolveManagedWhatsAppSender();
-      if (!sender?.wabaId || !buildOwnerAppLink("subscription")) throw new Error("WhatsApp receipts are not available yet. Contact MyFitDesk support.");
-      try {
-        const template = await getWhatsAppTemplateMetadataAnyStatus({ wabaId: sender.wabaId, accessToken: sender.accessToken,
-          templateName: "platform_purchase_confirmation", preferredLanguage: "en" });
-        if (template.status.toUpperCase() !== "APPROVED") throw new Error("Receipt template is not approved.");
-      } catch {
-        throw new Error("WhatsApp receipts are not available yet. You can enable AutoPay without them. Contact MyFitDesk support for receipts.");
-      }
-    }
-    const client = await createClient();
-    const { error } = await client.from("owner_whatsapp_automation_settings")
-      .upsert({ organization_id: ctx.organization.id, saas_receipts_enabled: enabled }, { onConflict: "organization_id" });
-    if (error) throw new Error(error.message);
-    refreshBilling();
-    return { error: null, message: enabled ? "MyFitDesk WhatsApp payment receipts enabled." : "MyFitDesk WhatsApp payment receipts disabled." };
   } catch (error) { return { error: safeError(error) }; }
 }

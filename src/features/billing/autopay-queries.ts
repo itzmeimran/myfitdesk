@@ -7,7 +7,6 @@ import { recurringCycleLabel } from "./autopay-policy";
 
 export type AutoPayView = {
   configured: boolean;
-  receiptsEnabled: boolean;
   priceChange: null | { amountMinor: number; currency: string; effectiveAt: string | null; status: string; error: string | null };
   choices: { id: string; name: string; amountMinor: number; currency: string; period: string; totalCount: number }[];
   subscription: null | {
@@ -20,7 +19,7 @@ export type AutoPayView = {
   firstBillingAt: string | null;
 };
 export async function getAutoPayView(client: SupabaseClient<Database>, orgId: string, billingModel: "dynamic" | "legacy"): Promise<AutoPayView> {
-  const unavailable: AutoPayView = { configured: false, receiptsEnabled: false, priceChange: null, choices: [], subscription: null, firstBillingAt: null };
+  const unavailable: AutoPayView = { configured: false, priceChange: null, choices: [], subscription: null, firstBillingAt: null };
   try { getRecurringGateway(); } catch { return unavailable; }
   const [{ data: sub, error: subError }, { data: ops, error: opError }, { data: packages, error: pkgError }] = await Promise.all([
     client.from("organization_subscriptions").select("*").eq("organization_id", orgId).maybeSingle(),
@@ -56,10 +55,7 @@ export async function getAutoPayView(client: SupabaseClient<Database>, orgId: st
   const { data: selectedPackage } = op
     ? await client.from("platform_packages").select("name, recurring_period, recurring_interval").eq("id", op.package_id).maybeSingle()
     : { data: null };
-  const { data: preferences, error: prefError } = await client.from("owner_whatsapp_automation_settings")
-    .select("saas_receipts_enabled").eq("organization_id", orgId).maybeSingle();
-  if (prefError) throw new Error(prefError.message);
-  return { configured: true, receiptsEnabled: preferences?.saas_receipts_enabled ?? false,
+  return { configured: true,
     priceChange: sub?.renewal_price_status && sub.renewal_price_minor !== null ? { amountMinor: sub.renewal_price_minor,
       currency: sub.renewal_currency ?? "INR", effectiveAt: sub.renewal_price_effective_at, status: sub.renewal_price_status, error: sub.renewal_price_error } : null,
     choices, firstBillingAt: op?.state === "reserved" || op?.state === "submitted" || sub?.recurring_status === "created"

@@ -9,7 +9,7 @@ import { useToast } from "@/components/Toast";
 import { PaymentProcessingOverlay } from "@/components/PaymentProcessingOverlay";
 import { formatMinorRounded } from "@/core/money/format";
 import { loadCheckoutScript, type CheckoutResponse } from "@/features/payment-gateway/checkout-script";
-import { createAutoPay, verifyAutoPayAuthorization, cancelAutoPay, refreshAutoPayStatus, setSaasWhatsAppReceipts } from "@/app/dashboard/billing/autopay-actions";
+import { createAutoPay, verifyAutoPayAuthorization, cancelAutoPay, refreshAutoPayStatus } from "@/app/dashboard/billing/autopay-actions";
 import { Toggle } from "@/components/Toggle";
 import type { AutoPayView } from "@/features/billing/autopay-queries";
 import { recurringMethodLabel, recurringStatusLabel, TERMINAL_RECURRING_STATUSES } from "../autopay-policy";
@@ -74,7 +74,7 @@ export function AutoPayPanel({ view, timeZone }: { view: AutoPayView; timeZone: 
       <h2 id="autopay-title" className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">AutoPay</h2>
       <span className="bg-sand px-2.5 py-1 text-[10px] font-bold">{priceChange ? "Renewal price requires action" : recurringStatusLabel(sub?.status ?? null, sub?.cancelAtEnd)}</span>
     </div>
-    <p className="text-[12px] leading-relaxed text-mute">Authorize once and your MyFitDesk subscription will renew automatically. You can cancel AutoPay from your subscription settings.</p>
+    <p className="text-[12px] leading-relaxed text-mute">Authorize once and your MyFitDesk subscription will renew automatically. You can cancel AutoPay from your subscription settings. Every successful MyFitDesk payment automatically sends its receipt PDF to the primary owner&apos;s WhatsApp number without using the gym&apos;s message credits.</p>
     {priceChange ? <div role="status" className="border-[1.5px] border-accent bg-accent/8 p-3 text-[12px] text-accent">
       <p className="font-bold">Your renewal price is now {formatMinorRounded(priceChange.amountMinor, priceChange.currency)} from {fmt(priceChange.effectiveAt)}.</p>
       <p className="mt-1">Your current paid access is unchanged. {priceChange.status === "pending_cancel"
@@ -108,9 +108,6 @@ export function AutoPayPanel({ view, timeZone }: { view: AutoPayView; timeZone: 
       {nonterminal ? <Button variant="danger" icon={DisconnectIcon} disabled={busy} onClick={() => { setAtEnd(sub?.status === "active"); setCancelOpen(true); }}>Cancel AutoPay / Change plan</Button> : null}
     </div>
     {nonterminal ? <p className="text-[11.5px] text-mute">To change plans, cancel this mandate first. Once Razorpay confirms cancellation and pending charges are reconciled, select a new plan and authorize a new mandate. Your payment history stays available.</p> : null}
-    <div className="border-t border-line pt-3">
-      <Toggle checked={view.receiptsEnabled} disabled={busy} onChange={(next) => void run(() => setSaasWhatsAppReceipts(next))} label="Send MyFitDesk payment receipts to the primary owner's WhatsApp number." />
-    </div>
     {note ? <p role="status" className="text-[12px] text-mute">{note}</p> : null}
     {error ? <p role="alert" className="border-[1.5px] border-accent bg-accent/8 p-3 text-[12px] text-accent">{error}</p> : null}
     <PaymentProcessingOverlay open={verifying} title="Verifying mandate authorization…" detail="Your subscription dates will update only when Razorpay confirms a genuine charge." />
