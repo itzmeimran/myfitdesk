@@ -466,9 +466,14 @@ export function parseRtlog(body: string): AccessEvent[] {
  * door log on 2026-10-24: 3 = verified; 23 = no door authorization row for the user, 29 = past the
  * user's end date, 48 = user in access group 0. Anything else (206 and friends are door sensor and
  * relay rows) is neither. These numbers are this firmware's, not a standard.
+ *
+ * Code 1 is also a verification. On 2026-11-02 (prod, same device) a fingerprint the device announced as
+ * "verified" arrived as `event=1` carrying the person's full ID and no code 3, and the attendance calendar
+ * stayed empty because only 3 counted. The refusals that day were 27 and 29, each followed by a code 1 once
+ * the access window was corrected. A row without a person's ID is still not a punch (see grantedPunches).
  */
 export function accessOutcome(event: number): "granted" | "denied" | "other" {
-  if (event === 3) return "granted";
+  if (event === 3 || event === 1) return "granted";
   if (event === 23 || event === 29 || event === 48) return "denied";
   return "other";
 }
@@ -488,6 +493,20 @@ export function grantedPunches(events: AccessEvent[]): AdmsPunch[] {
 export function eventCounts(events: AccessEvent[]): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const event of events) counts[String(event.event)] = (counts[String(event.event)] ?? 0) + 1;
+  return counts;
+}
+
+/**
+ * Event code, how the person was verified, and whether the row named anyone, e.g. {"3/v15/pin": 1,
+ * "29/v1/pin": 1, "206/v0/-": 1}. Counts only: no enrollment ID, no card number. It exists so a firmware that
+ * reports a success under a code nobody has seen yet can be recognised from the log alone.
+ */
+export function eventShapes(events: AccessEvent[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const event of events) {
+    const key = `${event.event}/v${event.verifyType || "?"}/${event.pin ? "pin" : "-"}`;
+    counts[key] = (counts[key] ?? 0) + 1;
+  }
   return counts;
 }
 
