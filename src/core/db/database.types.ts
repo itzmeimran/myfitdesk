@@ -2556,6 +2556,19 @@ export type Database = {
         Args: { p_kind: string; p_device_id: string; p_member_id?: string | null; p_finger_id?: number };
         Returns: string;
       };
+      queue_staff_biometric_command: {
+        Args: { p_kind: string; p_device_id: string; p_staff_membership_id: string; p_finger_id?: number };
+        Returns: string;
+      };
+      list_staff_devices: {
+        Args: { p_staff_membership_id: string };
+        Returns: {
+          device_id: string; label: string; branch_name: string; online: boolean;
+          enrollment_id: string | null; enabled: boolean | null; is_present: boolean | null;
+          face_status: string; fingerprint_status: string; removal_pending: boolean;
+        }[];
+      };
+      remove_staff_door_access: { Args: { p_staff_membership_id: string; p_device_id?: string | null }; Returns: number };
       reconcile_member_door_access: { Args: { p_member_id: string; p_device_id: string }; Returns: number };
       queue_validity_backfill: { Args: { p_device_id: string }; Returns: number };
       accept_biometric_relay_request: { Args: { p_serial: string; p_nonce: string; p_sent_at: string }; Returns: string };

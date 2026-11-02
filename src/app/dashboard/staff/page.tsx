@@ -11,6 +11,7 @@ import { resolveBranchParam } from "@/core/navigation/branch-param";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { getSmartAccessState, listStaffEnrollmentIds, listStaffPunchesForDay } from "@/features/smart-access/queries";
 import { StaffAttendanceSection } from "@/features/smart-access/components/StaffAttendanceSection";
+import { StaffDoorAccessSheet } from "@/features/smart-access/components/StaffDoorAccessSheet";
 import { revokeInvitation, setTeamAccessStatus } from "./actions";
 import { EditStaffMemberSheet } from "./EditStaffMemberSheet";
 import { ResetStaffLoginPasswordSheet } from "./ResetStaffLoginPasswordSheet";
@@ -200,8 +201,11 @@ export default async function StaffPage({
             <span aria-hidden className={`h-[7px] w-[7px] rounded-full ${DOT_CLASS[s.access_status]}`} />
             {STATUS_LABEL[s.access_status]}
           </span>
-          {canManage ? (
+          {canManage || (isOwner && smartAccess.active) ? (
             <div className={styles.actions}>
+              {isOwner && smartAccess.active ? <StaffDoorAccessSheet membershipId={s.id} name={name} /> : null}
+              {canManage ? (
+                <>
               <EditStaffMemberSheet
                 membershipId={s.id}
                 name={name}
@@ -238,6 +242,8 @@ export default async function StaffPage({
                   {disabled ? "Reactivate" : "Disable"}
                 </SubmitButton>
               </form>
+                </>
+              ) : null}
             </div>
           ) : null}
         </div>
