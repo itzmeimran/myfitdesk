@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Sheet } from "@/components/Sheet";
 import { EditIcon } from "@/core/ui/icons";
 import { EditStaffMemberForm } from "./EditStaffMemberForm";
+import { EditStaffDetailsForm } from "./EditStaffDetailsForm";
 import { StaffEnrollmentField } from "@/features/smart-access/components/StaffEnrollmentField";
 import type { Database } from "@/core/db/database.types";
 
@@ -13,6 +14,10 @@ type Branch = Database["public"]["Tables"]["branches"]["Row"];
 export function EditStaffMemberSheet({
   membershipId,
   name,
+  firstName,
+  lastName,
+  phone,
+  invitePending,
   role,
   branchId,
   canRecordPayments,
@@ -23,6 +28,10 @@ export function EditStaffMemberSheet({
 }: {
   membershipId: string;
   name: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  invitePending: boolean;
   role: "owner" | "staff" | "trainer";
   branchId: string | null;
   canRecordPayments: boolean;
@@ -40,7 +49,18 @@ export function EditStaffMemberSheet({
         Edit
       </Button>
 
-      <Sheet open={open} onClose={() => setOpen(false)} eyebrow={name} title="Edit role">
+      <Sheet open={open} onClose={() => setOpen(false)} eyebrow={name} title="Edit team member">
+        <p className="mb-2 text-[9px] font-bold uppercase tracking-[0.12em] text-mute">Details</p>
+        <EditStaffDetailsForm
+          membershipId={membershipId}
+          defaultFirstName={firstName}
+          defaultLastName={lastName}
+          defaultPhone={phone}
+          invitePending={invitePending}
+        />
+        <p className="mb-2 mt-5 border-t border-line pt-4 text-[9px] font-bold uppercase tracking-[0.12em] text-mute">
+          Role and access
+        </p>
         <EditStaffMemberForm
           membershipId={membershipId}
           defaultRole={role}

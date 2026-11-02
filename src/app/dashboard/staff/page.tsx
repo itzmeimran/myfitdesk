@@ -205,6 +205,10 @@ export default async function StaffPage({
               <EditStaffMemberSheet
                 membershipId={s.id}
                 name={name}
+                firstName={s.first_name ?? ""}
+                lastName={s.last_name ?? ""}
+                phone={s.phone_e164 ?? ""}
+                invitePending={s.access_status === "invite_pending"}
                 role={s.role}
                 branchId={s.branch_id}
                 canRecordPayments={s.can_record_payments}

@@ -767,6 +767,82 @@ export async function updateStaffMember(
   return { error: null, ok: true };
 }
 
+const updateStaffProfileSchema = z.object({
+  membershipId: z.string().uuid(),
+  firstName: nameField("Enter their first name."),
+  lastName: lineField(MAX.name).nullish(),
+  phone: phoneField("Enter their mobile number."),
+});
+
+/**
+ * Corrects a team member's name and mobile number. Deliberately separate from
+ * updateStaffMember, which owns role, branch and payment permissions, so
+ * neither action can overwrite the other's fields. Email is left out: it is
+ * tied to the person's login. Applies to this gym's membership row only; the
+ * same person's membership at another gym is untouched.
+ */
+export async function updateStaffProfile(
+  _prev: UpdateStaffMemberState,
+  formData: FormData,
+): Promise<UpdateStaffMemberState> {
+  const parsed = updateStaffProfileSchema.safeParse({
+    membershipId: formData.get("membershipId"),
+    firstName: formData.get("firstName"),
+    lastName: formData.get("lastName"),
+    phone: formData.get("phone"),
+  });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the form and try again." };
+  }
+
+  const phone = toE164(parsed.data.phone);
+  if (!phone) return { error: "Enter a valid mobile number." };
+
+  const ctx = await getSessionContext();
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+  if (ctx.role !== "owner") return { error: "Only an owner can edit someone's details." };
+
+  const supabase = await createClient();
+  const { data: target, error: loadError } = await supabase
+    .from("staff_memberships")
+    .select("id, phone_e164")
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", parsed.data.membershipId)
+    .maybeSingle();
+  if (loadError || !target) return { error: "Couldn't find this person." };
+
+  if (target.phone_e164 !== phone) {
+    // Same check as adding someone: one mobile number, one person per gym.
+    const { data: clash, error: clashError } = await createServiceClient()
+      .from("staff_memberships")
+      .select("id")
+      .eq("organization_id", ctx.organization.id)
+      .eq("phone_e164", phone)
+      .neq("id", target.id)
+      .limit(1);
+    if (clashError) return { error: "Couldn't check that mobile number right now." };
+    if (clash?.length) return { error: "That mobile number already has access to this gym." };
+  }
+
+  const { error } = await supabase
+    .from("staff_memberships")
+    .update({
+      first_name: parsed.data.firstName,
+      last_name: parsed.data.lastName?.trim() || null,
+      phone_e164: phone,
+    })
+    .eq("organization_id", ctx.organization.id)
+    .eq("id", target.id);
+  if (error) {
+    if (error.code === "23505") return { error: "That mobile number already has access to this gym." };
+    return { error: `Couldn't update this person: ${error.message}` };
+  }
+
+  revalidatePath("/dashboard/staff");
+  return { error: null, ok: true };
+}
+
 export type ResetStaffLoginPasswordState = {
   error: string | null;
   reset: { username: string; password: string } | null;
