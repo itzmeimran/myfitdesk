@@ -50,6 +50,15 @@ const recordMemberPaymentSchema = z.object({
   method: z.enum(PAYMENT_METHODS),
   reference: lineField(MAX.line).nullish(),
   paidAtDate: z.string().trim().nullish(),
+  // Where a fresh membership begins. May be in the future (an upcoming
+  // membership for a member whose last one has ended); empty means "the
+  // payment date".
+  startDate: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Enter a valid membership start date.")
+    .nullish()
+    .or(z.literal("")),
   idempotencyKey: z.string().uuid(),
   // Set only when the form's displayed amount is exactly the selected
   // plan's price + GST, untouched by the person at the desk (see
@@ -104,6 +113,7 @@ export async function recordMemberPayment(
     method: formData.get("method"),
     reference: formData.get("reference"),
     paidAtDate: formData.get("paidAtDate"),
+    startDate: formData.get("startDate"),
     idempotencyKey: formData.get("idempotencyKey"),
     gstBaseRupees: formData.get("gstBaseRupees"),
     gstPercent: formData.get("gstPercent"),
@@ -149,7 +159,11 @@ export async function recordMemberPayment(
           // A backdated payment starts a *fresh* term on the day the money
           // was actually received. It never moves an extension, which is
           // pinned to the end of what the member already owns.
-          requestedStartDate: data.paidAtDate?.trim() || null,
+          // A start date the person picked (possibly in the future) applies
+          // only to a fresh term; "Switch immediately" always starts on the
+          // payment date, as before.
+          requestedStartDate:
+            (data.renewalMode !== "now" ? data.startDate?.trim() : "") || data.paidAtDate?.trim() || null,
           confirmSupersede: formData.get("confirmSupersede") === "1",
         }
       : null;
