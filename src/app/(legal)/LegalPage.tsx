@@ -1,8 +1,9 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BrandLockup } from "@/core/brand/BrandLockup";
+import { MYFITDESK_SUPPORT_EMAIL } from "@/core/brand/contact";
 
-export const LEGAL_CONTACT_EMAIL = "support@myfitdesk.app";
+export const LEGAL_CONTACT_EMAIL = MYFITDESK_SUPPORT_EMAIL;
 export const LEGAL_LAST_UPDATED = "8 October 2026";
 
 /**

@@ -55,6 +55,8 @@ export function buildWhatsAppCreditInvoiceView(
     invoiceDate: paidOn,
     paidOn,
     total,
+    subtotal: total,
+    discount: null,
     gymName: party.gymName,
     billingContact: party.billingContact,
     addressLines: party.addressLines,

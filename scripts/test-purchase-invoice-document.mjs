@@ -34,6 +34,7 @@ const tables = {
     id: "pay-1",
     amount_minor: 244900,
     currency: "INR",
+    provider: "razorpay",
     status: "succeeded",
     invoice_number: "MFD-2026-00012",
     paid_at: "2026-10-31T06:00:00Z",

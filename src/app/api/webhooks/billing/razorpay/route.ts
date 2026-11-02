@@ -8,6 +8,7 @@ import { createServiceClient } from "@/core/db/service-client";
 import { razorpayClient } from "@/features/payment-gateway/providers/razorpay";
 import { getPlatformGatewayCredentials } from "@/features/billing/server/platform-gateway";
 import { settlePlatformPayment } from "@/features/billing/settle-platform-payment";
+import { mergePaymentMetadata } from "@/features/billing/invoice-snapshot";
 import { settleWhatsAppCreditPurchase } from "@/features/whatsapp/credits";
 
 /**
@@ -77,7 +78,7 @@ async function handlePOST(request: Request) {
 
     if (platformPaymentId && event.status === "succeeded") {
       const { data: expected, error: expectedError } = await supabase.from("platform_payments")
-        .select("amount_minor, currency, provider_order_id").eq("id", platformPaymentId).single();
+        .select("amount_minor, currency, provider_order_id, provider_metadata").eq("id", platformPaymentId).single();
       if (expectedError) throw new Error(expectedError.message);
       if (event.amountMinor !== expected.amount_minor || event.currency !== expected.currency || event.orderId !== expected.provider_order_id) {
         throw new Error("Platform payment amount/currency/order mismatch.");
@@ -85,7 +86,7 @@ async function handlePOST(request: Request) {
       await settlePlatformPayment(supabase, {
         platformPaymentId,
         providerPaymentId: event.providerPaymentId,
-        providerMetadata: event.metadata,
+        providerMetadata: mergePaymentMetadata(expected.provider_metadata, event.metadata),
       });
     } else if (platformPaymentId && event.status === "failed") {
       const { error: failureError } = await supabase

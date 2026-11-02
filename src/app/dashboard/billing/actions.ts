@@ -10,6 +10,10 @@ import { displayName } from "@/core/text/display-name";
 import { razorpayClient, RazorpayError } from "@/features/payment-gateway/providers/razorpay";
 import { getPlatformGatewayCredentials, isPlatformTestMode } from "@/features/billing/server/platform-gateway";
 import { settlePlatformPayment } from "@/features/billing/settle-platform-payment";
+import {
+  mergePaymentMetadata,
+  metadataWithInvoiceSnapshot,
+} from "@/features/billing/invoice-snapshot";
 
 /**
  * SaaS package checkout — a gym OWNER paying MyFitDesk.
@@ -67,7 +71,7 @@ export async function createPackageOrder(packageId: string): Promise<CreatePacka
   const supabase = await createClient();
   const { data: pkg, error: pkgError } = await supabase
     .from("platform_packages")
-    .select("id, name, price_minor, currency, status")
+    .select("id, name, price_minor, currency, billing_period, status")
     .eq("id", parsed.data)
     .maybeSingle();
   if (pkgError) return { error: `Couldn't load that package: ${pkgError.message}` };
@@ -90,6 +94,12 @@ export async function createPackageOrder(packageId: string): Promise<CreatePacka
       status: "created",
       provider: "razorpay",
       initiated_by: ctx.userId,
+      provider_metadata: metadataWithInvoiceSnapshot({
+        plan_name: pkg.name,
+        billing_cycle: pkg.billing_period,
+        subtotal_minor: pkg.price_minor,
+        discount_minor: 0,
+      }),
     })
     .select("id")
     .single();
@@ -179,13 +189,13 @@ export async function createPlanOrder(cycleId: string): Promise<CreatePackageOrd
   const supabase = await createClient();
   const { data: cycle, error: cycleError } = await supabase
     .from("platform_packages")
-    .select("id, name, currency, status, is_purchasable, plan_id, plans(status, is_purchasable)")
+    .select("id, name, currency, billing_period, status, is_purchasable, plan_id, plans(name, status, is_purchasable)")
     .eq("id", parsed.data)
     .maybeSingle();
   if (cycleError) return { error: `Couldn't load that plan: ${cycleError.message}` };
   if (!cycle) return { error: "That plan no longer exists." };
   if (cycle.plan_id === null) return { error: "That isn't a plan-managed billing cycle." };
-  const plan = cycle.plans as { status: string; is_purchasable: boolean } | null;
+  const plan = cycle.plans as { name: string; status: string; is_purchasable: boolean } | null;
   if (cycle.status !== "active" || !cycle.is_purchasable || !plan || plan.status !== "active" || !plan.is_purchasable) {
     return { error: "That plan is no longer offered." };
   }
@@ -211,6 +221,12 @@ export async function createPlanOrder(cycleId: string): Promise<CreatePackageOrd
       status: "created",
       provider: "razorpay",
       initiated_by: ctx.userId,
+      provider_metadata: metadataWithInvoiceSnapshot({
+        plan_name: plan.name,
+        billing_cycle: cycle.billing_period,
+        subtotal_minor: price.price_minor,
+        discount_minor: price.discount_minor,
+      }),
     })
     .select("id")
     .single();
@@ -387,7 +403,7 @@ export async function verifyPackagePayment(input: {
   const service = createServiceClient();
   const { data: payment } = await service
     .from("platform_payments")
-    .select("id, organization_id, amount_minor, currency, status, provider_order_id, invoice_number, period_end")
+    .select("id, organization_id, amount_minor, currency, status, provider_order_id, provider_metadata, invoice_number, period_end")
     .eq("id", parsed.data.platformPaymentId)
     .maybeSingle();
 
@@ -442,7 +458,7 @@ export async function verifyPackagePayment(input: {
   const result = await settlePlatformPayment(service, {
     platformPaymentId: payment.id,
     providerPaymentId: snapshot.providerPaymentId,
-    providerMetadata: snapshot.metadata,
+    providerMetadata: mergePaymentMetadata(payment.provider_metadata, snapshot.metadata),
   });
 
   if (result.outcome === "not_found") return { error: "Payment not found." };

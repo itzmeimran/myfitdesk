@@ -1,7 +1,11 @@
+import "server-only";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { jsPDF } from "jspdf";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { realName } from "@/core/text/display-name";
+import { MYFITDESK_SUPPORT_EMAIL, MYFITDESK_WEBSITE_URL } from "@/core/brand/contact";
 
 /**
  * The MyFitDesk invoice PDF — what a gym owner receives for anything they
@@ -42,6 +46,17 @@ const MARK_RUST: [number, number, number] = [196, 69, 30]; // #C4451E
 const PAD_X = 72;
 const PAD_Y = 64;
 const CONTENT_W = PAGE_W_PX - PAD_X * 2;
+const BODY_FONT_FILE = "MyFitDesk-SpaceGrotesk.ttf";
+const BODY_FONT_FAMILY = "MyFitDesk Space Grotesk";
+const BODY_FONT_BASE64 = readFileSync(
+  path.join(process.cwd(), "src/features/payments/server-fonts/SpaceGrotesk-Variable.ttf"),
+).toString("base64");
+
+function registerMoneyFont(doc: jsPDF): void {
+  doc.addFileToVFS(BODY_FONT_FILE, BODY_FONT_BASE64);
+  doc.addFont(BODY_FONT_FILE, BODY_FONT_FAMILY, "normal");
+  doc.addFont(BODY_FONT_FILE, BODY_FONT_FAMILY, "bold");
+}
 
 /** "08 Oct 2026". ICU renders September as "Sept"; taking three letters of
  * the month keeps every month the same width, as the rest of the app does. */
@@ -59,11 +74,12 @@ export function invoiceDateLabel(iso: string | null, timeZone: string): string {
   return `${value("day")} ${value("month").slice(0, 3)} ${value("year")}`;
 }
 
-/** jsPDF's built-in Helvetica is WinAnsi-encoded and has no glyph for ₹
- * (U+20B9) — the same gotcha src/features/reports/report-pdf.ts already
- * documents and works around. "INR 2,499.00", never the rupee sign. */
+/** INR uses the real rupee sign. The renderer switches only amount strings
+ * to the app's committed Space Grotesk font, which contains U+20B9; the rest
+ * of the established invoice typography remains unchanged. */
 export function invoiceAmountLabel(minor: number, currency: string): string {
-  return `${currency} ${new Intl.NumberFormat("en-IN", {
+  const symbol = currency.toUpperCase() === "INR" ? "₹" : currency.toUpperCase();
+  return `${symbol}${symbol === "₹" ? "" : " "}${new Intl.NumberFormat("en-IN", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(minor / 100)}`;
@@ -79,6 +95,8 @@ export type InvoiceView = {
   invoiceDate: string;
   paidOn: string;
   total: string;
+  subtotal: string;
+  discount: string | null;
   gymName: string;
   billingContact: string | null;
   addressLines: string[];
@@ -97,8 +115,8 @@ export type InvoiceView = {
 
 /** Thin px-based drawing helpers over a jsPDF doc. Every y is a line-box top. */
 function pen(doc: jsPDF) {
-  const font = (size: number, weight: Weight, color: Rgb, charSpacePx = 0) => {
-    doc.setFont("helvetica", weight);
+  const font = (size: number, weight: Weight, color: Rgb, charSpacePx = 0, value = "") => {
+    doc.setFont(value.includes("₹") ? BODY_FONT_FAMILY : "helvetica", weight);
     doc.setFontSize(size * K);
     doc.setTextColor(...color);
     return charSpacePx * K;
@@ -106,7 +124,7 @@ function pen(doc: jsPDF) {
 
   /** Width of `value` in px at this size/weight. */
   const width = (value: string, size: number, weight: Weight, charSpacePx = 0) => {
-    doc.setFont("helvetica", weight);
+    doc.setFont(value.includes("₹") ? BODY_FONT_FAMILY : "helvetica", weight);
     doc.setFontSize(size * K);
     return doc.getTextWidth(value) / K + charSpacePx * value.length;
   };
@@ -122,7 +140,7 @@ function pen(doc: jsPDF) {
     o: { size: number; weight?: Weight; color: Rgb; lh: number; align?: "left" | "right"; charSpace?: number },
   ) => {
     const weight = o.weight ?? "normal";
-    const charSpace = font(o.size, weight, o.color, o.charSpace ?? 0);
+    const charSpace = font(o.size, weight, o.color, o.charSpace ?? 0, value);
     // Helvetica's cap-height/ascent sit ~0.72em above the baseline; centring
     // the glyph box in the line box reproduces CSS's half-leading.
     const baseline = top + (o.lh - o.size * 0.93) / 2 + o.size * 0.72;
@@ -130,7 +148,7 @@ function pen(doc: jsPDF) {
       // jsPDF counts the letter-space after the last glyph, so a tracked
       // string aligned right would hang past the margin. Place it by hand.
       const w = width(value, o.size, weight, o.charSpace ?? 0) - (o.charSpace ?? 0);
-      font(o.size, weight, o.color);
+      font(o.size, weight, o.color, 0, value);
       doc.text(value, (x - w) * K, baseline * K, { charSpace });
     } else {
       doc.text(value, x * K, baseline * K, {
@@ -149,7 +167,7 @@ function pen(doc: jsPDF) {
     maxWidth: number,
     o: { size: number; weight?: Weight; color: Rgb; lh: number },
   ) => {
-    font(o.size, o.weight ?? "normal", o.color);
+    font(o.size, o.weight ?? "normal", o.color, 0, value);
     const lines = doc.splitTextToSize(value, maxWidth * K) as string[];
     let y = top;
     for (const l of lines) y = line(l, x, y, o);
@@ -327,8 +345,14 @@ function renderInvoice(doc: jsPDF, v: InvoiceView, top: number): number {
   const totalsX = right - totalsW;
   y += 7;
   p.line("Subtotal", totalsX, y, { size: 15, color: BODY, lh: 22 });
-  p.line(v.total, right, y, { size: 15, color: INK, lh: 22, align: "right" });
+  p.line(v.subtotal, right, y, { size: 15, color: INK, lh: 22, align: "right" });
   y += 22 + 7;
+
+  if (v.discount) {
+    p.line("Discount", totalsX, y, { size: 15, color: BODY, lh: 22 });
+    p.line(`-${v.discount}`, right, y, { size: 15, color: INK, lh: 22, align: "right" });
+    y += 22 + 7;
+  }
 
   if (v.totals === "credits") {
     // Subtotal / Amount Paid, then a ruled "Balance Due" with the big figure.
@@ -352,21 +376,28 @@ function renderInvoice(doc: jsPDF, v: InvoiceView, top: number): number {
   p.hRule(y, left, right, RULE);
   y += 1 + 22;
   y = p.line("Thank you for choosing MyFitDesk.", left, y, { size: 15, weight: "bold", color: INK, lh: 23 });
-  y = p.line("This invoice was generated electronically and does not require a signature.", left, y + 6, {
+  y = p.line("This document was generated electronically and does not require a signature.", left, y + 6, {
     size: 14,
     color: BODY,
     lh: 21.7,
   });
   const linkTop = y + 6;
-  const supportW = p.width("support@myfitdesk.app", 14, "normal");
+  const websiteUrl = process.env.MYFITDESK_APP_BASE_URL ?? MYFITDESK_WEBSITE_URL;
+  let websiteLabel = "myfitdesk.app";
+  try {
+    websiteLabel = new URL(websiteUrl).hostname.replace(/^www\./, "");
+  } catch {
+    // Keep the canonical fallback label if an invalid optional value reaches this point.
+  }
+  const supportW = p.width(MYFITDESK_SUPPORT_EMAIL, 14, "normal");
   const dotW = p.width("•", 14, "normal");
-  p.line("support@myfitdesk.app", left, linkTop, { size: 14, color: INK, lh: 21.7 });
-  doc.link(left * K, linkTop * K, supportW * K, 21.7 * K, { url: "mailto:support@myfitdesk.app" });
+  p.line(MYFITDESK_SUPPORT_EMAIL, left, linkTop, { size: 14, color: INK, lh: 21.7 });
+  doc.link(left * K, linkTop * K, supportW * K, 21.7 * K, { url: `mailto:${MYFITDESK_SUPPORT_EMAIL}` });
   p.line("•", left + supportW + 8, linkTop, { size: 14, color: BODY, lh: 21.7 });
   const siteX = left + supportW + 8 + dotW + 8;
-  const siteW = p.width("myfitdesk.app", 14, "normal");
-  y = p.line("myfitdesk.app", siteX, linkTop, { size: 14, color: INK, lh: 21.7 });
-  doc.link(siteX * K, linkTop * K, siteW * K, 21.7 * K, { url: "https://myfitdesk.app" });
+  const siteW = p.width(websiteLabel, 14, "normal");
+  y = p.line(websiteLabel, siteX, linkTop, { size: 14, color: INK, lh: 21.7 });
+  doc.link(siteX * K, linkTop * K, siteW * K, 21.7 * K, { url: websiteUrl });
 
   return y;
 }
@@ -378,10 +409,12 @@ export function renderInvoicePdf(view: InvoiceView): ArrayBuffer {
   // real at the offset that centres it (never closer to the top than the
   // design's own page padding).
   const measure = new jsPDF({ unit: "pt", format: "a4" });
+  registerMoneyFont(measure);
   const contentHeight = renderInvoice(measure, view, 0);
   const top = Math.max(PAD_Y, (PAGE_H_PX - contentHeight) / 2);
 
   const doc = new jsPDF({ unit: "pt", format: "a4", compress: true });
+  registerMoneyFont(doc);
   doc.setFillColor(255, 255, 255);
   doc.rect(0, 0, 595.28, 841.89, "F");
   renderInvoice(doc, view, top);
