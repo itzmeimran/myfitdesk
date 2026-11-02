@@ -19,6 +19,7 @@ import {
   classifyAdmsRequest,
   describeUploadLines,
   eventCounts,
+  eventShapes,
   extractFacePhotos,
   firmwareFromInfo,
   deviceUserCount,
@@ -693,6 +694,20 @@ await test("AC dialect: only a verified event naming a person is attendance; ref
     ["9988", "2026-10-24 22:30:11", "255", "15"],
     ["9989", "2026-10-24 22:32:09", "255", "1"],
   ]);
+});
+
+await test("AC dialect: a fingerprint success reported as code 1 is attendance when it names a person (prod 2026-11-02)", () => {
+  assert.equal(accessOutcome(1), "granted");
+  const rows = [
+    "time=2026-11-02 18:14:53\tpin=TA90324A\tcardno=0\teventaddr=1\tevent=1\tinoutstatus=0\tverifytype=1\tindex=5",
+    "time=2026-11-02 18:08:36\tpin=TA90324A\tcardno=0\teventaddr=1\tevent=29\tinoutstatus=0\tverifytype=1\tindex=4",
+    "time=2026-11-02 18:06:40\tpin=0\tcardno=0\teventaddr=1\tevent=1\tinoutstatus=0\tverifytype=0\tindex=3",
+  ].join("\n") + "\n";
+  const events = parseRtlog(rows);
+  assert.deepEqual(grantedPunches(events).map((p) => [p.pin, p.localTime]), [["TA90324A", "2026-11-02 18:14:53"]],
+    "the denied row and the row naming nobody are not punches");
+  assert.deepEqual(eventShapes(events), { "1/v1/pin": 1, "29/v1/pin": 1, "1/v0/-": 1 });
+  assert.ok(!JSON.stringify(eventShapes(events)).includes("TA90324A"), "no enrollment ID in the log shape");
 });
 
 await test("AC dialect: user-table answers give the IDs and nothing else from the row", () => {

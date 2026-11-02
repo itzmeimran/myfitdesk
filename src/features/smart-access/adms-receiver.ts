@@ -7,6 +7,7 @@ import {
   admsTable,
   describeUploadLines,
   eventCounts,
+  eventShapes,
   grantedPunches,
   operLogIds,
   classifyAdmsRequest,
@@ -204,6 +205,7 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
       entry.records = admsRecordLines(rawBody).length;
       entry.events = events.length;
       entry.byEvent = eventCounts(events);
+      entry.shapes = eventShapes(events);
       const punches = grantedPunches(events);
       entry.granted = punches.length;
       if (punches.length > 0) {
