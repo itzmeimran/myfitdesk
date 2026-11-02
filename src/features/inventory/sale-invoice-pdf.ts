@@ -1,5 +1,5 @@
 import { jsPDF } from "jspdf";
-import { invoiceAmountLabel } from "@/features/billing/invoice-pdf";
+import { INVOICE_MONEY_FONT, invoiceAmountLabel, registerMoneyFont } from "@/features/billing/invoice-pdf";
 import {
   SALE_INVOICE_STATUS_LABEL,
   customerLabel,
@@ -19,6 +19,7 @@ const FAINT: Rgb = [163, 153, 143];
 const LINE: Rgb = [226, 218, 208];
 const RULE: Rgb = [58, 50, 44];
 const PAPER: Rgb = [247, 242, 234];
+const GREEN: Rgb = [47, 106, 61];
 
 /** Pill fill and text per status — the label always carries the meaning. */
 const PILL: Record<SaleInvoiceStatus, { fill: Rgb; text: Rgb }> = {
@@ -41,15 +42,19 @@ const ITEM_W = 92;
 
 /**
  * The product-sale invoice as an A4 PDF, laid out like the on-screen invoice.
- * Amounts read "INR 4,400.00" rather than "₹4,400.00": jsPDF's built-in
- * Helvetica has no glyph for U+20B9 (the same limit the other PDFs here note).
+ * jsPDF's built-in Helvetica has no glyph for U+20B9, so any string carrying
+ * the rupee sign is drawn in the app's Space Grotesk instead (the same switch
+ * the subscription invoice makes); everything else stays Helvetica. That font
+ * has a single weight, so amounts are not bold.
  */
 export function renderSaleInvoicePdf(view: SaleInvoiceView,logoPng?: Uint8Array | null): ArrayBuffer {
   const doc = new jsPDF({ unit: "mm", format: "a4", compress: true });
+  registerMoneyFont(doc);
   const money = (minor: number) => invoiceAmountLabel(minor, view.currency);
+  const familyFor = (value: string) => (value.includes("₹") ? INVOICE_MONEY_FONT : "helvetica");
 
   const text = (value: string, x: number, y: number, opts: { size?: number; bold?: boolean; color?: Rgb; align?: "left" | "right" } = {}) => {
-    doc.setFont("helvetica", opts.bold ? "bold" : "normal");
+    doc.setFont(familyFor(value), opts.bold ? "bold" : "normal");
     doc.setFontSize(opts.size ?? 9);
     doc.setTextColor(...(opts.color ?? INK));
     doc.text(value, x, y, { align: opts.align ?? "left" });
@@ -60,7 +65,7 @@ export function renderSaleInvoicePdf(view: SaleInvoiceView,logoPng?: Uint8Array 
     doc.line(MARGIN, y, RIGHT, y);
   };
   const wrap = (value: string, width: number, size: number, bold = false): string[] => {
-    doc.setFont("helvetica", bold ? "bold" : "normal");
+    doc.setFont(familyFor(value), bold ? "bold" : "normal");
     doc.setFontSize(size);
     return doc.splitTextToSize(value, width) as string[];
   };
@@ -179,9 +184,12 @@ export function renderSaleInvoicePdf(view: SaleInvoiceView,logoPng?: Uint8Array 
   const totals: { label: string; value: string; emphasis?: boolean; muted?: boolean }[] = [
     { label: "Subtotal", value: money(view.subtotalMinor), muted: true },
   ];
-  if (view.discountMinor > 0) totals.push({ label: "Discount", value: `-${money(view.discountMinor)}`, muted: true });
+  if (view.discountMinor > 0) {
+    totals.push({ label: "Discount", value: `-${money(view.discountMinor)}`, muted: true });
+    totals.push({ label: "Amount after discount", value: money(view.subtotalMinor - view.discountMinor), muted: true });
+  }
   if (view.gstMinor > 0) totals.push({ label: "GST", value: money(view.gstMinor), muted: true });
-  const blockHeight = totals.length * 6 + 34 + (view.refundedMinor > 0 ? 6 : 0);
+  const blockHeight = totals.length * 6 + 28 + (view.refundedMinor > 0 ? 6 : 0);
   if (y + blockHeight > PAGE_H - FOOTER_RESERVE) {
     doc.addPage();
     y = MARGIN;
@@ -192,23 +200,20 @@ export function renderSaleInvoicePdf(view: SaleInvoiceView,logoPng?: Uint8Array 
     text(row.value, RIGHT, y, { size: 9, align: "right", color: MUTE });
     y += 6;
   }
-  doc.setDrawColor(...RULE);
-  doc.setLineWidth(0.5);
+  doc.setDrawColor(...LINE);
+  doc.setLineWidth(0.25);
   doc.line(labelX, y - 3.2, RIGHT, y - 3.2);
   y += 2;
-  text("Total", labelX, y, { size: 10.5, bold: true });
-  text(money(view.totalMinor), RIGHT, y, { size: 13, bold: true, align: "right" });
+  text("Total Paid", labelX, y, { size: 10.5, bold: true });
+  text(money(view.totalMinor), RIGHT, y, { size: 13, color: GREEN, align: "right" });
   y += 7;
-  text("Amount paid", labelX, y, { size: 9, color: MUTE });
-  text(money(view.totalMinor), RIGHT, y, { size: 9, color: MUTE, align: "right" });
-  y += 6;
   if (view.refundedMinor > 0) {
     text("Refunded", labelX, y, { size: 9, color: MUTE });
     text(`-${money(view.refundedMinor)}`, RIGHT, y, { size: 9, color: MUTE, align: "right" });
     y += 6;
   }
-  text("Balance due", labelX, y, { size: 9, bold: true });
-  text(money(0), RIGHT, y, { size: 9, bold: true, align: "right" });
+  text("Balance remaining", labelX, y, { size: 8.5, color: MUTE });
+  text(money(0), RIGHT, y, { size: 8.5, color: MUTE, align: "right" });
   y += 12;
 
   if (view.notes) {

@@ -118,10 +118,16 @@ export function InvoiceDocument({ view }: { view: SaleInvoiceView }) {
           <dd className="tabular-nums">{money(view.subtotalMinor)}</dd>
         </div>
         {view.discountMinor > 0 ? (
-          <div className="flex justify-between gap-4 text-mute">
-            <dt>Discount</dt>
-            <dd className="tabular-nums">−{money(view.discountMinor)}</dd>
-          </div>
+          <>
+            <div className="flex justify-between gap-4 text-mute">
+              <dt>Discount</dt>
+              <dd className="tabular-nums">−{money(view.discountMinor)}</dd>
+            </div>
+            <div className="flex justify-between gap-4 text-mute">
+              <dt>Amount after discount</dt>
+              <dd className="tabular-nums">{money(view.subtotalMinor - view.discountMinor)}</dd>
+            </div>
+          </>
         ) : null}
         {view.gstMinor > 0 ? (
           <div className="flex justify-between gap-4 text-mute">
@@ -129,13 +135,9 @@ export function InvoiceDocument({ view }: { view: SaleInvoiceView }) {
             <dd className="tabular-nums">{money(view.gstMinor)}</dd>
           </div>
         ) : null}
-        <div className="mt-1 flex items-baseline justify-between gap-4 border-t-[1.5px] border-mute2 pt-2.5">
-          <dt className="text-[13px] font-bold">Total</dt>
-          <dd className="font-display text-[20px] leading-none tabular-nums">{money(view.totalMinor)}</dd>
-        </div>
-        <div className="flex justify-between gap-4 text-mute">
-          <dt>Amount paid</dt>
-          <dd className="tabular-nums">{money(view.totalMinor)}</dd>
+        <div className="mt-1 flex items-baseline justify-between gap-4 border-t border-line pt-2.5">
+          <dt className="text-[13px] font-bold">Total Paid</dt>
+          <dd className="font-display text-[20px] leading-none tabular-nums text-[#2f6a3d]">{money(view.totalMinor)}</dd>
         </div>
         {view.refundedMinor > 0 ? (
           <div className="flex justify-between gap-4 text-mute">
@@ -143,8 +145,8 @@ export function InvoiceDocument({ view }: { view: SaleInvoiceView }) {
             <dd className="tabular-nums">−{money(view.refundedMinor)}</dd>
           </div>
         ) : null}
-        <div className="flex justify-between gap-4 font-bold">
-          <dt>Balance due</dt>
+        <div className="flex justify-between gap-4 text-[11.5px] text-mute">
+          <dt>Balance remaining</dt>
           <dd className="tabular-nums">{money(0)}</dd>
         </div>
       </dl>

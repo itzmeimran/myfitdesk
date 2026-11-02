@@ -52,7 +52,11 @@ const BODY_FONT_BASE64 = readFileSync(
   path.join(process.cwd(), "src/features/payments/server-fonts/SpaceGrotesk-Variable.ttf"),
 ).toString("base64");
 
-function registerMoneyFont(doc: jsPDF): void {
+/** The font family any string containing the rupee sign must be drawn in. */
+export const INVOICE_MONEY_FONT = BODY_FONT_FAMILY;
+
+/** Registers the rupee-capable font on a document; call once per document. */
+export function registerMoneyFont(doc: jsPDF): void {
   doc.addFileToVFS(BODY_FONT_FILE, BODY_FONT_BASE64);
   doc.addFont(BODY_FONT_FILE, BODY_FONT_FAMILY, "normal");
   doc.addFont(BODY_FONT_FILE, BODY_FONT_FAMILY, "bold");
@@ -97,6 +101,13 @@ export type InvoiceView = {
   total: string;
   subtotal: string;
   discount: string | null;
+  /** Subscription invoices: the price after the discount, shown only with one. */
+  afterDiscount?: string | null;
+  /**
+   * Subscription invoices: what the owner accepted less than the discounted
+   * price, so the invoice still settles to a zero balance. Null hides the row.
+   */
+  waiver?: string | null;
   gymName: string;
   billingContact: string | null;
   addressLines: string[];
@@ -364,11 +375,30 @@ function renderInvoice(doc: jsPDF, v: InvoiceView, top: number): number {
     p.line("Balance Due", totalsX, y, { size: 16, weight: "bold", color: INK, lh: 26 });
     y = p.line(v.balanceDue, right, y, { size: 20, weight: "bold", color: INK, lh: 26, align: "right" });
   } else {
-    y += 6;
-    p.hRule(y, totalsX, right, INK);
+    // Each row appears only when it says something the rows above do not:
+    // the discounted price when there was a discount, the waiver and the
+    // resulting payable only when the owner accepted less than that price.
+    if (v.discount && v.afterDiscount) {
+      p.line("Amount after discount", totalsX, y, { size: 15, color: BODY, lh: 22 });
+      p.line(v.afterDiscount, right, y, { size: 15, color: INK, lh: 22, align: "right" });
+      y += 22 + 7;
+    }
+    if (v.waiver) {
+      p.line("Settlement waiver", totalsX, y, { size: 15, color: BODY, lh: 22 });
+      p.line(`-${v.waiver}`, right, y, { size: 15, color: INK, lh: 22, align: "right" });
+      y += 22 + 7;
+      p.line("Final payable", totalsX, y, { size: 15, color: BODY, lh: 22 });
+      p.line(v.total, right, y, { size: 15, color: INK, lh: 22, align: "right" });
+      y += 22 + 7;
+    }
+    y += 6 - 7;
+    p.hRule(y, totalsX, right, RULE);
     y += 1 + 12;
-    p.line("Amount Paid", totalsX, y, { size: 16, weight: "bold", color: INK, lh: 26 });
-    y = p.line(v.total, right, y, { size: 20, weight: "bold", color: INK, lh: 26, align: "right" });
+    p.line("Total Paid", totalsX, y, { size: 16, weight: "bold", color: INK, lh: 26 });
+    y = p.line(v.total, right, y, { size: 20, weight: "bold", color: GREEN, lh: 26, align: "right" });
+    y += 6;
+    p.line("Balance remaining", totalsX, y, { size: 14, color: MUTE, lh: 21 });
+    y = p.line(v.balanceDue, right, y, { size: 14, color: MUTE, lh: 21, align: "right" });
   }
 
   // ── Footer ──────────────────────────────────────────────────────────

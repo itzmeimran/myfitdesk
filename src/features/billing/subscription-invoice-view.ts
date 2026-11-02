@@ -59,11 +59,16 @@ export function buildSubscriptionInvoiceView(
   const snapshot = readSubscriptionInvoiceSnapshot(row.provider_metadata);
   const paidOn = invoiceDateLabel(row.paid_at, party.timeZone);
   const amountPaid = invoiceAmountLabel(row.amount_minor, row.currency);
+  // The snapshot is trusted while the money received does not exceed the
+  // discounted price. Receiving less is a settlement the owner accepted;
+  // receiving more would mean the snapshot describes some other price.
   const snapshotIsConsistent = Boolean(
-    snapshot && snapshot.subtotal_minor - snapshot.discount_minor === row.amount_minor,
+    snapshot && snapshot.subtotal_minor - snapshot.discount_minor >= row.amount_minor,
   );
   const subtotalMinor = snapshotIsConsistent ? snapshot!.subtotal_minor : row.amount_minor;
   const discountMinor = snapshotIsConsistent ? snapshot!.discount_minor : 0;
+  const afterDiscountMinor = subtotalMinor - discountMinor;
+  const waiverMinor = Math.max(0, afterDiscountMinor - row.amount_minor);
 
   const paymentRows: InvoiceView["paymentRows"] = [["Payment date", paidOn]];
   paymentRows.push(["Method", paymentMethodLabel(row.provider, row.provider_metadata)]);
@@ -78,6 +83,8 @@ export function buildSubscriptionInvoiceView(
     total: amountPaid,
     subtotal: invoiceAmountLabel(subtotalMinor, row.currency),
     discount: discountMinor > 0 ? invoiceAmountLabel(discountMinor, row.currency) : null,
+    afterDiscount: invoiceAmountLabel(afterDiscountMinor, row.currency),
+    waiver: waiverMinor > 0 ? invoiceAmountLabel(waiverMinor, row.currency) : null,
     gymName: party.gymName,
     billingContact: party.billingContact,
     addressLines: party.addressLines,
@@ -90,7 +97,7 @@ export function buildSubscriptionInvoiceView(
         snapshot?.plan_name ?? row.platform_packages?.name ?? "MyFitDesk subscription",
         billingCycleLabel(snapshot?.billing_cycle ?? row.platform_packages?.billing_period),
         `${invoiceDateLabel(row.period_start, party.timeZone)} – ${invoiceDateLabel(row.period_end, party.timeZone)}`,
-        amountPaid,
+        invoiceAmountLabel(subtotalMinor, row.currency),
       ],
       widths: [null, 110, 215, 80],
     },
