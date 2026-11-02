@@ -45,6 +45,10 @@ select check_name, case when coalesce(ok,false) then 'PASS' else 'FAIL' end resu
    (select bool_and(has_function_privilege('authenticated',oid,'execute') and not has_function_privilege('anon',oid,'execute')) from d where name in ('queue','list','remove'))),
  ('hand-back and dispatcher functions still service-role only',
    (select bool_and(has_function_privilege('service_role',oid,'execute') and not has_function_privilege('anon',oid,'execute')
-        and not has_function_privilege('authenticated',oid,'execute')) from d where name in ('claim','authorize','prep','prep_type','validate')))
+        and not has_function_privilege('authenticated',oid,'execute')) from d where name in ('claim','prep','prep_type','validate'))),
+ -- 0136 closed this one to every role on purpose (superseded by prepare_biometric_handback_for_type).
+ ('retired authorize hand-back function stays closed to every role',
+   (select not has_function_privilege('anon',oid,'execute') and not has_function_privilege('authenticated',oid,'execute')
+        and not has_function_privilege('service_role',oid,'execute') from d where name='authorize'))
 ) as c(check_name, ok)
 order by result, check_name;
