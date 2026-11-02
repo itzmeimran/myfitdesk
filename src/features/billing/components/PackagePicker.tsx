@@ -9,6 +9,7 @@ import { BillingCheckoutButton } from "@/features/billing/components/BillingChec
 import {
   derivePriceDisplay,
   featuredIndexFor,
+  isAccessPlanName,
   PricingGrid,
   type PricingCardData,
   type PricingOption,
@@ -160,9 +161,9 @@ export function PackagePicker({
                       ? `Switch to ${PERIOD_LABEL[periodKey]}`
                       : `Choose ${PERIOD_LABEL[periodKey]}`
               }
-              // The featured card's background is ink, so the ink button would
-              // be invisible on it — it takes the accent fill instead.
-              variant={isFeatured ? "primary" : "ink"}
+              // The featured (gold) card takes the accent fill; the rest use the
+              // ink-outlined button, as in the Change Plan Cards design.
+              variant={isFeatured ? "primary" : "outline"}
               activatedHref={mode === "onboarding" ? "/onboarding/complete" : undefined}
             />
           ),
@@ -177,6 +178,7 @@ export function PackagePicker({
         description: first.description,
         features: first.features,
         isFeatured,
+        accessPreview: isAccessPlanName(first.name),
         options,
       },
     ];

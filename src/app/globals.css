@@ -536,3 +536,51 @@ input:autofill {
   .enroll-card { animation: enroll-card 2.6s ease-out infinite; }
   .enroll-in { animation: enroll-in 0.3s ease-out; }
 }
+
+/* Subscription plan cards (src/features/billing/components/PricingCards.tsx),
+   imported from the "Change Plan Cards" design (1a). Named pc-* so they cannot
+   collide with the other keyframes. Surface tokens: the design's warm card
+   white, the gold of the Smart Access card and its chip. */
+:root {
+  --card: #fffdf9;
+  --gold-line: #e2b95a;
+  --gold-tab: #f3e6c9;
+  --gold-chip: #f5dc9c;
+}
+@theme inline {
+  --color-card: var(--card);
+  --color-gold-line: var(--gold-line);
+  --color-gold-tab: var(--gold-tab);
+  --color-gold-chip: var(--gold-chip);
+}
+@keyframes pc-rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes pc-feature { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
+@keyframes pc-sheen { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+@keyframes pc-scan { 0% { top: 6%; opacity: 0; } 10% { opacity: 1; } 90% { opacity: 1; } 100% { top: 90%; opacity: 0; } }
+@keyframes pc-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(46, 125, 74, 0.45); } 70% { box-shadow: 0 0 0 7px rgba(46, 125, 74, 0); } }
+@keyframes pc-icon-in { from { opacity: 0; transform: scale(0.7); } to { opacity: 1; transform: none; } }
+@keyframes pc-ripple { from { transform: scale(0.5); opacity: 0.9; } to { transform: scale(1.15); opacity: 0; } }
+@keyframes pc-lock-on { 0%, 100% { transform: scale(1.35); opacity: 0.5; } 40%, 80% { transform: scale(1); opacity: 1; } }
+@keyframes pc-dot-pop { 0%, 20% { transform: scale(0); opacity: 0; } 40%, 85% { transform: scale(1); opacity: 1; } 100% { opacity: 0; } }
+@keyframes pc-fill-up { 0% { clip-path: inset(100% 0 0 0); } 70%, 85% { clip-path: inset(0 0 0 0); } 100% { clip-path: inset(0 0 0 0); opacity: 0; } }
+@keyframes pc-wave { 0%, 30% { opacity: 0; transform: scale(0.6); } 55% { opacity: 1; } 100% { opacity: 0; transform: scale(1.1); } }
+@keyframes pc-tap-in { 0% { transform: translateX(36px) rotate(8deg); opacity: 0; } 35%, 80% { transform: translateX(-4px) rotate(0); opacity: 1; } 100% { transform: translateX(-4px); opacity: 0; } }
+@keyframes pc-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+/* Without animation the scan line still has to sit somewhere sensible. */
+.pc-scan-line { top: 45%; }
+@media (prefers-reduced-motion: no-preference) {
+  .pc-rise { animation: pc-rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  .pc-feature { animation: pc-feature 0.5s both; }
+  .pc-sheen { animation: pc-sheen 2.8s ease-in-out infinite; }
+  .pc-scan-line { animation: pc-scan 1.5s ease-in-out infinite; }
+  .pc-pulse { animation: pc-pulse 1.2s infinite; }
+  .pc-icon-in { animation: pc-icon-in 0.4s both; }
+  .pc-ripple { animation: pc-ripple 1.5s ease-out infinite; }
+  .pc-lock-on { animation: pc-lock-on 1.5s ease-in-out infinite; }
+  .pc-dot-pop { animation: pc-dot-pop 1.5s infinite; }
+  .pc-fill-up { animation: pc-fill-up 1.5s ease-in-out infinite; }
+  .pc-wave { animation: pc-wave 1.5s infinite; transform-origin: 0 50%; }
+  .pc-tap-in { animation: pc-tap-in 1.5s cubic-bezier(0.3, 0.8, 0.3, 1) infinite; }
+  .pc-blink { animation: pc-blink 0.75s infinite; }
+  .pc-blink-slow { animation: pc-blink 1s infinite; }
+}

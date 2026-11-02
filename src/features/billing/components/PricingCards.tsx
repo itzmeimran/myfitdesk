@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
+import { AccessScanner } from "@/features/billing/components/AccessScanner";
 import { formatMinorRounded } from "@/core/money/format";
 
 /**
@@ -13,9 +14,9 @@ import { formatMinorRounded } from "@/core/money/format";
  * maps its own row shape into `PricingCardData`.
  *
  * The billing-period tabs live INSIDE each card and the card leads with the
- * billed total (design "2a — toggle inside, total first"). The selected
- * period is local to each card, so comparing one package at a different
- * duration never changes the other packages.
+ * billed total ("Change Plan Cards" design, 1a). The selected period is local
+ * to each card, so comparing one package at a different duration never
+ * changes the other packages.
  *
  * The grid layout is driven by HOW MANY cards there are, which is the whole
  * point: the catalogue genuinely varies between one, two and three-or-more
@@ -57,7 +58,10 @@ export type PricingCardData = {
   name: string;
   description: string | null;
   features: string[];
+  /** The premium card: warm gold surface, accent rail and accent button. */
   isFeatured: boolean;
+  /** Shows the live door-entry panel (the biometric Smart Access tier). */
+  accessPreview?: boolean;
   /** One entry per billing period this package is sold for. */
   options: PricingOption[];
 };
@@ -125,30 +129,34 @@ export function derivePriceDisplay({
 }
 
 /**
- * Column count as a function of how many packages are actually on offer.
+ * Column layout as a function of how many packages are actually on offer.
  *
  * One card is centred at a readable width instead of stretching the full
- * content column; two share a capped row so neither becomes a billboard;
- * three go one-per-column only once there is room for three to stay legible;
- * four settle into a 2x2; five or more wrap at three. Nothing ever goes
- * four-across: the dashboard content column is capped at 896px with a 240px
- * sidebar beside it, so a fourth column puts each card at ~196px, which was
- * measured breaking a price across two lines (₹1,499.0 / 0). A large
- * catalogue grows downwards instead of shrinking each card past legible.
+ * content column; everything else is an auto-fit grid, so the number of
+ * columns follows the room the card has rather than a breakpoint (the
+ * dashboard's content column changes width at every step: 240px sidebar from
+ * `md`, capped at 896px). On `xl` screens, where the viewport has room the
+ * column does not, the grid breaks out 3rem either side so cards are not
+ * squeezed by that cap. A pair or a foursome needs 22rem a card, so they go
+ * side by side from ~740px and stack below it; three or more settle at 19rem
+ * and wrap, never going narrower — a price broke across two lines at ~196px
+ * (₹1,499.0 / 0) before this was measured, so a large catalogue grows
+ * downwards instead of shrinking each card past legible.
  */
 export function pricingGridClass(count: number): string {
-  const base = "grid w-full items-stretch gap-3 sm:gap-4";
+  const base = "grid w-full items-stretch gap-4 lg:gap-6 xl:-mx-12 xl:w-[calc(100%+6rem)]";
   if (count <= 1) return "mx-auto w-full max-w-md";
-  if (count === 2) return `${base} mx-auto max-w-3xl sm:grid-cols-2`;
-  if (count === 4) return `${base} mx-auto max-w-3xl sm:grid-cols-2`;
-  return `${base} sm:grid-cols-2 lg:grid-cols-3`;
+  if (count === 2 || count === 4) {
+    return `${base} grid-cols-[repeat(auto-fit,minmax(min(100%,22rem),1fr))]`;
+  }
+  return `${base} grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),1fr))]`;
 }
 
 /**
- * Which card carries the "Recommended" treatment, by position rather than a
- * hardcoded tier name so it survives the catalogue changing. A lone package
- * is never featured: there is nothing to recommend it over, and an ink-filled
- * "Recommended" ribbon on the only available option is noise.
+ * Which card carries the premium treatment (warm gold card, accent rail,
+ * accent button), by position rather than a hardcoded tier name so it survives
+ * the catalogue changing. A lone package is never featured: there is nothing
+ * to recommend it over.
  */
 export function featuredIndexFor(count: number): number {
   if (count < 2) return -1;
@@ -179,26 +187,38 @@ export function periodNoun(label: string): string {
   return known[key] ?? key;
 }
 
+/** True for a plan sold as the biometric door-access tier, which is the one
+ * that earns the live entry panel. Matched on the name because the catalogue
+ * carries no such flag; a plan with another name simply gets the premium card
+ * without the panel. */
+export function isAccessPlanName(name: string): boolean {
+  return /smart\s*access|biometric/i.test(name);
+}
+
 /**
- * The billing-period tabs that live inside each card. A single ink block
- * slides behind the selected label (transform + width, measured from the real
- * button so labels of any length — an admin-typed "Half-yearly" — line up),
- * and the label colours cross-fade in step with it. The block stays hidden
- * until it has been measured and only animates after that first placement,
- * so the card never appears with a block sweeping in from the corner.
+ * The billing-period tabs that live inside each card: a recessed track with a
+ * single block that slides behind the selected label (transform + size,
+ * measured from the real button so labels of any length — an admin-typed
+ * "Half-yearly" — line up). The block stays hidden until it has been measured
+ * and only animates after that first placement, so the card never appears with
+ * a block sweeping in from the corner.
+ *
+ * Four periods sit in one row once the card is wide enough (`@[24rem]`);
+ * narrower, they wrap to two rows of two rather than squeezing "Half-yearly"
+ * into ~60px. The measured block follows either layout.
  */
 export function PeriodTabs({
   options,
   value,
   onChange,
-  onInk = false,
+  premium = false,
   label = "Billing period",
 }: {
   options: { value: string; label: string }[];
   value: string;
   onChange: (value: string) => void;
-  /** The card behind is the dark featured one — invert the tab colours. */
-  onInk?: boolean;
+  /** The warm Smart Access card: gold track, accent block, white label. */
+  premium?: boolean;
   label?: string;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -233,18 +253,26 @@ export function PeriodTabs({
   }, [measure]);
 
   if (options.length < 2) return null;
+  const columns = Math.min(options.length, 4);
   return (
     <div
       ref={containerRef}
       role="group"
       aria-label={label}
-      className={`relative flex flex-wrap border-[1.5px] ${onInk ? "border-paper/30" : "border-line"}`}
+      style={{ "--cols": columns } as CSSProperties}
+      className={`relative grid p-1 ${
+        columns > 3
+          ? "grid-cols-2 @[24rem]:grid-cols-[repeat(var(--cols),minmax(0,1fr))]"
+          : "grid-cols-[repeat(var(--cols),minmax(0,1fr))]"
+      } ${premium ? "bg-gold-tab" : "bg-wash"}`}
     >
       <span
         aria-hidden
-        className={`pointer-events-none absolute left-0 top-0 ${onInk ? "bg-paper" : "bg-ink"} ${
+        className={`pointer-events-none absolute left-0 top-0 ${
+          premium ? "bg-accent" : "bg-card shadow-[0_1px_3px_rgba(60,40,20,0.15)]"
+        } ${
           animate
-            ? "transition-[transform,width,height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none"
+            ? "transition-[transform,width,height] duration-[350ms] ease-[cubic-bezier(0.3,0.8,0.3,1)] motion-reduce:transition-none"
             : ""
         }`}
         style={{
@@ -266,14 +294,8 @@ export function PeriodTabs({
             type="button"
             aria-pressed={selected}
             onClick={() => onChange(option.value)}
-            className={`relative z-10 min-h-[40px] flex-1 whitespace-nowrap px-2 py-2.5 text-[11.5px] font-bold transition-colors duration-300 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
-              onInk
-                ? selected
-                  ? "text-ink"
-                  : "text-paper/65 hover:text-paper"
-                : selected
-                  ? "text-paper"
-                  : "text-mute hover:text-ink"
+            className={`relative z-10 min-h-[40px] whitespace-nowrap px-1 py-2.5 text-[12.5px] font-semibold transition-colors duration-300 @[24rem]:text-[13px] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
+              premium && selected ? "text-white" : selected ? "text-ink" : "text-ink/70 hover:text-ink"
             }`}
           >
             {option.label}
@@ -286,78 +308,67 @@ export function PeriodTabs({
 
 export function PricingCard({
   data,
+  index = 0,
 }: {
   data: PricingCardData;
+  /** Position in the grid — only staggers the entrance. */
+  index?: number;
 }) {
-  const [period, setPeriod] = useState<string | null>(data.options[0]?.value ?? null);
+  const [period, setPeriod] = useState<string | null>(
+    (data.options.find((o) => o.isCurrent) ?? data.options[0])?.value ?? null,
+  );
   const f = data.isFeatured;
   const selected = data.options.find((o) => o.value === period) ?? data.options[0];
   if (!selected) return null;
   const isCurrent = selected.isCurrent;
-  return (
-    <div
-      // Padding steps up only at `lg`, not `md`: the md range is where the
-      // dashboard sidebar (240px) appears and the content column is at its
-      // narrowest, so a card there needs its padding tight, not generous.
-      //
-      // The featured card gets a thicker border and a near-black top-to-
-      // bottom gradient (--ink2 into --ink — both already tokens, no new
-      // color) rather than a flat fill, without introducing the shadow/radius
-      // this app's own sharp-cornered identity deliberately has none of.
-      className={`relative flex h-full flex-col gap-5 border-[1.5px] p-5 transition lg:p-6 ${
-        f
-          ? "border-2 border-ink bg-[linear-gradient(180deg,var(--ink2),var(--ink)_65%)] text-paper"
-          : isCurrent
-            ? "border-ink bg-paper"
-            : "border-line bg-paper hover:border-ink"
-      }`}
-    >
-      {/* Featured accent rail. Absolute, so a featured and a plain card in the
-          same row still line up row-for-row. */}
-      {f ? <span aria-hidden className="absolute inset-x-0 top-0 h-[3px] bg-hi" /> : null}
 
-      <header className="flex flex-col gap-4">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-            <h3 className={`text-[12px] font-bold uppercase tracking-[0.13em] ${f ? "text-paper" : "text-ink"}`}>
-              {data.name}
-            </h3>
-            {selected.isUpcoming ? (
-              <span className="bg-hi px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.1em] text-on-hi">
-                Upcoming plan
-              </span>
-            ) : isCurrent ? (
-              <span
-                className={`border px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.12em] ${
-                  f ? "border-paper/40 text-paper" : "border-ink text-ink"
-                }`}
-              >
-                Current plan
-              </span>
-            ) : f ? (
-              <span className="bg-hi px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.1em] text-on-hi">
-                Recommended
-              </span>
-            ) : null}
+  const chipClass = "inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-[5px] text-[12px] font-bold";
+  const chip = selected.isUpcoming ? (
+    <span className={`${chipClass} bg-hi uppercase tracking-[0.1em] text-on-hi`}>Upcoming plan</span>
+  ) : isCurrent ? (
+    <span className={`${chipClass} bg-positive/10 font-semibold text-positive`}>
+      <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-positive" />
+      Current plan
+    </span>
+  ) : f ? (
+    <span className={`${chipClass} bg-gold-chip uppercase tracking-[0.12em] text-caution`}>
+      {data.accessPreview ? "Biometric" : "Recommended"}
+    </span>
+  ) : null;
+
+  return (
+    // The wrapper is the size container: padding, gaps and the price scale with
+    // the width the card was actually given, not the viewport, because the
+    // dashboard column (sidebar, max-width, one-vs-two columns) decides that.
+    <div className="pc-rise @container h-full" style={{ animationDelay: `${index * 0.12}s` }}>
+      <article
+        className={`relative flex h-full flex-col gap-5 overflow-hidden p-5 transition-[transform,box-shadow,border-color] duration-300 motion-safe:hover:-translate-y-1 @[24rem]:gap-6 @[24rem]:p-7 @[34rem]:p-10 ${
+          f
+            ? "border-[1.5px] border-gold-line bg-caution-bg hover:shadow-[0_22px_46px_-22px_rgba(192,57,26,0.35)]"
+            : "border border-line bg-card hover:border-[#cbbda8] hover:shadow-[0_18px_40px_-22px_rgba(60,40,20,0.35)]"
+        }`}
+      >
+        {f ? (
+          <span aria-hidden className="absolute inset-x-0 top-0 h-[3px] overflow-hidden bg-accent">
+            <span className="pc-sheen absolute inset-y-0 w-2/5 bg-[linear-gradient(90deg,transparent,var(--hi),transparent)] motion-reduce:hidden" />
+          </span>
+        ) : null}
+
+        <header className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex min-w-0 flex-col gap-1">
+            <h3 className="break-words text-[12.5px] font-bold uppercase tracking-[0.2em] text-ink">{data.name}</h3>
+            {data.description ? <p className="text-[13.5px] leading-snug text-mute">{data.description}</p> : null}
           </div>
-          {/* Keyed on the period so the badge re-enters with the price. */}
-          <div className="min-h-[24px] shrink-0">
-            {selected.badgeLabel ? (
-              <span
-                key={selected.value}
-                className="price-swap inline-block bg-accent px-2 py-1 text-[11px] font-bold uppercase leading-none tracking-[0.06em] text-paper"
-              >
-                {selected.badgeLabel}
-              </span>
-            ) : null}
-          </div>
-        </div>
+          {chip}
+        </header>
+
+        {data.accessPreview ? <AccessScanner /> : null}
 
         <PeriodTabs
           options={data.options.map((o) => ({ value: o.value, label: o.label }))}
           value={selected.value}
           onChange={setPeriod}
-          onInk={f}
+          premium={f}
         />
 
         {/* The price block re-mounts on every period change (see `price-swap`),
@@ -365,41 +376,42 @@ export function PricingCard({
             line is reserved even when empty — so switching tabs never makes
             the card jump. */}
         <div key={selected.value} className="price-swap flex flex-col gap-1.5" aria-live="polite">
-          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            <span className="font-display text-[40px] leading-[1.05] tracking-tight tabular-nums lg:text-[46px]">
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
+            <span className="font-display text-[clamp(2.25rem,12cqw,3.5rem)] leading-none tracking-tight tabular-nums">
               {selected.priceLabel}
             </span>
             {selected.strikePriceLabel ? (
-              <span className={`text-[16px] font-bold tabular-nums line-through ${f ? "text-paper/45" : "text-mute3"}`}>
-                {selected.strikePriceLabel}
+              <span className="text-[16px] font-bold tabular-nums text-mute3 line-through">{selected.strikePriceLabel}</span>
+            ) : null}
+            {selected.badgeLabel ? (
+              <span className="bg-positive/10 px-2 py-1 text-[12px] font-bold uppercase text-positive">
+                {selected.badgeLabel}
               </span>
             ) : null}
           </div>
-          <span className={`text-[12.5px] ${f ? "text-paper/65" : "text-mute"}`}>{selected.breakdownLabel}</span>
-          <span className={`min-h-[20px] text-[13px] font-bold ${f ? "text-positive-on-ink" : "text-positive"}`}>
-            {selected.savingsLabel ?? ""}
-          </span>
+          <span className="text-[14px] text-mute">{selected.breakdownLabel}</span>
+          <span className="min-h-[20px] text-[13px] font-bold text-positive">{selected.savingsLabel ?? ""}</span>
         </div>
 
-        {data.description ? (
-          <p className={`text-[12px] leading-snug ${f ? "text-paper/70" : "text-mute"}`}>{data.description}</p>
-        ) : null}
-      </header>
+        <div aria-hidden className={`h-px ${f ? "bg-caution-line" : "bg-line"}`} />
 
-      {/* `flex-1` on the feature list is what bottom-aligns every card's CTA
-          across a row, however many features each one lists. */}
-      <ul className="flex flex-1 flex-col gap-2 text-[12px]">
-        {data.features.map((feature) => (
-          <li key={feature} className="flex items-start gap-2 leading-snug">
-            <span aria-hidden className={`mt-[3px] shrink-0 ${f ? "text-hi" : "text-accent"}`}>
-              ✓
-            </span>
-            <span className={f ? "text-paper" : "text-ink"}>{feature}</span>
-          </li>
-        ))}
-      </ul>
+        {/* `flex-1` on the feature list is what bottom-aligns every card's CTA
+            across a row, however many features each one lists. */}
+        <ul className="flex flex-1 flex-col gap-3 text-[14.5px]">
+          {data.features.map((feature, i) => (
+            <li
+              key={feature}
+              className="pc-feature flex items-start gap-2.5 leading-snug"
+              style={{ animationDelay: `${0.25 + Math.min(i, 8) * 0.07}s` }}
+            >
+              <span aria-hidden className={`mt-[7px] h-[5px] w-[5px] flex-shrink-0 ${f ? "bg-accent" : "bg-mute3"}`} />
+              <span className={f ? "font-semibold" : undefined}>{feature}</span>
+            </li>
+          ))}
+        </ul>
 
-      {selected.action}
+        {selected.action}
+      </article>
     </div>
   );
 }
@@ -411,8 +423,8 @@ export function PricingGrid({
 }) {
   return (
     <div className={pricingGridClass(cards.length)}>
-      {cards.map((card) => (
-        <PricingCard key={card.key} data={card} />
+      {cards.map((card, i) => (
+        <PricingCard key={card.key} data={card} index={i} />
       ))}
     </div>
   );

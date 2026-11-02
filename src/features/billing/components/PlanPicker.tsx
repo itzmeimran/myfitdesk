@@ -8,6 +8,7 @@ import { PlanCheckoutButton } from "@/features/billing/components/PlanCheckoutBu
 import {
   derivePriceDisplay,
   featuredIndexFor,
+  isAccessPlanName,
   periodNoun,
   PricingGrid,
   type PricingCardData,
@@ -100,7 +101,7 @@ export function PlanPicker({
                     ? `Switch to ${cycle.billingPeriod}`
                     : `Choose ${cycle.billingPeriod}`
             }
-            variant={isFeatured ? "primary" : "ink"}
+            variant={isFeatured ? "primary" : "outline"}
             activatedHref={mode === "onboarding" ? "/onboarding/complete" : undefined}
           />
         ),
@@ -114,6 +115,7 @@ export function PlanPicker({
         description: plan.description,
         features: plan.features,
         isFeatured,
+        accessPreview: isAccessPlanName(plan.name),
         options,
       },
     ];

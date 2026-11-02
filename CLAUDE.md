@@ -6205,3 +6205,20 @@ Leads" section above). `organizations.gst_enabled`/`gst_default_percent`,
 `gst_amount_minor` all exist; every one of them is nullable/defaulted and off by default, so an
 existing gym or payment is untouched unless GST is explicitly turned on. No dummy/mock business
 data anywhere — every screen must earn its data from a real write path, empty state until then.
+
+### Subscription plan cards rebuilt from the "Change Plan Cards" design, 1a (2026-11-02, no migration)
+
+`PricingCards.tsx` (shared by `PackagePicker` and `PlanPicker`) now follows the imported design: a standard
+card (warm white, recessed period track with a sliding white block, square bullets, ink-outlined CTA) and a
+premium card for the featured tier (gold surface, accent rail with a sheen, accent period block, accent CTA).
+- **Responsive by container, not viewport.** Each card is an `@container`; padding, gaps, the price size (`cqw`)
+  and the period tabs follow the width the card was given, because the dashboard column changes width at every
+  step; on `xl` the grid breaks out 3rem either side of the 896px column. Four periods are one row from `@[24rem]`, two rows of two below it. The grid is `auto-fit` (22rem a card
+  for a pair or four, 19rem for three or more, one card centred at `max-w-md`).
+- **The live entry panel** (`AccessScanner.tsx`: face, fingerprint, RFID card cycling scan, match, unlocked) shows only
+  on a plan whose name matches `isAccessPlanName` (smart access / biometric); the catalogue has no such flag. A
+  card opens on its current period when it has one. Animations are `pc-*` classes in `globals.css`, all behind
+  `prefers-reduced-motion: no-preference`; the scanner holds still under reduce.
+- New tokens: `--card`, `--gold-line`, `--gold-tab`, `--gold-chip`. Standard cards use `outline` buttons now.
+- Verified in headless Chrome against a fixture page (since deleted) at 1280/1024/768/375/320 with 1, 2 and 3 cards:
+  no horizontal overflow, no console errors. **Not verified:** a signed-in /dashboard/billing with real packages.
