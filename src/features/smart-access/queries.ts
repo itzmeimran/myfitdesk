@@ -157,6 +157,63 @@ export async function loadMemberAttendanceInputs(
   };
 }
 
+/**
+ * Everything the staff attendance calendar needs for one team member and range. RLS decides who may read: an
+ * owner reads anyone, anyone else only their own row and punches, so asking for a colleague simply finds
+ * nothing. Returns null when the team member can't be read.
+ */
+export async function loadStaffAttendanceInputs(
+  client: Client,
+  input: { staffMembershipId: string; integrationId: string; fromIso: string; toIso: string; timeZone: string },
+): Promise<{
+  createdAt: string;
+  disabled: boolean;
+  lastPunchAt: string | null;
+  events: AttendanceEvent[];
+  trackingPeriods: TrackingPeriod[];
+} | null> {
+  const fromUtc = startOfZonedDayUtcIso(addDaysIso(input.fromIso, -1), input.timeZone);
+  const toUtc = startOfZonedDayUtcIso(addDaysIso(input.toIso, 2), input.timeZone);
+  const staff = await client
+    .from("staff_memberships")
+    .select("created_at, access_status")
+    .eq("id", input.staffMembershipId)
+    .maybeSingle();
+  if (staff.error) throw new Error(staff.error.message);
+  if (!staff.data) return null;
+  const disabled = staff.data.access_status === "disabled";
+  const [events, periods, last] = await Promise.all([
+    client
+      .from("staff_attendance_events")
+      .select("event_timestamp, event_type")
+      .eq("staff_membership_id", input.staffMembershipId)
+      .gte("event_timestamp", fromUtc)
+      .lt("event_timestamp", toUtc)
+      .order("event_timestamp")
+      .limit(MAX_EVENTS),
+    client.from("biometric_tracking_periods").select("started_at, ended_at").eq("integration_id", input.integrationId),
+    // Only a disabled person needs it: it is where their span of expected days ends.
+    disabled
+      ? client
+          .from("staff_attendance_events")
+          .select("event_timestamp")
+          .eq("staff_membership_id", input.staffMembershipId)
+          .order("event_timestamp", { ascending: false })
+          .limit(1)
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+  for (const result of [events, periods, last]) {
+    if (result.error) throw new Error(result.error.message);
+  }
+  return {
+    createdAt: staff.data.created_at,
+    disabled,
+    lastPunchAt: last.data?.[0]?.event_timestamp ?? null,
+    events: (events.data ?? []).map((e) => ({ timestamp: e.event_timestamp, type: e.event_type })),
+    trackingPeriods: (periods.data ?? []).map((p) => ({ startedAt: p.started_at, endedAt: p.ended_at })),
+  };
+}
+
 export type SyncJobSummary = Database["public"]["Tables"]["biometric_sync_jobs"]["Row"];
 
 /** Recent sync jobs (owner-only under RLS). */

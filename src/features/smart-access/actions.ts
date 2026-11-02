@@ -9,6 +9,7 @@ import { createClient } from "@/core/db/server-client";
 import { quoteOrFilterValue } from "@/core/db/or-filter";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { buildAttendance, resolveAttendanceRange, type AttendanceResult } from "./attendance-calendar";
+import { buildStaffAttendance } from "./staff-attendance-calendar";
 import { checkRateLimit } from "@/core/rate-limit";
 import { enrollmentConflictMessage, normalizeEnrollmentId } from "./enrollment";
 import { DEVICE_OFFLINE_MESSAGE, enrollmentErrorMessage, type CredentialKey, type EnrollmentPanelData } from "./enrollment-panel";
@@ -18,6 +19,7 @@ import {
   getSmartAccessState,
   listStaffPunchesForDay,
   loadMemberAttendanceInputs,
+  loadStaffAttendanceInputs,
   type StaffDayPunches,
 } from "./queries";
 
@@ -449,6 +451,50 @@ export async function getMemberAttendance(
     return { error: null, attendance, todayIso };
   } catch (error) {
     console.error("attendance load failed", error instanceof Error ? error.message : error);
+    return { error: "Couldn't load attendance. Try again in a moment." };
+  }
+}
+
+export type StaffAttendanceMonthResult = { error: string | null; attendance?: AttendanceResult; todayIso?: string };
+
+/**
+ * One team member's calendar for a range, classified server-side with the member calendar's own rules
+ * (staff-attendance-calendar.ts). An owner may ask for anyone; everyone else only for themselves, which RLS
+ * enforces: a colleague's row and punches are simply not readable.
+ */
+export async function getStaffAttendance(
+  staffMembershipId: string,
+  fromIso: string | null,
+  toIso: string | null,
+): Promise<StaffAttendanceMonthResult> {
+  if (!z.string().uuid().safeParse(staffMembershipId).success) return { error: "Team member not found." };
+  const ctx = await getSessionContext();
+  const supabase = await createClient();
+  const state = await getSmartAccessState(supabase, ctx.organization.id);
+  if (!state.active || !state.integration) return { error: "Attendance tracking isn't active for this gym." };
+
+  const timeZone = ctx.currentBranch?.timezone ?? ctx.organization.default_timezone;
+  const todayIso = todayIsoInTimeZone(timeZone);
+  const range = resolveAttendanceRange(fromIso, toIso, todayIso);
+  try {
+    const inputs = await loadStaffAttendanceInputs(supabase, {
+      staffMembershipId,
+      integrationId: state.integration.id,
+      fromIso: range.fromIso,
+      toIso: range.toIso,
+      timeZone,
+    });
+    if (!inputs) return { error: "Team member not found." };
+    const attendance = buildStaffAttendance({
+      ...range,
+      todayIso,
+      timeZone,
+      ...inputs,
+      coveredUntil: state.integration.lastSuccessfulSyncAt,
+    });
+    return { error: null, attendance, todayIso };
+  } catch (error) {
+    console.error("staff attendance load failed", error instanceof Error ? error.message : error);
     return { error: "Couldn't load attendance. Try again in a moment." };
   }
 }

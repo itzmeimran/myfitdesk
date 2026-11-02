@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { DatePicker } from "@/components/DatePicker";
+import { SegmentedControl } from "@/components/SegmentedControl";
+import { StaffAttendanceCalendar } from "./StaffAttendanceCalendar";
 import { getStaffAttendanceDay } from "../actions";
 import type { StaffDayPunches } from "../queries";
 
-type Person = { id: string; name: string; role: string };
+type Person = { id: string; name: string; role: string; isSelf?: boolean };
 
 function timeLabel(iso: string, timeZone: string): string {
   return new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone });
@@ -19,12 +21,18 @@ export function StaffAttendanceSection({
   timeZone,
   people,
   initial,
+  weekStart = "Monday",
+  isOwner = false,
 }: {
   todayIso: string;
   timeZone: string;
   people: Person[];
   initial: StaffDayPunches[];
+  weekStart?: "Monday" | "Sunday";
+  /** The owner can open anyone's calendar; everyone else only their own. */
+  isOwner?: boolean;
 }) {
+  const [view, setView] = useState<"day" | "calendar">("day");
   const [day, setDay] = useState(todayIso);
   const [punches, setPunches] = useState(initial);
   const [error, setError] = useState<string | null>(null);
@@ -67,12 +75,33 @@ export function StaffAttendanceSection({
           <h2 className="font-display text-[18px] tracking-[-0.01em] md:text-[20px]">Staff attendance</h2>
           <span className="text-[13px] text-mute2">{rows.length} in</span>
         </div>
-        <div className="w-[170px]">
-          <DatePicker value={day} onChange={(d) => d && setDay(d)} max={todayIso} today={todayIso} size="field" align="right" ariaLabel="Choose a day" />
+        <div className="flex flex-wrap items-center gap-3">
+          <SegmentedControl
+            aria-label="Staff attendance view"
+            value={view}
+            onChange={(next) => setView(next === "calendar" ? "calendar" : "day")}
+            options={[
+              { value: "day", label: "Day" },
+              { value: "calendar", label: "Calendar" },
+            ]}
+            className="sm:min-w-[200px]"
+          />
+          {view === "day" ? (
+            <div className="w-[170px]">
+              <DatePicker value={day} onChange={(d) => d && setDay(d)} max={todayIso} today={todayIso} size="field" align="right" ariaLabel="Choose a day" />
+            </div>
+          ) : null}
         </div>
       </div>
-      {error ? <p className="py-3 text-[12px] font-medium text-accent">{error}</p> : null}
-      <div className={`flex flex-col transition-opacity ${loading ? "opacity-50" : ""}`} aria-busy={loading}>
+      {view === "calendar" ? (
+        <StaffAttendanceCalendar
+          people={(isOwner ? people : people.filter((p) => p.isSelf)).map(({ id, name, role }) => ({ id, name, role }))}
+          todayIso={todayIso}
+          weekStart={weekStart}
+        />
+      ) : null}
+      {view === "day" && error ? <p className="py-3 text-[12px] font-medium text-accent">{error}</p> : null}
+      <div className={`${view === "day" ? "flex" : "hidden"} flex-col transition-opacity ${loading ? "opacity-50" : ""}`} aria-busy={loading}>
         {rows.length === 0 ? (
           <p className="border-b border-line py-5 text-[13.5px] text-mute">No check-ins recorded for this day.</p>
         ) : (

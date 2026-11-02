@@ -9,6 +9,7 @@ import {
   resolveAttendanceRange,
   MAX_ATTENDANCE_RANGE_DAYS,
 } from "@/features/smart-access/attendance-calendar";
+import { buildStaffAttendance, staffExpectedTerms } from "@/features/smart-access/staff-attendance-calendar";
 import { deriveActivation, parseSmartAccessState, UNAVAILABLE_SMART_ACCESS } from "@/features/smart-access/activation";
 import { buildSyncPlan, resolveDeviceAccess } from "@/features/smart-access/sync-plan";
 import { enrollmentConflictMessage, normalizeEnrollmentId, parseIngestPayload } from "@/features/smart-access/enrollment";
@@ -276,6 +277,93 @@ test("connector payload: shape-checked, capped, offset required for covered_unti
   const ok = parseIngestPayload({ events: [{ enrollment_id: "1", timestamp: "2026-10-01T03:30:00Z", organization_id: "evil" }], covered_until: "2026-10-01T04:00:00Z" });
   assert.equal(ok.ok, true);
   assert.equal("organization_id" in ok.payload.events[0], false, "an organization id in the payload is dropped, never trusted");
+});
+
+// ── Staff attendance calendar (same rules as members, a different span of expected days) ──
+const staffMonth = (extra = {}) =>
+  buildStaffAttendance({
+    fromIso: "2026-10-01",
+    toIso: "2026-10-26",
+    todayIso: "2026-10-26",
+    timeZone: TZ,
+    createdAt: "2026-10-01T05:00:00Z",
+    disabled: false,
+    lastPunchAt: null,
+    events: [
+      { timestamp: ist("2026-10-03", "09:10"), type: "check_in" },
+      { timestamp: ist("2026-10-05", "09:00"), type: "check_in" },
+      { timestamp: ist("2026-10-05", "18:00"), type: "check_out" },
+    ],
+    trackingPeriods: fullTracking,
+    coveredUntil: coveredThrough25,
+    ...extra,
+  });
+
+test("staff calendar: a punch is present, a finished day without one is no punch (absent), today is never absent", () => {
+  const r = staffMonth();
+  assert.equal(statusOf(r, "2026-10-03"), "present");
+  assert.equal(statusOf(r, "2026-10-04"), "absent");
+  assert.equal(statusOf(r, "2026-10-26"), "today");
+  assert.equal(r.days.find((d) => d.date === "2026-10-03").checkIns, 1);
+});
+
+test("staff calendar: a check-out alone does not make a day present, a second punch is counted", () => {
+  const checkOutOnly = staffMonth({ events: [{ timestamp: ist("2026-10-07", "18:00"), type: "check_out" }] });
+  assert.equal(statusOf(checkOutOnly, "2026-10-07"), "absent");
+  const r = staffMonth({
+    events: [
+      { timestamp: ist("2026-10-05", "09:00"), type: "check_in" },
+      { timestamp: ist("2026-10-05", "13:00"), type: "check_in" },
+    ],
+  });
+  assert.equal(r.days.find((d) => d.date === "2026-10-05").checkIns, 2);
+});
+
+test("staff calendar: days before the person was added are outside the span, not no-punch", () => {
+  const r = staffMonth({ createdAt: "2026-10-05T05:00:00Z" });
+  assert.equal(statusOf(r, "2026-10-03"), "not_applicable");
+  assert.equal(statusOf(r, "2026-10-05"), "present");
+  assert.equal(statusOf(r, "2026-10-06"), "absent");
+});
+
+test("staff calendar: added late in the evening UTC but already the next day in India starts on the IST day", () => {
+  // 2026-10-04 20:00Z is 2026-10-05 01:30 IST.
+  const r = staffMonth({ createdAt: "2026-10-04T20:00:00Z", events: [] });
+  assert.equal(statusOf(r, "2026-10-04"), "not_applicable");
+  assert.equal(statusOf(r, "2026-10-05"), "absent");
+});
+
+test("staff calendar: a disabled person's span ends on the last day they used the door", () => {
+  const r = staffMonth({ disabled: true, lastPunchAt: ist("2026-10-08", "09:00"), events: [{ timestamp: ist("2026-10-08", "09:00"), type: "check_in" }] });
+  assert.equal(statusOf(r, "2026-10-08"), "present");
+  assert.equal(statusOf(r, "2026-10-09"), "not_applicable");
+  assert.equal(statusOf(r, "2026-10-07"), "absent");
+});
+
+test("staff calendar: a disabled person who never used the door has no expected days", () => {
+  const r = staffMonth({ disabled: true, lastPunchAt: null, events: [] });
+  assert.ok(r.days.every((d) => d.status === "not_applicable" || d.status === "future"));
+  assert.equal(r.stats.present + r.stats.absent, 0);
+});
+
+test("staff calendar: a punch near midnight lands on the gym's own day, not the UTC day", () => {
+  // 00:30 IST on the 6th is 19:00Z on the 5th.
+  const r = staffMonth({ events: [{ timestamp: ist("2026-10-06", "00:30"), type: "check_in" }] });
+  assert.equal(statusOf(r, "2026-10-06"), "present");
+  assert.equal(statusOf(r, "2026-10-05"), "absent");
+});
+
+test("staff calendar: days tracking can't vouch for are unavailable, never no-punch", () => {
+  const r = staffMonth({ coveredUntil: null });
+  assert.equal(statusOf(r, "2026-10-04"), "unavailable");
+  assert.equal(r.stats.absent, 0);
+});
+
+test("staff calendar: expected span is open-ended while active", () => {
+  const terms = staffExpectedTerms({ createdAt: "2026-10-01T05:00:00Z", disabled: false, lastPunchAt: null, timeZone: TZ });
+  assert.equal(terms.length, 1);
+  assert.equal(terms[0].start_date, "2026-10-01");
+  assert.equal(terms[0].end_date, "9999-12-31");
 });
 
 console.log(`\n${checks} checks passed`);

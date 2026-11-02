@@ -352,8 +352,11 @@ export default async function StaffPage({
               realName({ firstName: person.first_name, lastName: person.last_name }) ??
               (person.email ? displayName({ firstName: null, lastName: null, email: person.email }) : "Unnamed"),
             role: person.role,
+            isSelf: person.user_id === ctx.userId,
           }))}
           initial={todayPunches}
+          weekStart={ctx.organization.week_start}
+          isOwner={isOwner}
         />
       ) : null}
 

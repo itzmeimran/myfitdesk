@@ -24,15 +24,26 @@ const STATUS_STYLE: Record<AttendanceDayStatus, { cell: string; label: string }>
   future: { cell: "border-transparent text-faint", label: "Upcoming" },
 };
 
-function dayLabel(day: AttendanceDay): string {
+type StatusStyles = Record<AttendanceDayStatus, { cell: string; label: string }>;
+
+/** A team member has no membership and no roster, so a finished day without a punch is "no punch recorded", not
+ * "absent": it may be a weekly off or leave, which MyFitDesk does not record. It is drawn neutral, not red. */
+const STAFF_STATUS_STYLE: StatusStyles = {
+  ...STATUS_STYLE,
+  present: { ...STATUS_STYLE.present, label: "Punched in" },
+  absent: { cell: "border-line bg-sand text-mute font-bold", label: "No punch recorded" },
+  not_applicable: { cell: "border-transparent text-faint", label: "Before they were added" },
+};
+
+function dayLabel(day: AttendanceDay, styles: StatusStyles, subject: "member" | "staff"): string {
   const date = new Date(`${day.date}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
   const extra =
     day.status === "present" && day.checkIns > 1
-      ? ` (${day.checkIns} check-ins)`
-      : day.visitOutsideMembership
+      ? subject === "staff" ? ` (${day.checkIns} punches)` : ` (${day.checkIns} check-ins)`
+      : day.visitOutsideMembership && subject === "member"
         ? " — checked in without an active membership"
         : "";
-  return `${date}: ${STATUS_STYLE[day.status].label}${extra}`;
+  return `${date}: ${styles[day.status].label}${extra}`;
 }
 
 export type AttendanceMonth = { year: number; month: number };
@@ -54,7 +65,10 @@ export function AttendanceCalendar({
   weekStart,
   loading = false,
   error = null,
+  subject = "member",
 }: {
+  /** Who it is for. A team member's calendar says "no punch" instead of "absent" and shows no percentage. */
+  subject?: "member" | "staff";
   month: AttendanceMonth;
   onMonthChange: (next: AttendanceMonth) => void;
   /** The month's classified days. Null while the first load is in flight. */
@@ -64,6 +78,7 @@ export function AttendanceCalendar({
   loading?: boolean;
   error?: string | null;
 }) {
+  const styles = subject === "staff" ? STAFF_STATUS_STYLE : STATUS_STYLE;
   const [todayYear, todayMonth] = todayIso.split("-").map(Number);
   const todayIndex = todayYear * 12 + (todayMonth - 1);
   const monthIndex = month.year * 12 + (month.month - 1);
@@ -213,7 +228,7 @@ export function AttendanceCalendar({
                 const day = days.get(date);
                 const n = Number(date.slice(8));
                 const status: AttendanceDayStatus = day?.status ?? "future";
-                const label = day ? dayLabel(day) : undefined;
+                const label = day ? dayLabel(day, styles, subject) : undefined;
                 return (
                   <span
                     key={date}
@@ -221,12 +236,12 @@ export function AttendanceCalendar({
                     aria-label={label}
                     aria-disabled={status === "not_applicable" || status === "future" ? true : undefined}
                     title={label}
-                    className={`relative flex aspect-square min-h-[34px] items-center justify-center border-[1.5px] text-[13px] tabular-nums sm:text-[15px] ${STATUS_STYLE[status].cell} ${
+                    className={`relative flex aspect-square min-h-[34px] items-center justify-center border-[1.5px] text-[13px] tabular-nums sm:text-[15px] ${styles[status].cell} ${
                       date === todayIso ? "!border-ink" : ""
                     }`}
                   >
                     {n}
-                    {day?.visitOutsideMembership ? <span aria-hidden className="absolute bottom-1 h-1 w-1 rounded-full bg-positive" /> : null}
+                    {day?.visitOutsideMembership && subject === "member" ? <span aria-hidden className="absolute bottom-1 h-1 w-1 rounded-full bg-positive" /> : null}
                   </span>
                 );
               })}
@@ -245,23 +260,39 @@ export function AttendanceCalendar({
         <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-1.5" aria-label="Legend">
           {legend.map((status) => (
             <li key={status} className="flex items-center gap-1.5 text-[12px] text-mute">
-              <span aria-hidden className={`h-3 w-3 border-[1.5px] ${STATUS_STYLE[status].cell} ${status === "today" ? "!border-ink" : ""}`} />
-              {status === "today" ? "Today" : STATUS_STYLE[status].label.replace("Attendance data unavailable", "No data")}
+              <span aria-hidden className={`h-3 w-3 border-[1.5px] ${styles[status].cell} ${status === "today" ? "!border-ink" : ""}`} />
+              {status === "today" ? "Today" : styles[status].label.replace("Attendance data unavailable", "No data")}
             </li>
           ))}
         </ul>
       </div>
 
       <div className="grid grid-cols-3 gap-3 border-t border-line pt-5 md:flex md:flex-col md:justify-center md:gap-0 md:border-l md:border-t-0 md:pl-7 md:pt-0" aria-live="polite">
-        <Stat label="Present" value={stats ? String(stats.present) : "—"} tone="text-[#2f6b3f]" />
-        <Stat label="Absent" value={stats ? String(stats.absent) : "—"} tone="text-accent" />
-        <Stat
-          label="Attendance"
-          value={stats && stats.percentage !== null ? `${Math.round(stats.percentage)}%` : "—"}
-          tone="text-ink"
-          note={stats ? (tracked > 0 ? `${stats.present} of ${tracked} tracked ${tracked === 1 ? "day" : "days"}` : "No tracked days yet") : undefined}
-          extra={hasUnavailable ? `${stats!.unavailable} ${stats!.unavailable === 1 ? "day" : "days"} without data not counted` : undefined}
-        />
+        {subject === "staff" ? (
+          <>
+            <Stat label="Days present" value={stats ? String(stats.present) : "—"} tone="text-[#2f6b3f]" />
+            <Stat label="No punch" value={stats ? String(stats.absent) : "—"} tone="text-mute" />
+            <Stat
+              label="Days counted"
+              value={stats ? String(tracked) : "—"}
+              tone="text-ink"
+              note={stats ? "Days off aren't recorded, so no percentage is shown." : undefined}
+              extra={hasUnavailable ? `${stats!.unavailable} ${stats!.unavailable === 1 ? "day" : "days"} without data not counted` : undefined}
+            />
+          </>
+        ) : (
+          <>
+            <Stat label="Present" value={stats ? String(stats.present) : "—"} tone="text-[#2f6b3f]" />
+            <Stat label="Absent" value={stats ? String(stats.absent) : "—"} tone="text-accent" />
+            <Stat
+              label="Attendance"
+              value={stats && stats.percentage !== null ? `${Math.round(stats.percentage)}%` : "—"}
+              tone="text-ink"
+              note={stats ? (tracked > 0 ? `${stats.present} of ${tracked} tracked ${tracked === 1 ? "day" : "days"}` : "No tracked days yet") : undefined}
+              extra={hasUnavailable ? `${stats!.unavailable} ${stats!.unavailable === 1 ? "day" : "days"} without data not counted` : undefined}
+            />
+          </>
+        )}
       </div>
     </div>
   );
