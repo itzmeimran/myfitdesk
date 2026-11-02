@@ -609,7 +609,9 @@ export async function createStaffLogin(
  * action was the only missing piece). Safe against history: nothing else
  * has an `on delete restrict` FK to staff_memberships — payments.recorded_by/
  * confirmed_by reference auth.users directly, and member_subscriptions.trainer_id
- * is `on delete set null`.
+ * is `on delete set null`. The one exception is the door-device identity ledger
+ * (migration 0160): a person still registered on an active device is refused
+ * until the device confirms their removal, which disabling them queues.
  */
 export async function removeStaffMember(formData: FormData): Promise<void> {
   const membershipId = z.string().uuid().parse(formData.get("membershipId"));
@@ -655,6 +657,19 @@ export async function removeStaffMember(formData: FormData): Promise<void> {
     .eq("id", membershipId);
 
   if (error) {
+    // Migration 0160: someone still registered on a door device cannot be deleted until the device
+    // confirms their removal. Disabling them is what queues that removal, so do it now and say so.
+    if (error.code === "23503" && /door device/i.test(error.message)) {
+      await supabase
+        .from("staff_memberships")
+        .update({ access_status: "disabled" })
+        .eq("organization_id", ctx.organization.id)
+        .eq("id", membershipId);
+      revalidatePath("/dashboard/staff");
+      throw new Error(
+        "This person is still registered on a door device. Their door access is being removed now — remove them again once the device confirms.",
+      );
+    }
     throw new Error(`Couldn't remove this person: ${error.message}`);
   }
 
