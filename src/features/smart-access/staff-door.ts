@@ -34,6 +34,17 @@ export type StaffCredentialView = {
   actionLabel: string;
   /** False while a scan is already in flight, the device is out of reach or a removal is running. */
   canStart: boolean;
+  /** The three-step journey shown beside this credential, including what the owner should do next. */
+  progress: StaffCredentialProgress;
+};
+
+export type StaffCredentialProgress = {
+  step: 1 | 2 | 3;
+  state: "ready" | "active" | "complete" | "attention" | "blocked";
+  label: string;
+  headline: string;
+  detail: string;
+  next: string;
 };
 
 export type StaffDeviceView = {
@@ -62,6 +73,91 @@ const CREDENTIAL_TEXT: Record<CredentialStatus, string> = {
 
 const NAME: Record<StaffCredentialKey, string> = { face: "Face", fingerprint: "Fingerprint" };
 
+function credentialProgress(
+  key: StaffCredentialKey,
+  status: CredentialStatus,
+  reachable: boolean,
+): StaffCredentialProgress {
+  const method = NAME[key].toLowerCase();
+
+  if (!reachable && status !== "enrolled" && status !== "unverified") {
+    return {
+      step: 1,
+      state: "blocked",
+      label: "Before step 1",
+      headline: "Connect the door device to begin",
+      detail: "Check that the device is powered on and connected to the network. MyFitDesk will refresh this screen automatically.",
+      next: `Next: when it reconnects, choose Enrol to send the ${method} request.`,
+    };
+  }
+
+  switch (status) {
+    case "pending":
+      return {
+        step: 1,
+        state: "active",
+        label: "Step 1 of 3 · Sending",
+        headline: "Sending the request to the device",
+        detail: "Please wait while the device receives the request. This can take about a minute.",
+        next: `Next: the device will ask the person to scan their ${method}.`,
+      };
+    case "awaiting_device":
+      return {
+        step: 2,
+        state: "active",
+        label: "Step 2 of 3 · Action needed",
+        headline: `Scan the ${method} at the device now`,
+        detail: "The device is ready and waiting for the person. Follow the prompt shown on its screen.",
+        next: "Next: the device saves the scan and reports the result to MyFitDesk.",
+      };
+    case "installing":
+      return {
+        step: 3,
+        state: "active",
+        label: "Step 3 of 3 · Confirming",
+        headline: "Saving and confirming on the device",
+        detail: "The scan was received. No need to tap Enrol again while the device finishes.",
+        next: "Next: this status will change automatically when door access is confirmed.",
+      };
+    case "enrolled":
+      return {
+        step: 3,
+        state: "complete",
+        label: "3 of 3 steps complete",
+        headline: `${NAME[key]} enrolment complete`,
+        detail: `The ${method} is saved on this device and ready to use for door access.`,
+        next: "Next: enrol another method only if this person needs it.",
+      };
+    case "unverified":
+      return {
+        step: 3,
+        state: "attention",
+        label: "Step 3 of 3 · Check needed",
+        headline: "Saved, but not confirmed",
+        detail: "The device reported the scan, but MyFitDesk could not confirm the final save.",
+        next: "Next: test it at the device. If it does not work, choose Enrol again.",
+      };
+    case "failed":
+      return {
+        step: 1,
+        state: "attention",
+        label: "Stopped · Action needed",
+        headline: "The enrolment did not finish",
+        detail: "The device ended the request before the scan could be confirmed.",
+        next: "Next: keep the person beside the connected device and choose Try again.",
+      };
+    default:
+      return {
+        step: 1,
+        state: "ready",
+        label: "Ready · Step 1 of 3",
+        headline: `Ready to enrol ${method}`,
+        detail: "Make sure the person is beside the device before you start.",
+        next: `Next: choose Enrol and MyFitDesk will send the ${method} request.`,
+      };
+  }
+}
+
 function credentialView(key: StaffCredentialKey, rawStatus: string, ctx: { reachable: boolean; removing: boolean }): StaffCredentialView {
   const status = parseCredentialStatus(rawStatus);
   const busy = status === "pending" || status === "awaiting_device" || status === "installing";
@@ -73,6 +169,7 @@ function credentialView(key: StaffCredentialKey, rawStatus: string, ctx: { reach
     busy,
     actionLabel: status === "enrolled" || status === "unverified" ? "Enrol again" : status === "failed" ? "Try again" : "Enrol",
     canStart: ctx.reachable && !ctx.removing && !busy,
+    progress: credentialProgress(key, status, ctx.reachable),
   };
 }
 

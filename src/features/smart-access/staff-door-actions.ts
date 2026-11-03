@@ -96,7 +96,7 @@ export async function requestStaffEnrollment(
     if (!sync.error && serial) after(() => signalRelayDesk(serial));
     return {
       error: null,
-      notice: "Reading the users on the device first, so this person gets an ID nobody else has. Try again in about a minute.",
+      notice: "MyFitDesk is reading the existing users so this person gets an ID nobody else has. This can take about a minute. When it finishes, choose Enrol again.",
       devices: (await loadDevices(supabase, membershipId)) ?? undefined,
     };
   }

@@ -10,6 +10,7 @@ import {
   MAX_ATTENDANCE_RANGE_DAYS,
 } from "@/features/smart-access/attendance-calendar";
 import { buildStaffAttendance, staffExpectedTerms } from "@/features/smart-access/staff-attendance-calendar";
+import { describeStaffDevice } from "@/features/smart-access/staff-door";
 import { deriveActivation, parseSmartAccessState, UNAVAILABLE_SMART_ACCESS } from "@/features/smart-access/activation";
 import { buildSyncPlan, resolveDeviceAccess } from "@/features/smart-access/sync-plan";
 import { enrollmentConflictMessage, normalizeEnrollmentId, parseIngestPayload } from "@/features/smart-access/enrollment";
@@ -34,6 +35,41 @@ const fullTracking = [{ startedAt: "2026-09-01T00:00:00Z", endedAt: null }];
 const coveredThrough25 = "2026-10-25T18:30:00Z"; // = 26 Oct 00:00 IST
 const ist = (date, time) => new Date(`${date}T${time}:00+05:30`).toISOString();
 const statusOf = (result, date) => result.days.find((d) => d.date === date)?.status;
+
+const staffDoorRow = (extra = {}) => ({
+  deviceId: "device-1",
+  label: "Front door",
+  branchName: "Main Branch",
+  online: true,
+  enrollmentId: null,
+  enabled: null,
+  isPresent: null,
+  faceStatus: "none",
+  fingerprintStatus: "none",
+  removalPending: false,
+  ...extra,
+});
+
+test("staff door: progress explains the send, scan and confirmation stages", () => {
+  const sending = describeStaffDevice(staffDoorRow({ faceStatus: "pending" })).credentials[0].progress;
+  const scanning = describeStaffDevice(staffDoorRow({ faceStatus: "awaiting_device" })).credentials[0].progress;
+  const confirming = describeStaffDevice(staffDoorRow({ faceStatus: "installing" })).credentials[0].progress;
+  const complete = describeStaffDevice(staffDoorRow({ faceStatus: "enrolled" })).credentials[0].progress;
+
+  assert.deepEqual([sending.step, scanning.step, confirming.step, complete.step], [1, 2, 3, 3]);
+  assert.equal(sending.state, "active");
+  assert.match(scanning.headline, /scan the face/i);
+  assert.match(confirming.next, /change automatically/i);
+  assert.equal(complete.state, "complete");
+});
+
+test("staff door: an offline device gives a prerequisite and the next action", () => {
+  const face = describeStaffDevice(staffDoorRow({ online: false })).credentials[0];
+  assert.equal(face.canStart, false);
+  assert.equal(face.progress.state, "blocked");
+  assert.match(face.progress.headline, /connect the door device/i);
+  assert.match(face.progress.next, /when it reconnects/i);
+});
 
 // The spec's own example: joined 1 Oct, expired 15 Oct, attended 1, 2, 4.
 const octoberExample = (extra = {}) =>

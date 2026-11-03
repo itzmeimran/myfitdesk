@@ -5,7 +5,7 @@ import { Button } from "@/components/Button";
 import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { Sheet } from "@/components/Sheet";
 import { createClient } from "@/core/db/browser-client";
-import { BiometricIcon, FaceScanIcon, RejectIcon } from "@/core/ui/icons";
+import { BiometricIcon, FaceScanIcon, RejectIcon, SingleCheckIcon, SpinnerIcon } from "@/core/ui/icons";
 import {
   getStaffDoorAccess,
   removeStaffDoorAccess,
@@ -120,20 +120,55 @@ export function StaffDoorAccessSheet({ membershipId, name }: { membershipId: str
       </Button>
 
       <Sheet open={open} onClose={() => setOpen(false)} eyebrow={name} title="Door access" variant="dialog">
-        <div className="flex flex-col gap-4">
+        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-4 md:px-6 md:py-5">
           <p className="text-[12.5px] leading-relaxed text-mute">
             Set up this person&rsquo;s face or fingerprint on the door device. They don&rsquo;t need to have accepted their
             invite, and their access has no expiry.
           </p>
+
+          <div className="border-[1.5px] border-line bg-ink/[0.025] p-3.5">
+            <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-mute">How enrolment works</p>
+            <ol className="mt-3 grid grid-cols-3 gap-2" aria-label="Door access enrolment steps">
+              {["Send request", "Scan at device", "Confirm access"].map((step, index) => (
+                <li key={step} className="flex min-w-0 flex-col gap-1.5">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full border border-line bg-paper text-[10.5px] font-bold">
+                    {index + 1}
+                  </span>
+                  <span className="text-[10.5px] font-semibold leading-tight text-ink">{step}</span>
+                </li>
+              ))}
+            </ol>
+            <p className="mt-3 text-[11px] leading-relaxed text-mute">
+              Keep the person beside the device. The screen updates automatically while the device is working.
+            </p>
+          </div>
 
           {error ? (
             <p role="alert" className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
               {error}
             </p>
           ) : null}
-          {notice ? <p role="status" className="border-[1.5px] border-line px-3 py-2 text-[12px] text-ink">{notice}</p> : null}
+          {notice ? (
+            <div role="status" aria-live="polite" className="flex items-start gap-3 border-[1.5px] border-line p-3.5">
+              <SpinnerIcon aria-hidden className="mt-0.5 animate-spin text-accent" size={18} />
+              <span className="flex flex-col gap-1">
+                <span className="text-[12.5px] font-bold text-ink">Preparing the device first…</span>
+                <span className="text-[11.5px] leading-relaxed text-mute">{notice}</span>
+              </span>
+            </div>
+          ) : null}
 
-          {rows === null && !error ? <p className="text-[12.5px] text-mute">Loading devices…</p> : null}
+          {rows === null && !error ? (
+            <div role="status" aria-live="polite" className="flex items-start gap-3 border-[1.5px] border-line p-3.5">
+              <SpinnerIcon aria-hidden className="mt-0.5 animate-spin text-accent" size={18} />
+              <span className="flex flex-col gap-1">
+                <span className="text-[12.5px] font-bold text-ink">Checking door access…</span>
+                <span className="text-[11.5px] leading-relaxed text-mute">
+                  Loading the device connection and existing face or fingerprint status.
+                </span>
+              </span>
+            </div>
+          ) : null}
           {rows !== null && rows.length === 0 ? (
             <p className="text-[12.5px] text-mute">
               No door device is linked to this person&rsquo;s branch yet. Contact MyFitDesk support to link one.
@@ -141,7 +176,7 @@ export function StaffDoorAccessSheet({ membershipId, name }: { membershipId: str
           ) : null}
 
           {views.map((view) => (
-            <section key={view.deviceId} className="flex flex-col gap-3 border-[1.5px] border-line p-3.5">
+            <section key={view.deviceId} className="flex flex-col gap-4 border-[1.5px] border-line p-3.5 md:p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="flex min-w-0 flex-col gap-0.5">
                   <span className="wrap-anywhere text-[14px] font-bold">{view.label}</span>
@@ -159,27 +194,51 @@ export function StaffDoorAccessSheet({ membershipId, name }: { membershipId: str
               </div>
 
               {view.state !== "removing" ? (
-                <ul className="flex flex-col gap-2">
+                <ul className="flex flex-col gap-3">
                   {view.credentials.map((c) => {
                     const key = `${view.deviceId}:${c.key}`;
                     const Icon = c.key === "face" ? FaceScanIcon : BiometricIcon;
+                    const progress = busyKey === key
+                      ? {
+                          step: 1 as const,
+                          state: "active" as const,
+                          label: "Step 1 of 3 · Sending",
+                          headline: "Sending the request to the device",
+                          detail: "MyFitDesk is starting the request. Please wait and do not tap Enrol again.",
+                          next: `Next: the device will ask the person to scan their ${c.name.toLowerCase()}.`,
+                        }
+                      : c.progress;
                     return (
-                      <li key={c.key} className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="flex min-w-0 flex-col">
-                          <span className="text-[12.5px] font-bold">{c.name}</span>
-                          <span className={`text-[11.5px] ${c.busy ? "text-ink" : "text-mute"}`}>{c.text}</span>
-                        </span>
-                        <Button
-                          variant={c.status === "enrolled" ? "secondary" : "primary"}
-                          size="sm"
-                          icon={Icon}
-                          pending={busyKey === key}
-                          pendingLabel="Sending…"
-                          disabled={!c.canStart || busyKey !== null}
-                          onClick={() => void start(view.deviceId, c.key)}
-                        >
-                          {c.actionLabel}
-                        </Button>
+                      <li key={c.key} className="border border-line bg-ink/[0.02] p-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2.5">
+                          <span className="flex min-w-0 items-center gap-2">
+                            <Icon aria-hidden size={18} className="flex-shrink-0 text-mute" />
+                            <span className="flex min-w-0 flex-col">
+                              <span className="text-[12.5px] font-bold">{c.name}</span>
+                              <span className={`text-[11.5px] ${c.busy ? "text-ink" : "text-mute"}`}>{c.text}</span>
+                            </span>
+                          </span>
+                          <Button
+                            variant={c.status === "enrolled" ? "secondary" : "primary"}
+                            size="sm"
+                            icon={Icon}
+                            pending={busyKey === key}
+                            pendingLabel="Sending…"
+                            disabled={!c.canStart || busyKey !== null}
+                            onClick={() => void start(view.deviceId, c.key)}
+                          >
+                            {c.actionLabel}
+                          </Button>
+                        </div>
+
+                        <CredentialProgress
+                          step={progress.step}
+                          state={progress.state}
+                          label={progress.label}
+                          headline={progress.headline}
+                          detail={progress.detail}
+                          next={progress.next}
+                        />
                       </li>
                     );
                   })}
@@ -227,5 +286,56 @@ export function StaffDoorAccessSheet({ membershipId, name }: { membershipId: str
         </p>
       </ConfirmSheet>
     </>
+  );
+}
+
+function CredentialProgress({
+  step,
+  state,
+  label,
+  headline,
+  detail,
+  next,
+}: {
+  step: 1 | 2 | 3;
+  state: "ready" | "active" | "complete" | "attention" | "blocked";
+  label: string;
+  headline: string;
+  detail: string;
+  next: string;
+}) {
+  return (
+    <div className="mt-3 border-t border-line pt-3" role={state === "active" ? "status" : undefined} aria-live={state === "active" ? "polite" : undefined}>
+      <div className="flex items-center gap-1.5" aria-label={label}>
+        {[1, 2, 3].map((position) => {
+          const complete = state === "complete" || position < step;
+          const current = position === step && state !== "complete";
+          return (
+            <div key={position} className="flex flex-1 items-center gap-1.5 last:flex-none">
+              <span
+                className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full border text-[9.5px] font-bold ${
+                  complete
+                    ? "border-positive bg-positive text-paper"
+                    : current
+                      ? state === "attention"
+                        ? "border-accent bg-accent text-paper"
+                        : state === "blocked"
+                          ? "border-mute3 bg-mute3 text-paper"
+                          : "border-ink bg-ink text-paper"
+                      : "border-line bg-paper text-mute"
+                }`}
+              >
+                {complete ? <SingleCheckIcon aria-hidden size={12} /> : position}
+              </span>
+              {position < 3 ? <span className={`h-px flex-1 ${position < step || state === "complete" ? "bg-positive" : "bg-line"}`} /> : null}
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-2.5 text-[9.5px] font-bold uppercase tracking-[0.11em] text-mute">{label}</p>
+      <p className="mt-1 text-[12px] font-bold text-ink">{headline}</p>
+      <p className="mt-0.5 text-[11px] leading-relaxed text-mute">{detail}</p>
+      <p className="mt-2 text-[11px] font-medium leading-relaxed text-ink">{next}</p>
+    </div>
   );
 }
