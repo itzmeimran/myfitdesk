@@ -265,8 +265,17 @@ export async function sellMembershipCore(
 
   // Stop and describe what would be lost, unless the caller has already been
   // shown it and said yes. Nothing has been written at this point.
-  if (superseded.length > 0 && !input.confirmSupersede) {
-    const todayIso = todayIsoInTimeZone(ctx.currentBranch?.timezone ?? ctx.organization.default_timezone);
+  //
+  // Not asked when nothing would actually be lost: a term whose last day is
+  // today has no unused days left, and the new term starts today, so ending
+  // it a few hours early costs the member nothing. (A frozen term is always
+  // asked about — its end date moves when it resumes, so "ends today" is not
+  // the whole story.) Asking anyway produced "0 days remaining" dialogs.
+  const todayIso = todayIsoInTimeZone(ctx.currentBranch?.timezone ?? ctx.organization.default_timezone);
+  const losesSomething = superseded.some(
+    (term) => term.status === "frozen" || daysBetweenIso(todayIso, term.end_date) > 0,
+  );
+  if (superseded.length > 0 && losesSomething && !input.confirmSupersede) {
     return {
       error: null,
       needsConfirmation: superseded.map((s) => ({

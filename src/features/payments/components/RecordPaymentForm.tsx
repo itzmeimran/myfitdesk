@@ -339,6 +339,9 @@ export function RecordPaymentForm({
       })
     : [];
   const daysLost = totalUnusedDays(endedBySwitch, context.todayIso);
+  // Same rule as the server: a term whose last day is today costs nothing to
+  // end (a frozen one is always worth a warning).
+  const switchLosesAnything = endedBySwitch.some((t) => t.status === "frozen") || daysLost > 0;
   const switchFingerprint = `${planId}|${customDays}|${paidAtDate}|${renewalMode}`;
   const switchConsentGiven =
     switchConsent !== null && switchConsent.fingerprint === switchFingerprint && switchConsent.forState === state;
@@ -354,6 +357,18 @@ export function RecordPaymentForm({
       formRef.current?.requestSubmit();
     }
   }, [switchConsentGiven]);
+
+  // The error banner sits mid-form, above the sticky button. After a confirm
+  // dialog closes the person is looking at the bottom of the form, so a
+  // failure there looked like nothing had happened at all.
+  useEffect(() => {
+    if (!state.error) return;
+    requestAnimationFrame(() => {
+      formRef.current
+        ?.querySelector<HTMLElement>('[data-server-error="true"]')
+        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    });
+  }, [state]);
 
   useEffect(() => {
     // Neither a duplicate warning nor a switch confirmation is a success —
@@ -790,7 +805,13 @@ export function RecordPaymentForm({
           ) : null}
           <input type="hidden" name="renewalMode" value={renewalMode} />
 
-          {switchingNow ? (
+          {switchingNow && !switchLosesAnything ? (
+            <p className="text-[11.5px] text-mute">
+              The current membership ends today, so switching now loses no days.
+            </p>
+          ) : null}
+
+          {switchingNow && switchLosesAnything ? (
             <div className="flex items-start gap-2.5 border-[1.5px] border-accent bg-accent/8 px-3 py-2.5">
               <WarningIcon size={16} className="mt-0.5 flex-shrink-0 text-accent" aria-hidden />
               <p className="text-[12px] leading-relaxed text-ink">
@@ -949,6 +970,7 @@ export function RecordPaymentForm({
       {state.error ? (
         <p
           role="alert"
+          data-server-error="true"
           className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent"
         >
           {state.error}
