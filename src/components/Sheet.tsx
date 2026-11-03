@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { CancelIcon, NextIcon, type IconType } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
@@ -36,6 +37,8 @@ export function Sheet({
 }) {
   const dialog = variant === "dialog";
   const panelRef = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   // Locks the page underneath so it can't be scrolled behind the sheet — the
   // sheet's own panel stays scrollable via its `overflow-y-auto` below.
@@ -94,11 +97,15 @@ export function Sheet({
       document.removeEventListener("keydown", trapTab);
       if (opener?.isConnected) opener.focus();
     };
-  }, [open]);
+  }, [open, mounted]);
 
-  if (!open) return null;
+  // Rendered into <body>, not in place: any ancestor with a transform, filter
+  // or running animation (Overview's `.db-in` fade-in) becomes the containing
+  // block for `position: fixed`, which squashed and clipped the sheet to that
+  // ancestor's box instead of the viewport.
+  if (!open || !mounted) return null;
 
-  return (
+  return createPortal(
     <div className={`fixed inset-0 z-40 flex flex-col justify-end ${dialog ? "md:justify-center md:p-6" : ""}`}>
       {/* The dimmer is positioned, not a flex sibling. As `flex-1` it only
           filled the space ABOVE the panel, so everything beside and below the
@@ -152,7 +159,8 @@ export function Sheet({
         </div>
         {dialog ? <div className="flex min-h-0 flex-1 flex-col">{children}</div> : children}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
