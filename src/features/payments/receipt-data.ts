@@ -223,7 +223,7 @@ export function buildReceiptData(input: {
   if (input.reference) {
     detailRows.push({ label: input.method === "upi" ? "UPI ref" : "Reference", value: input.reference });
   }
-  if (covers) detailRows.push({ label: "Covers", value: covers });
+  if (covers) detailRows.push({ label: "Membership period", value: covers });
   if (input.balanceDueMinor) {
     detailRows.push({ label: "Balance due", value: formatMinor(input.balanceDueMinor, input.currency) });
   }

@@ -11,7 +11,7 @@ import type { ReceiptData, ReceiptStatus } from "@/features/payments/receipt-dat
  * Extracted here so there is exactly one drawing routine — the two
  * renderers previously would have needed to stay in lockstep by hand, which
  * is exactly the kind of drift this project's own history (the receipt/
- * email pair drifting apart, the ReceiptSheet/ReceiptPreview field-list
+ * email pair drifting apart, and the old sheet/canvas implementations
  * drifting apart) keeps warning against. `renderLayout` only touches the
  * small structural subset of the Canvas 2D API listed in `CanvasLike`
  * below — both `CanvasRenderingContext2D` (DOM lib) and `@napi-rs/canvas`'s
@@ -19,42 +19,39 @@ import type { ReceiptData, ReceiptStatus } from "@/features/payments/receipt-dat
  * either call site.
  */
 
-/** The design's palette (`_ds` terracotta), which is this app's own "Clay &
- * Rust" set — kept as literals because a canvas can't read Tailwind
- * classes, and resolving eleven CSS variables at draw time to hardcode the
- * same values would only add a failure mode. */
+/** The reference receipt's warm paper, charcoal and gold palette. Kept as
+ * literals because a canvas cannot resolve the app's Tailwind variables. */
 export const COLOR = {
   page: "#14100e",
-  paper: "#f7f2ea",
+  paper: "#fbf8f3",
   ink: "#1b1512",
-  ink2: "#302620",
-  muted: "#6f6259",
+  ink2: "#3f3028",
+  muted: "#57483f",
   placeholder: "#a9a69b",
-  line: "#e4dacb",
-  primary: "#bf3b15",
-  secondary: "#f2c14e",
-  onInk: "#b3a99d",
+  line: "#ddcfc0",
+  primary: "#b66b08",
+  secondary: "#ffc72c",
+  onInk: "#d7cbc0",
   /** The gym tagline on the dark band: brighter than the address (onInk),
    * quieter than the name (paper). */
-  taglineOnInk: "#e4dacb",
+  taglineOnInk: "#f0e8df",
   onPrimary: "#f7d6c6",
   onSecondary: "#6b3b10",
   branding: "#6a615a",
 } as const;
 
-export const CARD_W = 460;
-export const PAGE_PAD_X = 18;
-export const PAGE_PAD_TOP = 20;
-export const PAGE_PAD_BOTTOM = 24;
+export const CARD_W = 484;
+export const PAGE_PAD_X = 14;
+export const PAGE_PAD_TOP = 12;
+export const PAGE_PAD_BOTTOM = 22;
 export const WIDTH = CARD_W + PAGE_PAD_X * 2;
 export const CARD_X = PAGE_PAD_X;
 /** Card horizontal padding, from the design's `padding: … 28px`. */
-export const PAD = 28;
+export const PAD = 29;
 export const CONTENT_W = CARD_W - PAD * 2;
-export const COL_GAP = 18;
-export const COL_W = (CONTENT_W - COL_GAP) / 2;
-export const CARD_RADIUS = 6;
-export const TEAR_H = 12;
+export const COL_W = (CONTENT_W - 18) / 2;
+export const CARD_RADIUS = 7;
+export const TEAR_H = 8;
 
 /** Backing-store multiplier, fixed rather than a device pixel ratio so the
  * exported file is consistently high-resolution regardless of the
@@ -197,26 +194,23 @@ export function totalLabelFor(status: ReceiptStatus): string {
 export type Layout = { height: number; cardBottom: number };
 
 /** Inner horizontal padding of the dark total block. */
-const TOTAL_PAD_X = 22;
-/** Gap kept between the status pill and the total amount. */
-const TOTAL_GAP = 16;
-
+const TOTAL_PAD_X = 24;
 /**
  * Font size for the total amount, shrinking from 32px so a large figure
  * (₹10,00,000.00) still fits beside the status pill instead of running over
  * it. Deliberately an estimate from character counts rather than a canvas
- * measurement: the in-app preview (ReceiptPreview) calls this same function,
- * so the preview and the exported image always pick the identical size. The
+ * measurement: the in-app preview displays this renderer's output directly,
+ * so the preview and exported image always have the identical size. The
  * per-character factors are slightly generous for Archivo Black / the pill's
  * tracked bold text, so the estimate errs towards smaller, never overlapping.
  */
 export function totalAmountFontSize(amountLabel: string, pillLabel: string, isPaid: boolean): number {
-  const pillChars = [...pillLabel].length;
-  const pillW = (isPaid ? 9 + 12 + 7 : 11) + pillChars * 11.5 * 0.82 + 11;
-  const available = CONTENT_W - TOTAL_PAD_X * 2 - pillW - TOTAL_GAP;
+  void pillLabel;
+  void isPaid;
+  const available = CARD_W - 48 - TOTAL_PAD_X - 187 - 34;
   const amountChars = Math.max(1, [...amountLabel].length);
-  const fitted = available / (amountChars * 0.68);
-  return Math.max(16, Math.min(32, Math.floor(fitted)));
+  const fitted = available / (amountChars * 0.66);
+  return Math.max(19, Math.min(36, Math.floor(fitted)));
 }
 
 /**
@@ -332,20 +326,20 @@ export function renderLayout(
   }
 
   /** A stacked "LABEL / value" grid cell (meta and member sections). */
-  function field(label: string, value: string, x: number, top: number, mono: boolean): number {
+  function field(label: string, value: string, x: number, top: number, mono: boolean, maxWidth = COL_W): number {
     const savedY = y;
     y = top;
     eyebrow(label, x, 11.5, 0.1, COLOR.muted, 700);
     y = savedY;
-    const valueTop = top + 11.5 * 1.25 + 5;
+    const valueTop = top + 11.5 * 1.25 + 4;
     const valueH = textBlock(value, {
       x,
       top: valueTop,
       size: mono ? 16.5 : 17,
       weight: mono ? 500 : 600,
-      family: mono ? fonts.mono : fonts.body,
+      family: fonts.body,
       color: COLOR.ink,
-      maxWidth: COL_W,
+      maxWidth,
     });
     return valueTop - top + valueH;
   }
@@ -378,7 +372,7 @@ export function renderLayout(
         ctx.fillText(value, right, y + size);
         ctx.textAlign = "left";
       }
-      return size * 1.25;
+      return Math.max(30, size * 1.25 + 8);
     }
     const wrapped = textBlock(value, {
       x: left,
@@ -388,40 +382,34 @@ export function renderLayout(
       color: valueColor,
       maxWidth: CONTENT_W,
     });
-    return size * 1.25 + 3 + wrapped;
+    return size * 1.25 + 3 + wrapped + 8;
   }
+
+  const centerX = CARD_X + CARD_W / 2;
 
   // ── Card background ──────────────────────────────────────────────────
   if (draw && knownCardBottom !== null) {
     ctx.save();
-    roundRectPath(ctx, CARD_X, PAGE_PAD_TOP, CARD_W, knownCardBottom - PAGE_PAD_TOP, [
-      CARD_RADIUS,
-      CARD_RADIUS,
-      0,
-      0,
-    ]);
+    roundRectPath(ctx, CARD_X, PAGE_PAD_TOP, CARD_W, knownCardBottom - PAGE_PAD_TOP, CARD_RADIUS);
     ctx.clip();
     ctx.fillStyle = COLOR.paper;
     ctx.fillRect(CARD_X, PAGE_PAD_TOP, CARD_W, knownCardBottom - PAGE_PAD_TOP);
   }
 
-  // ── Issuer band (dark) ───────────────────────────────────────────────
+  // ── Issuer band ──────────────────────────────────────────────────────
   const bandTop = y;
-  const logoSize = 52;
-  const logoGap = 16;
-
-  // The receipt number is shown once, in the "Receipt no" cell below the
-  // band, so the gym name gets the band's full width.
-  const midX = left + logoSize + logoGap;
-  const midW = CONTENT_W - logoSize - logoGap;
-
-  // Name (bold display), then the optional tagline (regular), then the
-  // address (muted). Each block is measured with textBlock's own height rule
-  // before anything is drawn, because the band's background has to be
-  // painted first and must be exactly as tall as what goes on it.
-  const NAME = { size: 21, lineHeight: 21 * 1.15, family: fonts.display, color: COLOR.paper };
-  const TAGLINE = { size: 14, weight: 500, lineHeight: 14 * 1.4, family: fonts.body, color: COLOR.taglineOnInk, gap: 5 };
-  const ADDRESS = { size: 12.5, weight: 500, lineHeight: 12.5 * 1.5, family: fonts.body, color: COLOR.onInk, gap: 6 };
+  const bandPadX = 18;
+  const bandPadY = 14;
+  const logoW = 102;
+  const logoH = 98;
+  const logoGap = 15;
+  const logoX = CARD_X + bandPadX;
+  const logoY = bandTop + bandPadY;
+  const midX = logoX + logoW + logoGap;
+  const midW = CARD_X + CARD_W - bandPadX - midX;
+  const NAME = { size: 24, lineHeight: 24 * 1.15, family: fonts.display, color: COLOR.paper };
+  const TAGLINE = { size: 15, weight: 500, lineHeight: 15 * 1.35, family: fonts.body, color: COLOR.taglineOnInk, gap: 6 };
+  const ADDRESS = { size: 13, weight: 500, lineHeight: 13 * 1.35, family: fonts.body, color: COLOR.onInk, gap: 6 };
   const blockHeight = (text: string, spec: { size: number; lineHeight: number; family: string; weight?: number }) => {
     setFont(spec.size, spec.weight ?? 400, spec.family);
     const lines = wrapText(ctx, text, midW);
@@ -430,38 +418,32 @@ export function renderLayout(
   let midH = blockHeight(gym.name, NAME);
   if (gym.tagline) midH += TAGLINE.gap + blockHeight(gym.tagline, TAGLINE);
   if (gym.addressLabel) midH += ADDRESS.gap + blockHeight(gym.addressLabel, ADDRESS);
-  const bandH = 26 + Math.max(logoSize, midH) + 24;
+  const bandH = Math.max(126, bandPadY * 2 + Math.max(logoH, midH));
 
   if (draw) {
     ctx.fillStyle = COLOR.ink;
     ctx.fillRect(CARD_X, bandTop, CARD_W, bandH);
-  }
-  y = bandTop + 26;
-
-  // Logo badge
-  if (draw) {
     ctx.fillStyle = COLOR.paper;
-    roundRectPath(ctx, left, y, logoSize, logoSize, 4);
+    roundRectPath(ctx, logoX, logoY, logoW, logoH, 6);
     ctx.fill();
     if (logo) {
       ctx.save();
-      roundRectPath(ctx, left, y, logoSize, logoSize, 4);
+      roundRectPath(ctx, logoX, logoY, logoW, logoH, 6);
       ctx.clip();
-      drawSquareLogo(ctx, logo, left, y, logoSize);
+      drawSquareLogo(ctx, logo, logoX + (logoW - logoH) / 2, logoY, logoH);
       ctx.restore();
     } else {
-      setFont(19, 400, fonts.display);
+      setFont(25, 400, fonts.display);
       ctx.fillStyle = COLOR.ink;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(gym.initials, left + logoSize / 2, y + logoSize / 2 + 1);
+      ctx.fillText(gym.initials, logoX + logoW / 2, logoY + logoH / 2 + 1);
       ctx.textAlign = "left";
       ctx.textBaseline = "alphabetic";
     }
   }
 
-  // Gym name, tagline, address
-  let midY = y;
+  let midY = bandTop + Math.max(bandPadY, (bandH - midH) / 2);
   midY += textBlock(gym.name, { x: midX, top: midY, maxWidth: midW, ...NAME });
   if (gym.tagline) {
     midY += TAGLINE.gap;
@@ -471,114 +453,138 @@ export function renderLayout(
     midY += ADDRESS.gap;
     textBlock(gym.addressLabel, { x: midX, top: midY, maxWidth: midW, ...ADDRESS });
   }
+  y = bandTop + bandH + 16;
 
-  y = bandTop + bandH;
+  // ── Document title ───────────────────────────────────────────────────
+  const title = "PAYMENT RECEIPT";
+  setFont(23, 400, fonts.display);
+  const titleW = ctx.measureText(title).width;
+  if (draw) {
+    ctx.fillStyle = COLOR.primary;
+    const lineY = y + 14;
+    ctx.fillRect(left, lineY, Math.max(0, centerX - titleW / 2 - 18 - left), 1);
+    ctx.fillRect(centerX + titleW / 2 + 18, lineY, Math.max(0, right - centerX - titleW / 2 - 18), 1);
+    ctx.fillStyle = COLOR.ink;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(title, centerX, y + 23);
+    ctx.textAlign = "left";
+  }
+  y += 23 * 1.25 + 12;
 
-  // ── Meta grid ────────────────────────────────────────────────────────
-  y += 22;
-  let metaH = 0;
+  const splitX = centerX;
+  const secondColX = splitX + 27;
+  const halfFieldW = splitX - 27 - left;
+  function splitRule(top: number, height: number) {
+    if (!draw) return;
+    ctx.fillStyle = "#dfb97e";
+    ctx.fillRect(splitX, top + 1, 1, Math.max(24, height - 2));
+  }
+
+  // ── Receipt metadata ─────────────────────────────────────────────────
+  const metaTop = y;
+  let metaH: number;
   if (payment.invoiceNumber) {
     metaH = Math.max(
-      field("Receipt no", payment.invoiceNumber, left, y, true),
-      field("Payment date", payment.dateLabel, left + COL_W + COL_GAP, y, true),
+      field("Receipt no", payment.invoiceNumber, left, y, true, halfFieldW),
+      field("Payment date", payment.dateLabel, secondColX, y, true, halfFieldW),
     );
+    splitRule(metaTop, metaH);
   } else {
-    metaH = field("Payment date", payment.dateLabel, left, y, true);
+    metaH = field("Payment date", payment.dateLabel, left, y, true, CONTENT_W);
   }
   y += metaH;
 
-  function divider() {
-    y += 22;
+  function divider(after = 10) {
+    y += 10;
     if (draw) {
       ctx.fillStyle = COLOR.line;
       ctx.fillRect(left, y, CONTENT_W, 1);
     }
-    y += 1 + 22;
+    y += 1 + after;
   }
-
   divider();
 
   // ── Member details ───────────────────────────────────────────────────
-  y += eyebrow("Member details", left, 12, 0.16, COLOR.ink2, 700);
-  y += 12;
+  y += eyebrow("Member details", left, 13, 0.14, COLOR.ink, 700);
+  y += 8;
+  const memberTop = y;
   const memberH = Math.max(
-    field("Name", member.name || "Walk-in member", left, y, false),
-    member.phoneDisplay ? field("Mobile", member.phoneDisplay, left + COL_W + COL_GAP, y, true) : 0,
+    field("Name", member.name || "Walk-in member", left, y, false, halfFieldW),
+    member.phoneDisplay ? field("Mobile", member.phoneDisplay, secondColX, y, true, halfFieldW) : 0,
   );
+  if (member.phoneDisplay) splitRule(memberTop, memberH);
   y += memberH;
-
   divider();
 
   // ── Payment details ──────────────────────────────────────────────────
-  y += eyebrow("Payment details", left, 12, 0.16, COLOR.ink2, 700);
-  y += 14;
-
-  // The line item wraps within the space the amount leaves, so a long plan
-  // name never runs into the price.
-  setFont(16.5, 500, fonts.mono);
+  y += eyebrow("Payment details", left, 13, 0.14, COLOR.ink, 700);
+  y += 7;
+  setFont(18, 700, fonts.body);
   const lineAmountW = ctx.measureText(payment.amountLabel).width;
   if (draw) {
     ctx.textBaseline = "alphabetic";
     ctx.fillStyle = COLOR.ink;
     ctx.textAlign = "right";
-    // Same baseline as the 15.5px label beside it.
-    ctx.fillText(payment.amountLabel, right, y + 15.5);
+    ctx.fillText(payment.amountLabel, right, y + 17);
     ctx.textAlign = "left";
   }
   y += textBlock(payment.lineItemLabel, {
     x: left,
     top: y,
-    size: 15.5,
-    weight: 500,
-    color: COLOR.ink2,
+    size: 17,
+    weight: 700,
+    color: COLOR.ink,
     maxWidth: CONTENT_W - lineAmountW - 16,
-    lineHeight: 15.5 * 1.35,
+    lineHeight: 17 * 1.3,
   });
-
-  y += 10;
+  y += 9;
   if (draw) {
     ctx.fillStyle = COLOR.line;
-    ctx.globalAlpha = 0.7;
     ctx.fillRect(left, y, CONTENT_W, 1);
-    ctx.globalAlpha = 1;
   }
   y += 1;
 
-  for (const row of payment.detailRows) {
-    y += 10;
-    y += detailRow(row.label, row.value, COLOR.muted, COLOR.ink);
-  }
+  payment.detailRows.forEach((row, index) => {
+    const rowH = detailRow(row.label, row.value, COLOR.ink, COLOR.ink);
+    y += rowH;
+    if (draw && index < payment.detailRows.length - 1) {
+      ctx.fillStyle = COLOR.line;
+      ctx.fillRect(left, y, CONTENT_W, 1);
+    }
+  });
 
-  // ── Total block (dark) ───────────────────────────────────────────────
-  y += 24;
+  // ── Total block ──────────────────────────────────────────────────────
+  y += 15;
+  const blockX = CARD_X + 24;
+  const blockW = CARD_W - 48;
   const blockTop = y;
-  const blockH = 84;
+  const blockH = 69;
+  const separatorX = blockX + 187;
   if (draw) {
     ctx.fillStyle = COLOR.ink;
-    roundRectPath(ctx, left, blockTop, CONTENT_W, blockH, 4);
+    roundRectPath(ctx, blockX, blockTop, blockW, blockH, 7);
     ctx.fill();
+    ctx.fillStyle = "#c79f64";
+    ctx.fillRect(separatorX, blockTop + 16, 1, blockH - 32);
   }
-
-  const innerTop = blockTop + 20;
-  const savedY = y;
-  y = innerTop;
-  eyebrow(totalLabelFor(payment.status), left + 22, 11.5, 0.18, COLOR.onInk, 700);
-  y = savedY;
 
   const isPaid = payment.status === "succeeded";
   const isPending = payment.status === "pending_confirmation";
-  const pillTop = innerTop + 12 + 10;
-  const pillH = 22;
-  const pillBottom = pillTop + pillH;
   const pillLabel = (isPaid ? "Paid" : payment.statusLabel).toUpperCase();
+  const savedY = y;
+  y = blockTop + 10;
+  eyebrow(totalLabelFor(payment.status), blockX + 25, 13, 0.14, COLOR.paper, 700);
+  y = savedY;
+
+  const pillTop = blockTop + 31;
+  const pillH = 26;
   const checkSize = 12;
   const checkGap = 7;
-
-  setFont(11.5, 700, fonts.body);
-  const pillTextW = trackedWidth(pillLabel, 11.5 * 0.12);
-  const pillW = (isPaid ? 9 + checkSize + checkGap : 11) + pillTextW + 11;
-  const pillX = left + 22;
-
+  setFont(13, 700, fonts.body);
+  const pillTextW = trackedWidth(pillLabel, 13 * 0.06);
+  const pillW = (isPaid ? 12 + checkSize + checkGap : 14) + pillTextW + 14;
+  const pillX = blockX + 23;
   if (draw) {
     if (isPaid || isPending) {
       ctx.fillStyle = isPaid ? COLOR.secondary : COLOR.primary;
@@ -591,13 +597,9 @@ export function renderLayout(
       ctx.stroke();
     }
   }
-
   const pillFg = isPaid ? COLOR.onSecondary : isPending ? COLOR.onPrimary : COLOR.onInk;
   if (draw && isPaid) {
-    // Stroked rather than a "✓" character: U+2713 resolves to whatever the
-    // platform has and renders as a colour emoji on some systems, which
-    // would drop a green tick into the gold pill.
-    const cx = pillX + 9;
+    const cx = pillX + 12;
     const cy = pillTop + pillH / 2;
     ctx.strokeStyle = pillFg;
     ctx.lineWidth = 2.2;
@@ -609,91 +611,85 @@ export function renderLayout(
     ctx.lineTo(cx + 9.6, cy - 2.3);
     ctx.stroke();
   }
-  setFont(11.5, 700, fonts.body);
+  setFont(13, 700, fonts.body);
   if (draw) ctx.fillStyle = pillFg;
   drawTracked(
     pillLabel,
-    pillX + (isPaid ? 9 + checkSize + checkGap : 11),
-    pillTop + pillH / 2 + 11.5 * 0.36,
-    11.5 * 0.12,
+    pillX + (isPaid ? 12 + checkSize + checkGap : 14),
+    pillTop + pillH / 2 + 13 * 0.36,
+    13 * 0.06,
     "left",
   );
 
   if (draw) {
-    setFont(totalAmountFontSize(payment.amountLabel, pillLabel, isPaid), 400, fonts.display);
+    const amountSize = totalAmountFontSize(payment.amountLabel, pillLabel, isPaid);
+    setFont(amountSize, 400, fonts.display);
     ctx.fillStyle = COLOR.paper;
     ctx.textAlign = "right";
     ctx.textBaseline = "alphabetic";
-    ctx.fillText(payment.amountLabel, right - TOTAL_PAD_X, pillBottom);
+    ctx.fillText(payment.amountLabel, blockX + blockW - TOTAL_PAD_X, blockTop + (blockH + amountSize * 0.72) / 2);
     ctx.textAlign = "left";
   }
-
   y = blockTop + blockH;
 
   // ── Footer ───────────────────────────────────────────────────────────
-  y += 26;
-  const centerX = CARD_X + CARD_W / 2;
+  y += 18;
   y += textBlock("Thank you for choosing us", {
     x: centerX,
     top: y,
-    size: 14.5,
+    size: 15.5,
     weight: 500,
-    color: COLOR.ink2,
+    color: COLOR.ink,
     align: "center",
   });
   y += 3;
   y += textBlock(gym.name, {
     x: centerX,
     top: y,
-    size: 14.5,
+    size: 16,
     weight: 700,
     color: COLOR.ink,
     align: "center",
   });
   const contact = [gym.contactPhone, gym.contactEmail].filter(Boolean).join(" · ");
   if (contact) {
-    y += 6;
+    y += 4;
     y += textBlock(contact, {
       x: centerX,
       top: y,
-      size: 14,
+      size: 15,
       weight: 500,
-      family: fonts.mono,
-      color: COLOR.muted,
+      color: COLOR.ink,
       align: "center",
     });
   }
-  y += 30;
+  y += 20;
 
-  const cardBottom = y;
-  if (draw && knownCardBottom !== null) ctx.restore();
-
-  // ── Perforated tear edge ─────────────────────────────────────────────
+  // ── Perforation and branding, both inside the paper ──────────────────
+  const tearTop = y;
   if (draw) {
     ctx.save();
     ctx.beginPath();
-    ctx.moveTo(CARD_X, cardBottom);
-    ctx.lineTo(CARD_X + CARD_W, cardBottom);
-    ctx.lineTo(CARD_X + CARD_W, cardBottom + TEAR_H);
-    ctx.lineTo(CARD_X, cardBottom + TEAR_H);
+    ctx.moveTo(CARD_X, tearTop);
+    ctx.lineTo(CARD_X + CARD_W, tearTop);
+    ctx.lineTo(CARD_X + CARD_W, tearTop + TEAR_H);
+    ctx.lineTo(CARD_X, tearTop + TEAR_H);
     ctx.closePath();
     ctx.clip();
-    ctx.fillStyle = COLOR.paper;
-    ctx.fillRect(CARD_X, cardBottom, CARD_W, TEAR_H);
     ctx.fillStyle = COLOR.page;
     for (let cx = CARD_X + 8; cx < CARD_X + CARD_W + 8; cx += 16) {
       ctx.beginPath();
-      ctx.arc(cx, cardBottom, 7, 0, Math.PI * 2);
+      ctx.arc(cx, tearTop, 7, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
   }
-  y = cardBottom + TEAR_H;
+  y = tearTop + TEAR_H + 8;
+  y += eyebrow("Generated by MyFitDesk", centerX, 11.5, 0.28, COLOR.ink2, 700, "center");
+  y += 17;
 
-  // ── Branding ─────────────────────────────────────────────────────────
-  y += 18;
-  y += eyebrow("Generated by MyFitDesk", centerX, 11.5, 0.16, COLOR.branding, 500, "center");
+  const cardBottom = y;
+  if (draw && knownCardBottom !== null) ctx.restore();
   y += PAGE_PAD_BOTTOM;
-
   return { height: y, cardBottom };
 }

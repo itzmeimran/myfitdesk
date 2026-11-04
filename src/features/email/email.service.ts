@@ -21,6 +21,15 @@ export type SendEmailInput = {
   organizationId: string;
   memberId?: string | null;
   emailType: EmailType;
+  /** Optional files or CID images. Payment receipts use this to embed the
+   * exact shared receipt renderer instead of maintaining email-only markup. */
+  attachments?: Array<{
+    filename: string;
+    content: Buffer;
+    contentType: string;
+    cid?: string;
+    contentDisposition?: "attachment" | "inline";
+  }>;
 };
 
 export type SendEmailResult = { ok: true; messageId: string } | { ok: false; error: string };
@@ -53,6 +62,7 @@ export async function sendEmail(input: SendEmailInput): Promise<SendEmailResult>
       html: input.html,
       text: input.text,
       replyTo: input.replyTo,
+      ...(input.attachments?.length ? { attachments: input.attachments } : {}),
     });
 
     const messageId = typeof info.messageId === "string" ? info.messageId : "";
