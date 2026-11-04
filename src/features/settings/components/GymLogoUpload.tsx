@@ -21,7 +21,7 @@ import { UploadImageIcon } from "@/core/ui/icons";
  * only ever target Supabase and never re-validated the uploaded bytes were
  * really an image. Falls back to the same ink/hi monogram badge every other
  * gym-initials spot in this app uses (BranchSwitchSheet's header badge,
- * ReceiptPreview) when no logo is set — this component's preview is just
+ * PaymentReceiptDocument) when no logo is set — this component's preview is just
  * that same convention made editable.
  *
  * NOT gated behind organizations_lock_identity_fields (the DB trigger that

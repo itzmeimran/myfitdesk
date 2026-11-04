@@ -457,7 +457,7 @@ input:autofill {
 }
 
 /* Except inside a fixed-layout document. The payment receipt
-   (ReceiptPreview) is laid out once at the exported image's own dimensions
+   (PaymentReceiptDocument) is laid out once at the exported image's own dimensions
    and scaled as a whole by its viewer, like a PDF page — so its text must
    keep the exact sizes the image/PDF draws. Letting the floor above apply
    there made the receipt's internal layout change with the viewport (and

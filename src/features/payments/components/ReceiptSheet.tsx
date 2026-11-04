@@ -21,7 +21,7 @@ import { buildReceiptData, type ReceiptData } from "@/features/payments/receipt-
 import { buildReceiptMessage } from "@/features/payments/receipt-message";
 import { renderReceiptPng, type RenderedReceipt } from "@/features/payments/receipt-image";
 import { printReceipt, renderReceiptPdf } from "@/features/payments/receipt-document";
-import { ReceiptPreview } from "@/features/payments/components/ReceiptPreview";
+import { PaymentReceiptDocument } from "@/features/payments/components/PaymentReceiptDocument";
 import { RefundPaymentPanel } from "@/features/payments/components/RefundPaymentPanel";
 import { PaymentManagementPanel } from "@/features/payments/components/PaymentManagementPanel";
 
@@ -92,13 +92,10 @@ const AUTO_RECEIPT_LABEL: Record<string, string> = {
  * gateway or legacy rows can be pending while manual UPI is immediately
  * recorded as succeeded, just like cash and card.
  *
- * ReceiptPreview renders the whole receipt document (the design imported
- * from the Claude Design project "Payment receipt redesign"), so this sheet
- * no longer repeats those same fields as a separate label/value list
- * underneath it — it contributes only the actions below. "Share via WhatsApp"/
- * "WhatsApp Member" generate a real branded receipt image client-side
- * (receipt-image.ts, plain Canvas 2D — no new dependency, no server round
- * trip) instead of a plain-text-only message.
+ * PaymentReceiptDocument displays the same generated receipt used by the
+ * download, PDF and print actions, so this sheet contributes only the actions
+ * below and never maintains a second visual implementation. "Share via
+ * WhatsApp"/"WhatsApp Member" generate that branded receipt client-side.
  *
  * "Share via WhatsApp" prefers the Web Share API when this browser can actually
  * hand it a file — letting the visitor pick WhatsApp (or anything else)
@@ -564,7 +561,7 @@ export function ReceiptSheet({
         }
         title="Receipt"
       >
-        <ReceiptPreview data={data} />
+        <PaymentReceiptDocument data={data} />
 
         {editedAt || (status === "voided" && voidReason) ? (
           <div className="flex flex-col gap-1 border-[1.5px] border-line bg-sand/40 px-3 py-2.5 text-[11.5px] text-mute">
