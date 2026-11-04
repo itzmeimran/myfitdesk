@@ -106,6 +106,62 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
   });
 }
 
+let fontsPromise: Promise<Fonts> | null = null;
+const imagePromises = new Map<string, Promise<HTMLImageElement | null>>();
+
+function loadImageCached(url: string): Promise<HTMLImageElement | null> {
+  const cached = imagePromises.get(url);
+  if (cached) return cached;
+  const pending = loadImage(url);
+  imagePromises.set(url, pending);
+  return pending;
+}
+
+async function loadGymLogo(url: string | null): Promise<HTMLImageElement | null> {
+  if (!url) return null;
+  return (await loadImageCached(url)) ?? loadImageCached("/api/gym-logo");
+}
+
+export type RenderedReceiptCanvas = {
+  canvas: HTMLCanvasElement;
+  /** CSS/document dimensions, before the backing-store scale is applied. */
+  width: number;
+  height: number;
+};
+
+/**
+ * Draws the shared receipt into a canvas without encoding it. The in-app
+ * preview uses this at 2× resolution, which avoids the expensive 4× PNG
+ * encoding that previously kept the sheet on “Preparing receipt…”. Loaded
+ * fonts and logos are cached for subsequent receipts in the same session.
+ */
+export async function renderReceiptCanvas(data: ReceiptData, scale = 2): Promise<RenderedReceiptCanvas> {
+  if (typeof document === "undefined") {
+    throw new Error("Receipt image generation is only available in the browser.");
+  }
+
+  const measureCanvas = document.createElement("canvas");
+  const measureCtx = measureCanvas.getContext("2d");
+  if (!measureCtx) throw new Error("Canvas 2D context is unavailable.");
+
+  fontsPromise ??= resolveFonts(measureCtx);
+  const [logo, fonts] = await Promise.all([loadGymLogo(data.gym.logoUrl), fontsPromise]);
+  const measured = renderLayout(measureCtx, data, fonts, "measure", logo, null);
+  const height = Math.ceil(measured.height);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = WIDTH * scale;
+  canvas.height = height * scale;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D context is unavailable.");
+  ctx.scale(scale, scale);
+  ctx.fillStyle = COLOR.page;
+  ctx.fillRect(0, 0, WIDTH, height);
+  renderLayout(ctx, data, fonts, "draw", logo, measured.cardBottom);
+
+  return { canvas, width: WIDTH, height };
+}
+
 export type RenderedReceipt = { blob: Blob; width: number; height: number; filename: string };
 
 function slugify(value: string): string {
@@ -120,35 +176,7 @@ function slugify(value: string): string {
  * Throws on failure (canvas unsupported, toBlob rejection) — callers should
  * catch and show a clean message, never expose the raw error. */
 export async function renderReceiptPng(data: ReceiptData): Promise<RenderedReceipt> {
-  if (typeof document === "undefined") {
-    throw new Error("Receipt image generation is only available in the browser.");
-  }
-
-  const measureCanvas = document.createElement("canvas");
-  const measureCtx = measureCanvas.getContext("2d");
-  if (!measureCtx) throw new Error("Canvas 2D context is unavailable.");
-
-  const [logo, fonts] = await Promise.all([
-    data.gym.logoUrl
-      ? loadImage(data.gym.logoUrl).then((img) => img ?? loadImage("/api/gym-logo"))
-      : Promise.resolve(null),
-    resolveFonts(measureCtx),
-  ]);
-
-  const measured = renderLayout(measureCtx, data, fonts, "measure", logo, null);
-  const height = Math.ceil(measured.height);
-
-  const canvas = document.createElement("canvas");
-  canvas.width = WIDTH * SCALE;
-  canvas.height = height * SCALE;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas 2D context is unavailable.");
-  ctx.scale(SCALE, SCALE);
-
-  ctx.fillStyle = COLOR.page;
-  ctx.fillRect(0, 0, WIDTH, height);
-
-  renderLayout(ctx, data, fonts, "draw", logo, measured.cardBottom);
+  const { canvas } = await renderReceiptCanvas(data, SCALE);
 
   const blob: Blob | null = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!blob) throw new Error("Couldn't export the receipt image.");

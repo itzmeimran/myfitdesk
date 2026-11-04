@@ -2,8 +2,8 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReceiptData } from "@/features/payments/receipt-data";
-import { renderReceiptPng } from "@/features/payments/receipt-image";
-import { SCALE, WIDTH } from "@/features/payments/receipt-image-core";
+import { renderReceiptCanvas } from "@/features/payments/receipt-image";
+import { WIDTH } from "@/features/payments/receipt-image-core";
 import { ZoomInIcon, ZoomOutIcon } from "@/core/ui/icons";
 
 const VIEWER_PAD = 0;
@@ -11,32 +11,36 @@ const ZOOM_OFFER_BELOW = 0.92;
 
 /**
  * The reusable payment-receipt document used by every browser surface.
- * It displays the exact PNG produced by the shared receipt renderer, so the
- * sheet preview, download, PDF, print and WhatsApp image all have one visual
- * source of truth instead of parallel JSX and canvas implementations.
+ * It draws the shared receipt renderer directly into a lightweight preview
+ * canvas, so the sheet does not wait for the high-resolution PNG encoder.
+ * Download, PDF, print, WhatsApp and email use the same layout routine.
  */
 export function PaymentReceiptDocument({ data }: { data: ReceiptData }) {
   const outerRef = useRef<HTMLDivElement>(null);
-  const [rendered, setRendered] = useState<{ data: ReceiptData; url: string; cssHeight: number } | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [rendered, setRendered] = useState<{ data: ReceiptData; cssHeight: number; failed: boolean } | null>(null);
   const [availableWidth, setAvailableWidth] = useState<number | null>(null);
   const [zoomed, setZoomed] = useState(false);
 
   useEffect(() => {
     let active = true;
-    let objectUrl: string | null = null;
-    void renderReceiptPng(data)
+    void renderReceiptCanvas(data)
       .then((receipt) => {
         if (!active) return;
-        objectUrl = URL.createObjectURL(receipt.blob);
-        setRendered({ data, url: objectUrl, cssHeight: receipt.height / SCALE });
+        const displayCanvas = canvasRef.current;
+        const displayContext = displayCanvas?.getContext("2d");
+        if (!displayCanvas || !displayContext) throw new Error("Canvas 2D context is unavailable.");
+        displayCanvas.width = receipt.canvas.width;
+        displayCanvas.height = receipt.canvas.height;
+        displayContext.drawImage(receipt.canvas, 0, 0);
+        setRendered({ data, cssHeight: receipt.height, failed: false });
       })
       .catch(() => {
-        if (active) setRendered({ data, url: "", cssHeight: 220 });
+        if (active) setRendered({ data, cssHeight: 220, failed: true });
       });
 
     return () => {
       active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [data]);
 
@@ -64,6 +68,12 @@ export function PaymentReceiptDocument({ data }: { data: ReceiptData }) {
       >
         <div className="mx-auto" style={{ width: WIDTH * scale, height: cssHeight * scale }}>
           <div style={{ width: WIDTH, transform: `scale(${scale})`, transformOrigin: "top left" }}>
+            <canvas
+              ref={canvasRef}
+              aria-label={`Payment receipt for ${data.member.name || "member"}`}
+              className={currentReceipt && !currentReceipt.failed ? "block" : "hidden"}
+              style={{ width: WIDTH, height: cssHeight }}
+            />
             {!currentReceipt ? (
               <div
                 className="flex items-center justify-center text-[12px] font-semibold uppercase tracking-[0.12em] text-[#a99d92]"
@@ -72,15 +82,11 @@ export function PaymentReceiptDocument({ data }: { data: ReceiptData }) {
               >
                 Preparing receipt…
               </div>
-            ) : currentReceipt.url ? (
-              // Blob URLs are already the final generated document; image optimization is neither useful nor supported.
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={currentReceipt.url} alt={`Payment receipt for ${data.member.name || "member"}`} width={WIDTH} height={cssHeight} />
-            ) : (
+            ) : currentReceipt.failed ? (
               <div className="flex h-[220px] items-center justify-center px-8 text-center text-sm text-[#d7cbc0]" role="alert">
                 The receipt preview could not be prepared. You can close this sheet and try again.
               </div>
-            )}
+            ) : null}
           </div>
         </div>
       </div>
