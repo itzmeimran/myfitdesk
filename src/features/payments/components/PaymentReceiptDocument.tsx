@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { ReceiptData } from "@/features/payments/receipt-data";
-import { renderReceiptCanvas } from "@/features/payments/receipt-image";
+import {
+  renderReceiptCanvas,
+  renderReceiptCanvasImmediate,
+  type RenderedReceiptCanvas,
+} from "@/features/payments/receipt-image";
 import { WIDTH } from "@/features/payments/receipt-image-core";
 import { ZoomInIcon, ZoomOutIcon } from "@/core/ui/icons";
 
@@ -22,19 +26,29 @@ export function PaymentReceiptDocument({ data }: { data: ReceiptData }) {
   const [availableWidth, setAvailableWidth] = useState<number | null>(null);
   const [zoomed, setZoomed] = useState(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     let active = true;
+    const paint = (receipt: RenderedReceiptCanvas) => {
+      if (!active) return;
+      const displayCanvas = canvasRef.current;
+      const displayContext = displayCanvas?.getContext("2d");
+      if (!displayCanvas || !displayContext) throw new Error("Canvas 2D context is unavailable.");
+      displayCanvas.width = receipt.canvas.width;
+      displayCanvas.height = receipt.canvas.height;
+      displayContext.drawImage(receipt.canvas, 0, 0);
+      setRendered({ data, cssHeight: receipt.height, failed: false });
+    };
+
+    try {
+      // Layout effects run before paint, so the user sees a complete receipt
+      // on the first frame instead of a “Preparing receipt…” interstitial.
+      paint(renderReceiptCanvasImmediate(data));
+    } catch {
+      // The async path below still gets a chance to recover.
+    }
+
     void renderReceiptCanvas(data)
-      .then((receipt) => {
-        if (!active) return;
-        const displayCanvas = canvasRef.current;
-        const displayContext = displayCanvas?.getContext("2d");
-        if (!displayCanvas || !displayContext) throw new Error("Canvas 2D context is unavailable.");
-        displayCanvas.width = receipt.canvas.width;
-        displayCanvas.height = receipt.canvas.height;
-        displayContext.drawImage(receipt.canvas, 0, 0);
-        setRendered({ data, cssHeight: receipt.height, failed: false });
-      })
+      .then(paint)
       .catch(() => {
         if (active) setRendered({ data, cssHeight: 220, failed: true });
       });
