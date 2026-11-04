@@ -39,7 +39,7 @@ import {
  * previous system-font-only version was written to avoid. Here we detect
  * it instead and fall back deliberately.
  */
-async function resolveFonts(probe: CanvasRenderingContext2D): Promise<Fonts> {
+function resolveFontsNow(probe: CanvasRenderingContext2D): Fonts {
   const fallback: Fonts = { display: FALLBACK_DISPLAY, body: FALLBACK_BODY, mono: FALLBACK_MONO };
   if (typeof document === "undefined") return fallback;
 
@@ -67,6 +67,12 @@ async function resolveFonts(probe: CanvasRenderingContext2D): Promise<Fonts> {
     body: usable(candidate.body) ? candidate.body : FALLBACK_BODY,
     mono: usable(candidate.mono) ? candidate.mono : FALLBACK_MONO,
   };
+
+  return fonts;
+}
+
+async function resolveFonts(probe: CanvasRenderingContext2D): Promise<Fonts> {
+  const fonts = resolveFontsNow(probe);
 
   // A face that hasn't finished loading measures and draws as its fallback
   // with no warning, so wait for the specific weights this layout uses.
@@ -108,11 +114,15 @@ function loadImage(url: string): Promise<HTMLImageElement | null> {
 
 let fontsPromise: Promise<Fonts> | null = null;
 const imagePromises = new Map<string, Promise<HTMLImageElement | null>>();
+const loadedImages = new Map<string, HTMLImageElement | null>();
 
 function loadImageCached(url: string): Promise<HTMLImageElement | null> {
   const cached = imagePromises.get(url);
   if (cached) return cached;
-  const pending = loadImage(url);
+  const pending = loadImage(url).then((image) => {
+    loadedImages.set(url, image);
+    return image;
+  });
   imagePromises.set(url, pending);
   return pending;
 }
@@ -122,12 +132,53 @@ async function loadGymLogo(url: string | null): Promise<HTMLImageElement | null>
   return (await loadImageCached(url)) ?? loadImageCached("/api/gym-logo");
 }
 
+function cachedGymLogo(url: string | null): HTMLImageElement | null {
+  if (!url) return null;
+  return loadedImages.get(url) ?? loadedImages.get("/api/gym-logo") ?? null;
+}
+
 export type RenderedReceiptCanvas = {
   canvas: HTMLCanvasElement;
   /** CSS/document dimensions, before the backing-store scale is applied. */
   width: number;
   height: number;
 };
+
+function drawReceiptCanvas(
+  data: ReceiptData,
+  fonts: Fonts,
+  logo: HTMLImageElement | null,
+  scale: number,
+): RenderedReceiptCanvas {
+  const measureCanvas = document.createElement("canvas");
+  const measureCtx = measureCanvas.getContext("2d");
+  if (!measureCtx) throw new Error("Canvas 2D context is unavailable.");
+  const measured = renderLayout(measureCtx, data, fonts, "measure", logo, null);
+  const height = Math.ceil(measured.height);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = WIDTH * scale;
+  canvas.height = height * scale;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D context is unavailable.");
+  ctx.scale(scale, scale);
+  ctx.fillStyle = COLOR.page;
+  ctx.fillRect(0, 0, WIDTH, height);
+  renderLayout(ctx, data, fonts, "draw", logo, measured.cardBottom);
+  return { canvas, width: WIDTH, height };
+}
+
+/** Paints a complete receipt synchronously for the first browser frame.
+ * It uses already-available font families and a cached logo when possible;
+ * the async renderer upgrades the same preview once resources finish. */
+export function renderReceiptCanvasImmediate(data: ReceiptData, scale = 2): RenderedReceiptCanvas {
+  if (typeof document === "undefined") {
+    throw new Error("Receipt image generation is only available in the browser.");
+  }
+  const probe = document.createElement("canvas").getContext("2d");
+  if (!probe) throw new Error("Canvas 2D context is unavailable.");
+  return drawReceiptCanvas(data, resolveFontsNow(probe), cachedGymLogo(data.gym.logoUrl), scale);
+}
 
 /**
  * Draws the shared receipt into a canvas without encoding it. The in-app
@@ -146,20 +197,7 @@ export async function renderReceiptCanvas(data: ReceiptData, scale = 2): Promise
 
   fontsPromise ??= resolveFonts(measureCtx);
   const [logo, fonts] = await Promise.all([loadGymLogo(data.gym.logoUrl), fontsPromise]);
-  const measured = renderLayout(measureCtx, data, fonts, "measure", logo, null);
-  const height = Math.ceil(measured.height);
-
-  const canvas = document.createElement("canvas");
-  canvas.width = WIDTH * scale;
-  canvas.height = height * scale;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Canvas 2D context is unavailable.");
-  ctx.scale(scale, scale);
-  ctx.fillStyle = COLOR.page;
-  ctx.fillRect(0, 0, WIDTH, height);
-  renderLayout(ctx, data, fonts, "draw", logo, measured.cardBottom);
-
-  return { canvas, width: WIDTH, height };
+  return drawReceiptCanvas(data, fonts, logo, scale);
 }
 
 export type RenderedReceipt = { blob: Blob; width: number; height: number; filename: string };
