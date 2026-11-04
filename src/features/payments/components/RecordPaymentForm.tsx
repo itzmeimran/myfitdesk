@@ -27,7 +27,7 @@ import {
 } from "@/features/payments/payment-form-logic";
 import { planChoiceLabel } from "@/features/subscriptions/plan-label";
 import { termEndDate } from "@/core/membership/renewal";
-import { formatIsoDateForDisplay, todayIsoDate } from "@/core/dates/add-days";
+import { addDaysToIsoDate, formatIsoDateForDisplay, todayIsoDate } from "@/core/dates/add-days";
 import { formatMinorTrimmed, toMinorUnits } from "@/core/money/format";
 import { formatE164ForDisplay } from "@/core/phone/normalize";
 import { MAX } from "@/core/validation/limits";
@@ -211,6 +211,11 @@ export function RecordPaymentForm({
   const [method, setMethod] = useState<PaymentMethodValue>("cash");
   const [reference, setReference] = useState("");
   const [paidAtDate, setPaidAtDate] = useState(today);
+  /** Where a *fresh* membership begins, when the person picks a date of their
+   * own (e.g. an expired member renewing for an upcoming date). Null means it
+   * follows the payment date, which is the long-standing default. Unlike the
+   * payment date, this may be in the future. */
+  const [startDateOverride, setStartDateOverride] = useState<string | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
   /** Null until the user types an amount of their own — see the derivation
    * below. */
@@ -258,7 +263,8 @@ export function RecordPaymentForm({
   // arrived. It never moves an extension, which is pinned to the end of
   // whatever the member already owns — the same rule the server applies.
   const switchingNow = target === "renew" && chaining && renewalMode === "now";
-  const renewStart = renewalMode === "now" ? paidAtDate : chaining ? context.renewal.startDate : paidAtDate;
+  const freshStart = startDateOverride || paidAtDate;
+  const renewStart = renewalMode === "now" ? paidAtDate : chaining ? context.renewal.startDate : freshStart;
   const renewDuration = isCustom
     ? Number.isInteger(customDaysNumber) && customDaysNumber > 0
       ? customDaysNumber
@@ -333,6 +339,9 @@ export function RecordPaymentForm({
       })
     : [];
   const daysLost = totalUnusedDays(endedBySwitch, context.todayIso);
+  // Same rule as the server: a term whose last day is today costs nothing to
+  // end (a frozen one is always worth a warning).
+  const switchLosesAnything = endedBySwitch.some((t) => t.status === "frozen") || daysLost > 0;
   const switchFingerprint = `${planId}|${customDays}|${paidAtDate}|${renewalMode}`;
   const switchConsentGiven =
     switchConsent !== null && switchConsent.fingerprint === switchFingerprint && switchConsent.forState === state;
@@ -348,6 +357,18 @@ export function RecordPaymentForm({
       formRef.current?.requestSubmit();
     }
   }, [switchConsentGiven]);
+
+  // The error banner sits mid-form, above the sticky button. After a confirm
+  // dialog closes the person is looking at the bottom of the form, so a
+  // failure there looked like nothing had happened at all.
+  useEffect(() => {
+    if (!state.error) return;
+    requestAnimationFrame(() => {
+      formRef.current
+        ?.querySelector<HTMLElement>('[data-server-error="true"]')
+        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    });
+  }, [state]);
 
   useEffect(() => {
     // Neither a duplicate warning nor a switch confirmation is a success —
@@ -367,6 +388,7 @@ export function RecordPaymentForm({
       setConfirmedDuplicate(false);
       setAmountOverride(null);
       setPaidAtDate(today);
+      setStartDateOverride(null);
       setRenewalMode("chain");
       setMethod("cash");
       setReference("");
@@ -462,7 +484,7 @@ export function RecordPaymentForm({
           ? (selectedOwingTerm?.planName ?? null)
           : null,
     period: target === "renew" ? { start: renewStart, end: renewEnd } : null,
-    startsOnPaymentDate: !chaining,
+    startsOnPaymentDate: !chaining && !startDateOverride,
     balanceMinor,
   });
 
@@ -722,10 +744,32 @@ export function RecordPaymentForm({
                 <span className="text-[12px] text-mute">Pick a package to see the dates.</span>
               )}
             </div>
-            {!chaining ? (
-              <span className="text-[11.5px] text-mute">Starts on the payment date.</span>
-            ) : null}
           </div>
+
+          {/* With nothing running to chain onto (an expired member, or a new
+              one) the person picks where the membership begins. Unlike the
+              payment date this may be in the future — an upcoming membership
+              is recorded now and starts on its own date. */}
+          {!chaining ? (
+            <div className="flex flex-col gap-1.5">
+              <Label>Membership starts</Label>
+              <DatePicker
+                value={freshStart}
+                onChange={(v) => setStartDateOverride(v || null)}
+                max={addDaysToIsoDate(today, 366)}
+                today={today}
+                size="field"
+                openUp
+                ariaLabel="Membership start date"
+              />
+              <input type="hidden" name="startDate" value={freshStart} />
+              <span className="text-[11.5px] text-mute">
+                {startDateOverride && startDateOverride > today
+                  ? "Upcoming membership — it begins on this date."
+                  : "Defaults to the payment date. Pick a later date for an upcoming membership."}
+              </span>
+            </div>
+          ) : null}
 
           {chaining ? (
             <div className="flex flex-col gap-1">
@@ -761,7 +805,13 @@ export function RecordPaymentForm({
           ) : null}
           <input type="hidden" name="renewalMode" value={renewalMode} />
 
-          {switchingNow ? (
+          {switchingNow && !switchLosesAnything ? (
+            <p className="text-[11.5px] text-mute">
+              The current membership ends today, so switching now loses no days.
+            </p>
+          ) : null}
+
+          {switchingNow && switchLosesAnything ? (
             <div className="flex items-start gap-2.5 border-[1.5px] border-accent bg-accent/8 px-3 py-2.5">
               <WarningIcon size={16} className="mt-0.5 flex-shrink-0 text-accent" aria-hidden />
               <p className="text-[12px] leading-relaxed text-ink">
@@ -920,6 +970,7 @@ export function RecordPaymentForm({
       {state.error ? (
         <p
           role="alert"
+          data-server-error="true"
           className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent"
         >
           {state.error}
