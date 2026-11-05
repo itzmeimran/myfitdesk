@@ -253,10 +253,11 @@ export function PlansBoard({
                   ) : null}
                 </div>
 
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,220px),1fr))] gap-3">
-                  {groupPlans.map((p) => (
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-3">
+                  {groupPlans.map((p, i) => (
                     <PlanCard
                       key={p.id}
+                      index={i}
                       plan={p}
                       groups={groups}
                       members={usage[p.id] ?? 0}

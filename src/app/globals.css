@@ -566,11 +566,45 @@ input:autofill {
 @keyframes pc-wave { 0%, 30% { opacity: 0; transform: scale(0.6); } 55% { opacity: 1; } 100% { opacity: 0; transform: scale(1.1); } }
 @keyframes pc-tap-in { 0% { transform: translateX(36px) rotate(8deg); opacity: 0; } 35%, 80% { transform: translateX(-4px) rotate(0); opacity: 1; } 100% { transform: translateX(-4px); opacity: 0; } }
 @keyframes pc-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+@keyframes pc-dot-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pc-dot-drift { from { background-position: 0 0; } to { background-position: -24px 0; } }
+@keyframes pc-ghost-in { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+/* Gym plan card backdrop (src/features/plans/components/PlanCard.tsx, "Plan
+   Card Backgrounds" design): a dot grid fading in from the right edge, and a
+   large outlined term numeral. NOT used by the subscription pricing cards. Both are decoration
+   behind the card's content, so they never take pointer input. The dot colour
+   and numeral stroke are set per card (standard vs gold) through variables. */
+.pc-dots {
+  background-image: radial-gradient(var(--pc-dot, #d8cfc2) 1.1px, transparent 1.4px);
+  background-size: 12px 12px;
+  -webkit-mask-image: linear-gradient(to left, #000 0%, rgba(0, 0, 0, 0.5) 40%, transparent 100%);
+  mask-image: linear-gradient(to left, #000 0%, rgba(0, 0, 0, 0.5) 40%, transparent 100%);
+  pointer-events: none;
+}
+.pc-ghost-num {
+  /* Sized from the card's own width (the @container wrapper) unless the card
+     passes --pc-ghost-size, so it shrinks with a narrow phone card. */
+  font-size: var(--pc-ghost-size, clamp(3rem, 22cqw, 5rem));
+  font-family: var(--font-body), sans-serif;
+  font-weight: 700;
+  color: transparent;
+  /* Deliberately faint: it is a backdrop, not content. Hover firms it up. */
+  -webkit-text-stroke: 1.5px var(--pc-ghost, rgba(191, 59, 21, 0.2));
+  font-variant-numeric: tabular-nums;
+  transition: -webkit-text-stroke-color 0.35s;
+}
+.pc-plan-price { font-size: clamp(1.75rem, 12cqw, 2.375rem); }
+@keyframes pc-card-in { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+@keyframes pc-pulse-dot { 0%, 100% { box-shadow: 0 0 0 0 rgba(10, 138, 111, 0.45); } 60% { box-shadow: 0 0 0 5px rgba(10, 138, 111, 0); } }
 /* Without animation the scan line still has to sit somewhere sensible. */
 .pc-scan-line { top: 45%; }
 @media (prefers-reduced-motion: no-preference) {
   .pc-rise { animation: pc-rise 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
   .pc-feature { animation: pc-feature 0.5s both; }
+  .pc-dots { animation: pc-dot-in 1.2s ease-out both, pc-dot-drift 6s linear infinite; }
+  .pc-card-in { animation: pc-card-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+  .pc-pulse-dot { animation: pc-pulse-dot 2.4s ease-out infinite; }
+  .pc-ghost-in { animation: pc-ghost-in 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
   .pc-sheen { animation: pc-sheen 2.8s ease-in-out infinite; }
   .pc-scan-line { animation: pc-scan 1.5s ease-in-out infinite; }
   .pc-pulse { animation: pc-pulse 1.2s infinite; }
