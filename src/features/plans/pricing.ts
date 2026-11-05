@@ -51,6 +51,14 @@ export function planTotalMinor(priceMinor: number, gstEnabled: boolean, gstPerce
   return priceMinor + (gstEnabled ? gstAmountMinor(priceMinor, gstPercent ?? gstDefaultPercent) : 0);
 }
 
+/** The big outlined numeral behind a plan card: its length in months, or in
+ * days when it is under four weeks. */
+export function termGhost(days: number): { value: number; unit: string } {
+  if (days > 0 && days < 28) return { value: days, unit: days === 1 ? "DAY" : "DAYS" };
+  const months = Math.max(1, Math.round(days / 30));
+  return { value: months, unit: months === 1 ? "MONTH" : "MONTHS" };
+}
+
 export function durationLabel(days: number): string {
   return `${days} day${days === 1 ? "" : "s"}`;
 }
