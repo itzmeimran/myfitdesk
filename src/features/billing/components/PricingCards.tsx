@@ -18,11 +18,9 @@ import { formatMinorRounded } from "@/core/money/format";
  * to each card, so comparing one package at a different duration never
  * changes the other packages.
  *
- * The grid layout is driven by HOW MANY cards there are, which is the whole
- * point: the catalogue genuinely varies between one, two and three-or-more
- * packages (an admin can publish or archive a plan at any time), and a fixed
- * three-column grid left a visibly empty third column whenever fewer than
- * three were active. See `pricingGridClass`.
+ * The card row is driven by HOW MANY cards there are: a lone card stays at a
+ * readable width, while multiple plans share one horizontal row on desktop.
+ * See `pricingGridClass`.
  */
 
 /** One billing period of one package — everything the card shows once that
@@ -129,25 +127,13 @@ export function derivePriceDisplay({
 }
 
 /**
- * Column layout as a function of how many packages are actually on offer.
- *
- * One card is centred at a readable width instead of stretching the full
- * content column; everything else is an auto-fit grid, so the number of
- * columns follows the room the card has rather than a breakpoint (the
- * dashboard's content column changes width at every step: 240px sidebar from
- * `md`, capped at 896px). On `xl` screens, where the viewport has room the
- * column does not, the grid breaks out 3rem either side so cards are not
- * squeezed by that cap. A pair or a foursome needs 22rem a card, so they go
- * side by side from ~740px and stack below it; three or more settle at 19rem
- * and wrap, never going narrower — a price broke across two lines at ~196px
- * (₹1,499.0 / 0) before this was measured, so a large catalogue grows
- * downwards instead of shrinking each card past legible.
+ * A single card is centred instead of stretching across the content column.
+ * Multiple cards stack only on small phone layouts; from `md` onward they are
+ * a non-wrapping flex row so the plans remain side by side for comparison.
  */
 export function pricingGridClass(count: number): string {
   if (count <= 1) return "mx-auto w-full max-w-[26rem]";
-  // Cards keep a natural width (the design's 450px) and the row is centred, so
-  // a pair does not stretch across the whole screen.
-  return "grid w-full items-stretch justify-center gap-4 lg:gap-6 grid-cols-[repeat(auto-fit,minmax(min(100%,19rem),26rem))]";
+  return "flex w-full flex-col items-stretch justify-center gap-4 md:flex-row md:flex-nowrap lg:gap-6";
 }
 
 /**
@@ -206,7 +192,7 @@ export function fallbackFeatures(accessPreview: boolean): string[] {
     : [
         "Members, packages & renewals",
         "Billing, invoices & payments",
-        "Manual & QR attendance",
+        "Leads, staff & branch management",
         "WhatsApp reminders & reports",
       ];
 }
@@ -485,7 +471,9 @@ export function PricingGrid({
   return (
     <div className={pricingGridClass(cards.length)}>
       {cards.map((card, i) => (
-        <PricingCard key={card.key} data={card} index={i} />
+        <div key={card.key} className={cards.length > 1 ? "min-w-0 flex-1 md:max-w-[26rem]" : "h-full"}>
+          <PricingCard data={card} index={i} />
+        </div>
       ))}
     </div>
   );
