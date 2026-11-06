@@ -16,14 +16,14 @@ const declaration = file.statements.filter(ts.isVariableStatement)
   .flatMap(s=>s.declarationList.declarations).find(d=>d.name.getText(file)==='config');
 assert.ok(declaration?.initializer,'proxy exports a matcher config');
 const config = vm.runInNewContext(`(${declaration.initializer.getText(file)})`);
-for (const url of ['/dashboard','/dashboard/members/123','/dashboard/notifications','/login','/signup',
+for (const url of ['/','/forgot-password','/reset-password','/terms','/privacy','/data-deletion','/dashboard','/dashboard/members/123','/dashboard/notifications','/login','/signup',
   '/onboarding/finish','/select-workspace','/access-disabled','/account-deactivated']) {
   assert.equal(unstable_doesProxyMatch({config,nextConfig:{},url}),true,url);
 }
-for (const url of ['/','/pricing','/api/cron/whatsapp-queue','/api/cron/owner-whatsapp-automations',
+for (const url of ['/pricing','/api/cron/whatsapp-queue','/api/cron/owner-whatsapp-automations',
   '/api/cron/whatsapp-campaigns','/api/webhooks/whatsapp','/api/webhooks/payments/razorpay/org',
   '/api/mobile/auth/login','/auth/callback','/_next/static/chunks/app.js','/_next/image?url=a',
   '/favicon.ico','/robots.txt','/sitemap.xml','/font.woff2','/manifest.webmanifest','/photo.avif']) {
   assert.equal(unstable_doesProxyMatch({config,nextConfig:{},url}),false,url);
 }
-console.log('Proxy matcher passed: protected/auth pages included; API, cron, webhook, public and asset requests excluded.');
+console.log('Proxy matcher passed: protected/auth/public-landing pages included; API, cron, webhook, unknown public paths and asset requests excluded.');
