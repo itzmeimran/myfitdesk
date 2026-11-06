@@ -2658,6 +2658,16 @@ export type Database = {
         Args: { p_org: string };
         Returns: number;
       };
+      /** 0164 — service-role only; records one page view, idempotent per event. */
+      track_pageview: {
+        Args: { p_event: string; p_visitor: string; p_gym: string; p_path: string };
+        Returns: { recorded: boolean; is_new: boolean }[];
+      };
+      /** 0164 — service role or platform admin only. */
+      visitor_stats: {
+        Args: { p_gym: string; p_from: string; p_to: string };
+        Returns: { visitors: number; new_visitors: number; page_views: number }[];
+      };
       touch_owner_activity: {
         Args: { p_organization_id: string };
         Returns: string;

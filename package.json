@@ -29,6 +29,7 @@
     "test:payment-flow": "node --import @supabase/supabase-js --import @supabase/ssr --import ./scripts/test-server-hooks.mjs scripts/test-payment-renewal-flow.mjs",
     "test:billing-status": "node --import ./scripts/ts-alias-hook.mjs scripts/test-billing-status.mjs",
     "test:whatsapp": "node --import ./scripts/test-server-hooks.mjs --import ./scripts/whatsapp-test-hooks.mjs scripts/test-whatsapp-queue.mjs",
+    "test:visitor-tracking": "node --experimental-strip-types --import ./scripts/test-server-hooks.mjs scripts/test-visitor-tracking.mjs",
     "test:whatsapp-dispatch": "node scripts/test-whatsapp-event-dispatch.mjs && node scripts/test-cpu-proxy-matcher.mjs",
     "test:whatsapp-auto": "node --import ./scripts/test-server-hooks.mjs --import ./scripts/whatsapp-test-hooks.mjs scripts/test-whatsapp-auto.mjs",
     "test:whatsapp-invoice": "node --import ./scripts/test-server-hooks.mjs --import ./scripts/whatsapp-test-hooks.mjs scripts/test-whatsapp-invoice.mjs",

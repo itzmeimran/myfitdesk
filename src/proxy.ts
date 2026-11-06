@@ -5,6 +5,14 @@ import { publicEnv } from "@/core/config/public";
 import { PERF_REQUEST_ID_HEADER, PERF_ROUTE_HEADER } from "@/core/perf/headers";
 import { JWT_SKEW_RETRY_DELAYS_MS, delay } from "@/core/db/clock-skew";
 import { safeDashboardReturnTo } from "@/core/auth/return-to";
+import { VISITOR_COOKIE } from "@/features/visitor-tracking/constants";
+import { visitorCookieFor } from "@/features/visitor-tracking/visitor-cookie";
+
+// Public pages with no session logic: the proxy runs for them only to issue
+// the visitor cookie. Must also be listed in `config.matcher` below.
+const PUBLIC_COOKIE_ONLY_PATHS = new Set([
+  "/forgot-password", "/reset-password", "/terms", "/privacy", "/data-deletion",
+]);
 
 // Refreshes the Supabase session cookie and redirects unauthenticated
 // requests away from protected routes. This is a UX optimisation, not the
@@ -26,6 +34,25 @@ export async function proxy(request: NextRequest) {
   };
 
   let response = NextResponse.next({ request: { headers: perfHeaders() } });
+
+  // Visitor cookie for public-page analytics. Decided once here and applied to
+  // whichever response is finally returned (the Supabase client below can
+  // replace `response`). Redirects don't carry it: the page they land on will.
+  const visitorCookie = visitorCookieFor({
+    pathname: request.nextUrl.pathname,
+    headers: request.headers,
+    hasCookie: request.cookies.has(VISITOR_COOKIE),
+  });
+  const withVisitorCookie = (res: NextResponse) => {
+    if (visitorCookie) {
+      const { name, value, ...options } = visitorCookie;
+      res.cookies.set(name, value, options);
+    }
+    return res;
+  };
+
+  // Pages that only need the visitor cookie skip the auth work entirely.
+  if (PUBLIC_COOKIE_ONLY_PATHS.has(request.nextUrl.pathname)) return withVisitorCookie(response);
 
   const supabase = createServerClient(
     publicEnv.NEXT_PUBLIC_SUPABASE_URL,
@@ -112,7 +139,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  return response;
+  return withVisitorCookie(response);
 }
 
 export const config = {
@@ -121,5 +148,7 @@ export const config = {
   matcher: [
     "/", "/dashboard/:path*", "/login/:path*", "/signup/:path*",
     "/onboarding/:path*", "/select-workspace", "/access-disabled", "/account-deactivated",
+    // Public pages: proxy only issues the visitor cookie here (no auth work).
+    "/forgot-password", "/reset-password", "/terms", "/privacy", "/data-deletion",
   ],
 };
