@@ -8,13 +8,13 @@ duplicate records. Migration `0164`. Added 2026-11-06.
 | Item | State |
 | --- | --- |
 | App code (proxy cookie, `/api/track`, tracker, stats) | Built, on `dev` |
-| Migration `0164` | **Not applied to any database yet.** Until it is, `/api/track` logs a `track_pageview failed` code and returns 500 (invisible to visitors) and nothing is recorded |
+| Migration `0164` | **Applied to dev and Prod on 2026-11-06**, verified 14/14 PASS on each (`0164_verify.sql` plus the admin function's privileges). A rolled-back test on each database confirmed: first visit new, duplicate event not recorded, reload adds a view but no visitor. Both tables were empty afterwards |
 | Admin UI | Built in `itzmeimran/admin_myfitdesk` at `/admin/visitors` (see "Admin UI"). Needs admin migration `1041` |
 | Verified | 23/23 `npm run test:visitor-tracking` (DB cases on PGlite), `tsc`, `eslint` |
 | Not verified | `next build`; a browser pass against a real database; the live `app.is_platform_admin()` gate |
 
-Apply with `supabase/apply/0164_combined.sql`, then run `supabase/apply/0164_verify.sql` (13 checks, all
-should read PASS). Apply to dev first; Prod needs its own run.
+Applied through the Supabase tools (the SQL, minus its comments). To re-check any environment, run
+`supabase/apply/0164_verify.sql` (13 checks, all should read PASS).
 
 ## What gets counted
 
@@ -102,8 +102,9 @@ Built in the admin repo (`itzmeimran/admin_myfitdesk`) at **`/admin/visitors`** 
 It shares this Supabase project and calls one admin function directly; this app's `/api/admin/visitors`
 route is not used by it.
 
-- **Apply order:** this repo's `0164`, then admin `1041_admin_visitor_analytics.sql`. Until both are
-  applied the screen shows a plain "not set up in this environment" notice.
+- **Apply order:** this repo's `0164`, then admin `1041_admin_visitor_analytics.sql`. Both are applied
+  to dev and Prod. Where either is missing the screen shows a plain "not set up in this environment"
+  notice.
 - **`admin_visitor_analytics(p_gym, p_from date, p_to date, p_tz, p_top)`** returns one JSON object:
   `kpis` (distinct visitors, new visitors, page views over the whole window), `series` (one row per
   local day, zeros included, so the chart axis is constant) and `top_paths`. Days are calendar days in
