@@ -9,7 +9,7 @@ duplicate records. Migration `0164`. Added 2026-11-06.
 | --- | --- |
 | App code (proxy cookie, `/api/track`, tracker, stats) | Built, on `dev` |
 | Migration `0164` | **Not applied to any database yet.** Until it is, `/api/track` logs a `track_pageview failed` code and returns 500 (invisible to visitors) and nothing is recorded |
-| Admin UI | **Not built** (see "Admin UI handoff") |
+| Admin UI | Built in `itzmeimran/admin_myfitdesk` at `/admin/visitors` (see "Admin UI"). Needs admin migration `1041` |
 | Verified | 23/23 `npm run test:visitor-tracking` (DB cases on PGlite), `tsc`, `eslint` |
 | Not verified | `next build`; a browser pass against a real database; the live `app.is_platform_admin()` gate |
 
@@ -96,24 +96,24 @@ into the wrong day. Both dates default to today in that timezone. Returns
 `Authorization: Bearer <platform admin access token>`; 401 without a valid session, 403 for a
 non-admin, 400 for a bad gym id, date or timezone. `gymId` defaults to the platform id.
 
-## Admin UI handoff
+## Admin UI
 
-The admin app is a separate repo (`itzmeimran/admin_myfitdesk`) on the **same Supabase project**, so it
-can call the database function directly with its own signed-in admin session. No cross-origin call to
-this app is needed:
+Built in the admin repo (`itzmeimran/admin_myfitdesk`) at **`/admin/visitors`** ("Visitors" in the sidebar).
+It shares this Supabase project and calls one admin function directly; this app's `/api/admin/visitors`
+route is not used by it.
 
-```ts
-const { data } = await supabase.rpc("visitor_stats", {
-  p_gym: "00000000-0000-0000-0000-000000000000",
-  p_from: fromUtcIso, // local midnight of the first day, as a UTC instant
-  p_to: toUtcIso,     // local midnight AFTER the last day (exclusive)
-}); // -> [{ visitors, new_visitors, page_views }]
-```
-
-Suggested first screen: date-range presets (Today, 7 days, 30 days, custom), three stat tiles
-(Visitors, New visitors, Page views) plus a Returning figure, and the timezone shown. Note that tiles
-are totals; a **trend chart needs one more migration** (a `visitor_stats_daily(p_gym, p_from, p_to,
-p_tz)` function returning one row per local day, plus possibly top paths). That would be `0165` here.
+- **Apply order:** this repo's `0164`, then admin `1041_admin_visitor_analytics.sql`. Until both are
+  applied the screen shows a plain "not set up in this environment" notice.
+- **`admin_visitor_analytics(p_gym, p_from date, p_to date, p_tz, p_top)`** returns one JSON object:
+  `kpis` (distinct visitors, new visitors, page views over the whole window), `series` (one row per
+  local day, zeros included, so the chart axis is constant) and `top_paths`. Days are calendar days in
+  `p_tz` (default `Asia/Kolkata`), inclusive, at most 366. Gated on the admin permission
+  `api_performance.view`, not on a new role; change it in the migration and in
+  `src/app/admin/visitors/layout.tsx` together.
+- **Screen:** period picker (Today, 7/30/90 days, custom, kept in the URL), Visitors / New / Returning /
+  Page views / Pages per visitor tiles, a daily column chart with a metric switch, and a Top pages list.
+- **Still platform-only.** Data is stored against the platform id, so there is no per-gym view until
+  public gym pages exist.
 
 ## Tests
 
