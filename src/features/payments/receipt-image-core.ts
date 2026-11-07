@@ -101,6 +101,7 @@ export type CanvasLike = {
   arcTo(x1: number, y1: number, x2: number, y2: number, radius: number): void;
   arc(x: number, y: number, radius: number, startAngle: number, endAngle: number): void;
   closePath(): void;
+  rect(x: number, y: number, w: number, h: number): void;
   fill(): void;
   stroke(): void;
   clip(): void;
