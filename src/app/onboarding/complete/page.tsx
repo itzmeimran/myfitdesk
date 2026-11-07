@@ -3,8 +3,8 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { formatBillingDate } from "@/features/billing/access";
 import { getOrganizationSubscription } from "@/features/billing/queries";
-import { OnboardingProgress } from "@/components/onboarding/OnboardingProgress";
-import { ConfirmIcon, OverviewIcon } from "@/core/ui/icons";
+import { OnboardingShell, OnboardingHeading } from "@/components/onboarding/OnboardingShell";
+import { OverviewIcon } from "@/core/ui/icons";
 import { Button } from "@/components/Button";
 
 /**
@@ -29,51 +29,50 @@ export default async function OnboardingCompletePage() {
   const periodEndDate = subscription ? new Date(subscription.currentPeriodEnd) : ctx.billing.periodEnd;
   const periodEndLabel = periodEndDate && !Number.isNaN(periodEndDate.getTime()) ? formatBillingDate(periodEndDate, timeZone) : null;
 
+  const location = [ctx.organization.city, ctx.organization.state].filter(Boolean).join(", ");
+  const initials = ctx.organization.name
+    .split(/\s+/)
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+
   return (
-    <div className="flex min-h-[100dvh] flex-col items-center px-4 py-8 sm:px-6 sm:py-10">
-      <div className="flex w-full max-w-sm flex-col gap-5 sm:max-w-md">
-        <OnboardingProgress current={4} />
-
-        <div className="flex flex-col items-center gap-4 border-[1.5px] border-ink bg-paper px-6 py-10 text-center sm:px-10">
-          <span
-            className="flex h-14 w-14 items-center justify-center border-[1.5px] border-ink bg-hi text-ink"
-            aria-hidden
-          >
-            <ConfirmIcon size={26} />
-          </span>
-
-          <div className="flex flex-col gap-2">
-            <h1 className="font-display text-[24px] leading-[1.05] tracking-[-0.03em]">Your gym is ready.</h1>
-            <p className="text-[13px] leading-relaxed text-mute">
-              {ctx.organization.name} is ready to use on MyFitDesk.
-            </p>
-          </div>
-
-          <div className="flex w-full flex-col gap-2.5 border-[1.5px] border-line bg-sand px-4 py-4 text-left">
-            <SummaryRow label="Gym" value={ctx.organization.name} />
-            <SummaryRow
-              label="Status"
-              value={isTrial ? "14-day free trial" : (subscription?.packageName ?? "Active")}
-            />
-            {periodEndLabel ? (
-              <SummaryRow label={isTrial ? "Trial ends" : "Renews"} value={periodEndLabel} />
-            ) : null}
-          </div>
-
-          <Button variant="primary" fullWidth icon={OverviewIcon} href="/dashboard" className="mt-1">
-            Go to dashboard
-          </Button>
+    <OnboardingShell current={4}>
+      <div className="flex flex-col items-center gap-5 pt-3 text-center">
+        <div className="flex h-[88px] w-[88px] items-center justify-center overflow-hidden border border-[#d9cfc3] bg-white p-1.5">
+          {ctx.organization.logo_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={ctx.organization.logo_url} alt="" className="max-h-full max-w-full object-contain" />
+          ) : (
+            <span className="text-[30px] font-bold text-accent">{initials}</span>
+          )}
         </div>
+
+        <OnboardingHeading title="You're all set">{ctx.organization.name} is ready to take members.</OnboardingHeading>
+
+        <div className="w-full max-w-[420px] border border-[#e4dbcf] bg-white text-left">
+          <SummaryRow
+            label="Plan"
+            value={isTrial ? "14-day free trial" : (subscription?.packageName ?? "Active")}
+          />
+          {periodEndLabel ? <SummaryRow label={isTrial ? "Trial ends" : "Renews"} value={periodEndLabel} /> : null}
+          {location ? <SummaryRow label="Location" value={location} /> : null}
+        </div>
+
+        <Button variant="primary" fullWidth icon={OverviewIcon} href="/dashboard" className="max-w-[420px]">
+          Go to dashboard
+        </Button>
       </div>
-    </div>
+    </OnboardingShell>
   );
 }
 
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-mute">{label}</span>
-      <span className="text-[13px] font-semibold text-ink">{value}</span>
+    <div className="flex justify-between gap-3 border-b border-[#e4dbcf] px-4 py-3.5 text-sm last:border-b-0">
+      <span className="text-mute2">{label}</span>
+      <span className="text-right font-semibold">{value}</span>
     </div>
   );
 }

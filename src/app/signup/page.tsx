@@ -4,19 +4,18 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { signUpForGym, type SignUpState } from "./actions";
 import { VerifyEmailScreen } from "./components/VerifyEmailScreen";
-import { BrandLockup } from "@/core/brand/BrandLockup";
 import { Button } from "@/components/Button";
-import { AddMemberIcon } from "@/core/ui/icons";
+import { NextIcon } from "@/core/ui/icons";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { RequiredMark } from "@/components/RequiredMark";
 import { PasswordField } from "@/components/PasswordField";
-import { OnboardingProgress } from "@/components/onboarding/OnboardingProgress";
+import { OnboardingShell, OnboardingHeading, onboardingInput, onboardingLabel } from "@/components/onboarding/OnboardingShell";
 import onboardingStyles from "@/components/onboarding/OnboardingForm.module.css";
 
 const initialState: SignUpState = { error: null, needsEmailConfirmation: false, email: null };
 
-const fieldLabelClass = "text-[9px] font-bold uppercase tracking-[0.14em] text-mute";
-const fieldClass = "w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none";
+const fieldLabelClass = onboardingLabel;
+const fieldClass = onboardingInput;
 
 /**
  * Screen 1 — "Create Account". Gym name is deliberately not asked here —
@@ -48,28 +47,11 @@ export default function SignUpPage() {
   }
 
   return (
-    <div
-      className="flex min-h-[100dvh] items-center justify-center px-4 py-8 sm:px-6 sm:py-10"
-      style={{
-        paddingTop: "max(2rem, env(safe-area-inset-top))",
-        paddingBottom: "max(2rem, env(safe-area-inset-bottom))",
-      }}
-    >
-      <div className="flex w-full max-w-sm flex-col gap-5 sm:max-w-[420px]">
-        <OnboardingProgress current={1} />
+    <OnboardingShell current={1}>
+      <div className="flex flex-col gap-5">
+        <OnboardingHeading title="Create your account">Set up your gym in a few minutes.</OnboardingHeading>
 
-        <div className="flex w-full flex-col overflow-hidden border-[1.5px] border-ink bg-paper">
-          <div className="flex flex-col gap-3 bg-ink px-6 py-7 text-paper sm:px-7">
-            <BrandLockup />
-            <h1 className="font-display text-[26px] leading-[1.05] tracking-[-0.03em] sm:text-[28px]">
-              Create your account.
-            </h1>
-            <p className="max-w-[300px] text-[12.5px] leading-relaxed text-mute3">
-              Get started with MyFitDesk and set up your gym in just a few minutes.
-            </p>
-          </div>
-
-          <form action={formAction} aria-busy={pending} className={`${onboardingStyles.form} flex flex-col gap-4 p-6 sm:p-7`}>
+          <form action={formAction} aria-busy={pending} className={`${onboardingStyles.form} flex flex-col gap-5`}>
             <div className="grid grid-cols-2 gap-2.5">
               <label className="flex flex-col gap-1.5">
                 <span className={fieldLabelClass}>
@@ -111,7 +93,7 @@ export default function SignUpPage() {
                 disabled={pending}
                 className={fieldClass}
               />
-              <span className="text-[10.5px] text-mute3">We&apos;ll send a verification link to this email.</span>
+              <span className="text-[13px] text-mute2">We&apos;ll send a verification link to this email.</span>
             </label>
 
             <label className="flex flex-col gap-1.5">
@@ -120,8 +102,8 @@ export default function SignUpPage() {
               </span>
               <PhoneInputIN
                 name="phone"
-                prefixClassName="flex flex-shrink-0 items-center border-[1.5px] border-r-0 border-ink bg-sand px-3 text-sm font-bold text-mute"
-                inputClassName="min-w-0 flex-1 border-[1.5px] border-ink bg-paper px-3 py-3 text-sm text-ink outline-none"
+                prefixClassName="flex h-12 flex-shrink-0 items-center border border-r-0 border-[#d9cfc3] bg-sand px-3 text-base text-mute"
+                inputClassName={`min-w-0 flex-1 ${fieldClass}`}
               />
             </label>
 
@@ -141,7 +123,7 @@ export default function SignUpPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
-              <span className="text-[10.5px] text-mute3">Minimum 8 characters</span>
+              <span className="text-[13px] text-mute2">Minimum 8 characters</span>
             </label>
 
             <label className="flex flex-col gap-1.5">
@@ -160,12 +142,12 @@ export default function SignUpPage() {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 aria-invalid={passwordsMismatch}
-                className={`w-full border-[1.5px] bg-paper px-3 py-3 text-sm text-ink outline-none transition-colors ${
-                  passwordsMismatch ? "border-accent" : "border-ink"
+                className={`h-12 border bg-white px-3.5 text-base text-ink outline-none ${
+                  passwordsMismatch ? "border-accent" : "border-[#d9cfc3]"
                 }`}
               />
               {passwordsMismatch ? (
-                <span className="text-[11px] font-medium text-accent">Passwords don&apos;t match.</span>
+                <span className="text-[13px] text-accent">Passwords don&apos;t match.</span>
               ) : null}
             </label>
 
@@ -175,9 +157,9 @@ export default function SignUpPage() {
                 name="termsAccepted"
                 required
                 disabled={pending}
-                className="mt-0.5 h-4 w-4 flex-shrink-0 border-[1.5px] border-ink accent-accent"
+                className="mt-0.5 h-[18px] w-[18px] flex-shrink-0 accent-accent"
               />
-              <span className="text-[11.5px] leading-relaxed text-mute">
+              <span className="text-sm leading-normal text-mute">
                 I agree to the{" "}
                 <Link href="/terms" target="_blank" className="font-semibold text-ink underline decoration-mute3 underline-offset-2 hover:decoration-ink">
                   Terms of Service
@@ -190,7 +172,7 @@ export default function SignUpPage() {
             </label>
 
             {state.error ? (
-              <p role="alert" className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
+              <p role="alert" className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[13px] font-medium text-accent">
                 {state.error}
               </p>
             ) : null}
@@ -199,7 +181,7 @@ export default function SignUpPage() {
               type="submit"
               variant="primary"
               fullWidth
-              icon={AddMemberIcon}
+              icon={NextIcon}
               disabled={passwordsMismatch}
               pending={pending}
               pendingLabel="Creating account…"
@@ -208,7 +190,7 @@ export default function SignUpPage() {
               Create account
             </Button>
 
-            <p className="text-center text-[11px] font-medium text-mute">
+            <p className="text-center text-sm text-mute">
               Already have an account?{" "}
               <Link
                 href="/login"
@@ -218,8 +200,7 @@ export default function SignUpPage() {
               </Link>
             </p>
           </form>
-        </div>
       </div>
-    </div>
+    </OnboardingShell>
   );
 }

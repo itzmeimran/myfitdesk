@@ -5,7 +5,7 @@ import { FinishSignupForm } from "@/features/onboarding/components/FinishSignupF
 import { SubmitButton } from "@/components/SubmitButton";
 import { ConfirmIcon, SignOutIcon } from "@/core/ui/icons";
 import { Button } from "@/components/Button";
-import { OnboardingProgress } from "@/components/onboarding/OnboardingProgress";
+import { OnboardingShell, OnboardingHeading } from "@/components/onboarding/OnboardingShell";
 
 export default async function FinishSignupPage() {
   const supabase = await createClient();
@@ -69,34 +69,23 @@ export default async function FinishSignupPage() {
       : "";
 
   return (
-    <div className="flex min-h-[100dvh] flex-col items-center px-4 py-8 sm:px-6 sm:py-10">
-      <div className="flex w-full max-w-sm flex-col gap-5 sm:max-w-[460px]">
-        <OnboardingProgress current={2} />
+    <OnboardingShell current={2}>
+      <div className="flex flex-col gap-5">
+        <OnboardingHeading title="About your gym">This is what members will see.</OnboardingHeading>
 
-        <div className="flex w-full flex-col overflow-hidden border-[1.5px] border-ink bg-paper">
-          <div className="flex flex-col gap-3 bg-ink px-6 py-7 text-paper sm:px-7">
-            <h1 className="font-display text-[26px] leading-[1.05] tracking-[-0.03em]">Almost there.</h1>
-            <p className="max-w-[300px] text-[12.5px] leading-relaxed text-mute3">
-              Tell us a little about your gym so we can finish your setup.
-            </p>
-          </div>
+        <FinishSignupForm
+          defaultGymName={pendingGymName}
+          defaultFirstName={pendingFirstName}
+          defaultLastName={pendingLastName}
+          defaultPhone={pendingPhone}
+        />
 
-          <FinishSignupForm
-            defaultGymName={pendingGymName}
-            defaultFirstName={pendingFirstName}
-            defaultLastName={pendingLastName}
-            defaultPhone={pendingPhone}
-          />
-
-          <div className="px-6 pb-6 sm:px-7">
-            <form action={signOut}>
-              <SubmitButton variant="text" size="sm" icon={SignOutIcon} pendingLabel="Signing out…">
-                Sign out
-              </SubmitButton>
-            </form>
-          </div>
-        </div>
+        <form action={signOut}>
+          <SubmitButton variant="text" size="sm" icon={SignOutIcon} pendingLabel="Signing out…">
+            Sign out
+          </SubmitButton>
+        </form>
       </div>
-    </div>
+    </OnboardingShell>
   );
 }
