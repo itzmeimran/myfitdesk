@@ -54,6 +54,18 @@ export async function proxy(request: NextRequest) {
   // Pages that only need the visitor cookie skip the auth work entirely.
   if (PUBLIC_COOKIE_ONLY_PATHS.has(request.nextUrl.pathname)) return withVisitorCookie(response);
 
+  // Sign-in/sign-up submissions (a POST to /login or /signup) must not run the
+  // token check below. The Server Action handling them creates the new session
+  // and sets its cookies itself; if an old, dead cookie is still in the browser,
+  // the check here fails to refresh it and writes cookie *deletions* onto the
+  // same response, which can erase the session cookie the action just set. The
+  // user then lands signed out right after a successful login.
+  const isAuthPath =
+    request.nextUrl.pathname.startsWith("/login") || request.nextUrl.pathname.startsWith("/signup");
+  if (isAuthPath && request.method !== "GET" && request.method !== "HEAD") {
+    return withVisitorCookie(response);
+  }
+
   const supabase = createServerClient(
     publicEnv.NEXT_PUBLIC_SUPABASE_URL,
     publicEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
