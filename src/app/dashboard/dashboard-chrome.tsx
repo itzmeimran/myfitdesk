@@ -120,7 +120,7 @@ export function DashboardChrome({
                   <OrgBadge
                     logoUrl={organizationLogoUrl ?? null}
                     name={organizationName}
-                    className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center bg-hi text-[10.5px] font-bold text-ink"
+                    className="flex h-10 w-10 flex-shrink-0 items-center justify-center bg-hi text-[10.5px] font-bold text-ink"
                   />
                   <span className="text-[10.5px] font-bold uppercase tracking-[0.12em]">
                     {organizationName}

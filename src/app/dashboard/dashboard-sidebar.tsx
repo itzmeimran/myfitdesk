@@ -49,7 +49,7 @@ export function DashboardSidebar({
           <OrgBadge
             logoUrl={organizationLogoUrl ?? null}
             name={organizationName}
-            className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center bg-hi text-[10.5px] font-bold text-ink"
+            className="flex h-10 w-10 flex-shrink-0 items-center justify-center bg-hi text-[10.5px] font-bold text-ink"
           />
           <span
             title={organizationName}
@@ -75,7 +75,7 @@ export function DashboardSidebar({
 
       <div className="flex flex-col gap-3 border-t border-inkline px-1.5 pt-3.5">
         <div className="flex items-center justify-center gap-2.5 lg:justify-start" title={`${name} · ${role}`}>
-          <span className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center bg-hi text-[10.5px] font-bold text-ink">
+          <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center bg-hi text-[10.5px] font-bold text-ink">
             {initials}
           </span>
           <span className="hidden min-w-0 flex-col gap-0.5 lg:flex">
