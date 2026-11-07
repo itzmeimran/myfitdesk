@@ -59,7 +59,7 @@ export function BranchSwitchSheet({
     <OrgBadge
       logoUrl={organizationLogoUrl ?? null}
       name={organizationName}
-      className="flex h-[30px] w-[30px] flex-shrink-0 items-center justify-center bg-ink text-[10.5px] font-bold text-hi"
+      className="flex h-10 w-10 flex-shrink-0 items-center justify-center bg-ink text-[10.5px] font-bold text-hi"
     />
   );
 
