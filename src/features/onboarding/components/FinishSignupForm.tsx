@@ -211,7 +211,9 @@ export function FinishSignupForm({
             </span>
             <span className="min-w-0">
               <span className="block text-[15px] font-semibold">
-                Drop logo here or <span className="text-accent underline underline-offset-[3px]">browse</span>
+                <span className="sm:hidden">Upload logo or</span>
+                <span className="hidden sm:inline">Drop logo here or</span>{" "}
+                <span className="text-accent underline underline-offset-[3px]">browse</span>
               </span>
               <span className="mt-0.5 block text-[13px] text-mute2">Image · max {AVATAR_MAX_SIZE_LABEL}</span>
             </span>
