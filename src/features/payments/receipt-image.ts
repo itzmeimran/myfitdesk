@@ -127,14 +127,20 @@ function loadImageCached(url: string): Promise<HTMLImageElement | null> {
   return pending;
 }
 
+/** Same-origin copy of the logo, keyed by the stored URL so a replaced logo
+ * (new `?v=` URL) is never answered from an older cached copy. */
+function proxiedLogoUrl(url: string): string {
+  return `/api/gym-logo?src=${encodeURIComponent(url)}`;
+}
+
 async function loadGymLogo(url: string | null): Promise<HTMLImageElement | null> {
   if (!url) return null;
-  return (await loadImageCached(url)) ?? loadImageCached("/api/gym-logo");
+  return (await loadImageCached(url)) ?? loadImageCached(proxiedLogoUrl(url));
 }
 
 function cachedGymLogo(url: string | null): HTMLImageElement | null {
   if (!url) return null;
-  return loadedImages.get(url) ?? loadedImages.get("/api/gym-logo") ?? null;
+  return loadedImages.get(url) ?? loadedImages.get(proxiedLogoUrl(url)) ?? null;
 }
 
 export type RenderedReceiptCanvas = {
