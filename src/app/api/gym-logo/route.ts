@@ -19,12 +19,12 @@ export async function GET() {
   if (!url) return new Response("Not found", { status: 404 });
 
   try {
-    const upstream = await fetch(url);
+    const upstream = await fetch(url, { cache: "no-store" });
     if (!upstream.ok) return new Response("Not found", { status: 404 });
     const type = upstream.headers.get("content-type") ?? "";
     if (!type.startsWith("image/")) return new Response("Not found", { status: 404 });
     return new Response(await upstream.arrayBuffer(), {
-      headers: { "Content-Type": type, "Cache-Control": "private, max-age=300" },
+      headers: { "Content-Type": type, "Cache-Control": "private, max-age=3600" },
     });
   } catch {
     return new Response("Not found", { status: 404 });

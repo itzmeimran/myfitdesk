@@ -299,15 +299,19 @@ export async function replaceGymLogo(formData: FormData): Promise<ReplaceGymLogo
 
   const supabase = await createClient();
   const key = gymLogoKey(ctx.organization.id);
-  const { url, error: uploadError } = await uploadGymLogoObject(
+  const { url: baseUrl, error: uploadError } = await uploadGymLogoObject(
     supabase,
     key,
     processed.buffer,
     processed.contentType,
   );
-  if (uploadError || !url) {
+  if (uploadError || !baseUrl) {
     return { url: null, error: uploadError ?? "Couldn't upload this logo." };
   }
+  // The object key is deterministic, so a replace overwrites the same URL and
+  // browsers/CDNs keep serving the old image. A version query makes every
+  // upload a new URL (and so a fresh fetch) while the file itself is unchanged.
+  const url = `${baseUrl}${baseUrl.includes("?") ? "&" : "?"}v=${Date.now()}`;
 
   const { error: updateError } = await supabase
     .from("organizations")
