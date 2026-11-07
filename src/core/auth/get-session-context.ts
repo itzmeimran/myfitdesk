@@ -94,7 +94,14 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
   // below) fixes the false negative instead of just hiding it — an actually
   // expired/invalid/missing session still redirects immediately, since
   // `isAuthRetryableFetchError` never matches those.
-  let { data: claimsData, error: claimsError } = await supabase.auth.getClaims();
+  const readClaims = async (client: typeof supabase) => {
+    try {
+      return await client.auth.getClaims();
+    } catch (error) {
+      return { data: null, error: error as { message: string } } as Awaited<ReturnType<typeof client.auth.getClaims>>;
+    }
+  };
+  let { data: claimsData, error: claimsError } = await readClaims(supabase);
   for (const wait of JWT_SKEW_RETRY_DELAYS_MS) {
     if (!isAuthRetryableFetchError(claimsError)) break;
     console.warn("[auth] getClaims() failed transiently, retrying —", claimsError.message);
@@ -102,7 +109,7 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
     // Same reasoning as the query retry below: a fresh client, so the retry
     // can't be handed back Next's memoized copy of the failed attempt.
     supabase = await createClient({ bustRequestMemoization: true });
-    ({ data: claimsData, error: claimsError } = await supabase.auth.getClaims());
+    ({ data: claimsData, error: claimsError } = await readClaims(supabase));
   }
   const userId = claimsData?.claims?.sub;
 

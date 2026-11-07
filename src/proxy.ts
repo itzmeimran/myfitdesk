@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
-import { isAuthRetryableFetchError } from "@supabase/supabase-js";
+import { isAuthApiError, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { publicEnv } from "@/core/config/public";
 import { PERF_REQUEST_ID_HEADER, PERF_ROUTE_HEADER } from "@/core/perf/headers";
 import { JWT_SKEW_RETRY_DELAYS_MS, delay } from "@/core/db/clock-skew";
@@ -92,12 +92,32 @@ export async function proxy(request: NextRequest) {
   // doc comment: the real authorization boundary is RLS + the server-side
   // check in get-session-context.ts) turning a network hiccup into what
   // looks exactly like being logged out.
-  let { data: claims, error: claimsError } = await supabase.auth.getClaims();
+  type ClaimsResult = Awaited<ReturnType<typeof supabase.auth.getClaims>>;
+  const readClaims = async (): Promise<ClaimsResult> => {
+    try {
+      return await supabase.auth.getClaims();
+    } catch (error) {
+      // Never let an auth-library throw become a crash page: treat as signed out.
+      return { data: null, error: error as ClaimsResult["error"] } as ClaimsResult;
+    }
+  };
+  let { data: claims, error: claimsError } = await readClaims();
   for (const wait of JWT_SKEW_RETRY_DELAYS_MS) {
     if (!isAuthRetryableFetchError(claimsError)) break;
     await delay(wait);
-    ({ data: claims, error: claimsError } = await supabase.auth.getClaims());
+    ({ data: claims, error: claimsError } = await readClaims());
   }
+  // A dead refresh token ("Refresh Token Not Found") means the browser holds a
+  // stale auth cookie. It can never recover, so drop it: otherwise every request
+  // retries the refresh and fails again.
+  const staleSession = isAuthApiError(claimsError) && claimsError.code === "refresh_token_not_found";
+  const dropStaleCookies = (res: NextResponse) => {
+    if (!staleSession) return res;
+    for (const { name } of request.cookies.getAll()) {
+      if (name.startsWith("sb-") && name.includes("auth-token")) res.cookies.delete(name);
+    }
+    return res;
+  };
   const user = claims?.claims?.sub ? { id: claims.claims.sub } : null;
 
   const isAuthRoute =
@@ -128,7 +148,7 @@ export async function proxy(request: NextRequest) {
     // out" — this is the actual reason, so the login screen can say so.
     url.searchParams.set("reason", "session_expired");
     url.searchParams.set("returnTo", safeDashboardReturnTo(returnTo));
-    return NextResponse.redirect(url);
+    return dropStaleCookies(NextResponse.redirect(url));
   }
 
   if (user && isAuthRoute) {
