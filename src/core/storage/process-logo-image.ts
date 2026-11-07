@@ -14,23 +14,18 @@ export type ProcessedLogo = {
 };
 
 /**
- * Runs an uploaded gym logo through Sharp — the server-side counterpart of
- * `processAvatarImage`, with one deliberate difference: `fit: "contain"`
- * rather than `"cover"`. A member avatar is always shown in a circular crop
- * where cropping to a square is correct; a gym logo (often a wordmark or a
- * non-square mark) is shown intact next to the gym's name on a receipt —
- * cropping it the way an avatar is cropped would cut off real content.
- * `contain` letterboxes onto a transparent canvas instead, and WebP (not
- * JPEG) is what makes that transparency survive.
+ * Runs an uploaded gym logo through Sharp. The logo is always shown in a
+ * square slot (header, sidebar, receipts), so it is centre-cropped to fill
+ * the whole square — no letterbox bars or padding. `fit: "cover"` also
+ * upscales a small source so the square is always full.
  */
 export async function processLogoImage(input: Buffer): Promise<ProcessedLogo> {
   try {
     const { data, info } = await sharp(input, { failOn: "error" })
       .rotate()
       .resize(LOGO_MAX_DIMENSION, LOGO_MAX_DIMENSION, {
-        fit: "contain",
-        background: { r: 0, g: 0, b: 0, alpha: 0 },
-        withoutEnlargement: true,
+        fit: "cover",
+        position: "centre",
       })
       .webp({ quality: WEBP_QUALITY })
       .toBuffer({ resolveWithObject: true });
