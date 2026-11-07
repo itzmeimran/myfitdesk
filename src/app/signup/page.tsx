@@ -23,9 +23,10 @@ const fieldClass = "w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm 
 /**
  * Screen 1 — "Create Account". Gym name is deliberately not asked here —
  * see signUpForGym's own comment — it's collected exactly once, on the Gym
- * Setup screen. Swaps to VerifyEmailScreen (still step 1 of the progress
- * indicator) the moment the account is created and a confirmation link is
- * sent.
+ * Setup screen. Once the account is created it swaps to
+ * VerifyEmailOtpScreen (still step 1 of the progress indicator) to enter the
+ * 6-digit code that was emailed. VerifyEmailScreen (a confirmation link) is
+ * only the fallback for a deployment without Resend email.
  */
 export default function SignUpPage() {
   return (
