@@ -1,3 +1,4 @@
+import { GymLogo } from "@/components/GymLogo";
 import { Badge, type BadgeTone } from "@/components/Badge";
 import { formatMinor } from "@/core/money/format";
 import {
@@ -6,7 +7,6 @@ import {
   lineGrossMinor,
   saleDateLabel,
   salePaymentLabel,
-  sellerMonogram,
   type SaleInvoiceStatus,
   type SaleInvoiceView,
 } from "../invoice-model";
@@ -35,14 +35,7 @@ export function InvoiceDocument({ view }: { view: SaleInvoiceView }) {
     >
       <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
         <div className="flex min-w-0 items-start gap-3.5">
-          <div className="flex h-12 w-12 flex-shrink-0 items-center justify-center overflow-hidden bg-ink font-display text-[15px] text-paper">
-            {view.seller.logoUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element -- logo URLs are stored absolute; next/image would add a cache layer for no gain
-              <img src={view.seller.logoUrl} alt="" className="h-full w-full object-cover" />
-            ) : (
-              sellerMonogram(view.seller.name)
-            )}
-          </div>
+          <GymLogo logoUrl={view.seller.logoUrl} name={view.seller.name} size={48} tone="ink" />
           <div className="flex min-w-0 flex-col gap-0.5">
             <h1 className="break-words font-display text-[16px] leading-tight">{view.seller.name}</h1>
             {view.seller.tagline ? (

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { signOut } from "@/features/auth/actions";
 import { SubmitButton } from "@/components/SubmitButton";
-import { OrgBadge } from "@/components/OrgBadge";
+import { GymLogo } from "@/components/GymLogo";
 import { PendingLink, useNavigationPending } from "@/components/NavigationPending";
 import { displayName, initialsFor } from "@/core/text/display-name";
 import { MenuIcon, CancelIcon, SignOutIcon, SpinnerIcon } from "@/core/ui/icons";
@@ -117,11 +117,7 @@ export function DashboardChrome({
             <div className="flex flex-col gap-5">
               <div className="flex items-center justify-between gap-2.5 px-1.5">
                 <span className="flex items-center gap-2.5">
-                  <OrgBadge
-                    logoUrl={organizationLogoUrl ?? null}
-                    name={organizationName}
-                    className="flex h-10 w-10 flex-shrink-0 items-center justify-center bg-hi text-[10.5px] font-bold text-ink"
-                  />
+                  <GymLogo logoUrl={organizationLogoUrl ?? null} name={organizationName} />
                   <span className="text-[10.5px] font-bold uppercase tracking-[0.12em]">
                     {organizationName}
                   </span>
