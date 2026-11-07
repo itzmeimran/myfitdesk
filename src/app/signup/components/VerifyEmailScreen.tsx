@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useState } from "react";
 import { resendConfirmationEmail, type ResendConfirmationState } from "@/app/signup/actions";
 import { signOut } from "@/features/auth/actions";
-import { OnboardingProgress } from "@/components/onboarding/OnboardingProgress";
+import { OnboardingShell, OnboardingHeading } from "@/components/onboarding/OnboardingShell";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Button } from "@/components/Button";
 import { EmailIcon, RefreshIcon, SignOutIcon } from "@/core/ui/icons";
@@ -49,72 +49,56 @@ export function VerifyEmailScreen({
   const canResend = !resendPending && cooldown <= 0;
 
   return (
-    <div className="flex min-h-[100dvh] flex-col items-center px-4 py-8 sm:px-6 sm:py-10">
-      <div className="flex w-full max-w-sm flex-col gap-6 sm:max-w-md">
-        <OnboardingProgress current={1} />
+    <OnboardingShell current={1}>
+      <div className="flex flex-col gap-5">
+        <OnboardingHeading title="Verify your email">
+          We sent a verification link to{" "}
+          {email ? <strong className="font-semibold text-ink">{email}</strong> : "your email"}. Open it to continue
+          setting up your gym.
+        </OnboardingHeading>
 
-        <div className="flex flex-col items-center gap-4 border-[1.5px] border-ink bg-paper px-6 py-10 text-center sm:px-10">
-          <span
-            className="flex h-14 w-14 items-center justify-center border-[1.5px] border-ink bg-sand text-ink"
-            aria-hidden
-          >
-            <EmailIcon size={26} />
-          </span>
-
-          <div className="flex flex-col gap-2">
-            <h1 className="font-display text-[24px] leading-[1.05] tracking-[-0.03em]">Check your email.</h1>
-            <p className="text-[13px] leading-relaxed text-mute">
-              We&apos;ve sent a verification link to:
-            </p>
-            {email ? <p className="text-[14px] font-bold text-ink">{email}</p> : null}
-            <p className="text-[13px] leading-relaxed text-mute">
-              Click the link in the email to continue setting up your gym.
-            </p>
-          </div>
-
-          {email ? (
-            <form action={resendAction} className="flex w-full flex-col items-center gap-2">
-              <input type="hidden" name="email" value={email} />
-              <Button
-                type="submit"
-                variant="text"
-                size="sm"
-                icon={RefreshIcon}
-                disabled={!canResend}
-                pending={resendPending}
-                pendingLabel="Resending…"
-              >
-                {cooldown > 0 ? `Resend available in ${cooldown}s` : "Resend email"}
-              </Button>
-              {resendState.resent ? (
-                <p className="text-[11.5px] font-medium text-mute" role="status">
-                  Sent — check your inbox.
-                </p>
-              ) : null}
-              {resendState.error ? (
-                <p className="text-[11.5px] font-medium text-accent" role="alert">
-                  {resendState.error}
-                </p>
-              ) : null}
-            </form>
-          ) : null}
-
-          <p className="text-[11px] leading-relaxed text-mute3">
-            Didn&apos;t receive it? Check your spam or promotions folder.
-          </p>
-
-          <div className="mt-2 flex w-full flex-col items-center gap-2 border-t-[1.5px] border-line pt-4">
-            <Button variant="text" size="sm" icon={EmailIcon} onClick={onUseDifferentEmail}>
-              Use a different email
+        {email ? (
+          <form action={resendAction} className="flex flex-col gap-2">
+            <input type="hidden" name="email" value={email} />
+            <Button
+              type="submit"
+              variant="primary"
+              fullWidth
+              icon={RefreshIcon}
+              disabled={!canResend}
+              pending={resendPending}
+              pendingLabel="Resending…"
+            >
+              {cooldown > 0 ? `Resend available in ${cooldown}s` : "Resend email"}
             </Button>
-            <form action={signOut}>
-              <SubmitButton variant="text" size="sm" icon={SignOutIcon} pendingLabel="Signing out…">
-                Sign out
-              </SubmitButton>
-            </form>
-          </div>
+            {resendState.resent ? (
+              <p className="text-[13px] text-mute" role="status">
+                Sent — check your inbox.
+              </p>
+            ) : null}
+            {resendState.error ? (
+              <p className="text-[13px] font-medium text-accent" role="alert">
+                {resendState.error}
+              </p>
+            ) : null}
+          </form>
+        ) : null}
+
+        <p className="text-[13px] leading-normal text-mute2">
+          Didn&apos;t receive it? Check your spam or promotions folder.
+        </p>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">
+          <Button variant="text" size="sm" icon={EmailIcon} onClick={onUseDifferentEmail}>
+            Change email
+          </Button>
+          <form action={signOut}>
+            <SubmitButton variant="text" size="sm" icon={SignOutIcon} pendingLabel="Signing out…">
+              Sign out
+            </SubmitButton>
+          </form>
         </div>
       </div>
-    </div>
+    </OnboardingShell>
   );
 }

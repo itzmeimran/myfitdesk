@@ -7,7 +7,7 @@ import {
   type ResendConfirmationState,
   type VerifySignupCodeState,
 } from "@/app/signup/actions";
-import { OnboardingProgress } from "@/components/onboarding/OnboardingProgress";
+import { OnboardingShell, OnboardingHeading } from "@/components/onboarding/OnboardingShell";
 import { OtpCodeInput, type OtpCodeInputHandle } from "@/components/OtpCodeInput";
 import { Button } from "@/components/Button";
 import { EmailIcon, RefreshIcon, SingleCheckIcon } from "@/core/ui/icons";
@@ -87,97 +87,87 @@ export function VerifyEmailOtpScreen({
   const shownError = verifyState.error ?? resendState.error ?? (resendState === initialResend ? error : null);
 
   return (
-    <div className="flex min-h-[100dvh] flex-col items-center px-4 py-8 sm:px-6 sm:py-10">
-      <div className="flex w-full max-w-sm flex-col gap-6 sm:max-w-md">
-        <OnboardingProgress current={1} />
+    <OnboardingShell current={1}>
+      <div className="flex flex-col gap-5">
+        <OnboardingHeading title="Verify your email">
+          {hasCode ? "Enter the 6-digit code sent to " : "We'll email a 6-digit code to "}
+          <strong className="font-semibold text-ink">{email}</strong>
+        </OnboardingHeading>
 
-        <div className="flex flex-col gap-5 border-[1.5px] border-ink bg-paper px-6 py-8 sm:px-8">
-          <div className="flex flex-col items-center gap-3 text-center">
-            <span className="flex h-14 w-14 items-center justify-center border-[1.5px] border-ink bg-sand text-ink" aria-hidden>
-              <EmailIcon size={26} />
-            </span>
-            <h1 className="font-display text-[24px] leading-[1.05] tracking-[-0.03em]">Enter your code.</h1>
-            <p className="text-[13px] leading-relaxed text-mute">
-              {hasCode ? "We emailed a 6-digit verification code to" : "We'll email a 6-digit verification code to"}
+        {notice && resendState === initialResend ? (
+          <p className="border border-line bg-sand px-3 py-2 text-[13px] leading-normal text-ink" role="status">
+            {notice}
+          </p>
+        ) : null}
+
+        <form ref={formRef} action={verifyAction} className="flex flex-col gap-3">
+          <input type="hidden" name="email" value={email} />
+          <OtpCodeInput
+            ref={otpRef}
+            name="code"
+            value={code}
+            onChange={setCode}
+            onComplete={() => requestAnimationFrame(() => formRef.current?.requestSubmit())}
+            disabled={busy || !hasCode || expired}
+            invalid={Boolean(verifyState.error)}
+          />
+          <p className="text-[13px] text-mute2" aria-live="polite">
+            {!hasCode
+              ? "Request a code to continue."
+              : expired
+                ? "This code has expired. Request a new one."
+                : `Code expires in ${mmss(expiresIn)}`}
+          </p>
+          <Button
+            type="submit"
+            variant="primary"
+            fullWidth
+            icon={SingleCheckIcon}
+            disabled={code.length !== 6 || !hasCode || expired || resending}
+            pending={verifying}
+            pendingLabel="Verifying…"
+          >
+            Verify email
+          </Button>
+        </form>
+
+        {shownError ? (
+          <p role="alert" className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[13px] font-medium text-accent">
+            {shownError}
+          </p>
+        ) : null}
+
+        <form action={resendAction} className="flex flex-col gap-1">
+          <input type="hidden" name="email" value={email} />
+          <Button
+            type="submit"
+            variant="text"
+            size="sm"
+            icon={RefreshIcon}
+            disabled={busy || resendIn > 0}
+            pending={resending}
+            pendingLabel="Sending…"
+            className="self-start"
+          >
+            {resendIn > 0 ? `Resend code in ${mmss(resendIn)}` : hasCode ? "Resend code" : "Send code"}
+          </Button>
+          {resendState.resent ? (
+            <p className="text-[13px] text-mute" role="status">
+              New code sent. Earlier codes no longer work.
             </p>
-            <p className="break-all text-[14px] font-bold text-ink">{email}</p>
+          ) : null}
+        </form>
+
+        <p className="text-[13px] leading-normal text-mute2">Can&apos;t find it? Check your spam or promotions folder.</p>
+
+        {onUseDifferentEmail ? (
+          <div className="border-t border-line pt-4">
+            <Button variant="text" size="sm" icon={EmailIcon} onClick={onUseDifferentEmail}>
+              Change email
+            </Button>
           </div>
-
-          {notice && resendState === initialResend ? (
-            <p className="border-[1.5px] border-ink bg-sand px-3 py-2 text-[12px] leading-relaxed text-ink" role="status">
-              {notice}
-            </p>
-          ) : null}
-
-          <form ref={formRef} action={verifyAction} className="flex flex-col gap-3">
-            <input type="hidden" name="email" value={email} />
-            <OtpCodeInput
-              ref={otpRef}
-              name="code"
-              value={code}
-              onChange={setCode}
-              onComplete={() => requestAnimationFrame(() => formRef.current?.requestSubmit())}
-              disabled={busy || !hasCode || expired}
-              invalid={Boolean(verifyState.error)}
-            />
-            <p className="text-center text-[11.5px] text-mute" aria-live="polite">
-              {!hasCode
-                ? "Request a code to continue."
-                : expired
-                  ? "This code has expired. Request a new one."
-                  : `Code expires in ${mmss(expiresIn)}`}
-            </p>
-            <Button
-              type="submit"
-              variant="primary"
-              fullWidth
-              icon={SingleCheckIcon}
-              disabled={code.length !== 6 || !hasCode || expired || resending}
-              pending={verifying}
-              pendingLabel="Verifying…"
-            >
-              Verify email
-            </Button>
-          </form>
-
-          {shownError ? (
-            <p role="alert" className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
-              {shownError}
-            </p>
-          ) : null}
-
-          <form action={resendAction} className="flex flex-col items-center gap-1.5">
-            <input type="hidden" name="email" value={email} />
-            <Button
-              type="submit"
-              variant="text"
-              size="sm"
-              icon={RefreshIcon}
-              disabled={busy || resendIn > 0}
-              pending={resending}
-              pendingLabel="Sending…"
-            >
-              {resendIn > 0 ? `Resend code in ${mmss(resendIn)}` : hasCode ? "Resend code" : "Send code"}
-            </Button>
-            {resendState.resent ? (
-              <p className="text-[11.5px] font-medium text-mute" role="status">
-                New code sent. Earlier codes no longer work.
-              </p>
-            ) : null}
-            <p className="text-center text-[11px] leading-relaxed text-mute3">
-              Can&apos;t find it? Check your spam or promotions folder.
-            </p>
-          </form>
-
-          {onUseDifferentEmail ? (
-            <div className="flex justify-center border-t-[1.5px] border-line pt-4">
-              <Button variant="text" size="sm" icon={EmailIcon} onClick={onUseDifferentEmail}>
-                Use a different email
-              </Button>
-            </div>
-          ) : null}
-        </div>
+        ) : null}
       </div>
-    </div>
+    </OnboardingShell>
   );
 }

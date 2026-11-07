@@ -1,7 +1,5 @@
 /*
- * Focus on the onboarding/signup fields is shown by the border turning rust —
- * nothing else. No outline or ring: a ring on top of the border change read as
- * two competing highlights. Every control here already sets `outline-none`;
+ * Focus on the onboarding/signup fields is shown by the border turning ink with a 1px inset line (the Quiet onboarding design). Every control here already sets `outline-none`;
  * it is repeated so no browser default can bring a ring back.
  */
 .form :is(
@@ -11,18 +9,20 @@
   [data-field-control]
 ):focus,
 .form button[role="combobox"][aria-expanded="true"] {
-  border-color: var(--accent);
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
   outline: none;
 }
 
 /* The phone field is a prefix box + number input side by side: the prefix
    follows the input so the whole field reads as one rust-bordered control. */
 .form div:has(> input[type="tel"]:focus) > span {
-  border-color: var(--accent);
+  border-color: var(--ink);
 }
 
 .form input[type="tel"]:focus {
-  border-color: var(--accent);
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
   outline: none;
 }
 
