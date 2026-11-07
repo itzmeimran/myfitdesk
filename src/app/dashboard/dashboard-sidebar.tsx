@@ -2,7 +2,7 @@
 
 import { signOut } from "@/features/auth/actions";
 import { SubmitButton } from "@/components/SubmitButton";
-import { OrgBadge } from "@/components/OrgBadge";
+import { GymLogo } from "@/components/GymLogo";
 import { displayName, initialsFor } from "@/core/text/display-name";
 import { SignOutIcon } from "@/core/ui/icons";
 import { NavList } from "./nav-list";
@@ -46,11 +46,7 @@ export function DashboardSidebar({
     <aside className="hidden md:fixed md:inset-y-0 md:left-0 md:z-10 md:flex md:h-dvh md:w-16 md:flex-shrink-0 md:flex-col md:justify-between md:overflow-y-auto md:border-r-[1.5px] md:border-ink md:bg-ink md:px-2 md:py-4 md:text-paper lg:w-60 lg:px-4">
       <div className="flex flex-col gap-6">
         <span className="flex items-center justify-center gap-2.5 px-1.5 lg:justify-start">
-          <OrgBadge
-            logoUrl={organizationLogoUrl ?? null}
-            name={organizationName}
-            className="flex h-10 w-10 flex-shrink-0 items-center justify-center bg-hi text-[10.5px] font-bold text-ink"
-          />
+          <GymLogo logoUrl={organizationLogoUrl ?? null} name={organizationName} />
           <span
             title={organizationName}
             className="hidden truncate text-[10.5px] font-bold uppercase tracking-[0.1em] lg:inline"

@@ -737,9 +737,9 @@ export function paymentReceiptEmail(data: ReceiptData, imageCid?: string): Rende
                   <tr>
                     <td width="52" valign="top" style="width:52px;">
                       <table role="presentation" width="52" cellpadding="0" cellspacing="0" border="0" style="width:52px;">
-                        <tr><td class="fd-badge" align="center" valign="middle" height="52" bgcolor="#f7f2ea" style="width:52px;height:52px;background:#f7f2ea;border-radius:4px;font-family:${FONT_DISPLAY};font-size:19px;color:#1b1512;">${
+                        <tr><td class="fd-badge" align="center" valign="middle" height="52" bgcolor="#f7f2ea" style="width:52px;height:52px;background:#f7f2ea;font-family:${FONT_DISPLAY};font-size:19px;color:#1b1512;">${
                           gym.logoUrl
-                            ? `<img src="${escapeHtml(gym.logoUrl)}" width="42" alt="${escapeHtml(gym.name)}" style="display:block;max-width:42px;max-height:42px;margin:0 auto;" />`
+                            ? `<img src="${escapeHtml(gym.logoUrl)}" width="52" height="52" alt="${escapeHtml(gym.name)}" style="display:block;width:52px;height:52px;object-fit:cover;" />`
                             : escapeHtml(gym.initials)
                         }</td></tr>
                       </table>

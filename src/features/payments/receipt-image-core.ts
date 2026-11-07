@@ -168,7 +168,7 @@ export function wrapText(ctx: CanvasLike, text: string, maxWidth: number): strin
   return lines;
 }
 
-/** "object-fit: cover" in the caller's clipped square, matching OrgBadge. */
+/** "object-fit: cover" in the caller's clipped square, matching GymLogo. */
 export function drawSquareLogo(
   ctx: CanvasLike,
   img: ImageLike,
@@ -181,31 +181,6 @@ export function drawSquareLogo(
   const w = img.width * scale;
   const h = img.height * scale;
   ctx.drawImage(img, x + size / 2 - w / 2, y + size / 2 - h / 2, w, h);
-}
-
-/** Object-fit: cover for a rectangular logo area. Unlike the monogram
- * fallback, a real uploaded logo should sit directly on the issuer band —
- * painting a cream badge behind it creates the unwanted white frame seen
- * around wide gym logos. */
-export function drawCoverLogo(
-  ctx: CanvasLike,
-  img: ImageLike,
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-) {
-  if (img.width <= 0 || img.height <= 0) return;
-  const scale = Math.max(width / img.width, height / img.height);
-  const drawnWidth = img.width * scale;
-  const drawnHeight = img.height * scale;
-  ctx.drawImage(
-    img,
-    x + width / 2 - drawnWidth / 2,
-    y + height / 2 - drawnHeight / 2,
-    drawnWidth,
-    drawnHeight,
-  );
 }
 
 export function totalLabelFor(status: ReceiptStatus): string {
@@ -425,7 +400,7 @@ export function renderLayout(
   const bandTop = y;
   const bandPadX = 18;
   const bandPadY = 14;
-  const logoW = 102;
+  const logoW = 98;
   const logoH = 98;
   const logoGap = 15;
   const logoX = CARD_X + bandPadX;
@@ -450,14 +425,14 @@ export function renderLayout(
     ctx.fillRect(CARD_X, bandTop, CARD_W, bandH);
     if (logo) {
       ctx.save();
-      roundRectPath(ctx, logoX, logoY, logoW, logoH, 6);
+      ctx.beginPath();
+      ctx.rect(logoX, logoY, logoW, logoH);
       ctx.clip();
-      drawCoverLogo(ctx, logo, logoX, logoY, logoW, logoH);
+      drawSquareLogo(ctx, logo, logoX, logoY, logoW);
       ctx.restore();
     } else {
       ctx.fillStyle = COLOR.paper;
-      roundRectPath(ctx, logoX, logoY, logoW, logoH, 6);
-      ctx.fill();
+      ctx.fillRect(logoX, logoY, logoW, logoH);
       setFont(25, 400, fonts.display);
       ctx.fillStyle = COLOR.ink;
       ctx.textAlign = "center";

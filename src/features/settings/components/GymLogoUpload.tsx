@@ -5,6 +5,7 @@ import { DeleteIcon } from "@/core/ui/icons";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/Toast";
+import { GymLogo } from "@/components/GymLogo";
 import { replaceGymLogo, removeGymLogo } from "@/features/settings/actions";
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
 import { UploadImageIcon } from "@/core/ui/icons";
@@ -44,7 +45,6 @@ export function GymLogoUpload({
   const [pending, setPending] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(logoUrl);
 
-  const initials = gymName.slice(0, 2).toUpperCase();
 
   async function handleRemove() {
     if (pending) return;
@@ -98,13 +98,7 @@ export function GymLogoUpload({
 
   return (
     <div className="flex items-center gap-4">
-      <span className="flex h-14 w-14 flex-shrink-0 items-center justify-center overflow-hidden bg-ink text-[18px] font-bold text-hi">
-        {previewUrl ? (
-          <img src={previewUrl} alt={`${gymName} logo`} className="h-full w-full object-contain bg-paper" />
-        ) : (
-          initials
-        )}
-      </span>
+      <GymLogo logoUrl={previewUrl} name={gymName} size={56} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-x-4">
           <Button variant="text" icon={UploadImageIcon} onClick={() => inputRef.current?.click()} pending={pending} pendingLabel="Uploading…">
