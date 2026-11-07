@@ -151,7 +151,7 @@ export async function signUpForGym(_prev: SignUpState, formData: FormData): Prom
         data.properties.hashed_token,
       )}&type=signup&next=${encodeURIComponent("/onboarding/finish")}`;
 
-  const { subject, html, text } = emailVerificationEmail({ confirmationUrl });
+  const { subject, html, text } = emailVerificationEmail({ confirmationUrl, code: data.properties.email_otp });
   const sendResult = await sendSystemEmail({ to: parsed.data.email, subject, html, text });
 
   if (!sendResult.ok) {
@@ -226,7 +226,7 @@ export async function resendConfirmationEmail(
         data.properties.hashed_token,
       )}&type=magiclink&next=${encodeURIComponent("/onboarding/finish")}`;
 
-  const { subject, html, text } = emailVerificationEmail({ confirmationUrl });
+  const { subject, html, text } = emailVerificationEmail({ confirmationUrl, code: data.properties.email_otp });
   const sendResult = await sendSystemEmail({ to: parsed.data.email, subject, html, text });
 
   if (!sendResult.ok) {
@@ -234,4 +234,37 @@ export async function resendConfirmationEmail(
   }
 
   return { error: null, resent: true };
+}
+
+const verifyCodeSchema = z.object({
+  email: emailField().toLowerCase(),
+  code: z.string().trim().regex(/^[0-9]{6}$/, "Enter the 6-digit code."),
+});
+
+export type VerifyCodeState = { error: string | null };
+
+/** Redeems the 6-digit code from the verification email. The same email also
+ * carries the link (which the Android app still uses); either one confirms
+ * the address. `verifyOtp` sets the session cookies exactly as /auth/confirm
+ * does, then the owner continues to gym setup. A code from "Resend" is a
+ * magiclink code (type "email"), a first one a signup code, so both are
+ * tried. Rate-limited per email: six digits is guessable without it. */
+export async function verifyEmailCode(_prev: VerifyCodeState, formData: FormData): Promise<VerifyCodeState> {
+  const parsed = verifyCodeSchema.safeParse({ email: formData.get("email"), code: formData.get("code") });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Enter the 6-digit code." };
+  }
+  if (!(await checkRateLimit(`verify-code:${parsed.data.email}`, 8, 15 * 60 * 1000))) {
+    return { error: "Too many attempts. Wait a few minutes and try again." };
+  }
+
+  const supabase = await createClient();
+  let result = await supabase.auth.verifyOtp({ email: parsed.data.email, token: parsed.data.code, type: "signup" });
+  if (result.error) {
+    result = await supabase.auth.verifyOtp({ email: parsed.data.email, token: parsed.data.code, type: "email" });
+  }
+  if (result.error) {
+    return { error: "That code is incorrect or has expired. Check it, or resend a new one." };
+  }
+  redirect("/onboarding/finish");
 }

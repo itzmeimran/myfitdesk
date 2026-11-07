@@ -1,7 +1,5 @@
 "use client";
 import { Button } from "@/components/Button";
-import { Select } from "@/components/Select";
-import { SearchableSelect } from "@/components/SearchableSelect";
 import onboardingStyles from "@/components/onboarding/OnboardingForm.module.css";
 
 
@@ -14,7 +12,17 @@ import { NextIcon, UploadImageIcon, EditIcon, CancelIcon } from "@/core/ui/icons
 import { onboardingInput, onboardingLabel } from "@/components/onboarding/OnboardingShell";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { MAX_AVATAR_UPLOAD_BYTES, AVATAR_MAX_SIZE_LABEL } from "@/core/storage/avatar-limits";
-import { GEO, statesFor, citiesFor, pincodeForCity, stateCityForPincode, isValidIndianPincode } from "@/features/settings/geo";
+import { stateCityForPincode, isValidIndianPincode } from "@/features/settings/geo";
+
+// Major-metro PIN prefixes, so the common cases fill themselves in.
+const PIN_PREFIX_GUESS: Record<string, { city: string; state: string }> = {
+  "56": { city: "Bengaluru", state: "Karnataka" },
+  "40": { city: "Mumbai", state: "Maharashtra" },
+  "11": { city: "New Delhi", state: "Delhi" },
+  "60": { city: "Chennai", state: "Tamil Nadu" },
+  "50": { city: "Hyderabad", state: "Telangana" },
+  "41": { city: "Pune", state: "Maharashtra" },
+};
 
 const initialState: FinishSignupState = { error: null };
 
@@ -58,11 +66,8 @@ export function FinishSignupForm({
   const [dragging, setDragging] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
 
-  const [ownerPhone, setOwnerPhone] = useState(defaultPhone.replace(/\D/g, "").slice(-10));
   const [gymPhone, setGymPhone] = useState("");
-  const [sameAsOwnerPhone, setSameAsOwnerPhone] = useState(false);
-
-  const [selectedCountry, setSelectedCountry] = useState("India");
+  const [pinFilled, setPinFilled] = useState(false);
   const [selectedState, setSelectedState] = useState("");
   const [selectedCity, setSelectedCity] = useState("");
   const [pincode, setPincode] = useState("");
@@ -130,32 +135,20 @@ export function FinishSignupForm({
     setLogoError(null);
   }
 
-  function handleCityChange(nextCity: string) {
-    setSelectedCity(nextCity);
-    const autoPin = pincodeForCity(selectedCountry, selectedState, nextCity);
-    if (autoPin) setPincode(autoPin);
-  }
-
-  function handlePincodeChange(nextPincode: string) {
-    const digitsOnly = nextPincode.replace(/\D/g, "").slice(0, 6);
-    setPincode(digitsOnly);
-    if (selectedCountry === "India" && digitsOnly.length === 6) {
-      const match = stateCityForPincode(selectedCountry, digitsOnly);
-      if (match) {
-        setSelectedState(match.state);
-        setSelectedCity(match.city);
+  function handlePincodeChange(next: string) {
+    const digits = next.replace(/\D/g, "").slice(0, 6);
+    setPincode(digits);
+    if (digits.length === 6) {
+      const exact = stateCityForPincode("India", digits);
+      const guess = exact ?? PIN_PREFIX_GUESS[digits.slice(0, 2)];
+      if (guess) {
+        setSelectedState(guess.state);
+        setSelectedCity(guess.city);
+        setPinFilled(true);
+        return;
       }
     }
-  }
-
-  function handleSameAsOwnerPhone(checked: boolean) {
-    setSameAsOwnerPhone(checked);
-    if (checked) setGymPhone(ownerPhone);
-  }
-
-  function handleOwnerPhoneChange(digits: string) {
-    setOwnerPhone(digits);
-    if (sameAsOwnerPhone) setGymPhone(digits);
+    setPinFilled(false);
   }
 
   return (
@@ -227,29 +220,19 @@ export function FinishSignupForm({
         {logoError ? <span className="text-[13px] text-accent">{logoError}</span> : null}
       </div>
 
-      <div className="grid grid-cols-1 gap-5 min-[420px]:grid-cols-2">
-        <label className="flex flex-col gap-1.5">
-          <span className={fieldLabelClass}>
-            First name
-            <RequiredMark />
-          </span>
-          <input name="firstName" defaultValue={defaultFirstName} autoComplete="given-name" required className={inputClass} />
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className={fieldLabelClass}>Last name</span>
-          <input name="lastName" defaultValue={defaultLastName} autoComplete="family-name" className={inputClass} />
-        </label>
-      </div>
-
-      <label className="flex flex-col gap-1.5">
-        <span className={fieldLabelClass}>
-          Gym name
-          <RequiredMark />
-        </span>
-        <input name="gymName" defaultValue={defaultGymName} placeholder="Iron House Fitness" required className={inputClass} />
-      </label>
+      <input type="hidden" name="firstName" value={defaultFirstName} />
+      <input type="hidden" name="lastName" value={defaultLastName} />
+      <input type="hidden" name="phone" value={defaultPhone.replace(/\D/g, "").slice(-10)} />
+      <input type="hidden" name="country" value="India" />
 
       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+        <label className="flex flex-col gap-1.5">
+          <span className={fieldLabelClass}>
+            Gym name
+            <RequiredMark />
+          </span>
+          <input name="gymName" defaultValue={defaultGymName} placeholder="Iron House Fitness" required className={inputClass} />
+        </label>
         <label className="flex flex-col gap-1.5">
           <span className={fieldLabelClass}>
             Gym phone
@@ -259,37 +242,12 @@ export function FinishSignupForm({
             name="contactPhone"
             required
             value={gymPhone}
-            onChange={(digits) => {
-              setGymPhone(digits);
-              setSameAsOwnerPhone(false);
-            }}
-            prefixClassName={phonePrefixClass}
-            inputClassName={`min-w-0 flex-1 ${inputClass}`}
-          />
-        </label>
-        <label className="flex flex-col gap-1.5">
-          <span className={fieldLabelClass}>
-            Owner phone <span className="font-normal text-mute2">· optional</span>
-          </span>
-          <PhoneInputIN
-            name="phone"
-            value={ownerPhone}
-            onChange={handleOwnerPhoneChange}
+            onChange={setGymPhone}
             prefixClassName={phonePrefixClass}
             inputClassName={`min-w-0 flex-1 ${inputClass}`}
           />
         </label>
       </div>
-      <label className="-mt-2 flex items-center gap-2 text-sm text-mute">
-        <input
-          type="checkbox"
-          checked={sameAsOwnerPhone}
-          onChange={(e) => handleSameAsOwnerPhone(e.target.checked)}
-          disabled={!ownerPhone}
-          className="h-[18px] w-[18px] accent-accent disabled:opacity-50"
-        />
-        Gym phone is the same as owner phone
-      </label>
 
       <div className="h-px bg-[#e4dbcf]" />
 
@@ -298,51 +256,31 @@ export function FinishSignupForm({
           Street address
           <RequiredMark />
         </span>
-        <textarea
+        <input
           name="address"
-          rows={2}
+          autoComplete="street-address"
           placeholder="2nd Floor, 100 Ft Road, Indiranagar"
           required
-          className={`${inputClass} h-auto resize-none py-3 leading-relaxed`}
+          className={inputClass}
         />
       </label>
 
-      <label className="flex flex-col gap-1.5">
-        <span className={fieldLabelClass}>
-          Country
-          <RequiredMark />
-        </span>
-        <Select
-          name="country"
-          value={String(selectedCountry)}
-          onChange={(e) => {
-            setSelectedCountry(e);
-            setSelectedState("");
-            setSelectedCity("");
-          }}
-          required
-          aria-label={"country"}
-          options={[{ value: "", label: "Select country" }, ...Object.keys(GEO).map((c) => ({ value: String(c), label: String(c) }))]}
-        />
-      </label>
-
-      <div className="grid grid-cols-1 gap-5 min-[420px]:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 min-[480px]:grid-cols-3">
         <label className="flex flex-col gap-1.5">
           <span className={fieldLabelClass}>
-            State
+            PIN code
             <RequiredMark />
           </span>
-          <Select
-            name="state"
-            value={String(selectedState)}
-            onChange={(e) => {
-              setSelectedState(e);
-              setSelectedCity("");
-            }}
-            disabled={!selectedCountry}
+          <input
+            name="postalCode"
+            value={pincode}
+            onChange={(e) => handlePincodeChange(e.target.value)}
+            inputMode="numeric"
+            autoComplete="postal-code"
+            maxLength={6}
+            placeholder="560038"
             required
-            aria-label={"state"}
-            options={[{ value: "", label: "Select state" }, ...statesFor(selectedCountry).map((st) => ({ value: String(st), label: String(st) }))]}
+            className={inputClass}
           />
         </label>
         <label className="flex flex-col gap-1.5">
@@ -350,43 +288,36 @@ export function FinishSignupForm({
             City
             <RequiredMark />
           </span>
-          <SearchableSelect
+          <input
             name="city"
-            aria-label="City"
-            allowCustomValue
-            options={citiesFor(selectedCountry, selectedState).map((c) => ({ value: c, label: c }))}
             value={selectedCity}
-            onChange={handleCityChange}
-            disabled={!selectedState}
+            onChange={(e) => setSelectedCity(e.target.value)}
+            autoComplete="address-level2"
+            placeholder="Bengaluru"
             required
-            placeholder={selectedState ? "Choose or enter city" : "Select a state first"}
-            searchPlaceholder="Search or enter your city"
+            className={inputClass}
+          />
+        </label>
+        <label className="flex flex-col gap-1.5">
+          <span className={fieldLabelClass}>
+            State
+            <RequiredMark />
+          </span>
+          <input
+            name="state"
+            value={selectedState}
+            onChange={(e) => setSelectedState(e.target.value)}
+            autoComplete="address-level1"
+            placeholder="Karnataka"
+            required
+            className={inputClass}
           />
         </label>
       </div>
-
-      <label className="flex flex-col gap-1.5">
-        <span className={fieldLabelClass}>
-          PIN code
-          <RequiredMark />
-        </span>
-        <input
-          name="postalCode"
-          value={pincode}
-          onChange={(e) => handlePincodeChange(e.target.value)}
-          inputMode="numeric"
-          autoComplete="postal-code"
-          maxLength={6}
-          placeholder="560038"
-          required
-          className={inputClass}
-        />
-        {pincode.length === 6 && !isValidIndianPincode(pincode) && selectedCountry === "India" ? (
-          <span className="text-[13px] text-accent">That doesn&apos;t look like a valid PIN code.</span>
-        ) : null}
-      </label>
-
-      <p className={`${hintClass} -mt-2`}>India · All times in IST</p>
+      {pincode.length === 6 && !isValidIndianPincode(pincode) ? (
+        <span className="-mt-3 text-[13px] text-accent">That doesn&apos;t look like a valid PIN code.</span>
+      ) : null}
+      <p className={`${hintClass} -mt-2`}>{pinFilled ? "City and state filled from PIN. Edit if needed." : "India · All times in IST"}</p>
 
       {state.error ? (
         <p ref={errorRef} role="alert" tabIndex={-1} className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[13px] font-medium text-accent outline-none">

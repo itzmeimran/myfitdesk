@@ -29,7 +29,7 @@ export function OnboardingShell({
 
   return (
     <div className="flex min-h-[100dvh] bg-paper text-ink">
-      <aside className="sticky top-0 hidden h-[100dvh] w-[clamp(320px,32vw,420px)] flex-shrink-0 flex-col gap-14 overflow-auto bg-ink px-[clamp(28px,3vw,48px)] py-10 text-paper lg:flex">
+      <aside className="fixed inset-y-0 left-0 z-10 hidden w-[clamp(320px,32vw,420px)] flex-col gap-14 overflow-hidden bg-ink px-[clamp(28px,3vw,48px)] py-10 text-paper lg:flex">
         <BrandLockup />
         <div>
           <p className="text-[30px] font-semibold leading-[1.15] tracking-[-0.02em]">
@@ -76,7 +76,7 @@ export function OnboardingShell({
         </p>
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col items-center gap-5 pt-4 sm:gap-7 sm:px-8 sm:pb-14 sm:pt-8 lg:justify-center lg:px-[clamp(32px,5vw,80px)] lg:py-14">
+      <main className="flex min-w-0 flex-1 flex-col lg:ml-[clamp(320px,32vw,420px)] items-center gap-5 pt-4 sm:gap-7 sm:px-8 sm:pb-14 sm:pt-8 lg:justify-center lg:px-[clamp(32px,5vw,80px)] lg:py-14">
         <div className="flex w-full max-w-[640px] flex-col gap-5 px-5 sm:px-0 lg:hidden">
           <div className="flex items-center justify-between gap-3">
             <BrandLockup surface="light" />

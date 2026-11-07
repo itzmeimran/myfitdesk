@@ -1,14 +1,21 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
-import { resendConfirmationEmail, type ResendConfirmationState } from "@/app/signup/actions";
+import {
+  resendConfirmationEmail,
+  verifyEmailCode,
+  type ResendConfirmationState,
+  type VerifyCodeState,
+} from "@/app/signup/actions";
+import { OtpCodeInput } from "@/components/onboarding/OtpCodeInput";
 import { signOut } from "@/features/auth/actions";
 import { OnboardingShell, OnboardingHeading } from "@/components/onboarding/OnboardingShell";
 import { SubmitButton } from "@/components/SubmitButton";
 import { Button } from "@/components/Button";
-import { EmailIcon, RefreshIcon, SignOutIcon } from "@/core/ui/icons";
+import { ConfirmIcon, EmailIcon, RefreshIcon, SignOutIcon } from "@/core/ui/icons";
 
 const initialResendState: ResendConfirmationState = { error: null, resent: false };
+const initialVerifyState: VerifyCodeState = { error: null };
 const RESEND_COOLDOWN_SECONDS = 30;
 
 /**
@@ -28,6 +35,8 @@ export function VerifyEmailScreen({
   onUseDifferentEmail: () => void;
 }) {
   const [resendState, resendAction, resendPending] = useActionState(resendConfirmationEmail, initialResendState);
+  const [verifyState, verifyAction, verifyPending] = useActionState(verifyEmailCode, initialVerifyState);
+  const [code, setCode] = useState("");
   const [cooldown, setCooldown] = useState(0);
 
   // Same "adjust state during render" pattern as LoginForm's own resend
@@ -52,28 +61,49 @@ export function VerifyEmailScreen({
     <OnboardingShell current={1}>
       <div className="flex flex-col gap-5">
         <OnboardingHeading title="Verify your email">
-          We sent a verification link to{" "}
-          {email ? <strong className="font-semibold text-ink">{email}</strong> : "your email"}. Open it to continue
-          setting up your gym.
+          Enter the 6-digit code sent to{" "}
+          {email ? <strong className="font-semibold text-ink">{email}</strong> : "your email"}
         </OnboardingHeading>
 
+        <form action={verifyAction} className="flex flex-col gap-5" aria-busy={verifyPending}>
+          <input type="hidden" name="email" value={email ?? ""} />
+          <OtpCodeInput value={code} onChange={setCode} invalid={Boolean(verifyState.error)} disabled={verifyPending} />
+          {verifyState.error ? (
+            <p role="alert" className="-mt-2 text-[13px] text-accent">
+              {verifyState.error}
+            </p>
+          ) : null}
+          <Button
+            type="submit"
+            variant="primary"
+            fullWidth
+            icon={ConfirmIcon}
+            disabled={code.length !== 6}
+            pending={verifyPending}
+            pendingLabel="Verifying…"
+          >
+            Verify
+          </Button>
+        </form>
+
         {email ? (
-          <form action={resendAction} className="flex flex-col gap-2">
+          <form action={resendAction} className="flex flex-col gap-1">
             <input type="hidden" name="email" value={email} />
             <Button
               type="submit"
-              variant="primary"
-              fullWidth
+              variant="text"
+              size="sm"
               icon={RefreshIcon}
               disabled={!canResend}
               pending={resendPending}
-              pendingLabel="Resending…"
+              pendingLabel="Sending…"
+              className="self-start"
             >
-              {cooldown > 0 ? `Resend available in ${cooldown}s` : "Resend email"}
+              {cooldown > 0 ? `Resend code in ${cooldown}s` : "Resend code"}
             </Button>
             {resendState.resent ? (
               <p className="text-[13px] text-mute" role="status">
-                Sent — check your inbox.
+                New code sent — check your inbox.
               </p>
             ) : null}
             {resendState.error ? (
@@ -85,7 +115,7 @@ export function VerifyEmailScreen({
         ) : null}
 
         <p className="text-[13px] leading-normal text-mute2">
-          Didn&apos;t receive it? Check your spam or promotions folder.
+          Didn&apos;t receive it? Check your spam folder. You can also use the link in the email.
         </p>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-4">

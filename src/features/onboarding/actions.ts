@@ -86,10 +86,13 @@ export async function completeGymSignup(
   // than leaving the owner membership without any phone login at all.
   ownerPhone ??= gymContactPhone;
 
-  const { country, state, city, postalCode, address } = parsed.data;
+  const { country, city, postalCode, address } = parsed.data;
   const states = GEO[country];
   if (!states) return { error: "Select a country from the list." };
-  if (!(state in states)) return { error: "Select a state from the list." };
+  // State is typed (or filled from the PIN code), so match it to the known
+  // list ignoring case and store the canonical spelling Settings expects.
+  const state = Object.keys(states).find((name) => name.toLowerCase() === parsed.data.state.trim().toLowerCase());
+  if (!state) return { error: "Enter a valid state, e.g. Karnataka." };
 
   // The logo is optional (spec: "do not make logo mandatory") — it can be
   // added or changed any time afterward from Settings' gym-profile form, so

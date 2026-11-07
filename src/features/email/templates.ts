@@ -1035,10 +1035,10 @@ export function whatsappCreditReceiptEmail({
  * comment for why Supabase's own dashboard-templated email couldn't be
  * branded from here, and what sends this instead). Unlike every function
  * above, this one is sent before any organization exists. */
-export function emailVerificationEmail({ confirmationUrl }: { confirmationUrl: string }): RenderedEmail {
-  const subject = "Confirm your email address";
-  const html = layout({ title: subject, ...confirmEmailShell(confirmationUrl) });
-  const text = `Follow the link below to confirm this email address and finish signing up.\n\n${confirmationUrl}\n\nThe link expires in 24 hours. If you did not create a MyFitDesk account, you can ignore this email.${textFooter()}`;
+export function emailVerificationEmail({ confirmationUrl, code }: { confirmationUrl: string; code?: string }): RenderedEmail {
+  const subject = code ? `${code} is your MyFitDesk verification code` : "Confirm your email address";
+  const html = layout({ title: subject, ...confirmEmailShell(confirmationUrl, code) });
+  const text = `${code ? `Your verification code is ${code}. Enter it on the sign-up screen, or use the link below.\n\n` : ""}Follow the link below to confirm this email address and finish signing up.\n\n${confirmationUrl}\n\nThe link expires in 24 hours. If you did not create a MyFitDesk account, you can ignore this email.${textFooter()}`;
   return { subject, html, text };
 }
 
@@ -1047,14 +1047,20 @@ export function emailVerificationEmail({ confirmationUrl }: { confirmationUrl: s
  * "Confirm signup" slot — so the primary path and its fallback can't drift
  * apart. The only difference is the link: a real URL here, the
  * {{CONFIRMATION_URL}} placeholder the generator script substitutes there. */
-function confirmEmailShell(confirmationUrl: string) {
+function confirmEmailShell(confirmationUrl: string, code?: string) {
   return {
     headerLabel: "Account setup",
     eyebrow: "Step 1 of 2",
     heading: "Confirm your email address",
     previewText: "One tap to confirm your address and finish setting up your MyFitDesk account.",
     bodyHtml: `
-      <p style="margin:0;">Follow the link below to confirm this email address and finish signing up.</p>
+      ${
+        code
+          ? `<p style="margin:0 0 14px;">Enter this code on the sign-up screen to confirm your email address.</p>
+      <p style="margin:0 0 18px;font-family:'Courier New',monospace;font-size:32px;font-weight:700;letter-spacing:8px;color:#1b1512;">${escapeHtml(code)}</p>
+      <p style="margin:0;">Or follow the link below instead.</p>`
+          : `<p style="margin:0;">Follow the link below to confirm this email address and finish signing up.</p>`
+      }
       ${ctaButton("Confirm email address", confirmationUrl)}
       <p style="margin:18px 0 0;color:#6f6259;font-size:11.5px;">The link expires in 24 hours. If you didn&#39;t create a MyFitDesk account, you can ignore this email.</p>`,
     subFooterHtml: "Transactional message &middot; no unsubscribe required",
