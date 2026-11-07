@@ -288,7 +288,7 @@ export default async function MembersPage({
                   prefetch={false}
                   className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-3 sm:flex"
                 >
-                  <Avatar url={m.avatarUrl} name={m.name} size={36} />
+                  <Avatar url={m.avatarUrl} name={m.name} size={44} />
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="truncate text-[13px] font-bold">
                       <Highlight text={m.name} query={sp.q ?? ""} />
