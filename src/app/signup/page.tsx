@@ -120,6 +120,7 @@ export default function SignUpPage() {
                 minLength={8}
                 required
                 disabled={pending}
+                className={fieldClass}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
@@ -187,7 +188,7 @@ export default function SignUpPage() {
               pendingLabel="Creating account…"
               className="mt-1"
             >
-              Create account
+              Continue
             </Button>
 
             <p className="text-center text-sm text-mute">
