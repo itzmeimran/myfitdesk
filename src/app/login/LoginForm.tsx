@@ -1,9 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useEffect, useState } from "react";
+import { useActionState, useState } from "react";
 import { signIn, type SignInState } from "@/features/auth/actions";
-import { resendConfirmationEmail, type ResendConfirmationState } from "@/app/signup/actions";
 import { LEGAL_CONTACT_EMAIL } from "@/app/(legal)/LegalPage";
 import { BrandLockup } from "@/core/brand/BrandLockup";
 import { Button } from "@/components/Button";
@@ -11,12 +10,10 @@ import { RequiredMark } from "@/components/RequiredMark";
 import { PasswordField } from "@/components/PasswordField";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { DoorScanner } from "@/features/marketing/components/DoorScanner";
-import { SignInIcon, RefreshIcon, WarningIcon } from "@/core/ui/icons";
+import { EmailIcon, SignInIcon, WarningIcon } from "@/core/ui/icons";
 import { WhatsAppLoginPanel } from "./WhatsAppLoginPanel";
 
 const initialState: SignInState = { error: null };
-const initialResendState: ResendConfirmationState = { error: null, resent: false };
-const RESEND_COOLDOWN_SECONDS = 30;
 
 // Deliberately no `outline-none` here: Tailwind v4's `outline` utilities all
 // read one shared `--tw-outline-style` custom property, so pairing an
@@ -31,65 +28,19 @@ const FIELD_CLASS =
 
 /**
  * Shown in place of the generic error banner when signIn() reports
- * `needsVerification` — the account and password were both correct, but
- * Supabase refused because the address was never confirmed. Reuses the
- * exact resend pipeline already built for signup (src/app/signup/actions.ts)
- * rather than duplicating it: same rate limiting, same branded email, same
- * "/onboarding/finish" destination — appropriate here too, since an account
- * that can hit `email_not_confirmed` on sign-in can only be mid-signup (see
- * LoginForm's own module comment below for why).
+ * `needsVerification`: the password was right but the email was never
+ * verified. Sends the owner to the signup code screen for that address.
  */
 function UnverifiedEmailNotice({ email }: { email: string }) {
-  const [resendState, resendAction, resendPending] = useActionState(resendConfirmationEmail, initialResendState);
-  const [cooldown, setCooldown] = useState(0);
-
-  // Starting the cooldown the moment a resend succeeds is state derived
-  // from a previous render, not a synchronization with an external system —
-  // so it belongs in the render body (React's documented "adjusting state
-  // when a prop changes" pattern — a plain state pair, never a ref, since
-  // refs can't be read or written during render). Comparing against the
-  // last-seen `resendState` catches exactly one transition per actual
-  // submission, since useActionState only returns a new object when the
-  // action resolves.
-  const [prevResendState, setPrevResendState] = useState(resendState);
-  if (prevResendState !== resendState) {
-    setPrevResendState(resendState);
-    if (resendState.resent) setCooldown(RESEND_COOLDOWN_SECONDS);
-  }
-
-  useEffect(() => {
-    if (cooldown <= 0) return;
-    const timer = setTimeout(() => setCooldown((seconds) => seconds - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [cooldown]);
-
-  const canResend = !resendPending && cooldown <= 0;
-
   return (
     <div className="flex flex-col gap-2 border-[1.5px] border-ink bg-sand px-3.5 py-3" role="status">
       <p className="text-[12.5px] font-semibold text-ink">Your email hasn&apos;t been verified yet.</p>
       <p className="text-[11.5px] leading-relaxed text-mute">
-        Check <span className="font-semibold text-ink">{email}</span> for a confirmation link, or send it again
-        below.
+        Verify <span className="font-semibold text-ink">{email}</span> with a 6-digit code to finish setting up.
       </p>
-      <form action={resendAction} className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <input type="hidden" name="email" value={email} />
-        <Button
-          type="submit"
-          variant="text"
-          size="sm"
-          icon={RefreshIcon}
-          disabled={!canResend}
-          pending={resendPending}
-          pendingLabel="Sending…"
-        >
-          {cooldown > 0 ? `Resend again in ${cooldown}s` : "Resend verification email"}
-        </Button>
-        {resendState.resent ? (
-          <span className="text-[11px] font-medium text-mute">Sent — check your inbox and spam folder.</span>
-        ) : null}
-      </form>
-      {resendState.error ? <p className="text-[11px] font-medium text-accent">{resendState.error}</p> : null}
+      <Button href={`/signup?verify=${encodeURIComponent(email)}`} variant="text" size="sm" icon={EmailIcon} className="self-start">
+        Verify email with a code
+      </Button>
     </div>
   );
 }

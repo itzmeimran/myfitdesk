@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState, useState } from "react";
+import { Suspense, useActionState, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { signUpForGym, type SignUpState } from "./actions";
 import { VerifyEmailScreen } from "./components/VerifyEmailScreen";
+import { VerifyEmailOtpScreen } from "./components/VerifyEmailOtpScreen";
 import { BrandLockup } from "@/core/brand/BrandLockup";
 import { Button } from "@/components/Button";
 import { AddMemberIcon } from "@/core/ui/icons";
@@ -26,7 +28,17 @@ const fieldClass = "w-full border-[1.5px] border-ink bg-paper px-3 py-3 text-sm 
  * sent.
  */
 export default function SignUpPage() {
+  return (
+    <Suspense fallback={null}>
+      <SignUpForm />
+    </Suspense>
+  );
+}
+
+function SignUpForm() {
   const [state, formAction, pending] = useActionState(signUpForGym, initialState);
+  const verifyParam = useSearchParams().get("verify")?.trim().toLowerCase() ?? "";
+  const verifyEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(verifyParam) ? verifyParam : null;
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const passwordsMismatch = confirmPassword.length > 0 && password !== confirmPassword;
@@ -44,7 +56,33 @@ export default function SignUpPage() {
   }
 
   if (state.needsEmailConfirmation && !useAnotherEmail) {
+    if (state.verification === "otp" && state.email) {
+      return (
+        <VerifyEmailOtpScreen
+          key={`${state.email}:${state.resendAvailableAt ?? ""}`}
+          email={state.email}
+          resendAvailableAt={state.resendAvailableAt ?? null}
+          expiresAt={state.expiresAt ?? null}
+          notice={state.notice}
+          error={state.error}
+          onUseDifferentEmail={() => setUseAnotherEmail(true)}
+        />
+      );
+    }
     return <VerifyEmailScreen email={state.email} onUseDifferentEmail={() => setUseAnotherEmail(true)} />;
+  }
+
+  // Arriving from sign-in with an unverified account: go straight to the
+  // code screen; the owner sends themselves a fresh code from there.
+  if (verifyEmail && !state.needsEmailConfirmation && !useAnotherEmail) {
+    return (
+      <VerifyEmailOtpScreen
+        email={verifyEmail}
+        resendAvailableAt={null}
+        expiresAt={null}
+        onUseDifferentEmail={() => setUseAnotherEmail(true)}
+      />
+    );
   }
 
   return (
@@ -111,7 +149,7 @@ export default function SignUpPage() {
                 disabled={pending}
                 className={fieldClass}
               />
-              <span className="text-[10.5px] text-mute3">We&apos;ll send a verification link to this email.</span>
+              <span className="text-[10.5px] text-mute3">We&apos;ll email a 6-digit code to verify this address.</span>
             </label>
 
             <label className="flex flex-col gap-1.5">

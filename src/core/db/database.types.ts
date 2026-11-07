@@ -165,6 +165,36 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["staff_memberships"]["Insert"]>;
         Relationships: [];
       };
+      signup_email_otps: {
+        Row: {
+          user_id: string;
+          email: string;
+          otp_hash: string;
+          sent_at: string;
+          expires_at: string;
+          attempt_count: number;
+          max_attempts: number;
+        };
+        Insert: {
+          user_id: string;
+          email: string;
+          otp_hash: string;
+          sent_at?: string;
+          expires_at: string;
+          attempt_count?: number;
+          max_attempts?: number;
+        };
+        Update: Partial<{
+          user_id: string;
+          email: string;
+          otp_hash: string;
+          sent_at: string;
+          expires_at: string;
+          attempt_count: number;
+          max_attempts: number;
+        }>;
+        Relationships: [];
+      };
       auth_otp_codes: {
         Row: {
           id: string;
@@ -2961,6 +2991,24 @@ export type Database = {
       complete_phone_login: {
         Args: { p_user_id: string; p_phone: string };
         Returns: boolean;
+      };
+      issue_signup_email_otp: {
+        Args: {
+          p_user_id: string;
+          p_email: string;
+          p_otp_hash: string;
+          p_ttl_seconds?: number;
+          p_cooldown_seconds?: number;
+        };
+        Returns: { issued: boolean; sent_at: string; expires_at: string }[];
+      };
+      signup_user_by_email: {
+        Args: { p_email: string };
+        Returns: { user_id: string; email_confirmed: boolean }[];
+      };
+      verify_signup_email_otp: {
+        Args: { p_email: string; p_otp_hash: string };
+        Returns: { status: string; user_id: string | null }[];
       };
       issue_auth_otp: {
         Args: {

@@ -9,7 +9,10 @@ import { createMobileAuthClient } from "@/core/db/mobile-auth-client";
 import { publicEnv } from "@/core/config/public";
 import { toE164 } from "@/core/phone/normalize";
 import { OTP_INVALID, verifyWhatsAppOtp } from "@/core/auth/whatsapp-otp";
+import { verifySignupOtp } from "@/core/auth/signup-email-otp";
+import { checkRateLimit } from "@/core/rate-limit";
 
+const signupCodeSchema = z.object({ email: z.string().trim().toLowerCase().email().max(254), code: z.string().trim().regex(/^\d{6}$/) });
 const otpSchema = z.object({ phone: z.string().trim().min(5).max(32), otp: z.string().regex(/^\d{6}$/) });
 
 async function sessionResponse(client: ReturnType<typeof createMobileAuthClient>) {
@@ -59,6 +62,18 @@ async function handlePOST(request: Request, { params }: { params: Promise<{ flow
       const client = createMobileAuthClient();
       const ok = await verifyWhatsAppOtp(phone, parsed.data.otp, client);
       return ok ? sessionResponse(client) : response({ error: OTP_INVALID }, 400);
+    }
+    if (flow === "signup-verify") {
+      // Android equivalent of verifySignupCode: returns a session instead
+      // of setting cookies.
+      const parsed = signupCodeSchema.safeParse(body);
+      if (!parsed.success) return response({ error: "Enter the 6-digit code." }, 400);
+      if (!(await checkRateLimit(`signup-verify:${parsed.data.email}`, 10, 15 * 60 * 1000))) {
+        return response({ error: "Too many attempts. Wait a few minutes and try again." }, 429);
+      }
+      const client = createMobileAuthClient();
+      const result = await verifySignupOtp(parsed.data.email, parsed.data.code, client);
+      return result.ok ? sessionResponse(client) : response({ error: result.error }, 400);
     }
     if (flow === "signup") {
       for (const key of ["firstName", "lastName", "phone", "email", "password", "confirmPassword", "termsAccepted"] as const) {

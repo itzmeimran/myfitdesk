@@ -8,38 +8,23 @@ import { resolveOrigin } from "@/core/http/resolve-origin";
 import { checkRateLimit } from "@/core/rate-limit";
 import { toE164 } from "@/core/phone/normalize";
 import { isEmailConfigured } from "@/features/email/transporter";
-import { sendSystemEmail } from "@/features/email/system-email";
-import { emailVerificationEmail } from "@/features/email/templates";
+import {
+  findSignupUser,
+  issueSignupOtp,
+  verifySignupOtp,
+  type SignupOtpTiming,
+} from "@/core/auth/signup-email-otp";
 import { MAX, emailField, lineField, nameField, passwordField } from "@/core/validation/limits";
 
-// This file lives outside src/features/** on purpose, same reason as
-// dashboard/staff/actions.ts: sending our own branded confirmation email
-// instead of Supabase's needs supabase.auth.admin.generateLink(), which
-// needs the service-role key. features/** is lint-blocked from importing
-// that client so every feature mutation stays governed by RLS.
+// Lives outside src/features/** because it needs the service-role client
+// (creating the user and the email code), same as dashboard/staff/actions.ts.
 //
-// Why not just fix this in the Supabase dashboard's Auth Email Templates
-// editor (the documented path in CLAUDE.md's "Email verification" section)?
-// That still only re-templates the email Supabase itself sends through
-// whatever SMTP it's configured with — if that's misconfigured or the
-// dashboard edit isn't taking effect, the only way to guarantee this app's
-// own branding is to stop asking Supabase to send this email at all and
-// send it ourselves, the same way every other MyFitDesk email already goes
-// out (Nodemailer over Resend SMTP, src/features/email/).
-//
-// The mechanism: supabase.auth.admin.generateLink({ type: "signup", ... })
-// creates the user (like signUp()) and returns a token_hash instead of
-// emailing anything — generateLink() never sends an email itself, by
-// design, which is exactly why it's the documented Supabase pattern for
-// "I want to send this email myself." We build our own confirmation URL
-// from that token_hash pointing at /auth/confirm (see that route's
-// comment for why it's a different route than /auth/callback), then send
-// it through sendSystemEmail() with our own branded template.
-//
-// Falls back to the old supabase.auth.signUp() path (Supabase's own email,
-// unbranded but functional) when Resend isn't configured on this
-// deployment — signup should still work, just without our branding, rather
-// than breaking entirely for a deployment that never set up email.
+// Signup verification is a 6-digit code emailed through our own Resend
+// pipeline (core/auth/signup-email-otp.ts, migration 0165): valid 15
+// minutes, a new one allowed 5 minutes after the last, and a new code
+// replaces the old one. When Resend isn't configured on a deployment we
+// fall back to Supabase's own signUp() + confirmation link, so signup still
+// works there, just without the code.
 
 const signUpSchema = z
   .object({
@@ -61,11 +46,30 @@ const signUpSchema = z
 export type SignUpState = {
   error: string | null;
   needsEmailConfirmation: boolean;
-  /** The address a confirmation link was just sent to — carried into the
-   * "check your email" screen's resend form, since SignUpState is all that
-   * survives useActionState between submissions. */
+  /** The address being verified, carried into the verify screen. */
   email: string | null;
+  /** "otp": enter the emailed code. "link": the no-Resend fallback. */
+  verification?: "otp" | "link";
+  /** When the next code may be requested, and when this one expires. */
+  resendAvailableAt?: string | null;
+  expiresAt?: string | null;
+  notice?: string | null;
 };
+
+const fail = (error: string): SignUpState => ({ error, needsEmailConfirmation: false, email: null });
+
+function otpState(email: string, timing: SignupOtpTiming | null, extra: Partial<SignUpState> = {}): SignUpState {
+  return {
+    error: null,
+    needsEmailConfirmation: true,
+    email,
+    verification: "otp",
+    resendAvailableAt: timing?.resendAvailableAt ?? null,
+    expiresAt: timing?.expiresAt ?? null,
+    notice: null,
+    ...extra,
+  };
+}
 
 export async function signUpForGym(_prev: SignUpState, formData: FormData): Promise<SignUpState> {
   const mobile = formData.get("client") === "android";
@@ -79,29 +83,17 @@ export async function signUpForGym(_prev: SignUpState, formData: FormData): Prom
     termsAccepted: formData.get("termsAccepted"),
   });
 
-  if (!parsed.success) {
-    return {
-      error: parsed.error.issues[0]?.message ?? "Check the form and try again.",
-      needsEmailConfirmation: false,
-      email: null,
-    };
-  }
+  if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "Check the form and try again.");
 
-  if (!(await checkRateLimit(`signup:${parsed.data.email}`, 3, 15 * 60 * 1000))) {
-    return {
-      error: "Too many requests. Wait a few minutes and try again.",
-      needsEmailConfirmation: false,
-      email: null,
-    };
+  if (!(await checkRateLimit(`signup:${parsed.data.email}`, 5, 15 * 60 * 1000))) {
+    return fail("Too many requests. Wait a few minutes and try again.");
   }
 
   let ownerPhone: string | null = null;
   const trimmedPhone = parsed.data.phone?.trim();
   if (trimmedPhone) {
     ownerPhone = toE164(trimmedPhone);
-    if (!ownerPhone) {
-      return { error: "Enter a valid phone number.", needsEmailConfirmation: false, email: null };
-    }
+    if (!ownerPhone) return fail("Enter a valid phone number.");
   }
 
   const userMetadata = {
@@ -109,94 +101,91 @@ export async function signUpForGym(_prev: SignUpState, formData: FormData): Prom
     pending_last_name: parsed.data.lastName?.trim() || null,
     pending_owner_phone: ownerPhone,
   };
-  const origin = await resolveOrigin();
-  const redirectTo = `${origin}/onboarding/finish`;
+  const email = parsed.data.email;
 
   if (!isEmailConfigured()) {
     // No Resend SMTP on this deployment — fall back to Supabase's own
-    // signup email (unbranded, but at least the account isn't stranded).
+    // signup email with a link (unbranded, but the account isn't stranded).
+    const origin = await resolveOrigin();
     const supabase = await createClient();
     const { data, error } = await supabase.auth.signUp({
-      email: parsed.data.email,
+      email,
       password: parsed.data.password,
       options: {
         data: userMetadata,
         emailRedirectTo: mobile ? "myfitdesk://auth/confirm?next=finish-signup" : `${origin}/auth/callback?next=/onboarding/finish`,
       },
     });
-    if (error) {
-      return { error: error.message, needsEmailConfirmation: false, email: null };
-    }
-    if (data.session) {
-      redirect("/onboarding/finish");
-    }
-    return { error: null, needsEmailConfirmation: true, email: parsed.data.email };
+    if (error) return fail(error.message);
+    if (data.session) redirect("/onboarding/finish");
+    return { error: null, needsEmailConfirmation: true, email, verification: "link" };
   }
 
-  const serviceClient = createServiceClient();
-  const { data, error } = await serviceClient.auth.admin.generateLink({
-    type: "signup",
-    email: parsed.data.email,
-    password: parsed.data.password,
-    options: { data: userMetadata, redirectTo },
-  });
-
-  if (error) {
-    return { error: error.message, needsEmailConfirmation: false, email: null };
+  const existing = await findSignupUser(email);
+  if (existing?.confirmed) {
+    return fail("An account with this email already exists. Sign in instead, or reset your password.");
   }
 
-  const confirmationUrl = mobile
-    ? `myfitdesk://auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=signup&next=finish-signup`
-    : `${origin}/auth/confirm?token_hash=${encodeURIComponent(
-        data.properties.hashed_token,
-      )}&type=signup&next=${encodeURIComponent("/onboarding/finish")}`;
-
-  const { subject, html, text } = emailVerificationEmail({ confirmationUrl });
-  const sendResult = await sendSystemEmail({ to: parsed.data.email, subject, html, text });
-
-  if (!sendResult.ok) {
-    return {
-      error: `Your account was created, but the confirmation email couldn't be sent: ${sendResult.error} Use "Resend the link" once you're on the next screen.`,
-      needsEmailConfirmation: true,
-      email: parsed.data.email,
-    };
+  let userId: string;
+  let notice: string | null = null;
+  if (existing) {
+    // Registered earlier but never verified. The password they set then
+    // stays: replacing it here would let anyone who knows the address set
+    // the password of an account the real owner later verifies.
+    userId = existing.userId;
+    notice = "This email is already registered and waiting for verification. Your original password still applies.";
+  } else {
+    const service = createServiceClient();
+    const { data, error } = await service.auth.admin.createUser({
+      email,
+      password: parsed.data.password,
+      email_confirm: false,
+      user_metadata: userMetadata,
+    });
+    if (error || !data.user) return fail(error?.message ?? "Couldn't create your account. Try again.");
+    userId = data.user.id;
   }
 
-  return { error: null, needsEmailConfirmation: true, email: parsed.data.email };
+  const issued = await issueSignupOtp(userId, email);
+  if (issued.status === "failed") {
+    return otpState(email, null, { error: `${issued.error} Use "Resend code" to try again.`, notice });
+  }
+  if (issued.status === "cooldown") {
+    return otpState(email, issued.timing, {
+      notice: notice ?? "We sent you a code a few minutes ago. Enter it below, or request a new one when the timer ends.",
+    });
+  }
+  return otpState(email, issued.timing, { notice });
 }
 
-const resendConfirmationSchema = z.object({
-  email: emailField().toLowerCase(),
-});
+const emailOnlySchema = z.object({ email: emailField().toLowerCase() });
 
-export type ResendConfirmationState = { error: string | null; resent: boolean };
+export type ResendConfirmationState = {
+  error: string | null;
+  resent: boolean;
+  resendAvailableAt?: string | null;
+  expiresAt?: string | null;
+};
 
-/** Lets someone on the "check your email" screen ask for another
- * confirmation link — the email may have landed in spam, expired (links
- * expire), or never arrived. Rate-limited per email on top of whatever
- * Supabase itself enforces, since this is reachable by anyone who knows an
- * email address, signed in or not. Uses a "magiclink" link rather than
- * generating another "signup" link — the user (and their password) already
- * exist at this point, and magiclink needs only an email; clicking either
- * link type confirms the email address as a side effect either way. */
+/** Sends a new code (replacing the old one) once the 5-minute cooldown has
+ * passed. The cooldown is enforced in the database; the response always
+ * carries the real next-allowed time so the screen's timer stays honest. */
 export async function resendConfirmationEmail(
   _prev: ResendConfirmationState,
   formData: FormData,
 ): Promise<ResendConfirmationState> {
   const mobile = formData.get("client") === "android";
-  const parsed = resendConfirmationSchema.safeParse({ email: formData.get("email") });
+  const parsed = emailOnlySchema.safeParse({ email: formData.get("email") });
   if (!parsed.success) {
     return { error: parsed.error.issues[0]?.message ?? "Enter a valid email.", resent: false };
   }
 
-  if (!(await checkRateLimit(`resend-confirmation:${parsed.data.email}`, 3, 10 * 60 * 1000))) {
+  if (!(await checkRateLimit(`resend-confirmation:${parsed.data.email}`, 6, 60 * 60 * 1000))) {
     return { error: "Too many requests. Wait a few minutes and try again.", resent: false };
   }
 
-  const origin = await resolveOrigin();
-  const redirectTo = `${origin}/onboarding/finish`;
-
   if (!isEmailConfigured()) {
+    const origin = await resolveOrigin();
     const supabase = await createClient();
     const { error } = await supabase.auth.resend({
       type: "signup",
@@ -209,29 +198,46 @@ export async function resendConfirmationEmail(
     return { error: null, resent: true };
   }
 
-  const serviceClient = createServiceClient();
-  const { data, error } = await serviceClient.auth.admin.generateLink({
-    type: "magiclink",
-    email: parsed.data.email,
-    options: { redirectTo },
-  });
-
-  if (error) {
-    return { error: error.message, resent: false };
+  const user = await findSignupUser(parsed.data.email);
+  if (!user || user.confirmed) {
+    // Don't reveal whether an address is registered or already verified.
+    const fake = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+    return { error: null, resent: true, resendAvailableAt: fake, expiresAt: null };
   }
 
-  const confirmationUrl = mobile
-    ? `myfitdesk://auth/confirm?token_hash=${encodeURIComponent(data.properties.hashed_token)}&type=magiclink&next=finish-signup`
-    : `${origin}/auth/confirm?token_hash=${encodeURIComponent(
-        data.properties.hashed_token,
-      )}&type=magiclink&next=${encodeURIComponent("/onboarding/finish")}`;
+  const issued = await issueSignupOtp(user.userId, parsed.data.email);
+  if (issued.status === "failed") return { error: issued.error, resent: false };
+  if (issued.status === "cooldown") {
+    return {
+      error: "You can request a new code once the timer ends.",
+      resent: false,
+      ...issued.timing,
+    };
+  }
+  return { error: null, resent: true, ...issued.timing };
+}
 
-  const { subject, html, text } = emailVerificationEmail({ confirmationUrl });
-  const sendResult = await sendSystemEmail({ to: parsed.data.email, subject, html, text });
+export type VerifySignupCodeState = { error: string | null };
 
-  if (!sendResult.ok) {
-    return { error: sendResult.error, resent: false };
+const verifySchema = z.object({
+  email: emailField().toLowerCase(),
+  code: z.string().trim().regex(/^\d{6}$/, "Enter the 6-digit code."),
+});
+
+/** Checks the emailed code; on success the person is signed in and moves
+ * on to gym setup. */
+export async function verifySignupCode(
+  _prev: VerifySignupCodeState,
+  formData: FormData,
+): Promise<VerifySignupCodeState> {
+  const parsed = verifySchema.safeParse({ email: formData.get("email"), code: formData.get("code") });
+  if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Enter the 6-digit code." };
+
+  if (!(await checkRateLimit(`signup-verify:${parsed.data.email}`, 10, 15 * 60 * 1000))) {
+    return { error: "Too many attempts. Wait a few minutes and try again." };
   }
 
-  return { error: null, resent: true };
+  const result = await verifySignupOtp(parsed.data.email, parsed.data.code);
+  if (!result.ok) return { error: result.error };
+  redirect("/onboarding/finish");
 }

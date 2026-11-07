@@ -1042,6 +1042,26 @@ export function emailVerificationEmail({ confirmationUrl }: { confirmationUrl: s
   return { subject, html, text };
 }
 
+/** Signup verification by code (migration 0165). Same "Account setup"
+ * shell as the link version; the code replaces the button. */
+export function signupOtpEmail({ code, expiresInMinutes }: { code: string; expiresInMinutes: number }): RenderedEmail {
+  const subject = `${code} is your MyFitDesk verification code`;
+  const html = layout({
+    title: subject,
+    headerLabel: "Account setup",
+    eyebrow: "Step 1 of 2",
+    heading: "Verify your email address",
+    previewText: `Your verification code is ${code}. It expires in ${expiresInMinutes} minutes.`,
+    bodyHtml: `
+      <p style="margin:0;">Enter this code on the signup screen to confirm your email and finish setting up your account.</p>
+      <p style="margin:22px 0;font-family:'Courier New',Courier,monospace;font-size:32px;font-weight:800;letter-spacing:0.3em;color:#1b1512;">${escapeHtml(code)}</p>
+      <p style="margin:0;color:#6f6259;font-size:11.5px;">This code expires in ${expiresInMinutes} minutes and can be used once. If you request a new code, this one stops working. Never share it with anyone. If you didn&#39;t create a MyFitDesk account, you can ignore this email.</p>`,
+    subFooterHtml: "Transactional message &middot; no unsubscribe required",
+  });
+  const text = `Your MyFitDesk verification code is ${code}.\n\nEnter it on the signup screen to confirm your email. It expires in ${expiresInMinutes} minutes and can be used once. If you request a new code, this one stops working. Never share it with anyone.\n\nIf you did not create a MyFitDesk account, you can ignore this email.${textFooter()}`;
+  return { subject, html, text };
+}
+
 /** The confirm-email design, shared by the email this app sends itself
  * (emailVerificationEmail) and the reference HTML pasted into Supabase's
  * "Confirm signup" slot — so the primary path and its fallback can't drift
