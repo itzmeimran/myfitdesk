@@ -17,11 +17,20 @@ export default async function FinishSignupPage() {
     redirect("/login");
   }
 
-  const { data: existingMembership } = await supabase
-    .from("staff_memberships")
-    .select("id")
-    .limit(1)
-    .maybeSingle();
+  // Neither lookup depends on the other. Starting them together removes one
+  // database round trip from the new-owner path while RLS keeps both scoped
+  // to the signed-in user exactly as before.
+  const [membershipResult, invitationResult] = await Promise.all([
+    supabase.from("staff_memberships").select("id").limit(1).maybeSingle(),
+    supabase
+      .from("staff_invitations")
+      .select("*")
+      .eq("status", "pending")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ]);
+  const existingMembership = membershipResult.data;
 
   if (existingMembership) {
     redirect("/dashboard");
@@ -29,13 +38,7 @@ export default async function FinishSignupPage() {
 
   // If they were invited to an existing gym instead, send them there rather
   // than letting them accidentally spin up a second, unrelated org.
-  const { data: invitation } = await supabase
-    .from("staff_invitations")
-    .select("*")
-    .eq("status", "pending")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const invitation = invitationResult.data;
 
   if (invitation) {
     return (

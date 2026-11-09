@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { useActionState, useState } from "react";
 import { signIn, type SignInState } from "@/features/auth/actions";
 import { LEGAL_CONTACT_EMAIL } from "@/app/(legal)/LegalPage";
@@ -11,7 +12,20 @@ import { PasswordField } from "@/components/PasswordField";
 import { SegmentedControl } from "@/components/SegmentedControl";
 import { DoorScanner } from "@/features/marketing/components/DoorScanner";
 import { EmailIcon, SignInIcon, WarningIcon } from "@/core/ui/icons";
-import { WhatsAppLoginPanel } from "./WhatsAppLoginPanel";
+
+// Email/password is the default path. Keep the OTP input, country selector,
+// phone formatting and router code out of that initial client bundle; it is
+// fetched only if someone actually switches to WhatsApp login.
+const WhatsAppLoginPanel = dynamic(
+  () => import("./WhatsAppLoginPanel").then((module) => module.WhatsAppLoginPanel),
+  {
+    loading: () => (
+      <div className="flex min-h-40 items-center justify-center text-[13px] text-mute" role="status">
+        Loading WhatsApp login…
+      </div>
+    ),
+  },
+);
 
 const initialState: SignInState = { error: null };
 

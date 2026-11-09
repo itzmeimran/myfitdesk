@@ -64,13 +64,14 @@ export default async function StaffPage({
   // email and login username and are owner-only at the database now, so a
   // non-owner asking for them would get back only their own row; the page
   // therefore doesn't ask.
-  const [allDirectory, allStaff, allInvitations] = await withTransientRetry(
+  const [allDirectory, allStaff, allInvitations, smartAccess] = await withTransientRetry(
     supabase,
     (client) =>
       Promise.all([
         listStaffDirectory(client, ctx.organization.id),
         isOwner ? listStaffMemberships(client, ctx.organization.id) : Promise.resolve([]),
         isOwner ? listPendingInvitations(client, ctx.organization.id) : Promise.resolve([]),
+        getSmartAccessState(client, ctx.organization.id),
       ]),
     "dashboard/staff",
   );
@@ -87,7 +88,6 @@ export default async function StaffPage({
 
   // Smart Access (eSSL): staff enrollment IDs and the day's punches. Both are
   // RLS-scoped, so a non-owner only ever gets their own punches.
-  const smartAccess = await getSmartAccessState(supabase, ctx.organization.id);
   const staffTimeZone = ctx.currentBranch?.timezone ?? ctx.organization.default_timezone;
   const staffTodayIso = todayIsoInTimeZone(staffTimeZone);
   const [staffEnrollmentIds, todayPunches] = smartAccess.active

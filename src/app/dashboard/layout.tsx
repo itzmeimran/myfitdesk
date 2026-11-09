@@ -51,8 +51,7 @@ function SidebarFallback() {
 }
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const ctx = await getSessionContext();
-  const supabase = await createClient();
+  const [ctx, supabase] = await Promise.all([getSessionContext(), createClient()]);
   // The per-branch counts that used to be computed here on every navigation
   // now load when the branch-switch sheet is actually opened
   // (getBranchSwitchStats), and the bell no longer re-fetches this number
@@ -187,7 +186,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
         </header>
 
         <main className="flex-1 overflow-y-auto bg-paper pb-20 md:pb-8">
-          {ctx.role === "owner" ? <AutoPayPriceBanner client={supabase} organizationId={ctx.organization.id} /> : null}
+          {ctx.role === "owner" ? (
+            <Suspense fallback={null}>
+              <AutoPayPriceBanner client={supabase} organizationId={ctx.organization.id} />
+            </Suspense>
+          ) : null}
           {/* Outside the max-w wrapper so it spans the full canvas — a
               read-only gym should not have to notice a narrow strip. */}
           <BillingBanner
