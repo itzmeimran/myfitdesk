@@ -313,11 +313,15 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
       const results = parseDeviceCmdResults(body);
       entry.results = results.length;
       entry.resultCodes = results.map((result) => result.returnCode);
+      // Some T&A terminals (including the eSSL X990) put INFO metadata on lines after the
+      // ID/Return/CMD line. parseDeviceCmdResults deliberately keeps only that first, safe line
+      // as command detail, so inspect the already biometric-stripped request body for UserCount.
+      // MaxUserCount remains ignored by deviceUserCount: it is capacity, not inventory size.
+      const infoCount = results.some((result) => /(?:^|&)CMD=INFO(?:&|$)/i.test(result.detail))
+        ? deviceUserCount(null, body)
+        : null;
+      if (infoCount !== null) await db.noteUserCount(serial, infoCount);
       for (const result of results) {
-        if (/(?:^|&)CMD=INFO(?:&|$)/i.test(result.detail)) {
-          const count = deviceUserCount(null, result.detail);
-          if (count !== null) await db.noteUserCount(serial, count);
-        }
         await db.completeCommand(serial, result.deviceCmdId, result.returnCode, result.detail);
       }
     }

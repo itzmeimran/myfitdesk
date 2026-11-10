@@ -425,6 +425,27 @@ await test("handler: results the device reports are recorded, one per line", asy
   assert.equal(logEntry(lines).results, 2);
 });
 
+await test("handler: a multiline T&A INFO result records an exact zero-user inventory count", async () => {
+  const db = fakeDb();
+  const body = [
+    "ID=17&Return=0&CMD=INFO",
+    "~SerialNumber=X990-PRIVATE",
+    "~UserCount=0,~FPCount=0,~MaxUserCount=10000",
+    "",
+  ].join("\n");
+  const { lines } = await run(new Request(`${BASE}/iclock/devicecmd.aspx?SN=${SN}`, { method: "POST", body }), db);
+  assert.deepEqual(db.calls.counts, [{ serial: SN, count: 0 }]);
+  assert.equal(db.calls.complete[0].detail, "ID=17&Return=0&CMD=INFO");
+  assert.ok(!lines.join(" ").includes("X990-PRIVATE"), "INFO continuation fields stay out of logs");
+});
+
+await test("handler: INFO capacity without UserCount is never treated as inventory size", async () => {
+  const db = fakeDb();
+  const body = "ID=18&Return=0&CMD=INFO\n~MaxUserCount=10000\n";
+  await run(new Request(`${BASE}/iclock/devicecmd.aspx?SN=${SN}`, { method: "POST", body }), db);
+  assert.deepEqual(db.calls.counts, []);
+});
+
 await test("handler: a biometric line inside a result is never recorded or logged", async () => {
   const db = fakeDb();
   const body = "ID=12&Return=0&CMD=DATA\nTYPE=9\tPIN=9001\tTMP=SECRETTEMPLATE\n";
