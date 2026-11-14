@@ -1,5 +1,13 @@
 # Smart Access (eSSL biometric integration)
 
+## eSSL X990 T&A expiry (14 Nov 2026)
+
+- Production serial `CUB7254300216` is explicitly stored as model `eSSL X990`; the serial prefix is not a model signal.
+- Physical inspection proved that `Expires=1` with `StartDatetime`/`EndDatetime` changes the X990 user from expiry rule `None` to `Expired Date`. Test users 9902 (`DATA UPDATE USERINFO`) and 9905 (`DATA USER`) both worked; 9902 is the smaller selected form.
+- Migration 0166 stores the model separately from a verified command profile. This X990 uses `tna_expires_v1`; future devices start with no profile until confirmed, and another proven model can reuse a profile without relying on its serial. AI Face Orcus remains on AC Push and keeps its existing sparse `DATA UPDATE user Pin=… StartTime=… EndTime=…` command unchanged.
+- The X990 validity update is sparse: it changes only expiry mode and dates, preserving the saved fingerprint and other user fields. New X990 users receive the same expiry fields in their creation row.
+- Migration 0167 moves the new-user rewrite into the insert guard, closing the race where a fast device could collect the old zero-date row before reconciliation. It also repaired production member `TA99999B` with a sparse `Expires=1` update; the device acknowledged it without re-enrolling the fingerprint.
+
 Optional premium module: eSSL enrollment-ID mapping, member attendance, an
 activation workflow, and the groundwork for eSSL sync. Built 2026-10-11.
 
