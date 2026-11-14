@@ -2482,6 +2482,8 @@ export type Database = {
           received_at: string;
           external_event_id: string | null;
           created_at: string;
+          biometric_device_id: string | null;
+          recorded_branch_id: string | null;
         };
         Insert: Record<string, never>;
         Update: Record<string, never>;
@@ -2500,6 +2502,8 @@ export type Database = {
           received_at: string;
           external_event_id: string | null;
           created_at: string;
+          biometric_device_id: string | null;
+          recorded_branch_id: string | null;
         };
         Insert: Record<string, never>;
         Update: Record<string, never>;

@@ -1,7 +1,8 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { startOfMonthUtcIso } from "@/core/dates/timezone";
+import { startOfMonthUtcIso, startOfZonedDayUtcIso } from "@/core/dates/timezone";
+import { buildTodayAttendance, type TodayAttendanceSummary } from "./today-attendance";
 import { getMemberAvatarUrls } from "@/core/storage/avatar-storage";
 import {
   addDaysIso,
@@ -137,6 +138,79 @@ export type OverviewStats = {
   expiringIn7Days: number;
   expiredCount: number;
 };
+
+/**
+ * Today's first biometric arrival per member for the Overview. Raw punches
+ * stay untouched for audit; deduplication is display-only and is resolved in
+ * the branch timezone. Returns null when this branch has no active biometric
+ * device, so gyms without Smart Access never see an empty biometric card.
+ */
+export async function getTodayAttendanceSummary(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+  timeZone: string,
+): Promise<TodayAttendanceSummary | null> {
+  const today = todayIsoInTimeZone(timeZone);
+  const tomorrow = addDaysIso(today, 1);
+  const fromInstant = startOfZonedDayUtcIso(today, timeZone);
+  const toInstant = startOfZonedDayUtcIso(tomorrow, timeZone);
+  const pageSize = 1000;
+
+  const readEvents = async () => {
+    const rows: { member_id: string; event_timestamp: string }[] = [];
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await supabase
+        .from("member_attendance_events")
+        .select("member_id, event_timestamp")
+        .eq("organization_id", organizationId)
+        .eq("recorded_branch_id", branchId)
+        .in("event_type", ["check_in", "unknown"])
+        .gte("event_timestamp", fromInstant)
+        .lt("event_timestamp", toInstant)
+        .order("event_timestamp", { ascending: true })
+        .range(from, from + pageSize - 1);
+      if (error) throw new Error(`Failed to load today's attendance: ${error.message}`);
+      rows.push(...(data ?? []));
+      if ((data?.length ?? 0) < pageSize) return rows;
+    }
+  };
+
+  const [device, events] = await Promise.all([
+    supabase
+      .from("biometric_devices")
+      .select("id")
+      .eq("organization_id", organizationId)
+      .eq("branch_id", branchId)
+      .eq("status", "active")
+      .limit(1)
+      .maybeSingle(),
+    readEvents(),
+  ]);
+  if (device.error) throw new Error(`Failed to check Smart Access: ${device.error.message}`);
+  if (!device.data) return null;
+
+  const memberIds = [...new Set(events.map((event) => event.member_id))];
+  const memberRows: { id: string; first_name: string; last_name: string | null }[] = [];
+  for (let offset = 0; offset < memberIds.length; offset += 100) {
+    const { data, error } = await supabase
+      .from("members")
+      .select("id, first_name, last_name")
+      .eq("organization_id", organizationId)
+      .in("id", memberIds.slice(offset, offset + 100));
+    if (error) throw new Error(`Failed to load attendance members: ${error.message}`);
+    memberRows.push(...(data ?? []));
+  }
+
+  return buildTodayAttendance(
+    events.map((event) => ({ memberId: event.member_id, timestamp: event.event_timestamp })),
+    memberRows.map((member) => ({
+      id: member.id,
+      name: `${member.first_name} ${member.last_name ?? ""}`.trim(),
+    })),
+    timeZone,
+  );
+}
 
 /**
  * `status = "active"` throughout this file (not `.in("status", ["active",
