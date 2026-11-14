@@ -12,6 +12,7 @@ import {
   getBranchStrip,
   getExpiringSoon,
   getLapsedSummary,
+  getTodayAttendanceSummary,
   EMPTY_REVENUE,
 } from "@/features/dashboard/queries";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
@@ -41,6 +42,7 @@ import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { AddPaymentGlobalSheet } from "@/features/payments/components/AddPaymentGlobalSheet";
 import { PlanUsageCompact } from "@/features/billing/components/PlanUsageCompact";
 import { getPlanUsage } from "@/features/billing/plan-usage";
+import { TodayAttendanceCard } from "@/features/dashboard/components/TodayAttendanceCard";
 
 /** How many activity rows Overview shows, and how many it fetches to fill
  * them once role-invisible ones are filtered out and narrowed to today (see
@@ -112,7 +114,7 @@ async function OverviewStats({
   // gating comment) — a trainer session issues neither.
   const canSeeLeads = canHandlePayments(ctx.role);
 
-  const [stats, revenue, branchStrip, expiringSoon, lapsed, planUsage, alertData, expenses, activity, leadsPipeline, membershipDues] =
+  const [stats, revenue, branchStrip, expiringSoon, lapsed, planUsage, alertData, expenses, activity, leadsPipeline, membershipDues, todayAttendance] =
     await withTransientRetry(
       supabase,
       (client) =>
@@ -148,6 +150,9 @@ async function OverviewStats({
           showFinancials
             ? listMembershipDues(client, ctx.organization.id, branchId, "owner")
             : Promise.resolve([]),
+          ctx.role === "owner"
+            ? getTodayAttendanceSummary(client, ctx.organization.id, branchId, tz)
+            : Promise.resolve(null),
         ]),
       "dashboard: OverviewStats",
     );
@@ -266,6 +271,10 @@ async function OverviewStats({
           on `totalMembers > 0` would hide exactly the alerts a brand-new gym
           has. It renders nothing when there is nothing wrong. */}
       <OverviewAlerts alerts={alerts} />
+
+      {todayAttendance ? (
+        <TodayAttendanceCard summary={todayAttendance} branchSuffix={branchSuffix} />
+      ) : null}
 
       {/* Same reasoning as the alerts strip above: a gym commonly works
           leads before it has a single member on the roster, so this is not
@@ -425,6 +434,9 @@ export default async function OverviewPage({
           { table: "payments", filter: `branch_id=eq.${branchId}` },
           { table: "member_subscriptions", filter: `branch_id=eq.${branchId}` },
           { table: "whatsapp_credit_balances", filter: `organization_id=eq.${ctx.organization.id}` },
+          ...(ctx.role === "owner"
+            ? [{ table: "member_attendance_events", filter: `recorded_branch_id=eq.${branchId}` }]
+            : []),
         ]}
       />
       <div className="db-in flex flex-col gap-4">
