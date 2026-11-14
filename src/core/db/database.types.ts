@@ -2382,12 +2382,13 @@ export type Database = {
       biometric_devices: {
         Row: {
           id: string; serial: string; organization_id: string; integration_id: string; branch_id: string;
-          label: string | null; firmware: string | null; status: "active" | "disabled";
+          label: string | null; device_model: string | null; firmware: string | null; status: "active" | "disabled";
           first_seen_at: string | null; last_seen_at: string | null; covered_until: string | null;
           offline_reported_at: string | null;
           scoped_removal_firmware: string | null; scoped_removal_verified_at: string | null;
           writes_quarantined_at: string | null; writes_quarantine_reason: string | null;
           validity_update_firmware: string | null; validity_update_verified_at: string | null;
+          validity_command_profile: "tna_expires_v1" | null; validity_profile_verified_at: string | null;
           reported_user_count: number | null; reported_user_count_at: string | null;
           users_synced_at: string | null; push_dialect: "tna" | "acc"; created_at: string; updated_at: string;
         };
