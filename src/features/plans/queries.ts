@@ -4,6 +4,7 @@ import type { Database } from "@/core/db/database.types";
 
 export type PlanRow = Database["public"]["Tables"]["membership_plans"]["Row"];
 export type PlanGroupRow = Database["public"]["Tables"]["plan_groups"]["Row"];
+export type PlanGroupAccessWindowRow = Database["public"]["Tables"]["plan_group_access_windows"]["Row"];
 
 /** Every group under this gym, active first then archived, alphabetical
  * within each — the Plans screen's own section order. The always-present
@@ -49,6 +50,28 @@ export async function listPlans(
     throw new Error(`Failed to load plans: ${error.message}`);
   }
 
+  return data ?? [];
+}
+
+/** Weekly access windows for every group in this gym. The group query is
+ * separate so an owner who never enables scheduled access pays only one
+ * small indexed read, while the client can edit every group without another
+ * roundtrip. */
+export async function listPlanGroupAccessWindows(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  groupIds: string[],
+): Promise<PlanGroupAccessWindowRow[]> {
+  if (groupIds.length === 0) return [];
+  const { data, error } = await supabase
+    .from("plan_group_access_windows")
+    .select("*")
+    .eq("organization_id", organizationId)
+    .in("group_id", groupIds)
+    .order("weekday", { ascending: true })
+    .order("start_time", { ascending: true });
+
+  if (error) throw new Error(`Failed to load access schedules: ${error.message}`);
   return data ?? [];
 }
 

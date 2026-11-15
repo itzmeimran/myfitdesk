@@ -1,7 +1,12 @@
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
-import { listPlans, listPlanGroups, countActiveSubscriptionsByPlan } from "@/features/plans/queries";
+import {
+  listPlans,
+  listPlanGroups,
+  listPlanGroupAccessWindows,
+  countActiveSubscriptionsByPlan,
+} from "@/features/plans/queries";
 import { PlansBoard } from "@/features/plans/components/PlansBoard";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
 
@@ -40,6 +45,11 @@ export default async function PlansPage({
       ]),
     "dashboard/plans",
   );
+  const accessWindows = await withTransientRetry(
+    supabase,
+    (client) => listPlanGroupAccessWindows(client, ctx.organization.id, groups.map((group) => group.id)),
+    "dashboard/plans/access-schedules",
+  );
   const isOwner = ctx.role === "owner";
 
   return (
@@ -47,6 +57,7 @@ export default async function PlansPage({
       <PlansBoard
         plans={plans}
         groups={groups}
+        accessWindows={accessWindows}
         usage={Object.fromEntries(usage)}
         isOwner={isOwner}
         gstDefaultPercent={ctx.organization.gst_default_percent ?? null}

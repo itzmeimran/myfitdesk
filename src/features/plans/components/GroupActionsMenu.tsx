@@ -3,9 +3,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal, useFormStatus } from "react-dom";
 import { archivePlanGroup, unarchivePlanGroup } from "@/features/plans/actions";
-import { MoreIcon, EditIcon, ArchiveIcon, UnarchiveIcon } from "@/core/ui/icons";
+import { MoreIcon, EditIcon, ArchiveIcon, UnarchiveIcon, CalendarIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { EditGroupSheet } from "./EditGroupSheet";
+import { GroupAccessScheduleSheet } from "./GroupAccessScheduleSheet";
+import type { PlanGroupAccessWindowRow, PlanGroupRow } from "../queries";
 
 const ITEM_CLASS =
   "flex min-h-[38px] w-full items-center gap-2.5 px-3 text-left text-[12.5px] font-semibold text-ink transition-colors hover:bg-sand disabled:pointer-events-none disabled:opacity-50";
@@ -23,18 +25,15 @@ const ITEM_CLASS =
  * separate chip toggle.
  */
 export function GroupActionsMenu({
-  groupId,
-  name,
-  status,
-  isDefault,
+  group,
+  accessWindows,
 }: {
-  groupId: string;
-  name: string;
-  status: "active" | "archived";
-  isDefault: boolean;
+  group: PlanGroupRow;
+  accessWindows: PlanGroupAccessWindowRow[];
 }) {
   const [open, setOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
   const [position, setPosition] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -83,7 +82,7 @@ export function GroupActionsMenu({
     };
   }, [open]);
 
-  const isArchived = status === "archived";
+  const isArchived = group.status === "archived";
 
   return (
     <div className="relative flex-shrink-0">
@@ -92,7 +91,7 @@ export function GroupActionsMenu({
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`More actions for ${name}`}
+        aria-label={`More actions for ${group.name}`}
         onClick={() => setOpen((o) => !o)}
         className="press-scale flex h-8 w-8 flex-shrink-0 items-center justify-center text-mute transition-colors hover:text-ink"
       >
@@ -104,7 +103,7 @@ export function GroupActionsMenu({
             <div
               ref={menuRef}
               role="menu"
-              aria-label={`More actions for ${name}`}
+              aria-label={`More actions for ${group.name}`}
               style={{
                 position: "fixed",
                 left: position.left,
@@ -127,7 +126,20 @@ export function GroupActionsMenu({
                 Edit group
               </button>
 
-              {isDefault ? (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setScheduleOpen(true);
+                  setOpen(false);
+                }}
+                className={ITEM_CLASS}
+              >
+                <CalendarIcon size={ICON_SIZE.button} aria-hidden />
+                Access schedule
+              </button>
+
+              {group.is_default ? (
                 <button
                   type="button"
                   role="menuitem"
@@ -144,7 +156,7 @@ export function GroupActionsMenu({
                   role="none"
                   onSubmit={() => setOpen(false)}
                 >
-                  <input type="hidden" name="groupId" value={groupId} />
+                  <input type="hidden" name="groupId" value={group.id} />
                   <GroupMenuSubmit archived={isArchived} />
                 </form>
               )}
@@ -153,7 +165,15 @@ export function GroupActionsMenu({
           )
         : null}
 
-      <EditGroupSheet groupId={groupId} name={name} hideTrigger open={editOpen} onOpenChange={setEditOpen} />
+      <EditGroupSheet groupId={group.id} name={group.name} hideTrigger open={editOpen} onOpenChange={setEditOpen} />
+      {scheduleOpen ? (
+        <GroupAccessScheduleSheet
+          group={group}
+          windows={accessWindows}
+          open
+          onOpenChange={setScheduleOpen}
+        />
+      ) : null}
     </div>
   );
 }

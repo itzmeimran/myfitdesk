@@ -310,6 +310,12 @@ export type Database = {
           name: string;
           status: "active" | "archived";
           is_default: boolean;
+          /** migration 0168 — unrestricted is the backwards-compatible
+           * default; scheduled requires one matching weekly window. */
+          access_mode: "unrestricted" | "scheduled";
+          entry_early_minutes: number;
+          entry_late_minutes: number;
+          access_schedule_revision: number;
           created_at: string;
           updated_at: string;
         };
@@ -320,8 +326,36 @@ export type Database = {
           name: string;
           status?: "active" | "archived";
           is_default?: boolean;
+          access_mode?: "unrestricted" | "scheduled";
+          entry_early_minutes?: number;
+          entry_late_minutes?: number;
+          access_schedule_revision?: number;
         };
         Update: Partial<Database["public"]["Tables"]["plan_groups"]["Insert"]>;
+        Relationships: [];
+      };
+      /** migration 0168 — reusable weekly entry windows inherited by every
+       * plan and live membership in the group. ISO weekday: Monday=1. */
+      plan_group_access_windows: {
+        Row: {
+          id: string;
+          organization_id: string;
+          group_id: string;
+          weekday: number;
+          start_time: string;
+          end_time: string;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          group_id: string;
+          weekday: number;
+          start_time: string;
+          end_time: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["plan_group_access_windows"]["Insert"]>;
         Relationships: [];
       };
       membership_plans: {
@@ -2812,6 +2846,18 @@ export type Database = {
           p_group_id?: string | null;
         };
         Returns: string;
+      };
+      /** migration 0168 — atomically replaces one group's access policy and
+       * weekly windows. RLS limits it to the signed-in owner. */
+      save_plan_group_access_schedule: {
+        Args: {
+          p_group_id: string;
+          p_access_mode: "unrestricted" | "scheduled";
+          p_entry_early_minutes: number;
+          p_entry_late_minutes: number;
+          p_windows: Array<{ weekday: number; start_time: string; end_time: string }>;
+        };
+        Returns: undefined;
       };
       /** migration 0062 — race-safe, replay-safe credit deduction. Raises
        * (errcode 'P0001', message "Insufficient WhatsApp credits.") when the

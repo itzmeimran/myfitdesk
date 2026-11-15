@@ -173,6 +173,91 @@ export async function unarchivePlanGroup(formData: FormData): Promise<void> {
   revalidatePath("/dashboard/plans");
 }
 
+const accessWindowSchema = z.object({
+  weekday: z.number().int().min(1).max(7),
+  start_time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+  end_time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
+}).refine((window) => window.start_time < window.end_time, {
+  message: "Each end time must be after its start time.",
+});
+
+const accessScheduleSchema = z.object({
+  groupId: z.string().uuid(),
+  accessMode: z.enum(["unrestricted", "scheduled"]),
+  entryEarlyMinutes: z.coerce.number().int().min(0).max(120),
+  entryLateMinutes: z.coerce.number().int().min(0).max(120),
+  windows: z.array(accessWindowSchema).max(100),
+}).superRefine((value, ctx) => {
+  if (value.accessMode === "scheduled" && value.windows.length === 0) {
+    ctx.addIssue({ code: "custom", path: ["windows"], message: "Add at least one access window." });
+  }
+  const identities = new Set<string>();
+  for (const window of value.windows) {
+    const identity = `${window.weekday}:${window.start_time}:${window.end_time}`;
+    if (identities.has(identity)) {
+      ctx.addIssue({ code: "custom", path: ["windows"], message: "Remove the duplicate access window." });
+      return;
+    }
+    identities.add(identity);
+  }
+});
+
+export type AccessScheduleFormState = { error: string | null };
+
+/** Saves the owner's entitlement rule only. Migration 0168 intentionally has
+ * no device command trigger: physical enforcement stays off until the exact
+ * device model/profile passes its acceptance test. */
+export async function savePlanGroupAccessSchedule(
+  _prev: AccessScheduleFormState,
+  formData: FormData,
+): Promise<AccessScheduleFormState> {
+  let rawWindows: unknown = [];
+  try {
+    rawWindows = JSON.parse(String(formData.get("windows") ?? "[]"));
+  } catch {
+    return { error: "The access windows couldn't be read. Reopen this form and try again." };
+  }
+
+  const parsed = accessScheduleSchema.safeParse({
+    groupId: formData.get("groupId"),
+    accessMode: formData.get("accessMode"),
+    entryEarlyMinutes: formData.get("entryEarlyMinutes") ?? 0,
+    entryLateMinutes: formData.get("entryLateMinutes") ?? 0,
+    windows: rawWindows,
+  });
+  if (!parsed.success) {
+    return { error: parsed.error.issues[0]?.message ?? "Check the access schedule and try again." };
+  }
+
+  const ctx = await getSessionContext();
+  const billingError = billingWriteError(ctx);
+  if (billingError) return { error: billingError };
+  if (ctx.role !== "owner") return { error: "Only an owner can manage access schedules." };
+  if (!ctx.currentBranch) return { error: "This organization has no branch for this schedule." };
+
+  const supabase = await createClient();
+  const { data: group, error: groupError } = await supabase
+    .from("plan_groups")
+    .select("id")
+    .eq("id", parsed.data.groupId)
+    .eq("organization_id", ctx.organization.id)
+    .eq("gym_id", ctx.currentBranch.gym_id)
+    .maybeSingle();
+  if (groupError || !group) return { error: "That group couldn't be found in this gym." };
+
+  const { error } = await supabase.rpc("save_plan_group_access_schedule", {
+    p_group_id: group.id,
+    p_access_mode: parsed.data.accessMode,
+    p_entry_early_minutes: parsed.data.entryEarlyMinutes,
+    p_entry_late_minutes: parsed.data.entryLateMinutes,
+    p_windows: parsed.data.accessMode === "scheduled" ? parsed.data.windows : [],
+  });
+  if (error) return { error: `Couldn't save the access schedule: ${error.message}` };
+
+  revalidatePath("/dashboard/plans");
+  return { error: null };
+}
+
 // ── Plans ───────────────────────────────────────────────────────────────
 
 const createPlanSchema = z.object({
