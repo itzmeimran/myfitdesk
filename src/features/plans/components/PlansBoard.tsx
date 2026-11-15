@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import type { PlanRow, PlanGroupRow } from "../queries";
+import type { PlanRow, PlanGroupRow, PlanGroupAccessWindowRow } from "../queries";
 import { CreatePlanSheet } from "./CreatePlanSheet";
 import { CreateGroupSheet } from "./CreateGroupSheet";
 import { GroupActionsMenu } from "./GroupActionsMenu";
@@ -67,12 +67,14 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export function PlansBoard({
   plans,
   groups,
+  accessWindows,
   usage,
   isOwner,
   gstDefaultPercent,
 }: {
   plans: PlanRow[];
   groups: PlanGroupRow[];
+  accessWindows: PlanGroupAccessWindowRow[];
   usage: Record<string, number>;
   isOwner: boolean;
   gstDefaultPercent: number | null;
@@ -242,13 +244,14 @@ export function PlansBoard({
                       archived
                     </span>
                   ) : null}
+                  <span className="flex-shrink-0 border border-line px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-mute">
+                    {group.access_mode === "scheduled" ? "Scheduled entry" : "Any-time entry"}
+                  </span>
                   <span aria-hidden className="h-px min-w-4 flex-1 bg-line" />
                   {isOwner ? (
                     <GroupActionsMenu
-                      groupId={group.id}
-                      name={group.name}
-                      status={group.status}
-                      isDefault={group.is_default}
+                      group={group}
+                      accessWindows={accessWindows.filter((window) => window.group_id === group.id)}
                     />
                   ) : null}
                 </div>
