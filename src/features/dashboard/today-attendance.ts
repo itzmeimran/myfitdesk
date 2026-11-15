@@ -1,6 +1,13 @@
 export type TodayAttendanceEvent = { memberId: string; timestamp: string };
 export type TodayAttendanceMember = { id: string; name: string };
 
+/** Accept real calendar dates up to the branch's current day. */
+export function resolveAttendanceDate(value: string | string[] | undefined, today: string): string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value) || value > today) return today;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : today;
+}
+
 export type TodayAttendanceSummary = {
   uniqueMembers: number;
   hourly: { hour: number; label: string; count: number }[];
@@ -24,7 +31,7 @@ export function buildTodayAttendance(
   }
 
   const names = new Map(members.map((member) => [member.id, member.name]));
-  const hourFormatter = new Intl.DateTimeFormat("en-US", { hour: "numeric", hour12: false, hourCycle: "h23", timeZone });
+  const hourFormatter = new Intl.DateTimeFormat("en-GB", { hour: "numeric", hourCycle: "h23", timeZone });
   const timeFormatter = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit", hour12: true, timeZone });
   const hourlyCounts = Array.from({ length: 24 }, () => 0);
 

@@ -150,8 +150,9 @@ export async function getTodayAttendanceSummary(
   organizationId: string,
   branchId: string,
   timeZone: string,
+  date?: string,
 ): Promise<TodayAttendanceSummary | null> {
-  const today = todayIsoInTimeZone(timeZone);
+  const today = date ?? todayIsoInTimeZone(timeZone);
   const tomorrow = addDaysIso(today, 1);
   const fromInstant = startOfZonedDayUtcIso(today, timeZone);
   const toInstant = startOfZonedDayUtcIso(tomorrow, timeZone);
@@ -170,7 +171,7 @@ export async function getTodayAttendanceSummary(
         .lt("event_timestamp", toInstant)
         .order("event_timestamp", { ascending: true })
         .range(from, from + pageSize - 1);
-      if (error) throw new Error(`Failed to load today's attendance: ${error.message}`);
+      if (error) throw new Error(`Failed to load attendance: ${error.message}`);
       rows.push(...(data ?? []));
       if ((data?.length ?? 0) < pageSize) return rows;
     }
@@ -188,7 +189,7 @@ export async function getTodayAttendanceSummary(
     readEvents(),
   ]);
   if (device.error) throw new Error(`Failed to check Smart Access: ${device.error.message}`);
-  if (!device.data) return null;
+  if (!device.data && date === undefined) return null;
 
   const memberIds = [...new Set(events.map((event) => event.member_id))];
   const memberRows: { id: string; first_name: string; last_name: string | null }[] = [];
