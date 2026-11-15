@@ -124,7 +124,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         />
       </Suspense>
 
-      <div className="flex h-dvh flex-1 flex-col md:ml-16 md:min-w-0 lg:ml-60">
+      <div className="flex h-dvh min-w-0 flex-1 flex-col md:ml-16 lg:ml-60">
         <header className="flex flex-shrink-0 items-center gap-2.5 border-b-[1.5px] border-ink bg-paper px-3.5 py-2.5 md:gap-3 md:px-5 lg:px-6">
           <Suspense
             fallback={
@@ -195,7 +195,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             role={ctx.role}
             timeZone={ctx.organization.default_timezone}
           />
-          <div className="mx-auto w-full md:max-w-4xl">{children}</div>
+          <div className="mx-auto w-full md:max-w-4xl md:has-[[data-attendance-page]]:max-w-none">{children}</div>
         </main>
       </div>
     </div>

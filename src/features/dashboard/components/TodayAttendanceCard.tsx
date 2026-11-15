@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Rise } from "@/components/Rise";
 import type { TodayAttendanceSummary } from "../today-attendance";
+import { AttendanceChart } from "./AttendanceChart";
 
 export function TodayAttendanceCard({
   summary,
@@ -9,7 +10,6 @@ export function TodayAttendanceCard({
   summary: TodayAttendanceSummary;
   branchSuffix: string;
 }) {
-  const max = Math.max(1, ...summary.hourly.map((bucket) => bucket.count));
   const first = summary.arrivals.at(-1) ?? null;
 
   return (
@@ -24,34 +24,14 @@ export function TodayAttendanceCard({
               {first ? ` · first arrival ${first.timeLabel}` : " · no arrivals yet"}
             </span>
           </div>
-          <span className="border border-line px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.1em] text-mute">
-            First scan only
-          </span>
+          <Link href={`/dashboard/attendance${branchSuffix}`} className="border border-line px-3 py-2 text-[11px] font-bold text-rust transition-colors hover:bg-sand/60 focus-visible:outline-2 focus-visible:outline-rust">
+            View attendance <span aria-hidden="true">→</span>
+          </Link>
         </header>
 
         <div className="grid lg:grid-cols-[minmax(0,1fr)_18rem]">
           <div className="min-w-0 border-b-[1.5px] border-line px-4 py-4 lg:border-b-0 lg:border-r-[1.5px] md:px-5">
-            <p className="mb-3 text-[11px] font-bold text-mute">Unique arrivals by hour</p>
-            <div className="overflow-x-auto pb-1">
-              <div className="grid min-w-[620px] grid-cols-[repeat(24,minmax(0,1fr))] items-end gap-1.5">
-                {summary.hourly.map((bucket) => (
-                  <div key={bucket.hour} className="flex min-w-0 flex-col items-center gap-1.5">
-                    <span className="text-[9px] font-bold tabular-nums text-mute">
-                      {bucket.count > 0 ? bucket.count : ""}
-                    </span>
-                    <div className="flex h-20 w-full items-end bg-sand/70">
-                      <span
-                        className="block w-full bg-ink transition-[height]"
-                        style={{ height: bucket.count === 0 ? 0 : `${Math.max(10, (bucket.count / max) * 100)}%` }}
-                      />
-                    </div>
-                    <span className="h-3 whitespace-nowrap text-[8.5px] text-mute2">
-                      {bucket.hour % 3 === 0 ? bucket.label.replace(":00", "") : ""}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <AttendanceChart hourly={summary.hourly} />
           </div>
 
           <div className="flex flex-col">
