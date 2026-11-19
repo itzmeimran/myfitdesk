@@ -45,7 +45,8 @@ parallel without silently editing the same area or treating an old historical no
   `git diff --check` passed. A temporary fixture passed desktop and emulated iPhone 16 Pro Max
   inspection, including hour selection/filtering, and was removed. A signed-in local pass was
   attempted but local authentication could not reach Supabase; verify the real route on dev after
-  deployment. Migration `0169` remains part of the deployment-state audit in B1.
+  deployment. Migration `0169` was applied to dev and production on 2026-11-19 and the supplied
+  verification returned `PASS` on each; its deployment state no longer needs investigation in B1.
 - [x] **A2 WhatsApp mobile invoice automation response.** Review the separate uncommitted change in
   `src/features/whatsapp/mobile-data.ts` against the Android API contract, add focused coverage if
   needed, and commit separately from attendance. Depends on preserving A1's working-tree files.
