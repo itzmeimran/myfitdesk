@@ -185,7 +185,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           </span>
         </header>
 
-        <main className="flex-1 overflow-y-auto bg-paper pb-20 md:pb-8">
+        <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-paper pb-20 md:pb-8">
           {ctx.role === "owner" ? (
             <Suspense fallback={null}>
               <AutoPayPriceBanner client={supabase} organizationId={ctx.organization.id} />
@@ -198,7 +198,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             role={ctx.role}
             timeZone={ctx.organization.default_timezone}
           />
-          <div className="mx-auto w-full md:max-w-4xl md:has-[[data-attendance-page]]:max-w-none">{children}</div>
+          <div className="mx-auto w-full md:max-w-4xl has-[[data-attendance-page]]:flex has-[[data-attendance-page]]:flex-1 has-[[data-attendance-page]]:flex-col md:has-[[data-attendance-page]]:max-w-none">{children}</div>
         </main>
       </div>
     </div>

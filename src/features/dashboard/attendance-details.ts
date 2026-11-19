@@ -17,12 +17,18 @@ export async function getAttendanceMemberDetails(client: SupabaseClient<Database
   const result: AttendanceMemberDetails[] = [];
   for (let offset = 0; offset < memberIds.length; offset += 100) {
     const ids = memberIds.slice(offset, offset + 100);
-    const members = await client.from("members").select("id, member_code, status, deleted_at")
-      .eq("organization_id", organizationId).in("id", ids);
+    const [members, termRows] = await Promise.all([
+      client.from("members").select("id, member_code, status, deleted_at")
+        .eq("organization_id", organizationId).in("id", ids),
+      client.from("member_subscriptions").select("id, member_id, plan_name_snapshot, start_date, end_date, status, group_id")
+        .eq("organization_id", organizationId).eq("branch_id", branchId).in("member_id", ids)
+        .is("deleted_at", null).order("id").range(0, 999),
+    ]);
     if (members.error) throw new Error(`Failed to load attendance members: ${members.error.message}`);
+    if (termRows.error) throw new Error(`Failed to load attendance memberships: ${termRows.error.message}`);
     type Term = Pick<Database["public"]["Tables"]["member_subscriptions"]["Row"], "id" | "member_id" | "plan_name_snapshot" | "start_date" | "end_date" | "status" | "group_id">;
-    const terms: Term[] = [];
-    for (let from = 0; ; from += 1000) {
+    const terms: Term[] = [...(termRows.data ?? [])];
+    for (let from = 1000; termRows.data?.length === 1000; from += 1000) {
       const page = await client.from("member_subscriptions").select("id, member_id, plan_name_snapshot, start_date, end_date, status, group_id")
         .eq("organization_id", organizationId).eq("branch_id", branchId).in("member_id", ids)
         .is("deleted_at", null).order("id").range(from, from + 999);
