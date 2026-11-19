@@ -136,6 +136,18 @@ body {
 @keyframes lp-grow { 0% { transform: scaleY(0); } 100% { transform: scaleY(1); } }
 @keyframes lp-bump { 0% { transform: translateY(6px); opacity: 0; } 100% { transform: none; opacity: 1; } }
 
+/* Shared interactive area chart. Reveal the soft area and line from left to
+   right, while keeping the chart still for people who prefer reduced motion. */
+@keyframes interactive-area-chart-reveal {
+  from { clip-path: inset(-12px 100% -12px -12px); }
+  to { clip-path: inset(-12px -12px -12px -12px); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .interactive-area-chart-reveal {
+    animation: interactive-area-chart-reveal 1.2s cubic-bezier(0.35, 0.6, 0.2, 1) backwards;
+  }
+}
+
 @keyframes shimmer {
   0% {
     background-position: 200% 0;

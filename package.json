@@ -7,6 +7,7 @@
     "test:dashboard-activity": "node --import ./scripts/test-server-hooks.mjs scripts/test-dashboard-activity.mjs",
     "test:today-attendance": "node --experimental-strip-types scripts/test-today-attendance.mjs",
     "test:attendance-details": "node --import ./scripts/test-server-hooks.mjs scripts/test-attendance-details.mjs",
+    "test:attendance-history": "node --import ./scripts/test-server-hooks.mjs scripts/test-attendance-history.mjs",
     "test:member-status-pagination": "node --import ./scripts/test-server-hooks.mjs scripts/test-member-status-pagination.mjs",
     "test:whatsapp-refunds": "node scripts/test-whatsapp-refunds-db.mjs",
     "test:whatsapp-credit-history": "node --import ./scripts/test-server-hooks.mjs scripts/test-whatsapp-credit-history.mjs",
