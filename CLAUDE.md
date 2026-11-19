@@ -6,6 +6,169 @@ Gym management SaaS. Full architecture blueprint is in [plan.md](plan.md) — re
 structural decisions (tenancy, RLS, money, notifications). This file is the fast-orientation layer:
 what's actually built vs. planned, exactly as of the last session.
 
+## Shared execution board — 2026-11-19
+
+This is the current cross-chat TODO board. It exists so multiple chat windows can work in
+parallel without silently editing the same area or treating an old historical note as current.
+
+### Coordination rules
+
+- Status: `[ ]` available · `[~]` claimed/in progress · `[x]` complete · `[!]` needs the owner or
+  an external system. Before editing, change exactly one available task to `[~]` and append
+  `Owner: <chat/thread label> · Started: YYYY-MM-DD`. Do not start a task already claimed by
+  another chat.
+- Before claiming, run `git status --short --branch` and inspect the relevant diff. The shared
+  working tree already contains unfinished work; never overwrite, reset, reformat or fold another
+  chat's changes into an unrelated task.
+- Keep each task in its stated lane and commit it separately. FitDeskApp changes go to `dev` only;
+  never push `main`. Verify the repository and destination immediately before every push.
+- On completion, change the task to `[x]` and add the commit, verification performed, deployment
+  state and any follow-up. If blocked, use `[!]` and state the exact owner action or external
+  dependency. Do not claim remote deployment or hardware acceptance from code inspection.
+- During active development use focused tests, TypeScript/compilation and a quick screen/function
+  check. Save full regression/build work for a milestone or explicit request.
+- Database work must pass the intended project reference explicitly: dev
+  `pgedlnxuuelmtpmbkdwm`, production `clbphruocsqsmklmrloq`. Inspect both
+  `supabase/migrations` and `supabase/apply` before allocating a serial. Never modify frozen
+  historical migrations to reconcile deployment records.
+
+### Lane A — finish and separate the current working tree
+
+- [x] **A1 Attendance history page.** Existing uncommitted work includes the attendance route,
+  chart, member details, date history and focused tests. First inspect and preserve it; finish the
+  responsive screen, add the history test to `package.json`, perform a quick signed-in desktop and
+  phone-width check, then commit it independently. Current evidence on 2026-11-19:
+  Completed: 2026-11-19 in `f8f011c` and `08f511a`. The page has date history, membership detail,
+  search, pagination and a shared interactive area chart with mouse, keyboard, horizontal touch
+  scrolling, long-press inspection and reduced-motion behavior. `test:attendance-details` 7/7,
+  attendance-history checks, `test:today-attendance` 6/6, focused ESLint, `tsc --noEmit` and
+  `git diff --check` passed. A temporary fixture passed desktop and emulated iPhone 16 Pro Max
+  inspection, including hour selection/filtering, and was removed. A signed-in local pass was
+  attempted but local authentication could not reach Supabase; verify the real route on dev after
+  deployment. Migration `0169` remains part of the deployment-state audit in B1.
+- [x] **A2 WhatsApp mobile invoice automation response.** Review the separate uncommitted change in
+  `src/features/whatsapp/mobile-data.ts` against the Android API contract, add focused coverage if
+  needed, and commit separately from attendance. Depends on preserving A1's working-tree files.
+  Completed: 2026-11-19 by Codex Phase 1 in `ec96c32`. The payload matches Android's optional
+  compatibility fields; focused ESLint, full TypeScript and `git diff --check` passed.
+- [x] **A3 Repository hygiene.** Add an appropriate ignore rule for
+  `workers/essl-relay/.wrangler-diagnostic-build/`, keep generated diagnostics out of Git, determine
+  whether `supabase/.temp/cli-latest` is disposable local state, and decide whether the untracked
+  EasyGym audit belongs in a documentation commit. Do not delete or revert another chat's files.
+  Completed: 2026-11-19 by Codex Phase 1. Wrangler diagnostics are ignored; the tracked Supabase
+  CLI version marker was removed because `supabase/.gitignore` already classifies `.temp` as local
+  generated state; the completed EasyGym audit is retained as project documentation in `a2f6429`.
+
+### Lane B — establish deployment truth before applying SQL
+
+- [ ] **B1 Read-only dev/production deployment matrix.** Check both Supabase projects independently
+  and record the actual state of `0117`, `0119`, `0120`, `0156`, `0159`, `0163`, `0165`, and the
+  Smart Access dependency chain through `0168`. Reconcile contradictory historical notes in this
+  file, `AGENTS.md`, `SMART-ACCESS.md` and the apply scripts. This task is read-only; do not apply
+  migrations while gathering the matrix.
+- [ ] **B2 Close confirmed dev deployment gaps.** Depends on B1. Apply only missing dev scripts in
+  dependency order to `pgedlnxuuelmtpmbkdwm`, run the supplied verification scripts, and update the
+  deployment record immediately.
+- [!] **B3 Close confirmed production deployment gaps.** Depends on B1 and successful dev
+  verification. Obtain explicit owner approval for production items that are recorded as pending
+  approval, apply them to `clbphruocsqsmklmrloq` in dependency order, and verify. `0165` must be
+  present before deploying signup-code application changes. Owner approval and live access needed.
+
+### Lane C — correct existing customer-facing behavior before new modules
+
+- [ ] **C1 Expiry Watch evidence semantics.** Stop treating opening a WhatsApp chat as proof that a
+  message was sent. Preserve the deliberately simple page while clearly separating Opened,
+  Queued, Sent, Delivered and Failed using available evidence. Do not enable or expand automatic
+  sending. Review migration `0120` state through B1 before adding schema work.
+- [ ] **C2 Lead board pagination.** Replace the silent 500-lead ceiling with server pagination and
+  server-side filters plus correctly scoped aggregate counts. Verify with an older overdue lead and
+  enforce the shared expired-subscription mutation guard on any changed write path.
+- [ ] **C3 Marketing automation claims.** Align landing-page examples with implemented expiry,
+  payment, welcome and invoice behavior. Birthday, absence, inbound agent and booking examples must
+  remain labelled as future capability until they are actually connected.
+- [ ] **C4 Current-status documentation pass.** After B1 and the above fixes, reconcile
+  `WHATSAPP-INTEGRATION.md`, `SMART-ACCESS.md`, the acceptance checklist and this file. Remove or
+  clearly label superseded checklist entries without erasing historical evidence.
+
+### Lane D — Smart Access correctness and physical acceptance
+
+- [ ] **D1 Archived-member access removal.** Diagnose and fix the recorded case where archive queues
+  a removal that cannot dispatch while the removal gate is closed, leaving the person able to
+  verify. Preserve attendance, payment and membership history. Complete code/dev verification
+  before scheduling a physical trial. Depends on B1.
+- [ ] **D2 Enrollment-ID replacement safety.** Ensure changing an enrollment ID cannot leave the old
+  device identity with usable credentials or dates. Include multi-device and branch isolation and
+  before/after inventory proof. Depends on D1 and the current removal model.
+- [!] **D3 Scoped name-sync preservation trial.** On the exact dev device/firmware, arm the existing
+  one-member `0149` trial, rename the member, confirm the terminal name, then prove face and
+  fingerprint still verify. Keep the general gate closed unless the evidence passes. Owner and
+  physical device needed.
+- [!] **D4 Hardware acceptance set.** Record device, firmware, member/PIN, command, acknowledgment,
+  terminal state and physical result for: midnight expiry boundary; card/password preservation;
+  offline reconnect; restart/power loss; pending-command renewal; staff removal; idle face and
+  fingerprint prompt timing; and connected lock/turnstile behavior when hardware exists. Rejected
+  access-reason logging is a separate product gap, not a passed test. Owner/device needed.
+
+### Lane E — WhatsApp live readiness
+
+- [!] **E1 Meta and Vercel configuration.** Configure the v4 Embedded Signup setup, webhook, App
+  Review/System User material and required Vercel variables. Secrets stay out of source, logs and
+  this file. Owner/Meta access needed.
+- [!] **E2 First live end-to-end connection.** After E1, connect a real account, send a real
+  approved template, observe status webhooks in the correct database, and perform signed-in web and
+  Android checks. Record evidence without exposing recipient data or Meta IDs in owner UI.
+- [ ] **E3 Token-expiry monitoring.** Add an owner-appropriate warning/operational path for stored
+  `token_expires_at`; keep technical identifiers and webhook/worker internals out of owner screens.
+- [!] **E4 Credits/refund operating decision.** Confirm the real credit purchase and cash-refund
+  policy before replacing any free/testing top-up. Owner/commercial decision needed.
+
+### Lane F — security, consent and policy operations
+
+- [!] **F1 Supabase Auth protection.** Review and enable leaked-password protection and appropriate
+  password-strength rules in both environments, then verify signup/reset behavior. Owner dashboard
+  access needed.
+- [ ] **F2 Consent and STOP handling.** Make WhatsApp opt-out practical across members, leads,
+  campaigns and scheduled sends; process supported STOP requests consistently; retain permission
+  and opt-out evidence. Do not claim affirmative consent where none was captured.
+- [!] **F3 Erasure and retention operations.** Define verified support procedures for individual
+  erasure, managed-inbox removal, multi-gym users, retained financial/audit records, backups and
+  restores. This requires owner/legal decisions before product promises change.
+- [ ] **F4 Policy acceptance evidence.** Persist the accepted document version and timestamp where
+  required and prepare an owner-notice path for material revisions. Obtain legal review before
+  production publication.
+
+### Lane G — performance, measured before changed
+
+- [ ] **G1 Capture an actual slow Overview request.** Record revision, device/network, route and
+  navigation type; correlate browser/RSC timing with database timing. Do not choose indexes or
+  capacity changes from historical maxima alone.
+- [ ] **G2 Reduce shared dashboard first-load work.** After G1, defer heavy payment/member forms and
+  reuse subscription data in the shell while preserving loading, validation, focus and billing
+  behavior.
+- [ ] **G3 Stream Overview independently.** Split core membership, finance and activity work into
+  accurate streaming boundaries; never show false zero/empty states while data is loading.
+- [ ] **G4 Transactions query batching.** Start independent reads together and replace per-row
+  balance fan-out with bounded, permission-correct aggregation.
+- [ ] **G5 Members server pagination.** First move photo URL work after filtering/pagination; then
+  implement database-side filtering, stable pagination and reliable counts while preserving every
+  current status and branch rule.
+
+### Lane H — new product modules, intentionally last
+
+- [ ] **H1 Daily follow-up and renewal opportunity queue.** Start only after Lane C. Reuse Expiry
+  Watch, dues and leads; separate known dues from estimated renewal value and avoid double-counting.
+- [ ] **H2 PT/session packages.** Model sessions separately from door attendance, with allowance,
+  validity, trainer, appointment outcome, remaining balance and audit history.
+- [ ] **H3 Member progress.** Add measurements over time, trainer notes, charts and a branded PDF.
+- [ ] **H4 Workout and diet assignments.** Begin with owner/trainer templates and assignments;
+  expand the content catalogue only from demonstrated demand.
+- [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
+  consent, exclusions, scheduling and delivery evidence are reliable.
+
+Recommended immediate milestone: complete B1. After that, C1–C3 can proceed in
+parallel with D1 and the owner-only setup tasks, provided each chat claims a distinct task and
+respects the dependencies above.
+
 **Picking the audit work back up? Start with [AUDIT-HANDOFF.md](AUDIT-HANDOFF.md)** — where things stand,
 what to do next and in what order, what needs the owner rather than code, and the traps this
 work already hit (silent `revoke` failures, CRLF defeating multi-line replacements, the 0×0
