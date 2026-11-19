@@ -1,5 +1,16 @@
 # Smart Access (eSSL biometric integration)
 
+## Authoritative deployment state — 19 Nov 2026
+
+A read-only live-catalog audit supersedes the older deployment statements retained in the dated
+handoffs below. Dev and production both contain the Smart Access schema/function chain from `0121`
+through `0155`, plus `0157`, `0160`–`0163`, and `0166`–`0168`. Production contains `0156`; dev does
+not. The application-state checks included the active `0154` inventory-refresh cron, current staff
+enrollment/removal helpers after `0167` replaced the insert guard, Realtime publications and current
+function privileges. Re-run `supabase/apply/deployment_matrix_readonly.sql` with the explicit project
+reference for the current matrix. This proves database deployment only; dated physical-device
+acceptance gaps below remain open unless their own evidence says otherwise.
+
 ## eSSL X990 T&A expiry (14 Nov 2026)
 
 - Production serial `CUB7254300216` is explicitly stored as model `eSSL X990`; the serial prefix is not a model signal.
@@ -12,7 +23,7 @@
 Optional premium module: eSSL enrollment-ID mapping, member attendance, an
 activation workflow, and the groundwork for eSSL sync. Built 2026-10-11.
 
-## Current dev work — 2026-10-28
+## Historical dev-work snapshot — 2026-10-28
 
 - **Enroll screen (28 Oct, code-only):** Add Member no longer chooses or starts device enrollment. Its success screen has an **Enroll user** button (only when a membership was sold) that opens `/dashboard/members/[id]/enroll`. Edit member now has a single Device enrollment link to the same screen. The screen first lists face, fingerprint and RFID card with what the device already holds (and a Re-enroll choice for those), then follows each chosen method live; **Skip for now** withdraws requests the device has not collected and a scan already under way cannot be cancelled. No “Continue in background” by decision: leaving the page changes nothing on the device, and no completion notification exists. Shared live logic is `use-member-enrollment.ts` (also used by the profile panel); rules are in `enrollment-flow.ts` (`npm run test:enrollment-flow`, 12 checks). Verified with tsc, eslint and a fake-data preview at 1100px and 375px; **not** yet run against a real signed-in session or the terminal.
 
@@ -656,12 +667,12 @@ The device reports each result as `POST /iclock/devicecmd` with body
   times out. It only picks up a command at its next poll, so the handshake's
   `Delay` sets how long staff wait after pressing Enroll.
 
-## Live eSSL integration: start here (handoff, 2026-10-21)
+## Historical live eSSL handoff — 2026-10-21
 
 A new session picking this up should read this section, then "Device commands"
 above for the exact command strings and the traps.
 
-**Where things are (updated 2026-10-22)**
+**Where things were (updated 2026-10-22; deployment status superseded by the 19 Nov audit above)**
 - On `dev`: the live `/iclock` receiver (`b19953f`, Phase 1) with the command
   queue (`339dfa6`, Phase 2), `features/smart-access/adms-protocol.ts`, the relay
   worker in `workers/essl-relay/` (`npm run test:essl-relay`), and

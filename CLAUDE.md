@@ -62,18 +62,23 @@ parallel without silently editing the same area or treating an old historical no
 
 ### Lane B — establish deployment truth before applying SQL
 
-- [ ] **B1 Read-only dev/production deployment matrix.** Check both Supabase projects independently
+- [x] **B1 Read-only dev/production deployment matrix.** Check both Supabase projects independently
   and record the actual state of `0117`, `0119`, `0120`, `0156`, `0159`, `0163`, `0165`, and the
   Smart Access dependency chain through `0168`. Reconcile contradictory historical notes in this
   file, `AGENTS.md`, `SMART-ACCESS.md` and the apply scripts. This task is read-only; do not apply
-  migrations while gathering the matrix.
-- [ ] **B2 Close confirmed dev deployment gaps.** Depends on B1. Apply only missing dev scripts in
-  dependency order to `pgedlnxuuelmtpmbkdwm`, run the supplied verification scripts, and update the
-  deployment record immediately.
-- [!] **B3 Close confirmed production deployment gaps.** Depends on B1 and successful dev
-  verification. Obtain explicit owner approval for production items that are recorded as pending
-  approval, apply them to `clbphruocsqsmklmrloq` in dependency order, and verify. `0165` must be
-  present before deploying signup-code application changes. Owner approval and live access needed.
+  migrations while gathering the matrix. Completed: 2026-11-19 by Codex current chat. Live catalog
+  checks, supplied read-only verifiers and `supabase/apply/deployment_matrix_readonly.sql` show that
+  production has every audited item. Dev has every audited item except `0156` and `0159`. Both
+  environments have `0117`, `0119`, `0120`, `0163`, `0165`, and the Smart Access schema/function
+  chain through `0168`; later migrations supersede some earlier function bodies. The old `0160` and
+  `0161` verifiers each have one brittle source-text check that fails after `0167`, while their
+  functions, triggers, privileges and current guard semantics are present. No SQL was applied.
+- [ ] **B2 Close confirmed dev deployment gaps.** Depends on B1. Apply only missing dev scripts
+  `0156` and `0159`, in that order, to `pgedlnxuuelmtpmbkdwm`; run the supplied verification
+  scripts and update the deployment record immediately.
+- [x] **B3 Close confirmed production deployment gaps.** B1 found no missing production item in
+  the audited scope: `0117`, `0119`, `0120`, `0156`, `0159`, `0163`, `0165` and the Smart Access
+  chain through `0168` are present. No production SQL was needed or applied.
 
 ### Lane C — correct existing customer-facing behavior before new modules
 
@@ -6202,9 +6207,8 @@ longer share state.
   `membership_expiry`/`membership_expired` created today (branch tz) in a live status.
 - The banner reads "Auto WhatsApp is on" only when connected + master switch + either reminder switch.
 - Deleted web-only files: `ReminderTracker`, `ReminderTimelineSheet`, `web-tracking.ts`, `tracking-labels.ts`.
-- Migration `0120` applied to **dev** and `supabase/apply/0120_verify.sql` read 8/8 PASS. **Prod is not
-  applied** and needs `0117` first (`app.can_track_expiry`). Until it lands, the page loads but "Reminder
-  sent" is not saved.
+- Migration `0120` is applied to **dev and production**; the read-only audit on 2026-11-19 returned
+  8/8 PASS in each. `0117` is also present in both environments.
 - Verified by `tsc` and `eslint` only; the page has not been clicked through in a signed-in browser.
 
 ### Vercel Fluid Active CPU audit (2026-10-21, no migration)
