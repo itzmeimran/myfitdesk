@@ -107,7 +107,7 @@ Migration `0116_mobile_background_push.sql` is assigned to the Android device re
 
 Shared admin migration `1027_gym_deletion_lifecycle.sql` owns gym isolation, the 3–7 day recovery deadline and automatic cleanup. Do not allocate a competing web migration. Owner requests default to 7 days. Existing requests are not automatically enrolled. Web recovery uses `restore_gym_deletion()` and respects the server-side deadline.
 
-The user confirmed on 2026-10-01 that MyFitDesk / FitDeskApp changes must be pushed to `dev`; never push anything to `main` unless the user explicitly changes this rule. The separate AdminMyFitdesk repository may receive changes directly on `main`. Verify the repository and destination branch before every push.
+The user confirmed on 2026-11-19 that completed work must be committed locally but must not be pushed unless the user explicitly asks for a push. An instruction to implement, finish, commit, continue or move to the next task is not push authorization. When a push is explicitly requested, MyFitDesk / FitDeskApp changes go only to `dev`; never push anything to `main` unless the user explicitly changes this rule. The separate AdminMyFitdesk repository may receive explicitly requested pushes directly on `main`. Verify the repository and destination branch before every requested push.
 
 ## Expired subscription write guard
 

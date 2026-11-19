@@ -20,8 +20,10 @@ parallel without silently editing the same area or treating an old historical no
 - Before claiming, run `git status --short --branch` and inspect the relevant diff. The shared
   working tree already contains unfinished work; never overwrite, reset, reformat or fold another
   chat's changes into an unrelated task.
-- Keep each task in its stated lane and commit it separately. FitDeskApp changes go to `dev` only;
-  never push `main`. Verify the repository and destination immediately before every push.
+- Keep each task in its stated lane and commit it separately. Do not push unless the owner explicitly
+  asks for a push; finishing, committing, continuing or starting the next task is not push approval.
+  When explicitly requested, FitDeskApp pushes go to `dev` only, never `main`. Verify the repository
+  and destination immediately before every requested push.
 - On completion, change the task to `[x]` and add the commit, verification performed, deployment
   state and any follow-up. If blocked, use `[!]` and state the exact owner action or external
   dependency. Do not claim remote deployment or hardware acceptance from code inspection.
