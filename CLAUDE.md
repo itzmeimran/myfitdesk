@@ -73,6 +73,7 @@ parallel without silently editing the same area or treating an old historical no
   chain through `0168`; later migrations supersede some earlier function bodies. The old `0160` and
   `0161` verifiers each have one brittle source-text check that fails after `0167`, while their
   functions, triggers, privileges and current guard semantics are present. No SQL was applied.
+  Deployment records and the reusable audit query were committed in `ef8b535`.
 - [ ] **B2 Close confirmed dev deployment gaps.** Depends on B1. Apply only missing dev scripts
   `0156` and `0159`, in that order, to `pgedlnxuuelmtpmbkdwm`; run the supplied verification
   scripts and update the deployment record immediately.
