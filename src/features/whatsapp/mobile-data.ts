@@ -2,7 +2,13 @@ import "server-only";
 import { createClient } from "@/core/db/server-client";
 import { loadOverviewData } from "./overview-data";
 import { buildOverviewPresentation } from "./overview-presentation";
-import { getWhatsAppIntegrationSummary, countReminderFailuresSince, getLastAutoReceiptAt } from "./queries";
+import {
+  getWhatsAppIntegrationSummary,
+  countReminderFailuresSince,
+  getLastAutoReceiptAt,
+  getInvoiceAutomationEnabled,
+  getLastAutoInvoiceAt,
+} from "./queries";
 import { getWhatsAppCreditRates } from "./credits";
 import { resolveAutoNotificationState } from "./auto-notifications";
 import { automationStatusLabel } from "./status-labels";
@@ -21,14 +27,17 @@ export async function loadMobileWhatsAppAutomations(organizationId: string) {
     getWhatsAppIntegrationSummary(client, organizationId), getWhatsAppCreditRates(client),
     resolveAutoNotificationState(client, organizationId),
   ]);
-  const [failures, lastReceiptAt] = await Promise.all([
+  const [failures, lastReceiptAt, invoiceEnabled, lastInvoiceAt] = await Promise.all([
     countReminderFailuresSince(client, organizationId, integration?.lastReminderScanAt ?? null),
     getLastAutoReceiptAt(client, organizationId),
+    getInvoiceAutomationEnabled(client, organizationId),
+    getLastAutoInvoiceAt(client, organizationId),
   ]);
   const receiptTemplate = findManagedMappingForInternalKey("payment_success")?.metaTemplateName ?? WHATSAPP_TEMPLATES.payment_success.name;
   return {
     integration, rates, automation: automationStatusLabel(autoState),
     receiptActive: autoState.enabled && autoState.receiptsEnabled, failures, lastReceiptAt, receiptTemplate,
+    invoiceEnabled, invoiceActive: autoState.enabled && invoiceEnabled, lastInvoiceAt,
     expiryTemplate: WHATSAPP_TEMPLATES.membership_expiry.name,
     expiredTemplate: WHATSAPP_TEMPLATES.membership_expired.name,
     nextScan: integration?.expiryReminderEnabled || integration?.expiredReminderEnabled
