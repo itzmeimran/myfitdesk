@@ -1,11 +1,11 @@
 # Smart Access (eSSL biometric integration)
 
-## Authoritative deployment state — 19 Nov 2026
+## Authoritative deployment state — updated 20 Nov 2026
 
 A read-only live-catalog audit supersedes the older deployment statements retained in the dated
 handoffs below. Dev and production both contain the Smart Access schema/function chain from `0121`
-through `0155`, plus `0157`, `0160`–`0163`, and `0166`–`0168`. Production contains `0156`; dev does
-not. The application-state checks included the active `0154` inventory-refresh cron, current staff
+through `0155`, plus `0156`, `0157`, `0160`–`0163`, and `0166`–`0168`. The application-state
+checks included the active `0154` inventory-refresh cron, current staff
 enrollment/removal helpers after `0167` replaced the insert guard, Realtime publications and current
 function privileges. Re-run `supabase/apply/deployment_matrix_readonly.sql` with the explicit project
 reference for the current matrix. This proves database deployment only; dated physical-device

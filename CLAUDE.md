@@ -76,9 +76,13 @@ parallel without silently editing the same area or treating an old historical no
   `0161` verifiers each have one brittle source-text check that fails after `0167`, while their
   functions, triggers, privileges and current guard semantics are present. No SQL was applied.
   Deployment records and the reusable audit query were committed in `ef8b535`.
-- [ ] **B2 Close confirmed dev deployment gaps.** Depends on B1. Apply only missing dev scripts
-  `0156` and `0159`, in that order, to `pgedlnxuuelmtpmbkdwm`; run the supplied verification
-  scripts and update the deployment record immediately.
+- [x] **B2 Close confirmed dev deployment gaps.** Applied `0156` and `0159`, in that order, to
+  dev `pgedlnxuuelmtpmbkdwm` on 2026-11-20. `0156_verify.sql` passed 5/5, `0159_verify.sql`
+  passed 2/2, and the full read-only deployment matrix returned PASS for every row. The older
+  `0133_verify.sql` still has one stale member-only hand-back source check after staff enrollment
+  generalized that path; its six relay security checks pass, and the new focused `0156` verifier
+  covers the replaced admission function. Security advisors were run and reported the existing
+  project-wide warning backlog; the focused verifier confirms `0156` remains service-role only.
 - [x] **B3 Close confirmed production deployment gaps.** B1 found no missing production item in
   the audited scope: `0117`, `0119`, `0120`, `0156`, `0159`, `0163`, `0165` and the Smart Access
   chain through `0168` are present. No production SQL was needed or applied.
@@ -174,9 +178,9 @@ parallel without silently editing the same area or treating an old historical no
 - [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
   consent, exclusions, scheduling and delivery evidence are reliable.
 
-Recommended immediate milestone: complete B1. After that, C1–C3 can proceed in
-parallel with D1 and the owner-only setup tasks, provided each chat claims a distinct task and
-respects the dependencies above.
+Recommended immediate milestone: start C1. C2–C3 can proceed in parallel with D1 and the
+owner-only setup tasks, provided each chat claims a distinct task and respects the dependencies
+above.
 
 **Picking the audit work back up? Start with [AUDIT-HANDOFF.md](AUDIT-HANDOFF.md)** — where things stand,
 what to do next and in what order, what needs the owner rather than code, and the traps this
