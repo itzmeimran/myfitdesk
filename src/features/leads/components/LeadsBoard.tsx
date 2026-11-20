@@ -1,17 +1,28 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import type { LeadRow, LeadStatus, LeadSummary } from "../queries";
+import { usePathname, useSearchParams } from "next/navigation";
+import {
+  LEADS_PAGE_SIZES,
+  type LeadSourceFilter,
+  type LeadStatusFilter,
+} from "../board-filters";
+import {
+  type LeadRow,
+  type LeadStatus,
+  type LeadSummary,
+} from "../queries";
 import { LEAD_STATUS_LABEL, LEAD_SOURCE_LABEL } from "../labels";
-import { isFollowUpDue } from "../follow-up";
 import { KpiBand } from "@/components/KpiBand";
 import { Select } from "@/components/Select";
 import { EmptyState } from "@/components/EmptyState";
+import { useNavigationPending } from "@/components/NavigationPending";
+import { MembersPager } from "@/features/members/components/MembersPager";
 import { BreakdownChart } from "@/features/reports/components/BreakdownChart";
 import type { BreakdownSlice } from "@/features/reports/types";
 import { statusPillClass } from "@/core/ui/status-style";
-import { formatIsoDateForDisplay, todayIsoDate } from "@/core/dates/add-days";
+import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { SearchIcon, NextIcon, WarningIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 
@@ -51,6 +62,9 @@ function isOverdue(lead: LeadRow, todayIso: string): boolean {
 export function LeadsBoard({
   leads,
   summary,
+  filteredTotal,
+  page,
+  pageSize,
   staff,
   isOwnerOrStaff,
   branchSuffix,
@@ -60,20 +74,56 @@ export function LeadsBoard({
    * actually meant. This is what closes that gap: the same click now opens
    * the list already narrowed to exactly what the alert counted. */
   initialStatusFilter = "all",
+  initialSourceFilter = "all",
+  initialQuery = "",
+  todayIso,
 }: {
   leads: LeadRow[];
   summary: LeadSummary;
+  filteredTotal: number;
+  page: number;
+  pageSize: number;
   staff: { id: string; name: string }[];
   isOwnerOrStaff: boolean;
   branchSuffix: string;
-  initialStatusFilter?: LeadStatus | "all" | typeof DUE_FOLLOW_UP;
+  initialStatusFilter?: LeadStatusFilter;
+  initialSourceFilter?: LeadSourceFilter;
+  initialQuery?: string;
+  todayIso: string;
 }) {
-  const [statusFilter, setStatusFilter] = useState<LeadStatus | "all" | typeof DUE_FOLLOW_UP>(
-    initialStatusFilter,
-  );
-  const [sourceFilter, setSourceFilter] = useState<string>("all");
-  const [query, setQuery] = useState("");
-  const todayIso = todayIsoDate();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const { navigate, pendingHref } = useNavigationPending();
+  const [query, setQuery] = useState(initialQuery);
+  const statusFilter = initialStatusFilter;
+  const sourceFilter = initialSourceFilter;
+  const busy = pendingHref !== null && pendingHref.split("?")[0] === pathname;
+
+  function changeFilter(key: "status" | "source", value: string) {
+    const params = new URLSearchParams(searchParams.toString());
+    if (value === "all") params.delete(key);
+    else params.set(key, value);
+    params.set("page", "1");
+    navigate(`${pathname}?${params.toString()}`, { scroll: false });
+  }
+
+  useEffect(() => {
+    const timer = setTimeout(() => setQuery(initialQuery), 0);
+    return () => clearTimeout(timer);
+  }, [initialQuery]);
+
+  useEffect(() => {
+    if (query.trim() === initialQuery) return;
+    const timer = setTimeout(() => {
+      const params = new URLSearchParams(searchParams.toString());
+      const trimmed = query.trim().slice(0, 100);
+      if (trimmed) params.set("q", trimmed);
+      else params.delete("q");
+      params.set("page", "1");
+      navigate(`${pathname}?${params.toString()}`, { scroll: false });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [initialQuery, navigate, pathname, query, searchParams]);
 
   const staffNameById = useMemo(() => new Map(staff.map((s) => [s.id, s.name])), [staff]);
 
@@ -94,20 +144,6 @@ export function LeadsBoard({
     }));
   }, [summary.bySource]);
 
-  const visible = useMemo(() => {
-    let list = leads;
-    if (statusFilter === DUE_FOLLOW_UP) list = list.filter((l) => isFollowUpDue(l, todayIso));
-    else if (statusFilter !== "all") list = list.filter((l) => l.status === statusFilter);
-    if (sourceFilter !== "all") list = list.filter((l) => l.source === sourceFilter);
-    const trimmed = query.trim().toLowerCase();
-    if (trimmed) {
-      list = list.filter(
-        (l) => l.name.toLowerCase().includes(trimmed) || (l.phone_e164 ?? "").includes(trimmed),
-      );
-    }
-    return list;
-  }, [leads, statusFilter, sourceFilter, query, todayIso]);
-
   if (!isOwnerOrStaff) {
     return (
       <EmptyState title="Owner and staff only" body="Leads are visible to the gym owner and staff." />
@@ -115,10 +151,10 @@ export function LeadsBoard({
   }
 
   const emptyState = (() => {
-    if (leads.length === 0) {
+    if (summary.total === 0) {
       return { title: "No leads yet", body: "Add your first lead to start tracking potential members." };
     }
-    if (query.trim()) {
+    if (initialQuery) {
       return { title: "No leads match your search.", body: null };
     }
     if (sourceFilter !== "all") {
@@ -161,12 +197,13 @@ export function LeadsBoard({
         />
       ) : null}
 
-      <div className="flex flex-col gap-2.5 sm:flex-row">
+      <div className="flex flex-col gap-2.5 sm:flex-row" aria-busy={busy}>
         <label className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2.5 border-[1.5px] border-line px-3 transition-colors focus-within:border-ink">
           <SearchIcon size={ICON_SIZE.button} className="flex-shrink-0 text-mute" aria-hidden />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            aria-label="Search leads by name or phone"
             placeholder="Search leads by name or phone"
             className="min-h-[42px] w-full min-w-0 border-none bg-transparent text-[13px] text-ink outline-none placeholder:text-mute"
           />
@@ -174,24 +211,26 @@ export function LeadsBoard({
         <Select
           options={STATUS_OPTIONS}
           value={statusFilter}
-          onChange={(v) => setStatusFilter(v as LeadStatus | "all" | typeof DUE_FOLLOW_UP)}
+          disabled={busy}
+          onChange={(value) => changeFilter("status", value)}
           className="sm:w-[160px] sm:flex-shrink-0"
           aria-label="Filter by status"
         />
         <Select
           options={SOURCE_OPTIONS}
           value={sourceFilter}
-          onChange={setSourceFilter}
+          disabled={busy}
+          onChange={(value) => changeFilter("source", value)}
           className="sm:w-[170px] sm:flex-shrink-0"
           aria-label="Filter by source"
         />
       </div>
 
-      <div key={statusFilter + sourceFilter + query} className="fade-in flex flex-col gap-2.5">
-        {visible.length === 0 ? (
+      <div key={`${statusFilter}:${sourceFilter}:${initialQuery}:${page}`} className="fade-in flex flex-col gap-2.5" aria-busy={busy}>
+        {leads.length === 0 ? (
           <EmptyState title={emptyState.title} body={emptyState.body ?? undefined} />
         ) : (
-          visible.map((l) => {
+          leads.map((l) => {
             const overdue = isOverdue(l, todayIso);
             return (
               <Link
@@ -232,6 +271,14 @@ export function LeadsBoard({
           })
         )}
       </div>
+      <MembersPager
+        total={filteredTotal}
+        page={page}
+        pageSize={pageSize}
+        pageSizes={[...LEADS_PAGE_SIZES]}
+        unit="leads"
+        alwaysShow
+      />
     </div>
   );
 }

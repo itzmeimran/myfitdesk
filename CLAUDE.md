@@ -96,9 +96,13 @@ parallel without silently editing the same area or treating an old historical no
   not treated as a send attempt. No schema change or automatic-sending expansion was needed.
   The focused 16-case evidence test, ESLint and TypeScript all pass; the legacy system-audit test
   could not start under Node 22 because `@supabase/auth-js` hit an internal module-loader assertion.
-- [ ] **C2 Lead board pagination.** Replace the silent 500-lead ceiling with server pagination and
-  server-side filters plus correctly scoped aggregate counts. Verify with an older overdue lead and
-  enforce the shared expired-subscription mutation guard on any changed write path.
+- [x] **C2 Lead board pagination.** Migration `0170` replaces the 500-row browser fold with one
+  RLS-scoped server RPC: stable pagination, literal name/phone search, status/source filters, exact
+  filtered totals, and full-branch status/source aggregates. The Overview pipeline uses the same
+  uncapped aggregate. Applied to dev and prod on 2026-11-20; `0170_verify.sql` passed 6/6 on each.
+  A rolled-back dev probe inserted 501 matching leads and proved the older overdue row remained
+  reachable at offset 500 while the summary matched the full branch. No mutation path changed;
+  every existing lead write still calls the shared expired-subscription billing guard.
 - [ ] **C3 Marketing automation claims.** Align landing-page examples with implemented expiry,
   payment, welcome and invoice behavior. Birthday, absence, inbound agent and booking examples must
   remain labelled as future capability until they are actually connected.
@@ -181,7 +185,7 @@ parallel without silently editing the same area or treating an old historical no
 - [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
   consent, exclusions, scheduling and delivery evidence are reliable.
 
-Recommended immediate milestone: start C2. C3 can proceed in parallel with D1 and the
+Recommended immediate milestone: start C3. It can proceed in parallel with D1 and the
 owner-only setup tasks, provided each chat claims a distinct task and respects the dependencies
 above.
 
@@ -3827,6 +3831,10 @@ below were confirmed with the user before writing any code.
   "no member found, add one" detour already established — and only marks the lead `converted` (via
   `convertLead`) once that flow reports back a real `memberId`; the lead row is never deleted,
   matching the spec's own "do not delete the original lead information" rule.
+  Migration `0170` removes the former 500-row ceiling: search, status/source filters, pagination,
+  the filtered result count and branch-wide KPI/source aggregates now run together on the server.
+  Ordering is stable by `created_at desc, id desc`; Overview's pipeline totals reuse the same
+  uncapped aggregate. The page uses the shared `Select` controls and `MembersPager` pattern.
 - **Financial Reports integration** (Phase 7) — `FinancialReport` gained `product`
   (`ProductMetrics | null`, from `inventory_sales`), `expenses` (`ExpenseMetrics`, from `expenses`,
   with `operatingMinor` explicitly excluding whatever is categorised "Inventory Purchase" — Phase 7's

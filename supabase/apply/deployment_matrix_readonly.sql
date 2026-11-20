@@ -87,7 +87,22 @@ with definitions as (
     ('0168', 'plan-group access schedules',
       to_regclass('public.plan_group_access_windows') is not null
       and to_regprocedure('public.save_plan_group_access_schedule(uuid,text,integer,integer,jsonb)') is not null
-      and to_regprocedure('app.member_access_decision_at(uuid,timestamptz)') is not null)
+      and to_regprocedure('app.member_access_decision_at(uuid,timestamptz)') is not null),
+    ('0169', 'member attendance branch/date query index',
+      to_regclass('public.member_attendance_events_branch_ts_idx') is not null),
+    ('0170', 'Lead board server pagination and exact aggregates',
+      to_regprocedure('public.lead_board_page(uuid,uuid,text,text,text,date,integer,integer)') is not null
+      and to_regclass('public.leads_branch_created_idx') is not null
+      and has_function_privilege(
+        'authenticated',
+        'public.lead_board_page(uuid,uuid,text,text,text,date,integer,integer)',
+        'execute'
+      )
+      and not has_function_privilege(
+        'anon',
+        'public.lead_board_page(uuid,uuid,text,text,text,date,integer,integer)',
+        'execute'
+      ))
 )
 select serial, check_name, case when coalesce(applied, false) then 'PASS' else 'MISSING' end as result
 from checks

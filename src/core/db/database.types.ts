@@ -2568,6 +2568,20 @@ export type Database = {
     // empty — omitting them silently collapses every row type to `never`.
     Views: Record<string, never>;
     Functions: {
+      /** migration 0170 — one RLS-scoped page plus exact branch aggregates. */
+      lead_board_page: {
+        Args: {
+          p_organization_id: string;
+          p_branch_id: string;
+          p_status?: string | null;
+          p_source?: string | null;
+          p_search?: string | null;
+          p_today?: string;
+          p_page_size?: number;
+          p_offset?: number;
+        };
+        Returns: Json;
+      };
       smart_access_state: { Args: { p_org: string }; Returns: Record<string, unknown> };
       request_smart_access: { Args: { p_org: string; p_note?: string | null }; Returns: string };
       cancel_smart_access_request: { Args: { p_request_id: string }; Returns: undefined };

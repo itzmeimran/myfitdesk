@@ -2,7 +2,19 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { listLeads, summarizeLeads, type LeadStatus } from "@/features/leads/queries";
+import { todayIsoInTimeZone } from "@/core/membership/status";
+import {
+  DEFAULT_LEADS_PAGE_SIZE,
+  LEADS_PAGE_SIZES,
+  LEAD_SOURCE_FILTERS,
+  LEAD_STATUS_FILTERS,
+  type LeadSourceFilter,
+  type LeadStatusFilter,
+} from "@/features/leads/board-filters";
+import {
+  listLeadsPage,
+  type LeadBoardPage,
+} from "@/features/leads/queries";
 import { LeadsBoard } from "@/features/leads/components/LeadsBoard";
 import { AddLeadSheet } from "@/features/leads/components/AddLeadSheet";
 import { listActivePlans } from "@/features/subscriptions/queries";
@@ -11,38 +23,67 @@ import { listStaffDirectory } from "@/features/staff/queries";
 import { realName } from "@/core/text/display-name";
 import { PageHeader } from "@/components/PageHeader";
 
-const VALID_STATUS_FILTERS = new Set<string>([
-  "new",
-  "contacted",
-  "follow_up",
-  "trial",
-  "converted",
-  "lost",
-  "due_follow_up",
-]);
-
 export default async function LeadsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ branch?: string; status?: string }>;
+  searchParams: Promise<{
+    branch?: string;
+    status?: string;
+    source?: string;
+    q?: string;
+    page?: string;
+    pageSize?: string;
+  }>;
 }) {
   const sp = await searchParams;
   const ctx = await getSessionContext(resolveBranchParam(sp));
-  const initialStatusFilter = (
-    sp.status && VALID_STATUS_FILTERS.has(sp.status) ? sp.status : "all"
-  ) as LeadStatus | "all" | "due_follow_up";
+  const statusFilter: LeadStatusFilter = LEAD_STATUS_FILTERS.includes(sp.status as LeadStatusFilter)
+    ? (sp.status as LeadStatusFilter)
+    : "all";
+  const sourceFilter: LeadSourceFilter = LEAD_SOURCE_FILTERS.includes(sp.source as LeadSourceFilter)
+    ? (sp.source as LeadSourceFilter)
+    : "all";
+  const query = sp.q?.trim().slice(0, 100) ?? "";
+  const requestedPage = Math.max(1, Number.parseInt(sp.page ?? "1", 10) || 1);
+  const parsedPageSize = Number.parseInt(sp.pageSize ?? "", 10);
+  const pageSize = LEADS_PAGE_SIZES.includes(parsedPageSize as (typeof LEADS_PAGE_SIZES)[number])
+    ? parsedPageSize
+    : DEFAULT_LEADS_PAGE_SIZE;
 
   if (!ctx.currentBranch) {
     return <div className="px-4 py-10 text-center text-sm text-mute">No branch to list leads for yet.</div>;
   }
 
   const isOwnerOrStaff = ctx.role === "owner" || ctx.role === "staff";
+  const todayIso = todayIsoInTimeZone(ctx.currentBranch.timezone);
   const supabase = await createClient();
-  const [leads, plans, staffDirectory] = await withTransientRetry(
+  const emptyLeadPage: LeadBoardPage = {
+    leads: [],
+    summary: {
+      total: 0,
+      byStatus: { new: 0, contacted: 0, follow_up: 0, trial: 0, converted: 0, lost: 0 },
+      conversionRate: 0,
+      bySource: [],
+    },
+    filteredTotal: 0,
+    page: 1,
+    pageSize,
+    totalPages: 1,
+  };
+  const [leadPage, plans, staffDirectory] = await withTransientRetry(
     supabase,
     (client) =>
       Promise.all([
-        isOwnerOrStaff ? listLeads(client, ctx.organization.id, ctx.currentBranch!.id) : Promise.resolve([]),
+        isOwnerOrStaff
+          ? listLeadsPage(client, ctx.organization.id, ctx.currentBranch!.id, {
+              status: statusFilter,
+              source: sourceFilter,
+              query,
+              todayIso,
+              page: requestedPage,
+              pageSize,
+            })
+          : Promise.resolve(emptyLeadPage),
         listActivePlans(client, ctx.organization.id, ctx.currentBranch!.gym_id),
         listStaffDirectory(client, ctx.organization.id),
       ]),
@@ -64,12 +105,18 @@ export default async function LeadsPage({
         actions={isOwnerOrStaff ? <AddLeadSheet plans={plansForForm} staff={staff} label="Add a lead" variant="primary" /> : null}
       />
       <LeadsBoard
-        leads={leads}
-        summary={summarizeLeads(leads)}
+        leads={leadPage.leads}
+        summary={leadPage.summary}
+        filteredTotal={leadPage.filteredTotal}
+        page={leadPage.page}
+        pageSize={leadPage.pageSize}
         staff={staff}
         isOwnerOrStaff={isOwnerOrStaff}
         branchSuffix={branchSuffix}
-        initialStatusFilter={initialStatusFilter}
+        initialStatusFilter={statusFilter}
+        initialSourceFilter={sourceFilter}
+        initialQuery={query}
+        todayIso={todayIso}
       />
     </div>
   );

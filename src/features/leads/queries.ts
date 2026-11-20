@@ -1,27 +1,131 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
+import {
+  DEFAULT_LEADS_PAGE_SIZE,
+  LEADS_PAGE_SIZES,
+  LEAD_SOURCE_FILTERS,
+  type LeadSourceFilter,
+  type LeadStatusFilter,
+} from "./board-filters";
 
 export type LeadRow = Database["public"]["Tables"]["leads"]["Row"];
 export type LeadStatus = LeadRow["status"];
 export type LeadSource = LeadRow["source"];
 export type LeadActivityRow = Database["public"]["Tables"]["lead_activities"]["Row"];
 
-export async function listLeads(
+export type LeadBoardPage = {
+  leads: LeadRow[];
+  summary: LeadSummary;
+  filteredTotal: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+};
+
+type LeadBoardPayload = {
+  rows?: unknown;
+  filteredTotal?: unknown;
+  pageSize?: unknown;
+  offset?: unknown;
+  summary?: unknown;
+};
+
+function finiteCount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
+}
+
+function summaryFromPayload(value: unknown): LeadSummary {
+  const raw = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const rawStatuses = raw.byStatus && typeof raw.byStatus === "object"
+    ? (raw.byStatus as Record<string, unknown>)
+    : {};
+  const byStatus: Record<LeadStatus, number> = {
+    new: finiteCount(rawStatuses.new),
+    contacted: finiteCount(rawStatuses.contacted),
+    follow_up: finiteCount(rawStatuses.follow_up),
+    trial: finiteCount(rawStatuses.trial),
+    converted: finiteCount(rawStatuses.converted),
+    lost: finiteCount(rawStatuses.lost),
+  };
+  const validSources = new Set<LeadSource>(LEAD_SOURCE_FILTERS.filter((source): source is LeadSource => source !== "all"));
+  const bySource = Array.isArray(raw.bySource)
+    ? raw.bySource.flatMap((entry) => {
+        if (!entry || typeof entry !== "object") return [];
+        const item = entry as Record<string, unknown>;
+        if (typeof item.source !== "string" || !validSources.has(item.source as LeadSource)) return [];
+        const total = finiteCount(item.total);
+        const converted = finiteCount(item.converted);
+        return [{
+          source: item.source as LeadSource,
+          total,
+          converted,
+          conversionRate: total > 0 ? Math.round((converted / total) * 100) : 0,
+        }];
+      })
+    : [];
+  const total = finiteCount(raw.total);
+
+  return {
+    total,
+    byStatus,
+    conversionRate: total > 0 ? Math.round((byStatus.converted / total) * 100) : 0,
+    bySource,
+  };
+}
+
+/**
+ * One server-filtered lead page plus exact counts from migration 0170.
+ * The function is SECURITY INVOKER, so the existing branch and owner/staff
+ * RLS policy still decides which rows the signed-in caller may see.
+ */
+export async function listLeadsPage(
   supabase: SupabaseClient<Database>,
   organizationId: string,
   branchId: string,
-): Promise<LeadRow[]> {
-  const { data, error } = await supabase
-    .from("leads")
-    .select("*")
-    .eq("organization_id", organizationId)
-    .eq("branch_id", branchId)
-    .order("created_at", { ascending: false })
-    .limit(500);
+  filters: {
+    status: LeadStatusFilter;
+    source: LeadSourceFilter;
+    query: string;
+    todayIso: string;
+    page: number;
+    pageSize: number;
+  },
+): Promise<LeadBoardPage> {
+  const requestedPage = Number.isSafeInteger(filters.page)
+    ? Math.min(Math.max(1, Math.trunc(filters.page)), 1_000_000)
+    : 1;
+  const requestedPageSize = LEADS_PAGE_SIZES.includes(filters.pageSize as (typeof LEADS_PAGE_SIZES)[number])
+    ? filters.pageSize
+    : DEFAULT_LEADS_PAGE_SIZE;
+  const { data, error } = await supabase.rpc("lead_board_page", {
+    p_organization_id: organizationId,
+    p_branch_id: branchId,
+    p_status: filters.status === "all" ? null : filters.status,
+    p_source: filters.source === "all" ? null : filters.source,
+    p_search: filters.query.trim().slice(0, 100) || null,
+    p_today: filters.todayIso,
+    p_page_size: requestedPageSize,
+    p_offset: (requestedPage - 1) * requestedPageSize,
+  });
 
   if (error) throw new Error(`Failed to load leads: ${error.message}`);
-  return data ?? [];
+  const payload = data && typeof data === "object" && !Array.isArray(data)
+    ? (data as LeadBoardPayload)
+    : {};
+  const filteredTotal = finiteCount(payload.filteredTotal);
+  const pageSize = finiteCount(payload.pageSize) || requestedPageSize;
+  const offset = finiteCount(payload.offset);
+  const totalPages = Math.max(1, Math.ceil(filteredTotal / pageSize));
+
+  return {
+    leads: Array.isArray(payload.rows) ? (payload.rows as LeadRow[]) : [],
+    summary: summaryFromPayload(payload.summary),
+    filteredTotal,
+    page: Math.floor(offset / pageSize) + 1,
+    pageSize,
+    totalPages,
+  };
 }
 
 /**
@@ -230,38 +334,25 @@ export const EMPTY_LEADS_PIPELINE: LeadsPipelineSnapshot = {
 };
 
 /**
- * Overview's "Leads pipeline" card — a status-only projection (no name,
- * phone, source, notes — none of it is needed for a count), so this stays
- * cheap even for a branch with a large pipeline. Capped at 1000, a generous
- * margin over `listLeads`'s own 500-row bound for the full board.
+ * Overview's "Leads pipeline" card uses the same exact branch aggregates as
+ * the board. Asking for one row keeps the payload small; no lead-count cap is
+ * involved.
  */
 export async function getLeadsPipelineSnapshot(
   supabase: SupabaseClient<Database>,
   organizationId: string,
   branchId: string,
 ): Promise<LeadsPipelineSnapshot> {
-  const { data, error } = await supabase
-    .from("leads")
-    .select("status")
-    .eq("organization_id", organizationId)
-    .eq("branch_id", branchId)
-    .limit(1000);
-
-  if (error || !data) return EMPTY_LEADS_PIPELINE;
-
-  const counts: Record<LeadStatus, number> = {
-    new: 0,
-    contacted: 0,
-    follow_up: 0,
-    trial: 0,
-    converted: 0,
-    lost: 0,
-  };
-  for (const row of data) counts[row.status] += 1;
-
+  const { data, error } = await supabase.rpc("lead_board_page", {
+    p_organization_id: organizationId,
+    p_branch_id: branchId,
+    p_page_size: 1,
+    p_offset: 0,
+  });
+  if (error || !data || typeof data !== "object" || Array.isArray(data)) return EMPTY_LEADS_PIPELINE;
+  const summary = summaryFromPayload((data as LeadBoardPayload).summary);
+  const counts = summary.byStatus;
   const active = counts.new + counts.contacted + counts.follow_up + counts.trial;
-  const total = data.length;
-  const conversionRate = total > 0 ? Math.round((counts.converted / total) * 100) : 0;
 
   return {
     new: counts.new,
@@ -271,7 +362,7 @@ export async function getLeadsPipelineSnapshot(
     converted: counts.converted,
     lost: counts.lost,
     active,
-    conversionRate,
+    conversionRate: summary.conversionRate,
   };
 }
 
@@ -281,40 +372,3 @@ export type LeadSummary = {
   conversionRate: number;
   bySource: { source: LeadSource; total: number; converted: number; conversionRate: number }[];
 };
-
-/** Summary metrics + per-source performance, folded out of the same bounded
- * list the board already loads — no separate aggregate query needed at this
- * data size (Phase 12's own bar: don't add a query the in-memory fold
- * already answers). */
-export function summarizeLeads(leads: LeadRow[]): LeadSummary {
-  const byStatus: Record<LeadStatus, number> = {
-    new: 0,
-    contacted: 0,
-    follow_up: 0,
-    trial: 0,
-    converted: 0,
-    lost: 0,
-  };
-  const sourceMap = new Map<LeadSource, { total: number; converted: number }>();
-
-  for (const lead of leads) {
-    byStatus[lead.status] += 1;
-    const entry = sourceMap.get(lead.source) ?? { total: 0, converted: 0 };
-    entry.total += 1;
-    if (lead.status === "converted") entry.converted += 1;
-    sourceMap.set(lead.source, entry);
-  }
-
-  const total = leads.length;
-  const conversionRate = total > 0 ? Math.round((byStatus.converted / total) * 100) : 0;
-  const bySource = [...sourceMap.entries()]
-    .map(([source, v]) => ({
-      source,
-      total: v.total,
-      converted: v.converted,
-      conversionRate: v.total > 0 ? Math.round((v.converted / v.total) * 100) : 0,
-    }))
-    .sort((a, b) => b.total - a.total);
-
-  return { total, byStatus, conversionRate, bySource };
-}
