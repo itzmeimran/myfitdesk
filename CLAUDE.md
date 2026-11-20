@@ -89,10 +89,13 @@ parallel without silently editing the same area or treating an old historical no
 
 ### Lane C — correct existing customer-facing behavior before new modules
 
-- [ ] **C1 Expiry Watch evidence semantics.** Stop treating opening a WhatsApp chat as proof that a
-  message was sent. Preserve the deliberately simple page while clearly separating Opened,
-  Queued, Sent, Delivered and Failed using available evidence. Do not enable or expand automatic
-  sending. Review migration `0120` state through B1 before adding schema work.
+- [x] **C1 Expiry Watch evidence semantics.** Opening a prefilled WhatsApp chat now records only
+  **WhatsApp opened**; it no longer claims that the reminder was sent. The simple list separately
+  shows Queued, Sent, Delivered and Failed from `expiry_reminders` and `whatsapp_messages`, with
+  the latest recorded reminder day used for members outside today's action window. `skipped` is
+  not treated as a send attempt. No schema change or automatic-sending expansion was needed.
+  The focused 16-case evidence test, ESLint and TypeScript all pass; the legacy system-audit test
+  could not start under Node 22 because `@supabase/auth-js` hit an internal module-loader assertion.
 - [ ] **C2 Lead board pagination.** Replace the silent 500-lead ceiling with server pagination and
   server-side filters plus correctly scoped aggregate counts. Verify with an older overdue lead and
   enforce the shared expired-subscription mutation guard on any changed write path.
@@ -178,7 +181,7 @@ parallel without silently editing the same area or treating an old historical no
 - [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
   consent, exclusions, scheduling and delivery evidence are reliable.
 
-Recommended immediate milestone: start C1. C2–C3 can proceed in parallel with D1 and the
+Recommended immediate milestone: start C2. C3 can proceed in parallel with D1 and the
 owner-only setup tasks, provided each chat claims a distinct task and respects the dependencies
 above.
 
@@ -6196,27 +6199,29 @@ after onboarding.
 ### Expiry Watch simplified to a daily-reset reminder list (migration `0120`)
 
 The web `/dashboard/expiry-watch` page is now the plain list the owner asked for: three groups
-(Today · Expires today, Expired · last 30 days, Expiring · next 7 days), each member showing
-"Not sent yet" / "Reminder sent", and a full-width **Send WhatsApp reminder** button. The 0117 stage
+(Today · Expires today, Expired · last 30 days, Expiring · next 7 days), each member showing the
+available reminder evidence and a full-width **Open WhatsApp reminder** button. The 0117 stage
 tracker UI (tabs, filters, History sheet, schedule settings) was removed from the web; Android still
 reads the 0117 tables and its actions (`tracking-actions.ts`) are untouched, so the two screens no
 longer share state.
 
 - **The button always opens the member's WhatsApp chat** with the existing wording from `message.ts`
   (`buildExpiringMessage` / `buildExpiredMessage`), regardless of credits or automation switches
-  (owner decision). It marks the row "Reminder sent" at once on tap (owner decision), and a failed
-  save un-marks it with a toast.
+  (owner decision). It records and displays **WhatsApp opened**, which is follow-up evidence but
+  not proof that the operator pressed Send; a failed save removes that state and shows a toast.
 - **Daily reset**: `expiry_watch_contacts` is unique on `(subscription_id, contact_date)` with the date
-  in the branch's own timezone, so a member shows "Not sent yet" again the next day. The button shows
-  from 7 days before expiry until 1 day after (`remindWindowOpen`, `board.ts`); older expired members
-  show only "Reminder sent" (any reminder ever) or "No reminder sent".
-- **"Sent today" also counts automatic messages**: a `whatsapp_messages` row with `template_key`
-  `membership_expiry`/`membership_expired` created today (branch tz) in a live status.
+  in the branch's own timezone, so opening evidence resets the next day. The button shows from 7 days
+  before expiry until 1 day after (`remindWindowOpen`, `board.ts`); older expired members show the
+  strongest evidence on the latest recorded reminder day or "No reminder sent".
+- **Message evidence stays distinct**: `expiry_reminders` and membership expiry rows in
+  `whatsapp_messages` provide Queued, Sent, Delivered or Failed. `processing`/`accepted` count as
+  Queued, `read` counts as Delivered, and `skipped` is not treated as a send attempt.
 - The banner reads "Auto WhatsApp is on" only when connected + master switch + either reminder switch.
 - Deleted web-only files: `ReminderTracker`, `ReminderTimelineSheet`, `web-tracking.ts`, `tracking-labels.ts`.
 - Migration `0120` is applied to **dev and production**; the read-only audit on 2026-11-19 returned
   8/8 PASS in each. `0117` is also present in both environments.
-- Verified by `tsc` and `eslint` only; the page has not been clicked through in a signed-in browser.
+- C1 is verified by the focused 16-case evidence test, `tsc` and ESLint; the page has not been
+  clicked through in a signed-in browser.
 
 ### Vercel Fluid Active CPU audit (2026-10-21, no migration)
 

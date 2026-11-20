@@ -5,16 +5,23 @@ import { isMissingTableError } from "@/core/db/missing-table";
 import { todayIsoInTimeZone } from "@/core/membership/status";
 import { zonedDayIso } from "@/core/dates/timezone";
 import { listExpiryWatchMembers, type ExpiryWatchMember } from "./queries";
+import {
+  summarizeExpiryReminderEvidence,
+  trackedReminderStatusToEvidence,
+  whatsappStatusToExpiryEvidence,
+  type ExpiryReminderEvidence,
+  type ExpiryReminderEvidenceEvent,
+} from "./evidence";
 
 /** Members stop getting a reminder button once they are this many days past expiry. */
 export const REMINDER_GRACE_DAYS_AFTER_EXPIRY = 1;
 
 export type ExpiryBoardMember = ExpiryWatchMember & {
-  /** A reminder (manual tap or automatic message) went out today. */
-  sentToday: boolean;
-  /** Any reminder was ever sent for this membership. */
-  everSent: boolean;
-  /** The "Send WhatsApp reminder" button applies to this member today. */
+  /** Strongest evidence attached to today's reminder lifecycle. */
+  todayEvidence: ExpiryReminderEvidence;
+  /** Strongest evidence on the latest recorded reminder day. */
+  everEvidence: ExpiryReminderEvidence;
+  /** The prefilled WhatsApp action applies to this member today. */
   canRemind: boolean;
 };
 
@@ -30,10 +37,9 @@ export function remindWindowOpen(daysFromToday: number): boolean {
 }
 
 /**
- * The three Expiry Watch lists with each member's reminder state. A reminder
- * counts as sent when a staff member tapped Send today (expiry_watch_contacts)
- * or when WhatsApp took an automatic message for the membership today. Because
- * "today" is part of the key, the state resets by itself every day.
+ * The three Expiry Watch lists with each member's reminder evidence. A contact
+ * row proves only that staff opened WhatsApp. Queue and delivery stages come
+ * from tracked reminders and whatsapp_messages. Today's state resets with the gym's day.
  */
 export async function loadExpiryBoard(
   supabase: SupabaseClient<Database>,
@@ -54,49 +60,81 @@ export async function loadExpiryBoard(
   const members = [...recentlyExpired, ...expiringSoon];
   const todayIso = todayIsoInTimeZone(timezone);
 
-  const sentToday = new Set<string>();
-  const everSent = new Set<string>();
+  const evidenceEvents: ExpiryReminderEvidenceEvent[] = [];
   const subscriptionIds = members.map((m) => m.subscriptionId);
 
   if (subscriptionIds.length > 0) {
     const client = supabase as unknown as SupabaseClient;
-    const [contacts, messages] = await Promise.all([
+    const [contacts, trackedReminders, messages] = await Promise.all([
       client
         .from("expiry_watch_contacts")
         .select("subscription_id, contact_date")
         .eq("organization_id", organizationId)
         .in("subscription_id", subscriptionIds),
       client
+        .from("expiry_reminders")
+        .select("subscription_id, scheduled_date, status")
+        .eq("organization_id", organizationId)
+        .eq("case_status", "active")
+        .in("subscription_id", subscriptionIds)
+        .in("status", ["manual_sent", "queued", "accepted", "sent", "delivered", "failed"]),
+      client
         .from("whatsapp_messages")
-        .select("subscription_id, created_at")
+        .select("subscription_id, status, created_at")
         .eq("organization_id", organizationId)
         .in("subscription_id", subscriptionIds)
-        .in("template_key", ["membership_expiry", "membership_expired"])
-        .in("status", ["queued", "processing", "sent", "delivered", "read"]),
+        .in("template_key", ["membership_expiry", "membership_expired", "membership_expired_today"])
+        .in("status", ["queued", "processing", "sent", "delivered", "read", "failed", "skipped"]),
     ]);
 
-    // A deployment without migration 0120 simply shows nothing as sent.
+    // A deployment without migration 0120 simply shows nothing as opened.
     if (contacts.error && !isMissingTableError(contacts.error)) {
       throw new Error(`Failed to load reminder status: ${contacts.error.message}`);
     }
     for (const row of contacts.data ?? []) {
-      everSent.add(row.subscription_id);
-      if (row.contact_date === todayIso) sentToday.add(row.subscription_id);
+      evidenceEvents.push({
+        subscriptionId: row.subscription_id,
+        evidence: "opened",
+        localDate: row.contact_date,
+      });
+    }
+    if (trackedReminders.error && !isMissingTableError(trackedReminders.error)) {
+      throw new Error(`Failed to load tracked reminder status: ${trackedReminders.error.message}`);
+    }
+    for (const row of trackedReminders.data ?? []) {
+      if (!row.subscription_id) continue;
+      const evidence = trackedReminderStatusToEvidence(row.status);
+      if (!evidence) continue;
+      evidenceEvents.push({
+        subscriptionId: row.subscription_id,
+        evidence,
+        localDate: row.scheduled_date,
+      });
     }
     for (const row of messages.data ?? []) {
       if (!row.subscription_id) continue;
-      everSent.add(row.subscription_id);
-      // The sending gym's calendar day, not the server's.
-      if (zonedDayIso(row.created_at, timezone) === todayIso) sentToday.add(row.subscription_id);
+      const evidence = whatsappStatusToExpiryEvidence(row.status);
+      if (!evidence) continue;
+      evidenceEvents.push({
+        subscriptionId: row.subscription_id,
+        evidence,
+        // Associate the lifecycle with the day the reminder was created.
+        localDate: zonedDayIso(row.created_at, timezone),
+      });
     }
   }
 
-  const decorate = (m: ExpiryWatchMember): ExpiryBoardMember => ({
-    ...m,
-    sentToday: sentToday.has(m.subscriptionId),
-    everSent: everSent.has(m.subscriptionId),
-    canRemind: remindWindowOpen(m.daysFromToday),
-  });
+  const evidenceBySubscription = summarizeExpiryReminderEvidence(evidenceEvents, todayIso);
+
+  const decorate = (m: ExpiryWatchMember): ExpiryBoardMember => {
+    const evidence = evidenceBySubscription.get(m.subscriptionId) ?? { today: "none" as const, ever: "none" as const };
+    return {
+      ...m,
+      todayEvidence: evidence.today,
+      everEvidence: evidence.ever,
+      canRemind: remindWindowOpen(m.daysFromToday),
+    };
+  };
 
   return {
     today: recentlyExpired.filter((m) => m.daysFromToday === 0).map(decorate),

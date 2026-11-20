@@ -67,7 +67,7 @@ export default async function ExpiryWatchPage({
             <span className="text-[11.5px] leading-snug text-mute">
               {autoOn
                 ? "Expired members get a message automatically."
-                : "Send each reminder yourself with the button below."}
+                : "Open each prefilled WhatsApp chat with the button below."}
             </span>
           </span>
         </div>

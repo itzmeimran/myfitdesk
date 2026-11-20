@@ -7,7 +7,8 @@ import { Button } from "@/components/Button";
 import { useToast } from "@/components/Toast";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { ConfirmIcon, SendIcon } from "@/core/ui/icons";
-import { markExpiryReminderSent } from "../actions";
+import { markExpiryReminderOpened } from "../actions";
+import { strongerExpiryReminderEvidence, type ExpiryReminderEvidence } from "../evidence";
 import { buildExpiredMessage, buildExpiringMessage, buildExpiryWatchWhatsAppLink, relativeDayLabel } from "../message";
 
 export type ExpiryRowMember = {
@@ -19,15 +20,14 @@ export type ExpiryRowMember = {
   planName: string | null;
   endDate: string;
   daysFromToday: number;
-  sentToday: boolean;
-  everSent: boolean;
+  todayEvidence: ExpiryReminderEvidence;
+  everEvidence: ExpiryReminderEvidence;
   canRemind: boolean;
 };
 
 /**
- * One member in the Expiry Watch list. "Send WhatsApp reminder" always opens
- * the member's WhatsApp chat with the reminder text filled in, then marks the
- * row "Reminder sent" until tomorrow.
+ * One member in the Expiry Watch list. The free action opens a prefilled chat;
+ * only persisted WhatsApp message rows may claim queue or delivery progress.
  */
 export function ExpiryMemberRow({
   member,
@@ -42,13 +42,12 @@ export function ExpiryMemberRow({
   showDetails: boolean;
 }) {
   const toast = useToast();
-  const [sentNow, setSentNow] = useState(false);
-  const sent = member.sentToday || sentNow;
+  const [openedNow, setOpenedNow] = useState(false);
   const name = member.name || "Unnamed member";
   const endDateLabel = formatIsoDateForDisplay(member.endDate);
 
-  function send() {
-    if (!member.phone || sent) return;
+  function openWhatsApp() {
+    if (!member.phone) return;
     const first = member.name || "there";
     const message =
       member.daysFromToday < 0
@@ -56,16 +55,20 @@ export function ExpiryMemberRow({
         : buildExpiringMessage(first, gymName, endDateLabel, member.daysFromToday);
     // Opened straight from the click so the browser doesn't block the tab.
     window.open(buildExpiryWatchWhatsAppLink(member.phone, message), "_blank", "noopener,noreferrer");
-    setSentNow(true);
-    void markExpiryReminderSent(member.subscriptionId).then((result) => {
+    setOpenedNow(true);
+    void markExpiryReminderOpened(member.subscriptionId).then((result) => {
       if (result.error) {
-        setSentNow(false);
+        setOpenedNow(false);
         toast.error(result.error);
       }
     });
   }
 
-  const status = sent ? "sent" : member.canRemind ? "pending" : member.everSent ? "sent" : "none";
+  const todayEvidence = openedNow
+    ? strongerExpiryReminderEvidence(member.todayEvidence, "opened")
+    : member.todayEvidence;
+  const evidence = todayEvidence !== "none" ? todayEvidence : member.canRemind ? "none" : member.everEvidence;
+  const sendInProgress = todayEvidence === "queued" || todayEvidence === "sent" || todayEvidence === "delivered";
 
   return (
     <div className="flex flex-col gap-3 py-3.5">
@@ -83,11 +86,23 @@ export function ExpiryMemberRow({
               <span className={member.daysFromToday <= 3 ? "text-accent" : undefined}>{relativeDayLabel(member.daysFromToday)}</span>
             </span>
           ) : null}
-          {status === "sent" ? (
+          {evidence === "delivered" ? (
             <span className="flex items-center gap-1 text-[11.5px] font-bold text-positive">
-              <ConfirmIcon size={12} aria-hidden /> Reminder sent
+              <ConfirmIcon size={12} aria-hidden /> Delivered
             </span>
-          ) : status === "pending" ? (
+          ) : evidence === "sent" ? (
+            <span className="flex items-center gap-1 text-[11.5px] font-bold text-positive">
+              <ConfirmIcon size={12} aria-hidden /> Sent
+            </span>
+          ) : evidence === "queued" ? (
+            <span className="flex items-center gap-1.5 text-[11.5px] font-bold text-accent">
+              <span aria-hidden className="inline-block h-1.5 w-1.5 bg-accent" /> Queued
+            </span>
+          ) : evidence === "opened" ? (
+            <span className="text-[11.5px] font-bold text-mute">WhatsApp opened</span>
+          ) : evidence === "failed" ? (
+            <span className="text-[11.5px] font-bold text-accent">Failed</span>
+          ) : member.canRemind ? (
             <span className="flex items-center gap-1.5 text-[11.5px] font-bold text-accent">
               <span aria-hidden className="inline-block h-1.5 w-1.5 bg-accent" /> Not sent yet
             </span>
@@ -97,10 +112,10 @@ export function ExpiryMemberRow({
         </span>
       </Link>
 
-      {!sent && member.canRemind ? (
+      {!sendInProgress && member.canRemind ? (
         member.phone ? (
-          <Button variant="primary" icon={SendIcon} fullWidth onClick={send}>
-            Send WhatsApp reminder
+          <Button variant="primary" icon={SendIcon} fullWidth onClick={openWhatsApp}>
+            {todayEvidence === "opened" ? "Open WhatsApp again" : "Open WhatsApp reminder"}
           </Button>
         ) : (
           <p className="text-[11.5px] text-mute">No phone number on file, so a reminder can&apos;t be sent.</p>

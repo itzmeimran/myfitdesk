@@ -27,8 +27,8 @@ export type SendExpiryWatchReminderResult = { error: string | null; ok?: boolean
  * link beside it — the deep link opens WhatsApp Web/app for a person to
  * type and send by hand, which leaves no trace this app can check later.
  * This is what makes "Sent" a real, persisted fact (see
- * listExpiryWatchMembers's whatsAppSent, keyed on subscription_id so it
- * resets automatically the moment the member renews onto a new term).
+ * Expiry Watch evidence is keyed on subscription_id, so it resets
+ * automatically the moment the member renews onto a new term.
  * Owner or staff — same role gate as the page itself.
  */
 export async function sendExpiryWatchReminder(
@@ -113,11 +113,11 @@ export async function sendExpiryWatchReminder(
 }
 
 /**
- * Records that staff tapped "Send WhatsApp reminder" for this membership today,
- * so its row reads "Reminder sent" until tomorrow. The date is the branch's
- * own calendar day, set here and never taken from the client.
+ * Records only that staff opened the prefilled WhatsApp chat. This is useful
+ * follow-up evidence, but it is not proof that the operator pressed Send.
+ * The date is the branch's calendar day and is never taken from the client.
  */
-export async function markExpiryReminderSent(subscriptionId: string): Promise<{ error: string | null }> {
+export async function markExpiryReminderOpened(subscriptionId: string): Promise<{ error: string | null }> {
   const ctx = await getSessionContext();
   const writeError = billingWriteError(ctx);
   if (writeError) return { error: writeError };
@@ -148,7 +148,7 @@ export async function markExpiryReminderSent(subscriptionId: string): Promise<{ 
       },
       { onConflict: "subscription_id,contact_date", ignoreDuplicates: true },
     );
-  if (error) return { error: "Couldn't save that the reminder was sent. Please try again." };
+  if (error) return { error: "Couldn't save that WhatsApp was opened. Please try again." };
 
   revalidatePath("/dashboard/expiry-watch");
   return { error: null };

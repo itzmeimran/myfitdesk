@@ -22,9 +22,6 @@ export type ExpiryWatchMember = {
   planName: string | null;
   endDate: string;
   daysFromToday: number;
-  /** Today's stage was explicitly confirmed manually or verified by WhatsApp.
-   * Earlier stages and API acceptance never complete today's stage. */
-  whatsAppSent: boolean;
 };
 
 export type ExpiryWatchLists = {
@@ -110,23 +107,6 @@ export async function listExpiryWatchMembers(
     }
   }
 
-  // Shared with Android: completion belongs to a scheduled date, not a term.
-  const currentSubscriptionIds = [...currentTermsByMember.values()].map((t) => t.id);
-  const sentSubscriptionIds = new Set<string>();
-  if (currentSubscriptionIds.length > 0) {
-    const { data: sentRows } = await (supabase as unknown as SupabaseClient)
-      .from("expiry_reminders")
-      .select("subscription_id")
-      .eq("organization_id", organizationId)
-      .in("subscription_id", currentSubscriptionIds)
-      .eq("scheduled_date",todayIso)
-      .eq("case_status","active")
-      .in("status", ["manual_sent", "sent", "delivered"]);
-    for (const r of sentRows ?? []) {
-      if (r.subscription_id) sentSubscriptionIds.add(r.subscription_id);
-    }
-  }
-
   for (const m of members) {
     const current = currentTermsByMember.get(m.id);
     if (!current) continue;
@@ -141,7 +121,6 @@ export async function listExpiryWatchMembers(
       planName: current.plan_name_snapshot,
       endDate: current.end_date,
       daysFromToday,
-      whatsAppSent: sentSubscriptionIds.has(current.id),
     };
 
     if (daysFromToday <= 0) {
