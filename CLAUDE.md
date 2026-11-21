@@ -103,9 +103,14 @@ parallel without silently editing the same area or treating an old historical no
   A rolled-back dev probe inserted 501 matching leads and proved the older overdue row remained
   reachable at offset 500 while the summary matched the full branch. No mutation path changed;
   every existing lead write still calls the shared expired-subscription billing guard.
-- [ ] **C3 Marketing automation claims.** Align landing-page examples with implemented expiry,
+- [x] **C3 Marketing automation claims.** Align landing-page examples with implemented expiry,
   payment, welcome and invoice behavior. Birthday, absence, inbound agent and booking examples must
-  remain labelled as future capability until they are actually connected.
+  remain labelled as future capability until they are actually connected. Completed 2026-11-21:
+  the live carousel now demonstrates only the connected expiry reminder, successful-payment receipt,
+  first-membership welcome and product-sale PDF invoice paths, with enabled/connected wording and no
+  invented renewal buttons or replies. Birthday messages, missed-workout follow-ups, an inbound reply
+  agent and booking automation are visibly marked `Future · Not connected yet`. Adjacent landing-page
+  copy no longer promises a WhatsApp low-stock alert or attributes renewals to broadcast delivery.
 - [ ] **C4 Current-status documentation pass.** After B1 and the above fixes, reconcile
   `WHATSAPP-INTEGRATION.md`, `SMART-ACCESS.md`, the acceptance checklist and this file. Remove or
   clearly label superseded checklist entries without erasing historical evidence.

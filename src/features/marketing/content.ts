@@ -71,12 +71,12 @@ export const FEATURES = [
   {
     title: "Billing & invoices",
     body: "Collect payments, issue GST invoices and see what is due before it is overdue.",
-    card: { head: "Invoice INV-0412", rows: [["Member", "Emily Carter"], ["Amount", "₹12,000 · GST incl."], ["Paid via", "UPI"]], foot: "Receipt sent on WhatsApp" },
+    card: { head: "Invoice INV-0412", rows: [["Member", "Emily Carter"], ["Amount", "₹12,000 · GST incl."], ["Paid via", "UPI"]], foot: "Automatic WhatsApp receipt available" },
   },
   {
     title: "WhatsApp Business",
-    body: "Renewal reminders, broadcasts and a shared inbox, sent from your gym's number.",
-    card: { head: "Broadcast", rows: [["Template", "Renewal reminder"], ["Sent to", "38 members"], ["Read", "31 of 38"]], foot: "6 renewals so far" },
+    body: "Renewal reminders, receipts, broadcasts and message history through your connected WhatsApp setup.",
+    card: { head: "Broadcast", rows: [["Template", "Renewal reminder"], ["Sent to", "38 members"], ["Read", "31 of 38"]], foot: "Delivery status tracked" },
   },
   {
     title: "Leads & sales",
@@ -86,7 +86,7 @@ export const FEATURES = [
   {
     title: "Inventory & expenses",
     body: "Sell supplements and merchandise, log expenses, and keep stock honest.",
-    card: { head: "Store", rows: [["Sold", "Whey Protein 1 kg"], ["Stock", "3 left"], ["Expense", "Electricity · ₹8,400"]], foot: "Low-stock alert sent" },
+    card: { head: "Store", rows: [["Sold", "Whey Protein 1 kg"], ["Stock", "3 left"], ["Expense", "Electricity · ₹8,400"]], foot: "Reorder level reached" },
   },
   {
     title: "Reports & branches",
@@ -174,7 +174,7 @@ export const INVENTORY_ITEMS: readonly DemoProduct[] = [
 export const SALE_ORDER = [1, 0, 4, 3, 1, 2] as const;
 export const INVENTORY_POINTS = [
   { title: "Bill at the desk", body: "Add products to a member's bill or sell to walk-ins. GST invoices are created for you." },
-  { title: "Low-stock alerts", body: "Set a minimum for each product and get a WhatsApp message before the shelf runs out." },
+  { title: "Low-stock alerts", body: "Set a minimum for each product and see what needs reordering before the shelf runs out." },
   { title: "Stock history", body: "Every sale, restock and adjustment is logged with who did it and when." },
 ] as const;
 
@@ -196,9 +196,10 @@ export const LEAD_COLUMNS = [
 /* -------------------------------- WhatsApp -------------------------------- */
 
 export const WHATSAPP_RULES = [
-  { title: "Renewal reminder", rule: "7 days before a plan ends", trigger: "Gold plan ends in 7 days", message: "Hi Emily, your Gold plan ends in 7 days. Renew now to keep your access.", reply: "Done, renewed just now.", kind: "expiry" },
-  { title: "Payment receipt", rule: "When a payment is recorded", trigger: "Payment received · ₹12,000", message: "Thanks Emily! Your payment is received. Receipt attached.", reply: null, kind: "receipt" },
-  { title: "Missed workouts", rule: "No check-in for 5 days", trigger: "No check-in for 5 days", message: "We have missed you, Emily. Your trainer has a 7 AM slot tomorrow. Shall we book it?", reply: "Yes please, book it.", kind: "plain" },
-  { title: "Birthday wish", rule: "On the member's birthday", trigger: "Birthday today", message: "Happy birthday, Emily! Enjoy a free personal training session this week.", reply: "Thank you so much!", kind: "plain" },
+  { title: "Expiry reminder", rule: "Before a plan ends", trigger: "Gold plan expires · 12 Apr 2027", message: "Hi Emily, your Gold plan at MyFitDesk Fitness expires on 12 Apr 2027. Please contact the gym for assistance.", kind: "expiry" },
+  { title: "Payment receipt", rule: "After a successful payment", trigger: "Payment received · ₹12,000", message: "Hi Emily, we've received your payment of ₹12,000 at MyFitDesk Fitness. Thank you!", kind: "receipt" },
+  { title: "Member welcome", rule: "After the first membership is confirmed", trigger: "First membership confirmed", message: "Hi Emily, welcome to MyFitDesk Fitness! Your Gold plan is confirmed through 12 Apr 2027.", kind: "welcome" },
+  { title: "Product invoice", rule: "After a product sale", trigger: "Sale completed · INV-0413", message: "Hi, your invoice INV-0413 is attached. Thank you for purchasing from MyFitDesk Fitness.", kind: "invoice" },
 ] as const;
 export const RECEIPT_ROWS = [["Member", "Emily Carter"], ["Plan", "Gold · 6 months"], ["Period", "12 Oct – 12 Apr"], ["Paid via", "UPI · 29 Oct"]] as const;
+export const WHATSAPP_FUTURE = ["Birthday messages", "Missed-workout follow-ups", "Inbound reply agent", "Booking automation"] as const;

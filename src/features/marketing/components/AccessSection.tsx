@@ -121,7 +121,7 @@ function Lifecycle() {
         <div className="flex items-start gap-2.5 border-t border-line pt-4 text-[13px] leading-relaxed text-mute2">
           <RefreshIcon size={16} className="mt-0.5 flex-none" aria-hidden />
           <span className="text-pretty">
-            Renewal restarts the cycle. If a plan lapses, the door stays locked and a renewal link goes out on WhatsApp.
+            Renewal restarts the cycle. If a plan lapses, the door stays locked and an expiry notice can go out on WhatsApp when automation is enabled.
           </span>
         </div>
       </div>

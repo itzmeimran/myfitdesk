@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { InsightIcon, PaperclipIcon } from "@/core/ui/icons";
-import { RECEIPT_ROWS, WHATSAPP_RULES } from "../content";
+import { RECEIPT_ROWS, WHATSAPP_FUTURE, WHATSAPP_RULES } from "../content";
 import { Reveal } from "./Reveal";
 import { Section, SectionIntro } from "./primitives";
 
@@ -16,12 +16,10 @@ const PHASE_MS = [350, 900, 1100, 2400, 2800] as const;
 export function WhatsAppSection() {
   const [ruleIndex, setRuleIndex] = useState(0);
   const [phase, setPhase] = useState(0);
-  const [sent, setSent] = useState(1284);
 
   useEffect(() => {
     const timer = setTimeout(() => {
       if (phase < 4) {
-        if (phase === 2) setSent((n) => n + 1);
         setPhase(phase + 1);
       } else {
         setPhase(0);
@@ -43,7 +41,7 @@ export function WhatsAppSection() {
             eyebrow="WhatsApp automation"
             titleId="wa-h"
             title="Messages that send themselves."
-            lead="Pick a trigger, write the message once. MyFitDesk sends it from your gym's WhatsApp number at the right moment."
+            lead="Connect WhatsApp and enable the automations you want. MyFitDesk sends approved messages when expiry, payment, first-membership and product-sale events occur."
             leadClassName="max-w-none"
           />
         </Reveal>
@@ -71,6 +69,15 @@ export function WhatsAppSection() {
               </button>
             );
           })}
+          <div className="border-t border-ink-rule py-4">
+            <div className="mb-2.5 flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.12em] text-mute3">
+              <span className="border border-ink-rule px-1.5 py-0.5 text-hi">Future</span>
+              Not connected yet
+            </div>
+            <p className="text-[13px] leading-relaxed text-mute3">
+              {WHATSAPP_FUTURE.join(" · ")}
+            </p>
+          </div>
         </Reveal>
       </div>
 
@@ -80,7 +87,7 @@ export function WhatsAppSection() {
             <span className="flex h-9 w-9 flex-none items-center justify-center bg-ink text-xs font-bold text-hi">EC</span>
             <div className="flex min-w-0 flex-1 flex-col gap-px">
               <span className="text-[14.5px] font-bold">Emily Carter</span>
-              <span className="text-xs text-mute2">From your gym&apos;s WhatsApp number</span>
+              <span className="text-xs text-mute2">Automated through MyFitDesk</span>
             </div>
             <span className="text-[11px] font-bold uppercase tracking-[0.1em] text-ok">Auto</span>
           </div>
@@ -106,30 +113,21 @@ export function WhatsAppSection() {
                 <div className="flex w-[min(300px,86%)] animate-[lp-rise_.4s_cubic-bezier(.2,.7,.2,1)_both] flex-col gap-2 self-end bg-ink px-2 pt-2 pb-2.5 text-paper">
                   {rule.kind === "receipt" ? <ReceiptCard /> : null}
                   {rule.kind === "expiry" ? <ExpiryCard /> : null}
+                  {rule.kind === "welcome" ? <WelcomeCard /> : null}
+                  {rule.kind === "invoice" ? <InvoiceCard /> : null}
                   <span className="px-1.5 text-sm leading-normal text-pretty">{rule.message}</span>
                   <span className={`self-end px-1.5 text-[11px] transition-colors duration-[400ms] ${read ? "text-hi" : "text-mute3"}`}>
                     7:00 AM · {read ? "Read" : "Delivered"}
                   </span>
                 </div>
-                {rule.kind === "expiry" && !read ? (
-                  <div className="grid w-[min(300px,86%)] animate-[lp-rise_.4s_ease-out_.25s_both] grid-cols-2 gap-1.5 self-end">
-                    <span className="flex min-h-9 items-center justify-center border border-line bg-white text-[13px] font-bold text-accent">Renew now</span>
-                    <span className="flex min-h-9 items-center justify-center border border-line bg-white text-[13px] font-bold">Call gym</span>
-                  </div>
-                ) : null}
               </>
             ) : null}
 
-            {read && rule.reply ? (
-              <div className="max-w-[75%] animate-[lp-rise_.4s_ease-out_both] self-start border border-line bg-white px-3.5 py-2.5 text-sm leading-normal">
-                {rule.reply}
-              </div>
-            ) : null}
           </div>
 
           <div className="flex justify-between gap-3 border-t border-line px-[18px] py-3 text-xs text-mute2">
-            <span>Sent automatically · no staff action</span>
-            <span className="tabular-nums">{sent.toLocaleString("en-IN")} sent this month</span>
+            <span>Sent automatically when enabled</span>
+            <span>Tracked in Message History</span>
           </div>
         </div>
       </Reveal>
@@ -161,8 +159,35 @@ function ReceiptCard() {
       </div>
       <div className="flex items-center gap-2 border-t border-line px-3 py-2 text-xs text-mute">
         <PaperclipIcon size={14} className="text-accent" aria-hidden />
-        Receipt-INV-0412.pdf · 84 KB
+        Receipt image · included with message
       </div>
+    </div>
+  );
+}
+
+function WelcomeCard() {
+  return (
+    <div className="flex flex-col gap-2 bg-white p-3 text-ink">
+      <span className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-accent">First membership confirmed</span>
+      <span className="font-display text-lg tracking-[-0.02em]">Welcome, Emily</span>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[12px]">
+        <span className="text-mute2">Member ID</span><span className="text-right font-medium">MFD-1042</span>
+        <span className="text-mute2">Plan</span><span className="text-right font-medium">Gold · 6 months</span>
+        <span className="text-mute2">Expires</span><span className="text-right font-medium">12 Apr 2027</span>
+      </div>
+    </div>
+  );
+}
+
+function InvoiceCard() {
+  return (
+    <div className="flex items-center gap-3 bg-white p-3 text-ink">
+      <span className="flex h-11 w-10 flex-none items-center justify-center bg-accent text-[10px] font-bold tracking-[0.08em] text-white">PDF</span>
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-[13px] font-bold">INV-0413.pdf</span>
+        <span className="text-[11.5px] text-mute2">Product-sale invoice</span>
+      </span>
+      <PaperclipIcon size={15} className="text-accent" aria-hidden />
     </div>
   );
 }
