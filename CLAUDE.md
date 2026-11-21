@@ -156,8 +156,14 @@ parallel without silently editing the same area or treating an old historical no
 - [!] **E2 First live end-to-end connection.** After E1, connect a real account, send a real
   approved template, observe status webhooks in the correct database, and perform signed-in web and
   Android checks. Record evidence without exposing recipient data or Meta IDs in owner UI.
-- [ ] **E3 Token-expiry monitoring.** Add an owner-appropriate warning/operational path for stored
-  `token_expires_at`; keep technical identifiers and webhook/worker internals out of owner screens.
+- [x] **E3 Token-expiry monitoring.** Completed locally 2026-11-21. The display-safe integration
+  summary now reads `token_expires_at`; own-number connections warn owners during the final 14 days
+  and show an expired/reconnect state instead of healthy. When E1's public Meta configuration is
+  available, Attention Needed links to the existing Embedded Signup flow so reconnection replaces
+  the token without changing history, credits or automation settings. Managed senders and missing
+  expiry dates are not assigned false warnings; technical IDs and worker/webhook details stay out
+  of the copy. The focused Overview suite passes 57/57, with focused ESLint and isolated source
+  TypeScript also passing. Live reconnection remains blocked on E1 and E2.
 - [!] **E4 Credits/refund operating decision.** Confirm the real credit purchase and cash-refund
   policy before replacing any free/testing top-up. Owner/commercial decision needed.
 

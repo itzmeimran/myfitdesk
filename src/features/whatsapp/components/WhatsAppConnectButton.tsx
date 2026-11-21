@@ -22,7 +22,7 @@ const SDK_LOAD_TIMEOUT_MS = 8000;
  * back a one-time `code`. Both are required before the server can do
  * anything, so the button stays disabled until the SDK has loaded.
  */
-export function WhatsAppConnectButton({ appId, configId }: { appId: string; configId: string }) {
+export function WhatsAppConnectButton({ appId, configId, label = "Connect WhatsApp" }: { appId: string; configId: string; label?: string }) {
   const router = useRouter();
   const [sdkReady, setSdkReady] = useState(false);
   const [pending, setPending] = useState(false);
@@ -138,7 +138,7 @@ export function WhatsAppConnectButton({ appId, configId }: { appId: string; conf
         pending={pending || !sdkReady}
         pendingLabel={pending ? "Connecting…" : "Loading…"}
       >
-        Connect WhatsApp
+        {label}
       </Button>
       {error ? <p className="text-[11.5px] font-semibold text-accent">{error}</p> : null}
     </>

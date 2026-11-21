@@ -23,7 +23,9 @@ The remaining live-readiness blockers are operational rather than hidden applica
 - Meta v4 Embedded Signup, webhook/App Review/System User material and the required Vercel variables
   still need owner configuration.
 - No first real connected-account send plus status-webhook round trip has been accepted yet.
-- `token_expires_at` is stored but has no owner warning or monitoring path.
+- Token expiry monitoring is implemented: a gym using its own number receives a plain-language
+  warning 14 days before expiry and a reconnect prompt when the Meta signup configuration is
+  available. An expired token no longer appears healthy. Live reconnection still depends on E1.
 - The real credit-purchase and cash-refund policy is undecided; testing/free top-up must not be
   presented as the production commercial flow.
 - Payment-due automation, practical STOP handling and consent evidence remain open. Birthday,
@@ -191,8 +193,11 @@ query builder, the risk is not that it is too strict but that it is too capable.
 
 - **Phone number registration** — now implemented (`registerPhoneNumber`, called during connect;
   `phone_registered_at` in `0064`), but **never run against Meta**, so it is built, not proven.
-- **Token refresh / expiry monitoring** — `token_expires_at` is stored, nothing reads it.
-  (`business_id` is now captured, closing the other half of that item.)
+- **Token refresh / expiry monitoring** — completed 21 Nov 2026. The owner Overview and compact
+  connection status read `token_expires_at`, warn during the final 14 days, mark expired access as
+  needing reconnection, and offer the existing Embedded Signup flow when configured. Managed
+  senders and tokens without a reported expiry are not given a false warning. Automatic refresh is
+  not claimed; live reconnection still requires the E1 Meta/Vercel configuration.
 - **Scale beyond ~100/gym/day:** the per-gym cap is 30 sends/minute and Meta's own 250
   business-initiated conversations per 24h for a new number. `/api/cron/whatsapp-queue` is now
   scheduled daily and both queue routes set `maxDuration = 300`, but sends inside a batch remain
@@ -287,7 +292,8 @@ Tick items as they land and record how each was verified.
 - [ ] Meta App, Embedded Signup config, webhook, App Review, System User token (owner)
 - [ ] Env vars on Vercel (owner)
 - [ ] First real connect + template send + status webhook, verified in the DB
-- [ ] Token expiry monitored (`token_expires_at` is stored, still nothing reads it)
+- [x] Token expiry monitored — 14-day owner warning, expired-access state and configured reconnect
+      path implemented 21 Nov 2026; 57 focused Overview cases, ESLint and source TypeScript pass.
 - [ ] Real credit purchase replaces free top-up; refund policy decided
 - [x] Automatic successful-payment receipt — implemented with a deduplicated `auto_receipt` row,
       enabled-state recheck and managed receipt image.
@@ -298,7 +304,7 @@ Tick items as they land and record how each was verified.
 - [ ] Payment-due WhatsApp trigger
 - [ ] `bulk_communication_recipients`' claim has the same ignored-`limit` bug (out of scope here)
 - [ ] A signed-in browser pass over `/dashboard/whatsapp` (still never clicked through)
-- [ ] **No Connect button is rendered on any deployment yet** — `NEXT_PUBLIC_META_APP_ID` and
-      `NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID` are unset on Vercel, so both surfaces fall through to
-      the "connecting isn't switched on for this deployment" copy. Nothing in code fixes this; it
-      needs the Meta app + a v4 Embedded Signup Configuration ID (see "Meta setup still required").
+- [ ] **No Connect/reconnect button is rendered on any deployment yet** — the token-expiry path is
+      now wired to the existing Embedded Signup control, but `NEXT_PUBLIC_META_APP_ID` and
+      `NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID` remain unset on Vercel. This still needs the Meta app +
+      a v4 Embedded Signup Configuration ID (see "Meta setup still required").

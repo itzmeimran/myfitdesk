@@ -9,6 +9,7 @@ import {
 } from "@/features/whatsapp/overview-logic";
 import { zonedDayIso } from "@/core/dates/timezone";
 import { isDailyBriefPaused } from "@/features/owner-notifications/config";
+import { publicEnv } from "@/core/config/public";
 
 /** Shared display model for the web view and native API. Never return sender credentials. */
 export function buildOverviewPresentation(data: OverviewData, timezone: string) {
@@ -32,6 +33,10 @@ export function buildOverviewPresentation(data: OverviewData, timezone: string) 
           errored: integration?.status === "error",
           errorText: integration?.status === "error" ? (integration.lastError ?? null) : null,
           businessName: integration?.businessName ?? null,
+          tokenExpiresAt: integration?.tokenExpiresAt ?? null,
+          canReconnect: Boolean(
+            publicEnv.NEXT_PUBLIC_META_APP_ID && publicEnv.NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID,
+          ),
         }
       : null,
     automation: statusData

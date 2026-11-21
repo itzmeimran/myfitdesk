@@ -1,5 +1,5 @@
 import { Button } from "@/components/Button";
-import { CardIcon, HistoryIcon, SettingsIcon, NextIcon, type IconType } from "@/core/ui/icons";
+import { CardIcon, ConnectIcon, HistoryIcon, SettingsIcon, NextIcon, type IconType } from "@/core/ui/icons";
 import type { AttentionItem } from "../../overview-logic";
 
 /** The icon that matches what each action does. */
@@ -7,6 +7,7 @@ const ACTION_ICONS: Record<string, IconType> = {
   "Buy credits": CardIcon,
   "Manage automations": SettingsIcon,
   "View messages": HistoryIcon,
+  "Reconnect WhatsApp": ConnectIcon,
 };
 
 /** `#anchor` links jump within this page (a plain anchor); everything else is

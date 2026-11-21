@@ -2,6 +2,7 @@ import type { StatusTone } from "./status-labels";
 import { nextDailyCronRunIso, WHATSAPP_REMINDERS_CRON_UTC } from "./cron-schedule";
 import { RECENTLY_EXPIRED_DAYS } from "@/core/membership/status";
 import { todayPartsInTimeZone, zonedDayIso, zonedMidnightToUtc } from "@/core/dates/timezone";
+import { resolveWhatsAppTokenExpiry } from "./connection-status";
 
 /**
  * Everything the WhatsApp Overview tab *decides* — credit level, the
@@ -322,6 +323,8 @@ export type OverviewSignals = {
     errored: boolean;
     errorText: string | null;
     businessName: string | null;
+    tokenExpiresAt: string | null;
+    canReconnect: boolean;
   } | null;
   automation: { enabled: boolean; blockedReason: AutomationBlockedReason | null } | null;
   credits: { balance: number; level: CreditLevel } | null;
@@ -351,6 +354,7 @@ export type AttentionItem = {
 
 export const BUY_CREDITS_HREF = "#buy-credits";
 const AUTOMATIONS_HREF = "/dashboard/whatsapp?tab=automations";
+export const RENEW_WHATSAPP_ACCESS_HREF = "#renew-whatsapp-access";
 
 function historyHref(status: string, date: string | null): string {
   const params = new URLSearchParams({ tab: "history", status });
@@ -389,14 +393,33 @@ export function buildAttentionItems(signals: OverviewSignals): AttentionItem[] {
   const { now, connection, automation, credits, messages, queue, worker, expiryScan, delivery } = signals;
   const items: AttentionItem[] = [];
   const connected = connection?.canSend === true;
+  const tokenExpiry = connection?.mode === "own_waba"
+    ? resolveWhatsAppTokenExpiry(connection.tokenExpiresAt, now)
+    : { status: "unknown" as const, daysRemaining: null };
 
-  if (connection && !connection.canSend) {
+  if (connection && tokenExpiry.status === "expired") {
+    items.push({
+      id: "token-expiry",
+      tone: "bad",
+      title: "WhatsApp access expired",
+      detail: "Reconnect your WhatsApp Business account to resume sending.",
+      action: connection.canReconnect ? { label: "Reconnect WhatsApp", href: RENEW_WHATSAPP_ACCESS_HREF } : null,
+    });
+  } else if (connection && !connection.canSend) {
     items.push({
       id: "not-connected",
       tone: connection.errored ? "bad" : "warn",
       title: connection.errored ? "WhatsApp connection problem" : "WhatsApp isn't connected",
       detail: connection.errorText ?? "Messages can't be sent until WhatsApp is connected.",
       action: null,
+    });
+  } else if (connection && tokenExpiry.status === "warning") {
+    items.push({
+      id: "token-expiry",
+      tone: "warn",
+      title: "Reconnect WhatsApp soon",
+      detail: `Access expires in ${tokenExpiry.daysRemaining} day${tokenExpiry.daysRemaining === 1 ? "" : "s"}. Reconnect now to avoid interrupted messages.`,
+      action: connection.canReconnect ? { label: "Reconnect WhatsApp", href: RENEW_WHATSAPP_ACCESS_HREF } : null,
     });
   }
 
@@ -488,11 +511,23 @@ const TONE_RANK: Record<StatusTone, number> = { ok: 0, unknown: 1, warn: 2, bad:
  */
 export function buildSystemStatus(signals: OverviewSignals): SystemStatus {
   const { now, connection, automation, messages, queue, worker, expiryScan, delivery } = signals;
+  const tokenExpiry = connection?.mode === "own_waba"
+    ? resolveWhatsAppTokenExpiry(connection.tokenExpiresAt, now)
+    : { status: "unknown" as const, daysRemaining: null };
 
   // 1 — connection
   let connectionStep: SystemStatusStep;
   if (!connection) {
     connectionStep = { key: "connection", label: "WhatsApp status unavailable", tone: "unknown", detail: "We couldn't check this just now." };
+  } else if (tokenExpiry.status === "expired") {
+    connectionStep = { key: "connection", label: "WhatsApp access expired", tone: "bad", detail: "Reconnect your business account to resume sending." };
+  } else if (tokenExpiry.status === "warning") {
+    connectionStep = {
+      key: "connection",
+      label: "WhatsApp access expires soon",
+      tone: "warn",
+      detail: `Reconnect within ${tokenExpiry.daysRemaining} day${tokenExpiry.daysRemaining === 1 ? "" : "s"} to avoid interrupted messages.`,
+    };
   } else if (connection.canSend) {
     connectionStep = {
       key: "connection",

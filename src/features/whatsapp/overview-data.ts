@@ -109,7 +109,7 @@ export async function loadOverviewData(organizationId: string, timeZone: string)
             ...queue,
             autoState,
             sender,
-            connection: resolveWhatsAppConnectionStatus(integration, sender),
+            connection: resolveWhatsAppConnectionStatus(integration, sender, now),
           };
         },
         "dashboard/whatsapp/overview#status",

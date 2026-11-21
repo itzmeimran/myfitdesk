@@ -8,6 +8,9 @@ import { CreditUsageBreakdown } from "@/features/whatsapp/components/overview/Cr
 import { SystemStatusStepper } from "@/features/whatsapp/components/overview/SystemStatusStepper";
 import { CreditPricing } from "@/features/whatsapp/components/overview/CreditPricing";
 import { WhatsAppCreditCheckout } from "@/features/whatsapp/components/WhatsAppCreditCheckout";
+import { WhatsAppConnectButton } from "@/features/whatsapp/components/WhatsAppConnectButton";
+import { publicEnv } from "@/core/config/public";
+import { SectionHeading } from "@/components/SectionHeading";
 
 /**
  * The WhatsApp Overview, rendered from already-loaded data. Split from
@@ -28,6 +31,9 @@ import { WhatsAppCreditCheckout } from "@/features/whatsapp/components/WhatsAppC
 export function OverviewView({ data, timezone }: { data: OverviewData; timezone: string }) {
   const { creditsData, creditsUsedThisMonth, funnel, breakdown, systemStatus, attention,
     allLoaded, automationSummary, truncated } = buildOverviewPresentation(data, timezone);
+  const appId = publicEnv.NEXT_PUBLIC_META_APP_ID;
+  const configId = publicEnv.NEXT_PUBLIC_META_WHATSAPP_CONFIG_ID;
+  const showRenewal = Boolean(appId && configId && attention.some((item) => item.id === "token-expiry"));
 
   return (
     <div className="flex flex-col gap-6">
@@ -49,6 +55,18 @@ export function OverviewView({ data, timezone }: { data: OverviewData; timezone:
       <MonthlyPerformance funnel={funnel} truncated={truncated} />
 
       <AttentionNeeded items={attention} allClear={allLoaded} />
+
+      {showRenewal && appId && configId ? (
+        <section id="renew-whatsapp-access" className="flex scroll-mt-24 flex-col gap-3.5">
+          <SectionHeading label="Renew WhatsApp access" />
+          <div className="flex flex-col gap-3 border-[1.5px] border-warning p-4">
+            <p className="text-[12px] leading-relaxed text-ink">
+              Reconnect your WhatsApp Business account before access expires. Your existing message history, credits and automation settings stay unchanged.
+            </p>
+            <WhatsAppConnectButton appId={appId} configId={configId} label="Reconnect WhatsApp" />
+          </div>
+        </section>
+      ) : null}
 
       <div className="grid gap-6 md:grid-cols-2">
         <AutomationsSummary summary={automationSummary} creditsExhausted={creditsData?.summary.balance === 0} />

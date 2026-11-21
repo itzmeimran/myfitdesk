@@ -37,6 +37,7 @@ import {
   rankCreditPackages,
   resolveCreditLevel,
 } from "@/features/whatsapp/overview-logic";
+import { resolveWhatsAppConnectionStatus, resolveWhatsAppTokenExpiry } from "@/features/whatsapp/connection-status";
 
 let passed = 0;
 const failures = [];
@@ -60,7 +61,7 @@ const RATES = { utility: 5, marketing: 12, authentication: 1 };
 function signals(over = {}) {
   return {
     now: NOW,
-    connection: { canSend: true, mode: "managed", errored: false, errorText: null, businessName: null },
+    connection: { canSend: true, mode: "managed", errored: false, errorText: null, businessName: null, tokenExpiresAt: null, canReconnect: false },
     automation: { enabled: true, blockedReason: null },
     credits: { balance: 24_827, level: "healthy" },
     messages: { attempted: 40, sent: 2, recentFailures: 0, lastFailedDate: null },
@@ -282,6 +283,42 @@ test("attention: disconnected WhatsApp, with and without a connection error", ()
   const err = buildAttentionItems(signals({ connection: { canSend: false, mode: "none", errored: true, errorText: "Token expired", businessName: null } }));
   assert.equal(err[0].tone, "bad");
   assert.equal(err[0].detail, "Token expired");
+});
+test("token expiry: warns at 14 days, expires at the instant, and ignores missing dates", () => {
+  assert.equal(resolveWhatsAppTokenExpiry(null, NOW).status, "unknown");
+  assert.equal(resolveWhatsAppTokenExpiry(new Date(NOW.getTime() + 14 * 24 * HOUR + 1).toISOString(), NOW).status, "healthy");
+  assert.deepEqual(resolveWhatsAppTokenExpiry(new Date(NOW.getTime() + 14 * 24 * HOUR).toISOString(), NOW), { status: "warning", daysRemaining: 14 });
+  assert.equal(resolveWhatsAppTokenExpiry(NOW.toISOString(), NOW).status, "expired");
+});
+test("connection status: own-number expiry becomes plain-language reconnection state", () => {
+  const integration = { status: "connected", businessName: "Iron Gym", tokenExpiresAt: ago(MIN) };
+  const sender = { mode: "own_waba", phoneNumberId: "not-shown", accessToken: "not-shown" };
+  const status = resolveWhatsAppConnectionStatus(integration, sender, NOW);
+  assert.equal(status.canSend, false);
+  assert.equal(status.label, "Reconnect needed");
+  assert.doesNotMatch(`${status.label} ${status.detail}`, /token|waba|webhook/i);
+});
+test("attention: expiring own-number access offers reconnection without technical identifiers", () => {
+  const connection = {
+    canSend: true, mode: "own_waba", errored: false, errorText: null, businessName: "Iron Gym",
+    tokenExpiresAt: new Date(NOW.getTime() + 3 * 24 * HOUR).toISOString(), canReconnect: true,
+  };
+  const warning = buildAttentionItems(signals({ connection }));
+  assert.equal(warning[0].id, "token-expiry");
+  assert.equal(warning[0].tone, "warn");
+  assert.equal(warning[0].action.href, "#renew-whatsapp-access");
+  assert.doesNotMatch(`${warning[0].title} ${warning[0].detail}`, /token|waba|webhook/i);
+
+  const expired = buildAttentionItems(signals({ connection: { ...connection, canSend: false, tokenExpiresAt: ago(MIN) } }));
+  assert.equal(expired[0].id, "token-expiry");
+  assert.equal(expired[0].tone, "bad");
+  assert.equal(expired.filter((item) => item.id === "not-connected").length, 0, "one specific warning replaces the generic disconnected warning");
+});
+test("status: token monitoring applies only to a gym's own WhatsApp number", () => {
+  const own = { canSend: true, mode: "own_waba", errored: false, errorText: null, businessName: null, tokenExpiresAt: new Date(NOW.getTime() + 2 * 24 * HOUR).toISOString(), canReconnect: false };
+  assert.equal(step(buildSystemStatus(signals({ connection: own })), "connection").tone, "warn");
+  const managed = { ...own, mode: "managed" };
+  assert.equal(step(buildSystemStatus(signals({ connection: managed })), "connection").tone, "ok");
 });
 test("attention: automation switched off links to Automations; it is not raised while disconnected", () => {
   const off = buildAttentionItems(signals({ automation: { enabled: false, blockedReason: "disabled" } }));

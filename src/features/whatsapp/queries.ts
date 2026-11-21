@@ -20,6 +20,7 @@ export type WhatsAppIntegrationSummary = {
   wabaId: string | null;
   phoneNumberId: string | null;
   connectedAt: string | null;
+  tokenExpiresAt: string | null;
   lastError: string | null;
   autoNotificationsEnabled: boolean;
   expiryReminderEnabled: boolean;
@@ -46,7 +47,7 @@ export async function getWhatsAppIntegrationSummary(
   const { data, error } = await supabase
     .from("whatsapp_integrations")
     .select(
-      "status, business_name, phone_number_e164, waba_id, phone_number_id, connected_at, last_error, auto_notifications_enabled, expiry_reminder_enabled, expiry_reminder_days, expired_reminder_enabled, receipt_enabled, last_webhook_at, last_reminder_scan_at, last_reminder_queued, last_reminder_skipped",
+      "status, business_name, phone_number_e164, waba_id, phone_number_id, connected_at, token_expires_at, last_error, auto_notifications_enabled, expiry_reminder_enabled, expiry_reminder_days, expired_reminder_enabled, receipt_enabled, last_webhook_at, last_reminder_scan_at, last_reminder_queued, last_reminder_skipped",
     )
     .eq("organization_id", organizationId)
     .maybeSingle();
@@ -75,6 +76,7 @@ export async function getWhatsAppIntegrationSummary(
     wabaId: data.waba_id,
     phoneNumberId: data.phone_number_id,
     connectedAt: data.connected_at,
+    tokenExpiresAt: data.token_expires_at,
     lastError: data.last_error,
     // These columns arrived across several migrations (0062/0069/0076) after
     // the table itself (0006) — a deployment that hasn't applied one yet
