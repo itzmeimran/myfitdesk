@@ -11,6 +11,14 @@ function privileges. Re-run `supabase/apply/deployment_matrix_readonly.sql` with
 reference for the current matrix. This proves database deployment only; dated physical-device
 acceptance gaps below remain open unless their own evidence says otherwise.
 
+**Current acceptance correction, 21 Nov 2026:** the owner confirms an archived member is blocked
+and cannot gain entry. This closes the archived-member access case (shared board D1 and acceptance
+item 6); no corrective code or database change was required, and the archive operation continues to
+preserve attendance, payment and membership history. The 28 Oct observation that an archived member
+could still verify is retained below as historical evidence but is superseded for current status.
+Changing an enrollment ID safely remains separate open work (D2/item 21), as do the scoped name-sync
+trial and the remaining hardware acceptance cases.
+
 ## eSSL X990 T&A expiry (14 Nov 2026)
 
 - Production serial `CUB7254300216` is explicitly stored as model `eSSL X990`; the serial prefix is not a model signal.
@@ -29,7 +37,7 @@ activation workflow, and the groundwork for eSSL sync. Built 2026-10-11.
 
 - **Name sync (28 Oct, migration `0149`, applied to dev, gate CLOSED):** a member’s name now travels on the same sparse `DATA UPDATE user Pin=…` command as their dates (`app.biometric_validity_text(pin,start,end,name)`), and an edit to the name in MyFitDesk queues that update (trigger `biometric_member_name_sync`). It is off until opened: `biometric_devices.name_update_verified_at/firmware` (device-wide, exact firmware) or a 60-minute one-member trial in `app.biometric_name_trials` (`supabase/apply/0149_arm_name_trial.sql`). Name is cleaned like creation (A-Z 0-9 space . ’ -, 24 chars); a name with nothing usable is never sent. Changing a name bumps the same revision counter the dates use, so queueing, offline coalescing (latest name wins), retry and confirmation reuse the date path; `confirmed_name` is recorded when the device acknowledges. Verified on dev: `0149_verify.sql` 16/16 and a rolled-back behaviour run (gate closed queues nothing; trial queues one update with `Name=`; a second rename updates the same command; success records `confirmed_name`; settled re-evaluation and an unusable name queue nothing). **Not yet proven on the device:** that adding `Name=` to an existing user keeps face and fingerprint. Run the trial on the test member, then `0149_open_dev_name_sync.sql` only if both still verify. Phone and photo remain unsynced by design.
 
-The owner’s 35-item physical acceptance checklist is tracked in [docs/smart-access-acceptance-checklist.md](docs/smart-access-acceptance-checklist.md). Items 1, 2 and 15 are checked; the remaining items require device evidence or a fix.
+The owner’s 35-item physical acceptance checklist is tracked in [docs/smart-access-acceptance-checklist.md](docs/smart-access-acceptance-checklist.md). At this 28 Oct snapshot only items 1, 2 and 15 were called out here; the checklist itself, including later owner confirmations, is authoritative for current acceptance status.
 
 - On 28 October the renewal form gained a read-only inventory warm-up for the member's enabled, present device links. For owners it requests a counted user read when the last one is over three minutes old; for staff, whose RLS policy does not expose device timestamps, the existing branch-checked preparation RPC starts a read once inventory is stale. The form checks every minute while open. Dispatch still requires its five-minute counted inventory and exact device/PIN identity. An invalidated or failed read still falls back to the existing read-before-write path. This is code-only; it has not yet been measured on another terminal renewal.
 - The GS80037A expired renewal confirmed the new 28 Oct–27 Nov dates 3.726 seconds after membership creation. The PIN 149 early renewal confirmed the continuous 26 Oct–28 Nov dates in 7.287 seconds; its queued date command waited for a user inventory read from 07:40:59.804 to 07:41:02.875 IST, then sent at 07:41:04.096. This motivates the warm-up. The logs did not establish whether the direct signed wake-up fired. Recheck queue, send, device acknowledgment and confirmation timestamps in the next trial; record the terminal's displayed dates and a verification attempt separately. There is no connected lock, so neither trial proves unlocking.

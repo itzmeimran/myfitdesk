@@ -111,16 +111,24 @@ parallel without silently editing the same area or treating an old historical no
   invented renewal buttons or replies. Birthday messages, missed-workout follow-ups, an inbound reply
   agent and booking automation are visibly marked `Future · Not connected yet`. Adjacent landing-page
   copy no longer promises a WhatsApp low-stock alert or attributes renewals to broadcast delivery.
-- [ ] **C4 Current-status documentation pass.** After B1 and the above fixes, reconcile
+- [x] **C4 Current-status documentation pass.** After B1 and the above fixes, reconcile
   `WHATSAPP-INTEGRATION.md`, `SMART-ACCESS.md`, the acceptance checklist and this file. Remove or
-  clearly label superseded checklist entries without erasing historical evidence.
+  clearly label superseded checklist entries without erasing historical evidence. Completed
+  2026-11-21: WhatsApp's current implemented automations and remaining live-readiness blockers are
+  now separated from the retained September audit; Smart Access starts from the 20 Nov two-project
+  deployment matrix and records the owner's 21 Nov archived-member result; acceptance item 6 is
+  closed while its 28 Oct conflicting observation remains explicitly historical. The next code task
+  is D2 enrollment-ID replacement safety; name-sync and broader hardware cases still require their
+  own physical evidence.
 
 ### Lane D — Smart Access correctness and physical acceptance
 
-- [ ] **D1 Archived-member access removal.** Diagnose and fix the recorded case where archive queues
+- [x] **D1 Archived-member access removal.** Diagnose and fix the recorded case where archive queues
   a removal that cannot dispatch while the removal gate is closed, leaving the person able to
   verify. Preserve attendance, payment and membership history. Complete code/dev verification
-  before scheduling a physical trial. Depends on B1.
+  before scheduling a physical trial. Depends on B1. Closed 2026-11-21 by owner confirmation: an
+  archived member's access is blocked and the member cannot gain entry. No corrective code or
+  database change was required.
 - [ ] **D2 Enrollment-ID replacement safety.** Ensure changing an enrollment ID cannot leave the old
   device identity with usable credentials or dates. Include multi-device and branch isolation and
   before/after inventory proof. Depends on D1 and the current removal model.
@@ -190,9 +198,9 @@ parallel without silently editing the same area or treating an old historical no
 - [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
   consent, exclusions, scheduling and delivery evidence are reliable.
 
-Recommended immediate milestone: start C3. It can proceed in parallel with D1 and the
-owner-only setup tasks, provided each chat claims a distinct task and respects the dependencies
-above.
+Recommended immediate milestone: start D2. E3, F2 or measured performance task G1 may proceed in
+parallel with owner-only setup tasks, provided each chat claims a distinct task and respects the
+dependencies above.
 
 **Picking the audit work back up? Start with [AUDIT-HANDOFF.md](AUDIT-HANDOFF.md)** — where things stand,
 what to do next and in what order, what needs the owner rather than code, and the traps this

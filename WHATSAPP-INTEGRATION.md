@@ -8,15 +8,44 @@ The build history (what each pass added, and why) lives in CLAUDE.md under "What
 integration (migration `0006`)", "Bulk Communication" (`0059`) and "WhatsApp made production-ready"
 (`0062`). This file is the audit and the plan, not a rebuild of that history.
 
+## Authoritative current status — updated 21 Nov 2026
+
+This section supersedes the application-status statements in the dated September audit retained
+below. The database-backed queue, delivery evidence and automation paths now cover membership
+expiry/expired notices, successful-payment receipts, a one-time first-membership welcome and a
+product-sale invoice with its PDF. Broadcasts and Message History are also implemented. Automatic
+sends still require a connected integration, the relevant automation toggle, an eligible recipient
+and sufficient credits; a WhatsApp failure does not roll back the underlying payment, membership or
+sale.
+
+The remaining live-readiness blockers are operational rather than hidden application claims:
+
+- Meta v4 Embedded Signup, webhook/App Review/System User material and the required Vercel variables
+  still need owner configuration.
+- No first real connected-account send plus status-webhook round trip has been accepted yet.
+- `token_expires_at` is stored but has no owner warning or monitoring path.
+- The real credit-purchase and cash-refund policy is undecided; testing/free top-up must not be
+  presented as the production commercial flow.
+- Payment-due automation, practical STOP handling and consent evidence remain open. Birthday,
+  absence/missed-workout, inbound reply-agent and booking automations are future capabilities, not
+  connected behavior.
+
+The 19 Nov live deployment audit confirms the relevant tracking and current WhatsApp-supporting
+database landmarks in both dev and production. Re-run
+`supabase/apply/deployment_matrix_readonly.sql` with the explicit project reference before changing
+that statement. The September row counts and “nothing calls this template” notes below are
+historical observations, not current state.
+
 ## Target flow
 
 **Gym owner:** Settings → WhatsApp → "Connect WhatsApp" → Meta Embedded Signup → log in / authorize
 Meta → select or create WhatsApp Business assets → pick the gym's number → authorize MyFitDesk →
 back in MyFitDesk → configuration stored automatically → shows "Connected".
 
-**Sending:** gym's WhatsApp number → Meta Cloud API → MyFitDesk backend → member's WhatsApp.
+**Sending:** MyFitDesk backend → the configured Meta sender (gym-owned where supported, managed for
+the templates that require it) → member's WhatsApp.
 
-## Remediation — 2026-09-12 (migrations `0063`, `0064`)
+## Historical remediation — 2026-09-12 (migrations `0063`, `0064`)
 
 Acted on the audit below. **Five of the bugs are fixed and verified against the live database;
 the Meta-facing half is untouched because nothing here can reach Meta.** Detail per bug is in
@@ -37,7 +66,7 @@ session's in-flight expenses work** (`dashboard/expenses/page.tsx`, `ExpensesBoa
 untouched here, confirmed by the errors changing between two runs seconds apart while those files
 were being edited.
 
-## Audit — 2026-09-12
+## Historical audit snapshot — 2026-09-12
 
 Read-only audit of `main` at `2c8b496` (after pulling the WhatsApp credits/queue work), plus
 read-only queries against the live Supabase project. No code was changed by the audit.
@@ -85,7 +114,7 @@ read-only queries against the live Supabase project. No code was changed by the 
   `membership_renewal`, `membership_expiry`, `membership_due`, `membership_expired`,
   `payment_success`, `payment_reminder`), with a variable-count check before sending.
 
-### 🟡 Partially done
+### 🟡 Partially done at the time of the audit
 
 - **Expiry cron** (`/api/cron/whatsapp-reminders`, daily 04:00 UTC): per-gym "N days before expiry"
   setting, gym timezone, 3-day catch-up. **Gap:** also reminds members who already have a renewal
@@ -158,7 +187,7 @@ read-only queries against the live Supabase project. No code was changed by the 
 production. The claim is now modelled as its own operation in the mock. **When a mock implements a
 query builder, the risk is not that it is too strict but that it is too capable.**
 
-### ❌ Still not done
+### Current open work
 
 - **Phone number registration** — now implemented (`registerPhoneNumber`, called during connect;
   `phone_registered_at` in `0064`), but **never run against Meta**, so it is built, not proven.
@@ -168,7 +197,8 @@ query builder, the risk is not that it is too strict but that it is too capable.
   business-initiated conversations per 24h for a new number. `/api/cron/whatsapp-queue` is now
   scheduled daily and both queue routes set `maxDuration = 300`, but sends inside a batch remain
   sequential.
-- **Automated payment-receipt and payment-due WhatsApp messages.**
+- **Payment-due WhatsApp automation.** Successful-payment receipts are implemented; do not group
+  the two together as unfinished.
 - **A real credit purchase** replacing the free manual top-up.
 
 ### Environment variables (names only)
@@ -203,20 +233,17 @@ Read by `src/core/config/{public,server}.ts`; documented in `.env.example`. None
 
 ## Next steps, in order
 
-Steps 1 and 3 of the original plan are done (2026-09-12) — see the tracker. What remains:
-
-1. **The owner's turn, and everything else is blocked behind it.** Finish the Meta setup, add the
-   env vars on Vercel, connect one real test gym, send one template end to end and watch the status
-   webhook land. Nothing in this integration has ever talked to Meta, so every code path that
-   touches Graph is built-and-tested-in-isolation, never proven.
-2. While doing that, settle bug 3 (does Embedded Signup's code exchange return a system-user token,
-   making `getLongLivedToken` wrong or pointless?) and confirm the new `/register` step actually
-   registers the number.
-3. Decide credit pricing; replace the free top-up with a real purchase; decide on refunds for
-   failed sends.
-4. Wire payment receipts and payment-due reminders; act on token expiry.
-5. Fix `bulk_communication_recipients`' claim, which has the same ignored-`limit` bug the WhatsApp
-   queue just had — its "bounded" batch takes every pending row for the run.
+1. Complete the owner-controlled Meta/Vercel setup, connect one real account, send one approved
+   template and verify the status webhook in the correct database.
+2. During that run, confirm the Embedded Signup token-exchange and `/register` behavior against the
+   real account rather than changing either path from inference.
+3. Add owner-appropriate token-expiry monitoring without exposing Meta identifiers or worker
+   internals.
+4. Decide credit pricing and cash-refund rules, then replace the testing/free top-up with the agreed
+   purchase flow.
+5. Implement consent/STOP handling and payment-due automation. Birthday, absence, inbound agent and
+   booking work stays future-scoped until its own consent, scheduling and evidence rules exist.
+6. Re-audit `bulk_communication_recipients` claim sizing before relying on it for high-volume runs.
 
 ## Tracker
 
@@ -262,7 +289,13 @@ Tick items as they land and record how each was verified.
 - [ ] First real connect + template send + status webhook, verified in the DB
 - [ ] Token expiry monitored (`token_expires_at` is stored, still nothing reads it)
 - [ ] Real credit purchase replaces free top-up; refund policy decided
-- [ ] Payment receipt + payment-due WhatsApp triggers
+- [x] Automatic successful-payment receipt — implemented with a deduplicated `auto_receipt` row,
+      enabled-state recheck and managed receipt image.
+- [x] One-time first-membership welcome — implemented with `auto_welcome` and a per-member database
+      dedupe guard (`0158`).
+- [x] Product-sale invoice — implemented with `auto_invoice` and the rendered PDF document header
+      (`0111`).
+- [ ] Payment-due WhatsApp trigger
 - [ ] `bulk_communication_recipients`' claim has the same ignored-`limit` bug (out of scope here)
 - [ ] A signed-in browser pass over `/dashboard/whatsapp` (still never clicked through)
 - [ ] **No Connect button is rendered on any deployment yet** — `NEXT_PUBLIC_META_APP_ID` and
