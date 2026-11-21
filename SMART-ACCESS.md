@@ -20,9 +20,11 @@ Enrollment-ID replacement implementation is now complete locally as migration `0
 remove the old ID from one selected device, the existing guarded-removal flow must prove its absence
 with complete before/after inventory, and only then can a replacement ID be linked. The flow disables
 the old identity immediately, rejects legacy direct edits/unlinks, uses a device-scoped transaction
-lock, and leaves other devices and branches unchanged. Focused Postgres invariants pass, but `0171`
-is not yet applied to dev or production and item 21 still needs a dev rollout plus physical credential
-and access verification. The scoped name-sync trial and remaining hardware cases are also still open.
+lock, and leaves other devices and branches unchanged. Focused Postgres invariants pass. `0171` was
+applied to dev `pgedlnxuuelmtpmbkdwm` on 21 Nov and its read-only verifier passed 9/9; production is
+unchanged. Item 21 still needs the dev application UI deployment plus physical credential and access
+verification before production rollout. The scoped name-sync trial and remaining hardware cases are
+also still open.
 
 ## eSSL X990 T&A expiry (14 Nov 2026)
 

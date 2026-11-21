@@ -135,8 +135,9 @@ parallel without silently editing the same area or treating an old historical no
   proof must verify its absence, and only then may the new device ID be linked. Direct legacy edits
   and unsafe unlinks are rejected; advisory locking, branch authorization and tests prove another
   device/branch is unchanged. Eleven focused removal invariants, 19 panel checks, focused ESLint and
-  isolated source TypeScript pass. `0171` is not applied to dev or production; physical acceptance
-  item 21 remains open until dev rollout and terminal/credential evidence.
+  isolated source TypeScript pass. `0171` was applied to dev `pgedlnxuuelmtpmbkdwm` on 2026-11-21
+  and its read-only verifier passed 9/9; production is unchanged. Physical acceptance item 21 remains
+  open until the committed UI is deployed to dev and terminal/credential evidence passes.
 - [!] **D3 Scoped name-sync preservation trial.** On the exact dev device/firmware, arm the existing
   one-member `0149` trial, rename the member, confirm the terminal name, then prove face and
   fingerprint still verify. Keep the general gate closed unless the evidence passes. Owner and
@@ -203,7 +204,7 @@ parallel without silently editing the same area or treating an old historical no
 - [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
   consent, exclusions, scheduling and delivery evidence are reliable.
 
-Recommended immediate milestone: deploy D2 migration `0171` to dev for physical acceptance item 21,
+Recommended immediate milestone: deploy the committed D2 application UI to dev for physical acceptance item 21,
 or proceed with E3, F2 or measured performance task G1 while device/owner evidence is unavailable. These may proceed in
 parallel with owner-only setup tasks, provided each chat claims a distinct task and respects the
 dependencies above.
