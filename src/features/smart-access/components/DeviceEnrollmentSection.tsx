@@ -1,10 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import { Button } from "@/components/Button";
 import { ConfirmSheet } from "@/components/ConfirmSheet";
 import { SectionHeading } from "@/components/SectionHeading";
 import { Select } from "@/components/Select";
-import { AddIcon, BiometricIcon, CancelIcon, CardIcon, FaceScanIcon, LinkIcon, RefreshIcon, SingleCheckIcon, SpinnerIcon, WarningIcon } from "@/core/ui/icons";
+import { AddIcon, BiometricIcon, CancelIcon, CardIcon, FaceScanIcon, LinkIcon, RefreshIcon, RejectIcon, SingleCheckIcon, SpinnerIcon, WarningIcon } from "@/core/ui/icons";
 import type { IconType } from "@/core/ui/icons";
 import {
   CREDENTIAL_NAME,
@@ -56,10 +57,11 @@ export function DeviceEnrollmentSection({
   autoRequest?: CredentialKey[];
   api?: EnrollmentApi;
 }) {
+  const [confirmRemoval, setConfirmRemoval] = useState(false);
   const {
-    panel, device, selectedPanel, hasId, credentialViews, noDevice, deviceOptions,
+    panel, device, selectedPanel, hasId, removalPending, credentialViews, noDevice, deviceOptions,
     error, notice, waiting, working, confirming, setConfirming, candidateId, setCandidateId,
-    enroll, cancel, onAction, linkExisting, syncAccess, selectDevice,
+    enroll, cancel, onAction, linkExisting, syncAccess, removeFromDevice, selectDevice,
   } = useMemberEnrollment({ memberId, initial, canAct, timeZone, autoRequest, api });
 
   return (
@@ -96,7 +98,14 @@ export function DeviceEnrollmentSection({
             {memberName} is added to the device with their member ID.
           </p>
         ) : selectedPanel.enrollmentId ? (
-          <p className="px-1 pt-3 text-[11.5px] text-mute">Device ID {selectedPanel.enrollmentId}</p>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 pt-3 text-[11.5px] text-mute">
+            <p>Device ID {selectedPanel.enrollmentId}</p>
+            {removalPending ? (
+              <span className="flex items-center gap-1.5 font-bold text-accent"><SpinnerIcon size={13} aria-hidden className="animate-spin" />Removing old ID and verifying device</span>
+            ) : canAct && removeFromDevice ? (
+              <Button variant="text" size="sm" icon={RejectIcon} disabled={working} onClick={() => setConfirmRemoval(true)}>Change device ID</Button>
+            ) : null}
+          </div>
         ) : null}
 
         {selectedPanel.access ? (
@@ -154,6 +163,26 @@ export function DeviceEnrollmentSection({
       >
         <p className="text-[12.5px] leading-relaxed text-ink">
           {confirming ? REPLACES[confirming] : null} The member will need to be at the device to do it again.
+        </p>
+      </ConfirmSheet>
+
+      <ConfirmSheet
+        open={confirmRemoval}
+        onClose={() => setConfirmRemoval(false)}
+        eyebrow={device?.label ?? "Smart Access"}
+        title="Change this device ID?"
+        confirmLabel="Remove old ID"
+        pendingLabel="Removing…"
+        tone="danger"
+        icon={RejectIcon}
+        pending={working}
+        onConfirm={() => {
+          removeFromDevice?.();
+          setConfirmRemoval(false);
+        }}
+      >
+        <p className="text-[12.5px] leading-relaxed text-ink">
+          MyFitDesk will remove only device ID {selectedPanel.enrollmentId ?? "—"} from this device, including its saved credentials and dates. A complete user-list check must confirm the removal before you can link or enroll a replacement ID. Other devices are unchanged.
         </p>
       </ConfirmSheet>
     </div>

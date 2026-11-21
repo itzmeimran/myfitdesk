@@ -56,8 +56,8 @@ export async function getMemberEnrollmentId(client: Client, memberId: string): P
 export async function getMemberEnrollmentPanel(client: Client, memberId: string): Promise<EnrollmentPanelData> {
   const [identities, commands, devices, candidates, capabilities] = await Promise.all([
     client.from("biometric_device_enrollments")
-      .select("id, device_id, enrollment_id, enabled, face_status, face_enrolled_at, face_retry_failed_at, fingerprint_status, fingerprint_enrolled_at, fingerprint_retry_failed_at, card_status, card_enrolled_at, card_retry_failed_at, desired_validity_revision, confirmed_validity_revision, validity_confirmed_at, validity_last_error")
-      .eq("member_id", memberId).eq("enabled", true),
+      .select("id, device_id, enrollment_id, enabled, is_present, disabled_reason, face_status, face_enrolled_at, face_retry_failed_at, fingerprint_status, fingerprint_enrolled_at, fingerprint_retry_failed_at, card_status, card_enrolled_at, card_retry_failed_at, desired_validity_revision, confirmed_validity_revision, validity_confirmed_at, validity_last_error")
+      .eq("member_id", memberId).or("enabled.eq.true,disabled_reason.eq.replacement_requested"),
     client.from("biometric_device_commands").select("id, kind, status, device_enrollment_id, created_at, sent_at, capture_completed_at, handback_authorized_at")
       .eq("member_id", memberId).in("status", ["queued", "sent"]).order("created_at", { ascending: true }),
     client.rpc("list_member_devices", { p_member_id: memberId }),
@@ -75,7 +75,10 @@ export async function getMemberEnrollmentPanel(client: Client, memberId: string)
   for (const device of offeredDevices) {
     const row = (identities.data ?? []).find((identity) => identity.device_id === device.id);
     const capability = (capabilities.data ?? []).find((d) => d.id === device.id);
+    const removalPending = row?.disabled_reason === "replacement_requested" || (commands.data ?? []).some((command) =>
+      command.device_enrollment_id === row?.id && (command.kind === "delete_user" || command.kind === "delete_authorization"));
     deviceEnrollments[device.id] = {
+      removalPending,
       access: row && capability?.push_dialect === "acc" ? {
         pending: row.desired_validity_revision === 0 || row.desired_validity_revision !== row.confirmed_validity_revision || !row.validity_confirmed_at,
         canSync: !capability.writes_quarantined_at,

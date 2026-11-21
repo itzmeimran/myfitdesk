@@ -278,4 +278,36 @@ await test('0138: private removal proof and helper access remain closed',async()
  assert.equal(await scalar("select has_table_privilege('authenticated','app.biometric_removal_checks','select')"),false);
  assert.equal(await scalar("select has_function_privilege('service_role','app.finish_biometric_inventory_before_removal(uuid,integer)','execute')"),false);
 });
+await test('0171: replacement is device-scoped, branch-scoped and waits for before/after proof',async()=>{
+ await db.exec(readFileSync('supabase/migrations/0171_biometric_enrollment_id_replacement_safety.sql','utf8'));
+ const member=await mk(orgA,branchA1,'Replace','Safely','+919800000077');
+ await db.query("insert into biometric_devices(serial,organization_id,integration_id,branch_id,push_dialect,firmware,scoped_removal_firmware,scoped_removal_verified_at) values ('DEV-R1',$1,$2,$3,'acc','test-fw','test-fw',now()),('DEV-R2',$1,$2,$3,'acc','test-fw','test-fw',now())",[orgA,intA,branchA1]);
+ const r1=await idOf('DEV-R1');
+ async function replacementSnapshot(serial,pins){
+  const id=await queue(ownerA,'sync_users',serial);const sent=await claim(serial);assert.equal(sent.id,id);
+  await asService(()=>scalar('select public.record_biometric_inventory_ids($1,$2,$3)',[serial,pins,sent.device_cmd_id]));
+  await complete(serial,sent.device_cmd_id,pins.length);
+ }
+ await replacementSnapshot('DEV-R1',['OLD-R1','NEW-R1']);
+ await replacementSnapshot('DEV-R2',['OTHER-R2']);
+ await bind(member,'DEV-R1','OLD-R1');
+ await bind(member,'DEV-R2','OTHER-R2');
+ await assert.rejects(db.query("update member_biometric_enrollments set essl_enrollment_id='EDITED' where member_id=$1",[member]),/cannot be edited/);
+ await assert.rejects(db.query('delete from member_biometric_enrollments where member_id=$1',[member]),/Remove this member from each device/);
+ await assert.rejects(as(staffA2,()=>scalar('select public.remove_member_device_enrollment($1,$2)',[member,r1])),/cannot remove/);
+ await assert.rejects(as(ownerB,()=>scalar('select public.remove_member_device_enrollment($1,$2)',[member,r1])),/cannot remove/);
+ assert.equal(await as(staffA1,()=>scalar('select public.remove_member_device_enrollment($1,$2)',[member,r1])),1);
+ assert.equal(await scalar("select disabled_reason from biometric_device_enrollments where device_id=$1 and member_id=$2",[r1,member]),'replacement_requested');
+ assert.equal(await scalar("select enabled from biometric_device_enrollments where device_serial='DEV-R2' and member_id=$1",[member]),true,'another device stays linked');
+ await assert.rejects(as(ownerA,()=>scalar('select public.link_member_device_enrollment($1,$2,$3)',[member,r1,'NEW-R1'])),/still being removed/);
+ const removed=await claim('DEV-R1');assert.equal(removed.command,'DATA DELETE user Pin=OLD-R1');
+ await complete('DEV-R1',removed.device_cmd_id,0);
+ await finishRead('DEV-R1',['NEW-R1']);
+ assert.equal(await checkFor(removed.id),'verified');
+ assert.equal(await scalar("select disabled_reason from biometric_device_enrollments where device_id=$1 and member_id=$2",[r1,member]),'replacement_removed');
+ await as(ownerA,()=>scalar('select public.link_member_device_enrollment($1,$2,$3)',[member,r1,'NEW-R1']));
+ assert.equal(await scalar("select count(*)::int from biometric_device_enrollments where device_id=$1 and enrollment_id='OLD-R1'",[r1]),0,'retired identity row is gone');
+ assert.equal(await scalar("select enabled from biometric_device_enrollments where device_id=$1 and enrollment_id='NEW-R1'",[r1]),true);
+ assert.equal(await scalar("select enabled from biometric_device_enrollments where device_serial='DEV-R2' and member_id=$1",[member]),true,'replacement never changes another device');
+});
 console.log(`${checks} removal invariants passed`);await db.close();

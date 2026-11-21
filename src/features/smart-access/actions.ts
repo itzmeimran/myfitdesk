@@ -77,6 +77,16 @@ export async function setMemberEnrollment(_prev: EnrollmentState, formData: Form
   const state = await getSmartAccessState(supabase, ctx.organization.id);
   if (!state.active || !state.integration) return { error: "Smart Access isn't active for this gym." };
 
+  const { data: existing } = await supabase
+    .from("member_biometric_enrollments")
+    .select("essl_enrollment_id")
+    .eq("integration_id", state.integration.id)
+    .eq("member_id", memberId)
+    .maybeSingle();
+  if (existing && existing.essl_enrollment_id !== normalized.value) {
+    return { error: "A saved ID can't be edited directly. Remove the member from each device, wait for confirmation, then link the replacement ID." };
+  }
+
   const { error } = await supabase
     .from("member_biometric_enrollments")
     .upsert(
@@ -95,8 +105,8 @@ export async function setMemberEnrollment(_prev: EnrollmentState, formData: Form
   return { error: null, ok: true, value: normalized.value };
 }
 
-/** Removes the MyFitDesk mapping only. The person's enrollment on the eSSL
- * device itself is never touched. */
+/** Removes the legacy gym-wide reference only after every device-scoped identity
+ * has already been removed. Physical identities are removed from their own panel. */
 export async function unlinkMemberEnrollment(memberId: string): Promise<{ error: string | null }> {
   if (!z.string().uuid().safeParse(memberId).success) return { error: "Member not found." };
   const ctx = await getSessionContext();
@@ -104,6 +114,16 @@ export async function unlinkMemberEnrollment(memberId: string): Promise<{ error:
   const billingError = billingWriteError(ctx);
   if (billingError) return { error: billingError };
   const supabase = await createClient();
+  const { count: activeDeviceIds, error: identityError } = await supabase
+    .from("biometric_device_enrollments")
+    .select("id", { count: "exact", head: true })
+    .eq("member_id", memberId)
+    .eq("organization_id", ctx.organization.id)
+    .or("enabled.eq.true,is_present.eq.true");
+  if (identityError) return { error: "Couldn't check the linked devices. Try again." };
+  if (activeDeviceIds) {
+    return { error: "Remove this member from each device and wait for confirmation before unlinking the saved ID." };
+  }
   const { error, count } = await supabase
     .from("member_biometric_enrollments")
     .delete({ count: "exact" })
@@ -232,6 +252,32 @@ export async function linkDeviceIdToMember(memberId: string, enrollmentId: strin
     p_member_id: memberId, p_device_id: selectedDevice, p_enrollment_id: normalized.value,
   });
   if (error) return { error: enrollmentErrorMessage(error) };
+  revalidatePath("/dashboard/smart-access");
+  revalidatePath(`/dashboard/members/${memberId}`);
+  return { error: null, panel: await getMemberEnrollmentPanel(supabase, memberId) };
+}
+
+/**
+ * Starts a safe ID replacement on one device. The database disables this identity,
+ * deletes only its scoped terminal user and requires the complete after-read to
+ * match before the panel offers another ID. Other devices are untouched.
+ */
+export async function removeMemberDeviceEnrollment(memberId: string, deviceId: string): Promise<EnrollmentPanelResult> {
+  if (!z.string().uuid().safeParse(memberId).success || !z.string().uuid().safeParse(deviceId).success) {
+    return { error: "Member or device not found." };
+  }
+  const ctx = await getSessionContext();
+  if (ctx.role === "trainer") return { error: "Only owners and staff can change device IDs." };
+  // Removing access is an account-security action and remains available when billing is read-only.
+  const supabase = await createClient();
+  const device = await supabase.from("biometric_devices").select("serial").eq("id", deviceId).maybeSingle();
+  const { error } = await supabase.rpc("remove_member_device_enrollment", {
+    p_member_id: memberId,
+    p_device_id: deviceId,
+  });
+  if (error) return { error: enrollmentErrorMessage(error) };
+  const serial = device.data?.serial;
+  if (serial) after(() => signalRelayDesk(serial));
   revalidatePath("/dashboard/smart-access");
   revalidatePath(`/dashboard/members/${memberId}`);
   return { error: null, panel: await getMemberEnrollmentPanel(supabase, memberId) };

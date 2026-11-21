@@ -2652,6 +2652,7 @@ export type Database = {
         }[];
       };
       remove_staff_door_access: { Args: { p_staff_membership_id: string; p_device_id?: string | null }; Returns: number };
+      remove_member_device_enrollment: { Args: { p_member_id: string; p_device_id: string }; Returns: number };
       reconcile_member_door_access: { Args: { p_member_id: string; p_device_id: string }; Returns: number };
       queue_validity_backfill: { Args: { p_device_id: string }; Returns: number };
       accept_biometric_relay_request: { Args: { p_serial: string; p_nonce: string; p_sent_at: string }; Returns: string };

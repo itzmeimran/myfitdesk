@@ -51,6 +51,8 @@ export type DeviceIdCandidate = { enrollmentId: string; firstSeenAt: string; fac
 
 export type EnrollmentPanelData = {
   enrollmentId: string | null;
+  /** The old ID is disabled while its scoped delete and complete after-read finish. */
+  removalPending?: boolean;
   access?: { pending: boolean; canSync: boolean; confirmedAt: string | null; error: string | null };
   /** Only filled while the member has no ID: the numbers the device has reported that no one holds. */
   candidates: DeviceIdCandidate[];
@@ -61,7 +63,7 @@ export type EnrollmentPanelData = {
   deviceEnrollments?: Record<string, DeviceEnrollmentState>;
 };
 
-export type DeviceEnrollmentState = Pick<EnrollmentPanelData, "enrollmentId" | "candidates" | "credentials" | "commands" | "access">;
+export type DeviceEnrollmentState = Pick<EnrollmentPanelData, "enrollmentId" | "removalPending" | "candidates" | "credentials" | "commands" | "access">;
 
 export function panelForDevice(panel: EnrollmentPanelData, deviceId: string | null): EnrollmentPanelData {
   if (!panel.deviceEnrollments || !deviceId) return panel;
@@ -302,7 +304,7 @@ export const AUTO_RETRY_MAX = 30;
 /** Keep asking the server while the device still owes an answer. */
 export function needsPolling(panel: EnrollmentPanelData): boolean {
   const states = panel.deviceEnrollments ? Object.values(panel.deviceEnrollments) : [panel];
-  return states.some((state) => (state.access?.pending && state.access.canSync && panel.devices.some((d) => d.online)) || (["face", "fingerprint", "card"] as const).some((key) =>
+  return states.some((state) => state.removalPending || (state.access?.pending && state.access.canSync && panel.devices.some((d) => d.online)) || (["face", "fingerprint", "card"] as const).some((key) =>
     state.credentials[key]?.status === "pending" || state.credentials[key]?.status === "awaiting_device" || state.credentials[key]?.status === "installing"));
 }
 

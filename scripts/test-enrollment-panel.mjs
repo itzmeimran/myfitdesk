@@ -97,6 +97,7 @@ test("polling runs only while the device owes an answer", () => {
   assert.equal(needsPolling(panel("enrolled", "failed")), false);
   assert.equal(needsPolling(panel("pending", "none")), true);
   assert.equal(needsPolling(panel("enrolled", "awaiting_device")), true);
+  assert.equal(needsPolling({ ...panel("none", "none"), removalPending: true }), true);
   assert.equal(needsPolling(EMPTY_ENROLLMENT_PANEL), false);
 });
 

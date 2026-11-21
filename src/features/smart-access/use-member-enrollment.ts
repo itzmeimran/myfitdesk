@@ -8,6 +8,7 @@ import {
   getMemberEnrollmentPanelAction,
   linkDeviceIdToMember,
   prepareDeviceForEnrollment,
+  removeMemberDeviceEnrollment,
   requestMemberEnrollment,
   syncMemberDoorAccess,
   type EnrollmentPanelResult,
@@ -33,6 +34,7 @@ export type EnrollmentApi = {
   request(memberId: string, credential: CredentialKey, deviceId: string): Promise<EnrollmentPanelResult>;
   cancel(memberId: string, commandId: string): Promise<EnrollmentPanelResult>;
   link(memberId: string, enrollmentId: string, deviceId?: string): Promise<EnrollmentPanelResult>;
+  remove?(memberId: string, deviceId: string): Promise<EnrollmentPanelResult>;
   /** Optional: ask for the device's users to be read ahead of time. */
   prepare?(deviceId: string): Promise<void>;
   syncAccess?(memberId: string, deviceId: string): Promise<EnrollmentPanelResult>;
@@ -52,6 +54,7 @@ export const realEnrollmentApi: EnrollmentApi = {
   request: requestMemberEnrollment,
   cancel: cancelMemberEnrollment,
   link: linkDeviceIdToMember,
+  remove: removeMemberDeviceEnrollment,
   prepare: prepareDeviceForEnrollment,
   syncAccess: syncMemberDoorAccess,
 };
@@ -128,6 +131,7 @@ export function useMemberEnrollment({
   const device = pickDevice(panel.devices, deviceId);
   const selectedPanel = panelForDevice(panel, device?.id ?? null);
   const hasId = Boolean(selectedPanel.enrollmentId);
+  const removalPending = Boolean(selectedPanel.removalPending);
   const polling = needsPolling(panel) || localQueued.length > 0;
 
   const notifyRef = useRef(notify);
@@ -429,6 +433,21 @@ export function useMemberEnrollment({
       }
     : null;
 
+  const removeFromDevice = api.remove
+    ? () => {
+        if (!device || removalPending) return;
+        setError(null);
+        startWork(async () => {
+          try {
+            apply(await api.remove!(memberId, device.id));
+            void refresh();
+          } catch {
+            setError("Couldn't remove the old device ID. Try again.");
+          }
+        });
+      }
+    : null;
+
   const selectDevice = (id: string) => {
     setDeviceId(id);
     setCandidateId("");
@@ -446,7 +465,7 @@ export function useMemberEnrollment({
       : localQueued.some((item) => item.deviceId === device?.id && item.credential === key)
         ? QUEUED_VIEW
       : credentialView(key, selectedPanel.credentials[key], {
-          canAct: canAct && Boolean(device),
+          canAct: canAct && Boolean(device) && !removalPending,
           timeZone,
           commands: selectedPanel.commands,
           now: new Date(clock),
@@ -456,8 +475,8 @@ export function useMemberEnrollment({
   const deviceOptions = panel.devices.map((d) => ({ value: d.id, label: `${d.label} (${d.branchName})` }));
 
   return {
-    panel, device, selectedPanel, hasId, credentialViews, noDevice, deviceOptions,
+    panel, device, selectedPanel, hasId, removalPending, credentialViews, noDevice, deviceOptions,
     error, notice, waiting, working, confirming, setConfirming, candidateId, setCandidateId,
-    enroll, enrollMany, cancel, cancelMany, onAction, linkExisting, syncAccess, selectDevice, requireOnline,
+    enroll, enrollMany, cancel, cancelMany, onAction, linkExisting, syncAccess, removeFromDevice, selectDevice, requireOnline,
   };
 }

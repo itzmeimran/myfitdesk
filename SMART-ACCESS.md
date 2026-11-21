@@ -16,8 +16,13 @@ and cannot gain entry. This closes the archived-member access case (shared board
 item 6); no corrective code or database change was required, and the archive operation continues to
 preserve attendance, payment and membership history. The 28 Oct observation that an archived member
 could still verify is retained below as historical evidence but is superseded for current status.
-Changing an enrollment ID safely remains separate open work (D2/item 21), as do the scoped name-sync
-trial and the remaining hardware acceptance cases.
+Enrollment-ID replacement implementation is now complete locally as migration `0171`: a user must
+remove the old ID from one selected device, the existing guarded-removal flow must prove its absence
+with complete before/after inventory, and only then can a replacement ID be linked. The flow disables
+the old identity immediately, rejects legacy direct edits/unlinks, uses a device-scoped transaction
+lock, and leaves other devices and branches unchanged. Focused Postgres invariants pass, but `0171`
+is not yet applied to dev or production and item 21 still needs a dev rollout plus physical credential
+and access verification. The scoped name-sync trial and remaining hardware cases are also still open.
 
 ## eSSL X990 T&A expiry (14 Nov 2026)
 

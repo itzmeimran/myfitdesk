@@ -129,9 +129,14 @@ parallel without silently editing the same area or treating an old historical no
   before scheduling a physical trial. Depends on B1. Closed 2026-11-21 by owner confirmation: an
   archived member's access is blocked and the member cannot gain entry. No corrective code or
   database change was required.
-- [ ] **D2 Enrollment-ID replacement safety.** Ensure changing an enrollment ID cannot leave the old
-  device identity with usable credentials or dates. Include multi-device and branch isolation and
-  before/after inventory proof. Depends on D1 and the current removal model.
+- [x] **D2 Enrollment-ID replacement safety.** Completed locally 2026-11-21. Migration `0171` and
+  the member enrollment panel replace direct ID edits with a two-stage, device-scoped removal and
+  relink: the old identity is disabled immediately, the existing complete before/after inventory
+  proof must verify its absence, and only then may the new device ID be linked. Direct legacy edits
+  and unsafe unlinks are rejected; advisory locking, branch authorization and tests prove another
+  device/branch is unchanged. Eleven focused removal invariants, 19 panel checks, focused ESLint and
+  isolated source TypeScript pass. `0171` is not applied to dev or production; physical acceptance
+  item 21 remains open until dev rollout and terminal/credential evidence.
 - [!] **D3 Scoped name-sync preservation trial.** On the exact dev device/firmware, arm the existing
   one-member `0149` trial, rename the member, confirm the terminal name, then prove face and
   fingerprint still verify. Keep the general gate closed unless the evidence passes. Owner and
@@ -198,7 +203,8 @@ parallel without silently editing the same area or treating an old historical no
 - [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
   consent, exclusions, scheduling and delivery evidence are reliable.
 
-Recommended immediate milestone: start D2. E3, F2 or measured performance task G1 may proceed in
+Recommended immediate milestone: deploy D2 migration `0171` to dev for physical acceptance item 21,
+or proceed with E3, F2 or measured performance task G1 while device/owner evidence is unavailable. These may proceed in
 parallel with owner-only setup tasks, provided each chat claims a distinct task and respects the
 dependencies above.
 
