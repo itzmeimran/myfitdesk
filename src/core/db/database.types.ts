@@ -306,6 +306,8 @@ export type Database = {
            * existing member keeps being messaged exactly as before this
            * column existed. */
           whatsapp_opt_out: boolean;
+          /** migration 0172 — unknown is explicitly not affirmative consent. */
+          whatsapp_permission_status: "unknown" | "opted_in" | "opted_out";
           created_at: string;
           updated_at: string;
           deleted_at: string | null;
@@ -327,6 +329,7 @@ export type Database = {
           id_card_url?: string | null;
           id_card_path?: string | null;
           whatsapp_opt_out?: boolean;
+          whatsapp_permission_status?: "unknown" | "opted_in" | "opted_out";
           deleted_at?: string | null;
         };
         Update: Partial<Database["public"]["Tables"]["members"]["Insert"]>;
@@ -1334,6 +1337,60 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["whatsapp_messages"]["Insert"]>;
         Relationships: [];
       };
+      whatsapp_contact_preferences: {
+        Row: {
+          organization_id: string;
+          phone_e164: string;
+          status: "unknown" | "opted_in" | "opted_out";
+          source: "manual_member" | "manual_lead" | "inbound_stop" | "legacy_member_opt_out";
+          subject_type: "member" | "lead" | null;
+          subject_id: string | null;
+          updated_by: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          organization_id: string;
+          phone_e164: string;
+          status: "unknown" | "opted_in" | "opted_out";
+          source: "manual_member" | "manual_lead" | "inbound_stop" | "legacy_member_opt_out";
+          subject_type?: "member" | "lead" | null;
+          subject_id?: string | null;
+          updated_by?: string | null;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["whatsapp_contact_preferences"]["Insert"]>;
+        Relationships: [];
+      };
+      whatsapp_contact_preference_events: {
+        Row: {
+          id: string;
+          organization_id: string;
+          phone_e164: string;
+          previous_status: "unknown" | "opted_in" | "opted_out" | null;
+          new_status: "unknown" | "opted_in" | "opted_out";
+          source: "manual_member" | "manual_lead" | "inbound_stop" | "legacy_member_opt_out";
+          subject_type: "member" | "lead" | null;
+          subject_id: string | null;
+          actor_user_id: string | null;
+          inbound_meta_message_id: string | null;
+          occurred_at: string;
+        };
+        Insert: {
+          id?: string;
+          organization_id: string;
+          phone_e164: string;
+          previous_status?: "unknown" | "opted_in" | "opted_out" | null;
+          new_status: "unknown" | "opted_in" | "opted_out";
+          source: "manual_member" | "manual_lead" | "inbound_stop" | "legacy_member_opt_out";
+          subject_type?: "member" | "lead" | null;
+          subject_id?: string | null;
+          actor_user_id?: string | null;
+          inbound_meta_message_id?: string | null;
+          occurred_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["whatsapp_contact_preference_events"]["Insert"]>;
+        Relationships: [];
+      };
       /** migration 0062 — one row per org, lazily created. Mutated only via
        * consume_whatsapp_credits/purchase_whatsapp_credits (SECURITY
        * DEFINER); no client write policy exists on this table. */
@@ -2212,6 +2269,8 @@ export type Database = {
           last_contacted_at: string | null;
           converted_at: string | null;
           converted_member_id: string | null;
+          whatsapp_permission_status: "unknown" | "opted_in" | "opted_out";
+          whatsapp_opt_out: boolean;
           lost_reason:
             | "too_expensive"
             | "joined_another_gym"
@@ -2257,6 +2316,8 @@ export type Database = {
           last_contacted_at?: string | null;
           converted_at?: string | null;
           converted_member_id?: string | null;
+          whatsapp_permission_status?: "unknown" | "opted_in" | "opted_out";
+          whatsapp_opt_out?: boolean;
           lost_reason?:
             | "too_expensive"
             | "joined_another_gym"
@@ -2568,6 +2629,18 @@ export type Database = {
     // empty — omitting them silently collapses every row type to `never`.
     Views: Record<string, never>;
     Functions: {
+      set_whatsapp_contact_preference: {
+        Args: {
+          p_organization_id: string;
+          p_phone_e164: string;
+          p_status: "unknown" | "opted_in" | "opted_out";
+          p_source: "manual_member" | "manual_lead" | "inbound_stop";
+          p_subject_type?: "member" | "lead" | null;
+          p_subject_id?: string | null;
+          p_inbound_meta_message_id?: string | null;
+        };
+        Returns: boolean;
+      };
       /** migration 0170 — one RLS-scoped page plus exact branch aggregates. */
       lead_board_page: {
         Args: {

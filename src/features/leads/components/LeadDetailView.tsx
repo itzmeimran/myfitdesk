@@ -85,14 +85,20 @@ export function LeadDetailView({
               >
                 <CallIcon size={13} aria-hidden /> {formatE164ForDisplay(lead.phone_e164)}
               </a>
-              <a
-                href={`https://wa.me/${lead.phone_e164.replace("+", "")}`}
-                target="_blank"
-                rel="noreferrer"
-                className="press-scale flex min-h-[40px] items-center justify-center gap-1.5 bg-hi px-3 text-[11.5px] font-bold text-ink transition-colors hover:bg-paper"
-              >
-                <WhatsAppIcon size={13} aria-hidden /> Message
-              </a>
+              {lead.whatsapp_opt_out ? (
+                <span className="flex min-h-[40px] items-center justify-center gap-1.5 border-[1.5px] border-paper/30 px-3 text-[11.5px] font-bold text-paper/65">
+                  <WhatsAppIcon size={13} aria-hidden /> WhatsApp blocked
+                </span>
+              ) : (
+                <a
+                  href={`https://wa.me/${lead.phone_e164.replace("+", "")}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="press-scale flex min-h-[40px] items-center justify-center gap-1.5 bg-hi px-3 text-[11.5px] font-bold text-ink transition-colors hover:bg-paper"
+                >
+                  <WhatsAppIcon size={13} aria-hidden /> Message
+                </a>
+              )}
             </div>
           ) : null}
         </div>

@@ -21,9 +21,7 @@ export const createMemberSchema = z.object({
   gender: z.enum(["male", "female"]).nullish(),
 });
 
-/** WhatsApp consent (migration 0075) — kept out of createMemberSchema on
- * purpose: a brand-new member defaults to consented (whatsapp_opt_out
- * false, the column's own default), matching every existing member's
- * behavior before this column existed. Opting out is something an owner
- * does afterward from Edit Member, not a decision forced at creation. */
+/** Legacy explicit opt-out field. Migration 0172 separates `unknown` from
+ * recorded permission; `whatsapp_opt_out = false` must never be described
+ * as affirmative consent. */
 export const whatsappOptOutField = z.boolean().optional();

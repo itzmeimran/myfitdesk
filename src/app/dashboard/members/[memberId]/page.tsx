@@ -409,6 +409,7 @@ export default async function MemberDetailPage({
               email={member.email}
               gender={member.gender}
               whatsappOptOut={member.whatsapp_opt_out ?? false}
+              whatsappPermissionStatus={member.whatsapp_permission_status ?? (member.whatsapp_opt_out ? "opted_out" : "unknown")}
               avatarUrl={avatarDisplayUrl}
               idCardUrl={idCardDisplayUrl}
               idCardDisplayUrl={idCardDisplayUrl}

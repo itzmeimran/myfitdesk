@@ -17,6 +17,7 @@ import {
   isManagedTemplateSendable,
 } from "@/features/whatsapp/meta-managed-templates";
 import { isMissingColumnError } from "@/core/db/missing-table";
+import { isWhatsAppContactOptedOut } from "@/features/whatsapp/contact-preferences";
 
 type Client = SupabaseClient<Database>;
 
@@ -295,6 +296,18 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
   }
 
   const supabase = await createClient();
+
+  const contactPreference = await isWhatsAppContactOptedOut(
+    supabase,
+    input.organizationId,
+    input.recipientPhoneE164,
+  );
+  if (contactPreference.error) {
+    return { ok: false, error: "Couldn't recheck WhatsApp permission. Try again shortly." };
+  }
+  if (contactPreference.optedOut) {
+    return { ok: false, error: "This contact has opted out of WhatsApp messages." };
+  }
 
   if (input.memberId) {
     const consented = await memberHasWhatsAppConsent(supabase, input.organizationId, input.memberId);

@@ -8,6 +8,7 @@ import { MemberAvatarUpload } from "./MemberAvatarUpload";
 import { MemberIdCardUpload } from "./MemberIdCardUpload";
 import { MemberEnrollmentField } from "@/features/smart-access/components/MemberEnrollmentField";
 import { BiometricIcon, EditIcon } from "@/core/ui/icons";
+import type { WhatsAppPermissionStatus } from "@/features/whatsapp/permission-status";
 
 /** What Edit member needs for Smart Access: the ID, and where the member's Enroll screen lives. */
 export type EditMemberEnrollment = {
@@ -24,6 +25,7 @@ export function EditMemberSheet({
   email,
   gender,
   whatsappOptOut,
+  whatsappPermissionStatus,
   avatarUrl,
   idCardUrl,
   enrollment = null,
@@ -39,6 +41,7 @@ export function EditMemberSheet({
   email: string | null;
   gender?: "male" | "female" | null;
   whatsappOptOut?: boolean;
+  whatsappPermissionStatus?: WhatsAppPermissionStatus;
   avatarUrl: string | null;
   idCardUrl?: string | null;
   /** Smart Access is active: show the eSSL enrollment ID control. Null hides
@@ -119,6 +122,7 @@ export function EditMemberSheet({
           email={email}
           gender={gender}
           whatsappOptOut={whatsappOptOut}
+          whatsappPermissionStatus={whatsappPermissionStatus}
           onSuccess={() => setOpen(false)}
         />
       </Sheet>

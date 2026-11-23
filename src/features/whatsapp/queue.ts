@@ -27,6 +27,7 @@ import {
   dispatchOwnerNotificationToMeta,
   OwnerNotificationSkipError,
 } from "@/features/owner-notifications/dispatch";
+import { isWhatsAppContactOptedOut } from "@/features/whatsapp/contact-preferences";
 
 /**
  * The retryable half of WhatsApp sending — used only by the automated
@@ -287,6 +288,20 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
     await finishBulkRecipient("pending");
     return { outcome: "retrying", nextAttemptAt };
   };
+
+  // Phone-level suppression is the final guard for every queue origin,
+  // including campaigns and jobs scheduled before a later STOP arrived.
+  const contactPreference = await isWhatsAppContactOptedOut(
+    supabase,
+    row.organization_id,
+    row.phone_number_e164,
+  );
+  if (contactPreference.error) {
+    return retry("Couldn't recheck WhatsApp permission before sending.", null);
+  }
+  if (contactPreference.optedOut) {
+    return skip("This contact has opted out of WhatsApp messages.", false, "CONTACT_OPTED_OUT");
+  }
 
   /**
    * Persist a send Meta has accepted without ever walking a faster webhook

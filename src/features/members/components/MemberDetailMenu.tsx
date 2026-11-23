@@ -9,6 +9,7 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
 import { IdCardViewer } from "@/components/IdCardViewer";
 import { EditMemberSheet, type EditMemberEnrollment } from "./EditMemberSheet";
 import { DeleteMemberSheet } from "./DeleteMemberSheet";
+import type { WhatsAppPermissionStatus } from "@/features/whatsapp/permission-status";
 
 const ITEM_CLASS =
   "flex min-h-[38px] w-full items-center gap-2.5 px-3 text-left text-[12.5px] font-semibold text-ink transition-colors hover:bg-sand disabled:pointer-events-none disabled:opacity-50";
@@ -38,6 +39,7 @@ export function MemberDetailMenu({
   email,
   gender,
   whatsappOptOut,
+  whatsappPermissionStatus,
   avatarUrl,
   idCardUrl,
   idCardDisplayUrl,
@@ -60,6 +62,7 @@ export function MemberDetailMenu({
   email: string | null;
   gender?: "male" | "female" | null;
   whatsappOptOut?: boolean;
+  whatsappPermissionStatus?: WhatsAppPermissionStatus;
   avatarUrl: string | null;
   idCardUrl?: string | null;
   /** The resolved, signed/public display URL for the lightbox — null when
@@ -259,6 +262,7 @@ export function MemberDetailMenu({
           email={email}
           gender={gender}
           whatsappOptOut={whatsappOptOut}
+          whatsappPermissionStatus={whatsappPermissionStatus}
           avatarUrl={avatarUrl}
           idCardUrl={idCardUrl}
           enrollment={enrollment}

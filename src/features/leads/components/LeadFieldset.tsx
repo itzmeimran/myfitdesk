@@ -7,6 +7,7 @@ import { Select } from "@/components/Select";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { ReferredByField } from "./ReferredByField";
+import { WhatsAppPermissionField } from "@/features/whatsapp/components/WhatsAppPermissionField";
 
 const fieldClass = "border-[1.5px] border-line bg-paper px-3 py-2.5 text-[13px] outline-none focus:border-ink";
 
@@ -82,6 +83,7 @@ export function LeadFieldset({
     referredByName: string;
     referredByMemberId: string;
     referredByPhone: string | null;
+    whatsappPermissionStatus: "unknown" | "opted_in" | "opted_out";
   };
 }) {
   const [source, setSource] = useState(defaults?.source ?? "walk_in");
@@ -105,6 +107,8 @@ export function LeadFieldset({
         <p className="text-[10.5px] text-mute">
           A mobile number is required — it&apos;s how this lead gets followed up. Email is optional, on top of it.
         </p>
+
+        {defaults ? <WhatsAppPermissionField defaultValue={defaults.whatsappPermissionStatus} /> : null}
 
         <Select
           name="source"

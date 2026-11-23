@@ -49,6 +49,8 @@ export type WhatsAppInboundEvent = {
   from: string;
   metaMessageId: string;
   timestamp: string;
+  textBody: string | null;
+  contextMessageId: string | null;
 };
 
 export type ParsedWebhookPayload = {
@@ -70,6 +72,17 @@ export function resolveWebhookOrganizationId(
     orgIdByPhoneNumberId.get(event.phoneNumberId) ??
     null
   );
+}
+
+const STOP_KEYWORDS = new Set(["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"]);
+
+/** Supported STOP requests are exact, case-insensitive text commands. Exact
+ * matching avoids treating ordinary sentences such as "don't stop" as an
+ * opt-out while accepting whitespace and Unicode-width variations. */
+export function isWhatsAppStopRequest(text: string | null | undefined): boolean {
+  if (!text) return false;
+  const normalized = text.normalize("NFKC").trim().replace(/\s+/g, " ").toUpperCase();
+  return STOP_KEYWORDS.has(normalized);
 }
 
 /**
@@ -122,6 +135,12 @@ export function parseWhatsAppWebhookPayload(body: unknown): ParsedWebhookPayload
             from: raw.from,
             metaMessageId: raw.id,
             timestamp: metaTimestampToIso(raw.timestamp),
+            textBody:
+              raw.type === "text" && isRecord(raw.text) && typeof raw.text.body === "string"
+                ? raw.text.body
+                : null,
+            contextMessageId:
+              isRecord(raw.context) && typeof raw.context.id === "string" ? raw.context.id : null,
           });
         }
       }

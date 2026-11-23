@@ -52,6 +52,7 @@ export function EditLeadForm({
           referredByName: lead.referred_by_name ?? "",
           referredByMemberId: lead.referred_by_member_id ?? "",
           referredByPhone: null,
+          whatsappPermissionStatus: lead.whatsapp_permission_status ?? (lead.whatsapp_opt_out ? "opted_out" : "unknown"),
         }}
       />
 

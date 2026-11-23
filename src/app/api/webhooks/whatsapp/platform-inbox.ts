@@ -38,7 +38,8 @@ const missing = (code: string | undefined) => code === 'PGRST202' || code === '4
  * Migration 1023 belongs to AdminMyFitdesk, in the shared project. */
 export async function consumePlatformInbox(db: SupabaseClient<Database>, payload: unknown, statuses: WhatsAppStatusEvent[], managedPhoneId: string | undefined) {
  const consumedStatuses = new Set<string>();
- if (!managedPhoneId) return { consumedStatuses, writeFailed: false };
+ const consumedInboundMessageIds = new Set<string>();
+ if (!managedPhoneId) return { consumedStatuses, consumedInboundMessageIds, writeFailed: false };
  const inboxDb = db as unknown as SupabaseClient;
  let writeFailed = false;
  for (const event of statuses) {
@@ -46,7 +47,7 @@ export async function consumePlatformInbox(db: SupabaseClient<Database>, payload
   const { data, error } = await inboxDb.rpc('platform_wa_record_status', { p_meta_id: event.metaMessageId, p_status: event.status,
    p_at: event.timestamp, p_callback: event.callbackData, p_error_code: event.errorCode });
   // Additive rollout: until 1023 is applied, preserve all existing gym behavior.
-  if (error && missing(error.code)) return { consumedStatuses, writeFailed };
+  if (error && missing(error.code)) return { consumedStatuses, consumedInboundMessageIds, writeFailed };
   if (error) { console.error('Platform WhatsApp status write failed', error.code); writeFailed = true; }
   else if (data === true) consumedStatuses.add(event.metaMessageId);
  }
@@ -68,9 +69,10 @@ export async function consumePlatformInbox(db: SupabaseClient<Database>, payload
     const profile = record(contact) && record(contact.profile) && typeof contact.profile.name === 'string' ? contact.profile.name : null;
     const { data, error } = await inboxDb.rpc(attachment ? 'platform_wa_ingest_media' : 'platform_wa_ingest', { p_phone: raw.from, p_meta_id: raw.id, p_at: metaTimestampToIso(raw.timestamp),
      p_type: type, p_body: body.slice(0,4096), p_profile: profile?.slice(0,100) ?? null,...(attachment?{p_media:attachment}:{}) });
-    if (error && missing(error.code)) return { consumedStatuses, writeFailed: attachment ? true : writeFailed };
+    if (error && missing(error.code)) return { consumedStatuses, consumedInboundMessageIds, writeFailed: attachment ? true : writeFailed };
     if (error) { console.error('Platform WhatsApp inbound write failed', error.code); writeFailed = true; }
     if (!error && data?.classification==='platform') {
+     consumedInboundMessageIds.add(raw.id);
      const context=await inboxDb.rpc('platform_wa_set_reply_context',{p_meta_id:raw.id,p_reply_meta_id:record(raw.context) && typeof raw.context.id==='string'?raw.context.id:null});
      if(context.error){console.error('Platform WhatsApp reply context write failed',context.error.code);writeFailed=true;}
     }
@@ -80,5 +82,5 @@ export async function consumePlatformInbox(db: SupabaseClient<Database>, payload
    }
   }
  }
- return { consumedStatuses, writeFailed };
+ return { consumedStatuses, consumedInboundMessageIds, writeFailed };
 }

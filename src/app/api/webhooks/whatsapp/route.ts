@@ -6,11 +6,13 @@ import { isMissingColumnError } from "@/core/db/missing-table";
 import {
   parseWhatsAppWebhookPayload,
   resolveWebhookOrganizationId,
+  isWhatsAppStopRequest,
   verifyWebhookSignature,
 } from "@/features/whatsapp/server/webhook";
 import type { Database } from "@/core/db/database.types";
 import { consumePlatformInbox } from './platform-inbox';
 import { timingSafeEqual } from 'node:crypto';
+import { setWhatsAppContactPreference } from "@/features/whatsapp/contact-preferences";
 
 type WhatsAppMessageUpdate = Database["public"]["Tables"]["whatsapp_messages"]["Update"];
 
@@ -227,23 +229,87 @@ async function handlePOST(request: NextRequest) {
     }
   }
 
+  let inboundWriteFailed = false;
   for (const event of inbound) {
-    const organizationId = orgIdByPhoneNumberId.get(event.phoneNumberId);
+    const contactPhone = event.from.startsWith("+") ? event.from : `+${event.from}`;
+    const organizationIds = new Set<string>();
+    const directOrganizationId = orgIdByPhoneNumberId.get(event.phoneNumberId);
+    if (directOrganizationId) organizationIds.add(directOrganizationId);
+
+    // A shared managed number has no tenant encoded in phone_number_id.
+    // First prefer an explicit reply context; otherwise apply STOP to every
+    // gym that recently messaged this number from the managed sender. That
+    // safely honours an ambiguous STOP without leaking or choosing a tenant.
+    if (
+      organizationIds.size === 0 &&
+      event.phoneNumberId === serverEnv.WHATSAPP_MANAGED_PHONE_NUMBER_ID &&
+      !platformInbox.consumedInboundMessageIds.has(event.metaMessageId) &&
+      isWhatsAppStopRequest(event.textBody)
+    ) {
+      if (event.contextMessageId) {
+        const { data: repliedTo, error: replyError } = await supabase
+          .from("whatsapp_messages")
+          .select("organization_id")
+          .eq("meta_message_id", event.contextMessageId)
+          .eq("direction", "outbound");
+        if (replyError) {
+          console.error("Failed to resolve replied-to WhatsApp STOP", replyError.message);
+          inboundWriteFailed = true;
+        }
+        for (const row of repliedTo ?? []) organizationIds.add(row.organization_id);
+      }
+
+      if (organizationIds.size === 0) {
+        const recentCutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
+        const { data: recentMessages, error: recentError } = await supabase
+          .from("whatsapp_messages")
+          .select("organization_id")
+          .eq("phone_number_e164", contactPhone)
+          .eq("direction", "outbound")
+          .eq("sender_mode", "managed")
+          .gte("created_at", recentCutoff)
+          .order("created_at", { ascending: false })
+          .limit(50);
+        if (recentError) {
+          console.error("Failed to resolve managed WhatsApp STOP recipients", recentError.message);
+          inboundWriteFailed = true;
+        }
+        for (const row of recentMessages ?? []) organizationIds.add(row.organization_id);
+      }
+    }
+
+    if (isWhatsAppStopRequest(event.textBody)) {
+      for (const organizationId of organizationIds) {
+        const preferenceError = await setWhatsAppContactPreference(supabase, {
+          organizationId,
+          phoneE164: contactPhone,
+          status: "opted_out",
+          source: "inbound_stop",
+          inboundMetaMessageId: event.metaMessageId,
+        });
+        if (preferenceError) {
+          console.error("Failed to record inbound WhatsApp STOP", preferenceError);
+          inboundWriteFailed = true;
+        }
+      }
+    }
+
     // Managed inbound events were consumed by the platform inbox above. Never
     // guess a tenant from the shared number; own-WABA behavior stays unchanged.
-    if (!organizationId) continue;
+    if (!directOrganizationId) continue;
 
     // Records that contact happened, not the message body — no scheduled
     // job or inbox reads this today, and it must never carry more personal
     // content than this app actually uses (Feature 8: "don't store
     // unnecessary personal data").
     const { error } = await supabase.from("whatsapp_messages").insert({
-      organization_id: organizationId,
-      phone_number_e164: event.from,
+      organization_id: directOrganizationId,
+      phone_number_e164: contactPhone,
       message_type: "text",
       direction: "inbound",
       status: "delivered",
       meta_message_id: event.metaMessageId,
+      origin: "webhook_inbound",
     });
     // Meta retries webhook deliveries; a duplicate insert on the same
     // meta_message_id is expected and safe to ignore.
@@ -252,7 +318,7 @@ async function handlePOST(request: NextRequest) {
     }
   }
 
-  if (statusWriteFailed || platformInbox.writeFailed) return new NextResponse("Retry status write", { status: 503 });
+  if (statusWriteFailed || inboundWriteFailed || platformInbox.writeFailed) return new NextResponse("Retry status write", { status: 503 });
   return NextResponse.json({ ok: true });
 }
 

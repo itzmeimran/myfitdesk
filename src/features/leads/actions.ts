@@ -12,6 +12,8 @@ import { emailField, labelField, lineField, phoneField } from "@/core/validation
 import { findLeadDuplicate, type LeadDuplicateMatch } from "./queries";
 import { logLeadActivity } from "./log-activity";
 import { LEAD_STATUS_LABEL, LOST_REASONS, lostReasonLabel, type LostReasonValue } from "./labels";
+import { setWhatsAppContactPreference } from "@/features/whatsapp/contact-preferences";
+import { WHATSAPP_PERMISSION_STATUSES } from "@/features/whatsapp/permission-status";
 
 const LEAD_SOURCES = [
   "walk_in",
@@ -169,7 +171,10 @@ export async function createLead(_prev: LeadFormState, formData: FormData): Prom
   }
 }
 
-const updateLeadSchema = leadSchema.and(z.object({ leadId: z.string().uuid() }));
+const updateLeadSchema = leadSchema.and(z.object({
+  leadId: z.string().uuid(),
+  whatsappPermissionStatus: z.enum(WHATSAPP_PERMISSION_STATUSES),
+}));
 
 export async function updateLead(_prev: LeadFormState, formData: FormData): Promise<LeadFormState> {
   const parsed = updateLeadSchema.safeParse({
@@ -188,6 +193,7 @@ export async function updateLead(_prev: LeadFormState, formData: FormData): Prom
     notes: formData.get("notes") || undefined,
     referredByMemberId: formData.get("referredByMemberId") || null,
     referredByName: formData.get("referredByName") || undefined,
+    whatsappPermissionStatus: formData.get("whatsappPermissionStatus"),
   });
 
   if (!parsed.success) {
@@ -217,7 +223,7 @@ export async function updateLead(_prev: LeadFormState, formData: FormData): Prom
       () =>
         supabase
           .from("leads")
-          .select("name, phone_e164, email, assigned_staff_id, follow_up_date, expected_joining_date, interested_plan_id")
+          .select("name, phone_e164, email, assigned_staff_id, follow_up_date, expected_joining_date, interested_plan_id, whatsapp_permission_status")
           .eq("organization_id", ctx.organization.id)
           .eq("id", parsed.data.leadId)
           .maybeSingle(),
@@ -253,6 +259,18 @@ export async function updateLead(_prev: LeadFormState, formData: FormData): Prom
       return { error: `Couldn't update this lead: ${error.message}` };
     }
 
+    const preferenceError = await setWhatsAppContactPreference(supabase, {
+      organizationId: ctx.organization.id,
+      phoneE164,
+      status: parsed.data.whatsappPermissionStatus,
+      source: "manual_lead",
+      subjectType: "lead",
+      subjectId: parsed.data.leadId,
+    });
+    if (preferenceError) {
+      return { error: `Lead details were saved, but WhatsApp permission was not: ${preferenceError}` };
+    }
+
     if (before) {
       const changed: string[] = [];
       if (before.name !== parsed.data.name) changed.push("Name");
@@ -263,6 +281,8 @@ export async function updateLead(_prev: LeadFormState, formData: FormData): Prom
       if ((before.expected_joining_date ?? null) !== (parsed.data.expectedJoiningDate || null))
         changed.push("Expected joining");
       if ((before.interested_plan_id ?? null) !== (parsed.data.interestedPlanId || null)) changed.push("Interested plan");
+      if ((before.whatsapp_permission_status ?? "unknown") !== parsed.data.whatsappPermissionStatus)
+        changed.push("WhatsApp permission");
       if (changed.length > 0 && ctx.currentBranch) {
         await logLeadActivity(supabase, {
           organizationId: ctx.organization.id,

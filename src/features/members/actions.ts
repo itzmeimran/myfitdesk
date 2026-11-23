@@ -16,6 +16,8 @@ import { sendTemplateSms } from "@/core/sms/msg91";
 import { sendEmail } from "@/features/email/email.service";
 import { welcomeMemberEmail, gymContactInfoFromOrg } from "@/features/email/templates";
 import { createMemberSchema } from "@/features/members/member-schema";
+import { setWhatsAppContactPreference } from "@/features/whatsapp/contact-preferences";
+import { WHATSAPP_PERMISSION_STATUSES } from "@/features/whatsapp/permission-status";
 import { enrollmentConflictMessage, normalizeEnrollmentId } from "@/features/smart-access/enrollment";
 import { getSmartAccessState } from "@/features/smart-access/queries";
 import { createNotification } from "@/features/notifications/create-notification";
@@ -202,7 +204,7 @@ const updateMemberSchema = z.object({
   phone: z.string().trim().min(1, "Enter a mobile number."),
   email: z.string().trim().email("Enter a valid email.").nullish().or(z.literal("")),
   gender: z.enum(["male", "female"]).nullish(),
-  whatsappOptOut: z.boolean().optional(),
+  whatsappPermissionStatus: z.enum(WHATSAPP_PERMISSION_STATUSES).optional(),
 });
 
 export type UpdateMemberState = { error: string | null; ok?: boolean };
@@ -218,7 +220,7 @@ export async function updateMember(
     phone: formData.get("phone"),
     email: formData.get("email"),
     gender: formData.get("gender") || null,
-    whatsappOptOut: formData.get("whatsappOptOut") === "on",
+    whatsappPermissionStatus: formData.get("whatsappPermissionStatus") || undefined,
   });
 
   if (!parsed.success) {
@@ -251,7 +253,6 @@ export async function updateMember(
       phone_e164: phoneE164,
       email: parsed.data.email || null,
       gender: parsed.data.gender ?? null,
-      whatsapp_opt_out: parsed.data.whatsappOptOut ?? false,
     })
     .eq("id", parsed.data.memberId)
     .eq("organization_id", ctx.organization.id);
@@ -278,6 +279,20 @@ export async function updateMember(
       if (retry.error) return { error: `Couldn't update this member: ${retry.error.message}` };
     } else {
       return { error: `Couldn't update this member: ${error.message}` };
+    }
+  }
+
+  if (parsed.data.whatsappPermissionStatus) {
+    const preferenceError = await setWhatsAppContactPreference(supabase, {
+      organizationId: ctx.organization.id,
+      phoneE164,
+      status: parsed.data.whatsappPermissionStatus,
+      source: "manual_member",
+      subjectType: "member",
+      subjectId: parsed.data.memberId,
+    });
+    if (preferenceError) {
+      return { error: `Member details were saved, but WhatsApp permission was not: ${preferenceError}` };
     }
   }
 

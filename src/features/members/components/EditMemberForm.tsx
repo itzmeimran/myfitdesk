@@ -7,6 +7,8 @@ import { updateMember, type UpdateMemberState } from "@/features/members/actions
 import { PhoneInputIN } from "@/components/PhoneInputIN";
 import { RequiredMark } from "@/components/RequiredMark";
 import { SaveIcon, MaleIcon, FemaleIcon } from "@/core/ui/icons";
+import { WhatsAppPermissionField } from "@/features/whatsapp/components/WhatsAppPermissionField";
+import type { WhatsAppPermissionStatus } from "@/features/whatsapp/permission-status";
 
 const initialState: UpdateMemberState = { error: null };
 
@@ -18,6 +20,7 @@ export function EditMemberForm({
   email,
   gender = null,
   whatsappOptOut = false,
+  whatsappPermissionStatus,
   onSuccess,
 }: {
   memberId: string;
@@ -27,6 +30,7 @@ export function EditMemberForm({
   email: string | null;
   gender?: "male" | "female" | null;
   whatsappOptOut?: boolean;
+  whatsappPermissionStatus?: WhatsAppPermissionStatus;
   onSuccess?: () => void;
 }) {
   const [state, formAction, pending] = useActionState(updateMember, initialState);
@@ -142,10 +146,9 @@ export function EditMemberForm({
         </div>
       </div>
 
-      {/* The opt-out checkbox is hidden for now, but the stored value is still
-          submitted: updateMember reads an absent field as "not opted out", so
-          dropping the input outright would clear an existing opt-out on save. */}
-      {whatsappOptOut ? <input type="hidden" name="whatsappOptOut" value="on" /> : null}
+      <WhatsAppPermissionField
+        defaultValue={whatsappPermissionStatus ?? (whatsappOptOut ? "opted_out" : "unknown")}
+      />
 
       {state.error ? (
         <p className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">

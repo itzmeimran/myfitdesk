@@ -172,9 +172,12 @@ parallel without silently editing the same area or treating an old historical no
 - [!] **F1 Supabase Auth protection.** Review and enable leaked-password protection and appropriate
   password-strength rules in both environments, then verify signup/reset behavior. Owner dashboard
   access needed.
-- [ ] **F2 Consent and STOP handling.** Make WhatsApp opt-out practical across members, leads,
-  campaigns and scheduled sends; process supported STOP requests consistently; retain permission
-  and opt-out evidence. Do not claim affirmative consent where none was captured.
+- [x] **F2 Consent and STOP handling.** Completed locally 2026-11-23. Migration
+  `0172_whatsapp_contact_preferences.sql` separates unknown permission from recorded consent,
+  keeps immutable manual/STOP evidence, and phone-level suppression blocks immediate, campaign
+  and queued/scheduled sends. Member and lead edit screens expose the shared three-state control;
+  supported exact STOP commands are processed for own-WABA and safely resolved managed-sender
+  messages. Not yet applied to dev or production.
 - [!] **F3 Erasure and retention operations.** Define verified support procedures for individual
   erasure, managed-inbox removal, multi-gym users, retained financial/audit records, backups and
   restores. This requires owner/legal decisions before product promises change.
