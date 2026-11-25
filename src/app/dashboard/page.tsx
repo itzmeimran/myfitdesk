@@ -7,11 +7,9 @@ import { listMembershipDues } from "@/features/payments/membership-dues";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
 import {
-  getOverviewStats,
   getRevenueSummary,
-  getBranchStrip,
+  getOverviewMembershipSnapshot,
   getExpiringSoon,
-  getLapsedSummary,
   getTodayAttendanceSummary,
   EMPTY_REVENUE,
 } from "@/features/dashboard/queries";
@@ -114,22 +112,22 @@ async function OverviewStats({
   // gating comment) — a trainer session issues neither.
   const canSeeLeads = canHandlePayments(ctx.role);
 
-  const [stats, revenue, branchStrip, expiringSoon, lapsed, planUsage, alertData, expenses, activity, leadsPipeline, membershipDues, todayAttendance] =
+  const [membershipSnapshot, revenue, expiringSoon, planUsage, alertData, expenses, activity, leadsPipeline, membershipDues, todayAttendance] =
     await withTransientRetry(
       supabase,
       (client) =>
         Promise.all([
-          getOverviewStats(client, ctx.organization.id, branchId, tz),
+          getOverviewMembershipSnapshot(
+            client,
+            ctx.organization.id,
+            branchId,
+            tz,
+            ctx.branches.filter((branch) => branch.status === "active"),
+          ),
           showFinancials
             ? getRevenueSummary(client, ctx.organization.id, branchId, tz)
             : Promise.resolve(EMPTY_REVENUE),
-          getBranchStrip(
-            client,
-            ctx.organization.id,
-            ctx.branches.filter((b) => b.status === "active"),
-          ),
           getExpiringSoon(client, ctx.organization.id, branchId, tz),
-          getLapsedSummary(client, ctx.organization.id, branchId, tz),
           showPlanUsage ? getPlanUsage(client, ctx) : Promise.resolve(null),
           getOverviewAlertData(client, ctx.organization.id, branchId, tz, ctx.role),
           // Expenses are owner-only (migration 0058), and the only thing on
@@ -156,6 +154,7 @@ async function OverviewStats({
         ]),
       "dashboard: OverviewStats",
     );
+  const { stats, branchStrip, lapsed } = membershipSnapshot;
 
   // Pure composition over counts already in hand — the pending-payments row
   // reuses the Collected card's own `revenue.pendingCount` rather than

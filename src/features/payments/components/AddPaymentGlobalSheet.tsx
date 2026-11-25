@@ -1,14 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/Sheet";
 import { SectionHeading } from "@/components/SectionHeading";
 import { AddIcon, SearchIcon, NextPageIcon, RefreshIcon, AddMemberIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { Button, type ButtonStyleProps } from "@/components/Button";
-import { RecordPaymentForm } from "./RecordPaymentForm";
-import { AddMemberForm } from "@/features/members/components/AddMemberForm";
 import {
   searchMembersForPayment,
   getMemberPaymentContextForPayment,
@@ -19,6 +18,16 @@ import {
   type AddMemberOptions,
 } from "@/features/payments/global-payment-actions";
 import type { MemberPaymentContext } from "@/features/payments/payment-context";
+
+const RecordPaymentForm = dynamic(
+  () => import("./RecordPaymentForm").then((module) => module.RecordPaymentForm),
+  { loading: () => <p className="py-6 text-center text-[12px] text-mute">Loading payment form…</p> },
+);
+
+const AddMemberForm = dynamic(
+  () => import("@/features/members/components/AddMemberForm").then((module) => module.AddMemberForm),
+  { loading: () => <p className="py-6 text-center text-[12px] text-mute">Loading member form…</p> },
+);
 
 /** `joined_on` is a date-only column — pin `timeZone: "UTC"` so formatting
  * can't shift the day depending on the browser's own local offset, same

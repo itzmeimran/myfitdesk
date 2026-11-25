@@ -186,11 +186,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         </header>
 
         <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-paper pb-20 md:pb-8">
-          {ctx.role === "owner" ? (
-            <Suspense fallback={null}>
-              <AutoPayPriceBanner client={supabase} organizationId={ctx.organization.id} />
-            </Suspense>
-          ) : null}
+          {ctx.role === "owner" ? <AutoPayPriceBanner renewalPrice={ctx.autoPayRenewalPrice} /> : null}
           {/* Outside the max-w wrapper so it spans the full canvas — a
               read-only gym should not have to notice a narrow strip. */}
           <BillingBanner

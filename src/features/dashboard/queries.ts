@@ -372,6 +372,62 @@ export async function getRevenueSummary(
 
 export type BranchStripItem = { id: string; name: string; active: number; expiring: number };
 
+export type OverviewMembershipSnapshot = {
+  stats: OverviewStats;
+  branchStrip: BranchStripItem[];
+  lapsed: LapsedSummary;
+};
+
+/** One request-scoped membership read for the three Overview sections that
+ * use the same term rows. Previously stats, branch strip and lapsed each
+ * fetched overlapping member_subscriptions independently. */
+export async function getOverviewMembershipSnapshot(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+  timezone: string,
+  branches: { id: string; name: string; timezone: string }[],
+): Promise<OverviewMembershipSnapshot> {
+  const branchIds = [...new Set([branchId, ...branches.map((branch) => branch.id)])];
+  const [totalMembers, terms] = await Promise.all([
+    supabase
+      .from("members")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", organizationId)
+      .eq("branch_id", branchId)
+      .is("deleted_at", null)
+      .eq("status", "active"),
+    fetchScopedTerms(supabase, organizationId, branchIds),
+  ]);
+  if (totalMembers.error) throw new Error(`Failed to count members: ${totalMembers.error.message}`);
+
+  const byBranch = groupByBranch(terms);
+  const selectedTerms = byBranch.get(branchId) ?? [];
+  const selectedTally = tallyMembership(selectedTerms, todayIsoInTimeZone(timezone));
+
+  return {
+    stats: {
+      totalMembers: totalMembers.count ?? 0,
+      activeMembers: selectedTally.activeMembers,
+      expiringIn7Days: selectedTally.expiringMembers,
+      expiredCount: selectedTally.expiredMembers,
+    },
+    branchStrip: branches.map((branch) => {
+      const tally = tallyMembership(
+        byBranch.get(branch.id) ?? [],
+        todayIsoInTimeZone(branch.timezone),
+      );
+      return {
+        id: branch.id,
+        name: branch.name,
+        active: tally.activeMembers,
+        expiring: tally.expiringMembers,
+      };
+    }),
+    lapsed: summarizeLapsed(selectedTerms, todayIsoInTimeZone(timezone)),
+  };
+}
+
 /** Active + expiring-in-7-days member counts for every branch in the org,
  * for the Overview "Across branches" strip. One query for all branches,
  * tallied per branch through the same `tallyMembership` the Overview tiles

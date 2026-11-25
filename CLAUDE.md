@@ -207,9 +207,16 @@ parallel without silently editing the same area or treating an old historical no
   time itself reached 3.54s, but the browser wait also exceeded the logged database window. This
   supports G2's existing direction—remove repeated/shared first-load work and sequencing before
   considering indexes or capacity. No performance behavior or database state changed.
-- [ ] **G2 Reduce shared dashboard first-load work.** After G1, defer heavy payment/member forms and
+- [~] **G2 Reduce shared dashboard first-load work.** Owner: Codex current chat · Started 2026-11-25.
+  After G1, defer heavy payment/member forms and
   reuse subscription data in the shell while preserving loading, validation, focus and billing
-  behavior.
+  behavior. Implementation is complete locally: the payment and Add Member forms are deferred,
+  the shell reuses its authorized subscription row, and Overview's three overlapping membership
+  summaries share one request-scoped read. The focused check passes 9/9, focused ESLint and the
+  production build pass. A same-machine production-build comparison reduced initial Overview
+  JS/CSS from 17 files / 1,647,167 raw / 439,217 gzip bytes to 13 files / 1,497,029 raw / 393,127
+  gzip bytes: 46,090 gzip bytes (10.5%) and four initial files removed. Dev and production browser
+  timing, deferred-form interaction checks and database-call comparison remain before closing G2.
 - [ ] **G3 Stream Overview independently.** Split core membership, finance and activity work into
   accurate streaming boundaries; never show false zero/empty states while data is loading.
 - [ ] **G4 Transactions query batching.** Start independent reads together and replace per-row

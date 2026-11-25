@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
 import { isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { createClient } from "@/core/db/server-client";
-import { isMissingTableError } from "@/core/db/missing-table";
+import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
 import { JWT_SKEW_RETRY_DELAYS_MS, delay } from "@/core/db/clock-skew";
 import { isTransientDbError } from "@/core/db/retryable-error";
 import { hasActiveMembershipAccess } from "@/core/auth/membership-access";
@@ -40,6 +40,14 @@ export type SessionContext = {
    * from its subscription dates, never from a stored flag. Read it through
    * `assertCanWrite(ctx)` in a mutation rather than testing it by hand. */
   billing: BillingAccess;
+  /** Small, already-authorized slice of the subscription row needed by the
+   * shared dashboard banner. Keeping it here avoids a second subscription
+   * query on every owner dashboard route. */
+  autoPayRenewalPrice: {
+    status: string;
+    amountMinor: number;
+    currency: string;
+  } | null;
   /** This signed-in user's own personal preferences (migration 0057) — never
    * a colleague's, and never gym configuration. Defaults when the user has
    * never saved one (see getUserPreferences's own doc comment). */
@@ -149,6 +157,28 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
   // `user_id` directly (RLS: `user_preferences_select_own`), so it never
   // needed the org resolved first — nothing about this row depends on
   // anything else in this function.
+  const loadSubscriptionRow = async (client: Awaited<ReturnType<typeof createClient>>) => {
+    const current = await client
+      .from("organization_subscriptions")
+      // Disambiguated by FK constraint name (0074 gave this table a
+      // second FK to platform_packages via pending_package_id — an
+      // unqualified `platform_packages(...)` embed is now ambiguous and
+      // PostgREST refuses it outright).
+      .select(
+        "organization_id, status, current_period_end, grace_days, pending_package_id, renewal_price_status, renewal_price_minor, renewal_currency, platform_packages!organization_subscriptions_package_id_fkey(max_branches, max_members, max_staff)",
+      );
+
+    // Older deployments may have the subscription table but not the
+    // AutoPay pricing columns. Preserve the existing fail-open billing
+    // behaviour there; the banner simply remains absent.
+    if (!isMissingColumnError(current.error)) return current;
+    return client
+      .from("organization_subscriptions")
+      .select(
+        "organization_id, status, current_period_end, grace_days, pending_package_id, platform_packages!organization_subscriptions_package_id_fkey(max_branches, max_members, max_staff)",
+      );
+  };
+
   const loadSessionRows = (client: Awaited<ReturnType<typeof createClient>>) =>
     Promise.all([
       client
@@ -157,15 +187,7 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
         .eq("user_id", userId)
         .order("created_at", { ascending: true }),
       client.from("branches").select("*").order("created_at", { ascending: true }),
-      client
-        .from("organization_subscriptions")
-        // Disambiguated by FK constraint name (0074 gave this table a
-        // second FK to platform_packages via pending_package_id — an
-        // unqualified `platform_packages(...)` embed is now ambiguous and
-        // PostgREST refuses it outright).
-        .select(
-          "organization_id, status, current_period_end, grace_days, pending_package_id, platform_packages!organization_subscriptions_package_id_fkey(max_branches, max_members, max_staff)",
-        ),
+      loadSubscriptionRow(client),
       client.from("user_preferences").select("*").eq("user_id", userId).maybeSingle(),
     ]);
 
@@ -233,6 +255,21 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
         platform_packages: { max_branches: number | null; max_members: number | null; max_staff: number | null } | null;
       })
     | undefined;
+  const renewalFields = rawSubscriptionRow as
+    | (typeof rawSubscriptionRow & {
+        renewal_price_status?: string | null;
+        renewal_price_minor?: number | null;
+        renewal_currency?: string | null;
+      })
+    | undefined;
+  const autoPayRenewalPrice =
+    renewalFields?.renewal_price_status && renewalFields.renewal_price_minor !== null && renewalFields.renewal_price_minor !== undefined
+      ? {
+          status: renewalFields.renewal_price_status,
+          amountMinor: renewalFields.renewal_price_minor,
+          currency: renewalFields.renewal_currency ?? "INR",
+        }
+      : null;
   if (subscriptionResult.error && !isMissingTableError(subscriptionResult.error)) {
     // A missing table just means 0028 hasn't been applied here; anything
     // else is worth knowing about — but neither changes the outcome, which
@@ -343,6 +380,7 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
     branches,
     currentBranch,
     billing,
+    autoPayRenewalPrice,
     preferences,
   };
 }
