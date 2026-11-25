@@ -177,7 +177,12 @@ parallel without silently editing the same area or treating an old historical no
   keeps immutable manual/STOP evidence, and phone-level suppression blocks immediate, campaign
   and queued/scheduled sends. Member and lead edit screens expose the shared three-state control;
   supported exact STOP commands are processed for own-WABA and safely resolved managed-sender
-  messages. Not yet applied to dev or production.
+  messages. Applied to dev and production on 2026-11-25. Its verifier passed 14/14 in each
+  environment after `0173` removed inherited direct `service_role` table writes (5/5 in each).
+  `0174` added the supporting `updated_by` foreign-key index (PASS in each), clearing the only new
+  performance-advisor finding. The remaining advisor warning for the preference RPC is intentional:
+  it is the authenticated/service entry point and enforces role, organization, source and subject
+  authorization internally.
 - [!] **F3 Erasure and retention operations.** Define verified support procedures for individual
   erasure, managed-inbox removal, multi-gym users, retained financial/audit records, backups and
   restores. This requires owner/legal decisions before product promises change.
