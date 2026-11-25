@@ -192,9 +192,21 @@ parallel without silently editing the same area or treating an old historical no
 
 ### Lane G — performance, measured before changed
 
-- [ ] **G1 Capture an actual slow Overview request.** Record revision, device/network, route and
-  navigation type; correlate browser/RSC timing with database timing. Do not choose indexes or
-  capacity changes from historical maxima alone.
+- [x] **G1 Capture an actual slow Overview request.** Completed 2026-11-25 against
+  `https://dev.myfitdesk.app/dashboard` in the Windows in-app browser (664px-wide unthrottled
+  viewport), using a signed-in owner session. The tested deployment follows `dev`; the site does
+  not expose a commit SHA, so `origin/dev` at capture time (`7992a23`) is the recorded deployment
+  reference while local `HEAD` was `5ec40df` and 11 commits ahead. Both a Members → Overview soft
+  navigation and a full reload showed the shell/greeting before the streamed body: the soft
+  navigation still lacked the Overview body after 15 seconds, and the full reload exceeded the
+  30-second capture deadline before eventually rendering. The matching dev Supabase edge-log
+  window was 17:22:54–17:23:01 IST: 69 REST/RPC calls, zero errors, 7.30 seconds from first to last,
+  974ms average origin time, 418ms p50, 2.91s p95 and 3.81s maximum. The slowest families were
+  `member_subscriptions` (3.81s max), `inventory_products` (3.81s),
+  `unread_notification_count` (2.97s), `leads` (2.95s) and `payments` (2.80s). Database upstream
+  time itself reached 3.54s, but the browser wait also exceeded the logged database window. This
+  supports G2's existing direction—remove repeated/shared first-load work and sequencing before
+  considering indexes or capacity. No performance behavior or database state changed.
 - [ ] **G2 Reduce shared dashboard first-load work.** After G1, defer heavy payment/member forms and
   reuse subscription data in the shell while preserving loading, validation, focus and billing
   behavior.
@@ -218,10 +230,9 @@ parallel without silently editing the same area or treating an old historical no
 - [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
   consent, exclusions, scheduling and delivery evidence are reliable.
 
-Recommended immediate milestone: deploy the committed D2 application UI to dev for physical acceptance item 21,
-or proceed with E3, F2 or measured performance task G1 while device/owner evidence is unavailable. These may proceed in
-parallel with owner-only setup tasks, provided each chat claims a distinct task and respects the
-dependencies above.
+Recommended immediate milestone: proceed with G2 using G1's measured Overview request, while the
+D2 physical acceptance item and owner-only setup tasks remain externally blocked. Distinct chats may
+work in parallel only after claiming separate tasks and respecting the dependencies above.
 
 **Picking the audit work back up? Start with [AUDIT-HANDOFF.md](AUDIT-HANDOFF.md)** — where things stand,
 what to do next and in what order, what needs the owner rather than code, and the traps this
