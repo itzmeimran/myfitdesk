@@ -226,6 +226,15 @@ parallel without silently editing the same area or treating an old historical no
   `NEXT_PUBLIC_PERF_TRACING` and `PERF_PERSIST` are unset, and the read-only check of
   `query_perf_events` found no `/dashboard` spans; no database-call reduction can be quantified
   from that source. Do not report the 10.5% asset reduction as a measured production speedup.
+  At the owner's request on 2026-11-26, enabled production-only Vercel config
+  `NEXT_PUBLIC_PERF_TRACING=on` and `PERF_PERSIST=1`, then rebuilt the existing application
+  commit `61972ec` without pushing source. Deployment `dpl_FQoi6vkVAeSKi21dZj4kxoyNWvWL`
+  is READY and verified as the active `www.myfitdesk.app` deployment. The production telemetry
+  table is readable; capture verification and signed-in G2 measurements await fresh page visits.
+  Browser control remains unavailable, so the owner was asked to reload Overview, navigate
+  Members → Overview twice, and exercise deferred payment/member forms without saving records.
+  Persistence adds telemetry writes after responses; turn both tracing flags off and redeploy
+  after the measurement window unless continued tracing is intentionally wanted.
 - [ ] **G3 Stream Overview independently.** Split core membership, finance and activity work into
   accurate streaming boundaries; never show false zero/empty states while data is loading.
 - [ ] **G4 Transactions query batching.** Start independent reads together and replace per-row
