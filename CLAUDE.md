@@ -217,6 +217,15 @@ parallel without silently editing the same area or treating an old historical no
   JS/CSS from 17 files / 1,647,167 raw / 439,217 gzip bytes to 13 files / 1,497,029 raw / 393,127
   gzip bytes: 46,090 gzip bytes (10.5%) and four initial files removed. Dev and production browser
   timing, deferred-form interaction checks and database-call comparison remain before closing G2.
+  Production follow-up 2026-11-26: deployment `dpl_93NT7i615kj54qFu5kqGQ6nFtpqL`
+  serves the merged `61972ec` release. The user's fresh login and subsequent Overview requests
+  returned HTTP 200; the inspected 30-minute runtime-error window was empty. The public login
+  page's 12 script assets also returned 200. These are availability checks, not proof of visual
+  completion or speed. Browser automation is unavailable in this chat, so signed-in reload/soft
+  navigation timings and deferred payment/Add Member interactions remain unverified. Production
+  `NEXT_PUBLIC_PERF_TRACING` and `PERF_PERSIST` are unset, and the read-only check of
+  `query_perf_events` found no `/dashboard` spans; no database-call reduction can be quantified
+  from that source. Do not report the 10.5% asset reduction as a measured production speedup.
 - [ ] **G3 Stream Overview independently.** Split core membership, finance and activity work into
   accurate streaming boundaries; never show false zero/empty states while data is loading.
 - [ ] **G4 Transactions query batching.** Start independent reads together and replace per-row
