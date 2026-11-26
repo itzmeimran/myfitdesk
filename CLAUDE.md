@@ -287,8 +287,15 @@ parallel without silently editing the same area or treating an old historical no
   and focused the invalid amount/name field. No member, payment or other business record was created.
   G2 is complete. These are direct acceptance timings for the optimized build, not a controlled
   baseline comparison; continue to describe the asset reduction as 10.5%, not as a measured speedup.
-- [ ] **G3 Stream Overview independently.** Split core membership, finance and activity work into
-  accurate streaming boundaries; never show false zero/empty states while data is loading.
+- [x] **G3 Stream Overview independently.** Implemented locally on 2026-11-26. Membership totals,
+  collections, recent activity, and the other Overview cards have separate streaming boundaries.
+  Reads start concurrently, and the membership snapshot and revenue summary are shared within
+  each render. Collections and activity still honor the empty-branch rule. Changing branches
+  resets the boundaries, and pending totals use skeletons while the real data loads.
+  The focused streaming test holds activity open and verifies that membership and eligible
+  finance content arrive first. It also checks the trainer and empty-branch cases.
+  Pre-G3 production browser baseline from the G2 reloads above: Active memberships at
+  1,613/1,804 ms and Leads pipeline at 1,639/1,828 ms. Post-G3 production timing is pending deployment.
 - [ ] **G4 Transactions query batching.** Start independent reads together and replace per-row
   balance fan-out with bounded, permission-correct aggregation.
 - [ ] **G5 Members server pagination.** First move photo URL work after filtering/pagination; then
@@ -307,7 +314,7 @@ parallel without silently editing the same area or treating an old historical no
 - [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
   consent, exclusions, scheduling and delivery evidence are reliable.
 
-Recommended immediate milestone: proceed with G3 using G1/G2's measured Overview evidence, while the
+Recommended immediate milestone: proceed with G4 Transactions query batching, while the
 D2 physical acceptance item and owner-only setup tasks remain externally blocked. Distinct chats may
 work in parallel only after claiming separate tasks and respecting the dependencies above.
 

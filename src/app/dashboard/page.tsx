@@ -24,7 +24,7 @@ import { OverviewAlerts } from "@/features/dashboard/components/OverviewAlerts";
 import { RecentActivity } from "@/features/dashboard/components/RecentActivity";
 import { buildOverviewAlerts, getOverviewAlertData } from "@/features/dashboard/alerts";
 import { buildOverviewActivity } from "@/features/dashboard/activity";
-import { getExpenseMonthSummary, EMPTY_EXPENSE_MONTH } from "@/features/expenses/queries";
+import { getExpenseMonthSummary } from "@/features/expenses/queries";
 import { listNotifications } from "@/features/notifications/queries";
 import { getLeadsPipelineSnapshot, EMPTY_LEADS_PIPELINE } from "@/features/leads/queries";
 import { LeadsPipelineCard } from "@/features/leads/components/LeadsPipelineCard";
@@ -33,7 +33,12 @@ import { getWhatsAppCreditRates } from "@/features/whatsapp/credits";
 import { hasWhatsAppCredits, whatsappCreditReminder } from "@/features/whatsapp/overview-credits";
 import { WhatsAppCreditReminder } from "@/features/whatsapp/components/WhatsAppCreditReminder";
 import { todayIsoInTimeZone } from "@/core/membership/status";
-import { OverviewBodySkeleton } from "@/features/dashboard/components/OverviewSkeleton";
+import {
+  CollectedCardSkeleton,
+  OverviewSectionLoading,
+  OverviewTilesSkeleton,
+  RecentActivitySkeleton,
+} from "@/features/dashboard/components/OverviewSkeleton";
 import { displayName } from "@/core/text/display-name";
 import { canSeeFinancialReports, canHandlePayments } from "@/core/auth/permissions";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
@@ -60,137 +65,71 @@ function greetingForHour(timezone: string): string {
   return "Good evening";
 }
 
-/**
- * Everything below depends on the currently-selected branch's own data —
- * the tile counts, the collected card, the across-branches strip, the
- * expiring/lapsed lists. Split out as its own async component (rather than
- * fetched inline in `OverviewPage`) specifically so it can sit inside a
- * `<Suspense key={branchId}>` boundary: switching branches otherwise re-runs
- * this same route segment as a client-side transition, and React's default
- * behaviour for a transition is to keep an already-revealed Suspense
- * boundary showing its *stale* (previous branch's) content until the new
- * data resolves rather than showing the fallback — exactly the "Active/
- * Expired numbers don't update, with nothing telling you why" bug reported.
- * A `key` change forces React to treat it as a brand-new boundary with
- * nothing to preserve, so it shows the skeleton fallback immediately, then
- * streams in the new branch's real numbers once the query settles.
- */
-async function OverviewStats({
-  ctx,
-  branchId,
-  tz,
-  showFinancials,
-  branchSuffix,
-}: {
-  ctx: SessionContext;
-  branchId: string;
-  tz: string;
-  showFinancials: boolean;
-  branchSuffix: string;
-}) {
-  const supabase = await createClient();
+type OverviewData = ReturnType<typeof startOverviewReads>;
 
-  // Plan/subscription data is owner-only (same rule as revenue — see
-  // showFinancials), further gated by this viewer's own personal
-  // "show plan usage on Overview" preference (user_preferences, migration
-  // 0057). The compact widget is the same getPlanUsage() the Subscription
-  // page's detailed panel reads, so the two numbers can never disagree.
-  const showPlanUsage = showFinancials && ctx.preferences.showPlanUsageWidget;
+function startOverviewReads(ctx: SessionContext, branchId: string, tz: string, showFinancials: boolean) {
+  const client = createClient();
+  const orgId = ctx.organization.id;
+  const read = <T,>(label: string, load: (db: Awaited<typeof client>) => Promise<T>) =>
+    client.then((db) => withTransientRetry(db, load, `dashboard: Overview ${label}`));
 
-  // The month start for expenses is a plain date, not an instant —
-  // `expenses.expense_date` is a `date` column — but it is still resolved in
-  // the branch's own timezone so "this month" means the same thing as it
-  // does for the collections figure it sits beside.
-  const monthStartIso = todayIsoInTimeZone(tz).slice(0, 8) + "01";
-
-  // Everything here is one parallel batch on purpose. The P1 pass took a
-  // warm Overview render from ~944ms to ~438ms by removing *sequential*
-  // round trips; adding this many awaits in series would hand all of that
-  // back. Each new query also swallows its own errors (see each one's own
-  // comment), so nothing added here can take the landing screen down.
-  // Leads and inventory are both owner-or-staff (see alerts.ts's own
-  // gating comment) — a trainer session issues neither.
-  const canSeeLeads = canHandlePayments(ctx.role);
-
-  const [membershipSnapshot, revenue, expiringSoon, planUsage, alertData, expenses, activity, leadsPipeline, membershipDues, todayAttendance] =
-    await withTransientRetry(
-      supabase,
-      (client) =>
-        Promise.all([
-          getOverviewMembershipSnapshot(
-            client,
-            ctx.organization.id,
-            branchId,
-            tz,
-            ctx.branches.filter((branch) => branch.status === "active"),
-          ),
-          showFinancials
-            ? getRevenueSummary(client, ctx.organization.id, branchId, tz)
-            : Promise.resolve(EMPTY_REVENUE),
-          getExpiringSoon(client, ctx.organization.id, branchId, tz),
-          showPlanUsage ? getPlanUsage(client, ctx) : Promise.resolve(null),
-          getOverviewAlertData(client, ctx.organization.id, branchId, tz, ctx.role),
-          // Expenses are owner-only (migration 0058), and the only thing on
-          // this screen that reads them is the Collected card — itself
-          // owner-only — so a staff or trainer session never issues this.
-          showFinancials
-            ? getExpenseMonthSummary(client, ctx.organization.id, branchId, monthStartIso)
-            : Promise.resolve(EMPTY_EXPENSE_MONTH),
-          // Over-fetched, then filtered by role and merged below: a trainer
-          // must not be shown payment notifications (see visibility.ts), and
-          // filtering to an exact five before that filter runs would leave
-          // them with a short list rather than the five most recent things
-          // they may actually see.
-          listNotifications(client, ctx.organization.id, ctx.userId, branchId, ACTIVITY_FETCH_LIMIT),
-          canSeeLeads
-            ? getLeadsPipelineSnapshot(client, ctx.organization.id, branchId)
-            : Promise.resolve(EMPTY_LEADS_PIPELINE),
-          showFinancials
-            ? listMembershipDues(client, ctx.organization.id, branchId, "owner")
-            : Promise.resolve([]),
-          ctx.role === "owner"
-            ? getTodayAttendanceSummary(client, ctx.organization.id, branchId, tz)
-            : Promise.resolve(null),
-        ]),
-      "dashboard: OverviewStats",
-    );
-  const { stats, branchStrip, lapsed } = membershipSnapshot;
-
-  // Pure composition over counts already in hand — the pending-payments row
-  // reuses the Collected card's own `revenue.pendingCount` rather than
-  // re-querying it, which is why this happens here and not inside
-  // getOverviewAlertData (that would have had to wait on revenue,
-  // serialising two of the calls above).
-  const alerts = buildOverviewAlerts(alertData, {
-    role: ctx.role,
-    branchSuffix,
-    pendingPaymentsCount: revenue.pendingCount,
-  });
-  const whatsappCredits = {
-    balance: alertData.whatsappCredits,
-    purchasedTotal: alertData.whatsappPurchasedTotal,
-    usedTotal: alertData.whatsappUsedTotal,
-  };
-  const creditReminder = whatsappCreditReminder(whatsappCredits, ctx.role);
-  // The card counts messages, not credits: credits / what one message costs.
-  const creditsPerMessage =
-    showFinancials && hasWhatsAppCredits(whatsappCredits) ? (await getWhatsAppCreditRates(supabase)).utility : 1;
-
-  // Runs after the batch above rather than inside it: which payments need
-  // enriching (member/amount/method/status) is only known once `activity`
-  // itself has come back — the same "resolve ids first, then look them up"
-  // shape the Transactions page's own member/subscription lookups already
-  // use.
-  const recentActivity = await buildOverviewActivity(
-    supabase,
-    ctx.organization.id,
-    { role: ctx.role, userId: ctx.userId },
-    branchId,
-    activity,
-    ACTIVITY_ROWS,
-    tz,
+  // Start branch reads together and share the results within this render.
+  const membership = read("membership", (db) =>
+    getOverviewMembershipSnapshot(db, orgId, branchId, tz, ctx.branches.filter((branch) => branch.status === "active")),
   );
+  const revenue = showFinancials
+    ? read("revenue", (db) => getRevenueSummary(db, orgId, branchId, tz))
+    : Promise.resolve(EMPTY_REVENUE);
+  const alertData = read("alerts", (db) => getOverviewAlertData(db, orgId, branchId, tz, ctx.role));
 
+  return {
+    membership,
+    alerts: Promise.all([alertData, revenue]),
+    credits: alertData.then(async (data) => {
+      const balance = {
+        balance: data.whatsappCredits,
+        purchasedTotal: data.whatsappPurchasedTotal,
+        usedTotal: data.whatsappUsedTotal,
+      };
+      const creditsPerMessage = showFinancials && hasWhatsAppCredits(balance)
+        ? (await read("credit rates", (db) => getWhatsAppCreditRates(db))).utility
+        : 1;
+      return { balance, mode: data.whatsappMode, creditsPerMessage };
+    }),
+    attendance: ctx.role === "owner"
+      ? read("attendance", (db) => getTodayAttendanceSummary(db, orgId, branchId, tz))
+      : Promise.resolve(null),
+    leads: canHandlePayments(ctx.role)
+      ? read("leads", (db) => getLeadsPipelineSnapshot(db, orgId, branchId))
+      : Promise.resolve(EMPTY_LEADS_PIPELINE),
+    finance: showFinancials
+      ? Promise.all([
+          membership,
+          revenue,
+          read("expenses", (db) => {
+            const monthStart = todayIsoInTimeZone(tz).slice(0, 8) + "01";
+            return getExpenseMonthSummary(db, orgId, branchId, monthStart);
+          }),
+          read("dues", (db) => listMembershipDues(db, orgId, branchId, "owner")),
+        ])
+      : null,
+    planUsage: showFinancials && ctx.preferences.showPlanUsageWidget
+      ? Promise.all([membership, read("plan usage", (db) => getPlanUsage(db, ctx))])
+      : null,
+    expiring: Promise.all([membership, read("expiring", (db) => getExpiringSoon(db, orgId, branchId, tz))]),
+    // Enrichment starts as soon as notifications arrive, even if another section is still loading.
+    activity: Promise.all([
+      membership,
+      read("activity", async (db) => {
+        const notifications = await listNotifications(db, orgId, ctx.userId, branchId, ACTIVITY_FETCH_LIMIT);
+        return buildOverviewActivity(db, orgId, { role: ctx.role, userId: ctx.userId }, branchId, notifications, ACTIVITY_ROWS, tz);
+      }),
+    ]),
+  };
+}
+
+async function MembershipTiles({ data, branchSuffix }: { data: OverviewData["membership"]; branchSuffix: string }) {
+  const { stats, lapsed } = await data;
   // Every tile is now a real link (section 5A) — Active/Total go to the
   // Members list, pre-filtered where a filter exists; Expiring/Expired
   // already went to Expiry Watch. `sub` is a small supporting line under the
@@ -246,139 +185,214 @@ async function OverviewStats({
     },
   ];
   return (
-    <>
-      <WhatsAppCreditReminder organizationId={ctx.organization.id} userId={ctx.userId} reminder={creditReminder} />
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-3.5">
-        {tiles.map((t, i) => (
-          <StatTile
-            key={t.label}
-            label={t.label}
-            value={t.value}
-            sub={t.sub}
-            href={t.href}
-            tone={t.tone}
-            live={t.live}
-            muted={t.quietAtZero && t.value === 0}
-            step={i}
-          />
-        ))}
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-3.5">
+      {tiles.map((t, i) => (
+        <StatTile
+          key={t.label}
+          label={t.label}
+          value={t.value}
+          sub={t.sub}
+          href={t.href}
+          tone={t.tone}
+          live={t.live}
+          muted={t.quietAtZero && t.value === 0}
+          step={i}
+        />
+      ))}
+    </div>
+  );
+}
+
+async function MembershipDetails({ data, branchId, branchSuffix, showBranchStrip }: {
+  data: OverviewData["membership"];
+  branchId: string;
+  branchSuffix: string;
+  showBranchStrip: boolean;
+}) {
+  const { stats, branchStrip } = await data;
+  if (stats.totalMembers === 0) {
+    return (
+      <div className="flex flex-col items-center gap-3 border-[1.5px] border-line px-6 py-14 text-center">
+        <span className="font-display text-lg">No members yet</span>
+        <p className="max-w-xs text-[13px] leading-relaxed text-mute">
+          Add your first member to start tracking memberships, payments and renewals.
+        </p>
+        <Button variant="primary" icon={AddMemberIcon} href={`/dashboard/members${branchSuffix}`} className="mt-1">
+          Add a member
+        </Button>
       </div>
+    );
+  }
+  if (!showBranchStrip) return null;
+  return (
+    <div className="flex flex-col gap-3">
+      <DashSectionHeader title="Across branches" actionLabel="Compare" actionHref="/dashboard/branches" />
+      <div className="flex gap-2.5 overflow-x-auto pb-0.5">
+        {branchStrip.map((b) => {
+          const active = b.id === branchId;
+          return (
+            <Link
+              key={b.id}
+              href={`/dashboard?branch=${b.id}`}
+              className={`flex w-[146px] flex-shrink-0 flex-col gap-1.5 border-[1.5px] p-3 text-left ${
+                active ? "border-ink bg-ink text-paper" : "border-line bg-transparent text-ink"
+              }`}
+            >
+              <span className="truncate text-[11.5px] font-bold">{b.name}</span>
+              <span className="font-display text-[19px] tracking-[-0.02em]">{b.active}</span>
+              <span className={`text-[10px] ${active ? "text-mute3" : "text-mute"}`}>
+                active · {b.expiring} expiring
+              </span>
+            </Link>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
-      {/* Above the empty state on purpose: leads, stock and pending payments
-          can all exist before the first member does (a gym typically works
-          leads before it has anyone to show in these tiles), so gating this
-          on `totalMembers > 0` would hide exactly the alerts a brand-new gym
-          has. It renders nothing when there is nothing wrong. */}
-      <OverviewAlerts alerts={alerts} />
+async function AlertsSection({ data, role, branchSuffix }: {
+  data: OverviewData["alerts"];
+  role: SessionContext["role"];
+  branchSuffix: string;
+}) {
+  const [alertData, revenue] = await data;
+  return <OverviewAlerts alerts={buildOverviewAlerts(alertData, {
+    role, branchSuffix, pendingPaymentsCount: revenue.pendingCount,
+  })} />;
+}
 
-      {todayAttendance ? (
-        <TodayAttendanceCard summary={todayAttendance} branchSuffix={branchSuffix} />
-      ) : null}
-
-      {/* Same reasoning as the alerts strip above: a gym commonly works
-          leads before it has a single member on the roster, so this is not
-          gated on totalMembers either. Renders nothing when the pipeline is
-          empty (nothing "in track" — a gym with everything converted/lost
-          isn't shown an all-zero card). */}
-      {leadsPipeline.active > 0 ? (
-        <LeadsPipelineCard snapshot={leadsPipeline} href={`/dashboard/leads${branchSuffix}`} />
-      ) : null}
-
-      {/* Granted trial credits and prior usage qualify too. */}
-      {showFinancials && hasWhatsAppCredits(whatsappCredits) ? (
+async function CreditsSection({ data, ctx, showFinancials }: {
+  data: OverviewData["credits"];
+  ctx: SessionContext;
+  showFinancials: boolean;
+}) {
+  const { balance, mode, creditsPerMessage } = await data;
+  return (
+    <>
+      <WhatsAppCreditReminder
+        organizationId={ctx.organization.id}
+        userId={ctx.userId}
+        reminder={whatsappCreditReminder(balance, ctx.role)}
+      />
+      {showFinancials && hasWhatsAppCredits(balance) ? (
         <Rise delay={0.45}>
-          <WhatsAppCreditsCard
-            balance={alertData.whatsappCredits}
-            purchasedTotal={alertData.whatsappPurchasedTotal}
-            usedTotal={alertData.whatsappUsedTotal}
-            creditsPerMessage={creditsPerMessage}
-            mode={alertData.whatsappMode}
-            href="/dashboard/whatsapp"
-          />
+          <WhatsAppCreditsCard {...balance} creditsPerMessage={creditsPerMessage} mode={mode} href="/dashboard/whatsapp" />
         </Rise>
       ) : null}
+    </>
+  );
+}
 
-      {stats.totalMembers === 0 ? (
-        <div className="flex flex-col items-center gap-3 border-[1.5px] border-line px-6 py-14 text-center">
-          <span className="font-display text-lg">No members yet</span>
-          <p className="max-w-xs text-[13px] leading-relaxed text-mute">
-            Add your first member to start tracking memberships, payments and renewals.
-          </p>
-          <Button variant="primary" icon={AddMemberIcon} href={`/dashboard/members${branchSuffix}`} className="mt-1">
-            Add a member
-          </Button>
-        </div>
-      ) : (
-        <>
-          {showFinancials ? (
-          <CollectedCard
-            collectedMinor={revenue.collectedMinor}
-            currency={revenue.currency}
-            pendingMinor={revenue.pendingMinor}
-            pendingCount={revenue.pendingCount}
-            dueMinor={membershipDues.reduce((sum, row) => sum + row.dueMinor, 0)}
-            dueCount={membershipDues.length}
-            refundedMinor={revenue.refundedMinor}
-            spentMinor={expenses.totalMinor}
-            expenseCount={expenses.transactions}
-            reportsHref={`/dashboard/reports${branchSuffix}`}
-            initialHidden={ctx.preferences.hideFinancialAmounts}
-            duesHref={`/dashboard/payments${branchSuffix}&dues=1`}
-          />
-          ) : null}
+async function AttendanceSection({ data, branchSuffix }: { data: OverviewData["attendance"]; branchSuffix: string }) {
+  const summary = await data;
+  return summary ? <TodayAttendanceCard summary={summary} branchSuffix={branchSuffix} /> : null;
+}
 
-          {planUsage ? (
-            <Rise delay={0.65}>
-              <PlanUsageCompact usage={planUsage} />
-            </Rise>
-          ) : null}
+async function LeadsSection({ data, branchSuffix }: { data: OverviewData["leads"]; branchSuffix: string }) {
+  const snapshot = await data;
+  return snapshot.active > 0 ? <LeadsPipelineCard snapshot={snapshot} href={`/dashboard/leads${branchSuffix}`} /> : null;
+}
 
-          {ctx.branches.length > 1 ? (
-            <div className="flex flex-col gap-3">
-              <DashSectionHeader title="Across branches" actionLabel="Compare" actionHref="/dashboard/branches" />
-              <div className="flex gap-2.5 overflow-x-auto pb-0.5">
-                {branchStrip.map((b) => {
-                  const active = b.id === branchId;
-                  return (
-                    <Link
-                      key={b.id}
-                      href={`/dashboard?branch=${b.id}`}
-                      className={`flex w-[146px] flex-shrink-0 flex-col gap-1.5 border-[1.5px] p-3 text-left ${
-                        active ? "border-ink bg-ink text-paper" : "border-line bg-transparent text-ink"
-                      }`}
-                    >
-                      <span className="truncate text-[11.5px] font-bold">{b.name}</span>
-                      <span className="font-display text-[19px] tracking-[-0.02em]">{b.active}</span>
-                      <span className={`text-[10px] ${active ? "text-mute3" : "text-mute"}`}>
-                        active · {b.expiring} expiring
-                      </span>
-                    </Link>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
+async function FinanceSection({ data, branchSuffix, initialHidden }: {
+  data: NonNullable<OverviewData["finance"]>;
+  branchSuffix: string;
+  initialHidden: boolean;
+}) {
+  const [{ stats }, revenue, expenses, membershipDues] = await data;
+  if (stats.totalMembers === 0) return null;
+  return (
+    <CollectedCard
+      collectedMinor={revenue.collectedMinor}
+      currency={revenue.currency}
+      pendingMinor={revenue.pendingMinor}
+      pendingCount={revenue.pendingCount}
+      dueMinor={membershipDues.reduce((sum, row) => sum + row.dueMinor, 0)}
+      dueCount={membershipDues.length}
+      refundedMinor={revenue.refundedMinor}
+      spentMinor={expenses.totalMinor}
+      expenseCount={expenses.transactions}
+      reportsHref={`/dashboard/reports${branchSuffix}`}
+      initialHidden={initialHidden}
+      duesHref={`/dashboard/payments${branchSuffix}&dues=1`}
+    />
+  );
+}
 
-          {expiringSoon.length > 0 ? (
-            <section className="flex flex-col gap-3">
-              <DashSectionHeader
-                title="Expiring this week"
-                count={stats.expiringIn7Days}
-                badgeTone="caution"
-                actionLabel={`All ${stats.expiringIn7Days}`}
-                actionHref={`/dashboard/expiry-watch${branchSuffix}`}
-              />
-              {expiringSoon.map((m, i) => (
-                <ExpiringMemberCard key={m.subscriptionId} member={m} branchSuffix={branchSuffix} step={i} />
-              ))}
-            </section>
-          ) : null}
+async function PlanUsageSection({ data }: { data: NonNullable<OverviewData["planUsage"]> }) {
+  const [{ stats }, usage] = await data;
+  if (!stats.totalMembers || !usage) return null;
+  return <Rise delay={0.65}><PlanUsageCompact usage={usage} /></Rise>;
+}
 
-          {/* Opening an activity marks its source notifications read for this
-              viewer only. Landing on Overview leaves read state untouched. */}
-          <RecentActivity items={recentActivity} href={`/dashboard/notifications${branchSuffix}`} />
-        </>
+async function ExpiringSection({ data, branchSuffix }: { data: OverviewData["expiring"]; branchSuffix: string }) {
+  const [{ stats }, expiringSoon] = await data;
+  if (!stats.totalMembers || !expiringSoon.length) return null;
+  return (
+    <section className="flex flex-col gap-3">
+      <DashSectionHeader
+        title="Expiring this week"
+        count={stats.expiringIn7Days}
+        badgeTone="caution"
+        actionLabel={`All ${stats.expiringIn7Days}`}
+        actionHref={`/dashboard/expiry-watch${branchSuffix}`}
+      />
+      {expiringSoon.map((m, i) => (
+        <ExpiringMemberCard key={m.subscriptionId} member={m} branchSuffix={branchSuffix} step={i} />
+      ))}
+    </section>
+  );
+}
+
+async function ActivitySection({ data, branchSuffix }: { data: OverviewData["activity"]; branchSuffix: string }) {
+  const [{ stats }, items] = await data;
+  return stats.totalMembers ? <RecentActivity items={items} href={`/dashboard/notifications${branchSuffix}`} /> : null;
+}
+
+function OverviewSections({ ctx, branchId, tz, showFinancials, branchSuffix }: {
+  ctx: SessionContext;
+  branchId: string;
+  tz: string;
+  showFinancials: boolean;
+  branchSuffix: string;
+}) {
+  const data = startOverviewReads(ctx, branchId, tz, showFinancials);
+  return (
+    <>
+      <Suspense fallback={<OverviewSectionLoading label="Membership totals"><OverviewTilesSkeleton /></OverviewSectionLoading>}>
+        <MembershipTiles data={data.membership} branchSuffix={branchSuffix} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <AlertsSection data={data.alerts} role={ctx.role} branchSuffix={branchSuffix} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <AttendanceSection data={data.attendance} branchSuffix={branchSuffix} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <LeadsSection data={data.leads} branchSuffix={branchSuffix} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <CreditsSection data={data.credits} ctx={ctx} showFinancials={showFinancials} />
+      </Suspense>
+      {data.finance && (
+        <Suspense fallback={<OverviewSectionLoading label="Collections"><CollectedCardSkeleton /></OverviewSectionLoading>}>
+          <FinanceSection data={data.finance} branchSuffix={branchSuffix} initialHidden={ctx.preferences.hideFinancialAmounts} />
+        </Suspense>
       )}
+      {data.planUsage && (
+        <Suspense fallback={null}>
+          <PlanUsageSection data={data.planUsage} />
+        </Suspense>
+      )}
+      <Suspense fallback={null}>
+        <MembershipDetails data={data.membership} branchId={branchId} branchSuffix={branchSuffix} showBranchStrip={ctx.branches.length > 1} />
+      </Suspense>
+      <Suspense fallback={null}>
+        <ExpiringSection data={data.expiring} branchSuffix={branchSuffix} />
+      </Suspense>
+      <Suspense fallback={<OverviewSectionLoading label="Recent activity"><RecentActivitySkeleton /></OverviewSectionLoading>}>
+        <ActivitySection data={data.activity} branchSuffix={branchSuffix} />
+      </Suspense>
     </>
   );
 }
@@ -465,15 +479,15 @@ export default async function OverviewPage({
         </div>
       </div>
 
-      <Suspense key={branchId} fallback={<OverviewBodySkeleton />}>
-        <OverviewStats
-          ctx={ctx}
-          branchId={branchId}
-          tz={tz}
-          showFinancials={showFinancials}
-          branchSuffix={branchSuffix}
-        />
-      </Suspense>
+      {/* A branch change resets every boundary so old branch results are never retained. */}
+      <OverviewSections
+        key={branchId}
+        ctx={ctx}
+        branchId={branchId}
+        tz={tz}
+        showFinancials={showFinancials}
+        branchSuffix={branchSuffix}
+      />
     </div>
   );
 }

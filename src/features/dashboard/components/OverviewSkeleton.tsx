@@ -8,10 +8,8 @@ import { SkelBlock, SkelBlockDark } from "@/features/dashboard/components/Skelet
  * KpiStrip, CollectedCard and RecentActivity so nothing shifts when the real
  * content replaces it.
  *
- * Two pieces because the page streams in two stages: the header renders as
- * soon as the session resolves, and the body sits behind a Suspense boundary
- * (also remounted on a branch switch). `dashboard/loading.tsx` shows both
- * together; the page's own fallback shows only the body under the real header.
+ * The route fallback shows the header and body together. Once the session
+ * resolves, Overview reuses these shapes in its individual section fallbacks.
  */
 export function OverviewHeaderSkeleton() {
   return (
@@ -28,26 +26,21 @@ export function OverviewHeaderSkeleton() {
   );
 }
 
-function KpiBandSkeleton() {
+export function OverviewTilesSkeleton() {
   return (
-    <div className="overflow-hidden border-[1.5px] border-line bg-paper">
-      <div
-        className="kpi-band -ml-[1.5px] -mt-[1.5px]"
-        style={{ "--kpi-min": "150px", "--kpi-min-md": "170px" } as React.CSSProperties}
-      >
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="flex flex-col gap-2 border-l-[1.5px] border-t-[1.5px] border-line p-4 md:p-[18px]">
-            <SkelBlock className="h-2 w-2/3" />
-            <SkelBlock className="h-5 w-1/3" />
-            <SkelBlock className="h-2.5 w-1/2" />
-          </div>
-        ))}
-      </div>
+    <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-3.5">
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className="flex flex-col gap-2 border-[1.5px] border-line p-4 md:p-[18px]">
+          <SkelBlock className="h-2 w-2/3" />
+          <SkelBlock className="h-5 w-1/3" />
+          <SkelBlock className="h-2.5 w-1/2" />
+        </div>
+      ))}
     </div>
   );
 }
 
-function CollectedCardSkeleton() {
+export function CollectedCardSkeleton() {
   return (
     <div className="flex flex-col gap-2.5 bg-ink p-4">
       <SkelBlockDark className="h-2.5 w-28" />
@@ -96,7 +89,7 @@ function ExpiringCardSkeleton() {
   );
 }
 
-function RecentActivitySkeleton() {
+export function RecentActivitySkeleton() {
   return (
     <div className="flex flex-col gap-2.5">
       <SectionHeadingSkeleton titleWidth="w-28" />
@@ -116,10 +109,19 @@ function RecentActivitySkeleton() {
   );
 }
 
+export function OverviewSectionLoading({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div role="status" aria-busy="true">
+      <span className="sr-only">Loading {label}</span>
+      <div aria-hidden="true">{children}</div>
+    </div>
+  );
+}
+
 export function OverviewBodySkeleton() {
   return (
     <div className="flex flex-col gap-6" aria-busy="true" aria-label="Loading overview">
-      <KpiBandSkeleton />
+      <OverviewTilesSkeleton />
       <CollectedCardSkeleton />
       <div className="flex flex-col gap-2.5">
         <SectionHeadingSkeleton titleWidth="w-36" />
