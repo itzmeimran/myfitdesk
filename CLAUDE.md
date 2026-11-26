@@ -423,6 +423,21 @@ parallel without silently editing the same area or treating an old historical no
   directly on retest. No console warnings or errors were captured during these checks.
   Staff and trainer access were covered by local route checks. The dev browser check used
   an owner session and made no record changes.
+
+  Production release on 2026-11-26: Vercel rebuilt the dev-verified `8be2109` preview
+  with production settings. [www.myfitdesk.app](https://www.myfitdesk.app/dashboard/follow-up)
+  moved from `dpl_H9QYqB39HMd9JUFiUe71p15sQu4b` to
+  `dpl_98gP2DTpy8KmFUUVQcMmvfU4EmXv`, verified `READY` on the custom domain.
+  The release required no migration or GitHub `main` push.
+  In the signed-in Main Branch owner session, Operations > Follow-up queue showed 20
+  distinct members, 20 renewal opportunities, one overdue lead, ₹999.00 in started
+  membership dues, and ₹23,332.00 in estimated renewal value from prior agreed prices
+  for all 20 opportunities. The due count and dues amount matched Overview.
+  A sampled renewal and member link opened the expected Expiry Watch row and member
+  profile in the same branch. The all-due and individual lead links each returned
+  one result, retaining the branch and due filter. The individual link also retained
+  its search term. No console warnings or errors were captured. The browser check
+  used an owner session and made no record changes.
 - [ ] **H2 PT/session packages.** Model sessions separately from door attendance, with allowance,
   validity, trainer, appointment outcome, remaining balance and audit history.
 - [ ] **H3 Member progress.** Add measurements over time, trainer notes, charts and a branded PDF.
@@ -431,7 +446,8 @@ parallel without silently editing the same area or treating an old historical no
 - [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
   consent, exclusions, scheduling and delivery evidence are reliable.
 
-G4 and G5 production release verification is complete. H1 is deployed and verified on dev.
+G4 and G5 production release verification is complete. H1 is deployed and verified on dev
+and production.
 D2 physical acceptance and owner-only setup tasks remain externally blocked. Distinct chats may
 work in parallel only after claiming separate tasks and respecting the dependencies above.
 
