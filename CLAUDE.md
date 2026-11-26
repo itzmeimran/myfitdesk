@@ -294,8 +294,25 @@ parallel without silently editing the same area or treating an old historical no
   resets the boundaries, and pending totals use skeletons while the real data loads.
   The focused streaming test holds activity open and verifies that membership and eligible
   finance content arrive first. It also checks the trainer and empty-branch cases.
-  Pre-G3 production browser baseline from the G2 reloads above: Active memberships at
-  1,613/1,804 ms and Leads pipeline at 1,639/1,828 ms. Post-G3 production timing is pending deployment.
+  G3 release verification on 2026-11-26 used commit `4bf26e0` on
+  [dev](https://dev.myfitdesk.app/dashboard) (Vercel `dpl_B1XUT2EtAb3pQKQPS5XJFQmVZgsm`) and
+  [production](https://www.myfitdesk.app/dashboard) (Vercel `dpl_CNfzJqPUuKqhCGkWD1TeRMxCf5HX`).
+  Production was rebuilt from the verified commit with the Vercel production target.
+  Signed-in browser reload timings below are seconds from initiating reload to each visible
+  marker, listed in sample order. Each production pass used the same branch and browser checks.
+
+  | Environment and build | Greeting | Active memberships | Leads pipeline | Collections |
+  | --- | --- | --- | --- | --- |
+  | Dev after G3 | 3.108 / 2.544 / 2.921 | 3.116 / 2.550 / 2.927 | 3.118 / 2.551 / 2.928 | 3.122 / 2.554 / 2.930 |
+  | Production before G3 (fresh baseline) | 1.299 / 2.218 | 1.780 / 2.232 | 1.775 / 2.239 | 1.775 / 2.235 |
+  | Production after G3 | 6.330 / 2.716 / 1.614 / 1.113 / 1.051 / 0.736 | 6.436 / 2.732 / 1.629 / 1.113 / 1.063 / 0.999 | 6.436 / 2.735 / 1.637 / 1.118 / 1.066 / 0.756 | 6.437 / 2.739 / 1.641 / 1.127 / 1.069 / 1.000 |
+
+  Production Leads pipeline median was 2.007 s before and 1.378 s after. The first post-deploy
+  production reload took 6.436 s. The earlier G2 production measurements were 1.639/1.828 s
+  to Leads pipeline and 1.613/1.804 s to Active memberships. The earlier G2 dev reload took
+  about 24 s using a different timing method, so the dev comparison is directional.
+  These small browser samples show observed times and variability. Browser logs
+  showed zero warnings or errors during the post-deploy runs in both environments.
 - [ ] **G4 Transactions query batching.** Start independent reads together and replace per-row
   balance fan-out with bounded, permission-correct aggregation.
 - [ ] **G5 Members server pagination.** First move photo URL work after filtering/pagination; then
