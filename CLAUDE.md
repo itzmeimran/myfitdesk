@@ -230,11 +230,24 @@ parallel without silently editing the same area or treating an old historical no
   `NEXT_PUBLIC_PERF_TRACING=on` and `PERF_PERSIST=1`, then rebuilt the existing application
   commit `61972ec` without pushing source. Deployment `dpl_FQoi6vkVAeSKi21dZj4kxoyNWvWL`
   is READY and verified as the active `www.myfitdesk.app` deployment. The production telemetry
-  table is readable; capture verification and signed-in G2 measurements await fresh page visits.
+  table is readable and live capture is verified.
   Browser control remains unavailable, so the owner was asked to reload Overview, navigate
   Members → Overview twice, and exercise deferred payment/member forms without saving records.
   Persistence adds telemetry writes after responses; turn both tracing flags off and redeploy
   after the measurement window unless continued tracing is intentionally wanted.
+  First traced production pass (2026-11-26, 11:51–11:52 IST): 104 Supabase spans across six
+  request groups, zero query errors. The one full Overview render made 34 calls with a 1,332ms
+  first-query-to-last-completion window, 246ms mean query time, 254ms p50 and 398ms p95.
+  It read `organization_subscriptions` once and the consolidated membership-summary projection
+  once. Four total `member_subscriptions` reads remain because expiry, dues and other Overview
+  features need different projections; do not describe them all as duplicate summary reads.
+  Members request windows were 401/422ms, member detail 467ms and Add Member options 131ms.
+  The owner replied "done" to the requested navigation/form exercise without identifying a
+  slow step; this does not independently establish validation, focus or submission behavior.
+  Navigation reused cached Overview content, so only one full Overview sample exists so far;
+  requested two fresh reloads and approximate visible-card timings. G2 stays open pending
+  repeated render samples and visible load-time/deferred-form acceptance. The G1 7.30s window
+  came from dev using edge logs, so it is not a controlled baseline for this production sample.
 - [ ] **G3 Stream Overview independently.** Split core membership, finance and activity work into
   accurate streaming boundaries; never show false zero/empty states while data is loading.
 - [ ] **G4 Transactions query batching.** Start independent reads together and replace per-row
