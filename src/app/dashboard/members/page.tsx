@@ -3,11 +3,13 @@ import { EmptyState } from "@/components/EmptyState";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { canSeeFinancialReports, canHandlePayments } from "@/core/auth/permissions";
 import { isExpiringToday, todayIsoInTimeZone } from "@/core/membership/status";
+import { startOfMonthUtcIso } from "@/core/dates/timezone";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
-import { listMembersWithStatus, countDeletedMembers, type MemberListItem } from "@/features/members/queries";
+import { listMembersDirectoryPage, listMembersWithStatus, countDeletedMembers, type MemberListItem } from "@/features/members/queries";
 import { getBranchStats } from "@/features/dashboard/queries";
-import { listOutstandingDues } from "@/features/payments/queries";
+import { getMemberAvatarUrl } from "@/core/storage/avatar-storage";
+import { listMemberIdsWithPendingPayments } from "@/features/payments/queries";
 import { ImportMembersSheet } from "@/features/members/components/ImportMembersSheet";
 import { MembersFilterBar } from "@/features/members/components/MembersFilterBar";
 import { MembersPager } from "@/features/members/components/MembersPager";
@@ -28,12 +30,7 @@ const STATUSES: readonly string[] = ["Active", "Expiring", "Expired", "Frozen"];
 const SORT_KEYS = ["newest", "oldest", "name_asc", "name_desc", "expiring_soon", "recently_expired"] as const;
 type SortKey = (typeof SORT_KEYS)[number];
 
-/** Every sort option re-orders the members already fetched for this branch
- * (in this Server Component, not in the browser) — status/plan/expiry are
- * derived at read time rather than stored columns, so there's no database
- * `order by` to defer to here the way search already does. "Newest added"
- * (the default) costs nothing extra: `listMembersWithStatus` already fetches
- * in `created_at desc` order and filtering never disturbs relative order. */
+/** Compatibility sorting for installations awaiting the directory migration. */
 function sortMembers(items: MemberListItem[], sort: SortKey, todayIso: string): MemberListItem[] {
   if (sort === "newest") return items;
   const copy = [...items];
@@ -81,6 +78,15 @@ function recentlyExpiredRank(m: MemberListItem, todayIso: string): number {
   return m.endsOn <= todayIso ? 0 : 1;
 }
 
+function dateFilter(raw: string | undefined): string | undefined {
+  const iso = raw?.trim();
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return undefined;
+  const date = new Date(`${iso}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === iso && !iso.startsWith("0000-")
+    ? iso
+    : undefined;
+}
+
 export default async function MembersPage({
   searchParams,
 }: {
@@ -119,80 +125,87 @@ export default async function MembersPage({
   // RLS, so offering the filter to them would just be a control that always
   // returns nothing.
   const showPaymentFilter = canHandlePayments(ctx.role);
-  // Plans and trainers used to be loaded here purely to feed the Add-member
-  // wizard's props. That form now lives on its own route
-  // (/dashboard/members/new) and loads them itself, so listing members costs
-  // two fewer round trips than it did.
-  const [{ items: allMembers, truncated }, [branchStats], duesResult, deletedCount] = await Promise.all([
-    withTransientRetry(
-      supabase,
-      (client) =>
-        listMembersWithStatus(client, ctx.organization.id, branchId, todayIso, sp.q),
-      "dashboard/members: listMembersWithStatus",
-    ),
-    getBranchStats(supabase, ctx.organization.id, [ctx.currentBranch], canSeeRevenue),
-    // Only the "Payment due" filter reads these, and it is three queries
-    // (one an `in(...)` over every active member), so skip it on every
-    // other render of this page: search, sort, paging, realtime refresh.
-    showPaymentFilter && sp.pay === "due"
-      ? listOutstandingDues(supabase, ctx.organization.id, branchId, ctx.currentBranch.timezone, todayIso, 1, 2000)
-      : Promise.resolve({ rows: [], total: 0, totalAmountMinor: 0 }),
-    countDeletedMembers(supabase, ctx.organization.id, branchId),
-  ]);
-  const dueMemberIds = new Set(duesResult.rows.map((r) => r.memberId));
-
-  // Every plan currently held by a member on this branch — cheap to derive
-  // from what's already fetched, and only ever offers an option that would
-  // actually narrow the list to something.
-  const planOptions = [...new Set(allMembers.map((m) => m.planName).filter((p): p is string => Boolean(p)))].sort(
-    (a, b) => a.localeCompare(b),
-  );
-
-  // The Status dropdown defaults to "All members" — no `?status=` in the URL
-  // means no status filter. Picking a status writes it explicitly.
-  const statusFilter = sp.status && STATUSES.includes(sp.status) ? sp.status : null;
-  const planFilter = sp.plan?.trim() || null;
-  const expiryFrom = sp.expiryFrom?.trim() || null;
-  const expiryTo = sp.expiryTo?.trim() || null;
-  const joinFrom = sp.joinFrom?.trim() || null;
-  const joinTo = sp.joinTo?.trim() || null;
-  const payFilter = sp.pay === "due";
+  const statusFilter = sp.status && STATUSES.includes(sp.status) ? sp.status : undefined;
+  const planFilter = sp.plan?.trim() || undefined;
+  const expiryFrom = dateFilter(sp.expiryFrom);
+  const expiryTo = dateFilter(sp.expiryTo);
+  const joinFrom = dateFilter(sp.joinFrom);
+  const joinTo = dateFilter(sp.joinTo);
+  const payFilter = showPaymentFilter && sp.pay === "due";
   const sortKey: SortKey = (SORT_KEYS as readonly string[]).includes(sp.sort ?? "")
     ? (sp.sort as SortKey)
     : "newest";
-
-  let filtered = allMembers;
-  if (statusFilter) filtered = filtered.filter((m) => m.status === statusFilter);
-  if (planFilter) filtered = filtered.filter((m) => m.planName === planFilter);
-  if (expiryFrom) filtered = filtered.filter((m) => m.endsOn !== null && m.endsOn >= expiryFrom);
-  if (expiryTo) filtered = filtered.filter((m) => m.endsOn !== null && m.endsOn <= expiryTo);
-  if (joinFrom) filtered = filtered.filter((m) => m.joinedOn >= joinFrom);
-  if (joinTo) filtered = filtered.filter((m) => m.joinedOn <= joinTo);
-  if (payFilter) filtered = filtered.filter((m) => dueMemberIds.has(m.id));
-  filtered = sortMembers(filtered, sortKey, todayIso);
-
-  // "All" is the default status, not a choice the user made — only an
-  // explicit status counts toward "there's something to clear".
-  const hasActiveFilters = Boolean(
-    sp.q ||
-      (sp.status && sp.status !== "All") ||
-      planFilter ||
-      expiryFrom ||
-      expiryTo ||
-      joinFrom ||
-      joinTo ||
-      payFilter,
-  );
-
   const pageSize = resolveMembersPageSize(sp.pageSize, ctx.preferences.membersPageSize);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const page = Math.min(Math.max(1, Number(sp.page) || 1), totalPages);
-  const pageItems = filtered.slice((page - 1) * pageSize, page * pageSize);
+  const requestedPage = Math.min(2_147_483_647, Math.max(1, Math.trunc(Number(sp.page) || 1)));
+  const organizationId = ctx.organization.id;
 
-  const branchSuffix = `?branch=${ctx.currentBranch.id}`;
-  const expiringWithin7 = allMembers.filter((m) => m.status === "Expiring").length;
-  const expiredCount = allMembers.filter((m) => m.status === "Expired").length;
-  const frozenCount = allMembers.filter((m) => m.status === "Frozen").length;
+  const branch = ctx.currentBranch;
+  const [directory, deletedCount] = await Promise.all([
+    withTransientRetry(supabase, async (client) => {
+      const page = await listMembersDirectoryPage(client, {
+        p_organization_id: organizationId,
+        p_branch_id: branchId,
+        p_today: todayIso,
+        p_search: sp.q,
+        p_status: statusFilter,
+        p_plan: planFilter,
+        p_expiry_from: expiryFrom,
+        p_expiry_to: expiryTo,
+        p_join_from: joinFrom,
+        p_join_to: joinTo,
+        p_pending_payment: payFilter,
+        p_sort: sortKey,
+        p_page_size: pageSize,
+        p_page: requestedPage,
+        p_month_start: canSeeRevenue ? startOfMonthUtcIso(branch.timezone) : undefined,
+      });
+      if (page) return { ...page, truncated: false };
+
+      // Compatibility path until the directory migration is installed.
+      const [{ items, truncated }, dueIds, [branchStats]] = await Promise.all([
+        listMembersWithStatus(client, organizationId, branchId, todayIso, sp.q),
+        payFilter ? listMemberIdsWithPendingPayments(client, organizationId, branchId) : [],
+        getBranchStats(client, organizationId, [branch], canSeeRevenue),
+      ]);
+      const dueMembers = new Set(dueIds);
+      const filtered = sortMembers(items.filter((m) =>
+        (!statusFilter || m.status === statusFilter)
+        && (!planFilter || m.planName === planFilter)
+        && (!expiryFrom || (m.endsOn !== null && m.endsOn >= expiryFrom))
+        && (!expiryTo || (m.endsOn !== null && m.endsOn <= expiryTo))
+        && (!joinFrom || m.joinedOn >= joinFrom)
+        && (!joinTo || m.joinedOn <= joinTo)
+        && (!payFilter || dueMembers.has(m.id)),
+      ), sortKey, todayIso);
+      const effectivePage = Math.min(requestedPage, Math.max(1, Math.ceil(filtered.length / pageSize)));
+      return {
+        rows: filtered.slice((effectivePage - 1) * pageSize, effectivePage * pageSize),
+        total: filtered.length,
+        page: effectivePage,
+        truncated,
+        branchActive: branchStats?.active ?? items.filter((m) => m.status === "Active").length,
+        revenueMinor: branchStats?.revenueMinor ?? null,
+        summary: {
+          total: items.length,
+          expiring: items.filter((m) => m.status === "Expiring").length,
+          expired: items.filter((m) => m.status === "Expired").length,
+          frozen: items.filter((m) => m.status === "Frozen").length,
+          planOptions: [...new Set(items.flatMap((m) => m.planName ? [m.planName] : []))],
+        },
+      };
+    }, "dashboard/members: directory page"),
+    countDeletedMembers(supabase, organizationId, branchId),
+  ]);
+
+  const { summary, total, page, truncated } = directory;
+  const planOptions = [...summary.planOptions].sort((a, b) => a.localeCompare(b));
+  const pageItems = await Promise.all(directory.rows.map(async (member) => ({
+    ...member,
+    avatarUrl: await getMemberAvatarUrl(supabase, organizationId, member.avatarSource),
+  })));
+  const hasActiveFilters = Boolean(sp.q || statusFilter || planFilter || expiryFrom || expiryTo || joinFrom || joinTo || payFilter);
+  const branchSuffix = `?branch=${branchId}`;
+  const { expiring: expiringWithin7, expired: expiredCount, frozen: frozenCount } = summary;
   const canManageMembers = ctx.role !== "trainer" && ctx.billing.canWrite;
 
   return (
@@ -226,9 +239,9 @@ export default async function MembersPage({
 
       <KpiBand
         heroFill="ink"
-        hero={{ label: "Total", value: String(allMembers.length) }}
+        hero={{ label: "Total", value: String(summary.total) }}
         items={[
-          { label: "Active", value: String(branchStats?.active ?? allMembers.filter((m) => m.status === "Active").length) },
+          { label: "Active", value: String(directory.branchActive) },
           {
             label: "Expiring",
             value: String(expiringWithin7),
@@ -242,7 +255,7 @@ export default async function MembersPage({
             ? [
                 {
                   label: "Revenue this month",
-                  value: formatMinor(branchStats?.revenueMinor ?? 0, branchStats?.currency ?? "INR"),
+                  value: formatMinor(directory.revenueMinor ?? 0, branch.currency),
                   tone: "accent" as const,
                 },
               ]
@@ -258,9 +271,9 @@ export default async function MembersPage({
         </p>
       ) : null}
 
-      {allMembers.length === 0 ? (
+      {summary.total === 0 && !hasActiveFilters ? (
         <EmptyState title="No members yet" body="Add the first member above." />
-      ) : filtered.length === 0 ? (
+      ) : total === 0 ? (
         <EmptyState
           title="No members match"
           body="No members match these filters."
@@ -328,7 +341,7 @@ export default async function MembersPage({
               </div>
             ))}
           </div>
-          <MembersPager total={filtered.length} page={page} pageSize={pageSize} unit="members" />
+          <MembersPager total={total} page={page} pageSize={pageSize} unit="members" />
         </>
       )}
 

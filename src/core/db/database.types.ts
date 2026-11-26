@@ -3210,6 +3210,34 @@ export type Database = {
         Args: { p_subscription_id: string };
         Returns: number;
       };
+      subscription_paid_totals: {
+        Args: {
+          p_organization_id: string;
+          p_branch_id: string;
+          p_subscription_ids: string[];
+        };
+        Returns: { subscription_id: string; paid_minor: number }[];
+      };
+      members_directory_page: {
+        Args: {
+          p_organization_id: string;
+          p_branch_id: string;
+          p_today: string;
+          p_search?: string;
+          p_status?: string;
+          p_plan?: string;
+          p_expiry_from?: string;
+          p_expiry_to?: string;
+          p_join_from?: string;
+          p_join_to?: string;
+          p_pending_payment?: boolean;
+          p_sort?: string;
+          p_page_size?: number;
+          p_page?: number;
+          p_month_start?: string;
+        };
+        Returns: Json;
+      };
       /** migration 0049 — the gym's own unprocessed gateway webhook events
        * and why each failed. A summary, deliberately without the raw
        * payload: payment_provider_events has no policies for any client

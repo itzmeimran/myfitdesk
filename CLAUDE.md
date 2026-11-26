@@ -313,11 +313,18 @@ parallel without silently editing the same area or treating an old historical no
   about 24 s using a different timing method, so the dev comparison is directional.
   These small browser samples show observed times and variability. Browser logs
   showed zero warnings or errors during the post-deploy runs in both environments.
-- [ ] **G4 Transactions query batching.** Start independent reads together and replace per-row
-  balance fan-out with bounded, permission-correct aggregation.
-- [ ] **G5 Members server pagination.** First move photo URL work after filtering/pagination; then
-  implement database-side filtering, stable pagination and reliable counts while preserving every
-  current status and branch rule.
+- [x] **G4 Transactions query batching.** Implemented locally on 2026-11-26. Gateway events,
+  WhatsApp readiness, and the transaction list start together. Migration `0175` batches
+  succeeded-payment totals for receipt balances and staff dues confirmations, with branch,
+  organization and role access enforced by existing RLS. The application uses the legacy
+  RPC only while the batch RPC is unavailable during rollout.
+- [x] **G5 Members server pagination.** Implemented locally on 2026-11-26. Migration `0176`
+  applies search, status, plan, date, payment and sort filters before paging. It returns exact
+  counts, plan options, and branch KPIs, with monthly revenue restricted to owners. Avatar
+  URLs are resolved for the returned page only, including on the compatibility path. The local
+  Postgres test covers a 2,108-member branch, stable page boundaries, renewal-chain status parity,
+  payment totals and role checks. Applying `0175` and `0176` and measuring both pages live remain
+  release steps.
 
 ### Lane H — new product modules, intentionally last
 
@@ -331,7 +338,7 @@ parallel without silently editing the same area or treating an old historical no
 - [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
   consent, exclusions, scheduling and delivery evidence are reliable.
 
-Recommended immediate milestone: proceed with G4 Transactions query batching, while the
+Recommended immediate milestone: verify G4 and G5 on dev after applying `0175` and `0176`, while the
 D2 physical acceptance item and owner-only setup tasks remain externally blocked. Distinct chats may
 work in parallel only after claiming separate tasks and respecting the dependencies above.
 

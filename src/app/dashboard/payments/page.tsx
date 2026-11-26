@@ -10,6 +10,7 @@ import { confirmPayment, cancelPendingPayment, refundPayment } from "@/features/
 import { ReceiptSheet } from "@/features/payments/components/ReceiptSheet";
 import { TransactionsList, type TransactionItem, type DueItem } from "@/features/payments/components/TransactionsList";
 import { listMembershipDues } from "@/features/payments/membership-dues";
+import { getLegacySubscriptionPaidTotals, getSubscriptionPaidTotals } from "@/features/payments/subscription-paid-totals";
 import { dueTiming } from "@/features/payments/membership-dues-calc";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { getRevenueSummary, EMPTY_REVENUE } from "@/features/dashboard/queries";
@@ -122,65 +123,58 @@ export default async function PaymentsPage({
   const tz = ctx.currentBranch.timezone;
   const branchId = ctx.currentBranch.id;
   const todayIso = todayIsoInTimeZone(tz);
-  const [{ payments, total }, revenue, staff, paymentGateway, membershipDues] = await withTransientRetry(
+  const organizationId = ctx.organization.id;
+  const isOwner = ctx.role === "owner";
+  // Dues have no method or payment date and appear only on the first page.
+  const showDues = canHandlePayments(ctx.role) && page === 1 && method === null;
+  const [
+    { payments, total, memberRows, subscriptionRows, paidTotals, autoReceiptStatuses },
+    revenue, staff, paymentGateway, membershipDues, autoWhatsApp, gatewayEvents,
+  ] = await withTransientRetry(
     supabase,
-    (client) =>
-      Promise.all([
-        listPaymentsForBranch(
-          client,
-          ctx.organization.id,
-          branchId,
-          page,
-          pageSize,
-          duesOnly,
-          method,
+    (client) => Promise.all([
+      (async () => {
+        const { payments, total } = await listPaymentsForBranch(
+          client, organizationId, branchId, page, pageSize, duesOnly, method,
           dateFilter ? { fromInstant: dateFilter.fromInstant, toInstant: dateFilter.toInstant } : null,
-        ),
-        showFinancials
-          ? getRevenueSummary(client, ctx.organization.id, branchId, tz)
-          : Promise.resolve(EMPTY_REVENUE),
-        listStaffDirectory(client, ctx.organization.id),
-        getPaymentGatewayIntegrationSummary(client, ctx.organization.id),
-        // Unpaid membership balances (a "Pay later" sale or a part-payment has
-        // no payment row, so nothing above can find it). A failure here must
-        // not take the whole page down — the transaction list is still right.
-        ctx.role === "owner" || ctx.role === "staff"
-          ? listMembershipDues(client, ctx.organization.id, branchId, ctx.role).catch((error) => {
-              console.error("dashboard/payments: membership dues failed", error);
-              return [];
-            })
-          : Promise.resolve([]),
-      ]),
+        );
+        const memberIds = [...new Set(payments.map((payment) => payment.member_id))];
+        const subscriptionIds = [...new Set(payments.flatMap((payment) => payment.subscription_id ?? []))];
+        const [{ data: memberRows }, { data: subscriptionRows }, paidTotals, autoReceiptStatuses] = await Promise.all([
+          memberIds.length
+            ? client.from("members").select("id, first_name, last_name, phone_e164").in("id", memberIds)
+            : { data: [] },
+          subscriptionIds.length
+            ? client.from("member_subscriptions").select("id, plan_name_snapshot, end_date, agreed_price_minor").in("id", subscriptionIds)
+            : { data: [] },
+          getSubscriptionPaidTotals(client, organizationId, branchId, subscriptionIds)
+            .then((totals) => totals ?? getLegacySubscriptionPaidTotals(client, subscriptionIds))
+            .catch((error) => {
+              console.error("dashboard/payments: receipt balances failed", error);
+              return new Map<string, number>();
+            }),
+          listAutoReceiptStatuses(client, organizationId, payments.map((payment) => payment.id)),
+        ]);
+        return { payments, total, memberRows, subscriptionRows, paidTotals, autoReceiptStatuses };
+      })(),
+      showFinancials ? getRevenueSummary(client, organizationId, branchId, tz) : EMPTY_REVENUE,
+      listStaffDirectory(client, organizationId),
+      getPaymentGatewayIntegrationSummary(client, organizationId),
+      isOwner || showDues
+        ? listMembershipDues(client, organizationId, branchId, isOwner ? "owner" : "staff").catch((error) => {
+            console.error("dashboard/payments: membership dues failed", error);
+            return [];
+          })
+        : [],
+      resolveAutoNotificationState(client, organizationId),
+      isOwner ? listUnresolvedGatewayEvents(client, organizationId) : [],
+    ]),
     "dashboard/payments",
   );
-  // Dues have no method and no payment date: a method filter excludes them,
-  // and they only belong on the first page rather than repeating on every one.
-  const showDues = canHandlePayments(ctx.role) && page === 1 && method === null;
   const visibleDues = showDues ? membershipDues : [];
   const duesTotalMinor = membershipDues.reduce((sum, d) => sum + d.dueMinor, 0);
   const gatewayConnected = paymentGateway?.status === "connected";
 
-  const memberIds = [...new Set(payments.map((p) => p.member_id))];
-  const subscriptionIds = [...new Set(payments.map((p) => p.subscription_id).filter((id): id is string => !!id))];
-  // Whether automatic WhatsApp receipts are genuinely available for this gym,
-  // and what happened to each of these payments' own receipt. Both resolved
-  // server-side: the Receipt sheet only *renders* from them and never decides
-  // on its own whether a receipt was handled.
-  const [{ data: memberRows }, { data: subscriptionRows }, autoWhatsApp, autoReceiptStatuses] = await Promise.all([
-    memberIds.length > 0
-      ? supabase.from("members").select("id, first_name, last_name, phone_e164").in("id", memberIds)
-      : Promise.resolve({ data: [] as { id: string; first_name: string; last_name: string | null; phone_e164: string | null }[] }),
-    subscriptionIds.length > 0
-      ? supabase
-          .from("member_subscriptions")
-          .select("id, plan_name_snapshot, end_date, agreed_price_minor")
-          .in("id", subscriptionIds)
-      : Promise.resolve({
-          data: [] as { id: string; plan_name_snapshot: string; end_date: string; agreed_price_minor: number }[],
-        }),
-    resolveAutoNotificationState(supabase, ctx.organization.id),
-    listAutoReceiptStatuses(supabase, ctx.organization.id, payments.map((p) => p.id)),
-  ]);
   const memberNames = new Map(
     (memberRows ?? []).map((m) => [m.id, `${m.first_name} ${m.last_name ?? ""}`.trim()]),
   );
@@ -191,26 +185,13 @@ export default async function PaymentsPage({
   );
   const planNamesBySubscriptionId = new Map((subscriptionRows ?? []).map((s) => [s.id, s.plan_name_snapshot]));
   const planEndDateBySubscriptionId = new Map((subscriptionRows ?? []).map((s) => [s.id, s.end_date]));
-
-  // What's left to collect on each of these payments' own membership, so a
-  // partial payment's receipt can show a real "Balance due" row rather than
-  // just the amount this one transaction collected.
-  const balanceDueBySubscriptionId = new Map(
-    (
-      await Promise.all(
-        (subscriptionRows ?? []).map(async (s) => {
-          const { data } = await supabase.rpc("subscription_paid_minor", { p_subscription_id: s.id });
-          return [s.id, data ?? 0] as const;
-        }),
-      )
-    ).map(([id, paid]) => {
-      const agreed = (subscriptionRows ?? []).find((s) => s.id === id)?.agreed_price_minor ?? 0;
-      return [id, Math.max(0, agreed - paid)] as const;
-    }),
-  );
-
-  const isOwner = ctx.role === "owner";
-  const gatewayEvents = isOwner ? await listUnresolvedGatewayEvents(supabase, ctx.organization.id) : [];
+  const balanceDueBySubscriptionId = new Map<string, number>();
+  for (const subscription of subscriptionRows ?? []) {
+    const paid = paidTotals.get(subscription.id);
+    if (paid !== undefined) {
+      balanceDueBySubscriptionId.set(subscription.id, Math.max(0, subscription.agreed_price_minor - paid));
+    }
+  }
 
   // What the From/To calendars start on: only a *valid* applied custom range
   // (dateFilter is null for a malformed one, and already swapped a reversed

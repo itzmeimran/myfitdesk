@@ -3,7 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { deriveMemberStatus, membershipCoverageEndDate, pickCurrentTerm } from "@/core/membership/status";
 import { quoteOrFilterValue } from "@/core/db/or-filter";
-import { getMemberAvatarUrl } from "@/core/storage/avatar-storage";
 
 export type MemberRow = Database["public"]["Tables"]["members"]["Row"];
 
@@ -45,7 +44,7 @@ export type MemberListItem = {
   /** The date this member joined the gym (`members.joined_on`) — drives the
    * "Joining date range" filter and the "Newest/Oldest added" sort. */
   joinedOn: string;
-  avatarUrl: string | null;
+  avatarSource: string | null;
   /** The current term's id/raw status (not the derived display `status`
    * above) — what Freeze/Unfreeze needs to act on. Null with no live term. */
   subscriptionId: string | null;
@@ -54,14 +53,32 @@ export type MemberListItem = {
 
 export type MembersWithStatusResult = { items: MemberListItem[]; truncated: boolean };
 
-// Status (Active/Expiring/Expired/Frozen) is derived from each member's
-// current subscription, not a stored column — so it can't be filtered or
-// paginated at the database level the way a plain column could. This app
-// picks correctness over an arbitrarily high ceiling instead: fetch up to
-// this many members (previously a silent 500, which just dropped anything
-// past it with no indication), and if a branch is ever large enough to
-// hit this cap, surface `truncated: true` so the page can say so rather
-// than silently showing an incomplete list.
+export type MembersDirectoryPage = {
+  rows: MemberListItem[];
+  total: number;
+  page: number;
+  branchActive: number;
+  revenueMinor: number | null;
+  summary: {
+    total: number;
+    expiring: number;
+    expired: number;
+    frozen: number;
+    planOptions: string[];
+  };
+};
+
+export async function listMembersDirectoryPage(
+  supabase: SupabaseClient<Database>,
+  args: Database["public"]["Functions"]["members_directory_page"]["Args"],
+): Promise<MembersDirectoryPage | null> {
+  const { data, error } = await supabase.rpc("members_directory_page", args);
+  if (error?.code === "PGRST202") return null;
+  if (error) throw error;
+  return data as unknown as MembersDirectoryPage;
+}
+
+// Temporary cap for deployments where members_directory_page is pending.
 const MAX_MEMBERS_FETCH = 2000;
 
 /**
@@ -170,42 +187,26 @@ export async function listMembersWithStatus(
     else termsByMember.set(s.member_id, [s]);
   }
 
-  // avatar_path (a bare, provider-independent object key — see
-  // core/storage/avatar-storage.ts) is preferred; avatar_url is only a
-  // fallback for a legacy row written before that column existed, and
-  // still holds a full Supabase Storage URL for those. getMemberAvatarUrl
-  // tells the two apart and resolves either into a real, non-cacheable
-  // display URL (a signed URL, once the active provider is R2) — resolved
-  // per member, in parallel, on every render.
-  const items = await Promise.all(
-    members.map(async (m) => {
-      const terms = termsByMember.get(m.id) ?? [];
-      const sub = pickCurrentTerm(terms, todayIso);
-      const status = deriveMemberStatus(terms, todayIso);
-      const coverageEnd = membershipCoverageEndDate(terms, todayIso);
-      return {
-        id: m.id,
-        memberCode: m.member_code,
-        name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
-        initials: `${m.first_name[0] ?? ""}${m.last_name?.[0] ?? ""}`.toUpperCase(),
-        phone: m.phone_e164,
-        email: m.email ?? null,
-        status,
-        planName: sub?.plan_name_snapshot ?? null,
-        // Once a paid renewal is chained on, this is the member's real next
-        // expiry — showing "Active" beside the old term's tomorrow-date
-        // would be internally contradictory.
-        endsOn: coverageEnd ?? sub?.end_date ?? null,
-        // A paid term that hasn't begun: the member reads "No plan" today, so
-        // say when it starts rather than leave it looking like a missing sale.
-        startsOn: sub?.start_date && sub.start_date > todayIso ? sub.start_date : null,
-        joinedOn: m.joined_on,
-        avatarUrl: await getMemberAvatarUrl(supabase, organizationId, m.avatar_path ?? m.avatar_url),
-        subscriptionId: sub?.id ?? null,
-        subscriptionStatus: sub?.status ?? null,
-      };
-    }),
-  );
+  const items = members.map((m) => {
+    const terms = termsByMember.get(m.id) ?? [];
+    const sub = pickCurrentTerm(terms, todayIso);
+    return {
+      id: m.id,
+      memberCode: m.member_code,
+      name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
+      initials: `${m.first_name[0] ?? ""}${m.last_name?.[0] ?? ""}`.toUpperCase(),
+      phone: m.phone_e164,
+      email: m.email ?? null,
+      status: deriveMemberStatus(terms, todayIso),
+      planName: sub?.plan_name_snapshot ?? null,
+      endsOn: membershipCoverageEndDate(terms, todayIso),
+      startsOn: sub?.start_date && sub.start_date > todayIso ? sub.start_date : null,
+      joinedOn: m.joined_on,
+      avatarSource: m.avatar_path ?? m.avatar_url,
+      subscriptionId: sub?.id ?? null,
+      subscriptionStatus: sub?.status ?? null,
+    };
+  });
 
   return { items, truncated };
 }

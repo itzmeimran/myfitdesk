@@ -7,6 +7,7 @@ import {
   type DueCandidate,
   type MembershipDueRow,
 } from "./membership-dues-calc";
+import { getLegacySubscriptionPaidTotals, getSubscriptionPaidTotals } from "./subscription-paid-totals";
 
 export type { MembershipDueRow } from "./membership-dues-calc";
 
@@ -17,9 +18,8 @@ const MAX_CANDIDATES = 2000;
 const IN_CHUNK = 100;
 /** A staff session can't see colleagues' payments, so anything it can't prove
  * is settled is confirmed through the SECURITY DEFINER aggregate instead —
- * one RPC each, so bounded. */
+ * one bounded batch. */
 const MAX_STAFF_CONFIRMATIONS = 150;
-const STAFF_CONFIRM_CONCURRENCY = 8;
 
 type MemberEmbed = {
   first_name: string;
@@ -98,7 +98,9 @@ export async function listMembershipDues(
   const uncertain = candidates
     .filter((c) => dueMinorFor(c.agreedPriceMinor, visiblePaid.get(c.subscriptionId) ?? 0) > 0)
     .slice(0, MAX_STAFF_CONFIRMATIONS);
-  const confirmed = await confirmWithAggregate(supabase, uncertain);
+  const ids = uncertain.map((candidate) => candidate.subscriptionId);
+  const confirmed = await getSubscriptionPaidTotals(supabase, organizationId, branchId, ids)
+    ?? await getLegacySubscriptionPaidTotals(supabase, ids);
   return buildMembershipDues(
     uncertain.filter((c) => confirmed.has(c.subscriptionId)),
     confirmed,
@@ -130,23 +132,4 @@ async function sumSucceededPayments(
     }
   }
   return totals;
-}
-
-/** The authoritative paid total per candidate. A subscription whose RPC fails
- * is simply absent from the result. */
-async function confirmWithAggregate(
-  supabase: SupabaseClient<Database>,
-  candidates: DueCandidate[],
-): Promise<Map<string, number>> {
-  const into = new Map<string, number>();
-  let next = 0;
-  async function worker() {
-    while (next < candidates.length) {
-      const c = candidates[next++];
-      const { data, error } = await supabase.rpc("subscription_paid_minor", { p_subscription_id: c.subscriptionId });
-      if (!error && data !== null) into.set(c.subscriptionId, Number(data));
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(STAFF_CONFIRM_CONCURRENCY, candidates.length) }, worker));
-  return into;
 }
