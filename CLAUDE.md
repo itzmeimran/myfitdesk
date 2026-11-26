@@ -207,7 +207,7 @@ parallel without silently editing the same area or treating an old historical no
   time itself reached 3.54s, but the browser wait also exceeded the logged database window. This
   supports G2's existing direction—remove repeated/shared first-load work and sequencing before
   considering indexes or capacity. No performance behavior or database state changed.
-- [~] **G2 Reduce shared dashboard first-load work.** Owner: Codex current chat · Started 2026-11-25.
+- [x] **G2 Reduce shared dashboard first-load work.** Completed 2026-11-26.
   After G1, defer heavy payment/member forms and
   reuse subscription data in the shell while preserving loading, validation, focus and billing
   behavior. Implementation is complete locally: the payment and Add Member forms are deferred,
@@ -215,8 +215,7 @@ parallel without silently editing the same area or treating an old historical no
   summaries share one request-scoped read. The focused check passes 9/9, focused ESLint and the
   production build pass. A same-machine production-build comparison reduced initial Overview
   JS/CSS from 17 files / 1,647,167 raw / 439,217 gzip bytes to 13 files / 1,497,029 raw / 393,127
-  gzip bytes: 46,090 gzip bytes (10.5%) and four initial files removed. Dev and production browser
-  timing, deferred-form interaction checks and database-call comparison remain before closing G2.
+  gzip bytes: 46,090 gzip bytes (10.5%) and four initial files removed.
   Production follow-up 2026-11-26: deployment `dpl_93NT7i615kj54qFu5kqGQ6nFtpqL`
   serves the merged `61972ec` release. The user's fresh login and subsequent Overview requests
   returned HTTP 200; the inspected 30-minute runtime-error window was empty. The public login
@@ -277,6 +276,17 @@ parallel without silently editing the same area or treating an old historical no
   (`payments/page.tsx:169,198,213`, G4). Members fetches up to 2,000 member rows and resolves
   every avatar before status filtering/page slicing (`members/queries.ts:69,180`,
   `members/page.tsx:165,189`, G5). These are confirmed code paths, not measured slow-page claims.
+  Final browser acceptance on 2026-11-26 supersedes the earlier unavailable-browser notes above.
+  Two signed-in production Overview reloads showed the greeting at 1,359/1,754ms, the Active
+  memberships card at 1,613/1,804ms and the Leads pipeline body at 1,639/1,828ms, with no browser
+  warnings or errors. Production New Payment opened in 334ms with the member-search field focused;
+  its recent-member picker completed 51ms later. Production Add Member rendered in 792ms with all
+  required controls present. On dev, New Payment opened in 721ms with search focused, the picker
+  completed 192ms later, and the selected-member payment form completed in under 750ms. Empty
+  payment and Add Member submission probes stayed on-page, displayed the correct validation message
+  and focused the invalid amount/name field. No member, payment or other business record was created.
+  G2 is complete. These are direct acceptance timings for the optimized build, not a controlled
+  baseline comparison; continue to describe the asset reduction as 10.5%, not as a measured speedup.
 - [ ] **G3 Stream Overview independently.** Split core membership, finance and activity work into
   accurate streaming boundaries; never show false zero/empty states while data is loading.
 - [ ] **G4 Transactions query batching.** Start independent reads together and replace per-row
@@ -297,7 +307,7 @@ parallel without silently editing the same area or treating an old historical no
 - [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
   consent, exclusions, scheduling and delivery evidence are reliable.
 
-Recommended immediate milestone: proceed with G2 using G1's measured Overview request, while the
+Recommended immediate milestone: proceed with G3 using G1/G2's measured Overview evidence, while the
 D2 physical acceptance item and owner-only setup tasks remain externally blocked. Distinct chats may
 work in parallel only after claiming separate tasks and respecting the dependencies above.
 
