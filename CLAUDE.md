@@ -260,6 +260,23 @@ parallel without silently editing the same area or treating an old historical no
   and independent deferred-form loading/validation/focus acceptance remain unverified. Keep G2
   `[~]` and do not infer a speedup percentage from these backend windows. Tracing remains on
   as requested; no source was pushed or production business records created by this test.
+  Expanded read-only page audit 2026-11-26: browser connection still unavailable, so no claim
+  of an exhaustive click-through or all-action test. Retrieved all 272 saved spans in the last
+  24 hours (no truncation, zero errors). Only four route types have attributed request samples
+  out of 26 dashboard page files: Overview, Members, member detail and Add Member. Maximum
+  query windows: Overview 1,332ms; member detail 467ms (one sample); Members 445ms (four request
+  groups, including lighter actions); Add Member 131ms (one sample). These are backend query
+  windows, not browser paint/load measurements; incomplete tracing cannot rule out delays elsewhere.
+  The worst Overview trace spends 281ms fetching JWKS, starts session reads at +322ms, starts
+  most feature reads around +811ms, and finishes the late credit-rate read around +1,332ms.
+  Code confirms ten loaders behind one `OverviewStats` Promise.all/Suspense boundary, followed
+  by credit-rate/activity enrichment. This supports G3's independent streaming work; it does
+  not establish a missing index or database-capacity problem (slowest individual query 407ms).
+  Static risks requiring fresh traces: Transactions awaits multiple data stages and one
+  `subscription_paid_minor` RPC per displayed subscription before its gateway-event lookup
+  (`payments/page.tsx:169,198,213`, G4). Members fetches up to 2,000 member rows and resolves
+  every avatar before status filtering/page slicing (`members/queries.ts:69,180`,
+  `members/page.tsx:165,189`, G5). These are confirmed code paths, not measured slow-page claims.
 - [ ] **G3 Stream Overview independently.** Split core membership, finance and activity work into
   accurate streaming boundaries; never show false zero/empty states while data is loading.
 - [ ] **G4 Transactions query batching.** Start independent reads together and replace per-row
