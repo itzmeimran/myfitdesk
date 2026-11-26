@@ -345,12 +345,11 @@ parallel without silently editing the same area or treating an old historical no
   The observed Transactions median fell about 40%. Members returned the same three rows and
   had a slower median in this small sample, with a lower slowest reload. The local 2,108-member
   test establishes pagination correctness at that size. Larger-directory browser speed remains
-  unmeasured. The post-deploy browser checks showed no console warnings or errors. Production
-  application and timing are pending.
+  unmeasured in that dev pass. The post-deploy browser checks showed no console warnings or errors.
 
   Production readiness review on 2026-11-26: the live production catalog has the expected
   authenticated app-schema access and branch-scoped owner/staff payment policy. The
-  `0175` and `0176` RPCs are still absent there. In dev, cumulative PostgREST statistics
+  `0175` and `0176` RPCs were absent at the time of review. In dev, cumulative PostgREST statistics
   measured the Members RPC at 40.72 ms mean and 77.46 ms peak across three calls. The
   payment-total RPC measured 8.33 ms mean and 10.71 ms peak across four calls. These are
   database execution times. The Members browser slowdown remains unattributed.
@@ -371,6 +370,35 @@ parallel without silently editing the same area or treating an old historical no
   also verified invoker mode, execution grants and rollback of all synthetic records.
   Pushed the fix to GitHub `dev` as `c5af59a`.
 
+  Production database release on 2026-11-26: applied `0175`–`0177` in order to
+  `clbphruocsqsmklmrloq` and verified the directory index and RPC definitions.
+  The [production verifier](supabase/apply/0175_0177_verify_prod.sql) passed 5/5.
+  It matched the authorized Members roster and checked a synthetic transfer under the
+  authenticated owner role. The original receipt stayed on its source branch, and both
+  branches calculated ₹600 due after the transfer and ₹250 after a ₹350 destination payment.
+  The totals matched the legacy RPC, the execution grants remained scoped, and the fixture
+  rows were absent after rollback.
+
+  Production app release on 2026-11-26: Vercel rebuilt the verified `c5af59a` preview with
+  production settings. [www.myfitdesk.app](https://www.myfitdesk.app/dashboard) moved
+  from `dpl_CNfzJqPUuKqhCGkWD1TeRMxCf5HX` to `dpl_H9QYqB39HMd9JUFiUe71p15sQu4b`.
+  The GitHub `main` branch was unchanged.
+
+  Three signed-in reloads per page and build used the same production branch and 25-row
+  page size. Values are seconds from reload to the page heading and the content marker.
+
+  | Page and marker | Before samples | After samples | Median before → after |
+  | --- | --- | --- | --- |
+  | Transactions, All time, first dated payment group | 11.378 / 1.355 / 1.129 | 1.279 / 1.483 / 1.385 | 1.355 → 1.385 |
+  | Members, unfiltered, first member link | 1.413 / 1.259 / 1.578 | 1.027 / 0.843 / 0.945 | 1.413 → 0.945 |
+
+  The observed Members median fell 33%. The Transactions median was effectively flat,
+  with the pre-release 11.378-second sample retained in the record. The production Members
+  pager showed 53 members, with 25 distinct rows on each of pages one and two and zero
+  overlap. The post-deploy browser checks showed no console warnings or errors. Production
+  PostgREST statistics recorded five calls to `members_directory_page` and four to
+  `subscription_paid_totals` after release.
+
 ### Lane H — new product modules, intentionally last
 
 - [ ] **H1 Daily follow-up and renewal opportunity queue.** Start only after Lane C. Reuse Expiry
@@ -383,8 +411,8 @@ parallel without silently editing the same area or treating an old historical no
 - [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
   consent, exclusions, scheduling and delivery evidence are reliable.
 
-Recommended immediate milestone: review the G4/G5 production release with `0175`–`0177`, while the
-D2 physical acceptance item and owner-only setup tasks remain externally blocked. Distinct chats may
+G4 and G5 production release verification is complete. H1 is the first item in the new product lane.
+D2 physical acceptance and owner-only setup tasks remain externally blocked. Distinct chats may
 work in parallel only after claiming separate tasks and respecting the dependencies above.
 
 **Picking the audit work back up? Start with [AUDIT-HANDOFF.md](AUDIT-HANDOFF.md)** — where things stand,
