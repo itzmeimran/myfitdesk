@@ -156,21 +156,50 @@ export async function countLeadFollowUpsDue(
   branchId: string,
   todayIso: string,
 ): Promise<number> {
-  const { count, error } = await supabase
-    .from("leads")
-    .select("id", { count: "exact", head: true })
-    .eq("organization_id", organizationId)
-    .eq("branch_id", branchId)
-    .not("follow_up_date", "is", null)
-    .lte("follow_up_date", todayIso)
-    .is("follow_up_completed_at", null)
-    .not("status", "in", "(converted,lost)");
+  const { count, error } = await dueLeadFollowUpsQuery(supabase, organizationId, branchId, todayIso, true);
 
   // Migration 0058/0080 may not be applied, or this role may not read leads
   // at all — either way there is nothing to alert about, and an alert strip
   // is never a reason to take Overview down.
   if (error) return 0;
   return count ?? 0;
+}
+
+function dueLeadFollowUpsQuery(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+  todayIso: string,
+  head: boolean,
+) {
+  return supabase
+    .from("leads")
+    .select("id, name, follow_up_date", { count: "exact", head })
+    .eq("organization_id", organizationId)
+    .eq("branch_id", branchId)
+    .not("follow_up_date", "is", null)
+    .lte("follow_up_date", todayIso)
+    .is("follow_up_completed_at", null)
+    .not("status", "in", "(converted,lost)");
+}
+
+/** Oldest due first. The full filtered queue remains accessible on Leads. */
+export async function listDueLeadFollowUps(
+  supabase: SupabaseClient<Database>,
+  organizationId: string,
+  branchId: string,
+  todayIso: string,
+  limit: number,
+): Promise<{ rows: { id: string; name: string; dueOn: string }[]; total: number }> {
+  const { data, count, error } = await dueLeadFollowUpsQuery(supabase, organizationId, branchId, todayIso, false)
+    .order("follow_up_date")
+    .order("id")
+    .limit(limit);
+  if (error) throw error;
+  const rows = (data ?? []).flatMap((lead) => lead.follow_up_date
+    ? [{ id: lead.id, name: lead.name, dueOn: lead.follow_up_date }]
+    : []);
+  return { rows, total: count ?? rows.length };
 }
 
 export async function getLead(

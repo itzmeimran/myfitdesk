@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
-import { deriveMemberStatus, pickCurrentTerm, daysBetweenIso, todayIsoInTimeZone } from "@/core/membership/status";
+import { deriveMemberStatus, pickCurrentTerm, membershipCoverageEndDate, daysBetweenIso, todayIsoInTimeZone } from "@/core/membership/status";
 import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-table";
 import { getWhatsAppCreditSummary } from "@/features/whatsapp/credits";
 import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
@@ -22,6 +22,7 @@ export type ExpiryWatchMember = {
   planName: string | null;
   endDate: string;
   daysFromToday: number;
+  renewalEstimate?: { minor: number; currency: string };
 };
 
 export type ExpiryWatchLists = {
@@ -50,6 +51,7 @@ export async function listExpiryWatchMembers(
   timezone: string,
   recentlyExpiredDays: number,
   upcomingDays: number,
+  options: { includeAvatars?: boolean; includeRenewalEstimate?: boolean } = {},
 ): Promise<ExpiryWatchLists> {
   const todayIso = todayIsoInTimeZone(timezone);
   const result: ExpiryWatchLists = { recentlyExpired: [], expiringSoon: [] };
@@ -66,7 +68,7 @@ export async function listExpiryWatchMembers(
 
   const { data: subs, error: subsError } = await supabase
     .from("member_subscriptions")
-    .select("id, member_id, plan_name_snapshot, start_date, end_date, status, group_id")
+    .select("id, member_id, plan_name_snapshot, start_date, end_date, status, group_id, agreed_price_minor, currency")
     .eq("organization_id", organizationId)
     .eq("branch_id", branchId)
     .is("deleted_at", null)
@@ -111,7 +113,8 @@ export async function listExpiryWatchMembers(
     const current = currentTermsByMember.get(m.id);
     if (!current) continue;
 
-    const daysFromToday = daysBetweenIso(todayIso, current.end_date);
+    const endDate = membershipCoverageEndDate(termsByMember.get(m.id) ?? [], todayIso) ?? current.end_date;
+    const daysFromToday = daysBetweenIso(todayIso, endDate);
     const row: ExpiryWatchMember = {
       memberId: m.id,
       subscriptionId: current.id,
@@ -119,8 +122,11 @@ export async function listExpiryWatchMembers(
       avatarUrl: null,
       phone: m.phone_e164,
       planName: current.plan_name_snapshot,
-      endDate: current.end_date,
+      endDate,
       daysFromToday,
+      ...(options.includeRenewalEstimate && current.agreed_price_minor > 0
+        ? { renewalEstimate: { minor: current.agreed_price_minor, currency: current.currency } }
+        : {}),
     };
 
     if (daysFromToday <= 0) {
@@ -131,14 +137,16 @@ export async function listExpiryWatchMembers(
   }
 
   // Resolve photos only for members shown in either expiry section.
-  const visibleMembers = [...result.recentlyExpired, ...result.expiringSoon];
-  const avatarPaths = new Map(members.map((m) => [m.id, m.avatar_path ?? m.avatar_url]));
-  const avatarUrls = await getMemberAvatarUrls(
-    supabase,
-    organizationId,
-    visibleMembers.map((m) => avatarPaths.get(m.memberId)),
-  );
-  visibleMembers.forEach((m, index) => { m.avatarUrl = avatarUrls[index]; });
+  if (options.includeAvatars !== false) {
+    const visibleMembers = [...result.recentlyExpired, ...result.expiringSoon];
+    const avatarPaths = new Map(members.map((m) => [m.id, m.avatar_path ?? m.avatar_url]));
+    const avatarUrls = await getMemberAvatarUrls(
+      supabase,
+      organizationId,
+      visibleMembers.map((m) => avatarPaths.get(m.memberId)),
+    );
+    visibleMembers.forEach((m, index) => { m.avatarUrl = avatarUrls[index]; });
+  }
 
   // Longest-overdue first — the ones who have gone longest without renewing.
   result.recentlyExpired.sort((a, b) => a.endDate.localeCompare(b.endDate));

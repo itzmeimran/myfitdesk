@@ -401,8 +401,17 @@ parallel without silently editing the same area or treating an old historical no
 
 ### Lane H — new product modules, intentionally last
 
-- [ ] **H1 Daily follow-up and renewal opportunity queue.** Start only after Lane C. Reuse Expiry
-  Watch, dues and leads; separate known dues from estimated renewal value and avoid double-counting.
+- [x] **H1 Daily follow-up and renewal opportunity queue.** Implemented locally on 2026-11-26 at
+  `/dashboard/follow-up` under Operations. Owners and staff see a branch-local queue of
+  renewals from Expiry Watch, unpaid balances on started memberships, and due or overdue lead
+  follow-ups. Rows link to the existing member, reminder and lead workflows.
+  The member list deduplicates by member and dues by subscription. Financial totals are
+  owner-only and kept separate by purpose and currency. Renewal estimates use prior agreed
+  prices where available, while dues come from existing payment accounting. Expiry dates
+  account for contiguous renewal coverage. The queue uses the existing data sources and
+  permissions and requires no migration. TypeScript, focused ESLint, queue calculation and
+  route-render checks, the Expiry Watch evidence suite (16/16), and the focused system audit
+  passed. Signed-in deployment verification is pending.
 - [ ] **H2 PT/session packages.** Model sessions separately from door attendance, with allowance,
   validity, trainer, appointment outcome, remaining balance and audit history.
 - [ ] **H3 Member progress.** Add measurements over time, trainer notes, charts and a branded PDF.
@@ -411,7 +420,7 @@ parallel without silently editing the same area or treating an old historical no
 - [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
   consent, exclusions, scheduling and delivery evidence are reliable.
 
-G4 and G5 production release verification is complete. H1 is the first item in the new product lane.
+G4 and G5 production release verification is complete. H1 is implemented locally.
 D2 physical acceptance and owner-only setup tasks remain externally blocked. Distinct chats may
 work in parallel only after claiming separate tasks and respecting the dependencies above.
 

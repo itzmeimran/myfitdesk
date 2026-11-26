@@ -19,6 +19,7 @@ import {
   OperationsIcon,
   TrendUpIcon,
   WarningIcon,
+  RecurringIcon,
   type IconType,
 } from "@/core/ui/icons";
 import { REPORT_CATEGORIES, type ReportCategoryId } from "@/features/financial-reports/catalog";
@@ -129,6 +130,7 @@ export const NAV_ITEMS: NavItem[] = [
       // the page itself). Sits beside Bulk Reminders rather than replacing
       // it: this is a daily follow-up list, Bulk Reminders is a mass send.
       { href: "/dashboard/expiry-watch", label: "Expiry Watch", icon: WarningIcon, roles: ["owner", "staff"] },
+      { href: "/dashboard/follow-up", label: "Follow-up queue", icon: RecurringIcon, roles: ["owner", "staff"] },
       // Owner-only, matching the page's own gate and the owner-only RLS on
       // whatsapp_integrations/credits/bulk_communication_runs (0059). This one
       // nav entry now reaches the whole WhatsApp module, including Bulk

@@ -73,6 +73,16 @@ const lists = await listExpiryWatchMembers(seed(),ORG,BRANCH,'Asia/Kolkata',30,U
 assert.equal(lists.expiringSoon.length,1);
 assert.equal(lists.expiringSoon[0].name,'Hemanth');
 assert.equal(lists.expiringSoon[0].daysFromToday,7);
+const chained = seed();
+chained.db.tables.member_subscriptions[0].end_date = today;
+chained.db.tables.member_subscriptions[0].currency = 'INR';
+chained.db.tables.member_subscriptions.push({
+  ...term, id: 'renewal', start_date: addDaysIso(today,1), end_date: addDaysIso(today,5), currency: 'INR',
+});
+const followUps = await listExpiryWatchMembers(chained,ORG,BRANCH,'Asia/Kolkata',30,7,{ includeAvatars: false, includeRenewalEstimate: true });
+assert.equal(followUps.recentlyExpired.length,0, 'renewed coverage must not show as expired today');
+assert.equal(followUps.expiringSoon[0].endDate,addDaysIso(today,5));
+assert.deepEqual(followUps.expiringSoon[0].renewalEstimate,{ minor:100000, currency:'INR' });
 const dues = buildMembershipDues([{subscriptionId:'term',agreedPriceMinor:100000,startDate:today}],new Map([['term',0]]));
 assert.equal(dues[0].dueMinor,100000);
 console.log('System audit checks: PASS (empty payments, failed balance lookup, wrong membership, valid payment, 7-day expiry and unpaid membership dues).');

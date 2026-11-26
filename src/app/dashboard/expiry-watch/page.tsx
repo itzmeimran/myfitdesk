@@ -128,7 +128,9 @@ function Group({
       ) : (
         <div className="flex flex-col divide-y-[1.5px] divide-line">
           {members.map((m) => (
-            <ExpiryMemberRow key={m.subscriptionId} member={m} gymName={gymName} branchId={branchId} showDetails={showDetails} />
+            <div key={m.subscriptionId} id={`expiry-${m.subscriptionId}`} className="scroll-mt-24">
+              <ExpiryMemberRow member={m} gymName={gymName} branchId={branchId} showDetails={showDetails} />
+            </div>
           ))}
         </div>
       )}

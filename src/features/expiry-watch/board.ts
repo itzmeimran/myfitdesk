@@ -48,6 +48,7 @@ export async function loadExpiryBoard(
   timezone: string,
   expiredDays: number,
   upcomingDays: number,
+  options?: Parameters<typeof listExpiryWatchMembers>[6],
 ): Promise<ExpiryBoard> {
   const { recentlyExpired, expiringSoon } = await listExpiryWatchMembers(
     supabase,
@@ -56,6 +57,7 @@ export async function loadExpiryBoard(
     timezone,
     expiredDays,
     upcomingDays,
+    options,
   );
   const members = [...recentlyExpired, ...expiringSoon];
   const todayIso = todayIsoInTimeZone(timezone);
