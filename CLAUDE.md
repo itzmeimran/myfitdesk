@@ -248,6 +248,18 @@ parallel without silently editing the same area or treating an old historical no
   requested two fresh reloads and approximate visible-card timings. G2 stays open pending
   repeated render samples and visible load-time/deferred-form acceptance. The G1 7.30s window
   came from dev using edge logs, so it is not a controlled baseline for this production sample.
+  Follow-up after the owner's confirmed reloads (11:51–11:53 IST): five Overview request groups
+  containing the summary projection had query windows of 1,332 / 667 / 492 / 575 / 394ms
+  (median 575ms), 31–37 calls each and zero query errors across their 170 spans. Query p95 was
+  171–398ms. Every content request made exactly one consolidated summary read. Subscription
+  reads were one in three groups and two in two groups; the latter also contained additional
+  shared session work, so do not claim one subscription call universally or a total call-count
+  percentage improvement. Separate activity-only groups were excluded from the content timing.
+  Owner confirmed the requested two reloads but supplied no visible-card durations. Backend
+  capture/repeated-render checks now pass; actual browser timing, controlled production baseline
+  and independent deferred-form loading/validation/focus acceptance remain unverified. Keep G2
+  `[~]` and do not infer a speedup percentage from these backend windows. Tracing remains on
+  as requested; no source was pushed or production business records created by this test.
 - [ ] **G3 Stream Overview independently.** Split core membership, finance and activity work into
   accurate streaming boundaries; never show false zero/empty states while data is loading.
 - [ ] **G4 Transactions query batching.** Start independent reads together and replace per-row
