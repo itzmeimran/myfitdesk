@@ -43,7 +43,7 @@ try {
     create function app.current_user_org_ids() returns uuid[] language sql stable as
       $$ select array[current_setting('test.org')::uuid] $$;
     create function app.current_user_branch_ids() returns uuid[] language sql stable as
-      $$ select array[current_setting('test.branch')::uuid] $$;
+      $$ select string_to_array(current_setting('test.branch'), ',')::uuid[] $$;
     create function app.is_owner_or_staff(uuid) returns boolean language sql stable as
       $$ select current_setting('test.role') in ('owner','staff') $$;
     create function app.is_owner(uuid) returns boolean language sql stable as
@@ -61,6 +61,7 @@ try {
     "20260930125138_staff_branch_payment_receipt_visibility.sql",
     "0175_batch_subscription_paid_totals.sql",
     "0176_members_directory_pagination.sql",
+    "0177_preserve_transferred_membership_payment_totals.sql",
   ]) {
     await db.exec(await readFile(new URL(`../supabase/migrations/${name}`, import.meta.url), "utf8"));
   }
@@ -141,6 +142,26 @@ try {
   assert.deepEqual(await paid([chain.id]), []);
   assert.equal((await page(", p_pending_payment => true")).total, 0);
   assert.equal((await page()).total, 2108);
+
+  // Move the membership to a new branch, leaving the original receipts
+  // where they were recorded. A subsequent payment belongs to the new branch.
+  await db.exec("reset role");
+  await rows("update public.member_subscriptions set branch_id = $1 where member_id = $2", [other, chain.member]);
+  await rows("update public.members set branch_id = $1 where id = $2", [other, chain.member]);
+  await rows(`
+    insert into public.payments (organization_id, branch_id, member_id, subscription_id, amount_minor, status)
+    values ($1, $2, $3, $4, 250, 'succeeded')
+  `, [org, other, chain.member, chain.id]);
+  await rows("select set_config('test.branch', $1, false), set_config('test.role', 'owner', false)", [`${branch},${other}`]);
+  await db.exec("set role authenticated");
+  assert.deepEqual(await paid([chain.id, outsider]), [{ subscription_id: chain.id, paid_minor: 1250 }]);
+  assert.deepEqual(await paid([chain.id], other), [{ subscription_id: chain.id, paid_minor: 1250 }]);
+  await rows("select set_config('test.branch', $1, false), set_config('test.role', 'staff', false)", [other]);
+  assert.deepEqual(await paid([chain.id], other), [{ subscription_id: chain.id, paid_minor: 250 }]);
+  assert.deepEqual(await paid([chain.id], branch), []);
+  await rows("select set_config('test.branch', $1, false)", [branch]);
+  assert.deepEqual(await paid([chain.id], branch), []);
+
   await db.exec("set role anon");
   await assert.rejects(paid([chain.id]), /permission denied/);
   await assert.rejects(page(), /permission denied/);

@@ -348,6 +348,20 @@ parallel without silently editing the same area or treating an old historical no
   unmeasured. The post-deploy browser checks showed no console warnings or errors. Production
   application and timing are pending.
 
+  Production readiness review on 2026-11-26: the live production catalog has the expected
+  authenticated app-schema access and branch-scoped owner/staff payment policy. The
+  `0175` and `0176` RPCs are still absent there. In dev, cumulative PostgREST statistics
+  measured the Members RPC at 40.72 ms mean and 77.46 ms peak across three calls. The
+  payment-total RPC measured 8.33 ms mean and 10.71 ms peak across four calls. These are
+  database execution times. The Members browser slowdown remains unattributed.
+
+  The review found a G4 branch-transfer regression. A transfer moves the subscription while
+  existing receipts stay on their original branch. Migration `0177` restores the legacy
+  balance across receipt branches the caller can read, including when an authorized owner
+  opens the original receipt. The local PostgreSQL regression test covers owner access to
+  both branches, destination-only staff, source-only staff, and unrelated subscriptions.
+  Apply `0177` after `0175` before signing off on G4 production.
+
 ### Lane H — new product modules, intentionally last
 
 - [ ] **H1 Daily follow-up and renewal opportunity queue.** Start only after Lane C. Reuse Expiry
@@ -360,7 +374,7 @@ parallel without silently editing the same area or treating an old historical no
 - [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
   consent, exclusions, scheduling and delivery evidence are reliable.
 
-Recommended immediate milestone: review G4 and G5 for production release after dev acceptance, while the
+Recommended immediate milestone: verify the `0177` branch-transfer fix on dev, while the
 D2 physical acceptance item and owner-only setup tasks remain externally blocked. Distinct chats may
 work in parallel only after claiming separate tasks and respecting the dependencies above.
 
