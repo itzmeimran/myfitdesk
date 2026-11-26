@@ -401,7 +401,7 @@ parallel without silently editing the same area or treating an old historical no
 
 ### Lane H — new product modules, intentionally last
 
-- [x] **H1 Daily follow-up and renewal opportunity queue.** Implemented locally on 2026-11-26 at
+- [x] **H1 Daily follow-up and renewal opportunity queue.** Deployed to dev on 2026-11-26 at
   `/dashboard/follow-up` under Operations. Owners and staff see a branch-local queue of
   renewals from Expiry Watch, unpaid balances on started memberships, and due or overdue lead
   follow-ups. Rows link to the existing member, reminder and lead workflows.
@@ -411,7 +411,18 @@ parallel without silently editing the same area or treating an old historical no
   account for contiguous renewal coverage. The queue uses the existing data sources and
   permissions and requires no migration. TypeScript, focused ESLint, queue calculation and
   route-render checks, the Expiry Watch evidence suite (16/16), and the focused system audit
-  passed. Signed-in deployment verification is pending.
+  passed. Dev commit `8be2109` was verified on `dev.myfitdesk.app` with Vercel deployment
+  `dpl_2RpPRiFox1z7vgLd3SQ8XpXNQGs7` in `READY` state.
+  Signed-in owner testing on Main Branch confirmed that Operations > Follow-up queue showed
+  two distinct members to follow up, two renewal opportunities, three overdue leads in
+  oldest-first order, ₹0.00 in membership dues, and no available renewal estimate.
+  Review renewal opened the matching Expiry Watch row in the same branch. View all due leads
+  returned all three leads with the branch and due filter preserved. An individual lead link
+  kept those filters and returned one search result. Both member profile links opened the
+  correct pages. One profile initially rendered blank, loaded after refresh, and opened
+  directly on retest. No console warnings or errors were captured during these checks.
+  Staff and trainer access were covered by local route checks. The dev browser check used
+  an owner session and made no record changes.
 - [ ] **H2 PT/session packages.** Model sessions separately from door attendance, with allowance,
   validity, trainer, appointment outcome, remaining balance and audit history.
 - [ ] **H3 Member progress.** Add measurements over time, trainer notes, charts and a branded PDF.
@@ -420,7 +431,7 @@ parallel without silently editing the same area or treating an old historical no
 - [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
   consent, exclusions, scheduling and delivery evidence are reliable.
 
-G4 and G5 production release verification is complete. H1 is implemented locally.
+G4 and G5 production release verification is complete. H1 is deployed and verified on dev.
 D2 physical acceptance and owner-only setup tasks remain externally blocked. Distinct chats may
 work in parallel only after claiming separate tasks and respecting the dependencies above.
 
