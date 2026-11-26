@@ -362,6 +362,15 @@ parallel without silently editing the same area or treating an old historical no
   both branches, destination-only staff, source-only staff, and unrelated subscriptions.
   Apply `0177` after `0175` before signing off on G4 production.
 
+  Dev follow-up on 2026-11-26: applied `0177` to `pgedlnxuuelmtpmbkdwm`. The
+  [rolled-back verifier](supabase/apply/0177_verify_dev.sql) passed 4/4 using the deployed
+  RPC and an authenticated owner. A ₹400 payment on a ₹1,000 membership stayed on its
+  original branch after the synthetic member and subscription moved. The source receipt
+  and destination membership both computed ₹600 due. A later ₹350 destination payment
+  reduced the balance to ₹250 in both views, matching the legacy aggregate. The test
+  also verified invoker mode, execution grants and rollback of all synthetic records.
+  Pushed the fix to GitHub `dev` as `c5af59a`.
+
 ### Lane H — new product modules, intentionally last
 
 - [ ] **H1 Daily follow-up and renewal opportunity queue.** Start only after Lane C. Reuse Expiry
@@ -374,7 +383,7 @@ parallel without silently editing the same area or treating an old historical no
 - [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
   consent, exclusions, scheduling and delivery evidence are reliable.
 
-Recommended immediate milestone: verify the `0177` branch-transfer fix on dev, while the
+Recommended immediate milestone: review the G4/G5 production release with `0175`–`0177`, while the
 D2 physical acceptance item and owner-only setup tasks remain externally blocked. Distinct chats may
 work in parallel only after claiming separate tasks and respecting the dependencies above.
 
