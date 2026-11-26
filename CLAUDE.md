@@ -323,8 +323,30 @@ parallel without silently editing the same area or treating an old historical no
   counts, plan options, and branch KPIs, with monthly revenue restricted to owners. Avatar
   URLs are resolved for the returned page only, including on the compatibility path. The local
   Postgres test covers a 2,108-member branch, stable page boundaries, renewal-chain status parity,
-  payment totals and role checks. Applying `0175` and `0176` and measuring both pages live remain
-  release steps.
+  payment totals and role checks.
+
+  Dev release on 2026-11-26: applied `0175` and `0176` to Supabase `pgedlnxuuelmtpmbkdwm`.
+  The [dev verifier](supabase/apply/0175_0176_verify_dev.sql) passed 3/3: RPC grants and invoker
+  mode, index validity, and live owner-visible roster and payment totals against the existing
+  reads. Git commit `8510694` reached [dev.myfitdesk.app](https://dev.myfitdesk.app/dashboard)
+  as Vercel deployment `dpl_99e9YDojZtNcMNDKKfy328FTTip7`; the pre-release deployment was
+  `dpl_B1XUT2EtAb3pQKQPS5XJFQmVZgsm`.
+  Post-deploy PostgREST statistics showed calls to both new RPCs: three to
+  `members_directory_page` and four to `subscription_paid_totals`.
+
+  Three signed-in browser reloads per page and build on the same dev branch (25-row page size).
+  Times run from reload to the page heading and first visible content marker, in seconds.
+
+  | Page and marker | Before samples | After samples | Median before → after |
+  | --- | --- | --- | --- |
+  | Transactions, All time, first dated group | 3.445 / 4.231 / 2.574 | 2.144 / 1.968 / 2.070 | 3.445 → 2.070 |
+  | Members, unfiltered, first member link | 20.587 / 1.406 / 1.363 | 6.654 / 1.808 / 2.054 | 1.406 → 2.054 |
+
+  The observed Transactions median fell about 40%. Members returned the same three rows and
+  had a slower median in this small sample, with a lower slowest reload. The local 2,108-member
+  test establishes pagination correctness at that size. Larger-directory browser speed remains
+  unmeasured. The post-deploy browser checks showed no console warnings or errors. Production
+  application and timing are pending.
 
 ### Lane H — new product modules, intentionally last
 
@@ -338,7 +360,7 @@ parallel without silently editing the same area or treating an old historical no
 - [ ] **H5 Retention automation.** Add absence detection and optional birthday workflows only after
   consent, exclusions, scheduling and delivery evidence are reliable.
 
-Recommended immediate milestone: verify G4 and G5 on dev after applying `0175` and `0176`, while the
+Recommended immediate milestone: review G4 and G5 for production release after dev acceptance, while the
 D2 physical acceptance item and owner-only setup tasks remain externally blocked. Distinct chats may
 work in parallel only after claiming separate tasks and respecting the dependencies above.
 
