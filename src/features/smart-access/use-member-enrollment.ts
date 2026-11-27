@@ -17,7 +17,9 @@ import {
   AUTO_RETRY_MAX,
   AUTO_RETRY_MS,
   DEVICE_OFFLINE_MESSAGE,
+  canEnrollCredential,
   credentialView,
+  deviceCredentials,
   needsPolling,
   panelForDevice,
   pickDevice,
@@ -83,8 +85,6 @@ const QUEUED_VIEW: CredentialView = {
   tone: "busy", busy: true, action: null, cancelCommandId: null,
 };
 
-export const CREDENTIAL_KEYS = ["face", "fingerprint", "card"] as const;
-
 /**
  * Everything device enrollment needs to stay live for one member: the panel data, the realtime
  * and polling refresh, the "reading the device first" retry loop, and the requests themselves.
@@ -129,6 +129,7 @@ export function useMemberEnrollment({
   const refreshAgain = useRef(false);
 
   const device = pickDevice(panel.devices, deviceId);
+  const supported = deviceCredentials(device);
   const selectedPanel = panelForDevice(panel, device?.id ?? null);
   const hasId = Boolean(selectedPanel.enrollmentId);
   const removalPending = Boolean(selectedPanel.removalPending);
@@ -324,9 +325,10 @@ export function useMemberEnrollment({
   // While something is waiting on the device's users being read, try the first one again every few
   // seconds, a limited number of times.
   const deviceIdForRetry = device?.id ?? null;
+  const retryCredential = waiting.find((key) => canEnrollCredential(device, key));
   useEffect(() => {
-    if (waiting.length === 0 || !deviceIdForRetry) return;
-    const credential = waiting[0];
+    if (!retryCredential || !deviceIdForRetry) return;
+    const credential = retryCredential;
     const timer = setTimeout(async () => {
       let stillReading = false;
       try {
@@ -347,10 +349,10 @@ export function useMemberEnrollment({
       }
     }, AUTO_RETRY_MS);
     return () => clearTimeout(timer);
-  }, [waiting, attempt, deviceIdForRetry, api, memberId, settle]);
+  }, [retryCredential, attempt, deviceIdForRetry, api, memberId, settle]);
 
   const enroll = (credential: CredentialKey) => {
-    if (!device || !requireOnline()) return;
+    if (!device || !canEnrollCredential(device, credential) || !requireOnline()) return;
     setError(null);
     setAttempt(0);
     startWork(async () => {
@@ -366,11 +368,12 @@ export function useMemberEnrollment({
 
   /** Ask the device for several credentials one after another; it works through them in order. */
   const enrollMany = (credentials: readonly CredentialKey[], onSettled?: () => void) => {
-    if (!device || credentials.length === 0 || !requireOnline()) return;
+    const supportedRequests = credentials.filter((key) => canEnrollCredential(device, key));
+    if (!device || supportedRequests.length === 0 || !requireOnline()) return;
     setError(null);
     setAttempt(0);
     startWork(async () => {
-      for (const credential of credentials) {
+      for (const credential of supportedRequests) {
         try {
           settle(credential, await api.request(memberId, credential, device.id), device.id);
         } catch {
@@ -458,14 +461,18 @@ export function useMemberEnrollment({
   };
 
   const readingView = hasId ? { ...READING_VIEW, detail: "Checking device users" } : READING_VIEW;
-  const credentialViews = CREDENTIAL_KEYS.map((key) => ({
+  const credentialViews = supported.map((key) => ({
     key,
-    view: waiting.includes(key)
+    canEnroll: canEnrollCredential(device, key),
+    view: key === "card" && device?.remoteCardEnrollment === false && selectedPanel.credentials.card.status !== "enrolled"
+      ? { headline: "Enroll at terminal", detail: "Add the RFID card from the terminal’s User Management menu.",
+          tone: "idle" as const, busy: false, action: null, cancelCommandId: null }
+      : waiting.includes(key)
       ? readingView
       : localQueued.some((item) => item.deviceId === device?.id && item.credential === key)
         ? QUEUED_VIEW
       : credentialView(key, selectedPanel.credentials[key], {
-          canAct: canAct && Boolean(device) && !removalPending,
+          canAct: canAct && canEnrollCredential(device, key) && !removalPending,
           timeZone,
           commands: selectedPanel.commands,
           now: new Date(clock),

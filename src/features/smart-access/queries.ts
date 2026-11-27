@@ -7,6 +7,7 @@ import { addDaysIso } from "@/core/membership/status";
 import { parseSmartAccessState, UNAVAILABLE_SMART_ACCESS, type SmartAccessState } from "./activation";
 import type { AttendanceEvent, AttendanceTerm, TrackingPeriod } from "./attendance-calendar";
 import {
+  CREDENTIAL_KEYS,
   credentialInfo,
   credentialOfKind,
   pickDevice,
@@ -14,6 +15,7 @@ import {
   EMPTY_ENROLLMENT_PANEL,
   type EnrollmentPanelData,
   type OutstandingCommand,
+  type PanelDevice,
 } from "./enrollment-panel";
 import { type UnassignedEnrollmentId } from "./unassigned-ids";
 
@@ -46,6 +48,26 @@ export async function getMemberEnrollmentId(client: Client, memberId: string): P
   return data?.essl_enrollment_id ?? null;
 }
 
+/** Device capabilities come from the same branch-scoped list as the device picker. */
+export async function listMemberEnrollmentDevices(client: Client, memberId: string): Promise<PanelDevice[] | null> {
+  const args = { p_member_id: memberId };
+  const options = await client.rpc("list_member_device_enrollment_options", args);
+  const toDevice = (device: Database["public"]["Functions"]["list_member_devices"]["Returns"][number]): PanelDevice => ({
+    id: device.id, label: device.label, branchName: device.branch_name, sameBranch: device.same_branch, online: device.online,
+  });
+  if (options.error) {
+    if (!isMissingFunctionError(options.error)) return null;
+    const basic = await client.rpc("list_member_devices", args);
+    return basic.error ? null : (basic.data ?? []).map(toDevice);
+  }
+  return (options.data ?? []).map((device) => ({
+    ...toDevice(device),
+    supportedCredentials: CREDENTIAL_KEYS.filter((credential) => (credential === "face" ? device.supports_face :
+      credential === "fingerprint" ? device.supports_fingerprint : device.supports_card) !== false),
+    remoteCardEnrollment: device.remote_card_enrollment,
+  }));
+}
+
 /**
  * Everything the "Device enrollment" panel shows for one member: the ID, the
  * state of each credential, the devices this person may use, and the commands
@@ -60,17 +82,17 @@ export async function getMemberEnrollmentPanel(client: Client, memberId: string)
       .eq("member_id", memberId).or("enabled.eq.true,disabled_reason.eq.replacement_requested"),
     client.from("biometric_device_commands").select("id, kind, status, device_enrollment_id, created_at, sent_at, capture_completed_at, handback_authorized_at")
       .eq("member_id", memberId).in("status", ["queued", "sent"]).order("created_at", { ascending: true }),
-    client.rpc("list_member_devices", { p_member_id: memberId }),
+    listMemberEnrollmentDevices(client, memberId),
     client.rpc("list_unassigned_device_enrollments", { p_member_id: memberId }),
     client.from("biometric_devices").select("id, firmware, push_dialect, validity_update_firmware, validity_update_verified_at, writes_quarantined_at"),
   ]);
-  for (const result of [identities, commands, devices, candidates]) {
+  for (const result of [identities, commands, candidates]) {
     if (result.error && !isMissingTableError(result.error) && !isMissingFunctionError(result.error)) {
       console.error("enrollment panel read failed", result.error.message);
     }
   }
-  if (identities.error || devices.error) return EMPTY_ENROLLMENT_PANEL;
-  const offeredDevices = (devices.data ?? []).map((d) => ({ id: d.id, label: d.label, branchName: d.branch_name, sameBranch: d.same_branch, online: d.online }));
+  if (identities.error || !devices) return EMPTY_ENROLLMENT_PANEL;
+  const offeredDevices = devices;
   const deviceEnrollments: Record<string, DeviceEnrollmentState> = {};
   for (const device of offeredDevices) {
     const row = (identities.data ?? []).find((identity) => identity.device_id === device.id);

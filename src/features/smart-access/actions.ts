@@ -12,7 +12,7 @@ import { buildAttendance, resolveAttendanceRange, type AttendanceResult } from "
 import { buildStaffAttendance } from "./staff-attendance-calendar";
 import { checkRateLimit } from "@/core/rate-limit";
 import { enrollmentConflictMessage, normalizeEnrollmentId } from "./enrollment";
-import { DEVICE_OFFLINE_MESSAGE, enrollmentErrorMessage, type CredentialKey, type EnrollmentPanelData } from "./enrollment-panel";
+import { DEVICE_OFFLINE_MESSAGE, deviceCredentials, enrollmentErrorMessage, type CredentialKey, type EnrollmentPanelData } from "./enrollment-panel";
 import { signalRelayDesk } from "./signal-relay-desk";
 import {
   getMemberEnrollmentPanel,
@@ -20,6 +20,7 @@ import {
   listStaffPunchesForDay,
   loadMemberAttendanceInputs,
   loadStaffAttendanceInputs,
+  listMemberEnrollmentDevices,
   type StaffDayPunches,
 } from "./queries";
 
@@ -320,8 +321,14 @@ export async function requestMemberEnrollment(
   // A face, fingerprint or card scan needs the member at the device, so a request for a device that
   // is not connected would only sit in the queue. Refuse it before anything is saved. A device list
   // that cannot be read does not block (the database still decides what is allowed).
-  const offered = await supabase.rpc("list_member_devices", { p_member_id: parsed.data.memberId });
-  const target = offered.error ? null : (offered.data ?? []).find((d) => d.id === parsed.data.deviceId);
+  const offered = await listMemberEnrollmentDevices(supabase, parsed.data.memberId);
+  const target = offered?.find((device) => device.id === parsed.data.deviceId);
+  if (target && !deviceCredentials(target).includes(parsed.data.credential)) {
+    return { error: "This device does not support that enrollment method." };
+  }
+  if (target?.remoteCardEnrollment === false && parsed.data.credential === "card") {
+    return { error: "Add the RFID card from the terminal’s User Management menu." };
+  }
   if (target && !target.online) return { error: DEVICE_OFFLINE_MESSAGE };
   const [queued, device] = await Promise.all([
     parsed.data.credential === "card"
