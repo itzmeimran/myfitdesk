@@ -98,6 +98,7 @@ const QUEUED_VIEW: CredentialView = {
 export function useMemberEnrollment({
   memberId,
   initial,
+  initialDeviceId,
   canAct,
   timeZone,
   autoRequest = [],
@@ -106,6 +107,7 @@ export function useMemberEnrollment({
 }: {
   memberId: string;
   initial: EnrollmentPanelData;
+  initialDeviceId?: string;
   /** False for a trainer: they can see where enrollment stands, not change it. */
   canAct: boolean;
   timeZone: string;
@@ -115,7 +117,7 @@ export function useMemberEnrollment({
   notify?: EnrollmentNotify;
 }) {
   const [panel, setPanel] = useState(initial);
-  const [deviceId, setDeviceId] = useState<string | null>(null);
+  const [deviceId, setDeviceId] = useState<string | null>(initialDeviceId ?? null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(autoRequest.length > 0 ? "Reading the users on the device first. This starts by itself." : null);
   const [waiting, setWaiting] = useState<CredentialKey[]>(autoRequest);

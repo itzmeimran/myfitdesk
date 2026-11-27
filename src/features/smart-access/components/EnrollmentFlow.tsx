@@ -21,7 +21,7 @@ import {
   WarningIcon,
 } from "@/core/ui/icons";
 import type { IconType } from "@/core/ui/icons";
-import { CREDENTIAL_NAME, panelForDevice, pickDevice, type CredentialKey, type EnrollmentPanelData } from "../enrollment-panel";
+import { CREDENTIAL_NAME, canEnrollCredential, panelForDevice, pickDevice, type CredentialKey, type EnrollmentPanelData } from "../enrollment-panel";
 import {
   defaultSelection,
   initialTracked,
@@ -110,6 +110,8 @@ export function EnrollmentFlow({
   memberName,
   memberCode,
   initial,
+  initialDeviceId,
+  initialCredential,
   canAct,
   timeZone,
   branchSuffix,
@@ -120,6 +122,8 @@ export function EnrollmentFlow({
   memberName: string;
   memberCode: string;
   initial: EnrollmentPanelData;
+  initialDeviceId?: string;
+  initialCredential?: CredentialKey;
   /** False for a trainer: they can see where enrollment stands, not change it. */
   canAct: boolean;
   timeZone: string;
@@ -138,12 +142,13 @@ export function EnrollmentFlow({
     [toast],
   );
   const firstName = memberName.split(/\s+/)[0] || "them";
-  const enrollment = useMemberEnrollment({ memberId, initial, canAct, timeZone, api, notify });
+  const enrollment = useMemberEnrollment({ memberId, initial, initialDeviceId, canAct, timeZone, api, notify });
   const { device, selectedPanel, credentialViews, waiting, working, error, notice, noDevice, deviceOptions } = enrollment;
 
-  // First render, before anyone picks a device: the device the hook will choose.
-  const [tracked, setTracked] = useState<CredentialKey[]>(() => initialTracked(firstCredentials(initial)));
-  const [selected, setSelected] = useState<CredentialKey[]>(defaultSelection);
+  // Direct re-enrollment links open the method chooser, including its device picker.
+  const [tracked, setTracked] = useState<CredentialKey[]>(() =>
+    initialCredential ? [] : initialTracked(firstCredentials(initial, initialDeviceId)));
+  const [selected, setSelected] = useState<CredentialKey[]>(() => initialCredential ? [initialCredential] : defaultSelection());
   const [skipped, setSkipped] = useState<CredentialKey[]>([]);
   const [starting, setStarting] = useState<CredentialKey[]>([]);
 
@@ -261,8 +266,22 @@ export function EnrollmentFlow({
           {canAct && deviceOptions.length > 1 ? (
             <div className="flex flex-col gap-1.5">
               <span className="text-[11px] font-bold text-mute">Enroll on</span>
-              <Select options={deviceOptions} value={device?.id ?? ""} onChange={(id) => { setSelected([]); enrollment.selectDevice(id); }} aria-label="Device to enroll on" />
+              <Select
+                options={deviceOptions}
+                value={device?.id ?? ""}
+                onChange={(id) => {
+                  setSelected(initialCredential ? [initialCredential] : []);
+                  enrollment.selectDevice(id);
+                }}
+                aria-label="Device to enroll on"
+              />
             </div>
+          ) : null}
+
+          {initialCredential && device && !canEnrollCredential(device, initialCredential) ? (
+            <p className="text-[12px] text-mute">
+              {CREDENTIAL_NAME[initialCredential]} enrollment from MyFitDesk is unavailable on {device.label}.
+            </p>
           ) : null}
 
           {/* Edge to edge inside the card, so a selected row's tint has no gaps and the content keeps the card's own side padding. */}
@@ -502,6 +521,6 @@ export function EnrollmentFlow({
 }
 
 /** The credential state on the device the screen opens with. */
-function firstCredentials(panel: EnrollmentPanelData) {
-  return panelForDevice(panel, pickDevice(panel.devices, null)?.id ?? null).credentials;
+function firstCredentials(panel: EnrollmentPanelData, initialDeviceId?: string) {
+  return panelForDevice(panel, pickDevice(panel.devices, initialDeviceId ?? null)?.id ?? null).credentials;
 }

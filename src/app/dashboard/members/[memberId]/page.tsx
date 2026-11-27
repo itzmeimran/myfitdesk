@@ -32,7 +32,7 @@ import { TransferMemberSheet } from "@/features/members/components/TransferMembe
 import { EnrolledClassesSection } from "@/features/members/components/EnrolledClassesSection";
 import { MemberPurchaseHistory } from "@/features/members/components/MemberPurchaseHistory";
 import { MemberValueSummary } from "@/features/members/components/MemberValueSummary";
-import { getMemberEnrollmentId, getSmartAccessState } from "@/features/smart-access/queries";
+import { getMemberEnrollmentId, getMemberEnrollmentPanel, getSmartAccessState } from "@/features/smart-access/queries";
 import { getMemberAttendance } from "@/features/smart-access/actions";
 import { AttendanceSection } from "@/features/smart-access/components/AttendanceSection";
 import { EnrollBiometricCard } from "@/features/smart-access/components/EnrollBiometricCard";
@@ -155,8 +155,9 @@ export default async function MemberDetailPage({
       ? Promise.all([
           getMemberEnrollmentId(supabase, member.id),
           getMemberAttendance(member.id, null, null),
+          ctx.role !== "trainer" ? getMemberEnrollmentPanel(supabase, member.id) : null,
         ])
-      : Promise.resolve([null, null] as const),
+      : Promise.resolve([null, null, null] as const),
     withTransientRetry(
       supabase,
       (client) =>
@@ -169,7 +170,7 @@ export default async function MemberDetailPage({
   ]);
   const [avatarDisplayUrl, idCardDisplayUrl] = photoUrls;
   const idCardIsPdf = idCardDisplayUrl ? isPdfPath(idCardDisplayUrl) : false;
-  const [enrollmentId, initialAttendance] = smartAccessData;
+  const [enrollmentId, initialAttendance, enrollmentPanel] = smartAccessData;
   const [autoWhatsApp, autoReceiptStatuses] = autoNotificationData;
   const groupNamesById = new Map(groups.map((g) => [g.id, g.name]));
   const branchNamesById = new Map(ctx.branches.map((b) => [b.id, b.name]));
@@ -371,6 +372,7 @@ export default async function MemberDetailPage({
           { table: "payments", filter: `member_id=eq.${member.id}` },
           { table: "member_subscriptions", filter: `member_id=eq.${member.id}` },
           { table: "members", filter: `id=eq.${member.id}` },
+          ...(enrollmentPanel ? [{ table: "biometric_device_enrollments", filter: `member_id=eq.${member.id}` }] : []),
         ]}
       />
       <Link
@@ -606,8 +608,12 @@ export default async function MemberDetailPage({
         ) : null}
       </div>
 
-      {smartAccess.active && ctx.role !== "trainer" ? (
-        <EnrollBiometricCard href={`/dashboard/members/${member.id}/enroll?branch=${ctx.currentBranch.id}`} />
+      {enrollmentPanel ? (
+        <EnrollBiometricCard
+          href={`/dashboard/members/${member.id}/enroll?branch=${ctx.currentBranch.id}`}
+          panel={enrollmentPanel}
+          timeZone={ctx.currentBranch.timezone}
+        />
       ) : null}
 
       {smartAccess.active ? (
