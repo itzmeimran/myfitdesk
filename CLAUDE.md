@@ -135,9 +135,11 @@ parallel without silently editing the same area or treating an old historical no
   proof must verify its absence, and only then may the new device ID be linked. Direct legacy edits
   and unsafe unlinks are rejected; advisory locking, branch authorization and tests prove another
   device/branch is unchanged. Eleven focused removal invariants, 19 panel checks, focused ESLint and
-  isolated source TypeScript pass. `0171` was applied to dev `pgedlnxuuelmtpmbkdwm` on 2026-11-21
-  and its read-only verifier passed 9/9; production is unchanged. Physical acceptance item 21 remains
-  open until the committed UI is deployed to dev and terminal/credential evidence passes.
+  isolated source TypeScript pass. The read-only `0171` verifier passed 9/9 on dev
+  `pgedlnxuuelmtpmbkdwm` on 2026-11-21 and on production `clbphruocsqsmklmrloq`
+  after application on 2026-11-27. The production transaction confirmed that the existing K90
+  functions, archive trigger function, and enrollment-options RPC definitions were preserved.
+  Physical acceptance item 21 remains open pending terminal and credential evidence.
 - [!] **D3 Scoped name-sync preservation trial.** On the exact dev device/firmware, arm the existing
   one-member `0149` trial, rename the member, confirm the terminal name, then prove face and
   fingerprint still verify. Keep the general gate closed unless the evidence passes. Owner and
@@ -147,6 +149,18 @@ parallel without silently editing the same area or treating an old historical no
   offline reconnect; restart/power loss; pending-command renewal; staff removal; idle face and
   fingerprint prompt timing; and connected lock/turnstile behavior when hardware exists. Rejected
   access-reason logging is a separate product gap, not a passed test. Owner/device needed.
+
+On 2026-11-27, applied `0178`–`0181` in order in a single transaction on dev
+`pgedlnxuuelmtpmbkdwm`. The matching production schema was confirmed in the prior catalog audit. The saved 0181 verifier also passed 4/4 on production.
+
+| Migration | Dev verification |
+| --- | --- |
+| [`0178`](supabase/apply/0178_verify.sql) K90 encrypted credential backup storage | 6/6, including forced RLS, private grants and identity guards |
+| [`0179`](supabase/apply/0179_verify_dev.sql) K90 fingerprint jobs | 5/5, including the enrollment trigger and RPC access. The dev check confirmed there were no relays, jobs or backups in place of the production-only backup check. |
+| [`0180`](supabase/apply/0180_verify.sql) K90 lifecycle acceptance | 4/4, including empty lifecycle targets and inactive automatic expiry |
+| [`0181`](supabase/apply/0181_verify.sql) biometric device model catalog | 4/4, including all three seeded model capabilities, private catalog access and the authenticated branch-scoped enrollment-options RPC |
+
+Verification used database checks. Physical device acceptance remains open.
 
 ### Lane E — WhatsApp live readiness
 
