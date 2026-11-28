@@ -32,9 +32,9 @@ export function K90FingerprintBackup({ memberId, deviceId, online, enrolledAt }:
   if (!panel) return null;
 
   const pending = panel.status === "queued" || panel.status === "sent";
-  const action = panel.enabled ? panel.present ? "backup" : "restore" : "enable";
-  const label = action === "enable" ? "Enable fingerprint backup" :
-    action === "backup" ? "Back up fingerprint" : "Restore fingerprint";
+  const action = panel.present ? "backup" : "restore";
+  const label = action === "restore" ? "Restore fingerprint"
+    : panel.status === "failed" ? "Retry fingerprint backup" : "Back up fingerprint now";
 
   async function update(operation: typeof action | "refresh" = action) {
     setError(null);
@@ -53,14 +53,13 @@ export function K90FingerprintBackup({ memberId, deviceId, online, enrolledAt }:
   return (
     <div className="flex flex-col gap-2 border-t border-line px-3.5 py-3 text-[11.5px] text-mute">
       <p aria-live="polite">
-        {!panel.enabled ? "K90 Pro fingerprint backup is off."
+        {!panel.enabled ? "K90 Pro fingerprint backup is unavailable for this terminal."
           : pending ? panel.operation === "restore" ? "Fingerprint restore pending" : "Fingerprint backup pending"
           : panel.status === "failed" ? "The last fingerprint operation could not be confirmed."
-          : panel.ready ? "Encrypted fingerprint backup available" : "No current fingerprint backup"}
+          : panel.ready ? "Encrypted fingerprint backup available" : "Fingerprint backup runs automatically after enrollment"}
       </p>
-      {!panel.enabled ? <p>New fingerprints are backed up after enrollment. The terminal sends templates over HTTP, then the relay encrypts them for storage.</p> : null}
-      {(action === "enable" || (action === "backup" ? Boolean(enrolledAt) : panel.ready)) ? (
-        <Button variant="text" size="sm" icon={RefreshIcon} disabled={working || pending || (action !== "enable" && !online)} onClick={() => void update()}>
+      {panel.enabled && (action === "backup" ? Boolean(enrolledAt) && !panel.ready : panel.ready) ? (
+        <Button variant="text" size="sm" icon={RefreshIcon} disabled={working || pending || !online} onClick={() => void update()}>
           {label}
         </Button>
       ) : null}

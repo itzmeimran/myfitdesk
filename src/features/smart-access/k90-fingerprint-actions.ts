@@ -22,24 +22,21 @@ export async function readK90FingerprintPanel(memberId: string, deviceId: string
     data as Panel : null;
 }
 
-export async function changeK90FingerprintBackup(memberId: string, deviceId: string, action: "enable" | "backup" | "restore" | "refresh") {
-  if (!targetSchema.safeParse({ memberId, deviceId }).success || !["enable", "backup", "restore", "refresh"].includes(action)) {
+export async function changeK90FingerprintBackup(memberId: string, deviceId: string, action: "backup" | "restore" | "refresh") {
+  if (!targetSchema.safeParse({ memberId, deviceId }).success || !["backup", "restore", "refresh"].includes(action)) {
     return { error: "Choose an eligible member and device." };
   }
   const client = await createClient();
   const target = { p_member_id: memberId, p_device_id: deviceId };
-  const result = action === "enable" ? await client.rpc("enable_k90_fingerprint_backup", target) :
-    action === "refresh" ? await client.rpc("refresh_k90_fingerprint_inventory", target) :
+  const result = action === "refresh" ? await client.rpc("refresh_k90_fingerprint_inventory", target) :
     await client.rpc("queue_k90_fingerprint_operation", { ...target, p_restore: action === "restore" });
   if (result.error) {
     return { error: result.error.code === "55000" ? result.error.message : "Could not update this device’s fingerprint backup." };
   }
-  if (action !== "enable") {
-    const serial = await client.from("biometric_devices").select("serial").eq("id", deviceId).maybeSingle();
-    if (serial.data?.serial) {
-      const targetSerial = serial.data.serial;
-      after(() => signalRelayDesk(targetSerial));
-    }
+  const serial = await client.from("biometric_devices").select("serial").eq("id", deviceId).maybeSingle();
+  if (serial.data?.serial) {
+    const targetSerial = serial.data.serial;
+    after(() => signalRelayDesk(targetSerial));
   }
   return { error: null };
 }
