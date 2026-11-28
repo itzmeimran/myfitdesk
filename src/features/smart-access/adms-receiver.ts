@@ -13,6 +13,7 @@ import {
   classifyAdmsRequest,
   extractFacePhotos,
   firmwareFromInfo,
+  firmwareFromInfoReply,
   deviceUserCount,
   hasUserMutation,
   parseAttlog,
@@ -321,6 +322,14 @@ export async function handleAdmsRequest(request: Request, db: AdmsDb): Promise<R
         ? deviceUserCount(null, body)
         : null;
       if (infoCount !== null) await db.noteUserCount(serial, infoCount);
+      const reportedFirmware = firmwareFromInfoReply(body);
+      if (reportedFirmware) {
+        try {
+          await db.checkin(serial, reportedFirmware, false);
+        } catch {
+          entry.firmwareCheckinError = true;
+        }
+      }
       for (const result of results) {
         await db.completeCommand(serial, result.deviceCmdId, result.returnCode, result.detail);
       }

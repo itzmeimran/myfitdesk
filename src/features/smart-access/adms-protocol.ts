@@ -206,7 +206,23 @@ export function stripBiometricLines(body: string): { body: string; dropped: numb
 export function firmwareFromInfo(info: string | null): string | null {
   if (!info) return null;
   const first = info.split(",")[0]?.trim() ?? "";
-  return /^[\w .\-/]{1,80}$/.test(first) ? first : null;
+  return deviceFirmwareVersion(first);
+}
+
+function deviceFirmwareVersion(value: string): string | null {
+  return /^[\w .\-/]{1,80}$/.test(value) ? value : null;
+}
+
+/** A successful INFO command can return firmware among its device options. */
+export function firmwareFromInfoReply(body: string): string | null {
+  for (const block of body.split(/(?=^[ \t]*ID=\d+&)/im)) {
+    const [result] = parseDeviceCmdResults(block);
+    if (result?.returnCode !== 0 || !/(?:^|&)CMD=INFO(?:&|$)/i.test(result.detail)) continue;
+    const value = /(?:^|[&,\t\r\n])[ \t]*~?(?:FWVersion|FirmVer)[ \t]*=([^&,\t\r\n]*)/i.exec(block)?.[1]?.trim();
+    const firmware = value && deviceFirmwareVersion(value);
+    if (firmware) return firmware;
+  }
+  return null;
 }
 
 export function admsRecordLines(body: string): string[] {
