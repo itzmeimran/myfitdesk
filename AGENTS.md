@@ -110,6 +110,8 @@ superseded by this audit; their feature and physical-acceptance notes remain val
 
 ## Git delivery
 
+Migration `0209_k90_archive_cleanup_ownership.sql` reserves the poll-time archive cleanup fix for K90 fingerprint enrollments awaiting backup. It requires `0208`. Run `node scripts/test-k90-member-lifecycle.mjs` for the archive-poll regression.
+
 Migration `0208_k90_member_terminal_lifecycle.sql` provides shared K90 restoration and backup-before-removal. Applied to production `clbphruocsqsmklmrloq` on 2026-11-29. The shared restore function, both callers, the backup trigger and its private helper privileges were checked after deployment. It requires the K90 migrations through `0207`. Run `node scripts/test-k90-member-lifecycle.mjs` for the unfreeze timing and expired-enrollment regression checks.
 
 Migration `0117_daily_expiry_reminder_tracking.sql` is assigned to daily Expiry Watch stage tracking, reminder events/settings, manual confirmation RPCs and WhatsApp delivery evidence. The 2026-11-19 live audit confirms its tables, RPCs and Realtime publication in dev and production. Treat the delivered SQL as frozen and use a new serial for later changes. Inspect migrations AND apply scripts before allocating another number. Tracking must not enable or expand automatic WhatsApp sending; existing automation settings and credit rules remain authoritative.

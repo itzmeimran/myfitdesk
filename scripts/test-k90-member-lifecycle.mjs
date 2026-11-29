@@ -170,6 +170,46 @@ try {
   assert.equal(await jobs("restore_user"),0);
   await run("rollback");
   console.log("PASS ineligible unarchive preserves the required deletion; overlapping renewal preserves a freeze");
+
+  // Install the actual poll-time fallback from 0138, which runs independently
+  // of the member trigger, and reproduce a freeze/unfreeze before first backup.
+  const legacy = (await readFile(new URL("0138_guarded_biometric_removal.sql", migrations), "utf8")).replaceAll("\r\n", "\n");
+  const archiveCleanup = legacy.match(/create or replace function app\.queue_archived_device_removals\([\s\S]*?end \$\$;/i);
+  assert.ok(archiveCleanup);
+  await run(archiveCleanup[0]);
+  await run(`alter table public.biometric_device_commands add column requested_by uuid;
+    alter table public.biometric_device_commands alter column id set default gen_random_uuid();
+    create function app.biometric_command_text_for(text,text,text) returns text language sql as 'select $2';
+    delete from app.k90_lifecycle_targets;
+    delete from app.k90_fingerprint_jobs;
+    delete from app.biometric_k90_pro_backups;
+    update public.biometric_device_enrollments set enabled=true,is_present=true,disabled_reason=null,
+      fingerprint_status='enrolled',fingerprint_enrolled_at=clock_timestamp();
+    create trigger biometric_member_archive_sync after update of deleted_at on public.members
+      for each row execute function app.biometric_member_archive_sync();
+    update public.member_subscriptions set status='active';
+    update public.member_subscriptions set status='frozen';
+    update public.member_subscriptions set status='active';
+    update public.members set deleted_at=clock_timestamp(),status='left';`);
+  assert.equal(await targetState(),"waiting_backup");
+  const legacyPoll = () => run(`select app.queue_archived_device_removals(${device})`);
+  const archiveDeletes = () => value("select count(*)::int from public.biometric_device_commands where kind='delete_user'");
+  await run("begin");
+  await legacyPoll();
+  assert.equal(await archiveDeletes(),1);
+  await run("rollback");
+  await install("0209");
+  await legacyPoll();
+  assert.equal(await archiveDeletes(),0);
+  assert.equal(await jobs("remove_user"),0);
+  assert.equal(await jobs("backup"),1);
+  await run("delete from app.k90_lifecycle_targets");
+  await legacyPoll();
+  assert.equal(await archiveDeletes(),0);
+  await run("update public.biometric_devices set device_model=null");
+  await legacyPoll();
+  assert.equal(await archiveDeletes(),1);
+  console.log("PASS regular archive polling preserves an enrolled K90 fingerprint awaiting backup and still removes an unmanaged identity");
 } finally {
   await db.close();
 }
