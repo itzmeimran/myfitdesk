@@ -2923,6 +2923,7 @@ export type Database = {
       /** migration 0056 — audit M-18's remaining half. Cancels
        * `p_superseded_ids` and inserts the new term in one statement, so an
        * unhandled exception from the insert rolls back the cancel too. */
+      renew_overlapping_membership: Database["public"]["Functions"]["sell_membership_write"];
       sell_membership_write: {
         Args: {
           p_organization_id: string;

@@ -5,7 +5,7 @@ import type { SessionContext } from "@/core/auth/get-session-context";
 import type { Database } from "@/core/db/database.types";
 import { toMinorUnits } from "@/core/money/format";
 import { termEndDate } from "@/core/membership/renewal";
-import { findFollowedTermEnd } from "@/features/subscriptions/renewal-placement";
+import { findFollowedTermEnd, FROZEN_ANCHOR_MESSAGE } from "@/features/subscriptions/renewal-placement";
 import { daysBetweenIso, todayIsoInTimeZone } from "@/core/membership/status";
 import { AMOUNT_OUT_OF_RANGE, isAcceptableAmountMinor } from "@/core/validation/limits";
 import { isMissingFunctionError } from "@/core/db/missing-table";
@@ -39,6 +39,7 @@ export type SellMembershipInput = {
    * second call carrying this flag goes through. Required rather than
    * defaulted, so a new call site has to decide deliberately. */
   confirmSupersede: boolean;
+  preserveFreeze?: boolean;
   /** Save the initial payment and membership in one database transaction. */
   collectedPayment?: CollectedPayment;
   /** The caller writes its own single notification for this action, so the
@@ -262,6 +263,9 @@ export async function sellMembershipCore(
     recordedSubscriptionId = previousPaymentResult?.data?.subscription_id ?? null;
   }
   const superseded = (overlapping ?? []).filter((term) => term.id !== recordedSubscriptionId);
+  if (input.preserveFreeze && superseded.some((term) => term.status === "frozen")) {
+    return { error: FROZEN_ANCHOR_MESSAGE };
+  }
 
   // Stop and describe what would be lost, unless the caller has already been
   // shown it and said yes. Nothing has been written at this point.
@@ -328,6 +332,7 @@ export async function sellMembershipCore(
     trainerId,
     groupId,
     supersededIds,
+    preserveFreeze: input.preserveFreeze,
     supersededPriorStatus: superseded.map((s) => s.status),
     collectedPayment: input.collectedPayment,
   });
@@ -389,6 +394,7 @@ type AtomicWriteInput = {
   trainerId: string | null;
   groupId: string;
   supersededIds: string[];
+  preserveFreeze?: boolean;
   /** Parallel to `supersededIds` — each term's status before this call, only
    * used by the pre-`0056` fallback path's manual restore-on-failure. */
   supersededPriorStatus: ("active" | "frozen" | "expired" | "cancelled")[];
@@ -454,13 +460,15 @@ async function writeMembershipAtomically(
     return { error: null, subscriptionId: data.subscription_id, paymentId: data.payment_id, replayed: data.replayed };
   }
 
-  const { data, error } = await supabase.rpc("sell_membership_write", args);
+  const guardedRenewal = input.preserveFreeze && input.supersededIds.length > 0;
+  const { data, error } = await supabase.rpc(guardedRenewal ? "renew_overlapping_membership" : "sell_membership_write", args);
 
   if (!error) {
     return { error: null, subscriptionId: data };
   }
 
-  if (isMissingFunctionError(error)) {
+  if (guardedRenewal && error.code === "55000") return { error: FROZEN_ANCHOR_MESSAGE };
+  if (!guardedRenewal && isMissingFunctionError(error)) {
     // Migration 0056 hasn't been applied to this deployment yet — degrade to
     // the pre-atomic two-step path rather than failing every sale outright.
     return writeMembershipFallback(supabase, input);

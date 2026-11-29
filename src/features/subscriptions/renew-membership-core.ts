@@ -144,6 +144,7 @@ export async function renewMembershipCore(
     // `now` mode. Passing it through unconditionally keeps the "the server
     // refuses to cancel a live term unsighted" guarantee intact either way.
     confirmSupersede: input.mode === "now" ? input.confirmSupersede : false,
+    preserveFreeze: true,
   });
 
   // `!== null` rather than a truthiness check: `error` is the discriminant

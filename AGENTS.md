@@ -110,6 +110,8 @@ superseded by this audit; their feature and physical-acceptance notes remain val
 
 ## Git delivery
 
+Migration `0208_k90_member_terminal_lifecycle.sql` is reserved for shared K90 restoration and backup-before-removal. It requires the K90 migrations through `0207`. Run `node scripts/test-k90-member-lifecycle.mjs` for the unfreeze timing and expired-enrollment regression checks.
+
 Migration `0117_daily_expiry_reminder_tracking.sql` is assigned to daily Expiry Watch stage tracking, reminder events/settings, manual confirmation RPCs and WhatsApp delivery evidence. The 2026-11-19 live audit confirms its tables, RPCs and Realtime publication in dev and production. Treat the delivered SQL as frozen and use a new serial for later changes. Inspect migrations AND apply scripts before allocating another number. Tracking must not enable or expand automatic WhatsApp sending; existing automation settings and credit rules remain authoritative.
 
 Migration `0116_mobile_background_push.sql` is assigned to the Android device registry, private delivery queue and push worker scheduling (`mobile-push-dispatch` pg_cron job). Applied to dev and prod on 2026-10-17 and verified (20/20 checks on each); treat it as frozen and put further changes in a new number. Inspect migrations AND apply scripts before allocating another number.

@@ -1,0 +1,175 @@
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import { PGlite } from "@electric-sql/pglite";
+
+// Install the real K90 migrations in disposable PostgreSQL. The fixtures model
+// the regular device queue and roster, without contacting a database or terminal.
+const db = new PGlite();
+const migrations = new URL("../supabase/migrations/", import.meta.url);
+async function install(serial) {
+  const file = (await readdir(migrations)).find(name => name.startsWith(serial + "_"));
+  await db.exec((await readFile(new URL(file, migrations), "utf8")).replaceAll("\r\n", "\n"));
+}
+const run = sql => db.exec(sql);
+async function value(sql) { return Object.values((await db.query(sql)).rows[0])[0]; }
+const device = "'00000000-0000-0000-0000-000000000001'";
+const member = "'00000000-0000-0000-0000-000000000002'";
+const enrollment = "'00000000-0000-0000-0000-000000000003'";
+const scope = "'00000000-0000-0000-0000-000000000004'";
+const today = "(now() at time zone 'Asia/Kolkata')::date";
+const poll = () => run(`select app.k90_reconcile_lifecycle(${device},clock_timestamp())`);
+const targetState = () => value("select state from app.k90_lifecycle_targets");
+const jobs = phase => value(`select count(*)::int from app.k90_fingerprint_jobs where phase='${phase}' and status='queued'`);
+try {
+  await run(`
+    create schema app; create schema auth; create role anon; create role authenticated; create role service_role;
+    create table auth.users(id uuid primary key);
+    create table public.members(id uuid primary key, organization_id uuid,branch_id uuid,status text,deleted_at timestamptz);
+    create table public.member_subscriptions(member_id uuid,organization_id uuid,group_id uuid,start_date date,end_date date,status text,deleted_at timestamptz);
+    create table public.biometric_devices(id uuid primary key,organization_id uuid,integration_id uuid,branch_id uuid,serial text,
+      device_model text,push_dialect text,firmware text,status text,writes_quarantined_at timestamptz,validity_command_profile text,users_synced_at timestamptz);
+    create table public.biometric_device_enrollments(id uuid primary key,device_id uuid,organization_id uuid,integration_id uuid,
+      device_serial text,member_id uuid,enrollment_id text,enabled boolean,is_present boolean,fingerprint_status text,fingerprint_enrolled_at timestamptz,
+      face_status text,card_status text,created_at timestamptz,disabled_reason text);
+    create table public.biometric_device_commands(id uuid primary key,device_enrollment_id uuid,organization_id uuid,integration_id uuid,
+      member_id uuid,enrollment_id text,device_serial text,kind text,status text,command_text text,sent_at timestamptz,completed_at timestamptz,
+      created_at timestamptz,expires_at timestamptz,result_detail text);
+    create table public.biometric_device_users(integration_id uuid,device_serial text,enrollment_id text);
+    create table app.biometric_inventory_reads(device_id uuid primary key,command_id uuid,status text,completed_at timestamptz,expected_count int,error_code text);
+    create table app.biometric_inventory_read_ids(command_id uuid,enrollment_id text);
+    create table app.biometric_removal_checks(command_id uuid,device_id uuid,target_pin text,status text,checked_at timestamptz,observed_read_id uuid);
+    create function app.smart_access_active(uuid) returns boolean language sql as 'select true';
+    create function app.is_owner(uuid) returns boolean language sql as 'select true';
+    create function auth.uid() returns uuid language sql as 'select null::uuid';
+    create schema extensions;
+    create function extensions.digest(text,text) returns bytea language sql as 'select sha256(convert_to($1,''UTF8''))';
+    create function app.ensure_biometric_inventory_read(uuid) returns void language sql as 'select';
+    set check_function_bodies=off;
+  `);
+  for (const serial of ["0178","0179","0180","0183","0184","0185","0186","0187","0188","0197","0198",
+    "0201","0202","0203","0204","0205","0206","0207"]) await install(serial);
+  await run(`
+    create or replace function app.wake_biometric_device(p_serial text) returns bigint language sql as 'select null::bigint';
+    insert into public.biometric_devices values (${device},${scope},${scope},${scope},'TEST','eSSL K90 Pro','tna','original','active');
+    insert into app.k90_fingerprint_relays(device_id,source_ip,token_hash) values (${device},'127.0.0.1',decode(repeat('00',32),'hex'));
+    insert into app.k90_model_freeze_devices(device_id) values (${device});
+    insert into public.members values (${member},${scope},${scope},'active');
+    insert into public.member_subscriptions values (${member},${scope},${scope},${today}-30,${today}+12,'frozen');
+    insert into public.biometric_device_enrollments values (${enrollment},${device},${scope},${scope},'TEST',${member},'MEM1',false,false,'none',null,'none','none',now(),'missing');
+    insert into app.biometric_k90_pro_backups(device_enrollment_id,source_firmware,encryption_key_id,fingerprint_ciphertext)
+      values (${enrollment},'original','test',decode(repeat('00',48),'hex'));
+    update public.biometric_devices set firmware='updated';
+    insert into app.k90_fingerprint_jobs(device_id,enrollment_id,phase,status,sent_at,fingerprint_enrolled_at)
+      values (${device},${enrollment},'remove_user','done',now()-interval '30 seconds',now());
+    insert into app.k90_lifecycle_targets(device_id,member_id,enrollment_id,expiry_enabled,state,reason,removal_job_id,verify_after,expected_ids)
+      select ${device},${member},${enrollment},true,'verifying_removal','freeze',id,now()-interval '20 seconds','{}' from app.k90_fingerprint_jobs;
+    insert into app.biometric_inventory_reads values (${device},${scope},'complete',clock_timestamp(),0);
+    create function app.member_door_window_at(uuid,date) returns table(start_date date,end_date date) language sql as
+      'select s.start_date,s.end_date from public.member_subscriptions s where s.member_id=$1 and s.status=''active''';
+  `);
+  await run("begin; update public.member_subscriptions set status='active'");
+  await poll();
+  assert.equal(await targetState(),"review");
+  assert.equal(await value("select review_reason from app.k90_lifecycle_targets"),"restore_identity_changed");
+  await run("rollback");
+  await run("set check_function_bodies=on");
+  await install("0208");
+  await run(`alter table public.member_subscriptions add column id uuid default gen_random_uuid();
+    create function public.sell_membership_write(uuid,uuid,uuid,uuid,text,date,date,bigint,bigint,text,text,uuid,uuid,uuid[])
+      returns uuid language sql as 'select $2';`);
+  const overlappingRenewal = `select public.renew_overlapping_membership(${scope},${member},${scope},null,
+    'Plan',${today},${today}+30,0,0,'INR',null,null,${scope},array(select id from public.member_subscriptions))`;
+  await assert.rejects(db.query(overlappingRenewal), { code: "55000" });
+  await run("begin; update public.member_subscriptions set status='active'");
+  assert.equal(await value(overlappingRenewal),member.slice(1,-1));
+  await poll();
+  await poll();
+  assert.equal(await targetState(),"restoring");
+  assert.equal(await jobs("restore_user"),1);
+  await run(`update app.k90_fingerprint_relays set token_hash=extensions.digest(repeat('0',64),'sha256');
+    update app.k90_fingerprint_jobs set created_at=now()-interval '1 hour' where phase='restore_user';
+    update public.members set status='inactive';
+    select public.k90_fingerprint_relay(repeat('0',64),'TEST','127.0.0.1','claim');`);
+  assert.equal(await jobs("restore_user"),0);
+  assert.equal(await value("select count(*)::int from app.k90_fingerprint_jobs where phase='restore_user' and sent_at is not null"),0);
+  await run("rollback");
+  console.log("PASS unfreeze during removal verification reproduces on 0207 and queues one restore on 0208");
+
+  await run(`begin;
+    delete from app.k90_lifecycle_targets;
+    delete from app.k90_fingerprint_jobs;
+    delete from app.biometric_k90_pro_backups;
+    update public.member_subscriptions set status='active',end_date=${today};
+    update public.biometric_device_enrollments set is_present=true,enabled=true,disabled_reason=null,
+      fingerprint_status='enrolled',fingerprint_enrolled_at=now();
+    update app.biometric_inventory_reads set expected_count=1;
+    insert into app.biometric_inventory_read_ids values (${scope},'MEM1');
+  `);
+  await poll();
+  assert.equal(await targetState(),"waiting_backup");
+  assert.equal(await jobs("remove_user"),0);
+  await run(`update app.k90_fingerprint_jobs set status='sent' where phase='backup';
+    insert into app.biometric_k90_pro_backups(device_enrollment_id,source_firmware,encryption_key_id,fingerprint_ciphertext)
+      values (${enrollment},'updated','test',decode(repeat('00',48),'hex'));
+    update app.k90_fingerprint_jobs set status='done' where phase='backup';`);
+  assert.equal(await jobs("remove_user"),1);
+  await run("savepoint before_renewal");
+  await run(`insert into public.member_subscriptions values (${member},${scope},${scope},${today}+1,${today}+30,'active')`);
+  await poll();
+  assert.equal(await jobs("remove_user"),0);
+  assert.equal(await jobs("restore_user"),0);
+  await run(`rollback to before_renewal;
+    update app.k90_fingerprint_jobs set status='done',sent_at=clock_timestamp() where phase='remove_user';`);
+  await poll();
+  await run(`update public.biometric_device_enrollments set enabled=false,is_present=false,disabled_reason='missing',
+      fingerprint_status='none',fingerprint_enrolled_at=null;
+    delete from app.biometric_inventory_read_ids;
+    update app.biometric_inventory_reads set status='complete',expected_count=0,completed_at=clock_timestamp();`);
+  await poll();
+  assert.equal(await targetState(),"removed");
+  assert.equal(await jobs("restore_user"),0);
+  await run(`insert into public.member_subscriptions values (${member},${scope},${scope},${today},${today}+30,'active')`);
+  await poll();
+  assert.equal(await jobs("restore_user"),1);
+  assert.equal(await value("select count(*)::int from app.biometric_k90_pro_backups"),1);
+  await run("rollback");
+  console.log("PASS expired first enrollment requires backup commit before deletion, and covered renewal cancels an unsent delete");
+
+  await run(`begin;
+    delete from app.k90_lifecycle_targets;
+    update public.biometric_device_enrollments set disabled_reason='removed';
+    insert into public.biometric_device_commands(id,device_enrollment_id,organization_id,integration_id,member_id,enrollment_id,device_serial,kind,status)
+      values (${scope},${enrollment},${scope},${scope},${member},'MEM1','TEST','delete_user','succeeded');
+    insert into app.biometric_removal_checks values (${scope},${device},'MEM1','verified',now()-interval '10 seconds',${scope});
+    insert into app.k90_archive_restore_requests values (${enrollment},${scope});
+    select app.k90_process_archive_restores(${device});`);
+  assert.equal(await jobs("restore_user"),0);
+  await run(`update public.member_subscriptions set status='active';
+    select app.k90_process_archive_restores(${device}); select app.k90_process_archive_restores(${device});`);
+  assert.equal(await jobs("restore_user"),1);
+  await run("rollback");
+  console.log("PASS verified archive removal waits for eligibility and reuses the restore queue once");
+
+  await run(`begin;
+    create trigger biometric_member_archive_sync after update of deleted_at on public.members
+      for each row execute function app.biometric_member_archive_sync();
+    delete from app.k90_lifecycle_targets;
+    delete from app.k90_fingerprint_jobs;
+    update public.member_subscriptions set status='active';
+    update public.biometric_device_enrollments set enabled=true,is_present=true,disabled_reason=null,
+      fingerprint_status='enrolled',fingerprint_enrolled_at=(select captured_at from app.biometric_k90_pro_backups);
+    update app.biometric_inventory_reads set expected_count=1;
+    insert into app.biometric_inventory_read_ids values (${scope},'MEM1');
+    update public.members set deleted_at=clock_timestamp(),status='left';`);
+  assert.equal(await jobs("remove_user"),1);
+  assert.equal(await value("select reason from app.k90_lifecycle_targets"),"archive");
+  await run(`update public.member_subscriptions set end_date=${today}-1;
+    update public.members set deleted_at=null,status='active';`);
+  await poll();
+  assert.equal(await jobs("remove_user"),1);
+  assert.equal(await jobs("restore_user"),0);
+  await run("rollback");
+  console.log("PASS ineligible unarchive preserves the required deletion; overlapping renewal preserves a freeze");
+} finally {
+  await db.close();
+}
