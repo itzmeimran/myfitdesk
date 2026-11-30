@@ -105,7 +105,7 @@ export function EditMemberSheet({
             <div className="flex flex-col gap-1.5 border-t border-line pt-3.5">
               <span className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-mute">Device enrollment</span>
               <Button variant="secondary" icon={BiometricIcon} href={enrollment.enrollHref}>
-                Face, fingerprint &amp; card
+                Face &amp; fingerprint
               </Button>
               <p className="text-[11.5px] leading-relaxed text-mute">
                 See what is already enrolled and enroll or re-enroll it on the device.

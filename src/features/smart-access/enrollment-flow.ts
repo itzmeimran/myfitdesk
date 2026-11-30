@@ -23,7 +23,8 @@ export type StepStatus =
   | "stopped"
   | "skipped";
 
-export const STEP_ORDER: readonly CredentialKey[] = ["face", "fingerprint", "card"];
+/** Enrollment methods currently offered in the frontend, in display order. */
+export const STEP_ORDER: readonly CredentialKey[] = ["face", "fingerprint"];
 
 export function stepStatus(input: {
   view: CredentialView;

@@ -1,5 +1,7 @@
 "use client";
 
+import { STEP_ORDER } from "./enrollment-flow";
+
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { createClient } from "@/core/db/browser-client";
 import {
@@ -129,7 +131,7 @@ export function useMemberEnrollment({
   const refreshAgain = useRef(false);
 
   const device = pickDevice(panel.devices, deviceId);
-  const supported = deviceCredentials(device);
+  const supported = STEP_ORDER.filter((key) => deviceCredentials(device).includes(key));
   const selectedPanel = panelForDevice(panel, device?.id ?? null);
   const hasId = Boolean(selectedPanel.enrollmentId);
   const removalPending = Boolean(selectedPanel.removalPending);
@@ -464,10 +466,7 @@ export function useMemberEnrollment({
   const credentialViews = supported.map((key) => ({
     key,
     canEnroll: canEnrollCredential(device, key),
-    view: key === "card" && device?.remoteCardEnrollment === false && selectedPanel.credentials.card.status !== "enrolled"
-      ? { headline: "Enroll at terminal", detail: "Add the RFID card from the terminal’s User Management menu.",
-          tone: "idle" as const, busy: false, action: null, cancelCommandId: null }
-      : waiting.includes(key)
+    view: waiting.includes(key)
       ? readingView
       : localQueued.some((item) => item.deviceId === device?.id && item.credential === key)
         ? QUEUED_VIEW

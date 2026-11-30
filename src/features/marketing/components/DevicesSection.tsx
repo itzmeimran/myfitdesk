@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BiometricIcon, CardTapIcon, FaceScanIcon, type IconType } from "@/core/ui/icons";
+import { BiometricIcon, FaceScanIcon, type IconType } from "@/core/ui/icons";
 import { ENROL_METHODS } from "../content";
 import { useInterval } from "../hooks";
 import { Reveal } from "./Reveal";
@@ -10,7 +10,6 @@ import { Eyebrow, Section, SectionTitle } from "./primitives";
 const METHOD_ICON: Record<(typeof ENROL_METHODS)[number]["id"], IconType> = {
   face: FaceScanIcon,
   finger: BiometricIcon,
-  card: CardTapIcon,
 };
 
 const STATE = {
@@ -23,7 +22,6 @@ const STATE = {
 export function DevicesSection() {
   const [tick, setTick] = useState(0);
   useInterval(() => setTick((n) => n + 1), 3400);
-  // 0-2: that method is capturing and the ones before it are done; 3: all completed.
   const step = Math.floor(tick / 2) % (ENROL_METHODS.length + 1);
 
   return (
@@ -34,7 +32,7 @@ export function DevicesSection() {
         </Reveal>
         <SectionTitle id="dev-h">Add a member. Enrol them on the spot.</SectionTitle>
         <p className="max-w-[460px] text-[15.5px] leading-relaxed text-on-ink-mute text-pretty">
-          Pick face, fingerprint or RFID card while adding a member. MyFitDesk walks staff through each capture with live
+          Pick face or fingerprint while adding a member. MyFitDesk walks staff through each capture with live
           device status, or runs it in the background while they keep working.
         </p>
       </div>
