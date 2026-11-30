@@ -125,6 +125,7 @@ try {
   await run("rollback");
   console.log("PASS unfreeze during removal verification reproduces on 0207 and queues one restore on 0208");
 
+  await install("0212");
   await run(`begin;
     delete from app.k90_lifecycle_targets;
     delete from app.k90_fingerprint_jobs;
@@ -135,6 +136,13 @@ try {
     update app.biometric_inventory_reads set expected_count=1;
     insert into app.biometric_inventory_read_ids values (${scope},'MEM1');
   `);
+  const nextMidnight = `((${today} + 1)::timestamp at time zone 'Asia/Kolkata')`;
+  assert.equal(await value(`select app.k90_membership_current(${member}, ${nextMidnight} - interval '1 microsecond')`), true);
+  assert.equal(await value(`select app.k90_membership_current(${member}, ${nextMidnight})`), false);
+  await poll();
+  assert.equal(await targetState(),"watching");
+  assert.equal(await jobs("remove_user"),0);
+  await run(`update public.member_subscriptions set end_date=${today}-1`);
   await poll();
   assert.equal(await targetState(),"waiting_backup");
   assert.equal(await jobs("remove_user"),0);
@@ -144,7 +152,7 @@ try {
     update app.k90_fingerprint_jobs set status='done' where phase='backup';`);
   assert.equal(await jobs("remove_user"),1);
   await run("savepoint before_renewal");
-  await run(`insert into public.member_subscriptions values (${member},${scope},${scope},${today}+1,${today}+30,'active')`);
+  await run(`insert into public.member_subscriptions values (${member},${scope},${scope},${today},${today}+30,'active')`);
   await poll();
   assert.equal(await jobs("remove_user"),0);
   assert.equal(await jobs("restore_user"),0);
