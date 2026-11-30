@@ -88,6 +88,7 @@ try {
   assert.equal(await jobs("restore_user"),1);
   await run("savepoint before_network_restore");
   await install("0210");
+  await install("0211");
   await run(`create or replace function auth.uid() returns uuid language sql as 'select ${member.replaceAll("'","''")}::uuid';
     update app.k90_fingerprint_relays set enabled_at=now(),token_hash=extensions.digest(repeat('0',64),'sha256');
     update public.biometric_devices set users_synced_at=clock_timestamp();
@@ -108,12 +109,13 @@ try {
   const userCommand = await value(restorePoll);
   assert.equal(userCommand?.command,"DATA UPDATE USERINFO PIN=MEM1");
   await run(`select public.k90_fingerprint_relay(repeat('0',64),'TEST','203.0.113.21','result',null,${userCommand.id},0)`);
-  assert.equal(await value("select public.k90_fingerprint_relay(repeat('0',64),'TEST','127.0.0.1','claim')"),null);
-  const template = await value(restorePoll);
+  assert.equal(await value("select public.k90_fingerprint_relay(repeat('0',64),'TEST','198.51.100.9','claim')"),null);
+  const template = await value("select public.k90_fingerprint_relay(repeat('0',64),'TEST','127.0.0.1','claim')");
   assert.equal(template?.phase,"restore_fingerprint");
   assert.ok(template.ciphertext);
+  assert.equal(await value(`select count(*)::int from public.pending_k90_network_changes(${scope})`),0);
   await run("rollback to before_network_restore");
-  console.log("PASS confirmed network resumes the queued restore and only the approved peer receives the saved fingerprint");
+  console.log("PASS restore continues on a previously approved network without another prompt; an unknown peer receives no template");
   await run(`update app.k90_fingerprint_relays set token_hash=extensions.digest(repeat('0',64),'sha256');
     update app.k90_fingerprint_jobs set created_at=now()-interval '1 hour' where phase='restore_user';
     update public.members set status='inactive';
@@ -232,6 +234,7 @@ try {
   assert.equal(await jobs("remove_user"),0);
   assert.equal(await jobs("backup"),1);
   await install("0210");
+  await install("0211");
   await run(`begin;
     create or replace function auth.uid() returns uuid language sql as 'select ${member.replaceAll("'","''")}::uuid';
     create or replace function app.is_owner(uuid) returns boolean language sql as 'select $1=${scope.replaceAll("'","''")}::uuid';
@@ -266,14 +269,36 @@ try {
   assert.equal(await confirm(renewed.challenge,fresh.proof),true);
   assert.equal(await confirm(renewed.challenge,fresh.proof),false);
   assert.deepEqual(await changes(),[]);
-  assert.equal(await rpc("127.0.0.1"),null);
-  // The terminal was unplugged after approval. Its original queued read still runs.
-  await run("update app.k90_fingerprint_relays set confirmed_at=now()-interval '45 minutes'");
-  const resumed = await rpc(newIp);
+  const saved = () => db.query("select host(peer) as ip from app.biometric_backup_approved_networks order by peer")
+    .then(result => result.rows.map(row => row.ip));
+  assert.deepEqual(await saved(),["127.0.0.1",newIp]);
+  await run("update app.k90_fingerprint_relays set confirmed_at=now()-interval '2 hours'");
+  assert.equal(await rpc("198.51.100.4"),null);
+  const [unknown] = await changes();
+  assert.ok(unknown.challenge);
+  assert.deepEqual(await saved(),["127.0.0.1",newIp]);
+  const resumed = await rpc("127.0.0.1");
   assert.equal(resumed?.command,"DATA QUERY FINGERTMP PIN=MEM1");
+  assert.deepEqual(await changes(),[]);
+  assert.equal(await rpc(newIp),null); // The same job is already in flight.
+  assert.deepEqual(await changes(),[]);
   assert.equal(await value("select count(*)::int from app.k90_fingerprint_jobs where phase='backup' and status='sent'"),1);
+  assert.equal(await value("select has_table_privilege('authenticated','app.biometric_backup_approved_networks','insert')"),false);
+  await run(`insert into public.biometric_devices(id,organization_id,integration_id,branch_id,serial,device_model,push_dialect,firmware,status)
+    values (${member},${scope},${scope},${scope},'SECOND','eSSL K90 Pro','tna','Ver 6.60 Apr 13 2022','active');
+    insert into app.k90_fingerprint_relays(device_id,source_ip,token_hash,enabled_at)
+    values (${member},'192.0.2.22',extensions.digest(repeat('1',64),'sha256'),now());`);
+  assert.equal(await value(`select public.k90_fingerprint_relay(repeat('1',64),'SECOND','${newIp}','claim')`),null);
+  assert.deepEqual((await changes()).map(row => row.serial),["SECOND"]);
+  assert.equal(await value(`select app.biometric_backup_network_approved(${member},${scope},'SECOND','192.0.2.22')`),true);
+  await run(`update public.biometric_devices set organization_id=${member} where id=${device}`);
+  assert.equal(await value(`select count(*)::int from app.biometric_backup_approved_networks where device_id=${device}`),0);
+  assert.equal(await rpc(newIp),null);
+  assert.equal(await value(`select count(*)::int from app.k90_pending_networks where device_id=${device} and organization_id=${member}`),1);
+  await run(`delete from app.k90_fingerprint_relays where device_id=${member}`);
+  assert.equal(await value("select count(*)::int from app.biometric_backup_approved_networks"),0);
   await run("rollback");
-  console.log("PASS an owner can revisit the same pending change and resume an hour-old backup; wrong networks, stale approvals and replay are refused");
+  console.log("PASS hour-old backup resumes on return, new IPs require approval, and history is isolated by gym and registration");
   await run("delete from app.k90_lifecycle_targets");
   await legacyPoll();
   assert.equal(await archiveDeletes(),0);
