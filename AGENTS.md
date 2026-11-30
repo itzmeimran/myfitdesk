@@ -110,6 +110,8 @@ superseded by this audit; their feature and physical-acceptance notes remain val
 
 ## Git delivery
 
+Migration `0210_k90_owner_network_confirmation.sql` was applied to production `clbphruocsqsmklmrloq` on 2026-11-30. Verified the private pending-network table, owner RPC permissions, and the network check in the fingerprint relay. Cloudflare relay version `ce032751-9474-4913-a4dc-9278544d6fb2` and both frontend releases are live. The production frontend is `dpl_GemrM3PWZNm4HsxPAbqY7io31zZC` and the dev frontend is `dpl_DpdYb4Z8svme2Ejf9S4LHv5vLPF6`. Physical acceptance uses production. Dev has no K90 relay registration or 0210 migration.
+
 Migration `0209_k90_archive_cleanup_ownership.sql` protects K90 fingerprint enrollments awaiting backup during archive cleanup. Applied to production `clbphruocsqsmklmrloq` on 2026-11-29. Both the archive trigger and the poll-time cleanup call the shared ownership check, and the authenticated role has no direct execute privilege on it. It requires `0208`. Run `node scripts/test-k90-member-lifecycle.mjs` for the archive-poll regression.
 
 Migration `0208_k90_member_terminal_lifecycle.sql` provides shared K90 restoration and backup-before-removal. Applied to production `clbphruocsqsmklmrloq` on 2026-11-29. The shared restore function, both callers, the backup trigger and its private helper privileges were checked after deployment. It requires the K90 migrations through `0207`. Run `node scripts/test-k90-member-lifecycle.mjs` for the unfreeze timing and expired-enrollment regression checks.
