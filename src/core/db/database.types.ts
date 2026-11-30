@@ -2746,6 +2746,12 @@ export type Database = {
         Args: { p_kind: string; p_device_id: string; p_member_id: string; p_finger_id?: number };
         Returns: string;
       };
+      k90_fingerprint_panel: { Args: { p_member_id: string; p_device_id: string }; Returns: Json };
+      pending_k90_network_changes: { Args: { p_organization_id: string }; Returns: { device_id: string; serial: string; challenge: string }[] };
+      confirm_k90_network_change: { Args: { p_organization_id: string; p_device_id: string; p_challenge: string; p_proof: string }; Returns: boolean };
+      refresh_k90_fingerprint_inventory: { Args: { p_member_id: string; p_device_id: string }; Returns: undefined };
+      enable_k90_fingerprint_backup: { Args: { p_member_id: string; p_device_id: string }; Returns: undefined };
+      queue_k90_fingerprint_operation: { Args: { p_member_id: string; p_device_id: string; p_restore: boolean }; Returns: undefined };
       queue_card_enrollment: { Args: { p_device_id: string; p_member_id: string }; Returns: string };
       list_device_id_candidates: {
         Args: { p_member_id: string };

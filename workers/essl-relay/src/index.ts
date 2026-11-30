@@ -11,6 +11,7 @@ import {
   withoutUserSecrets,
 } from "../../../src/features/smart-access/adms-protocol";
 import { DeviceDesk as BaseDeviceDesk, deskClient, type Desk } from "./desk";
+import { k90RelayFor, type K90RelayEnv } from "./k90-fingerprint";
 import { AdmsBodyError, deviceNetworkAllowed, readAdmsBody, signRelayRequest, verifyRelayRequest } from "../../../src/features/smart-access/adms-security";
 
 /**
@@ -40,7 +41,7 @@ import { AdmsBodyError, deviceNetworkAllowed, readAdmsBody, signRelayRequest, ve
  *     keeps the records and sends them again later (it buffers while offline).
  */
 
-export type Env = {
+export type Env = K90RelayEnv & {
   /** Where the /iclock receiver lives, e.g. "https://www.myfitdesk.app". No trailing slash. */
   UPSTREAM_ORIGIN: string;
   /** Vercel "Protection Bypass for Automation" secret, only needed for a protected (dev) upstream. */
@@ -386,7 +387,18 @@ export async function relay(
     catch (error) { return text("Invalid upload", error instanceof AdmsBodyError ? error.status : 503); }
   }
 
+  const k90 = k90RelayFor(env, serial, request.headers.get("cf-connecting-ip"), fetchImpl);
   const kind = classifyAdmsRequest(request.method, endpoint, admsTable(url.searchParams), url.searchParams.get("type"));
+  let k90Body: string | undefined;
+  if (k90 && request.method === "POST" && (endpoint === "devicecmd" || endpoint === "cdata" || endpoint === "fdata" || endpoint === "querydata")) {
+    try {
+      const raw = await readAdmsBody(request);
+      k90Body = endpoint === "devicecmd" ? await k90.results(raw) : await k90.capture(raw);
+      if (endpoint === "devicecmd" && !k90Body) return text("OK");
+    } catch (error) {
+      return text("Invalid upload", error instanceof AdmsBodyError ? error.status : 503);
+    }
+  }
   if (kind === "biometric-upload") return text("OK");
 
   // Anything but a check-in proves the device is there (a check-in tells the desk by itself).
@@ -424,7 +436,7 @@ export async function relay(
         if (allowed.ok && allowed.headers.get("x-essl-handback-command") === id) return text(decision.handback);
         return text("OK");
       }
-      if (!decision.forward) return text("OK");
+      if (!decision.forward) return text(await k90?.command() || "OK");
       polled = { version: decision.version };
     } catch {
       polled = null;
@@ -432,7 +444,7 @@ export async function relay(
   }
 
   let body: string | undefined;
-  try { body = request.method === "POST" ? await readAdmsBody(request) : undefined; }
+  try { body = request.method === "POST" ? (k90Body ?? await readAdmsBody(request)) : undefined; }
   catch (error) { return text("Invalid upload", error instanceof AdmsBodyError ? error.status : 503); }
   // A user-table row the device pushed: its card number and password never leave the relay.
   if (body !== undefined && admsTable(url.searchParams) === "USER") body = withoutUserSecrets(body);
@@ -486,12 +498,40 @@ export async function relay(
       // The heartbeat will correct the desk.
     }
   }
+  if (k90 && request.method === "GET" && endpoint === "getrequest" && reply.trim() === "OK") {
+    const backupCommand = await k90.command();
+    if (backupCommand) return text(backupCommand, upstream.status);
+  }
   return text(reply, upstream.status);
+}
+
+// Browsers and terminals both reach this edge directly. No client-supplied
+// address participates in network approval.
+export async function k90NetworkProof(request: Request, env: Env, fetchImpl: typeof fetch = fetch) {
+  const origin = request.headers.get("origin");
+  const peer = request.headers.get("cf-connecting-ip");
+  if (request.method !== "POST" || new URL(request.url).protocol !== "https:" ||
+      !origin || origin !== env.UPSTREAM_ORIGIN.replace(/\/+$/, "") || !peer || request.headers.has("cf-worker")) return text("Forbidden", 403);
+  const headers = { "access-control-allow-origin": origin, "cache-control": "no-store", vary: "Origin" };
+  try {
+    if (!env.DEVICE_RATE_LIMITER || !(await env.DEVICE_RATE_LIMITER.limit({ key: "network-proof:" + peer })).success) {
+      return new Response(null, { status: 429, headers });
+    }
+    const params = new URLSearchParams(await readAdmsBody(request));
+    const challenge = params.get("challenge") ?? "";
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(challenge)) return new Response(null, { status: 400, headers });
+    const relay = k90RelayFor(env, params.get("serial") ?? "", peer, fetchImpl);
+    const proof = await relay?.networkProof(challenge);
+    return proof ? Response.json({ proof }, { headers }) : new Response(null, { status: 409, headers });
+  } catch {
+    return new Response(null, { status: 503, headers });
+  }
 }
 
 const worker = {
   fetch(request: Request, env: Env, ctx?: { waitUntil(promise: Promise<unknown>): void }) {
     if (new URL(request.url).pathname === "/_desk/signal") return signal(request, env);
+    if (new URL(request.url).pathname === "/_k90/network-proof") return k90NetworkProof(request, env);
     return relay(request, env, fetch, deskFor(env), ctx);
   },
 };

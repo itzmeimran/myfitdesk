@@ -57,7 +57,7 @@ try {
     insert into public.member_subscriptions values (${member},${scope},${scope},${today}-30,${today}+12,'frozen');
     insert into public.biometric_device_enrollments values (${enrollment},${device},${scope},${scope},'TEST',${member},'MEM1',false,false,'none',null,'none','none',now(),'missing');
     insert into app.biometric_k90_pro_backups(device_enrollment_id,source_firmware,encryption_key_id,fingerprint_ciphertext)
-      values (${enrollment},'original','test',decode(repeat('00',48),'hex'));
+      values (${enrollment},'original',${scope},decode(repeat('00',48),'hex'));
     update public.biometric_devices set firmware='updated';
     insert into app.k90_fingerprint_jobs(device_id,enrollment_id,phase,status,sent_at,fingerprint_enrolled_at)
       values (${device},${enrollment},'remove_user','done',now()-interval '30 seconds',now());
@@ -86,6 +86,34 @@ try {
   await poll();
   assert.equal(await targetState(),"restoring");
   assert.equal(await jobs("restore_user"),1);
+  await run("savepoint before_network_restore");
+  await install("0210");
+  await run(`create or replace function auth.uid() returns uuid language sql as 'select ${member.replaceAll("'","''")}::uuid';
+    update app.k90_fingerprint_relays set enabled_at=now(),token_hash=extensions.digest(repeat('0',64),'sha256');
+    update public.biometric_devices set users_synced_at=clock_timestamp();
+    alter table public.members add column first_name text, add column last_name text;
+    create function app.biometric_name_for_device(text,text) returns text language sql as 'select null::text';
+    create function app.biometric_command_text_for(text,text,text,text) returns text language sql as
+      'select ''DATA UPDATE USERINFO PIN='' || $3';
+    create schema vault;
+    create table vault.decrypted_secrets(id uuid,name text,decrypted_secret text);
+    insert into vault.decrypted_secrets values(${scope},'mfd_k90_fp_v1_' || ${enrollment},repeat('ab',32));
+    update app.k90_fingerprint_jobs set created_at=now()-interval '1 hour' where status='queued';`);
+  const restorePoll = "select public.k90_fingerprint_relay(repeat('0',64),'TEST','203.0.113.21','claim')";
+  assert.equal(await value(restorePoll),null);
+  assert.equal(await jobs("restore_user"),1);
+  const restoreChallenge = await value(`select challenge from public.pending_k90_network_changes(${scope})`);
+  const restoreProof = await value(`select public.k90_fingerprint_relay(repeat('0',64),'TEST','203.0.113.21','network_proof','${restoreChallenge}')->>'proof'`);
+  assert.equal(await value(`select public.confirm_k90_network_change(${scope},${device},'${restoreChallenge}','${restoreProof}')`),true);
+  const userCommand = await value(restorePoll);
+  assert.equal(userCommand?.command,"DATA UPDATE USERINFO PIN=MEM1");
+  await run(`select public.k90_fingerprint_relay(repeat('0',64),'TEST','203.0.113.21','result',null,${userCommand.id},0)`);
+  assert.equal(await value("select public.k90_fingerprint_relay(repeat('0',64),'TEST','127.0.0.1','claim')"),null);
+  const template = await value(restorePoll);
+  assert.equal(template?.phase,"restore_fingerprint");
+  assert.ok(template.ciphertext);
+  await run("rollback to before_network_restore");
+  console.log("PASS confirmed network resumes the queued restore and only the approved peer receives the saved fingerprint");
   await run(`update app.k90_fingerprint_relays set token_hash=extensions.digest(repeat('0',64),'sha256');
     update app.k90_fingerprint_jobs set created_at=now()-interval '1 hour' where phase='restore_user';
     update public.members set status='inactive';
@@ -203,6 +231,49 @@ try {
   assert.equal(await archiveDeletes(),0);
   assert.equal(await jobs("remove_user"),0);
   assert.equal(await jobs("backup"),1);
+  await install("0210");
+  await run(`begin;
+    create or replace function auth.uid() returns uuid language sql as 'select ${member.replaceAll("'","''")}::uuid';
+    create or replace function app.is_owner(uuid) returns boolean language sql as 'select $1=${scope.replaceAll("'","''")}::uuid';
+    update app.k90_fingerprint_relays set enabled_at=now(),token_hash=extensions.digest(repeat('0',64),'sha256');
+    update app.k90_fingerprint_jobs set created_at=now()-interval '1 hour' where status='queued';`);
+  const newIp = "203.0.113.28";
+  const rpc = (ip,operation="claim",pin=null,token="0") => db.query(
+    "select public.k90_fingerprint_relay(repeat($1,64),'TEST',$2,$3,$4) as result",[token,ip,operation,pin]
+  ).then(result => result.rows[0].result);
+  const changes = () => db.query(`select * from public.pending_k90_network_changes(${scope})`).then(result => result.rows);
+  const confirm = (challenge,proof,org=scope) => db.query(
+    `select public.confirm_k90_network_change(${org},${device},$1,$2) as ok`,[challenge,proof]
+  ).then(result => result.rows[0].ok);
+  assert.equal(await rpc(newIp,"claim",null,"1"),null);
+  assert.deepEqual(await changes(),[]);
+  assert.equal(await rpc(newIp),null);
+  const [{challenge}] = await changes();
+  assert.equal(await rpc(newIp,"prepare_upload","MEM1"),null);
+  assert.equal(await rpc(newIp),null);
+  assert.equal((await changes())[0].challenge,challenge);
+  assert.equal(await rpc("198.51.100.4","network_proof",challenge),null);
+  assert.equal(await jobs("backup"),1);
+  const {proof} = await rpc(newIp,"network_proof",challenge);
+  assert.equal(await confirm(challenge,proof,member),false);
+  await run("update app.k90_pending_networks set last_poll=now()-interval '6 minutes'");
+  assert.equal(await confirm(challenge,proof),false);
+  await rpc(newIp);
+  const [renewed] = await changes();
+  assert.notEqual(renewed.challenge,challenge);
+  assert.equal(await confirm(challenge,proof),false);
+  const fresh = await rpc(newIp,"network_proof",renewed.challenge);
+  assert.equal(await confirm(renewed.challenge,fresh.proof),true);
+  assert.equal(await confirm(renewed.challenge,fresh.proof),false);
+  assert.deepEqual(await changes(),[]);
+  assert.equal(await rpc("127.0.0.1"),null);
+  // The terminal was unplugged after approval. Its original queued read still runs.
+  await run("update app.k90_fingerprint_relays set confirmed_at=now()-interval '45 minutes'");
+  const resumed = await rpc(newIp);
+  assert.equal(resumed?.command,"DATA QUERY FINGERTMP PIN=MEM1");
+  assert.equal(await value("select count(*)::int from app.k90_fingerprint_jobs where phase='backup' and status='sent'"),1);
+  await run("rollback");
+  console.log("PASS an owner can revisit the same pending change and resume an hour-old backup; wrong networks, stale approvals and replay are refused");
   await run("delete from app.k90_lifecycle_targets");
   await legacyPoll();
   assert.equal(await archiveDeletes(),0);

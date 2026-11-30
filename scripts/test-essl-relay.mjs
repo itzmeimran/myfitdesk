@@ -2,7 +2,7 @@
 // itself, and how it fails. Request shapes are a real device's (2026-10-21).
 // Run: npm run test:essl-relay
 import assert from "node:assert/strict";
-import { relay, signal, reportDeviceOffline, resetTouchThrottle, resetRegistryCache } from "../workers/essl-relay/src/index.ts";
+import { relay, signal, k90NetworkProof, reportDeviceOffline, resetTouchThrottle, resetRegistryCache } from "../workers/essl-relay/src/index.ts";
 import { signRelayRequest } from "../src/features/smart-access/adms-security.ts";
 import { DeviceDesk, HEARTBEAT_MS, OFFLINE_AFTER_MS, OFFLINE_CHECK_MS, deskClient } from "../workers/essl-relay/src/desk.ts";
 
@@ -1126,5 +1126,27 @@ await test("mirror: the offline report reaches both environments, and a dead mir
   assert.equal(both.calls[1].init.headers["x-vercel-protection-bypass"], "dev-bypass");
   const deadMirror = fakeFetch((url) => { if (url.includes("dev.")) throw new Error("down"); return new Response("OK"); });
   await reportDeviceOffline({ ...ENV, ...MIRROR }, SN, deadMirror.impl);
+});
+await test("K90 owner confirmation uses the edge-observed connection and returns only its short-lived proof", async () => {
+  const origin = "https://www.myfitdesk.app";
+  const challenge = crypto.randomUUID();
+  const proof = crypto.randomUUID();
+  const env = { ...ENV, K90_BACKUP_SERIAL: SN, K90_BACKUP_RPC_URL: "https://test.supabase.co/rest/v1/rpc/k90_fingerprint_relay",
+    K90_BACKUP_RELAY_TOKEN: "a".repeat(64), K90_BACKUP_ANON_KEY: "test" };
+  const { impl, calls } = fakeFetch(() => Response.json({ proof, secret: "private" }));
+  const send = headers => k90NetworkProof(new Request("https://push.myfitdesk.app/_k90/network-proof", {
+    method: "POST", headers, body: new URLSearchParams({ serial: SN, challenge, peer: "192.0.2.99" }),
+  }), env, impl);
+  const edge = { origin, "cf-connecting-ip": "203.0.113.38", "x-forwarded-for": "192.0.2.99" };
+  assert.equal((await send({ origin })).status,403);
+  assert.equal((await send({ ...edge, origin: "https://other.example" })).status,403);
+  assert.equal((await send({ ...edge, "cf-worker": "another.example" })).status,403);
+  assert.equal(calls.length,0);
+  const response = await send(edge);
+  assert.equal(response.headers.get("access-control-allow-origin"),origin);
+  assert.equal(response.headers.get("cache-control"),"no-store");
+  assert.deepEqual(await response.json(),{ proof });
+  assert.equal(JSON.parse(calls[0].init.body).p_peer,edge["cf-connecting-ip"]);
+  assert.equal(JSON.parse(calls[0].init.body).p_operation,"network_proof");
 });
 console.log(`\n${checks} eSSL relay checks passed`);

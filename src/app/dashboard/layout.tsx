@@ -19,6 +19,7 @@ import { DashboardSidebar } from "./dashboard-sidebar";
 import { BOTTOM_TABS } from "./nav-items";
 import { OwnerActivityTracker } from "@/features/owner-notifications/components/OwnerActivityTracker";
 import { AutoPayPriceBanner } from "@/features/billing/components/AutoPayPriceBanner";
+import { K90NetworkNotice } from "@/features/smart-access/components/K90NetworkNotice";
 
 // Mirrors DashboardChrome's fixed bottom bar exactly (minus active-tab
 // highlighting, which needs the client-side pathname/searchParams hook).
@@ -186,6 +187,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         </header>
 
         <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-paper pb-20 md:pb-8">
+          {ctx.role === "owner" && <K90NetworkNotice key={ctx.organization.id} organizationId={ctx.organization.id} />}
           {ctx.role === "owner" ? <AutoPayPriceBanner renewalPrice={ctx.autoPayRenewalPrice} /> : null}
           {/* Outside the max-w wrapper so it spans the full canvas — a
               read-only gym should not have to notice a narrow strip. */}
