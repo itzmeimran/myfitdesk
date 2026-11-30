@@ -80,9 +80,9 @@ test("nothing is selected when the screen opens", () => {
   assert.deepEqual(defaultSelection(), []);
 });
 
-test("reloading picks up work already under way", () => {
+test("reloading resumes visible enrollment methods and ignores pending RFID cards", () => {
   const creds = { face: { status: "installing" }, fingerprint: { status: "enrolled" }, card: { status: "pending" } };
-  assert.deepEqual(initialTracked(creds), ["face", "card"]);
+  assert.deepEqual(initialTracked(creds), ["face"]);
 });
 
 console.log(`\n${checks} checks passed`);

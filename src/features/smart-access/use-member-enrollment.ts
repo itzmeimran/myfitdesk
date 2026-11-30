@@ -1,5 +1,7 @@
 "use client";
 
+import { STEP_ORDER } from "./enrollment-flow";
+
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { createClient } from "@/core/db/browser-client";
 import {
@@ -82,8 +84,6 @@ const QUEUED_VIEW: CredentialView = {
   detail: "The request is saved. The device will ask for the scan as soon as it collects the command.",
   tone: "busy", busy: true, action: null, cancelCommandId: null,
 };
-
-export const CREDENTIAL_KEYS = ["face", "fingerprint", "card"] as const;
 
 /**
  * Everything device enrollment needs to stay live for one member: the panel data, the realtime
@@ -458,7 +458,7 @@ export function useMemberEnrollment({
   };
 
   const readingView = hasId ? { ...READING_VIEW, detail: "Checking device users" } : READING_VIEW;
-  const credentialViews = CREDENTIAL_KEYS.map((key) => ({
+  const credentialViews = STEP_ORDER.map((key) => ({
     key,
     view: waiting.includes(key)
       ? readingView

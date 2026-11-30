@@ -111,7 +111,7 @@ export const ACCESS_POINTS = [
 
 export const LIFECYCLE = [
   { label: "Joins", body: "Added at the desk with a plan and payment.", live: "Gold · 6 months · ₹12,000 paid", status: "New member", tone: "ink" },
-  { label: "Enrols", body: "Face, fingerprint or RFID card captured on the device.", live: "Face enrolled · Device ID 1042", status: "Enrolled", tone: "ink" },
+  { label: "Enrols", body: "Face or fingerprint captured on the device.", live: "Face enrolled · Device ID 1042", status: "Enrolled", tone: "ink" },
   { label: "Scans in", body: "Walks up to the entrance and scans.", live: "Face matched in 0.4 s", status: "At the door", tone: "accent" },
   { label: "Plan checked", body: "Active plan and allowed time slot verified.", live: "Valid till 12 Apr 2027 · 6–10 AM slot", status: "Verified", tone: "ok" },
   { label: "Door opens", body: "Entry granted and attendance marked.", live: "Checked in 7:42 AM · Visit #84", status: "Inside", tone: "ok" },
@@ -122,7 +122,6 @@ export const LIFECYCLE = [
 export const ENROL_METHODS = [
   { id: "face", label: "Face", sub: "Ask the member to look at the device" },
   { id: "finger", label: "Fingerprint", sub: "Place the same finger three times" },
-  { id: "card", label: "RFID card", sub: "Tap the card on the reader" },
 ] as const;
 
 /* ------------------------------ Door scanner ------------------------------ */

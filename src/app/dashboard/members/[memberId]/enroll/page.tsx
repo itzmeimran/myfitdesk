@@ -14,7 +14,7 @@ import { getMemberEnrollmentPanel, getSmartAccessState } from "@/features/smart-
 import { listSubscriptionsForMember } from "@/features/subscriptions/queries";
 
 /**
- * Enroll a member's face, fingerprint and RFID card on the gym's door device. Reached from the
+ * Enroll a member's face or fingerprint on the gym's door device. Reached from the
  * Add member success screen and from Edit member, so a member who already has something enrolled
  * sees it here and can enroll it again.
  */
@@ -72,7 +72,7 @@ export default async function EnrollMemberPage({
       </div>
       <div className="mx-auto flex w-full max-w-[860px] flex-col gap-1">
         <h1 className="font-display text-xl tracking-[-0.02em]">Enroll {member.first_name}</h1>
-        <p className="text-[12px] text-mute">Set up face, fingerprint or RFID card on the door device.</p>
+        <p className="text-[12px] text-mute">Set up face or fingerprint on the door device.</p>
       </div>
       <EnrollmentFlow
         memberId={member.id}
