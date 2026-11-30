@@ -136,6 +136,10 @@ User preference confirmed 2026-10-03: Use shared custom controls throughout the 
 
 User preference confirmed 2026-10-16: For now, hide Export buttons across financial reports and Transactions on web and Android. Revenue Report alone has an icon-only PDF download in its dark header, aligned right. Reuse the existing PDF generator for both apps. Keep web report content inside the standard horizontal gutters. Settings member CSV exports must preserve phone numbers as text, including country codes and leading zeros.
 
+## Chat replies
+
+User preference confirmed 2026-11-30 for all project chats: Keep answers short, use everyday language, and explain technical terms only when needed.
+
 ## WhatsApp owner screens
 
 User preference confirmed 2026-10-03: Hide technical details on both web and Android WhatsApp screens. Do not show operator diagnostics, raw template identifiers, Meta message IDs, webhook/worker/cron details or retry internals. Keep plain-language connection/delivery status, member-facing messages, credit costs and actionable owner controls.
