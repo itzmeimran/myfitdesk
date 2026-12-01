@@ -17,6 +17,7 @@ import { CancelIcon, type IconType } from "@/core/ui/icons";
 export function ConfirmSheet({
   open,
   onClose,
+  onCancel = onClose,
   eyebrow,
   title,
   children,
@@ -31,6 +32,7 @@ export function ConfirmSheet({
 }: {
   open: boolean;
   onClose: () => void;
+  onCancel?: () => void;
   eyebrow: string;
   title: string;
   children: React.ReactNode;
@@ -51,7 +53,7 @@ export function ConfirmSheet({
         <Button
           variant="secondary"
           icon={CancelIcon}
-          onClick={onClose}
+          onClick={onCancel}
           disabled={pending}
           className="sm:min-w-[120px]"
         >

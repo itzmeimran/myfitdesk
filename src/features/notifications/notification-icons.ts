@@ -9,6 +9,8 @@ import {
   EditIcon,
   RejectIcon,
   NotificationsIcon,
+  WarningIcon,
+  ConfirmIcon,
   type IconType,
 } from "@/core/ui/icons";
 import type { NotificationType } from "@/features/notifications/create-notification";
@@ -23,6 +25,8 @@ import type { NotificationType } from "@/features/notifications/create-notificat
  * app's Server Component pages.
  */
 export const NOTIFICATION_ICONS: Record<NotificationType, IconType> = {
+  k90_network_deferred: WarningIcon,
+  k90_network_confirmed: ConfirmIcon,
   member_added: AddMemberIcon,
   member_transferred: MembersIcon,
   plan_changed: PlansIcon,

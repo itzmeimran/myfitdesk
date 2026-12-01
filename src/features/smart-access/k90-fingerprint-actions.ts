@@ -9,6 +9,21 @@ import { signalRelayDesk } from "./signal-relay-desk";
 
 const targetSchema = z.object({ memberId: z.string().uuid(), deviceId: z.string().uuid() });
 
+export async function deferK90NetworkChange(deviceId: string, challenge: string) {
+  const ctx = await getSessionContext();
+  if (ctx.role !== "owner") return "Only the gym owner can save this reminder.";
+  const billingError = billingWriteError(ctx);
+  if (billingError) return billingError;
+  if (![deviceId, challenge].every(value => z.string().uuid().safeParse(value).success)) {
+    return "Please review the current network change and try again.";
+  }
+  const client = await createClient();
+  const { data } = await client.rpc("defer_k90_network_change", {
+    p_organization_id: ctx.organization.id, p_device_id: deviceId, p_challenge: challenge,
+  });
+  return data === true ? null : "Couldn’t save the reminder. Refresh the dashboard and try again.";
+}
+
 export async function confirmK90NetworkChange(deviceId: string, challenge: string, proof: string) {
   const ctx = await getSessionContext();
   if (ctx.role !== "owner") return "Only the gym owner can confirm this change.";

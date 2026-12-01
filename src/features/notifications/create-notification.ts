@@ -15,6 +15,8 @@ import { isMissingTableError } from "@/core/db/missing-table";
  * price, say — does not need this; see visibility.ts for that distinction.)
  */
 export type NotificationType =
+  | "k90_network_deferred"
+  | "k90_network_confirmed"
   | "member_added"
   | "plan_changed"
   | "payment_received"

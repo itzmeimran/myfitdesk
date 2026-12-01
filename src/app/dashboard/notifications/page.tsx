@@ -19,6 +19,7 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 import { NotificationsFeed } from "@/features/notifications/components/NotificationsFeed";
 import { NeedsAttentionRow } from "@/features/notifications/components/NeedsAttentionRow";
+import { K90DeferredReminders } from "@/features/smart-access/components/K90NetworkNotice";
 
 export default async function NotificationsPage({
   searchParams,
@@ -96,6 +97,7 @@ export default async function NotificationsPage({
         ) : null}
       </div>
 
+      <K90DeferredReminders branchId={branchId} />
       {needsAttentionCount > 0 ? (
         <div className="flex flex-col gap-2.5">
           <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-mute">Needs attention</span>

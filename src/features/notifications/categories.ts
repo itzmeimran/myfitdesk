@@ -12,6 +12,8 @@ import type { NotificationType } from "@/features/notifications/create-notificat
 export type NotificationCategory = "membership" | "payment" | "system";
 
 export const NOTIFICATION_CATEGORY: Record<NotificationType, NotificationCategory> = {
+  k90_network_deferred: "system",
+  k90_network_confirmed: "system",
   member_added: "membership",
   member_transferred: "membership",
   plan_changed: "membership",

@@ -187,7 +187,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
         </header>
 
         <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-paper pb-20 md:pb-8">
-          {ctx.role === "owner" && <K90NetworkNotice key={ctx.organization.id} organizationId={ctx.organization.id} />}
+          <K90NetworkNotice key={`${ctx.organization.id}:${ctx.role}`} organizationId={ctx.role === "owner" ? ctx.organization.id : null}>
           {ctx.role === "owner" ? <AutoPayPriceBanner renewalPrice={ctx.autoPayRenewalPrice} /> : null}
           {/* Outside the max-w wrapper so it spans the full canvas — a
               read-only gym should not have to notice a narrow strip. */}
@@ -197,6 +197,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             timeZone={ctx.organization.default_timezone}
           />
           <div className="mx-auto w-full md:max-w-4xl has-[[data-attendance-page]]:flex has-[[data-attendance-page]]:flex-1 has-[[data-attendance-page]]:flex-col md:has-[[data-attendance-page]]:max-w-none">{children}</div>
+          </K90NetworkNotice>
         </main>
       </div>
     </div>

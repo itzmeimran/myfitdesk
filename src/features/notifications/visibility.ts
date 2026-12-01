@@ -56,6 +56,7 @@ export type NotificationViewer = { role: Role; userId: string };
 export type VisibilityFields = { type: string; created_by?: string | null };
 
 export function canSeeNotification(row: VisibilityFields, viewer: NotificationViewer): boolean {
+  if (row.type === "k90_network_deferred" || row.type === "k90_network_confirmed") return viewer.role === "owner";
   if (!PAYMENT_NOTIFICATION_TYPES.has(row.type)) return true;
   // Owner sees gym-wide money everywhere else in this app; the feed is no
   // different.

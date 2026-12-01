@@ -108,6 +108,8 @@ superseded by this audit; their feature and physical-acceptance notes remain val
 - `0134` is assigned to device-specific biometric identities, per-device credential status, scoped command/attendance/archive handling and device-specific member/staff linking. Needs 0133. Applied to dev 2026-10-26; treat it as frozen. Verify with `supabase/apply/0134_verify.sql`; check SMART-ACCESS.md for application status. Do not reuse this serial.
 - Supabase CLI generates timestamp names by default; rename a newly generated, unapplied file to the repository's serial convention before handing it off. Check prerequisites when a folder contains historical timestamp exceptions.
 
+Migration `0213_k90_network_notifications.sql` was applied to production on 2026-12-01. Owner deferrals are pinned while the network request is pending. Successful confirmations are recorded in Activity. The focused test is `node scripts/test-k90-member-lifecycle.mjs`.
+
 ## Git delivery
 
 Migration `0211_biometric_backup_approved_networks.sql` was applied to production `clbphruocsqsmklmrloq` on 2026-11-30. Verified one active K90 with its current IP saved, zero pending approvals, both registration triggers, private history access and the relay and popup lookups. The local lifecycle checks passed for backup and restore on a returning approved IP. Physical testing is with the gym owner.

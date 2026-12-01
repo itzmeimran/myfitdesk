@@ -139,7 +139,7 @@ export function UnreadNotificationsProvider({
             // provider already tracks for the badge also gets a toast, so a
             // colleague doesn't have to be staring at the bell to notice a
             // payment or membership event as it happens.
-            if (typeof row.title === "string") {
+            if (typeof row.title === "string" && !(row.type === "k90_network_confirmed" && row.created_by === userId)) {
               toastSuccess(
                 typeof row.description === "string" && row.description
                   ? `${row.title} — ${row.description}`

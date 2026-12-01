@@ -89,6 +89,10 @@ try {
   await run("savepoint before_network_restore");
   await install("0210");
   await install("0211");
+  await run(`create table public.notifications (organization_id uuid, branch_id uuid, type text, title text,
+    description text, entity_type text, entity_id uuid, created_by uuid, created_at timestamptz default now());
+    create function app.enqueue_mobile_push() returns trigger language plpgsql as 'begin return new; end';`);
+  await install("0213");
   await run(`create or replace function auth.uid() returns uuid language sql as 'select ${member.replaceAll("'","''")}::uuid';
     update app.k90_fingerprint_relays set enabled_at=now(),token_hash=extensions.digest(repeat('0',64),'sha256');
     update public.biometric_devices set users_synced_at=clock_timestamp();
@@ -104,8 +108,21 @@ try {
   assert.equal(await value(restorePoll),null);
   assert.equal(await jobs("restore_user"),1);
   const restoreChallenge = await value(`select challenge from public.pending_k90_network_changes(${scope})`);
+  const defer = `select public.defer_k90_network_change(${scope},${device},'${restoreChallenge}')`;
+  const notices = `from public.k90_network_notices(${scope})`;
+  assert.equal(await value(`select deferred ${notices}`), false);
+  assert.equal(await value(defer), true);
+  assert.equal(await value(defer), true);
+  assert.equal(await value(`select deferred ${notices}`), true);
+  assert.equal(await value("select count(*)::int from public.notifications where type='k90_network_deferred'"), 1);
+  assert.equal(await value(`select public.confirm_k90_network_change(${scope},${device},'${restoreChallenge}',gen_random_uuid())`), false);
+  assert.equal(await value("select count(*)::int from public.notifications where type='k90_network_confirmed'"), 0);
   const restoreProof = await value(`select public.k90_fingerprint_relay(repeat('0',64),'TEST','203.0.113.21','network_proof','${restoreChallenge}')->>'proof'`);
   assert.equal(await value(`select public.confirm_k90_network_change(${scope},${device},'${restoreChallenge}','${restoreProof}')`),true);
+  assert.equal(await value(`select count(*)::int ${notices}`), 0);
+  assert.equal(await value(defer), false);
+  assert.equal(await value(`select count(*)::int from public.notifications where type='k90_network_confirmed'
+    and organization_id=${scope} and branch_id=${scope} and created_by=${member} and entity_id=${device}`), 1);
   const userCommand = await value(restorePoll);
   assert.equal(userCommand?.command,"DATA UPDATE USERINFO PIN=MEM1");
   await run(`select public.k90_fingerprint_relay(repeat('0',64),'TEST','203.0.113.21','result',null,${userCommand.id},0)`);
