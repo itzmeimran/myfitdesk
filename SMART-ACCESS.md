@@ -2194,3 +2194,13 @@ transaction: a report makes staff see "offline" at once; a check-in 30 s after t
 report for a device seen 2 s ago is ignored; with no report and 4 minutes of silence staff still see "offline"; a signed-in
 user cannot call the report. **Not tested on the real device:** the relay deploy, the alarm firing in Cloudflare, and the
 end-to-end time from unplugging to "Not responding".
+
+### K90 Pro RFID expiry and renewal
+
+Production migrations `0214` and `0215` add encrypted RFID capture for linked cardholders on configured K90 terminals. The relay preserves the card number as returned, including leading zeroes. Each card uses the enrollment's Vault key and its own authenticated encryption context. A user-list upload can contain several members. Only the pending enrollment can supply the card for that backup.
+
+Each removal requires current card and fingerprint backups for the credentials enrolled, the current expiry decision, and a fresh, counted terminal inventory. On renewal the K90 recreates the user with the saved card, installs the saved fingerprint if present, and verifies the credentials by reading them back. Card-only enrollments skip the fingerprint step.
+
+Physical acceptance is pending. For a controlled trial, use a spare membership on the actual device. Set its device, exact firmware and enrollment UUID in the private `app.k90_card_acceptance` table. Verify the original card and finger, exercise expiry and renewal, check the before/after inventories, and try both credentials again. After success, set `accepted_at` and clear `trial_enrollment` on that device/firmware row to enable other cardholders. An empty acceptance table enables backup capture only.
+
+For a blocked card read, inspect the job status and error code without retrieving any credential. Relay codes `-4101` through `-4106` indicate, respectively, conflicting fields, another protected credential or privilege, unsupported encoding, missing field, blank card, or a zero card number. Confirm the card on the terminal and scan it again for the same enrollment if the terminal returns a blank or zero. The relay retries capture automatically.

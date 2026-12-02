@@ -1,4 +1,4 @@
-import { isBiometricLine } from "../../../src/features/smart-access/adms-protocol";
+import { isBiometricLine, withoutUserSecrets } from "../../../src/features/smart-access/adms-protocol";
 
 export type K90RelayEnv = {
   K90_BACKUP_SERIAL?: string;
@@ -16,6 +16,9 @@ type Job = {
   enrollmentId?: string;
   keyHex?: string;
   ciphertext?: string;
+  cardAction?: "capture" | "verify" | "restore";
+  userCommand?: string;
+  readRoster?: boolean;
   handled?: boolean;
 };
 type Slot = { finger_index: number; flags: number; template: string };
@@ -24,7 +27,8 @@ const MAX_ID = 1_840_000_003;
 const WIRE_FORMAT = "adms-fingertmp-v1";
 const SDK_FORMAT = "zkemkeeper-get-user-tmp-ex-str-v1";
 
-const commandId = (id: number) => Number.isSafeInteger(id) && ((id >= MIN_ID && id <= MAX_ID) || (id > 1_850_000_000 && id <= 1_860_000_000));
+const cardCommandId = (id: number) => Number.isSafeInteger(id) && id > 1_870_000_000 && id <= 1_880_000_000;
+const commandId = (id: number) => Number.isSafeInteger(id) && ((id >= MIN_ID && id <= MAX_ID) || (id > 1_850_000_000 && id <= 1_860_000_000) || cardCommandId(id));
 
 export function k90RelayFor(env: K90RelayEnv, serial: string, peer: string | null, fetchImpl: typeof fetch) {
   const { K90_BACKUP_SERIAL, K90_BACKUP_RPC_URL, K90_BACKUP_ANON_KEY, K90_BACKUP_RELAY_TOKEN } = env;
@@ -53,6 +57,20 @@ export function k90RelayFor(env: K90RelayEnv, serial: string, peer: string | nul
     async command() {
       const job = await rpc("claim");
       if (!job || !commandId(job.id)) return null;
+      if (job.cardAction) {
+        if (!job.pin || !/^[A-Z0-9][A-Z0-9_-]{0,31}$/.test(job.pin)) return null;
+        if (cardCommandId(job.id) && (job.cardAction === "capture" || job.cardAction === "verify")) {
+          return `C:${job.id}:DATA QUERY USERINFO${job.readRoster ? "" : " PIN=" + job.pin}\n`;
+        }
+        if (job.cardAction !== "restore" || !job.userCommand) return null;
+        const fields = job.userCommand.split("\t");
+        if (fields[0] !== `DATA UPDATE USERINFO PIN=${job.pin}` || fields.some(f => /[\r\n\0]/.test(f))) return null;
+        try {
+          const card = await openCard(job);
+          const command = fields.filter(field => !/^(?:Card|CardNo)=/i.test(field));
+          return `C:${job.id}:${command.join("\t")}\tCard=${card}\n`;
+        } catch { return null; }
+      }
       if (job.command && /^DATA DELETE USERINFO PIN=[A-Z0-9][A-Z0-9_-]{0,31}$/.test(job.command) &&
           job.id > 1_850_000_000 && job.id <= 1_860_000_000) return `C:${job.id}:${job.command}\n`;
       if (job.command && /^DATA (?:QUERY FINGERTMP|UPDATE USERINFO) PIN=[A-Z0-9][A-Z0-9_-]{0,31}(?:[\t ][\t -~]+)?$/.test(job.command)) {
@@ -81,6 +99,21 @@ export function k90RelayFor(env: K90RelayEnv, serial: string, peer: string | nul
       return remaining.join("\n");
     },
     async capture(body: string) {
+      const cards = userCards(body);
+      const target = cards.size > 1 ? await rpc("card_target") : null;
+      const card = cards.size === 1 ? cards.values().next().value : target?.pin ? cards.get(target.pin) : undefined;
+      if (card) {
+        const job = await rpc("prepare_card", { p_pin: card.pin });
+        if (job && cardCommandId(job.id) && job.pin === card.pin) {
+          if (card.issue) {
+            await rpc("result", { p_device_command_id: job.id, p_result: card.issue });
+          } else try {
+            const ciphertext = job.cardAction === "capture" ? await sealCard(job, card.value) :
+              job.cardAction === "verify" && await openCard(job) === card.value ? job.ciphertext : undefined;
+            if (ciphertext) await rpc("commit_card", { p_pin: card.pin, p_device_command_id: job.id, p_ciphertext: ciphertext });
+          } catch { /* Leave the job unverified when authentication or readback fails. */ }
+        }
+      }
       const candidates = new Map<string, Slot[]>();
       for (const line of body.split(/\r?\n/)) {
         const match = /^\s*(?:FP|FINGERTMP)\s+PIN=([A-Za-z0-9][A-Za-z0-9_-]{0,31})\s+FID=([0-9])\s+Size=(\d{1,5})\s+Valid=(1)\s+TMP=([A-Za-z0-9+/=]{1,8192})\s*$/i.exec(line);
@@ -108,7 +141,8 @@ export function k90RelayFor(env: K90RelayEnv, serial: string, peer: string | nul
           }
         }
       }
-      return body.split(/\r?\n/).filter((line) => !isBiometricLine(line)).join("\n");
+      return withoutUserSecrets(body.split(/\r?\n/).filter((line) => !isBiometricLine(line)).join("\n"))
+        .replace(/(^|[\s,])ViceCard=[^\s,]*/gim, "$1ViceCard=");
     },
   };
 }
@@ -121,9 +155,58 @@ function bytesTo64(bytes: Uint8Array) {
   return btoa(String.fromCharCode(...bytes));
 }
 
-function aad(job: Job) {
+function aad(job: Job, credential = "fingerprint") {
   if (!job.enrollmentId || !/^[0-9a-f-]{36}$/.test(job.enrollmentId)) throw new Error("Invalid enrollment");
-  return new TextEncoder().encode(`mfd:k90-pro:v1:${job.enrollmentId}:fingerprint`);
+  return new TextEncoder().encode(`mfd:k90-pro:v1:${job.enrollmentId}:${credential}`);
+}
+
+// Accept one ordinary member row. Preserve leading zeroes. A password or elevated
+// privilege would be lost during recreation, so such rows cannot prove a backup.
+function userCards(body: string) {
+  const rows = new Map<string, { pin: string; value: string; issue: number }>();
+  for (const row of body.split(/\r?\n/)) {
+    if (isBiometricLine(row)) continue;
+    const match = /^(?:(?:USER|USERINFO)\s+)?PIN=([A-Za-z0-9][A-Za-z0-9_-]{0,31})\t/i.exec(row.trimStart());
+    if (!match) continue;
+    const fields = row.split("\t").slice(1).map(field => field.trim());
+    const cards = fields.filter(field => /^(?:Card|CardNo)=/i.test(field));
+    const value = cards[0]?.slice(cards[0].indexOf("=") + 1) ?? "";
+    const pin = match[1].toUpperCase();
+    let issue = 0;
+    if (!cards.length) issue = -4104;
+    else if (cards.length !== 1 || rows.has(pin)) issue = -4101;
+    else if (fields.some(field => /^(?:Passwd|Password|Pwd)=.+|^(?:Pri|Privilege)=(?!0?$)|^ViceCard=(?!0*$)/i.test(field))) issue = -4102;
+    else if (!value || value === "[]") issue = -4105;
+    else if (/^(?:0+|\[0+\])$/.test(value)) issue = -4106;
+    else if (!validCard(value)) issue = -4103;
+    rows.set(pin, { pin, value, issue });
+  }
+  return rows;
+}
+
+function validCard(value: string) {
+  return /^(?:[0-9a-f]{1,20}|\[[0-9a-f]{1,18}\])$/i.test(value) && /[1-9a-f]/i.test(value);
+}
+
+async function sealCard(job: Job, card: string) {
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const clear = new TextEncoder().encode(card);
+  try {
+    const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad(job, "card") },
+      await encryptionKey(job, "encrypt"), clear));
+    return bytesTo64(new Uint8Array([...nonce, ...cipher]));
+  } finally { clear.fill(0); }
+}
+
+async function openCard(job: Job) {
+  const envelope = bytesFrom64(job.ciphertext ?? "");
+  const clear = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: envelope.subarray(0, 12), additionalData: aad(job, "card") },
+    await encryptionKey(job, "decrypt"), envelope.subarray(12)));
+  try {
+    const value = new TextDecoder().decode(clear);
+    if (!validCard(value)) throw new Error("Invalid card backup");
+    return value;
+  } finally { clear.fill(0); }
 }
 
 async function encryptionKey(job: Job, operation: "encrypt" | "decrypt") {

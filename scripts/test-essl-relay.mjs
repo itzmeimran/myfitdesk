@@ -1149,4 +1149,42 @@ await test("K90 owner confirmation uses the edge-observed connection and returns
   assert.equal(JSON.parse(calls[0].init.body).p_peer,edge["cf-connecting-ip"]);
   assert.equal(JSON.parse(calls[0].init.body).p_operation,"network_proof");
 });
+await test("K90 backs up the card under its enrollment key and verifies the restored value", async () => {
+  const { k90RelayFor } = await import("../workers/essl-relay/src/k90-fingerprint.ts");
+  const id = 1870000001;
+  const pin = "TEST1";
+  const enrollmentId = "00000000-0000-0000-0000-000000000011";
+  let action = "capture", ciphertext, verified = 0;
+  const relay = k90RelayFor({
+    K90_BACKUP_SERIAL: "TEST", K90_BACKUP_RELAY_TOKEN: "0".repeat(64), K90_BACKUP_ANON_KEY: "test",
+    K90_BACKUP_RPC_URL: "https://test.supabase.co/rest/v1/rpc/k90_fingerprint_relay"
+  }, "TEST", "192.0.2.1", async (_url, init) => {
+    const args = JSON.parse(init.body);
+    assert.ok(!init.body.includes("0000123456"));
+    if (args.p_operation === "commit_card") {
+      if (action === "capture") ciphertext = args.p_ciphertext;
+      else { assert.equal(args.p_ciphertext,ciphertext); verified++; }
+      return Response.json({ handled: true });
+    }
+    return Response.json({ id: action === "restore" ? 1800000001 : id, cardAction: action, pin,
+      userCommand: "DATA UPDATE USERINFO PIN=TEST1\tName=Test\tCard=0", enrollmentId, keyHex: "ab".repeat(32), ciphertext });
+  });
+  const row = "USER PIN=TEST1\tName=Test\tCard=0000123456\tPri=0";
+  assert.match(await relay.command(), /DATA QUERY USERINFO PIN=TEST1/);
+  assert.ok(!(await relay.capture(row)).includes("0000123456"));
+  assert.ok(ciphertext);
+  action = "restore";
+  assert.equal(await relay.command(), "C:1800000001:DATA UPDATE USERINFO PIN=TEST1\tName=Test\tCard=0000123456\n");
+  action = "verify";
+  await relay.capture(row.replace("0000123456", "99999"));
+  await relay.capture(row.replace("TEST1","OTHER"));
+  await relay.capture(row + "\tPasswd=1");
+  await relay.capture(row + "\n" + row);
+  assert.equal(verified,0);
+  await relay.capture(row);
+  assert.equal(verified,1);
+  await relay.capture("USER PIN=OTHER\tCard=9876\n" + row);
+  assert.equal(verified,2);
+});
+
 console.log(`\n${checks} eSSL relay checks passed`);

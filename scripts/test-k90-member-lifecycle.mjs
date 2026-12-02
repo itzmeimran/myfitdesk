@@ -324,6 +324,85 @@ try {
   assert.equal(await value("select count(*)::int from app.biometric_backup_approved_networks"),0);
   await run("rollback");
   console.log("PASS hour-old backup resumes on return, new IPs require approval, and history is isolated by gym and registration");
+  // Exercise the real relay RPC on both supported RFID enrollment shapes.
+  await run("alter table public.biometric_device_enrollments add column card_enrolled_at timestamptz");
+  await install("0214");
+  await install("0215");
+  for (const withFinger of [true,false]) {
+    await run(`begin;
+      delete from app.k90_fingerprint_jobs;
+      delete from app.k90_lifecycle_targets;
+      delete from app.biometric_k90_pro_backups;
+      update public.members set status='active',deleted_at=null;
+      update public.member_subscriptions set status='active',start_date=${today}-20,end_date=${today}-1;
+      update public.biometric_devices set firmware='Ver 6.60 Apr 13 2022',users_synced_at=clock_timestamp();
+      update app.k90_fingerprint_relays set enabled_at=now(),token_hash=extensions.digest(repeat('0',64),'sha256');
+      create schema vault;
+      create table vault.decrypted_secrets(id uuid,name text,decrypted_secret text);
+      insert into vault.decrypted_secrets values(${scope},'mfd_k90_fp_v1_'||${enrollment},repeat('ab',32));
+      alter table public.members add column first_name text,add column last_name text;
+      alter table public.biometric_device_users add column organization_id uuid;
+      create function app.biometric_name_for_device(text,text) returns text language sql as 'select null::text';
+      create function app.biometric_command_text_for(text,text,text,text) returns text language sql as 'select ''DATA UPDATE USERINFO PIN=''||$3';
+      update public.biometric_device_enrollments set card_status='enrolled',card_enrolled_at=now()-interval '1 day',
+        fingerprint_status='${withFinger ? "enrolled" : "none"}',fingerprint_enrolled_at=${withFinger ? "now()-interval '2 days'" : "null"};
+      update app.biometric_inventory_reads set status='complete',expected_count=1,completed_at=clock_timestamp();
+      delete from app.biometric_inventory_read_ids;
+      insert into app.biometric_inventory_read_ids values (${scope},'MEM1');`);
+    if (withFinger) await run(`insert into app.biometric_k90_pro_backups(device_enrollment_id,source_firmware,encryption_key_id,fingerprint_ciphertext)
+      values(${enrollment},'Ver 6.60 Apr 13 2022',${scope},decode(repeat('09',48),'hex'))`);
+    const call = async (operation, pin=null, id=null, result=null, cipher=null) =>
+      (await db.query("select public.k90_fingerprint_relay(repeat('0',64),'TEST','127.0.0.1',$1,$2,$3,$4,$5) as reply",
+        [operation,pin,id,result,cipher])).rows[0].reply;
+    const capture = await call("claim");
+    assert.equal(capture?.cardAction,"capture");
+    assert.equal((await call("card_target")).pin,"MEM1");
+    const saved = Buffer.alloc(34,1).toString("base64");
+    assert.equal(await call("commit_card","OTHER",capture.id,null,saved),null);
+    assert.equal((await call("prepare_card","MEM1")).id,capture.id);
+    assert.equal((await call("commit_card","MEM1",capture.id,null,saved)).handled,true);
+    assert.equal(await jobs("remove_user"),0);
+    await run(`insert into app.k90_card_acceptance(device_id,firmware,trial_enrollment) select id,firmware,${enrollment} from public.biometric_devices`);
+    const removal = await call("claim");
+    assert.equal(removal?.command,"DATA DELETE USERINFO PIN=MEM1");
+    await call("result",null,removal.id,0);
+    await poll();
+    await run(`update public.biometric_device_enrollments set enabled=false,is_present=false,disabled_reason='missing',
+      card_status='none',card_enrolled_at=null,fingerprint_status='none',fingerprint_enrolled_at=null;
+      delete from app.biometric_inventory_read_ids;
+      update app.biometric_inventory_reads set status='complete',expected_count=0,completed_at=clock_timestamp();`);
+    await poll();
+    assert.equal(await targetState(),"removed");
+    await run(`update public.member_subscriptions set end_date=${today}+1`);
+    const restore = await call("claim");
+    assert.equal(restore?.cardAction,"restore");
+    assert.equal(restore.ciphertext,saved);
+    await call("result",null,restore.id,0);
+    if (withFinger) {
+      const finger = await call("claim");
+      assert.equal(finger?.phase,"restore_fingerprint");
+      await call("result",null,finger.id,0);
+    }
+    const verify = await call("claim");
+    assert.equal(verify?.cardAction,"verify");
+    assert.equal(verify.readRoster,true);
+    assert.equal(await call("commit_card","MEM1",verify.id,null,Buffer.alloc(34,2).toString("base64")),null);
+    assert.equal(await value("select is_present from public.biometric_device_enrollments"),false);
+    await call("commit_card","MEM1",verify.id,null,saved);
+    if (withFinger) {
+      assert.equal(await value("select is_present from public.biometric_device_enrollments"),false);
+      const fp = await call("claim");
+      assert.match(fp.command,/QUERY FINGERTMP/);
+      const expected = await call("prepare_upload","MEM1");
+      await call("commit_upload","MEM1",fp.id,null,expected.ciphertext);
+    }
+    await poll();
+    assert.equal(await targetState(),"watching");
+    assert.equal(await value("select card_status from public.biometric_device_enrollments"),"enrolled");
+    assert.equal(await value("select fingerprint_status from public.biometric_device_enrollments"),withFinger ? "enrolled" : "none");
+    await run("rollback");
+  }
+  console.log("PASS authorized card capture, pilot gating, expiry, renewal and readback for RFID-only and RFID plus fingerprint");
   await run("delete from app.k90_lifecycle_targets");
   await legacyPoll();
   assert.equal(await archiveDeletes(),0);
