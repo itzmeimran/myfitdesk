@@ -2504,7 +2504,7 @@ export type Database = {
           face_enrolled_at: string | null; face_retry_failed_at: string | null;
           fingerprint_status: "none" | "pending" | "awaiting_device" | "enrolled" | "failed";
           fingerprint_enrolled_at: string | null; fingerprint_retry_failed_at: string | null;
-          card_status: "none" | "pending" | "awaiting_device" | "enrolled" | "failed";
+          card_status: "none" | "pending" | "awaiting_device" | "unverified" | "enrolled" | "failed";
           card_enrolled_at: string | null; card_retry_failed_at: string | null;
         };
         Insert: never; Update: never; Relationships: [];

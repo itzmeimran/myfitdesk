@@ -328,6 +328,10 @@ try {
   await run("alter table public.biometric_device_enrollments add column card_enrolled_at timestamptz");
   await install("0214");
   await install("0215");
+  await run("update public.biometric_device_enrollments set card_status='enrolled',card_enrolled_at=now()");
+  await install("0216");
+  const cardStatus = () => value("select card_status from public.biometric_device_enrollments");
+  assert.equal(await cardStatus(),"unverified","historical acknowledgment without readback");
   for (const withFinger of [true,false]) {
     await run(`begin;
       delete from app.k90_fingerprint_jobs;
@@ -356,11 +360,26 @@ try {
         [operation,pin,id,result,cipher])).rows[0].reply;
     const capture = await call("claim");
     assert.equal(capture?.cardAction,"capture");
+    assert.equal(await cardStatus(),"unverified","an acknowledgment cannot confirm a new card");
     assert.equal((await call("card_target")).pin,"MEM1");
     const saved = Buffer.alloc(34,1).toString("base64");
     assert.equal(await call("commit_card","OTHER",capture.id,null,saved),null);
+    assert.equal(await cardStatus(),"unverified");
     assert.equal((await call("prepare_card","MEM1")).id,capture.id);
     assert.equal((await call("commit_card","MEM1",capture.id,null,saved)).handled,true);
+    assert.equal(await cardStatus(),"enrolled","exact member and attempt read back");
+    await run("savepoint confirmed_card");
+    await run("update public.biometric_device_enrollments set card_status='enrolled',card_enrolled_at=clock_timestamp()");
+    assert.equal(await cardStatus(),"unverified","an older backup cannot confirm re-enrollment");
+    await run("rollback to confirmed_card");
+    await run(`insert into app.k90_fingerprint_jobs(device_id,enrollment_id,phase,status,card_step,card_enrollment_version,
+      fingerprint_enrolled_at,sent_at) select device_id,id,'backup','sent','capture',card_enrolled_at,
+      coalesce(fingerprint_enrolled_at,card_enrolled_at),clock_timestamp() from public.biometric_device_enrollments;
+      update app.k90_fingerprint_jobs set status='failed',error_code='device_-4105' where status='sent';`);
+    assert.equal(await cardStatus(),"unverified","a later blank card invalidates the displayed confirmation");
+    await run("update public.biometric_device_enrollments set card_status='enrolled'");
+    assert.equal(await cardStatus(),"unverified","a cached backup cannot override a blank readback");
+    await run("rollback to confirmed_card");
     assert.equal(await jobs("remove_user"),0);
     await run(`insert into app.k90_card_acceptance(device_id,firmware,trial_enrollment) select id,firmware,${enrollment} from public.biometric_devices`);
     const removal = await call("claim");
