@@ -29,6 +29,8 @@ import { listNotifications } from "@/features/notifications/queries";
 import { getLeadsPipelineSnapshot, EMPTY_LEADS_PIPELINE } from "@/features/leads/queries";
 import { LeadsPipelineCard } from "@/features/leads/components/LeadsPipelineCard";
 import { WhatsAppCreditsCard } from "@/features/whatsapp/components/WhatsAppCreditsCard";
+import { startOfMonthUtcIso } from "@/core/dates/timezone";
+import { getWhatsAppMonthlyStats } from "@/features/whatsapp/queries";
 import { getWhatsAppCreditRates } from "@/features/whatsapp/credits";
 import { hasWhatsAppCredits, whatsappCreditReminder } from "@/features/whatsapp/overview-credits";
 import { WhatsAppCreditReminder } from "@/features/whatsapp/components/WhatsAppCreditReminder";
@@ -91,10 +93,17 @@ function startOverviewReads(ctx: SessionContext, branchId: string, tz: string, s
         purchasedTotal: data.whatsappPurchasedTotal,
         usedTotal: data.whatsappUsedTotal,
       };
-      const creditsPerMessage = showFinancials && hasWhatsAppCredits(balance)
-        ? (await read("credit rates", (db) => getWhatsAppCreditRates(db))).utility
-        : 1;
-      return { balance, mode: data.whatsappMode, creditsPerMessage };
+      const timeZone = ctx.organization.default_timezone;
+      const monthStart = startOfMonthUtcIso(timeZone);
+      const monthLabel = new Intl.DateTimeFormat("en-IN", { month: "long", year: "numeric", timeZone }).format(new Date(monthStart));
+      const [rates, stats] = showFinancials && hasWhatsAppCredits(balance)
+        ? await Promise.all([
+            read("credit rates", (db) => getWhatsAppCreditRates(db)),
+            read("monthly WhatsApp sends", (db) => getWhatsAppMonthlyStats(db, orgId, monthStart)).catch(() => null),
+          ])
+        : [null, null];
+      const sentThisMonth = stats && !stats.truncated ? stats.sent + stats.delivered + stats.read : null;
+      return { balance, mode: data.whatsappMode, creditsPerMessage: rates?.utility ?? 1, monthLabel, sentThisMonth };
     }),
     attendance: ctx.role === "owner"
       ? read("attendance", (db) => getTodayAttendanceSummary(db, orgId, branchId, tz))
@@ -267,7 +276,7 @@ async function CreditsSection({ data, ctx, showFinancials }: {
   ctx: SessionContext;
   showFinancials: boolean;
 }) {
-  const { balance, mode, creditsPerMessage } = await data;
+  const { balance, mode, creditsPerMessage, monthLabel, sentThisMonth } = await data;
   return (
     <>
       <WhatsAppCreditReminder
@@ -277,7 +286,7 @@ async function CreditsSection({ data, ctx, showFinancials }: {
       />
       {showFinancials && hasWhatsAppCredits(balance) ? (
         <Rise delay={0.45}>
-          <WhatsAppCreditsCard {...balance} creditsPerMessage={creditsPerMessage} mode={mode} href="/dashboard/whatsapp" />
+          <WhatsAppCreditsCard balance={balance.balance} monthLabel={monthLabel} sentThisMonth={sentThisMonth} creditsPerMessage={creditsPerMessage} mode={mode} href="/dashboard/whatsapp" />
         </Rise>
       ) : null}
     </>
