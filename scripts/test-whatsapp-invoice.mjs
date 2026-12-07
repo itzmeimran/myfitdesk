@@ -150,6 +150,9 @@ await test("1: sends the template with the invoice PDF as its document header an
 
   const row = supabase.db.tables.whatsapp_messages.find((m) => m.origin === "auto_invoice");
   assert.equal(row.invoice_id, INVOICE);
+  const { historyMessageContent } = await import("@/features/whatsapp/message-content");
+  assert.equal(historyMessageContent(row.payload, row.template_name),
+    "INV-2026-0004.pdf\n\nHi, your invoice INV-2026-0004 is attached. Thank you for purchasing from Iron Pulse Fitness. We hope to see you again soon!");
   assert.equal(row.status, "sent");
   assert.equal(row.template_name, "inventory_purchase_receipt");
   assert.equal(row.sender_mode, "managed");

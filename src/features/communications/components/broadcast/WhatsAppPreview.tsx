@@ -1,4 +1,26 @@
 import type { PreviewSegment } from "@/features/communications/broadcast-ui";
+import type { ReactNode } from "react";
+
+function messageText(text: string): ReactNode[] {
+  const parts: ReactNode[] = [];
+  const pattern = /https?:\/\/[^\s<>]+|(?<!\w)([*_~])([^\n]+?)\1(?!\w)|`{3}([\s\S]+?)`{3}/gu;
+  let offset = 0;
+  for (const match of text.matchAll(pattern)) {
+    parts.push(text.slice(offset, match.index));
+    const [token, marker, content, code] = match;
+    if (code !== undefined) parts.push(<code key={match.index}>{code}</code>);
+    else if (marker === "*") parts.push(<strong key={match.index}>{content}</strong>);
+    else if (marker === "_") parts.push(<em key={match.index}>{content}</em>);
+    else if (marker === "~") parts.push(<s key={match.index}>{content}</s>);
+    else {
+      const href = token.replace(/[.,!?;]+$/, "");
+      parts.push(<a key={match.index} href={href} target="_blank" rel="noopener noreferrer" className="underline">{href}</a>, token.slice(href.length));
+    }
+    offset = match.index + token.length;
+  }
+  parts.push(text.slice(offset));
+  return parts;
+}
 
 /**
  * The message as a member will read it. Filled variables render as ordinary
@@ -10,12 +32,14 @@ import type { PreviewSegment } from "@/features/communications/broadcast-ui";
 export function WhatsAppPreview({
   segments,
   asMember,
+  formatted = false,
   emptyMessage = "Choose a message to see how it will look.",
 }: {
   /** null while no template is chosen. */
   segments: PreviewSegment[] | null;
   /** Whose details the sample values come from. */
   asMember?: string | null;
+  formatted?: boolean;
   emptyMessage?: string;
 }) {
   return (
@@ -36,7 +60,7 @@ export function WhatsAppPreview({
                     [{segment.text}]
                   </span>
                 ) : (
-                  <span key={index}>{segment.text}</span>
+                  <span key={index}>{formatted ? messageText(segment.text) : segment.text}</span>
                 ),
               )
             )}

@@ -8,7 +8,7 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
 import { whatsappMessageStatusStyle } from "@/core/ui/status-style";
 import type { WhatsAppMessageRow } from "@/features/whatsapp/queries";
 import { STATUS_LABEL, ORIGIN_LABEL, CATEGORY_LABEL } from "@/features/whatsapp/message-labels";
-import { humanizeTemplateName } from "@/features/communications/broadcast-ui";
+import { WhatsAppPreview } from "@/features/communications/components/broadcast/WhatsAppPreview";
 import { retryWhatsAppMessage } from "@/app/dashboard/whatsapp/retry-actions";
 
 const SENDER_MODE_LABEL: Record<"own_waba" | "managed", string> = {
@@ -47,7 +47,12 @@ export function MessageDetailSheet({ message, children, className }: { message: 
           <div className="flex flex-col gap-3.5">
             <Row label="Recipient" value={message.memberName ?? "—"} />
             <Row label="Phone number" value={message.phoneNumberE164} mono />
-            <Row label="Message" value={message.templateName ? humanizeTemplateName(message.templateName) : "WhatsApp message"} />
+            <WhatsAppPreview
+              formatted
+              segments={message.messageContent ? [{ kind: "text", text: message.messageContent }] : null}
+              emptyMessage="Original message content unavailable"
+            />
+            <Row label="Template name" value={message.templateName ?? "—"} mono />
             <Row label="Message type" value={CATEGORY_LABEL[message.category]} />
             <Row label="Sent for" value={ORIGIN_LABEL[message.origin]} />
             <Row label="Sent by" value={message.senderMode ? SENDER_MODE_LABEL[message.senderMode] : "Not yet recorded"} />

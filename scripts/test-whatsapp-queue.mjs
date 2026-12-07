@@ -55,7 +55,14 @@ function queueNetworkFailure() {
   metaQueue.push({ throwNetworkError: true });
 }
 
-globalThis.fetch = async () => {
+globalThis.fetch = async (url) => {
+  if (String(url).includes("/message_templates?")) {
+    const name = new URL(url).searchParams.get("name");
+    const body = name === "gym_closed" ? "Hi {{name}},\n{{gym_name}} is closed." : "नमस्ते {{1}} 👋\n{{2}} · {{3}}";
+    return { ok: true, json: async () => ({ data: [{
+      name, language: "en", status: "APPROVED", components: [{ type: "BODY", text: body }],
+    }] }) };
+  }
   metaCallCount += 1;
   if (metaQueue.length > 0) {
     const next = metaQueue.shift();
@@ -142,8 +149,28 @@ async function test(name, fn) {
 
 // ── A: single message, success ──────────────────────────────────────────────
 
+const { historyMessageContent } = await import("@/features/whatsapp/message-content");
+await test("Manual history retains the original Unicode name and expiry date", async () => {
+  const client = seed({ integrations: { [ORG]: { waba_id: "gym-waba" } } });
+  globalThis.__testWhatsAppClient = client;
+  try {
+    const { sendWhatsAppMessage } = await import("@/features/whatsapp/messaging-service");
+    queueMetaSuccess("wamid.manual");
+    const result = await sendWhatsAppMessage({
+      organizationId: ORG, memberId: MEMBER, recipientPhoneE164: "+919876543210",
+      template: "membership_expiry", variables: ["श्रेया", "Iron Yard", "12 Sep 2026"],
+    });
+    assert.equal(result.ok, true, result.error);
+    const [stored] = client.db.tables.whatsapp_messages;
+    assert.equal(historyMessageContent(stored.payload, stored.template_name), "नमस्ते श्रेया 👋\nIron Yard · 12 Sep 2026");
+    assert.equal(metaCallCount, 1);
+  } finally {
+    delete globalThis.__testWhatsAppClient;
+  }
+});
+
 await test("A: a single queued message sends and is marked sent", async () => {
-  const supabase = seed();
+  const supabase = seed({ integrations: { [ORG]: { waba_id: "gym-waba" } } });
   queueMetaSuccess("wamid.123");
   const row = { id: "msg-1", ...queuedRow() };
   seedQueuedMessage(supabase, row);
@@ -153,6 +180,7 @@ await test("A: a single queued message sends and is marked sent", async () => {
   const stored = supabase.db.tables.whatsapp_messages.find((m) => m.id === "msg-1");
   assert.equal(stored.status, "sent");
   assert.equal(stored.meta_message_id, "wamid.123");
+  assert.equal(historyMessageContent(stored.payload, stored.template_name), "नमस्ते Priya 👋\nIron Yard · 12 Sep 2026");
   assert.equal(stored.credits_used, 1);
   const balance = supabase.db.tables.whatsapp_credit_balances.find((b) => b.organization_id === ORG);
   assert.equal(balance.balance, 99);
@@ -188,7 +216,7 @@ await test("C: an unrecognized template fails cleanly with no Meta call and no c
 });
 
 await test("C2: a live named Meta template can be delivered through the generic broadcast payload", async () => {
-  const supabase = seed();
+  const supabase = seed({ integrations: { [ORG]: { waba_id: "gym-waba" } } });
   queueMetaSuccess("wamid.broadcast");
   const row = {
     id: "msg-broadcast",
@@ -210,7 +238,27 @@ await test("C2: a live named Meta template can be delivered through the generic 
   const outcome = await dispatchQueuedWhatsAppMessage(supabase, row);
   assert.equal(outcome.outcome, "sent");
   assert.equal(outcome.messageId, "wamid.broadcast");
-  assert.equal(supabase.db.tables.whatsapp_messages.find((m) => m.id === row.id).status, "sent");
+  const stored = supabase.db.tables.whatsapp_messages.find((m) => m.id === row.id);
+  assert.equal(stored.status, "sent");
+  assert.equal(historyMessageContent(stored.payload, stored.template_name), "Hi Priya,\nIron Yard is closed.");
+  const second = structuredClone(row);
+  second.id = "msg-broadcast-2";
+  second.payload.broadcastTemplate.namedVariables.name = "अनु";
+  seedQueuedMessage(supabase, second);
+  queueMetaSuccess("wamid.broadcast-2");
+  assert.equal((await dispatchQueuedWhatsAppMessage(supabase, second)).outcome, "sent");
+  const other = supabase.db.tables.whatsapp_messages.find(m => m.id === second.id);
+  assert.equal(historyMessageContent(other.payload, other.template_name), "Hi अनु,\nIron Yard is closed.");
+  assert.equal(historyMessageContent(stored.payload, stored.template_name), "Hi Priya,\nIron Yard is closed.");
+});
+
+await test("Historical broadcasts require original wording and complete recipient values", async () => {
+  const original = { broadcastTemplate: { name: "gym_closed", language: "en", parameterFormat: "named", namedVariables: { name: "Ana" } } };
+  const run = { meta_template_name: "gym_closed", template_language: "en", template_parameter_format: "named", message_template: "Hi {{name}}!", scheduled_at: null };
+  assert.equal(historyMessageContent(original, "gym_closed", run), "Hi Ana!");
+  assert.equal(historyMessageContent(original, "gym_closed"), null);
+  assert.equal(historyMessageContent(original, "gym_closed", { ...run, message_template: "Hi {{first_name}}!" }), null);
+  assert.equal(historyMessageContent(original, "gym_closed", { ...run, scheduled_at: "2026-01-01" }), null);
 });
 
 // ── D: transient API failure → retry ─────────────────────────────────────────

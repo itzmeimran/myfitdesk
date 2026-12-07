@@ -1,4 +1,6 @@
 import "server-only";
+import { withMessageContent } from "@/features/whatsapp/message-content";
+import { saveDispatchContent } from "@/features/whatsapp/server/message-content";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { toE164 } from "@/core/phone/normalize";
@@ -500,6 +502,10 @@ export async function dispatchOwnerNotificationToMeta(
     headerDocument = { id: mediaId, filename: document.filename };
   }
 
+  await saveDispatchContent(supabase, row, withMessageContent(
+    row.payload ?? null, template, bound.named ?? bound.positional ?? [],
+    { document: headerDocument, buttonParameter },
+  ));
   const result =
     template.parameterFormat === "named" && bound.named
       ? await sendNamedTemplateMessage({

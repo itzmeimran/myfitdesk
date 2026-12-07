@@ -254,7 +254,7 @@ function dispatchSeed(overrides = {}) {
       inactivity_cycle_started_at: "cycle-a",
     }],
     whatsapp_credit_balances: [{ organization_id: "org-a", balance: 19, purchased_total: 500, used_total: 481 }],
-    whatsapp_messages: [{ id: "message-a", organization_id: "org-a", category: "utility" }],
+    whatsapp_messages: [{ id: "message-a", organization_id: "org-a", category: "utility", status: "processing" }],
     whatsapp_platform_status: [],
     ...overrides,
   });

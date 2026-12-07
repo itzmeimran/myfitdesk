@@ -88,6 +88,7 @@ function seed({
   messages = [],
 } = {}) {
   return createFakeSupabase({
+    organizations: [{ ...ORG_ROW, deletion_requested_at: null }, { id: ORG_B, deletion_requested_at: null }],
     whatsapp_integrations: [
       {
         organization_id: ORG,
@@ -409,6 +410,9 @@ await test("I2: five overlapping runs still produce exactly one message", async 
 
 await test("I3: a reminder skipped for want of credits can be re-created once credits exist", async () => {
   const supabase = build([{ id: "m1", daysOut: 3 }]);
+  const rpc = supabase.rpc.bind(supabase);
+  supabase.rpc = (name, args) => name === "expiry_reminder_dispatch_allowed"
+    ? Promise.resolve({ data: true, error: null }) : rpc(name, args);
   await enqueueExpiryRemindersForOrganization(supabase, ORG_ROW, 3);
   const msg = remindersFor(supabase)[0];
 

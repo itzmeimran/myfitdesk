@@ -29,6 +29,7 @@ const STUBS = {
   `,
   "stub:supabase-ssr": `
     export function createServerClient() {
+      if (globalThis.__testWhatsAppClient) return globalThis.__testWhatsAppClient;
       throw new Error("The WhatsApp unit tests must use createFakeSupabase, not a network Supabase client.");
     }
   `,

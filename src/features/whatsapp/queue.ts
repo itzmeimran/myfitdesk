@@ -1,4 +1,6 @@
 import "server-only";
+import { withMessageContent } from "./message-content";
+import { MessageAlreadySettled, readContentTemplate, saveDispatchContent } from "./server/message-content";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { WHATSAPP_TEMPLATES, type WhatsAppTemplateKey } from "@/features/whatsapp/templates";
@@ -382,6 +384,7 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
       });
       return { outcome: "sent", messageId: result.metaMessageId };
     } catch (error) {
+      if (error instanceof MessageAlreadySettled) return { outcome: "skipped", error: error.message, insufficientCredits: false };
       if (error instanceof OwnerNotificationSkipError) {
         console.info("[owner-whatsapp] notification skipped", {
           organizationId: row.organization_id,
@@ -784,6 +787,13 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
       }
     }
 
+    const contentTemplate = liveTemplate ?? await readContentTemplate(sender, resolved.metaTemplateName, languageCode);
+    if (contentTemplate || row.bulk_run_id || row.payload?.messageContent) {
+      await saveDispatchContent(supabase, row, withMessageContent(
+        row.payload, contentTemplate, parameterFormat === "named" && namedValues ? namedValues : positionalValues ?? [],
+        { imageId: headerImageId, document: headerDocument },
+      ));
+    }
     const result =
       parameterFormat === "named" && namedValues
         ? await sendNamedTemplateMessage({
@@ -824,6 +834,7 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
 
     return { outcome: "sent", messageId: result.metaMessageId };
   } catch (err) {
+    if (err instanceof MessageAlreadySettled) return { outcome: "skipped", error: err.message, insufficientCredits: false };
     const code = err instanceof MetaGraphError ? err.code : undefined;
     const message = err instanceof MetaGraphError ? describeMetaError(code, err.message) : "Couldn't send this WhatsApp message.";
     const codeStr = code !== undefined ? String(code) : null;

@@ -1,4 +1,5 @@
 import "server-only";
+import { historyMessageContent, type HistoricalRun } from "./message-content";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { isMissingTableError, isMissingColumnError, isMissingFunctionError } from "@/core/db/missing-table";
@@ -99,6 +100,7 @@ export type WhatsAppMessageRow = {
   memberName: string | null;
   phoneNumberE164: string;
   templateName: string | null;
+  messageContent: string | null;
   category: "utility" | "marketing" | "authentication";
   status: "queued" | "processing" | "sent" | "delivered" | "read" | "failed" | "skipped";
   origin: "single" | "bulk" | "cron_reminder" | "auto_receipt" | "auto_invoice" | "auto_welcome" | "owner_notification" | "webhook_inbound";
@@ -160,7 +162,22 @@ export type PaginatedWhatsAppMessages = {
 };
 
 const MESSAGE_COLUMNS =
-  "id, member_id, phone_number_e164, template_name, category, status, created_at, sent_at, delivered_at, read_at, origin, recipient_role, notification_type, credits_used, error_code, error_message, meta_message_id, attempts, max_attempts, next_attempt_at, sender_mode";
+  "id, member_id, phone_number_e164, template_name, category, status, created_at, sent_at, delivered_at, read_at, origin, recipient_role, notification_type, credits_used, error_code, error_message, meta_message_id, attempts, max_attempts, next_attempt_at, sender_mode, payload, bulk_run_id";
+
+async function historicRunBodies(
+  supabase: SupabaseClient<Database>, organizationId: string,
+  rows: { bulk_run_id: string | null; payload: Record<string, unknown> | null }[],
+) {
+  const ids = [...new Set(rows.flatMap(row => row.bulk_run_id && row.payload && !("messageContent" in row.payload) ? [row.bulk_run_id] : []))];
+  const runs = new Map<string, HistoricalRun>();
+  if (ids.length) {
+    const { data } = await supabase.from("bulk_communication_runs")
+      .select("id, message_template, meta_template_name, template_language, template_parameter_format, scheduled_at")
+      .eq("organization_id", organizationId).eq("channel", "whatsapp").in("id", ids);
+    for (const run of data ?? []) runs.set(run.id, run);
+  }
+  return runs;
+}
 
 /**
  * Admin dashboard's message list — filterable by status/category/origin/
@@ -203,6 +220,7 @@ export async function listWhatsAppMessages(
   }
   const rows = data ?? [];
 
+  const runs = await historicRunBodies(supabase, organizationId, rows);
   const memberIds = [...new Set(rows.map((r) => r.member_id).filter((id): id is string => Boolean(id)))];
   const namesById = new Map<string, string>();
   if (memberIds.length > 0) {
@@ -217,6 +235,7 @@ export async function listWhatsAppMessages(
     memberName: r.member_id ? (namesById.get(r.member_id) ?? null) : r.recipient_role === "owner" ? "Gym owner" : null,
     phoneNumberE164: r.phone_number_e164,
     templateName: r.template_name,
+    messageContent: historyMessageContent(r.payload, r.template_name, runs.get(r.bulk_run_id ?? "")),
     category: r.category ?? "utility",
     status: r.status,
     origin: r.origin ?? "single",
@@ -289,6 +308,7 @@ export async function listWhatsAppMessagePage(
   }
 
   const rows = data ?? [];
+  const runs = await historicRunBodies(supabase, organizationId, rows);
   const memberIds = [...new Set(rows.map((row) => row.member_id).filter((id): id is string => Boolean(id)))];
   const namesById = new Map<string, string>();
   if (memberIds.length > 0) {
@@ -304,6 +324,7 @@ export async function listWhatsAppMessagePage(
       memberName: row.member_id ? (namesById.get(row.member_id) ?? null) : row.recipient_role === "owner" ? "Gym owner" : null,
       phoneNumberE164: row.phone_number_e164,
       templateName: row.template_name,
+      messageContent: historyMessageContent(row.payload, row.template_name, runs.get(row.bulk_run_id ?? "")),
       category: row.category ?? "utility",
       status: row.status,
       origin: row.origin ?? "single",

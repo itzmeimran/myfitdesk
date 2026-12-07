@@ -1,4 +1,6 @@
 import "server-only";
+import { withMessageContent } from "./message-content";
+import { readContentTemplate } from "./server/message-content";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/core/db/database.types";
 import { createClient } from "@/core/db/server-client";
@@ -326,6 +328,12 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
   });
   if (!resolved.ok) return { ok: false, error: resolved.error };
 
+  const template = await readContentTemplate(sender, resolved.metaTemplateName, resolved.metaLanguage);
+  const payload = withMessageContent(
+    { variables: resolved.positionalValues ?? [], namedVariables: resolved.namedValues ?? undefined },
+    template, resolved.namedValues ?? resolved.positionalValues ?? [],
+  );
+
   // Insert the message row first (status='processing') so credit
   // consumption has a stable id to key off of before any Meta call is
   // made — a message that can't be paid for is never sent.
@@ -358,7 +366,7 @@ export async function sendWhatsAppMessage(input: SendWhatsAppMessageInput): Prom
       locked_at: insertedAt,
       category: resolved.category,
       origin: input.origin ?? "single",
-      payload: { variables: resolved.positionalValues ?? [], namedVariables: resolved.namedValues ?? undefined },
+      payload,
       attempts: 1,
       subscription_id: input.subscriptionId ?? null,
       reminder_due_date: input.reminderDueDate ?? null,

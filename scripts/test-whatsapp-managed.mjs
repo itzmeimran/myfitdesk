@@ -97,6 +97,8 @@ const MEMBER = "member-1";
 
 function seed({ credits = 100, ownWabaConnected = false, memberOptedOut = false } = {}) {
   return createFakeSupabase({
+    organizations: [{ id: ORG, deletion_requested_at: null }, { id: ORG_B, deletion_requested_at: null }],
+    whatsapp_credit_rates: [{ category: "utility", credits_cost: 1 }, { category: "marketing", credits_cost: 1 }],
     whatsapp_integrations: ownWabaConnected
       ? [{ organization_id: ORG, status: "connected", phone_number_id: "own-phone-1" }]
       : [],
@@ -530,6 +532,8 @@ function seedQueuedMessage(supabase, row) {
 
 await test("13: a managed dispatch of membership_expiry uses the real named Meta template and spends 1 credit", async () => {
   const supabase = seed({ ownWabaConnected: false, credits: 10 });
+  queueMetaJson({ data: [{ name: "membership_expiry_reminder", language: "en", status: "APPROVED",
+    components: [{ type: "BODY", text: "Hi {{name}}, your {{plan_name}} expires on {{date}}." }] }] });
   queueMetaSuccess("wamid.managed-1");
   const row = queuedRow();
   seedQueuedMessage(supabase, row);
