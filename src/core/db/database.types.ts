@@ -3227,6 +3227,13 @@ export type Database = {
         };
         Returns: { subscription_id: string; paid_minor: number }[];
       };
+      expiry_watch_page: {
+        Args: {
+          p_org: string; p_branch: string; p_today: string; p_from: string; p_to: string;
+          p_search: string; p_latest: boolean; p_page: number; p_focus?: string;
+        };
+        Returns: Json;
+      };
       members_directory_page: {
         Args: {
           p_organization_id: string;

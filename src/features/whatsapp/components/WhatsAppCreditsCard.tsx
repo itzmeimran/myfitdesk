@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { availableWhatsAppMessages } from "../overview-logic";
 import { WhatsAppIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import type { WhatsAppConnectionMode } from "@/features/whatsapp/connection-status";
@@ -12,7 +13,7 @@ export function WhatsAppCreditsCard({ balance, monthLabel, sentThisMonth, credit
   mode: WhatsAppConnectionMode;
   href: string;
 }) {
-  const messagesLeft = Math.floor(Math.max(0, balance) / Math.max(1, creditsPerMessage));
+  const messagesLeft = availableWhatsAppMessages(balance, creditsPerMessage);
   const stranded = mode === "none" && balance > 0;
   return (
     <Link href={href} className={`flex flex-col gap-3 border-[1.5px] bg-paper p-3.5 transition-colors hover:border-ink ${stranded ? "border-accent bg-accent/8" : "border-line"}`}>

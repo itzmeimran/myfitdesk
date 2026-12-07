@@ -62,6 +62,7 @@ try {
     "0175_batch_subscription_paid_totals.sql",
     "0176_members_directory_pagination.sql",
     "0177_preserve_transferred_membership_payment_totals.sql",
+    "0217_expiry_watch_pagination.sql",
   ]) {
     await db.exec(await readFile(new URL(`../supabase/migrations/${name}`, import.meta.url), "utf8"));
   }
@@ -162,10 +163,35 @@ try {
   await rows("select set_config('test.branch', $1, false)", [branch]);
   assert.deepEqual(await paid([chain.id], branch), []);
 
+  const expiry = async (from, to, search = "", latest = true, number = 1, focus = null) =>
+    (await rows("select expiry_watch_page($1,$2,$3,$3::date+$4::int,$3::date+$5::int,$6,$7,$8,$9) as result",
+      [org, branch, today, from, to, search, latest, number, focus]))[0].result;
+  assert.deepEqual((await expiry(0, 0)).rows.map(r => r.name), ["Gap", "OtherGroup"]);
+  assert.deepEqual((await expiry(1, 7)).rows.map(r => r.name), ["Expiring"]);
+  await db.exec("reset role");
+  await rows(`
+    insert into public.member_subscriptions (organization_id,branch_id,member_id,start_date,end_date,status)
+    select $1,$2,id,$3::date-100,$3::date-(1+substring(member_code from 2)::int % 30),'active'
+    from public.members where first_name = 'Bulk'
+  `, [org, branch, today]);
+  await db.exec("set role authenticated");
+  const newest = await expiry(-30, -1);
+  const next = await expiry(-30, -1, "", true, 2);
+  assert.equal(newest.total, 2101);
+  assert.equal(newest.rows.length, 25);
+  assert.equal(new Set([...newest.rows,...next.rows].map(r => r.memberId)).size, 50);
+  assert.equal(newest.rows[0].daysFromToday, -1);
+  assert.equal((await expiry(-30, -1, "", false)).rows[0].daysFromToday, -30);
+  assert.equal((await expiry(-30, -1, "m2101")).total, 1);
+  assert.equal((await expiry(-30, -1, "", true, 1, next.rows[0].subscriptionId)).page, 2);
+  assert.equal((await expiry(-30, -1, "", true, 100)).rows.length, 1);
+  await db.exec("select set_config('test.role', 'trainer', false)");
+  assert.equal((await expiry(-30, -1)).total, 0);
+
   await db.exec("set role anon");
   await assert.rejects(paid([chain.id]), /permission denied/);
   await assert.rejects(page(), /permission denied/);
 } finally {
   await db.close();
 }
-console.log("Transactions batch totals and Members pagination passed (Postgres, RLS and status parity).");
+console.log("Transactions batch totals, Members pagination and Expiry Watch pagination passed (Postgres, RLS and status parity).");

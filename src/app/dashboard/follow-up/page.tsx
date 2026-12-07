@@ -168,7 +168,7 @@ function MemberRow({ row, branchParam }: { row: MemberFollowUp; branchParam: str
       </div>
       {renewal && (
         <Link className={ACTION} prefetch={false}
-          href={`/dashboard/expiry-watch${branchParam}#expiry-${renewal.subscriptionId}`}>Review renewal</Link>
+          href={`/dashboard/expiry-watch${branchParam}&focus=${renewal.subscriptionId}#expiry-${renewal.subscriptionId}`}>Review renewal</Link>
       )}
     </li>
   );

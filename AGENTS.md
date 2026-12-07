@@ -25,6 +25,8 @@ The user confirmed these mappings on 2026-10-01:
 
 ## Supabase migration naming
 
+- `0217` is assigned to server-side Expiry Watch pagination, search and expiry-date sorting.
+
 The user confirmed on 2026-10-01 that this repository uses serial migration numbers, not timestamp filenames.
 
 Authoritative live deployment audit, updated 2026-11-20: catalog landmarks and supplied read-only

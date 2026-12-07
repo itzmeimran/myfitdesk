@@ -2,7 +2,7 @@ import type { StatusTone } from "../../status-labels";
 import { CardIcon } from "@/core/ui/icons";
 import { Button } from "@/components/Button";
 import type { SystemStatusStep, CreditLevel } from "../../overview-logic";
-import { BUY_CREDITS_HREF } from "../../overview-logic";
+import { availableWhatsAppMessages, BUY_CREDITS_HREF } from "../../overview-logic";
 
 /** On the dark panel: green and amber are the lighter on-ink variants, red
  * keeps this page's existing accent-on-ink treatment. */
@@ -29,13 +29,7 @@ function Chip({ step }: { step: SystemStatusStep | null }) {
   );
 }
 
-/**
- * The first thing an owner reads: is WhatsApp connected, are automations
- * running, and how many credits are left. The balance is the one dominant
- * number; used/purchased are demoted to a single quiet line. "Buy credits"
- * only appears here once the balance is low or gone — a healthy balance does
- * not get a purchase button at the top of the page.
- */
+/** Message capacity uses the configured utility-message rate. */
 export function OverviewSummary({
   connectionStep,
   automationStep,
@@ -44,7 +38,7 @@ export function OverviewSummary({
 }: {
   connectionStep: SystemStatusStep | null;
   automationStep: SystemStatusStep | null;
-  credits: { balance: number; purchasedTotal: number; level: CreditLevel } | null;
+  credits: { balance: number; creditsPerMessage: number; purchasedTotal: number; level: CreditLevel } | null;
   /** null when the month's stats couldn't be loaded. */
   creditsUsedThisMonth: number | null;
 }) {
@@ -70,10 +64,13 @@ export function OverviewSummary({
                 credits.level === "exhausted" ? "text-accent" : credits.level === "low" ? "text-hi" : ""
               }`}
             >
-              {credits.balance.toLocaleString("en-IN")}
+              {availableWhatsAppMessages(credits.balance, credits.creditsPerMessage).toLocaleString("en-IN")}
             </span>
             <span className="text-[12px] font-bold uppercase tracking-[0.12em] text-mute3">
-              {credits.level === "exhausted" ? "credits — none left" : "credits available"}
+              Messages available
+            </span>
+            <span className="text-[11.5px] tabular-nums text-paper/70">
+              {credits.balance.toLocaleString("en-IN")} credits available
             </span>
           </div>
           {credits.level !== "healthy" ? (

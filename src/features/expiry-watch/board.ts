@@ -60,8 +60,18 @@ export async function loadExpiryBoard(
     options,
   );
   const members = [...recentlyExpired, ...expiringSoon];
-  const todayIso = todayIsoInTimeZone(timezone);
+  const rows = await attachExpiryEvidence(supabase, organizationId, timezone, members);
+  return {
+    today: rows.filter((m) => m.daysFromToday === 0),
+    expired: rows.filter((m) => m.daysFromToday < 0),
+    upcoming: rows.filter((m) => m.daysFromToday > 0),
+  };
+}
 
+export async function attachExpiryEvidence(
+  supabase: SupabaseClient<Database>, organizationId: string, timezone: string,
+  members: ExpiryWatchMember[], todayIso = todayIsoInTimeZone(timezone),
+): Promise<ExpiryBoardMember[]> {
   const evidenceEvents: ExpiryReminderEvidenceEvent[] = [];
   const subscriptionIds = members.map((m) => m.subscriptionId);
 
@@ -138,9 +148,5 @@ export async function loadExpiryBoard(
     };
   };
 
-  return {
-    today: recentlyExpired.filter((m) => m.daysFromToday === 0).map(decorate),
-    expired: recentlyExpired.filter((m) => m.daysFromToday < 0).map(decorate),
-    upcoming: expiringSoon.map(decorate),
-  };
+  return members.map(decorate);
 }

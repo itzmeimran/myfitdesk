@@ -7,6 +7,7 @@ import { Button } from "@/components/Button";
 import { useToast } from "@/components/Toast";
 import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import { ConfirmIcon, SendIcon } from "@/core/ui/icons";
+import { clearExpiryPages } from "../page-cache";
 import { markExpiryReminderOpened } from "../actions";
 import { strongerExpiryReminderEvidence, type ExpiryReminderEvidence } from "../evidence";
 import { buildExpiredMessage, buildExpiringMessage, buildExpiryWatchWhatsAppLink, relativeDayLabel } from "../message";
@@ -60,6 +61,8 @@ export function ExpiryMemberRow({
       if (result.error) {
         setOpenedNow(false);
         toast.error(result.error);
+      } else {
+        clearExpiryPages();
       }
     });
   }
@@ -73,6 +76,7 @@ export function ExpiryMemberRow({
   return (
     <div className="flex flex-col gap-3 py-3.5">
       <Link
+        prefetch={false}
         href={`/dashboard/members/${member.memberId}?branch=${branchId}`}
         aria-label={`Open ${name}'s profile`}
         className="group flex min-w-0 items-center gap-3 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-accent"

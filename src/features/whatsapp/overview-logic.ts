@@ -19,6 +19,10 @@ import { resolveWhatsAppTokenExpiry } from "./connection-status";
 
 // ─── thresholds — the only place these numbers live ─────────────────────────
 
+export function availableWhatsAppMessages(balance: number, creditsPerMessage: number): number {
+  return Math.floor(Math.max(0, balance) / Math.max(1, creditsPerMessage));
+}
+
 /** "Low" means the balance can no longer cover this many more utility
  * messages. Rate-aware (a rate change moves it) rather than a bare credit
  * count, and equal to the 100-credit first band of the owner low-credit alert

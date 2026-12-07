@@ -44,6 +44,7 @@ export function OverviewView({ data, timezone }: { data: OverviewData; timezone:
           creditsData
             ? {
                 balance: creditsData.summary.balance,
+                creditsPerMessage: creditsData.rates.utility,
                 purchasedTotal: creditsData.summary.purchasedTotal,
                 level: creditsData.level,
               }

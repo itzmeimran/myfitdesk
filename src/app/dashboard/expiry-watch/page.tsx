@@ -4,17 +4,18 @@ import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
 import { resolveBranchParam } from "@/core/navigation/branch-param";
-import { RECENTLY_EXPIRED_DISPLAY_DAYS, UPCOMING_EXPIRY_WATCH_DAYS } from "@/core/membership/status";
+import { todayIsoInTimeZone } from "@/core/membership/status";
 import { getExpiryWatchAutomationSummary } from "@/features/expiry-watch/queries";
-import { loadExpiryBoard, type ExpiryBoardMember } from "@/features/expiry-watch/board";
-import { ExpiryMemberRow } from "@/features/expiry-watch/components/ExpiryMemberRow";
+import { expirySections } from "@/features/expiry-watch/sections";
+import { ExpirySection } from "@/features/expiry-watch/components/ExpirySection";
 
 export default async function ExpiryWatchPage({
   searchParams,
 }: {
-  searchParams: Promise<{ branch?: string }>;
+  searchParams: Promise<{ branch?: string; focus?: string }>;
 }) {
-  const ctx = await getSessionContext(resolveBranchParam(await searchParams));
+  const params = await searchParams;
+  const ctx = await getSessionContext(resolveBranchParam(params));
   const branch = ctx.currentBranch;
 
   if (!branch) {
@@ -31,24 +32,10 @@ export default async function ExpiryWatchPage({
   }
 
   const supabase = await createClient();
-  const [board, automation] = await withTransientRetry(
-    supabase,
-    (client) =>
-      Promise.all([
-        loadExpiryBoard(
-          client,
-          ctx.organization.id,
-          branch.id,
-          branch.timezone,
-          RECENTLY_EXPIRED_DISPLAY_DAYS,
-          UPCOMING_EXPIRY_WATCH_DAYS,
-        ),
-        // The banner is an extra: if its lookup fails the lists still show.
-        getExpiryWatchAutomationSummary(client, ctx.organization.id).catch(() => null),
-      ]),
-    "dashboard/expiry-watch",
-  );
-
+  const automation = await withTransientRetry(
+    supabase, (client) => getExpiryWatchAutomationSummary(client, ctx.organization.id), "expiry-watch/banner",
+  ).catch(() => null);
+  const scope = [ctx.userId, ctx.organization.id, ctx.role, branch.id, todayIsoInTimeZone(branch.timezone)].join("/");
   const autoOn = Boolean(
     automation?.connected &&
       automation.autoNotificationsEnabled &&
@@ -81,59 +68,10 @@ export default async function ExpiryWatchPage({
         ) : null}
       </div>
 
-      <Group title="Today · Expires today" members={board.today} gymName={ctx.organization.name} branchId={branch.id} showDetails={false} emptyText="Nobody expires today." />
-      <Group
-        title={`Expired · Last ${RECENTLY_EXPIRED_DISPLAY_DAYS} days`}
-        members={board.expired}
-        gymName={ctx.organization.name}
-        branchId={branch.id}
-        showDetails
-        emptyText="Nobody has lapsed recently."
-      />
-      <Group
-        title={`Expiring · Next ${UPCOMING_EXPIRY_WATCH_DAYS} days`}
-        members={board.upcoming}
-        gymName={ctx.organization.name}
-        branchId={branch.id}
-        showDetails
-        emptyText="Nothing coming up."
-      />
+      {expirySections.map((section) => (
+        <ExpirySection key={scope + section.id + (params.focus ?? "")} section={section}
+          scope={scope} branchId={branch.id} gymName={ctx.organization.name} focus={params.focus} />
+      ))}
     </div>
-  );
-}
-
-function Group({
-  title,
-  members,
-  gymName,
-  branchId,
-  showDetails,
-  emptyText,
-}: {
-  title: string;
-  members: ExpiryBoardMember[];
-  gymName: string;
-  branchId: string;
-  showDetails: boolean;
-  emptyText: string;
-}) {
-  return (
-    <section className="mt-5 flex flex-col">
-      <div className="flex items-center justify-between gap-3 border-b-[1.5px] border-line pb-2">
-        <span className="text-[10px] font-bold uppercase tracking-[0.13em] text-mute">{title}</span>
-        <span className="text-[11px] font-bold text-mute">{members.length}</span>
-      </div>
-      {members.length === 0 ? (
-        <p className="py-5 text-center text-[12px] text-mute">{emptyText}</p>
-      ) : (
-        <div className="flex flex-col divide-y-[1.5px] divide-line">
-          {members.map((m) => (
-            <div key={m.subscriptionId} id={`expiry-${m.subscriptionId}`} className="scroll-mt-24">
-              <ExpiryMemberRow member={m} gymName={gymName} branchId={branchId} showDetails={showDetails} />
-            </div>
-          ))}
-        </div>
-      )}
-    </section>
   );
 }
