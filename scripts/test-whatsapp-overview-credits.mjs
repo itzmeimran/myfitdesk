@@ -13,7 +13,7 @@ const { buildOverviewAlerts, EMPTY_ALERT_DATA } = await import("@/features/dashb
 const granted = { balance: 135, purchasedTotal: 0, usedTotal: 365 };
 assert.equal(hasWhatsAppCredits(granted), true);
 assert.deepEqual(creditUsage(135, 0, 365), {
-  remaining: 135, total: 500, usedPercent: 73, blackPercent: 73, rustPercent: 0,
+  remaining: 135, total: 500, usedPercent: 73, blackPercent: 73, rustPercent: 0, tone: "watch",
 });
 assert.equal(hasWhatsAppCredits({ balance: 500, purchasedTotal: 0, usedTotal: 0 }), true);
 assert.equal(hasWhatsAppCredits({ balance: 0, purchasedTotal: 0, usedTotal: 500 }), true);
@@ -88,10 +88,18 @@ const { WhatsAppCreditsCard } = await import("@/features/whatsapp/components/Wha
 linkHook.deregister();
 for (const mode of ["none", "managed"]) {
   const html = renderToStaticMarkup(React.createElement(WhatsAppCreditsCard, {
-    balance: 0, purchasedTotal: 500, usedTotal: 500, mode, href: "/dashboard/whatsapp",
+    balance: 0, creditsPerMessage: 1, sentThisMonth: 0, monthLabel: "December 2026", mode, href: "/dashboard/whatsapp",
   }));
-  assert.match(html, /Credits remaining/);
+  assert.match(html, /Available now/);
   assert.doesNotMatch(html, /Add credits|Fix this|Sending isn’t set up|bg-accent\/8/);
+}
+
+const monthlyCard = renderToStaticMarkup(React.createElement(WhatsAppCreditsCard, {
+  balance: 5939, creditsPerMessage: 1, sentThisMonth: 61, monthLabel: "December 2026",
+  mode: "managed", href: "/dashboard/whatsapp",
+}));
+for (const expected of ["December 2026", "Sent this month", ">61<", "5,939", "View message breakdown"]) {
+  assert.ok(monthlyCard.includes(expected), expected);
 }
 
 const db = createFakeSupabase({ whatsapp_credit_balances: [
