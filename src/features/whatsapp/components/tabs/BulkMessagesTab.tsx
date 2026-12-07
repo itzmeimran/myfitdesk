@@ -41,7 +41,7 @@ type BulkMessagesData = {
 
 type LoadResult = { ok: true; data: BulkMessagesData } | { ok: false; error: string };
 
-/** All the data-fetching, isolated from JSX construction — a lint rule
+/** All the data-fetching, isolated from JSX construction â€” a lint rule
  * (react-hooks/error-boundaries) correctly points out that wrapping JSX
  * itself in try/catch doesn't actually catch a rendering error, since React
  * doesn't execute a child component the moment its JSX is written. Real
@@ -51,12 +51,11 @@ export async function loadBulkMessagesData(
   organizationId: string,
   branchId: string,
   branchTimezone: string,
-  gracePeriodDays: number,
 ): Promise<LoadResult> {
   try {
     const supabase = await createClient();
     const [candidatesByCategory, templates, availability, activity, groups, memberAudience, liveCatalog, { balance }, utilityRate] = await Promise.all([
-      listBulkReminderCandidates(supabase, organizationId, branchId, branchTimezone, gracePeriodDays),
+      listBulkReminderCandidates(supabase, organizationId, branchId, branchTimezone),
       getBulkMessageTemplates(supabase, organizationId),
       getChannelAvailability(supabase, organizationId),
       listBroadcastActivity(supabase, organizationId, branchId),
@@ -103,8 +102,8 @@ export async function loadBulkMessagesData(
 
 /**
  * The Broadcast tab (previously /dashboard/communications, which redirects
- * here — see next.config.ts). One workspace in three steps — create an
- * audience, send it a message, review what happened — with the older
+ * here â€” see next.config.ts). One workspace in three steps â€” create an
+ * audience, send it a message, review what happened â€” with the older
  * membership-status reminders folded in as quick-reminder chips. Same feature
  * underneath (src/features/communications/); this tab can never hand a raw
  * crash to the dashboard error boundary, because every query is inside
@@ -114,14 +113,12 @@ export async function BulkMessagesTab({
   organizationId,
   branchId,
   branchTimezone,
-  gracePeriodDays,
   gymName,
   branchName,
 }: {
   organizationId: string;
   branchId: string | null;
   branchTimezone: string;
-  gracePeriodDays: number;
   gymName: string;
   branchName: string;
 }) {
@@ -129,7 +126,7 @@ export async function BulkMessagesTab({
     return <EmptyState title="No branch selected" body="Choose a branch to send broadcasts for." />;
   }
 
-  const result = await loadBulkMessagesData(organizationId, branchId, branchTimezone, gracePeriodDays);
+  const result = await loadBulkMessagesData(organizationId, branchId, branchTimezone);
 
   if (!result.ok) {
     return (

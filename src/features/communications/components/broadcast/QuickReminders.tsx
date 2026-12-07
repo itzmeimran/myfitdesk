@@ -5,14 +5,17 @@ import { FailedIcon, PendingIcon, RenewIcon, type IconType } from "@/core/ui/ico
 import { useState } from "react";
 import type { BulkReminderCategory } from "@/core/membership/status";
 import {
+  reminderTemplateKey,
   BULK_CATEGORIES,
   BULK_CATEGORY_LABELS,
 } from "@/features/communications/templates";
 import type { BulkCategoryCounts, BulkMessageTemplates, ChannelAvailability } from "@/features/communications/queries";
 import { SendBulkMessageSheet } from "@/features/communications/components/SendBulkMessageSheet";
+import type { LiveWhatsAppTemplate } from "@/features/whatsapp/live-templates";
+import { findManagedMappingForInternalKey } from "@/features/whatsapp/meta-managed-templates";
 import { FieldLabel } from "./WorkspaceSection";
 
-/** Short chip wording — the long labels ("Due Members") belong on the sheet. */
+/** Short chip wording â€” the long labels ("Due Members") belong on the sheet. */
 const CHIP_LABEL: Record<BulkReminderCategory, string> = {
   due: "Renewal due",
   expiring_soon: "Expiring soon",
@@ -37,6 +40,7 @@ export function QuickReminders({
   counts,
   availability,
   templates,
+  whatsappTemplates,
   gymName,
   branchName,
   whatsappCredits,
@@ -44,11 +48,15 @@ export function QuickReminders({
   counts: Record<BulkReminderCategory, BulkCategoryCounts>;
   availability: ChannelAvailability;
   templates: BulkMessageTemplates;
+  whatsappTemplates: LiveWhatsAppTemplate[];
   gymName: string;
   branchName: string;
   whatsappCredits: { balance: number; rate: number };
 }) {
   const [open, setOpen] = useState<BulkReminderCategory | null>(null);
+
+  const key = open && reminderTemplateKey(open, availability.managedWhatsApp);
+  const templateName = key && (availability.managedWhatsApp ? findManagedMappingForInternalKey(key)?.metaTemplateName : key);
 
   return (
     <div className="mt-3 flex flex-col gap-2">
@@ -67,7 +75,7 @@ export function QuickReminders({
               aria-label={`${BULK_CATEGORY_LABELS[category]}: ${total} ${total === 1 ? "member" : "members"}. Send a reminder`}
             >
               {CHIP_LABEL[category]}
-              <span className="font-semibold text-mute">· {total.toLocaleString("en-IN")}</span>
+              <span className="font-semibold text-mute">Â· {total.toLocaleString("en-IN")}</span>
             </Button>
           );
         })}
@@ -83,6 +91,8 @@ export function QuickReminders({
           eligible={counts[open].eligible}
           availability={{ whatsapp: availability.whatsapp[open], sms: availability.sms[open] }}
           messageTemplate={templates[open]}
+          whatsappTemplateName={templateName ?? ""}
+          whatsappBody={whatsappTemplates.find((template) => template.name === templateName)?.body}
           gymName={gymName}
           branchName={branchName}
           whatsappCredits={whatsappCredits}

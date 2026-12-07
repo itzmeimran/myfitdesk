@@ -53,7 +53,7 @@ async function handleGET(request: Request) {
       }
       if (!ctx.currentBranch) return mobileError(422, "failed", "Choose a branch to send broadcasts for.");
       const result = await loadBulkMessagesData(ctx.organization.id, ctx.currentBranch.id,
-        ctx.currentBranch.timezone, ctx.organization.grace_period_days);
+        ctx.currentBranch.timezone);
       if (!result.ok) return mobileError(422, "failed", result.error);
       return mobileJson({ result: { ...result.data, gymName: ctx.organization.name,
         branchName: ctx.currentBranch.name, timezone: ctx.currentBranch.timezone } });

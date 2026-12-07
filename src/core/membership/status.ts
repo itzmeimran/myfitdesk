@@ -276,18 +276,16 @@ export function membershipCoverageEndDate(subs: TermLike[], todayIso: string): s
 export type BulkReminderCategory = "due" | "expiring_soon" | "expired";
 
 /**
- * Expiry-day memberships belong to the expired bucket. After that date,
- * the existing grace-period reminder policy can still classify them as due.
+ * Renewal due is the day after coverage ends. Other lapsed terms are expired.
  * Active/Frozen/No plan never get a bulk-reminder category.
  */
 export function deriveBulkReminderCategory(
   sub: TermLike | null | undefined,
   todayIso: string,
-  gracePeriodDays = 0,
 ): BulkReminderCategory | null {
   const status = deriveMembershipStatus(sub, todayIso);
   if (status === "Expired") {
-    if (sub?.status === "active" && sub.end_date < todayIso && addDaysIso(sub.end_date, gracePeriodDays) >= todayIso) {
+    if (sub?.end_date === addDaysIso(todayIso, -1)) {
       return "due";
     }
     return "expired";
@@ -308,7 +306,6 @@ export function deriveBulkReminderCategory(
 export function resolveBulkReminderTarget<T extends TermLike>(
   subs: T[],
   todayIso: string,
-  gracePeriodDays = 0,
 ): { term: T; category: BulkReminderCategory } | null {
   const current = pickCurrentTerm(subs, todayIso);
   if (!current) return null;
@@ -316,6 +313,6 @@ export function resolveBulkReminderTarget<T extends TermLike>(
 
   const coverageEnd = membershipCoverageEndDate(subs, todayIso);
   const term = coverageEnd && coverageEnd > current.end_date ? { ...current, end_date: coverageEnd } : current;
-  const category = deriveBulkReminderCategory(term, todayIso, gracePeriodDays);
+  const category = deriveBulkReminderCategory(term, todayIso);
   return category ? { term, category } : null;
 }

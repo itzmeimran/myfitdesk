@@ -11,7 +11,6 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
 import type { BulkReminderCategory } from "@/core/membership/status";
 import { startBulkCommunication, processBulkCommunicationBatch } from "@/features/communications/actions";
 import { renderBulkMessage } from "@/features/communications/templates";
-import { WHATSAPP_TEMPLATES } from "@/features/whatsapp/templates";
 import { drainWhatsAppQueueNow } from "@/app/dashboard/whatsapp/retry-actions";
 
 type Channel = "sms" | "whatsapp";
@@ -27,6 +26,8 @@ export function SendBulkMessageSheet({
   eligible,
   availability,
   messageTemplate,
+  whatsappTemplateName,
+  whatsappBody,
   gymName,
   branchName,
   whatsappCredits,
@@ -39,10 +40,12 @@ export function SendBulkMessageSheet({
   eligible: number;
   availability: { whatsapp: boolean; sms: boolean };
   messageTemplate: string;
+  whatsappTemplateName: string;
+  whatsappBody?: string;
   gymName: string;
   branchName: string;
   /** Real balance + real per-message rate (whatsapp_credit_rates), so the
-   * precheck below can never disagree with what a send will actually cost —
+   * precheck below can never disagree with what a send will actually cost â€”
    * spec section 9's "Required/Available/Remaining After Campaign" and
    * section 13's "one source of truth for pricing". Not needed for the SMS
    * channel, which doesn't spend MyFitDesk WhatsApp credits at all. */
@@ -54,14 +57,6 @@ export function SendBulkMessageSheet({
   const [channel, setChannel] = useState<Channel>(availability.whatsapp ? "whatsapp" : "sms");
   const requiredCredits = channel === "whatsapp" ? eligible * whatsappCredits.rate : 0;
   const insufficientCredits = channel === "whatsapp" && requiredCredits > whatsappCredits.balance;
-  // Same category -> template mapping startBulkCommunication/sendOne use
-  // server-side (features/communications/actions.ts) — for display only.
-  const whatsappTemplateName =
-    category === "due"
-      ? WHATSAPP_TEMPLATES.membership_due.name
-      : category === "expired"
-        ? WHATSAPP_TEMPLATES.membership_expired.name
-        : WHATSAPP_TEMPLATES.membership_expiry.name;
   const [step, setStep] = useState<"confirm" | "sending" | "done">("confirm");
   const [startError, setStartError] = useState<string | null>(null);
   const [progress, setProgress] = useState({ sent: 0, failed: 0, pending: total, total });
@@ -71,7 +66,7 @@ export function SendBulkMessageSheet({
   // The parent only mounts this component while a category is actually
   // open (see QuickReminders's `{open ? <...> : null}`)
   // rather than toggling an `open` prop on a permanently-mounted instance,
-  // so every open is a fresh mount — the useState initializers above already
+  // so every open is a fresh mount â€” the useState initializers above already
   // give a clean "confirm" step, no need to reset anything in an effect.
 
   useEffect(() => {
@@ -120,6 +115,15 @@ export function SendBulkMessageSheet({
     planName: "Plan Name",
   };
 
+  const previewParams: Record<string, string> = {
+    name: previewVars.memberName, "1": previewVars.memberName,
+    plan_name: previewVars.planName, gym_name: gymName, contact_gym_name: gymName, "2": gymName,
+    expired_on: previewVars.expiryDate, date: previewVars.expiryDate, "3": previewVars.expiryDate,
+  };
+  const preview = channel === "whatsapp" && whatsappBody
+    ? whatsappBody.replace(/\{\{\s*(\w+)\s*\}\}/g, (token, key: string) => previewParams[key] ?? token)
+    : renderBulkMessage(messageTemplate, previewVars);
+
   async function handleStart() {
     setStartError(null);
     const result = await startBulkCommunication({ category, channel });
@@ -131,7 +135,7 @@ export function SendBulkMessageSheet({
     setProgress({ sent: 0, failed: 0, pending: result.total, total: result.total });
     if (channel === "whatsapp") {
       // Send this batch right away rather than leaving it queued for the
-      // once-daily cron — otherwise the run sits 'running' for hours and
+      // once-daily cron â€” otherwise the run sits 'running' for hours and
       // blocks the next same-category WhatsApp send on
       // bulk_communication_runs_one_active.
       const drain = await drainWhatsAppQueueNow();
@@ -140,7 +144,7 @@ export function SendBulkMessageSheet({
         drain.ok && drain.summary.sent >= result.total
           ? `Sent to all ${result.total} member${result.total === 1 ? "" : "s"}.`
           : drain.ok && drain.summary.sent > 0
-            ? `Queued ${result.total} WhatsApp message${result.total === 1 ? "" : "s"}. ${drain.summary.sent} sent so far — the rest continue automatically.`
+            ? `Queued ${result.total} WhatsApp message${result.total === 1 ? "" : "s"}. ${drain.summary.sent} sent so far â€” the rest continue automatically.`
             : `Queued ${result.total} WhatsApp message${result.total === 1 ? "" : "s"}. Delivery continues in the background.`,
       );
       onClose();
@@ -175,7 +179,7 @@ export function SendBulkMessageSheet({
           <div className="flex flex-col gap-1.5">
             <span className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-mute">Message preview</span>
             <p className="border-[1.5px] border-line bg-sand/40 px-3 py-2.5 text-[12.5px] leading-relaxed text-ink">
-              {renderBulkMessage(messageTemplate, previewVars)}
+              {preview}
             </p>
           </div>
 
@@ -196,7 +200,7 @@ export function SendBulkMessageSheet({
             <div className={`flex flex-col gap-1.5 border-[1.5px] px-3 py-2.5 text-[12px] ${insufficientCredits ? "border-accent bg-accent/8" : "border-line"}`}>
               <div className="flex items-center justify-between">
                 <span className="text-mute">Template</span>
-                <span className="font-semibold text-ink">{whatsappTemplateName} · Utility</span>
+                <span className="font-semibold text-ink">{whatsappTemplateName} Â· Utility</span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-mute">Cost</span>
@@ -241,7 +245,7 @@ export function SendBulkMessageSheet({
                 </p>
               ) : null}
 
-              <AsyncButton onClick={handleStart} pendingLabel="Starting…" variant="primary" fullWidth icon={SendIcon}>
+              <AsyncButton onClick={handleStart} pendingLabel="Startingâ€¦" variant="primary" fullWidth icon={SendIcon}>
                 Send to {eligible} member{eligible === 1 ? "" : "s"}
               </AsyncButton>
             </>
@@ -298,7 +302,7 @@ function ProgressView({
           <div className="h-full bg-hi transition-all" style={{ width: `${pct}%` }} />
         </div>
         <span className="text-[11px] text-mute">
-          {step === "sending" ? `Sending… ${processed} of ${progress.total}` : "Done"}
+          {step === "sending" ? `Sendingâ€¦ ${processed} of ${progress.total}` : "Done"}
         </span>
       </div>
 

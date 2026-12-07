@@ -1,19 +1,25 @@
 import type { BulkReminderCategory } from "@/core/membership/status";
 
+export function reminderTemplateKey(category: BulkReminderCategory, managed: boolean) {
+  if (category === "expiring_soon") return "membership_expiry";
+  if (category === "due" && !managed) return "membership_due";
+  return "membership_expired";
+}
+
 export type CommunicationChannel = "sms" | "whatsapp";
 
 export const BULK_CATEGORIES: readonly BulkReminderCategory[] = ["due", "expiring_soon", "expired"];
 
 export const BULK_CATEGORY_LABELS: Record<BulkReminderCategory, string> = {
-  due: "Due Members",
+  due: "Members whose membership expired yesterday",
   expiring_soon: "Expiring Soon",
   expired: "Expired",
 };
 
 export const BULK_CATEGORY_HINTS: Record<BulkReminderCategory, string> = {
-  due: "Membership has ended and is inside the grace period — renew now.",
+  due: "Membership coverage ended yesterday.",
   expiring_soon: "Still active, ending within the next 7 days.",
-  expired: "Membership has fully lapsed, past the grace period.",
+  expired: "Membership has ended outside the renewal due window.",
 };
 
 /**

@@ -38,9 +38,9 @@ assert.deepEqual(tallyMembership(renewed, today), { activeMembers: 1, expiringMe
 assert.equal(todayIsoDate(new Date("2026-10-01T18:29:59Z")), "2026-10-01");
 assert.equal(todayIsoDate(new Date("2026-10-01T18:30:00Z")), today);
 assert.equal(deriveMemberStatus([term], todayIsoDate(new Date("2026-10-01T18:30:00Z"))), "Expired");
-assert.equal(deriveBulkReminderCategory(term, today, 7), "expired");
-assert.equal(deriveBulkReminderCategory(term, "2026-10-03", 7), "due", "grace reminder policy remains available");
-assert.equal(deriveBulkReminderCategory(term, "2026-10-10", 7), "expired");
+assert.equal(deriveBulkReminderCategory(term, today), "expired");
+assert.equal(deriveBulkReminderCategory(term, "2026-10-03"), "due", "yesterday belongs to renewal due");
+assert.equal(deriveBulkReminderCategory(term, "2026-10-04"), "expired");
 
 assert.equal(DEFAULT_MEMBERS_PAGE_SIZE, 50);
 assert.equal(resolveMembersPageSize(undefined, undefined), 50);

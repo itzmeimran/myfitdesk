@@ -11,20 +11,20 @@ import { BulkMessagesTab } from "@/features/whatsapp/components/tabs/BulkMessage
 import { RealtimeRefresher } from "@/components/RealtimeRefresher";
 
 /**
- * The WhatsApp module — Overview / Message History / Automations / Bulk
+ * The WhatsApp module â€” Overview / Message History / Automations / Bulk
  * Messages, one tab-based screen replacing what used to be a single
  * long scroll (2026-09 redesign). `/dashboard/communications` redirects here
- * with `?tab=bulk` (see next.config.ts) — same route-move pattern this app
- * already used once for `/dashboard/settings/whatsapp` → `/dashboard/whatsapp`.
+ * with `?tab=bulk` (see next.config.ts) â€” same route-move pattern this app
+ * already used once for `/dashboard/settings/whatsapp` â†’ `/dashboard/whatsapp`.
  *
  * The connection banner (own WABA vs MyFitDesk's managed sender vs neither),
  * credits, automation status and health all live inside OverviewTab, which
- * is the one place that resolves `resolveWhatsAppSender` for display — this
+ * is the one place that resolves `resolveWhatsAppSender` for display â€” this
  * page itself stays a thin tab dispatcher.
  *
  * Owner-only, same reasoning as before: connecting/disconnecting, credits,
  * reminder settings and bulk sends are all owner-gated at the RLS/action
- * layer already (see AUDIT/CLAUDE.md's own permissions notes) — this is
+ * layer already (see AUDIT/CLAUDE.md's own permissions notes) â€” this is
  * presentation, not the real enforcement.
  */
 export default async function WhatsAppPage({
@@ -73,7 +73,6 @@ export default async function WhatsAppPage({
           organizationId={ctx.organization.id}
           branchId={ctx.currentBranch?.id ?? null}
           branchTimezone={ctx.currentBranch?.timezone ?? ctx.organization.default_timezone}
-          gracePeriodDays={ctx.organization.grace_period_days}
           gymName={ctx.organization.name}
           branchName={ctx.currentBranch?.name ?? ""}
         />

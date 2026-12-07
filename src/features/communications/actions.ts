@@ -11,7 +11,6 @@ import { formatIsoDateForDisplay } from "@/core/dates/add-days";
 import type { BulkReminderCategory } from "@/core/membership/status";
 import { smsTemplateIdFor } from "@/core/sms/config";
 import { sendTemplateSms } from "@/core/sms/msg91";
-import { sendWhatsAppMessage } from "@/features/whatsapp/messaging-service";
 import { WHATSAPP_TEMPLATES, type WhatsAppTemplateKey } from "@/features/whatsapp/templates";
 import { getLiveWhatsAppTemplateCatalog, type LiveWhatsAppTemplate } from "@/features/whatsapp/live-templates";
 import { findManagedMappingForInternalKey } from "@/features/whatsapp/meta-managed-templates";
@@ -23,7 +22,7 @@ import {
   type BulkCandidate,
   type BroadcastMember,
 } from "./queries";
-import { BULK_CATEGORY_LABELS, type TemplateVars } from "./templates";
+import { reminderTemplateKey, BULK_CATEGORY_LABELS, type TemplateVars } from "./templates";
 
 type Channel = "sms" | "whatsapp";
 
@@ -38,7 +37,7 @@ export type BroadcastAudienceResult =
 /**
  * Backs the message library composer's "Add all members on this branch"
  * audience option (see features/communications/components/MessageTemplateLibrary.tsx).
- * Read-only — no role gate beyond what getSessionContext/RLS already apply,
+ * Read-only â€” no role gate beyond what getSessionContext/RLS already apply,
  * matching searchMembersForPayment's own precedent (features/payments/
  * global-payment-actions.ts), since this exposes nothing a member search
  * already available on this branch doesn't.
@@ -72,7 +71,7 @@ export type StartBulkCommunicationResult =
 
 /**
  * Resolves recipients, snapshots the message template, and creates the run +
- * one recipient row per eligible member — req 6/8's audit trail starts here.
+ * one recipient row per eligible member â€” req 6/8's audit trail starts here.
  * Deliberately does NOT send anything itself: see
  * processBulkCommunicationBatch for why sending happens in small polled
  * chunks instead of one long request.
@@ -100,13 +99,13 @@ export async function startBulkCommunication(input: {
 
   const supabase = await createClient();
 
-  const whatsappTemplateKey: WhatsAppTemplateKey =
-    category === "due" ? "membership_due" : category === "expired" ? "membership_expired" : "membership_expiry";
+  let whatsappTemplateKey: WhatsAppTemplateKey = reminderTemplateKey(category, false);
   let liveWhatsAppTemplate: LiveWhatsAppTemplate | null = null;
 
   if (channel === "whatsapp") {
     const catalog = await getLiveWhatsAppTemplateCatalog(supabase, ctx.organization.id);
     if (!catalog.ok) return { ok: false, error: catalog.error };
+    whatsappTemplateKey = reminderTemplateKey(category, catalog.senderMode === "managed");
     const metaName =
       catalog.senderMode === "managed"
         ? findManagedMappingForInternalKey(whatsappTemplateKey)?.metaTemplateName
@@ -128,11 +127,10 @@ export async function startBulkCommunication(input: {
     ctx.organization.id,
     ctx.currentBranch.id,
     ctx.currentBranch.timezone,
-    ctx.organization.grace_period_days,
   );
   const candidates = candidatesByCategory[category];
   // WhatsApp consent (spec section 11) only ever excludes the WhatsApp
-  // channel — an opted-out member can still receive SMS, since opting out
+  // channel â€” an opted-out member can still receive SMS, since opting out
   // of WhatsApp is not the same as opting out of every channel this app has.
   const eligible = candidates.filter(
     (c): c is BulkCandidate & { phone: string } => Boolean(c.phone) && !(channel === "whatsapp" && c.whatsappOptedOut),
@@ -153,7 +151,7 @@ export async function startBulkCommunication(input: {
 
   // Block the campaign outright rather than let it start and trickle into
   // per-recipient "insufficient credits" failures partway through (spec
-  // section 9 — "if credits are insufficient, block the campaign"). This is
+  // section 9 â€” "if credits are insufficient, block the campaign"). This is
   // the authoritative check; SendBulkMessageSheet's own precheck is the same
   // arithmetic shown ahead of time so an owner isn't surprised by this
   // refusal, but a client that skipped straight to this action would still
@@ -227,20 +225,16 @@ export async function startBulkCommunication(input: {
     const candidateByMember = new Map(eligible.map((candidate) => [candidate.memberId, candidate]));
     const messageRows = createdRecipients.map((recipient) => {
       const candidate = candidateByMember.get(recipient.member_id)!;
-      const variables =
-        whatsappTemplateKey === "membership_due"
-          ? [candidate.name, ctx.organization.name]
-          : [candidate.name, ctx.organization.name, candidate.endDate ? formatIsoDateForDisplay(candidate.endDate) : ""];
-      const namedVariables =
-        whatsappTemplateKey === "membership_expiry"
-          ? {
-              name: candidate.name,
-              plan_name: candidate.planName ?? "Membership",
-              gym_name: ctx.organization.name,
-              date: candidate.endDate ? formatIsoDateForDisplay(candidate.endDate) : "",
-              contact_gym_name: ctx.organization.name,
-            }
-          : undefined;
+      const expiryDate = candidate.endDate ? formatIsoDateForDisplay(candidate.endDate) : "";
+      const variables = [candidate.name, ctx.organization.name];
+      if (whatsappTemplateKey !== "membership_due") variables.push(expiryDate);
+      const namedVariables = whatsappTemplateKey === "membership_due" ? undefined : {
+        name: candidate.name,
+        plan_name: candidate.planName ?? "Membership",
+        gym_name: ctx.organization.name,
+        [whatsappTemplateKey === "membership_expired" ? "expired_on" : "date"]: expiryDate,
+        contact_gym_name: ctx.organization.name,
+      };
       return {
         organization_id: ctx.organization.id,
         member_id: candidate.memberId,
@@ -287,7 +281,7 @@ export type BulkBatchResult = BulkBatchProgress | { error: string };
 const BATCH_SIZE: Record<Channel, number> = { sms: 8, whatsapp: 4 };
 // Deliberately under sendWhatsAppMessage's own internal 30/minute-per-org
 // limiter, so a bulk run backs off before individual sends start failing on
-// it — the recipient just stays 'pending' for the next poll to pick up
+// it â€” the recipient just stays 'pending' for the next poll to pick up
 // (req 6's "avoid API rate-limit problems", not "fail fast and move on").
 const RATE_LIMIT: Record<Channel, { limit: number; windowMs: number }> = {
   whatsapp: { limit: 20, windowMs: 60_000 },
@@ -360,14 +354,14 @@ export async function processBulkCommunicationBatch(runId: string): Promise<Bulk
     for (const [index, recipient] of claimed.entries()) {
       const allowed = await checkRateLimit(`bulk-comm:send:${run.channel}:${run.organization_id}`, budget.limit, budget.windowMs);
       if (!allowed) {
-        // Back off rather than burn the attempt as a failure — release this
+        // Back off rather than burn the attempt as a failure â€” release this
         // recipient AND every one after it in the batch, so the next poll (a
         // few seconds later) resumes them.
         //
         // Releasing the whole remainder is the fix for a real stall: before
         // migration 0072 only `recipient` went back to 'pending' and the rest
         // of the claim stayed 'sending' with nothing left to send it, which
-        // `summarize` counts as outstanding forever — so the run could never
+        // `summarize` counts as outstanding forever â€” so the run could never
         // reach `done`. The stale-claim window in the claim function would now
         // recover them eventually; this makes it seconds instead of minutes.
         await releaseClaims(
@@ -386,7 +380,7 @@ export async function processBulkCommunicationBatch(runId: string): Promise<Bulk
         planName: sub?.plan_name_snapshot ?? "",
       };
 
-      const outcome = await sendOne(run.channel, run.category, run.organization_id, recipient.member_id, recipient.phone_e164, vars);
+      const outcome = await sendReminderSms(run.category, recipient.phone_e164, vars);
 
       await supabase
         .from("bulk_communication_recipients")
@@ -416,7 +410,7 @@ type ClaimedRecipient = {
 /**
  * Claims at most `limit` still-pending recipients of this run.
  *
- * **This cannot be a PostgREST UPDATE with a `limit`** — PostgREST ignores
+ * **This cannot be a PostgREST UPDATE with a `limit`** â€” PostgREST ignores
  * `limit` on an UPDATE (measured on this project; see migration 0063's header
  * and 0072's). The old code did exactly that, so the first poll of a run
  * bigger than one batch flipped EVERY recipient to 'sending' while handing
@@ -443,7 +437,7 @@ async function claimBatch(
   // `status = 'pending'`, so a second concurrent poll that picked the same ids
   // updates zero rows and sends nothing rather than double-sending. Racier
   // than SKIP LOCKED (it can come back empty-handed under contention) but
-  // never wrong, and still bounded — which the old single-statement claim
+  // never wrong, and still bounded â€” which the old single-statement claim
   // was not.
   const { data: candidates, error: pickError } = await supabase
     .from("bulk_communication_recipients")
@@ -495,46 +489,8 @@ async function releaseClaims(
   if (updateError) console.error("releaseClaims fallback failed:", updateError.message);
 }
 
-async function sendOne(
-  channel: Channel,
-  category: BulkReminderCategory,
-  organizationId: string,
-  memberId: string,
-  phoneE164: string,
-  vars: TemplateVars,
-): Promise<{ ok: true; messageId?: string } | { ok: false; error: string }> {
-  if (channel === "whatsapp") {
-    const templateKey: WhatsAppTemplateKey =
-      category === "due" ? "membership_due" : category === "expired" ? "membership_expired" : "membership_expiry";
-    const variables = templateKey === "membership_due" ? [vars.memberName, vars.gymName] : [vars.memberName, vars.gymName, vars.expiryDate];
-
-    const result = await sendWhatsAppMessage({
-      organizationId,
-      memberId,
-      recipientPhoneE164: phoneE164,
-      template: templateKey,
-      variables,
-      // Only "expiring_soon" (membership_expiry) has a known, approved
-      // mapping on MyFitDesk's managed WABA (membership_expiry_reminder —
-      // see meta-managed-templates.ts). Ignored entirely when this org's
-      // sender resolves to its own connected WABA. "due"/"expired" have no
-      // managed-WABA mapping at all yet — a managed send for either is
-      // gracefully refused (pending template) rather than guessed at.
-      namedVariables:
-        templateKey === "membership_expiry"
-          ? { name: vars.memberName, plan_name: vars.planName, gym_name: vars.gymName, date: vars.expiryDate, contact_gym_name: vars.gymName }
-          : undefined,
-      // Was defaulting to "single" (messaging-service.ts's own default) —
-      // every bulk-reminder WhatsApp send was silently recorded under the
-      // wrong origin, corrupting the origin breakdown the schema was built
-      // to support (Message History's trigger-source filter, the Overview
-      // tab's monthly stats). Found auditing this feature for the WhatsApp
-      // module redesign; SMS sends have no such field to get wrong.
-      origin: "bulk",
-    });
-    return result.ok ? { ok: true, messageId: result.messageId } : { ok: false, error: result.error };
-  }
-
+async function sendReminderSms(category: BulkReminderCategory, phoneE164: string, vars: TemplateVars)
+  : Promise<{ ok: true; messageId?: string } | { ok: false; error: string }> {
   const templateId = smsTemplateIdFor(category);
   if (!templateId) return { ok: false, error: "SMS isn't configured for this category." };
 

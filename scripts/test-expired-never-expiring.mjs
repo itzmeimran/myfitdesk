@@ -1,4 +1,4 @@
-// An expired member must never be labelled "Expiring" — on any surface that
+// An expired member must never be labelled "Expiring" â€” on any surface that
 // shares the status resolver. Pure logic, no database.
 import assert from "node:assert/strict";
 import {
@@ -47,17 +47,17 @@ assert.deepEqual(summarizeLapsed(scenarios.renewed, today), { total: 0, last30Da
 assert.deepEqual(summarizeLapsed(scenarios.frozen, today), { total: 0, last30Days: 0 });
 
 // --- bulk reminders --------------------------------------------------------
-// Expired, no renewal: expired bucket (or "due" while inside the grace period).
-assert.equal(resolveBulkReminderTarget(scenarios["ended yesterday"], today, 0)?.category, "expired");
-assert.equal(resolveBulkReminderTarget(scenarios["ended yesterday"], today, 3)?.category, "due");
-assert.equal(resolveBulkReminderTarget(scenarios["ended today"], today, 3)?.category, "expired");
+// Renewal due covers exactly the previous calendar day.
+assert.equal(resolveBulkReminderTarget(scenarios["ended 3 days ago"], today)?.category, "expired");
+assert.equal(resolveBulkReminderTarget(scenarios["ended yesterday"], today)?.category, "due");
+assert.equal(resolveBulkReminderTarget(scenarios["ended today"], today)?.category, "expired");
 // Renewed and fine: nobody to message.
-assert.equal(resolveBulkReminderTarget(scenarios.renewed, today, 0), null);
+assert.equal(resolveBulkReminderTarget(scenarios.renewed, today), null);
 // Renewed, but the continuation itself ends soon: that member is Expiring, not
 // Expired, and the date in the message is the continuation's end.
 const renewedSoon = [term("2026-09-05", "2026-10-04"), term("2026-10-05", "2026-10-07")];
 assert.equal(deriveMemberStatus(renewedSoon, today), "Expiring");
-const target = resolveBulkReminderTarget(renewedSoon, today, 0);
+const target = resolveBulkReminderTarget(renewedSoon, today);
 assert.equal(target?.category, "expiring_soon");
 assert.equal(target?.term.end_date, "2026-10-07");
 

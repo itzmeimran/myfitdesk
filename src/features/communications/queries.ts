@@ -13,7 +13,7 @@ import { isMissingColumnError, isMissingTableError } from "@/core/db/missing-tab
 import { smsTemplateIdFor } from "@/core/sms/config";
 import { resolveWhatsAppSender } from "@/features/whatsapp/server/sender-resolution";
 import { findManagedMappingForInternalKey, isManagedTemplateSendable } from "@/features/whatsapp/meta-managed-templates";
-import { DEFAULT_BULK_MESSAGES } from "./templates";
+import { reminderTemplateKey, DEFAULT_BULK_MESSAGES } from "./templates";
 
 export type BulkCandidate = {
   memberId: string;
@@ -42,7 +42,6 @@ export async function listBulkReminderCandidates(
   organizationId: string,
   branchId: string,
   timezone: string,
-  gracePeriodDays: number,
 ): Promise<BulkCandidatesByCategory> {
   const todayIso = todayIsoInTimeZone(timezone);
   const result: BulkCandidatesByCategory = { due: [], expiring_soon: [], expired: [] };
@@ -82,7 +81,7 @@ export async function listBulkReminderCandidates(
     // is still the term in use today — resolveBulkReminderTarget follows the
     // chain, so a renewed member is neither re-messaged as expired nor sent
     // the old row's date.
-    const target = resolveBulkReminderTarget(terms, todayIso, gracePeriodDays);
+    const target = resolveBulkReminderTarget(terms, todayIso);
     if (!target) continue;
     const { term: current, category } = target;
     result[category].push({
@@ -137,6 +136,7 @@ export async function getBulkMessageTemplates(
 }
 
 export type ChannelAvailability = {
+  managedWhatsApp: boolean;
   whatsapp: Record<BulkReminderCategory, boolean>;
   sms: Record<BulkReminderCategory, boolean>;
 };
@@ -154,8 +154,9 @@ export async function getChannelAvailability(
   const whatsappAvailable = (key: "membership_due" | "membership_expiry" | "membership_expired") =>
     sender.mode === "own_waba" || (sender.mode === "managed" && isManagedTemplateSendable(findManagedMappingForInternalKey(key)));
   return {
+    managedWhatsApp: sender.mode === "managed",
     whatsapp: {
-      due: whatsappAvailable("membership_due"),
+      due: whatsappAvailable(reminderTemplateKey("due", sender.mode === "managed")),
       expiring_soon: whatsappAvailable("membership_expiry"),
       expired: whatsappAvailable("membership_expired"),
     },

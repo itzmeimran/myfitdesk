@@ -110,6 +110,7 @@ export function BroadcastWorkspace({
               counts={reminders.counts}
               availability={reminders.availability}
               templates={reminders.templates}
+              whatsappTemplates={templates}
               gymName={gymName}
               branchName={branchName}
               whatsappCredits={reminders.whatsappCredits}
