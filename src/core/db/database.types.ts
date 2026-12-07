@@ -12,6 +12,10 @@ export type ProductCategoryKey = "supplements" | "apparels" | "snacks" | "equipm
 export type Database = {
   public: {
     Tables: {
+      dashboard_list_revisions: {
+        Row: { branch_id: string; members: number; expiry: number };
+        Insert: never; Update: never; Relationships: [];
+      };
       platform_billing_operations: { Row: BillingOperation; Insert: BillingOperation; Update: Partial<BillingOperation>; Relationships: [] };
       organizations: {
         Row: {

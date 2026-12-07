@@ -2,8 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { Select } from "@/components/Select";
-import { readExpiryPage } from "../page-cache";
-import { EXPIRY_PAGE_SIZE, type ExpiryPage, type ExpirySectionConfig } from "../sections";
+import { useListRevision } from "@/features/dashboard/ListRevision";
+import { useExpiryPage } from "../page-cache";
+import { EXPIRY_PAGE_SIZE, type ExpirySectionConfig } from "../sections";
 import { ExpiryMemberRow } from "./ExpiryMemberRow";
 
 export function ExpirySection({ section, scope, branchId, gymName, focus }: {
@@ -13,8 +14,6 @@ export function ExpirySection({ section, scope, branchId, gymName, focus }: {
   const [query, setQuery] = useState({
     search: "", sort: section.id === "expired" ? "latest" : "oldest", page: 1, focus,
   });
-  const [response, setResponse] = useState<{ key: string; data: ExpiryPage | null }>();
-  const [retry, setRetry] = useState(0);
   const params = new URLSearchParams({
     branch: branchId, section: section.id, search: query.search, sort: query.sort, page: String(query.page),
   });
@@ -28,16 +27,7 @@ export function ExpirySection({ section, scope, branchId, gymName, focus }: {
     return () => clearTimeout(timer);
   }, [input, query.search]);
 
-  useEffect(() => {
-    let active = true;
-    readExpiryPage(scope, new URLSearchParams(key)).then(
-      (data) => { if (active) setResponse({ key, data }); },
-      () => { if (active) setResponse({ key, data: null }); },
-    );
-    return () => { active = false; };
-  }, [scope, key, retry]);
-
-  const data = response?.key === key ? response.data : undefined;
+  const { data, failed, retry } = useExpiryPage(JSON.stringify([scope, key]), useListRevision());
   useEffect(() => {
     if (query.focus && data?.rows.some((row) => row.subscriptionId === query.focus)) {
       document.getElementById("expiry-" + query.focus)?.scrollIntoView({ block: "center" });
@@ -68,12 +58,10 @@ export function ExpirySection({ section, scope, branchId, gymName, focus }: {
             onChange={(sort) => setQuery((q) => ({ ...q, sort, page: 1, focus: undefined }))} />
         )}
       </div>
-      {data === undefined ? (
+      {failed && <p role="alert" className="py-2 text-xs">Couldn’t refresh these members. <button className={buttonClass} onClick={retry}>Try again</button></p>}
+      {data === undefined ? (failed ? null : (
         <p role="status" className="py-4 text-center text-xs text-mute">Loading members…</p>
-      ) : data === null ? (
-        <p role="alert" className="text-center text-xs">Couldn’t load members. <button className={buttonClass}
-          onClick={() => { setResponse(undefined); setRetry((n) => n + 1); }}>Try again</button></p>
-      ) : data.total === 0 ? (
+      )) : data.total === 0 ? (
         <p role="status" className="py-5 text-center text-xs text-mute">{query.search ? "No members match your search." : section.empty}</p>
       ) : (
         <>

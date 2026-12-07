@@ -17,12 +17,14 @@ import { CancelIcon } from "@/core/ui/icons";
 export function Avatar({
   url,
   name,
+  fallbackUrl,
   size = 36,
   dark = false,
   preview = true,
   squareFallback = false,
 }: {
   url: string | null;
+  fallbackUrl?: string;
   name: string;
   size?: number;
   dark?: boolean;
@@ -56,11 +58,17 @@ export function Avatar({
 
   const style = { width: size, height: size, fontSize: Math.max(10, size * 0.32) };
 
+  const recoverPhoto = fallbackUrl ? (event: React.SyntheticEvent<HTMLImageElement>) => {
+    const img = event.currentTarget;
+    if (img.getAttribute("src") !== fallbackUrl) img.src = fallbackUrl;
+  } : undefined;
+
   if (url) {
     if (!preview) {
       return (
         <img
           src={url}
+          onError={recoverPhoto}
           alt={name}
           style={style}
           className="flex-shrink-0 rounded-full border-[1.5px] border-ink object-cover"
@@ -89,6 +97,7 @@ export function Avatar({
         >
           <img
             src={url}
+          onError={recoverPhoto}
             alt={name}
             style={style}
             className="flex-shrink-0 rounded-full border-[1.5px] border-ink object-cover"
@@ -117,6 +126,7 @@ export function Avatar({
             </button>
             <img
               src={url}
+          onError={recoverPhoto}
               alt={name}
               className="scale-in max-h-[85vh] max-w-[90vw] rounded-lg object-contain"
               onClick={(e) => e.stopPropagation()}

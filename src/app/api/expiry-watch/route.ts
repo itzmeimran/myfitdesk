@@ -1,3 +1,4 @@
+import { listScope } from "@/features/dashboard/list-revision";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
@@ -22,6 +23,8 @@ export async function GET(request: Request) {
   const { branch, section, search, sort, page, focus } = parsed.data;
   const ctx = await getSessionContext(branch);
   if (ctx.role === "trainer" || ctx.currentBranch?.id !== branch) return new Response(null, { status: 403 });
+  const scope = request.headers.get("x-list-scope");
+  if (scope && scope !== encodeURIComponent(listScope(ctx))) return new Response(null, { status: 403 });
   const timezone = ctx.currentBranch.timezone;
   const today = todayIsoInTimeZone(timezone);
   const window = expirySections.find((item) => item.id === section)!;
