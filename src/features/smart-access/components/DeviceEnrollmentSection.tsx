@@ -16,6 +16,8 @@ import {
 } from "../enrollment-panel";
 import { useMemberEnrollment, type EnrollmentApi } from "../use-member-enrollment";
 
+import { K90FingerprintBackup } from "./K90FingerprintBackup";
+
 export type { EnrollmentApi };
 
 const REPLACES: Record<CredentialKey, string> = {
@@ -106,6 +108,11 @@ export function DeviceEnrollmentSection({
               <Button variant="text" size="sm" icon={RejectIcon} disabled={working} onClick={() => setConfirmRemoval(true)}>Change device ID</Button>
             ) : null}
           </div>
+        ) : null}
+
+        {canAct && device ? (
+          <K90FingerprintBackup key={device.id} memberId={memberId} deviceId={device.id}
+            online={device.online} enrolledAt={selectedPanel.credentials.fingerprint.enrolledAt} />
         ) : null}
 
         {selectedPanel.access ? (

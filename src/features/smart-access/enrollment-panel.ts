@@ -26,7 +26,20 @@ export type PanelDevice = {
   branchName: string;
   sameBranch: boolean;
   online: boolean;
+  supportedCredentials?: readonly CredentialKey[];
+  remoteCardEnrollment?: boolean;
 };
+
+export const CREDENTIAL_KEYS = ["face", "fingerprint", "card"] as const;
+
+export function deviceCredentials(device?: PanelDevice | null): readonly CredentialKey[] {
+  return device?.supportedCredentials ?? CREDENTIAL_KEYS;
+}
+
+export function canEnrollCredential(device: PanelDevice | null, credential: CredentialKey): boolean {
+  return Boolean(device && deviceCredentials(device).includes(credential) &&
+    (credential !== "card" || device.remoteCardEnrollment !== false));
+}
 
 export type OutstandingCommand = {
   id: string;

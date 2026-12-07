@@ -10,6 +10,7 @@ import { ICON_SIZE } from "@/core/ui/icon-size";
 import { BackIcon } from "@/core/ui/icons";
 import { getMemberById } from "@/features/members/queries";
 import { EnrollmentFlow } from "@/features/smart-access/components/EnrollmentFlow";
+import { STEP_ORDER } from "@/features/smart-access/enrollment-flow";
 import { getMemberEnrollmentPanel, getSmartAccessState } from "@/features/smart-access/queries";
 import { listSubscriptionsForMember } from "@/features/subscriptions/queries";
 
@@ -23,10 +24,11 @@ export default async function EnrollMemberPage({
   searchParams,
 }: {
   params: Promise<{ memberId: string }>;
-  searchParams: Promise<{ branch?: string }>;
+  searchParams: Promise<{ branch?: string; device?: string; credential?: string }>;
 }) {
   const { memberId } = await params;
-  const ctx = await getSessionContext(resolveBranchParam(await searchParams));
+  const query = await searchParams;
+  const ctx = await getSessionContext(resolveBranchParam(query));
   if (!ctx.currentBranch) notFound();
 
   // One round trip's worth of waiting, not four in a row: none of these needs another's result.
@@ -58,6 +60,8 @@ export default async function EnrollMemberPage({
 
   const todayIso = todayIsoInTimeZone(ctx.currentBranch.timezone);
   const hasMembership = pickCurrentTerm(subscriptions, todayIso) !== null;
+  const initialDeviceId = panel.devices.find((device) => device.id === query.device)?.id;
+  const initialCredential = initialDeviceId ? STEP_ORDER.find((key) => key === query.credential) : undefined;
 
   return (
     <div className="flex flex-col gap-4 px-4 py-5 md:px-8 md:py-8">
@@ -75,10 +79,13 @@ export default async function EnrollMemberPage({
         <p className="text-[12px] text-mute">Set up face or fingerprint on the door device.</p>
       </div>
       <EnrollmentFlow
+        key={`${member.id}:${initialDeviceId ?? ""}:${initialCredential ?? ""}`}
         memberId={member.id}
         memberName={memberName}
         memberCode={member.member_code}
         initial={panel}
+        initialDeviceId={initialDeviceId}
+        initialCredential={initialCredential}
         canAct={ctx.role !== "trainer"}
         timeZone={ctx.currentBranch.timezone}
         branchSuffix={branchSuffix}

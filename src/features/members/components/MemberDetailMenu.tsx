@@ -2,9 +2,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { useFormStatus } from "react-dom";
+import { FreezeMenuItem } from "./FreezeMenuItem";
 import { freezeSubscription, unfreezeSubscription } from "@/features/subscriptions/actions";
-import { MoreIcon, EditIcon, CardIcon, ArchiveIcon, RestoreIcon, RemoveMemberIcon } from "@/core/ui/icons";
+import { MoreIcon, EditIcon, CardIcon, RemoveMemberIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
 import { IdCardViewer } from "@/components/IdCardViewer";
 import { EditMemberSheet, type EditMemberEnrollment } from "./EditMemberSheet";
@@ -51,7 +51,7 @@ export function MemberDetailMenu({
   canManageMember,
   currentSubscriptionId,
   currentSubscriptionStatus,
-  isExpired,
+  subscriptionEndsOn,
   defaultOpenEdit = false,
 }: {
   memberId: string;
@@ -81,10 +81,7 @@ export function MemberDetailMenu({
   canManageMember: boolean;
   currentSubscriptionId: string | null;
   currentSubscriptionStatus: string | null;
-  /** Whether the member's current term has already lapsed (derived
-   * "Expired" status) — a term this stale can't be frozen, so the item is
-   * shown disabled with a tooltip instead of hidden outright. */
-  isExpired: boolean;
+  subscriptionEndsOn: string | null;
   /** Opens straight to the Edit sheet — the Members list's row menu links
    * here with `?edit=1`, same as before this menu existed. */
   defaultOpenEdit?: boolean;
@@ -142,7 +139,6 @@ export function MemberDetailMenu({
 
   const canFreeze = canManageMember && Boolean(currentSubscriptionId);
   const frozen = currentSubscriptionStatus === "frozen";
-  const freezeDisabled = canFreeze && !frozen && isExpired;
 
   const hasAnyItem = canManageMember || Boolean(idCardDisplayUrl);
   if (!hasAnyItem) return null;
@@ -207,28 +203,10 @@ export function MemberDetailMenu({
               ) : null}
 
               {canFreeze ? (
-                frozen ? (
-                  <form action={unfreezeSubscription} role="none">
-                    <input type="hidden" name="subscriptionId" value={currentSubscriptionId ?? ""} />
-                    <FreezeMenuItem frozen />
-                  </form>
-                ) : freezeDisabled ? (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled
-                    title="Only active memberships can be frozen."
-                    className={ITEM_CLASS}
-                  >
-                    <ArchiveIcon size={ICON_SIZE.button} aria-hidden />
-                    Freeze membership
-                  </button>
-                ) : (
-                  <form action={freezeSubscription} role="none">
-                    <input type="hidden" name="subscriptionId" value={currentSubscriptionId ?? ""} />
-                    <FreezeMenuItem frozen={false} />
-                  </form>
-                )
+                <form action={frozen ? unfreezeSubscription : freezeSubscription} role="none">
+                  <input type="hidden" name="subscriptionId" value={currentSubscriptionId ?? ""} />
+                  <FreezeMenuItem status={currentSubscriptionStatus} endsOn={subscriptionEndsOn} className={ITEM_CLASS} />
+                </form>
               ) : null}
 
               {canManageMember ? (
@@ -289,18 +267,5 @@ export function MemberDetailMenu({
         <IdCardViewer url={idCardDisplayUrl} isPdf={idCardIsPdf} open={idOpen} onOpenChange={setIdOpen} />
       ) : null}
     </div>
-  );
-}
-
-/** Left-aligned to match the other menu rows — see `MemberRowMenu`'s own
- * identical `FreezeMenuItem`, which this mirrors, for why `useFormStatus`
- * is read directly here instead of `SubmitButton`. */
-function FreezeMenuItem({ frozen }: { frozen: boolean }) {
-  const { pending } = useFormStatus();
-  return (
-    <button type="submit" disabled={pending} className={ITEM_CLASS}>
-      {frozen ? <RestoreIcon size={ICON_SIZE.button} aria-hidden /> : <ArchiveIcon size={ICON_SIZE.button} aria-hidden />}
-      {pending ? (frozen ? "Unfreezing…" : "Freezing…") : frozen ? "Unfreeze membership" : "Freeze membership"}
-    </button>
   );
 }

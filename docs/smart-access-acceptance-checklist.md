@@ -65,3 +65,7 @@ Dev device: `NYU7252101091` (`ZAM70-NF24HA-Ver3.3.11`). Record the member/device
 - Keep test members isolated. Device "Verified" results do not close door-entry or unlock cases while this test terminal has no connected lock. A physical access result is required for every door-entry item, including offline and midnight boundaries.
 - **Speed (item 3):** owner reports date updates reach the terminal but slowly. Earlier measurements were 3.7 s (expired renewal) and 7.3 s (early renewal, waited for a user read); the renewal-screen warm-up is code-only and unmeasured. Reducing this is a follow-up.
 - **Historical archive defect observation (28 Oct; superseded for current status on 21 Nov):** members archived on dev (for example GS80037A) were observed holding old terminal dates while delete commands stayed queued. On 21 Nov the owner confirmed archived-member entry is now blocked. Keep the older observation as evidence, but do not reopen item 6 unless a new archived member is physically admitted; enrollment-ID replacement and pending-enrollment deletion remain separate open cases.
+
+## Titans Arena K90 Pro lifecycle acceptance
+
+On 27 Nov 2026 the owner reported that the K90 Pro passed the physical lifecycle checks for freeze/unfreeze, archive/restore, and expiry/renewal, including the final-day IST expiry boundary and fingerprint recovery without a fresh enrollment. The member PIN, scan timestamps, and device acknowledgments were not provided with the report. This result applies to the tested K90 Pro configuration.

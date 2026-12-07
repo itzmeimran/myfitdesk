@@ -337,6 +337,7 @@ export default async function MembersPage({
                   canManage={canManageMembers}
                   subscriptionId={m.subscriptionId}
                   subscriptionStatus={m.subscriptionStatus}
+                  endsOn={m.endsOn}
                 />
               </div>
             ))}

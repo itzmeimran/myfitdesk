@@ -2737,6 +2737,12 @@ export type Database = {
         Returns: { device_id: string; device_label: string; device_serial: string; enrollment_id: string; first_seen_at: string }[];
       };
       cancel_biometric_command: { Args: { p_command_id: string }; Returns: undefined };
+      list_member_device_enrollment_options: {
+        Args: { p_member_id: string };
+        Returns: { id: string; label: string; branch_name: string; same_branch: boolean; online: boolean;
+          supports_face: boolean | null; supports_fingerprint: boolean | null; supports_card: boolean | null;
+          remote_card_enrollment: boolean }[];
+      };
       list_member_devices: {
         Args: { p_member_id: string };
         Returns: { id: string; label: string; branch_name: string; same_branch: boolean; online: boolean }[];

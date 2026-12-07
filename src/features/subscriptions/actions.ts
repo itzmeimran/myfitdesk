@@ -7,7 +7,7 @@ import { assertBillingWriteAccess, billingWriteError } from "@/core/auth/billing
 import { createClient } from "@/core/db/server-client";
 import { sellMembershipCore, type SupersededTerm } from "@/features/subscriptions/sell-membership-core";
 import { addDaysToIsoDate } from "@/core/dates/add-days";
-import { daysBetweenIso, todayIsoInTimeZone } from "@/core/membership/status";
+import { daysBetweenIso, todayIsoDate } from "@/core/membership/status";
 import { MAX, RANGE, lineField, moneyInputField } from "@/core/validation/limits";
 import { cancelBlocker, cancelOpenTerm, loadTermFunding } from "@/features/subscriptions/term-funding";
 import { changeTermDatesCore } from "@/features/subscriptions/term-dates";
@@ -132,20 +132,14 @@ export async function freezeSubscription(formData: FormData): Promise<void> {
   }
 
   const supabase = await createClient();
-  // The gym's own date, not the server's UTC one (audit M-7). frozen_at is
-  // subtracted from "today" on unfreeze to give paused days back, so a UTC
-  // date here shifts the credit by a day for every Asia/Kolkata gym between
-  // midnight and 05:30 — the same bug class P0.1 removed from the tiles and
-  // M-11 removed from the reminders cron.
-  const freezeToday = todayIsoInTimeZone(
-    ctx.currentBranch?.timezone ?? ctx.organization.default_timezone,
-  );
+  const freezeToday = todayIsoDate();
   const { error } = await supabase
     .from("member_subscriptions")
     .update({ status: "frozen", frozen_at: freezeToday })
     .eq("organization_id", ctx.organization.id)
     .eq("id", parsed.subscriptionId)
-    .eq("status", "active");
+    .eq("status", "active")
+    .gte("end_date", freezeToday);
 
   if (error) {
     throw new Error(`Couldn't freeze this membership: ${error.message}`);
@@ -189,9 +183,7 @@ export async function unfreezeSubscription(formData: FormData): Promise<void> {
 
   // Same timezone as the freeze above wrote, so the two cannot disagree
   // about how many days were actually paused.
-  const unfreezeToday = todayIsoInTimeZone(
-    ctx.currentBranch?.timezone ?? ctx.organization.default_timezone,
-  );
+  const unfreezeToday = todayIsoDate();
   const daysFrozen = sub.frozen_at ? Math.max(0, daysBetweenIso(sub.frozen_at, unfreezeToday)) : 0;
   const newEndDate = addDaysToIsoDate(sub.end_date, daysFrozen);
 

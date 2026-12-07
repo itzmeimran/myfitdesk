@@ -19,7 +19,9 @@ import {
   AUTO_RETRY_MAX,
   AUTO_RETRY_MS,
   DEVICE_OFFLINE_MESSAGE,
+  canEnrollCredential,
   credentialView,
+  deviceCredentials,
   needsPolling,
   panelForDevice,
   pickDevice,
@@ -98,6 +100,7 @@ const QUEUED_VIEW: CredentialView = {
 export function useMemberEnrollment({
   memberId,
   initial,
+  initialDeviceId,
   canAct,
   timeZone,
   autoRequest = [],
@@ -106,6 +109,7 @@ export function useMemberEnrollment({
 }: {
   memberId: string;
   initial: EnrollmentPanelData;
+  initialDeviceId?: string;
   /** False for a trainer: they can see where enrollment stands, not change it. */
   canAct: boolean;
   timeZone: string;
@@ -115,7 +119,7 @@ export function useMemberEnrollment({
   notify?: EnrollmentNotify;
 }) {
   const [panel, setPanel] = useState(initial);
-  const [deviceId, setDeviceId] = useState<string | null>(null);
+  const [deviceId, setDeviceId] = useState<string | null>(initialDeviceId ?? null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(autoRequest.length > 0 ? "Reading the users on the device first. This starts by itself." : null);
   const [waiting, setWaiting] = useState<CredentialKey[]>(autoRequest);
@@ -129,6 +133,7 @@ export function useMemberEnrollment({
   const refreshAgain = useRef(false);
 
   const device = pickDevice(panel.devices, deviceId);
+  const supported = STEP_ORDER.filter((key) => deviceCredentials(device).includes(key));
   const selectedPanel = panelForDevice(panel, device?.id ?? null);
   const hasId = Boolean(selectedPanel.enrollmentId);
   const removalPending = Boolean(selectedPanel.removalPending);
@@ -324,9 +329,10 @@ export function useMemberEnrollment({
   // While something is waiting on the device's users being read, try the first one again every few
   // seconds, a limited number of times.
   const deviceIdForRetry = device?.id ?? null;
+  const retryCredential = waiting.find((key) => canEnrollCredential(device, key));
   useEffect(() => {
-    if (waiting.length === 0 || !deviceIdForRetry) return;
-    const credential = waiting[0];
+    if (!retryCredential || !deviceIdForRetry) return;
+    const credential = retryCredential;
     const timer = setTimeout(async () => {
       let stillReading = false;
       try {
@@ -347,10 +353,10 @@ export function useMemberEnrollment({
       }
     }, AUTO_RETRY_MS);
     return () => clearTimeout(timer);
-  }, [waiting, attempt, deviceIdForRetry, api, memberId, settle]);
+  }, [retryCredential, attempt, deviceIdForRetry, api, memberId, settle]);
 
   const enroll = (credential: CredentialKey) => {
-    if (!device || !requireOnline()) return;
+    if (!device || !canEnrollCredential(device, credential) || !requireOnline()) return;
     setError(null);
     setAttempt(0);
     startWork(async () => {
@@ -366,11 +372,12 @@ export function useMemberEnrollment({
 
   /** Ask the device for several credentials one after another; it works through them in order. */
   const enrollMany = (credentials: readonly CredentialKey[], onSettled?: () => void) => {
-    if (!device || credentials.length === 0 || !requireOnline()) return;
+    const supportedRequests = credentials.filter((key) => canEnrollCredential(device, key));
+    if (!device || supportedRequests.length === 0 || !requireOnline()) return;
     setError(null);
     setAttempt(0);
     startWork(async () => {
-      for (const credential of credentials) {
+      for (const credential of supportedRequests) {
         try {
           settle(credential, await api.request(memberId, credential, device.id), device.id);
         } catch {
@@ -458,21 +465,25 @@ export function useMemberEnrollment({
   };
 
   const readingView = hasId ? { ...READING_VIEW, detail: "Checking device users" } : READING_VIEW;
-  const credentialViews = STEP_ORDER.map((key) => ({
+  const credentialViews = supported.map((key) => ({
     key,
+    canEnroll: canEnrollCredential(device, key),
     view: waiting.includes(key)
       ? readingView
       : localQueued.some((item) => item.deviceId === device?.id && item.credential === key)
         ? QUEUED_VIEW
       : credentialView(key, selectedPanel.credentials[key], {
-          canAct: canAct && Boolean(device) && !removalPending,
+          canAct: canAct && canEnrollCredential(device, key) && !removalPending,
           timeZone,
           commands: selectedPanel.commands,
           now: new Date(clock),
         }),
   }));
   const noDevice = panel.devices.length === 0;
-  const deviceOptions = panel.devices.map((d) => ({ value: d.id, label: `${d.label} (${d.branchName})` }));
+  const deviceOptions = panel.devices.map((d) => ({
+    value: d.id,
+    label: `${d.label} (${d.branchName})${d.online ? "" : " · Not responding"}`,
+  }));
 
   return {
     panel, device, selectedPanel, hasId, removalPending, credentialViews, noDevice, deviceOptions,

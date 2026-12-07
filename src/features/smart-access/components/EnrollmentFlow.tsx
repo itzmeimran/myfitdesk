@@ -21,9 +21,8 @@ import {
   WarningIcon,
 } from "@/core/ui/icons";
 import type { IconType } from "@/core/ui/icons";
-import { CREDENTIAL_NAME, panelForDevice, pickDevice, type CredentialKey, type EnrollmentPanelData } from "../enrollment-panel";
+import { CREDENTIAL_NAME, canEnrollCredential, panelForDevice, pickDevice, type CredentialKey, type EnrollmentPanelData } from "../enrollment-panel";
 import {
-  STEP_ORDER,
   defaultSelection,
   initialTracked,
   outcomeText,
@@ -111,6 +110,8 @@ export function EnrollmentFlow({
   memberName,
   memberCode,
   initial,
+  initialDeviceId,
+  initialCredential,
   canAct,
   timeZone,
   branchSuffix,
@@ -121,6 +122,8 @@ export function EnrollmentFlow({
   memberName: string;
   memberCode: string;
   initial: EnrollmentPanelData;
+  initialDeviceId?: string;
+  initialCredential?: CredentialKey;
   /** False for a trainer: they can see where enrollment stands, not change it. */
   canAct: boolean;
   timeZone: string;
@@ -139,33 +142,35 @@ export function EnrollmentFlow({
     [toast],
   );
   const firstName = memberName.split(/\s+/)[0] || "them";
-  const enrollment = useMemberEnrollment({ memberId, initial, canAct, timeZone, api, notify });
+  const enrollment = useMemberEnrollment({ memberId, initial, initialDeviceId, canAct, timeZone, api, notify });
   const { device, selectedPanel, credentialViews, waiting, working, error, notice, noDevice, deviceOptions } = enrollment;
 
-  // First render, before anyone picks a device: the device the hook will choose.
-  const [tracked, setTracked] = useState<CredentialKey[]>(() => initialTracked(firstCredentials(initial)));
-  const [selected, setSelected] = useState<CredentialKey[]>(defaultSelection);
+  // Direct re-enrollment links open the method chooser, including its device picker.
+  const [tracked, setTracked] = useState<CredentialKey[]>(() =>
+    initialCredential ? [] : initialTracked(firstCredentials(initial, initialDeviceId)));
+  const [selected, setSelected] = useState<CredentialKey[]>(() => initialCredential ? [initialCredential] : defaultSelection());
   const [skipped, setSkipped] = useState<CredentialKey[]>([]);
   const [starting, setStarting] = useState<CredentialKey[]>([]);
 
-  const viewOf = (key: CredentialKey) => credentialViews.find((c) => c.key === key)!.view;
+  const selectedKeys = credentialViews.filter(({ key, view, canEnroll }) =>
+    canEnroll && selected.includes(key) && view.action).map(({ key }) => key);
   const connected = Boolean(device?.online);
-  const startDisabled = !canAct || !device || !hasMembership || selected.length === 0 || working;
+  const startDisabled = !canAct || !device || !hasMembership || selectedKeys.length === 0 || working;
 
   const memberHref = `/dashboard/members/${memberId}${branchSuffix}`;
   const addHref = `/dashboard/members/new${branchSuffix}`;
 
   const start = () => {
-    const keys = STEP_ORDER.filter((k) => selected.includes(k));
-    if (keys.length === 0 || !enrollment.requireOnline()) return;
+    const keys = selectedKeys;
+    if (!device || keys.length === 0 || !enrollment.requireOnline()) return;
+    enrollment.selectDevice(device.id);
     setTracked(keys);
     setSkipped([]);
     setStarting(keys);
     enrollment.enrollMany(keys, () => setStarting([]));
   };
 
-  const steps = STEP_ORDER.filter((k) => tracked.includes(k)).map((key) => {
-    const view = viewOf(key);
+  const steps = credentialViews.filter(({ key }) => tracked.includes(key)).map(({ key, view }) => {
     const status = stepStatus({
       view,
       credentialStatus: selectedPanel.credentials[key].status,
@@ -177,6 +182,7 @@ export function EnrollmentFlow({
   });
   const summary = summarize(steps.map((s) => s.status));
   const outcome = outcomeText(firstName, steps);
+  const errorStep = steps.length === 1 && steps[0].status === "stopped" ? steps[0].key : null;
 
   const skip = (key: CredentialKey, commandId: string | null) => {
     if (commandId) enrollment.cancelMany([commandId], () => setSkipped((prev) => [...prev, key]));
@@ -192,6 +198,26 @@ export function EnrollmentFlow({
     }
     enrollment.cancelMany(waitingIds, () => router.push(memberHref));
   };
+
+  const devicePicker = canAct && deviceOptions.length > 1 ? (
+    <div className="flex flex-col gap-1.5 border-[1.5px] border-line bg-paper px-4 py-3 sm:px-6">
+      <span className="text-[11px] font-bold text-mute">Enroll on</span>
+      <Select
+        options={deviceOptions}
+        value={device?.id ?? ""}
+        disabled={working || summary.running}
+        onChange={(id) => {
+          if (id === device?.id) return;
+          enrollment.selectDevice(id);
+          const credentials = panelForDevice(enrollment.panel, id).credentials;
+          setTracked(initialTracked(credentials));
+          setSkipped([]);
+          setSelected(initialCredential ? [initialCredential] : defaultSelection());
+        }}
+        aria-label="Device to enroll on"
+      />
+    </div>
+  ) : null;
 
   const deviceStrip = (
     <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 bg-ink px-4 py-3 text-paper">
@@ -232,7 +258,7 @@ export function EnrollmentFlow({
           {notice}
         </p>
       ) : null}
-      {error ? (
+      {error && !errorStep ? (
         <p role="alert" className="border-[1.5px] border-accent bg-accent/8 px-3 py-2 text-[12px] font-medium text-accent">
           {error}
         </p>
@@ -241,10 +267,11 @@ export function EnrollmentFlow({
   );
 
   // ------------------------------------------------------------------ pick
-  if (tracked.length === 0) {
+  if (steps.length === 0) {
     return (
       <div className="mx-auto flex w-full max-w-[760px] flex-col gap-3.5">
         {deviceStrip}
+        {devicePicker}
         <section className="flex flex-col gap-4 border-[1.5px] border-line bg-paper px-4 py-5 sm:px-6">
           <div className="flex flex-col gap-1.5">
             <h2 className="font-display text-[18px] tracking-[-0.02em] text-ink">Device enrollment</h2>
@@ -259,21 +286,19 @@ export function EnrollmentFlow({
             </p>
           ) : null}
 
-          {canAct && deviceOptions.length > 1 ? (
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-bold text-mute">Enroll on</span>
-              <Select options={deviceOptions} value={device?.id ?? ""} onChange={enrollment.selectDevice} aria-label="Device to enroll on" />
-            </div>
+          {initialCredential && device && !canEnrollCredential(device, initialCredential) ? (
+            <p className="text-[12px] text-mute">
+              {CREDENTIAL_NAME[initialCredential]} enrollment from MyFitDesk is unavailable on {device.label}.
+            </p>
           ) : null}
 
           {/* Edge to edge inside the card, so a selected row's tint has no gaps and the content keeps the card's own side padding. */}
           <ul className="-mx-4 flex flex-col divide-y divide-line border-y border-line sm:-mx-6">
-            {STEP_ORDER.map((key) => {
-              const view = viewOf(key);
+            {credentialViews.map(({ key, view, canEnroll }) => {
               const Icon = ICON[key];
-              const on = selected.includes(key);
+              const on = selectedKeys.includes(key);
               const enrolled = view.tone === "ok";
-              const selectable = canAct && Boolean(device) && view.tone !== "busy";
+              const selectable = canAct && canEnroll && Boolean(view.action) && view.tone !== "busy";
               return (
                 <li key={key}>
                   <button
@@ -297,10 +322,10 @@ export function EnrollmentFlow({
                         {enrolled ? <SingleCheckIcon size={14} aria-hidden /> : null}
                         {view.headline}
                       </span>
-                      <span className={`flex items-center gap-1.5 border-[1.5px] px-2 py-0.5 text-[11px] ${on ? "border-accent bg-accent text-white" : "border-line text-ink"}`}>
+                      {canEnroll ? <span className={`flex items-center gap-1.5 border-[1.5px] px-2 py-0.5 text-[11px] ${on ? "border-accent bg-accent text-white" : "border-line text-ink"}`}>
                         {on ? <SingleCheckIcon size={12} aria-hidden /> : null}
                         {on ? (enrolled ? "Re-enroll" : "Selected") : enrolled ? "Re-enroll?" : "Select"}
-                      </span>
+                      </span> : null}
                     </span>
                   </button>
                 </li>
@@ -308,11 +333,11 @@ export function EnrollmentFlow({
             })}
           </ul>
 
-          {canAct && device && hasMembership && selected.length === 0 ? (
+          {canAct && device && hasMembership && selectedKeys.length === 0 ? (
             <p className="text-[12px] text-mute">Select at least one method to start.</p>
           ) : null}
 
-          {selected.some((k) => viewOf(k).tone === "ok") ? (
+          {credentialViews.some(({ key, view }) => selectedKeys.includes(key) && view.tone === "ok") ? (
             <p className="flex gap-2 text-[12px] leading-relaxed text-mute">
               <InfoIcon size={15} aria-hidden className="mt-0.5 flex-shrink-0" />
               Enrolling again replaces what the device holds for {firstName}, who will need to be at the device.
@@ -324,8 +349,8 @@ export function EnrollmentFlow({
           <div className="flex flex-col-reverse gap-2 border-t border-line pt-4 sm:flex-row sm:items-center sm:justify-between">
             <Button variant="text" icon={MembersIcon} href={memberHref}>View member</Button>
             <Button variant="primary" icon={AddIcon} disabled={startDisabled} pending={working} pendingLabel="Sending…" onClick={start}>
-              {selected.length > 0
-                ? `Start enrollment · ${STEP_ORDER.filter((k) => selected.includes(k)).map((k) => CREDENTIAL_NAME[k].toLowerCase()).join(" + ")}`
+              {selectedKeys.length > 0
+                ? `Start enrollment · ${selectedKeys.map((k) => CREDENTIAL_NAME[k].toLowerCase()).join(" + ")}`
                 : "Start enrollment"}
             </Button>
           </div>
@@ -341,6 +366,7 @@ export function EnrollmentFlow({
   return (
     <div className="mx-auto flex w-full max-w-[860px] flex-col gap-3.5">
       {deviceStrip}
+      {devicePicker}
 
       <section className="flex flex-col border-[1.5px] border-line bg-paper">
         {summary.finished ? (
@@ -443,7 +469,9 @@ export function EnrollmentFlow({
                     <div className="enroll-in mt-2.5 flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-[1.5px] border-accent bg-accent/8 px-4 py-3.5">
                       <p className="flex min-w-0 flex-1 basis-[240px] gap-2.5 text-[12.5px] leading-relaxed text-ink">
                         <WarningIcon size={17} aria-hidden className="mt-0.5 flex-shrink-0 text-accent" />
-                        {status === "stopped" ? "This was not started, or was withdrawn before the device collected it." : (view.detail ?? "The device did not finish this.")}
+                        {status === "stopped"
+                          ? (errorStep === key && error ? <span role="alert">{error}</span> : "No enrollment request is waiting for this method.")
+                          : (view.detail ?? "The device did not finish this.")}
                       </p>
                       <div className="flex flex-wrap gap-2">
                         <Button variant="secondary" size="sm" icon={NextIcon} disabled={working} onClick={() => skip(key, view.cancelCommandId)}>
@@ -504,6 +532,6 @@ export function EnrollmentFlow({
 }
 
 /** The credential state on the device the screen opens with. */
-function firstCredentials(panel: EnrollmentPanelData) {
-  return panelForDevice(panel, pickDevice(panel.devices, null)?.id ?? null).credentials;
+function firstCredentials(panel: EnrollmentPanelData, initialDeviceId?: string) {
+  return panelForDevice(panel, pickDevice(panel.devices, initialDeviceId ?? null)?.id ?? null).credentials;
 }
