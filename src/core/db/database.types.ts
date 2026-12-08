@@ -2633,6 +2633,22 @@ export type Database = {
     // empty — omitting them silently collapses every row type to `never`.
     Views: Record<string, never>;
     Functions: {
+      owner_email_status: {
+        Args: { p_org: string }
+        Returns: { invitationId: string; email: string; verified: boolean } | null
+      }
+      issue_owner_email_code: {
+        Args: { p_invitation: string; p_email: string; p_code: string; p_nonce: string }
+        Returns: string
+      }
+      cancel_owner_email_code: {
+        Args: { p_invitation: string; p_nonce: string }
+        Returns: undefined
+      }
+      verify_owner_email_code: {
+        Args: { p_org: string; p_code: string }
+        Returns: boolean
+      }
       set_whatsapp_contact_preference: {
         Args: {
           p_organization_id: string;

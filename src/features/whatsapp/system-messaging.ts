@@ -190,7 +190,7 @@ export async function sendMemberInvitation(input: InvitationValues & { to: strin
   });
 }
 
-export async function sendLoginOtp(input: { to: string; code: string }) {
+export async function sendLoginOtp(input: { to: string; code: string; callbackId?: string }) {
   const sender = requireManagedSender();
   // Webhook subscription is observability setup, not a prerequisite for an
   // outbound authentication message. Keeping it out of this critical path
@@ -204,5 +204,6 @@ export async function sendLoginOtp(input: { to: string; code: string }) {
     templateName: template.name,
     languageCode: template.language,
     code: input.code,
+    callbackId: input.callbackId,
   });
 }

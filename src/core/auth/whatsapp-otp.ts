@@ -4,6 +4,7 @@ import { createServiceClient } from "@/core/db/service-client";
 import { createClient } from "@/core/db/server-client";
 import { serverEnv } from "@/core/config/server";
 import { checkRateLimit } from "@/core/rate-limit";
+import { ensureOwnerPhoneIdentity } from "./owner-phone-invitation";
 import { sendLoginOtp } from "@/features/whatsapp/system-messaging";
 import { MetaGraphError } from "@/features/whatsapp/server/graph-client";
 
@@ -36,7 +37,7 @@ function safeHashMatch(expected: string, actual: string): boolean {
 export async function issueWhatsAppOtp(
   phone: string,
   clientAddress: string,
-  options: { reportDeliveryFailure?: boolean } = {},
+  options: { reportDeliveryFailure?: boolean; ownerAttempt?: { id: string; userId: string } } = {},
 ): Promise<"accepted" | "rate_limited" | "unavailable"> {
   const phoneKey = rateKey(phone);
   const ipKey = rateKey(clientAddress || "unknown");
@@ -48,21 +49,43 @@ export async function issueWhatsAppOtp(
   if (limits.some((allowed) => !allowed)) return "rate_limited";
 
   const service = createServiceClient();
-  const { data: memberships, error: membershipError } = await service
-    .from("staff_memberships")
-    .select("user_id")
-    .eq("phone_e164", phone)
-    .in("access_status", ["invite_pending", "active"])
-    .is("deletion_requested_at", null);
+  const [memberships, invitations] = await Promise.all([
+    service.from("staff_memberships")
+      .select("user_id")
+      .eq("phone_e164", phone)
+      .in("access_status", ["invite_pending", "active"])
+      .is("deletion_requested_at", null),
+    service.from("staff_invitations")
+      .select("id,organization_id,email,invited_first_name,invited_last_name,phone_auth_user_id")
+      .eq("invited_phone", phone)
+      .eq("role", "owner")
+      .eq("invitation_channel", "whatsapp")
+      .eq("status", "pending")
+      .gt("expires_at", new Date().toISOString()),
+  ]);
 
-  if (membershipError) {
-    // Most importantly, this makes an unapplied 0089 migration visible to
-    // the UI instead of pretending a code was sent. Do not log the phone.
-    console.error("[auth] WhatsApp OTP access lookup failed", { code: membershipError.code || "unknown" });
+  const lookupError = memberships.error ?? invitations.error;
+  if (lookupError) {
+    console.error("[auth] WhatsApp OTP access lookup failed", { code: lookupError.code || "unknown" });
     return "unavailable";
   }
 
-  const userIds = [...new Set((memberships ?? []).map((row) => row.user_id))];
+  // The admin records an invitation without sending anything. Prepare the
+  // reserved internal login identity when this number first requests a code.
+  const pending = invitations.data?.[0];
+  let ownerId = pending?.phone_auth_user_id;
+  if (pending && !ownerId && !memberships.data?.length &&
+      /^owner\.[0-9a-f-]{36}@staff\.myfitdesk\.internal$/.test(pending.email)) {
+    ownerId = await ensureOwnerPhoneIdentity(pending.id, {
+      email: pending.email, first_name: pending.invited_first_name, last_name: pending.invited_last_name,
+    });
+    if (!ownerId) return "unavailable";
+  }
+  const userIds = [...new Set([
+    ...(memberships.data ?? []).map((row) => row.user_id),
+    ...(ownerId ? [ownerId] : []),
+  ])];
+  if (options.ownerAttempt && userIds[0] !== options.ownerAttempt.userId) return "unavailable";
   if (userIds.length !== 1) return options.reportDeliveryFailure ? "unavailable" : "accepted";
 
   const otp = String(randomInt(0, 1_000_000)).padStart(6, "0");
@@ -75,8 +98,21 @@ export async function issueWhatsAppOtp(
   });
   if (error) throw new Error("Couldn't issue a verification code.");
 
+  let attemptId = options.ownerAttempt?.id;
+  if (pending && !attemptId) {
+    const { data: attempt, error: logError } = await service.from("whatsapp_messages").insert({
+      organization_id: pending.organization_id, phone_number_e164: phone,
+      direction: "outbound", message_type: "template", template_name: "login_otp",
+      category: "authentication", recipient_role: "owner", sender_mode: "managed",
+      status: "processing", locked_at: null, credits_used: 0, attempts: 1,
+    }).select("id").single();
+    if (logError) console.error("[auth] Owner login attempt log failed", { code: logError.code });
+    attemptId = attempt?.id;
+  }
+
+  let metaMessageId: string;
   try {
-    await sendLoginOtp({ to: phone, code: otp });
+    ({ metaMessageId } = await sendLoginOtp({ to: phone, code: otp, callbackId: attemptId }));
   } catch (cause) {
     // Enumeration-safe response. Consume the unsent code so it can never be
     // accepted if delivery failed after the database write.
@@ -90,12 +126,24 @@ export async function issueWhatsAppOtp(
       metaSubcode: cause instanceof MetaGraphError ? cause.errorSubcode : undefined,
       reason: cause instanceof Error ? cause.message.slice(0, 300) : undefined,
     });
+    if (attemptId) {
+      await service.from("whatsapp_messages")
+        .update({ status: "failed", error_message: "WhatsApp code delivery failed.", failed_at: new Date().toISOString() })
+        .eq("id", attemptId).eq("status", "processing");
+    }
     await service
       .from("auth_otp_codes")
       .update({ consumed_at: new Date().toISOString() })
       .eq("id", codeId!)
       .is("consumed_at", null);
-    if (options.reportDeliveryFailure) return "unavailable";
+    return options.reportDeliveryFailure ? "unavailable" : "accepted";
+  }
+  if (attemptId) {
+    // A signed webhook can arrive before the send response. Preserve its later status.
+    const { error: logError } = await service.from("whatsapp_messages")
+      .update({ status: "sent", meta_message_id: metaMessageId, sent_at: new Date().toISOString() })
+      .eq("id", attemptId).eq("status", "processing");
+    if (logError) console.error("[auth] Owner OTP acceptance log failed", { code: logError.code });
   }
   return "accepted";
 }
@@ -146,17 +194,13 @@ export async function verifyWhatsAppOtp(
   const { data: link, error: linkError } = await service.auth.admin.generateLink({ type: "magiclink", email });
   if (linkError || !link.properties.hashed_token) return false;
 
-  // Recheck access before establishing a session: a code issued earlier must
-  // not sign in someone whose access was disabled or removed since.
-  const { data: access, error: accessError } = await service
-    .from("staff_memberships")
-    .select("id")
-    .eq("user_id", row.user_id)
-    .eq("phone_e164", phone)
-    .in("access_status", ["invite_pending", "active"])
-    .is("deletion_requested_at", null)
-    .limit(1);
-  if (accessError || !access?.length) return false;
+  // After proof of phone ownership, enroll a pending owner or recheck staff
+  // access in one transaction before granting the application session.
+  const { data: hasAccess, error: accessError } = await service.rpc("complete_phone_login", {
+    p_user_id: row.user_id,
+    p_phone: phone,
+  });
+  if (accessError || !hasAccess) return false;
 
   const supabase = authClient ?? await createClient();
   const { error: sessionError } = await supabase.auth.verifyOtp({
@@ -164,13 +208,6 @@ export async function verifyWhatsAppOtp(
     type: "magiclink",
   });
   if (sessionError) return false;
-
-  await service
-    .from("staff_memberships")
-    .update({ access_status: "active", activated_at: consumedAt })
-    .eq("user_id", row.user_id)
-    .eq("phone_e164", phone)
-    .eq("access_status", "invite_pending");
 
   return true;
 }

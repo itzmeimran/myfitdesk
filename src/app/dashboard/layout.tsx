@@ -1,3 +1,4 @@
+import { OwnerEmailReminder } from "./owner-email-reminder";
 import { Suspense } from "react";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
@@ -75,7 +76,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   // unread count has timed out on a database whose notification_reads policy
   // is slow), show no badge for this render rather than failing every
   // dashboard screen; the next navigation re-reads it.
-  const [unreadNotifications, reportBadges] = await Promise.all([
+  const [unreadNotifications, reportBadges, ownerEmail] = await Promise.all([
     withTransientRetry(
       supabase,
       (client) => countUnreadNotifications(client, ctx.organization.id),
@@ -94,10 +95,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
           return ZERO_REPORT_BADGES;
         })
       : Promise.resolve(ZERO_REPORT_BADGES),
+    ctx.role === "owner" ? supabase.rpc("owner_email_status", { p_org: ctx.organization.id }) : null,
   ]);
 
   return (
     <ToastProvider>
+    {ownerEmail?.data && !ownerEmail.data.verified ? <OwnerEmailReminder email={ownerEmail.data.email} /> : null}
     {ctx.role === "owner" ? <OwnerActivityTracker organizationId={ctx.organization.id} /> : null}
     <UnreadNotificationsProvider
       organizationId={ctx.organization.id}

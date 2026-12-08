@@ -1,3 +1,4 @@
+import { OwnerEmailVerification } from "../owner-email-verification";
 import Link from "next/link";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
@@ -33,23 +34,25 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
   const org = ctx.organization;
   const supabase = await createClient();
   const ownerData = isOwner ? await withTransientRetry(supabase, async (client) => {
-    const [integration, sender, credits, owner] = await Promise.all([
+    const [ownerEmail, integration, sender, credits, owner] = await Promise.all([
+      client.rpc("owner_email_status", { p_org: org.id }),
       getWhatsAppIntegrationSummary(client, org.id),
       resolveWhatsAppSender(client, org.id).catch(() => ({ mode: "none" as const, reason: "Sending is unavailable." })),
       getWhatsAppCreditSummary(client, org.id).catch(() => null),
       client.from("staff_memberships").select("phone_e164").eq("organization_id", org.id).eq("user_id", ctx.userId).eq("role", "owner").maybeSingle(),
     ]);
     if (owner.error) throw owner.error;
-    return { status: resolveWhatsAppConnectionStatus(integration, sender), credits, ownerPhone: owner.data?.phone_e164 ?? null };
+    return { ownerEmail: ownerEmail.data, status: resolveWhatsAppConnectionStatus(integration, sender), credits, ownerPhone: owner.data?.phone_e164 ?? null };
   }, "dashboard/settings: owner data") : null;
 
   return <div className="mx-auto flex w-full max-w-[880px] flex-col px-4 pb-24 pt-5 md:px-8 md:pt-8">
     <PageHeader eyebrow="Administration" title="Settings" subtitle={ctx.currentBranch ? `${org.name} · ${ctx.currentBranch.name}` : org.name} />
     <div className="mt-6" />
     {isOwner ? <>
+      {ownerData?.ownerEmail ? <OwnerEmailVerification org={org.id} {...ownerData.ownerEmail} /> : null}
       <SettingsSection id="gym" title="Gym profile" description="Details set during onboarding are locked. Contact support if one needs correcting.">
         <GymLogoUpload gymName={org.name} logoUrl={org.logo_url} />
-        <GymProfileForm gymCode={org.gym_code} name={org.name} tagline={org.tagline ?? null} timezone={org.default_timezone} currency={org.default_currency} contactPhone={org.contact_phone} ownerLoginPhone={ownerData?.ownerPhone ?? null} contactEmail={ctx.email} address={org.address_line} country={org.country} state={org.state} city={org.city} postalCode={org.postal_code} />
+        <GymProfileForm gymCode={org.gym_code} name={org.name} tagline={org.tagline ?? null} timezone={org.default_timezone} currency={org.default_currency} contactPhone={org.contact_phone} ownerLoginPhone={ownerData?.ownerPhone ?? null} contactEmail={ownerData?.ownerEmail?.email ?? ctx.email} address={org.address_line} country={org.country} state={org.state} city={org.city} postalCode={org.postal_code} />
       </SettingsSection>
       <SettingsSection id="policies" title="Membership & tax" description="Defaults for reminders, reports and new transactions.">
         <MembershipTaxForm gracePeriodDays={org.grace_period_days} weekStart={org.week_start} gstEnabled={org.gst_enabled} gstDefaultPercent={org.gst_default_percent} />

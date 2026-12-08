@@ -523,6 +523,7 @@ export async function sendAuthenticationTemplateMessage(params: {
   templateName: string;
   languageCode: string;
   code: string;
+  callbackId?: string;
 }): Promise<{ metaMessageId: string }> {
   const json = await graphFetch(`/${params.phoneNumberId}/messages`, {
     method: "POST",
@@ -530,6 +531,7 @@ export async function sendAuthenticationTemplateMessage(params: {
     body: JSON.stringify({
       messaging_product: "whatsapp",
       to: params.to,
+      ...(params.callbackId ? { biz_opaque_callback_data: params.callbackId } : {}),
       type: "template",
       template: {
         name: params.templateName,
