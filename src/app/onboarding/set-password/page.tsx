@@ -22,14 +22,16 @@ export default async function SetPasswordPage() {
   // owner — who can still read every row in their org — could be handed a
   // staff member's row and bounced here to "set your password" over
   // somebody else's must_change_password flag.
-  const { data: membership } = await supabase
+  const { data: membership, error } = await supabase
     .from("staff_memberships")
-    .select("must_change_password")
+    .select("must_change_password, role")
     .eq("user_id", user.id)
+    .eq("must_change_password", true)
     .limit(1)
     .maybeSingle();
 
-  if (!membership?.must_change_password) {
+  if (error) throw new Error("Could not load the required password change.");
+  if (!membership) {
     redirect("/dashboard");
   }
 
@@ -41,7 +43,9 @@ export default async function SetPasswordPage() {
             Set your password
           </h1>
           <p className="max-w-[260px] text-[12.5px] leading-relaxed text-mute3">
-            You&apos;re signing in with a temporary password. Set your own to finish.
+            {membership.role === "owner"
+              ? "Your administrator set a temporary password. Choose a new password to continue to your gym."
+              : "You're signing in with a temporary password. Set your own to finish."}
           </p>
         </div>
 

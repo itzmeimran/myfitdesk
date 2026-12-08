@@ -14,6 +14,7 @@ export async function signIn(_prev: SignInState, formData: FormData): Promise<Si
   const returnTo = safeDashboardReturnTo(formData.get("returnTo"));
   const result = await authenticatePassword({ email: formData.get("email"), password: formData.get("password") }, createClient);
   if (!result.signedIn) return result.state;
+  if (result.mustChangePassword) redirect("/onboarding/set-password");
   redirect(returnTo);
 }
 
