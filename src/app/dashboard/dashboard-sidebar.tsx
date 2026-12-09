@@ -3,6 +3,7 @@
 import { signOut } from "@/features/auth/actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { GymLogo } from "@/components/GymLogo";
+import { AccountAvatar } from "@/components/AccountAvatar";
 import { displayName, initialsFor } from "@/core/text/display-name";
 import { SignOutIcon } from "@/core/ui/icons";
 import { NavList } from "./nav-list";
@@ -18,6 +19,7 @@ export function DashboardSidebar({
   organizationName,
   organizationLogoUrl,
   email,
+  profilePhotoRevision,
   firstName,
   lastName,
   role,
@@ -26,6 +28,7 @@ export function DashboardSidebar({
   organizationName: string;
   organizationLogoUrl?: string | null;
   email: string | null;
+  profilePhotoRevision?: string | null;
   firstName: string | null;
   lastName: string | null;
   role: string;
@@ -71,9 +74,7 @@ export function DashboardSidebar({
 
       <div className="flex flex-col gap-3 border-t border-inkline px-1.5 pt-3.5">
         <div className="flex items-center justify-center gap-2.5 lg:justify-start" title={`${name} · ${role}`}>
-          <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center bg-hi text-[10.5px] font-bold text-ink">
-            {initials}
-          </span>
+          <AccountAvatar initials={initials} revision={profilePhotoRevision} size={40} />
           <span className="hidden min-w-0 flex-col gap-0.5 lg:flex">
             <span className="truncate text-[11.5px] font-bold">{name}</span>
             <span className="truncate text-[10px] capitalize text-mute3">{role}</span>

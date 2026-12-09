@@ -174,6 +174,8 @@ export async function unarchivePlanGroup(formData: FormData): Promise<void> {
 }
 
 const accessWindowSchema = z.object({
+  start_date: z.iso.date().nullable(),
+  end_date: z.iso.date().nullable(),
   weekday: z.number().int().min(1).max(7),
   start_time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
   end_time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/),
@@ -193,7 +195,7 @@ const accessScheduleSchema = z.object({
   }
   const identities = new Set<string>();
   for (const window of value.windows) {
-    const identity = `${window.weekday}:${window.start_time}:${window.end_time}`;
+    const identity = `${window.start_date}:${window.end_date}:${window.weekday}:${window.start_time}:${window.end_time}`;
     if (identities.has(identity)) {
       ctx.addIssue({ code: "custom", path: ["windows"], message: "Remove the duplicate access window." });
       return;
@@ -245,7 +247,7 @@ export async function savePlanGroupAccessSchedule(
     .maybeSingle();
   if (groupError || !group) return { error: "That group couldn't be found in this gym." };
 
-  const { error } = await supabase.rpc("save_plan_group_access_schedule", {
+  const { error } = await supabase.rpc("save_dated_plan_group_access_schedule", {
     p_group_id: group.id,
     p_access_mode: parsed.data.accessMode,
     p_entry_early_minutes: parsed.data.entryEarlyMinutes,

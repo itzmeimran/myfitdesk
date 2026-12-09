@@ -7,6 +7,7 @@ import { countUnreadNotifications } from "@/features/notifications/queries";
 import { BranchSwitchSheet } from "@/features/branches/components/BranchSwitchSheet";
 import { NotificationsBell } from "@/features/notifications/components/NotificationsBell";
 import { UnreadNotificationsProvider } from "@/features/notifications/components/UnreadNotificationsProvider";
+import { AccountAvatar } from "@/components/AccountAvatar";
 import { initialsFor } from "@/core/text/display-name";
 import { ToastProvider } from "@/components/Toast";
 import { NavigationPendingProvider } from "@/components/NavigationPending";
@@ -120,6 +121,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           organizationName={ctx.organization.name}
           organizationLogoUrl={ctx.organization.logo_url}
           email={ctx.email}
+          profilePhotoRevision={ctx.profilePhotoRevision}
           firstName={ctx.firstName}
           lastName={ctx.lastName}
           role={ctx.role}
@@ -141,6 +143,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
               organizationName={ctx.organization.name}
               organizationLogoUrl={ctx.organization.logo_url}
               email={ctx.email}
+              profilePhotoRevision={ctx.profilePhotoRevision}
               firstName={ctx.firstName}
               lastName={ctx.lastName}
               role={ctx.role}
@@ -184,9 +187,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             <NotificationsBell initialCount={unreadNotifications} />
           </Suspense>
 
-          <span className="flex h-[34px] w-[34px] flex-shrink-0 items-center justify-center border-[1.5px] border-ink text-[11px] font-bold md:hidden">
-            {initialsFor(ctx)}
-          </span>
+          <span className="md:hidden"><AccountAvatar initials={initialsFor(ctx)} revision={ctx.profilePhotoRevision} size={34} /></span>
         </header>
 
         <main className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-paper pb-20 md:pb-8">

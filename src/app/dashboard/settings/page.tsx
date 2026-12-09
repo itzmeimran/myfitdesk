@@ -16,6 +16,8 @@ import { SendTestEmailButton } from "@/features/email/components/SendTestEmailBu
 import { ExportMembersButton } from "@/features/settings/components/ExportMembersButton";
 import { ChangePasswordForm } from "@/features/settings/components/ChangePasswordForm";
 import { DeleteAccountSheet } from "@/features/settings/components/DeleteAccountSheet";
+import { initialsFor } from "@/core/text/display-name";
+import { ProfilePhotoUpload } from "@/features/settings/components/ProfilePhotoUpload";
 import { OwnerNameForm } from "@/features/settings/components/OwnerNameForm";
 import { OtherDevicesButton } from "@/features/settings/components/OtherDevicesButton";
 import { PreferencesForm } from "@/features/preferences/components/PreferencesForm";
@@ -76,6 +78,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
       <PreferencesForm {...ctx.preferences} canSeePendingPayments={canHandlePayments(ctx.role)} canSeePlanUsage={isOwner} canSeeFinancials={canSeeFinancialReports(ctx.role)} />
     </SettingsSection>
     <SettingsSection id="account" title="Account" description={<span className="break-all">{ctx.email || ctx.loginPhone} · <span className="capitalize">{ctx.role}</span></span>}>
+      <ProfilePhotoUpload initials={initialsFor(ctx)} revision={ctx.profilePhotoRevision} />
       {isOwner ? <OwnerNameForm firstName={ctx.firstName} lastName={ctx.lastName} /> : null}
       <div className="flex flex-col divide-y divide-line border-y border-line">
         {ctx.email ? <ChangePasswordForm /> : <p className="py-4 text-[14px] text-mute">You sign in with a WhatsApp OTP. No password is needed.</p>}

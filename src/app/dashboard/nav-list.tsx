@@ -1,5 +1,6 @@
 "use client";
 
+import { UnreadIndicator } from "@/features/notifications/components/UnreadIndicator";
 import { useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { PendingLink, useNavigationPending } from "@/components/NavigationPending";
@@ -103,8 +104,8 @@ export function NavList({
             href={withBranchParam(item.href as string, branch)}
             onClick={onNavigate}
             title={item.label}
-            aria-label={item.label}
-            className={`flex ${rowMinHeightClass} items-center gap-3.5 border-l-2 px-3 text-[14px] ${rowJustify} ${
+            aria-label={item.href === "/dashboard/notifications" && unreadNotifications > 0 ? `Notifications, ${unreadNotifications} unread` : item.label}
+            className={`relative flex ${rowMinHeightClass} items-center gap-3.5 border-l-2 px-3 text-[14px] ${rowJustify} ${
               isNavHrefActive(item.href as string, pathname, searchParams)
                 ? "border-hi bg-[#302620] font-bold text-paper"
                 : "border-transparent text-mute3 hover:bg-[#302620] hover:text-paper"
@@ -115,7 +116,7 @@ export function NavList({
             {isPendingFor(item.href as string) ? (
               <SpinnerIcon size={13} className="flex-shrink-0 animate-spin text-mute3" aria-hidden />
             ) : item.href === "/dashboard/notifications" && unreadNotifications > 0 ? (
-              <span className={BADGE_CLASS}>{unreadNotifications > 9 ? "9+" : unreadNotifications}</span>
+              <UnreadIndicator className={compact ? "absolute top-1 right-1 lg:static lg:ml-auto" : "ml-auto"} />
             ) : null}
           </PendingLink>
         ),
@@ -232,7 +233,8 @@ function NavGroup({
                 href={withBranchParam(child.href, branch)}
                 onClick={onNavigate}
                 title={child.label}
-                aria-label={child.label}
+                aria-label={child.reportCategoryId && reportBadges[child.reportCategoryId] > 0
+                  ? `${child.label}, new activity` : child.label}
                 className={`flex min-h-[38px] items-center gap-2.5 border-l-2 px-3 text-[13px] ${rowJustify} ${
                   childActive
                     ? "border-hi bg-[#3a2d24] font-bold text-paper"
@@ -245,9 +247,7 @@ function NavGroup({
                   <SpinnerIcon size={13} className="flex-shrink-0 animate-spin text-mute3" aria-hidden />
                 ) : child.reportCategoryId ? (
                   reportBadges[child.reportCategoryId] > 0 ? (
-                    <span className={BADGE_CLASS}>
-                      {reportBadges[child.reportCategoryId] > 9 ? "9+" : reportBadges[child.reportCategoryId]}
-                    </span>
+                    <UnreadIndicator />
                   ) : null
                 ) : child.count !== undefined ? (
                   <span className={`flex-shrink-0 text-[10.5px] text-mute3 ${compact ? "hidden lg:inline" : ""}`}>

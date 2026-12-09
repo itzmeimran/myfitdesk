@@ -378,6 +378,8 @@ export type Database = {
           id: string;
           organization_id: string;
           group_id: string;
+          start_date: string | null;
+          end_date: string | null;
           weekday: number;
           start_time: string;
           end_time: string;
@@ -388,6 +390,8 @@ export type Database = {
           id?: string;
           organization_id: string;
           group_id: string;
+          start_date?: string | null;
+          end_date?: string | null;
           weekday: number;
           start_time: string;
           end_time: string;
@@ -1076,9 +1080,16 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["notification_preferences"]["Insert"]>;
         Relationships: [];
       };
+      account_profile_photos: {
+        Row: { user_id: string; revision: string; photo: string };
+        Insert: { user_id: string; revision: string; photo: string };
+        Update: Partial<Database["public"]["Tables"]["account_profile_photos"]["Insert"]>;
+        Relationships: [];
+      };
       user_preferences: {
         Row: {
           user_id: string;
+          profile_photo_revision: string | null;
           bell_show_expiring: boolean;
           bell_show_pending_payments: boolean;
           weekly_digest_opt_in: boolean;
@@ -1091,6 +1102,7 @@ export type Database = {
         };
         Insert: {
           user_id: string;
+          profile_photo_revision?: string | null;
           bell_show_expiring?: boolean;
           bell_show_pending_payments?: boolean;
           weekly_digest_opt_in?: boolean;
@@ -3002,6 +3014,18 @@ export type Database = {
       };
       /** migration 0168 — atomically replaces one group's access policy and
        * weekly windows. RLS limits it to the signed-in owner. */
+      save_dated_plan_group_access_schedule: {
+        Args: Omit<Database["public"]["Functions"]["save_plan_group_access_schedule"]["Args"], "p_windows"> & {
+          p_windows: Array<{
+            weekday: number;
+            start_time: string;
+            end_time: string;
+            start_date: string | null;
+            end_date: string | null;
+          }>;
+        };
+        Returns: undefined;
+      };
       save_plan_group_access_schedule: {
         Args: {
           p_group_id: string;

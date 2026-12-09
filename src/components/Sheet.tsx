@@ -22,6 +22,7 @@ export function Sheet({
   children,
   maxHeightClassName = "max-h-[88%]",
   variant = "sheet",
+  wide = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -34,6 +35,7 @@ export function Sheet({
    * still a bottom sheet, from `md` up it is a centred modal, and the panel
    * stops scrolling so the footer stays put while the body scrolls. */
   variant?: "sheet" | "dialog";
+  wide?: boolean;
 }) {
   const dialog = variant === "dialog";
   const panelRef = useRef<HTMLDivElement>(null);
@@ -131,7 +133,7 @@ export function Sheet({
         tabIndex={-1}
         className={`sheet-slide-up relative flex flex-col border-t-[1.5px] border-ink bg-paper text-ink outline-none md:mx-auto md:w-full ${
           dialog
-            ? "overflow-hidden md:max-w-[580px] md:border-[1.5px]"
+            ? `overflow-hidden md:border-[1.5px] ${wide ? "md:max-w-[1120px]" : "md:max-w-[580px]"}`
             : "gap-3.5 overflow-y-auto p-4 md:max-w-lg md:border-x-[1.5px]"
         } ${maxHeightClassName}`}
       >

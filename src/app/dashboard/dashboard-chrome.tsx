@@ -6,6 +6,7 @@ import { signOut } from "@/features/auth/actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { GymLogo } from "@/components/GymLogo";
 import { PendingLink, useNavigationPending } from "@/components/NavigationPending";
+import { AccountAvatar } from "@/components/AccountAvatar";
 import { displayName, initialsFor } from "@/core/text/display-name";
 import { MenuIcon, CancelIcon, SignOutIcon, SpinnerIcon } from "@/core/ui/icons";
 import { ICON_SIZE } from "@/core/ui/icon-size";
@@ -27,6 +28,7 @@ export function DashboardChrome({
   organizationName,
   organizationLogoUrl,
   email,
+  profilePhotoRevision,
   firstName,
   lastName,
   role,
@@ -36,6 +38,7 @@ export function DashboardChrome({
   organizationName: string;
   organizationLogoUrl?: string | null;
   email: string | null;
+  profilePhotoRevision?: string | null;
   firstName: string | null;
   lastName: string | null;
   role: string;
@@ -150,9 +153,7 @@ export function DashboardChrome({
 
             <div className="flex flex-col gap-3 border-t border-inkline px-2.5 pt-3.5">
               <div className="flex items-center gap-2.5">
-                <span className="flex h-[34px] w-[34px] flex-shrink-0 items-center justify-center bg-hi text-[11px] font-bold text-ink">
-                  {initials}
-                </span>
+                <AccountAvatar initials={initials} revision={profilePhotoRevision} size={34} />
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="truncate text-[12.5px] font-bold">{name}</span>
                   <span className="truncate text-[10px] capitalize text-mute3">{role}</span>

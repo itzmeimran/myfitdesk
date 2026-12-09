@@ -35,6 +35,7 @@ export function DatePicker({
   size = "compact",
   className = "",
   mode = "single",
+  confirmSelection = false,
   rangeValue,
   defaultRangeValue = EMPTY_RANGE,
   onRangeChange,
@@ -65,6 +66,7 @@ export function DatePicker({
   size?: "compact" | "field";
   className?: string;
   mode?: "single" | "range";
+  confirmSelection?: boolean;
   rangeValue?: DateRange;
   defaultRangeValue?: DateRange;
   /** Range mode: fires when the person presses Apply with both endpoints
@@ -83,6 +85,7 @@ export function DatePicker({
   // — the person gets to see it, adjust it or clear it — and only Apply
   // commits.
   const [draft, setDraft] = useState<DateRange>(EMPTY_RANGE);
+  const [draftDate, setDraftDate] = useState("");
   const [hoverDate, setHoverDate] = useState<string | null>(null);
   const awaitingEnd = isRange && Boolean(draft.from && !draft.to);
   const [open, setOpen] = useState(false);
@@ -99,6 +102,7 @@ export function DatePicker({
   }
   function chooseDate(date: string) {
     if (!isRange) {
+      if (confirmSelection) { setDraftDate(date); return; }
       change(date);
       setOpen(false);
       wrapRef.current?.querySelector("button")?.focus();
@@ -185,7 +189,8 @@ export function DatePicker({
   function toggle() {
     setOpen((current) => {
       if (!current) {
-        setViewMonth(initialMonth(selectedValue, today));
+        setViewMonth(initialMonth(selectedValue || (confirmSelection ? min : "") || "", today));
+        setDraftDate(value);
         // Reopening shows the applied range, ready to adjust.
         setDraft(isRange ? { from: range.from, to: range.to } : EMPTY_RANGE);
         setHoverDate(null);
@@ -286,7 +291,7 @@ export function DatePicker({
               if (!cell) return <span key={`blank-${index}`} aria-hidden className="h-8" />;
               const isEndpoint = isRange && (cell === rangeFrom || cell === rangeTo);
               const inRange = isRange && Boolean(rangeFrom && rangeTo && cell >= rangeFrom && cell <= rangeTo);
-              const isSelected = isRange ? inRange : cell === value;
+              const isSelected = isRange ? inRange : cell === (confirmSelection ? draftDate : value);
               const isToday = cell === today;
               const isDisabled = Boolean((max && cell > max) || (min && cell < min));
               return (
@@ -305,7 +310,7 @@ export function DatePicker({
                     isEndpoint ? "bg-accent text-paper"
                       : inRange ? "bg-accent/15 text-ink"
                       : isSelected
-                      ? "bg-ink text-paper"
+                      ? (confirmSelection ? "bg-accent text-paper" : "bg-ink text-paper")
                       : isToday
                         ? "border-[1.5px] border-accent text-accent hover:bg-accent/8"
                         : "text-ink hover:bg-sand"
@@ -317,13 +322,18 @@ export function DatePicker({
             })}
           </div>
 
-          {isRange ? (
+          {isRange || confirmSelection ? (
             <div className="mt-2.5 flex items-center justify-between gap-2">
-              <button type="button" disabled={!draft.from} onClick={clearDraft}
+              <button type="button" disabled={isRange ? !draft.from : !draftDate} onClick={isRange ? clearDraft : () => setDraftDate("")}
                 className="min-h-[36px] text-[12px] font-bold text-mute underline disabled:pointer-events-none disabled:no-underline disabled:opacity-40">
                 Clear selection
               </button>
-              <button type="button" disabled={!canApply} onClick={applyRange}
+              <button type="button" disabled={isRange ? !canApply : !draftDate && required} onClick={() => {
+                if (isRange) { applyRange(); return; }
+                change(draftDate);
+                setOpen(false);
+                wrapRef.current?.querySelector("button")?.focus();
+              }}
                 className="press-scale min-h-[36px] border-[1.5px] border-accent bg-accent px-4 text-[12px] font-bold text-paper transition-colors hover:bg-accent/90 disabled:pointer-events-none disabled:border-line disabled:bg-sand disabled:text-mute3">
                 Apply
               </button>

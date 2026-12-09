@@ -25,6 +25,8 @@ The user confirmed these mappings on 2026-10-01:
 
 ## Supabase migration naming
 
+- `0220` is assigned to private account profile photos.
+- `0219` is assigned to dated and recurring plan-group access windows. Apply before deploying the calendar editor.
 - `0218` is assigned to branch revisions for Members and Expiry Watch cache validation.
 - `0217` is assigned to server-side Expiry Watch pagination, search and expiry-date sorting.
 

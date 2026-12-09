@@ -1,5 +1,6 @@
 "use client";
 
+import { UnreadIndicator } from "@/features/notifications/components/UnreadIndicator";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { NotificationsIcon } from "@/core/ui/icons";
@@ -34,12 +35,7 @@ export function NotificationsBell({ initialCount }: { initialCount: number }) {
     >
       <NotificationsIcon size={16} aria-hidden />
       {count > 0 ? (
-        // Smaller and slightly less saturated than a full accent block — it
-        // needs to read as "something's here", not compete with the KPI
-        // tiles and money figures on the page underneath it.
-        <span className="absolute -right-1 -top-1 flex h-[15px] min-w-[15px] items-center justify-center bg-accent/85 px-1 text-[8.5px] font-bold text-paper">
-          {count > 9 ? "9+" : count}
-        </span>
+        <UnreadIndicator className="absolute -right-1 -top-1 ring-2 ring-paper" />
       ) : null}
     </Link>
   );
