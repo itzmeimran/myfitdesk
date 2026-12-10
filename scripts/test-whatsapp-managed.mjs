@@ -524,6 +524,29 @@ function queuedRow(overrides = {}) {
   };
 }
 
+await test("welcome sends the gym in its named header and the five member details in the body", async () => {
+  const supabase = seed();
+  supabase.db.tables.whatsapp_integrations.push({ organization_id: ORG, status: "disconnected",
+    auto_notifications_enabled: true, welcome_enabled: true });
+  const variables = { gym_name: "Iron Yard", member_name: "Priya", member_id: "101", plan_name: "Gold",
+    date_of_joining: "10 Dec 2026", expiry_date: "10 Jan 2027" };
+  const row = queuedRow({ origin: "auto_welcome", template_key: "welcome_member",
+    template_name: "gym_member_welcome", payload: { variables: [], namedVariables: variables } });
+  seedQueuedMessage(supabase, row);
+  const { gym_name, ...body } = variables;
+  queueMetaJson({ data: [{ name: row.template_name, language: "en", status: "APPROVED",
+    category: "UTILITY", parameter_format: "NAMED", components: [
+      { type: "HEADER", format: "TEXT", text: "Welcome to {{gym_name}}!" },
+      { type: "BODY", text: Object.keys(body).map(name => "{{" + name + "}}").join(" ") },
+    ] }] });
+  queueMetaSuccess();
+  assert.equal((await dispatchQueuedWhatsAppMessage(supabase, row)).outcome, "sent");
+  assert.deepEqual(lastMetaRequest.body.template.components, [
+    { type: "header", parameters: [{ type: "text", parameter_name: "gym_name", text: gym_name }] },
+    { type: "body", parameters: Object.entries(body).map(([parameter_name, text]) => ({ type: "text", parameter_name, text })) },
+  ]);
+});
+
 function seedQueuedMessage(supabase, row) {
   const table = (supabase.db.tables.whatsapp_messages ??= []);
   table.push({ status: "processing", ...row });

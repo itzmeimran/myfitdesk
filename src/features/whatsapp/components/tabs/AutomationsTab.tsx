@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { getMemberWelcomeSettings } from "@/features/whatsapp/member-welcome";
 import Link from "next/link";
 import { createClient } from "@/core/db/server-client";
 import { withTransientRetry } from "@/core/db/query-retry";
@@ -62,7 +63,8 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
       ]),
     "dashboard/whatsapp/automations",
   );
-  const [failedCount, lastReceiptAt, invoiceEnabled, lastInvoiceAt, ownerSettingsResult, ownerHistoryResult] = await Promise.all([
+  const [welcomeSettings, failedCount, lastReceiptAt, invoiceEnabled, lastInvoiceAt, ownerSettingsResult, ownerHistoryResult] = await Promise.all([
+    getMemberWelcomeSettings(supabase, organizationId),
     countReminderFailuresSince(supabase, organizationId, integration?.lastReminderScanAt ?? null),
     getLastAutoReceiptAt(supabase, organizationId),
     getInvoiceAutomationEnabled(supabase, organizationId),
@@ -146,6 +148,26 @@ export async function AutomationsTab({ organizationId }: { organizationId: strin
       </p>
 
       {process.env.NODE_ENV !== "production" ? <DevelopmentTriggers /> : null}
+
+      <div className="flex flex-col gap-3.5">
+        <SectionHeading label="Member Welcome" />
+        <AutomationCard
+          active={autoState.enabled && Boolean(welcomeSettings?.welcome_enabled)}
+          enabledSwitch={masterOn && (welcomeSettings?.welcome_enabled ?? true)}
+          description="Welcome each new member once, when their first membership is confirmed."
+          control={
+            <WhatsAppAutomationSwitch
+              prefKey="welcome"
+              initial={welcomeSettings?.welcome_enabled ?? true}
+              label="Send member welcome messages"
+              hint={masterOn ? undefined : needsMaster}
+              disabled={!masterOn}
+            />
+          }
+          credits={rates[WHATSAPP_TEMPLATES.welcome_member.category]}
+          rows={[{ label: "Template", value: WHATSAPP_TEMPLATES.welcome_member.name }]}
+        />
+      </div>
 
       <div className="flex flex-col gap-3.5">
         <SectionHeading label="Membership Expiry Reminder" />

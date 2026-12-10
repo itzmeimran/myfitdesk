@@ -439,11 +439,11 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
   if (row.origin === "auto_welcome") {
     const { data: integration, error: integrationError } = await supabase
       .from("whatsapp_integrations")
-      .select("auto_notifications_enabled")
+      .select("auto_notifications_enabled, welcome_enabled")
       .eq("organization_id", row.organization_id)
       .maybeSingle();
     if (integrationError) return retry("Couldn't recheck WhatsApp automation before sending the welcome.", null);
-    if (!integration?.auto_notifications_enabled) {
+    if (!integration?.auto_notifications_enabled || !integration.welcome_enabled) {
       return skip("WhatsApp automation is off; the member welcome was not sent.", false, "AUTOMATION_DISABLED");
     }
   }
@@ -578,6 +578,8 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
     // and (below) confirm the sending phone number actually belongs to that
     // same WABA — both checks happen before spending a credit.
     let liveTemplate: WhatsAppTemplateMetadata | null = null;
+    let welcomeHeader: { parameter_name: string; text: string } | undefined;
+    let welcomeBody: Record<string, string> | undefined;
     if (row.origin === "auto_welcome") {
       if (!sender.wabaId) {
         throw new MetaGraphError("The sending WhatsApp Business Account is unavailable for template validation.", 132001);
@@ -604,7 +606,13 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
         "expiry_date",
       ];
       const names = getTemplateBodyParameterNames(liveTemplate);
-      const mismatch = required.some((name) => !names.includes(name)) || names.some((name) => !required.includes(name));
+      const header = liveTemplate.components.find(component => component.type?.toUpperCase() === "HEADER");
+      const headerNames = [...String(header?.text ?? "").matchAll(/\{\{\s*([^{}]+?)\s*\}\}/g)].map(match => match[1]);
+      const hasGymHeader = headerNames.length === 1 && headerNames[0] === "gym_name";
+      const expectedBody = required.filter(name => !(hasGymHeader && name === "gym_name"));
+      const mismatch = (header && header.format?.toUpperCase() !== "TEXT") ||
+        (headerNames.length > 0 && !hasGymHeader) ||
+        expectedBody.length !== names.length || expectedBody.some(name => !names.includes(name));
       const missingValues = required.some((name) => !resolved.namedValues?.[name]);
       if (mismatch || missingValues) {
         throw new MetaGraphError(
@@ -612,6 +620,9 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
           132018,
         );
       }
+      const values = resolved.namedValues!;
+      if (hasGymHeader) welcomeHeader = { parameter_name: "gym_name", text: values.gym_name };
+      welcomeBody = Object.fromEntries(names.map(name => [name, values[name]]));
     }
     if (resolved.headerImage === "payment_receipt") {
       if (sender.mode !== "managed" || !sender.wabaId) {
@@ -802,7 +813,8 @@ export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: Queue
             to: row.phone_number_e164,
             templateName: resolved.metaTemplateName,
             languageCode,
-            namedParameters: namedValues,
+            namedParameters: welcomeBody ?? namedValues,
+            headerText: welcomeHeader,
             headerImageId,
             headerDocument,
             bizOpaqueCallbackData: row.id,

@@ -9,6 +9,15 @@ import {
 } from "@/features/whatsapp/auto-notification-state";
 import { WHATSAPP_TEMPLATES } from "@/features/whatsapp/templates";
 
+export async function getMemberWelcomeSettings(supabase: SupabaseClient<Database>, organizationId: string) {
+  const { data, error } = await supabase.from("whatsapp_integrations")
+    .select("auto_notifications_enabled, welcome_enabled")
+    .eq("organization_id", organizationId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data;
+}
+
 export type AutoWelcomeOutcome =
   | { outcome: "queued" | "duplicate" }
   | { outcome: "skipped"; reason: AutoNotificationBlockedReason | "not_first_membership" | "member_ineligible" | "missing_values" }
@@ -24,6 +33,9 @@ export async function enqueueFirstMembershipWelcome(
   try {
     const state = await resolveAutoNotificationState(supabase, params.organizationId);
     if (!state.enabled) return { outcome: "skipped", reason: state.reason };
+
+    const settings = await getMemberWelcomeSettings(supabase, params.organizationId);
+    if (!settings?.welcome_enabled) return { outcome: "skipped", reason: "disabled" };
 
     const { data: firstMembership, error: membershipError } = await supabase
       .from("member_subscriptions")

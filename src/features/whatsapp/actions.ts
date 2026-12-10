@@ -291,7 +291,7 @@ export async function testWhatsAppConnection(): Promise<WhatsAppActionResult> {
 
 const preferenceSchema = z.discriminatedUnion("key", [
   z.object({
-    key: z.enum(["autoNotifications", "receipt", "invoice", "expiryReminder", "expiredReminder"]),
+    key: z.enum(["autoNotifications", "receipt", "invoice", "welcome", "expiryReminder", "expiredReminder"]),
     value: z.boolean(),
   }),
   z.object({ key: z.literal("reminderDays"), value: z.number().int().min(1).max(60) }),
@@ -307,6 +307,8 @@ function preferenceColumns(pref: z.infer<typeof preferenceSchema>) {
       return { auto_notifications_enabled: pref.value };
     case "receipt":
       return { receipt_enabled: pref.value };
+    case "welcome":
+      return { welcome_enabled: pref.value };
     case "invoice":
       return { invoice_enabled: pref.value };
     case "expiryReminder":

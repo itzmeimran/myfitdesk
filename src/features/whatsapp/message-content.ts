@@ -46,7 +46,7 @@ export function withMessageContent(
   return { ...payload, messageContent: {
     body, language: template.language,
     ...bindings,
-    header: media?.document?.filename ?? (media?.imageId ? "Image" : header?.text),
+    header: media?.document?.filename ?? (media?.imageId ? "Image" : header?.text && interpolate(header.text, values)),
     footer, buttons: buttonLines,
   } };
 }

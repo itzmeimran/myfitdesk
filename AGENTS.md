@@ -25,6 +25,7 @@ The user confirmed these mappings on 2026-10-01:
 
 ## Supabase migration naming
 
+- `0221` adds the WhatsApp first-membership welcome switch. Applied to dev and verified 2/2 with `supabase/apply/0221_verify.sql` on 2026-12-10. Apply before deploying the production switch.
 - `0220` is assigned to private account profile photos.
 - `0219` is assigned to dated and recurring plan-group access windows. Apply before deploying the calendar editor.
 - `0218` is assigned to branch revisions for Members and Expiry Watch cache validation.

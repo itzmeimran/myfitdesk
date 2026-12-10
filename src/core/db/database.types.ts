@@ -1137,6 +1137,7 @@ export type Database = {
           receipt_enabled: boolean;
           /** migration 0111 */
           invoice_enabled: boolean;
+          welcome_enabled: boolean;
           last_webhook_at: string | null;
           last_reminder_scan_at: string | null;
           last_reminder_queued: number | null;
@@ -1165,6 +1166,7 @@ export type Database = {
           expired_reminder_enabled?: boolean;
           receipt_enabled?: boolean;
           invoice_enabled?: boolean;
+          welcome_enabled?: boolean;
           last_webhook_at?: string | null;
           last_reminder_scan_at?: string | null;
           last_reminder_queued?: number | null;

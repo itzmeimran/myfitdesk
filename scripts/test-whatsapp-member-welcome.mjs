@@ -26,6 +26,7 @@ function seed(overrides = {}) {
       expiry_reminder_enabled: true,
       expiry_reminder_days: 3,
       receipt_enabled: true,
+      welcome_enabled: overrides.welcomeEnabled ?? true,
     }],
     whatsapp_credit_balances: [{ organization_id: ORG, balance: 20, purchased_total: 20, used_total: 0 }],
     whatsapp_credit_rates: [{ category: "utility", credits_cost: 5 }],
@@ -128,6 +129,12 @@ assert.deepEqual(
   }),
   { outcome: "skipped", reason: "disabled" },
 );
+
+const welcomeOff = seed({ welcomeEnabled: false });
+assert.deepEqual(await enqueueFirstMembershipWelcome(welcomeOff, {
+  organizationId: ORG, gymName: "Iron Yard", memberId: MEMBER, subscriptionId: FIRST,
+}), { outcome: "skipped", reason: "disabled" });
+assert.equal(welcomeOff.db.tables.whatsapp_messages.length, 0);
 
 const missing = seed({ joinedOn: null });
 assert.deepEqual(

@@ -454,6 +454,7 @@ export async function sendNamedTemplateMessage(params: {
   templateName: string;
   languageCode: string;
   namedParameters: Record<string, string>;
+  headerText?: { parameter_name: string; text: string };
   /** A media id already uploaded via `uploadWhatsAppMedia` — required only
    * for a template whose approved definition has an IMAGE header (see
    * `ManagedTemplateMapping.headerImage` in meta-managed-templates.ts).
@@ -465,6 +466,7 @@ export async function sendNamedTemplateMessage(params: {
   bizOpaqueCallbackData?: string;
 }): Promise<{ metaMessageId: string }> {
   const components: Record<string, unknown>[] = [];
+  if (params.headerText) components.push({ type: "header", parameters: [{ type: "text", ...params.headerText }] });
   if (params.headerDocument) components.push(documentHeaderComponent(params.headerDocument));
   if (params.headerImageId) {
     components.push({
