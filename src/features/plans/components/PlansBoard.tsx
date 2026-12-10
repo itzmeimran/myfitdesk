@@ -244,9 +244,11 @@ export function PlansBoard({
                       archived
                     </span>
                   ) : null}
-                  <span className="flex-shrink-0 border border-line px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-mute">
-                    {group.access_mode === "scheduled" ? "Scheduled entry" : "Any-time entry"}
-                  </span>
+                  {group.access_mode === "scheduled" ? (
+                    <span className="flex-shrink-0 border border-line px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-mute">
+                      Scheduled entry
+                    </span>
+                  ) : null}
                   <span aria-hidden className="h-px min-w-4 flex-1 bg-line" />
                   {isOwner ? (
                     <GroupActionsMenu
