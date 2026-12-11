@@ -1,3 +1,4 @@
+import { recordGymDownload } from "@/core/auth/gym-downloads";
 import "server-only";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
@@ -27,6 +28,8 @@ export async function buildMemberCsvExport(
     ctx.organization.id,
     ctx.currentBranch.id,
   );
+
+  await recordGymDownload(ctx.organization.id, "members");
 
   return {
     csv: memberCsv(members),

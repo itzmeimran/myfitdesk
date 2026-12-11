@@ -25,13 +25,13 @@ const READ_ONLY_MESSAGE =
 /** For actions that report failure by returning `{ error }` — the shape
  * most forms in this app use. Returns null when the write may proceed. */
 export function billingWriteError(ctx: SessionContext): string | null {
+  if (ctx.operationReadOnly) return "This gym is temporarily read-only.";
   return ctx.billing.canWrite ? null : READ_ONLY_MESSAGE;
 }
 
 /** For void actions bound straight to a `<form action>`, which signal
  * failure by throwing. */
 export function assertBillingWriteAccess(ctx: SessionContext): void {
-  if (!ctx.billing.canWrite) {
-    throw new Error(READ_ONLY_MESSAGE);
-  }
+  const error = billingWriteError(ctx);
+  if (error) throw new Error(error);
 }

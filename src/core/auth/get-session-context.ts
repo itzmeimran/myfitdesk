@@ -1,3 +1,4 @@
+import { gymOperationLocked } from "@/core/auth/gym-restrictions";
 import { noteApiOrganization } from "@/core/perf/api-monitor";
 import "server-only";
 import { cache } from "react";
@@ -41,6 +42,7 @@ export type SessionContext = {
    * from its subscription dates, never from a stored flag. Read it through
    * `assertCanWrite(ctx)` in a mutation rather than testing it by hand. */
   billing: BillingAccess;
+  operationReadOnly?: boolean;
   /** Small, already-authorized slice of the subscription row needed by the
    * shared dashboard banner. Keeping it here avoids a second subscription
    * query on every owner dashboard route. */
@@ -224,7 +226,12 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
 
   const { data: memberships, error: membershipsError } = membershipResult;
   if (membershipsError) throw new Error(`Failed to load staff membership: ${membershipsError.message}`);
-  if (!memberships?.length) redirect("/onboarding/finish");
+  if (!memberships?.length) {
+    const client = await createClient();
+    const locked = await client.rpc("my_locked_staff_workspace");
+    if (locked.error) throw new Error("Could not verify workspace access.");
+    redirect(locked.data ? "/access-disabled" : "/onboarding/finish");
+  }
 
   // A deployment can reach the app before migration 0089 reaches its
   // Supabase project. On that legacy schema select("*") succeeds but the
@@ -277,6 +284,7 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
     // is always full access.
     console.error("Failed to read the subscription", subscriptionResult.error.message);
   }
+  const operationReadOnly = await gymOperationLocked(supabase, membership.organization_id, "read_only");
   const billing = resolveBillingAccess(
     rawSubscriptionRow
       ? { ...rawSubscriptionRow, package_limits: rawSubscriptionRow.platform_packages }
@@ -382,6 +390,7 @@ async function getSessionContextUncached(requestedBranchId?: string): Promise<Se
     branches,
     currentBranch,
     billing,
+    operationReadOnly,
     autoPayRenewalPrice,
     preferences,
   };

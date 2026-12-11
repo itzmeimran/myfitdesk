@@ -1,5 +1,6 @@
 "use client";
 
+import { createClient } from "@/core/db/browser-client";
 import { Button } from "@/components/Button";
 import { useEffect, useMemo, useState } from "react";
 import { Sheet } from "@/components/Sheet";
@@ -380,6 +381,19 @@ export function ReceiptSheet({
   /** Generates the receipt image. Never regenerates from scratch inside a
    * single click — each handler calls this once — and always surfaces a
    * clean message on failure rather than a raw error. */
+  async function authorizeReceipt(use: string) {
+    if (!paymentId) throw new Error("Receipt unavailable");
+    const { error } = await createClient().rpc("record_gym_receipt_access", { p_payment: paymentId, p_use: use, p_client: "Web" });
+    if (error) throw new Error(error.code === "42501" ? "This receipt action is restricted for this gym." : "Receipt access could not be verified.");
+  }
+
+  useEffect(() => {
+    if (open && paymentId) {
+      void createClient().rpc("record_gym_receipt_access", { p_payment: paymentId, p_use: "view", p_client: "Web" })
+        .then(({ error }) => { if (error) console.warn("Receipt view could not be recorded", error.code); });
+    }
+  }, [open, paymentId]);
+
   async function prepareReceiptImage(): Promise<RenderedReceipt> {
     // Yield one frame first so the "Preparing…" label actually paints
     // before the (fast, but synchronous) canvas draw runs.
@@ -396,6 +410,7 @@ export function ReceiptSheet({
     if (sharePending) return;
     setSharePending(true);
     try {
+      await authorizeReceipt("share");
       const file = await prepareReceiptFile();
       const text = buildReceiptMessage(data, { attached: true });
 
@@ -412,8 +427,8 @@ export function ReceiptSheet({
         downloadFile(file);
         toast.success("Receipt downloaded.");
       }
-    } catch {
-      toast.error("Unable to generate receipt. Please try again.");
+    } catch (error) {
+      toast.error(error instanceof Error && /restricted|verified/.test(error.message) ? error.message : "Unable to generate receipt. Please try again.");
     } finally {
       setSharePending(false);
     }
@@ -448,13 +463,14 @@ export function ReceiptSheet({
     const chatUrl = `https://wa.me/${digits}?text=${encodeURIComponent(
       buildReceiptMessage(data, { attached: false }),
     )}`;
-    const filePromise = prepareReceiptFile();
+    const filePromise = authorizeReceipt("whatsapp").then(prepareReceiptFile);
     let clipboardWrite: Promise<void> | null = null;
     try {
       if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
         clipboardWrite = navigator.clipboard.write([
           new ClipboardItem({ "image/png": filePromise.then((file) => file as Blob) }),
         ]);
+        void clipboardWrite.catch(() => undefined);
       }
     } catch {
       clipboardWrite = null;
@@ -487,8 +503,8 @@ export function ReceiptSheet({
       // keeps the dashboard open behind it.
       if (isIos()) window.location.href = chatUrl;
       else window.open(chatUrl, "_blank", "noopener,noreferrer");
-    } catch {
-      toast.error("Unable to generate receipt. Please try again.");
+    } catch (error) {
+      toast.error(error instanceof Error && /restricted|verified/.test(error.message) ? error.message : "Unable to generate receipt. Please try again.");
     } finally {
       setSendPending(false);
     }
@@ -498,10 +514,11 @@ export function ReceiptSheet({
     if (downloadPending) return;
     setDownloadPending(true);
     try {
+      await authorizeReceipt("download");
       downloadFile(await renderReceiptPdf(await prepareReceiptImage()));
       toast.success("Receipt downloaded.");
-    } catch {
-      toast.error("Unable to generate receipt. Please try again.");
+    } catch (error) {
+      toast.error(error instanceof Error && /restricted|verified/.test(error.message) ? error.message : "Unable to generate receipt. Please try again.");
     } finally {
       setDownloadPending(false);
     }
@@ -511,6 +528,7 @@ export function ReceiptSheet({
     if (printPending) return;
     setPrintPending(true);
     try {
+      await authorizeReceipt("print");
       await printReceipt(await prepareReceiptImage());
     } catch {
       toast.error("Unable to print the receipt. Please try again.");

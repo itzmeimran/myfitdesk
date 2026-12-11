@@ -96,17 +96,13 @@ export async function bulkImportMembers(
       continue;
     }
 
-    const { error } = await supabase.from("members").insert({
-      organization_id: ctx.organization.id,
-      branch_id: branchId,
-      first_name: parsed.data.firstName,
-      last_name: parsed.data.lastName || null,
-      phone_e164: phoneE164,
-      email: parsed.data.email || null,
+    const { error } = await supabase.rpc("import_gym_member", {
+      p_org: ctx.organization.id, p_branch: branchId, p_first: parsed.data.firstName,
+      p_last: parsed.data.lastName || null, p_phone: phoneE164, p_email: parsed.data.email || null,
     });
 
     if (error) {
-      const message = error.code === "23505" ? "A member with this phone number already exists." : "Couldn't add this row.";
+      const message = error.code === "23505" ? "A member with this phone number already exists." : error.code === "42501" ? "Member import is restricted for this gym." : "Couldn't add this row.";
       results.push({ row: rowNumber, ok: false, name, error: message });
       continue;
     }

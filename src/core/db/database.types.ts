@@ -2647,6 +2647,17 @@ export type Database = {
     // empty — omitting them silently collapses every row type to `never`.
     Views: Record<string, never>;
     Functions: {
+      record_gym_receipt_access: {
+        Args: { p_payment: string; p_use: string; p_client: string }
+        Returns: undefined
+      }
+      record_gym_access: {
+        Args: { p_org: string; p_action: string; p_screen: string; p_record?: string; p_client?: string; p_client_event?: string; p_seen_at?: string; p_actor?: string }
+        Returns: undefined
+      }
+      my_locked_staff_workspace: { Args: Record<never, never>; Returns: boolean }
+      organization_operation_locked: { Args: { p_organization_id: string; p_lock_type: string }; Returns: boolean }
+      import_gym_member: { Args: { p_org: string; p_branch: string; p_first: string; p_last: string | null; p_phone: string; p_email: string | null }; Returns: undefined }
       owner_email_status: {
         Args: { p_org: string }
         Returns: { invitationId: string; email: string; verified: boolean } | null

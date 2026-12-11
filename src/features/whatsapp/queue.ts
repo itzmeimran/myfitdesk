@@ -203,6 +203,15 @@ export type DispatchOutcome =
  * row take down the rest.
  */
 export async function dispatchQueuedWhatsAppMessage(supabase: Client, row: QueuedMessageRow): Promise<DispatchOutcome> {
+  const lock = await supabase.rpc("organization_operation_locked", { p_organization_id: row.organization_id, p_lock_type: "block_whatsapp" });
+  if (lock.error || lock.data) return { outcome: "skipped", error: "WhatsApp dispatch is paused until the next eligible claim.", insufficientCredits: false };
+  if (row.bulk_run_id) {
+    const campaign = await supabase.from("bulk_communication_runs").select("scheduled_at").eq("id", row.bulk_run_id).maybeSingle();
+    const restriction = campaign.data?.scheduled_at ? await supabase.rpc("organization_operation_locked", {
+      p_organization_id: row.organization_id, p_lock_type: "block_scheduled_broadcasts",
+    }) : null;
+    if (campaign.error || restriction?.error || restriction?.data) return { outcome: "skipped", error: "Campaign dispatch is paused.", insufficientCredits: false };
+  }
   const isolation = await supabase.from("organizations").select("deletion_requested_at").eq("id", row.organization_id).maybeSingle();
   if (isolation.error || !isolation.data || isolation.data.deletion_requested_at) return { outcome: "skipped", error: "Gym access is unavailable or pending deletion.", insufficientCredits: false };
   const attemptNumber = row.attempts + 1;

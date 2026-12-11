@@ -1,3 +1,5 @@
+import { recordGymDownload } from "@/core/auth/gym-downloads";
+import { getSessionContext } from "@/core/auth/get-session-context";
 import { withApiMonitoring } from "@/core/perf/api-monitor";
 import type { NextRequest } from "next/server";
 import { formatMinor } from "@/core/money/format";
@@ -469,4 +471,10 @@ async function handleGET(request: NextRequest) {
   });
 }
 
-export const GET = withApiMonitoring(handleGET);
+export const GET = withApiMonitoring(async (request: NextRequest) => {
+  const response = await handleGET(request);
+  if (!response.ok) return response;
+  const ctx = await getSessionContext();
+  await recordGymDownload(ctx.organization.id, "reports");
+  return response;
+});

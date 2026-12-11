@@ -1,3 +1,4 @@
+import { recordGymDownload } from "@/core/auth/gym-downloads";
 import { withApiMonitoring } from "@/core/perf/api-monitor";
 import { getSessionContext } from "@/core/auth/get-session-context";
 import { createClient } from "@/core/db/server-client";
@@ -29,6 +30,7 @@ async function handleGET(
 
   const pdf = await buildSaleInvoicePdf(view);
   const safeName = view.invoiceNumber.replace(/[^a-z0-9-]+/gi, "-");
+  await recordGymDownload(ctx.organization.id, "inventory/invoice", invoiceId);
   return new Response(pdf, {
     headers: {
       "Content-Type": "application/pdf",

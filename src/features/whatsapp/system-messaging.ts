@@ -1,3 +1,5 @@
+import { gymOperationLocked } from "@/core/auth/gym-restrictions";
+import { createClient } from "@/core/db/server-client";
 import "server-only";
 import {
   ensureManagedWebhookSubscription,
@@ -135,7 +137,8 @@ export function describeMemberInvitationError(error: unknown): string {
   return "WhatsApp couldn't send this invitation right now. Try again shortly.";
 }
 
-export async function sendMemberInvitation(input: InvitationValues & { to: string }) {
+export async function sendMemberInvitation(input: InvitationValues & { to: string; organizationId: string }) {
+  if (await gymOperationLocked(await createClient(), input.organizationId, "block_whatsapp")) throw new Error("WhatsApp is paused for this gym.");
   const sender = requireManagedSender();
   // Webhook subscription lets us observe delivery receipts, but it is not a
   // prerequisite for Meta to accept an outbound message. The regular managed

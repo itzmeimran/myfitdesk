@@ -1,3 +1,4 @@
+import { recordGymDownload } from "@/core/auth/gym-downloads";
 import { withApiMonitoring } from "@/core/perf/api-monitor";
 import type { NextRequest } from "next/server";
 import { getSessionContext } from "@/core/auth/get-session-context";
@@ -32,6 +33,7 @@ async function handleGET(
   const url = await getExpenseReceiptUrl(supabase, ctx.organization.id, expense.receipt_path);
   if (!url) return new Response("Couldn't open this receipt.", { status: 502 });
 
+  await recordGymDownload(ctx.organization.id, "expenses/receipt", expenseId);
   return new Response(null, {
     status: 302,
     headers: { Location: url, "Cache-Control": "no-store, max-age=0" },

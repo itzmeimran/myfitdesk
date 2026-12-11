@@ -1,3 +1,4 @@
+import { GymPageActivity } from "./gym-page-activity";
 import { OwnerEmailReminder } from "./owner-email-reminder";
 import { Suspense } from "react";
 import { getSessionContext } from "@/core/auth/get-session-context";
@@ -101,6 +102,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <ToastProvider>
+    <Suspense fallback={null}><GymPageActivity organizationId={ctx.organization.id} actor={ctx.userId} /></Suspense>
     {ownerEmail?.data && !ownerEmail.data.verified ? <OwnerEmailReminder email={ownerEmail.data.email} /> : null}
     {ctx.role === "owner" ? <OwnerActivityTracker organizationId={ctx.organization.id} /> : null}
     <UnreadNotificationsProvider

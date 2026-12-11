@@ -1,5 +1,7 @@
 "use server";
 
+import { gymOperationLocked } from "@/core/auth/gym-restrictions";
+
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getSessionContext } from "@/core/auth/get-session-context";
@@ -96,6 +98,11 @@ export async function createCheckoutOrder(paymentId: string): Promise<CreateChec
   }
 
   const supabase = await createClient();
+  const [paymentsPaused, editsPaused] = await Promise.all([
+    gymOperationLocked(supabase, ctx.organization.id, "block_payments"),
+    gymOperationLocked(supabase, ctx.organization.id, "block_financial_edits"),
+  ]);
+  if (paymentsPaused || editsPaused) return { error: "New collections are restricted for this gym.", code: "forbidden" };
 
   const { data: payment, error: paymentError } = await supabase
     .from("payments")

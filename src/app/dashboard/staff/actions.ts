@@ -310,6 +310,7 @@ export async function addTeamMember(
   const branchName = branchId ? ctx.branches.find((branch) => branch.id === branchId)?.name ?? "Assigned branch" : "All branches";
   try {
     const sent = await sendMemberInvitation({
+      organizationId: ctx.organization.id,
       to: phone,
       memberName: [parsed.data.firstName, parsed.data.lastName].filter(Boolean).join(" "),
       gymName: ctx.organization.name,
@@ -371,6 +372,7 @@ export async function resendTeamInvitation(
   let sent: Awaited<ReturnType<typeof sendMemberInvitation>>;
   try {
     sent = await sendMemberInvitation({
+      organizationId: ctx.organization.id,
       to: member.phone_e164,
       memberName: [member.first_name, member.last_name].filter(Boolean).join(" ") || "Team member",
       gymName: ctx.organization.name,
