@@ -5,6 +5,7 @@ import { SaveIcon } from "@/core/ui/icons";
 import { useRef, useState, useTransition } from "react";
 import { Toggle } from "@/components/Toggle";
 import { TimePicker } from "@/components/TimePicker";
+import { useToast } from "@/components/Toast";
 import {
   setWhatsAppAutomationPreference,
   type SetWhatsAppAutomationPreferenceInput,
@@ -65,7 +66,7 @@ function SwitchRow({
   const { value, error, pending, change } = useInstantBoolean(initial, save);
   return (
     <div className="flex flex-col gap-1.5" aria-busy={pending}>
-      <Toggle checked={value} onChange={change} label={label} hint={hint} disabled={disabled} />
+      <Toggle checked={value} onChange={change} label={label} hint={hint} disabled={disabled || pending} />
       {error ? (
         <p role="alert" className="text-[11px] font-medium text-accent">
           {error}
@@ -76,6 +77,11 @@ function SwitchRow({
 }
 
 export type WhatsAppSwitchKey = Exclude<SetWhatsAppAutomationPreferenceInput["key"], "reminderDays">;
+
+const AUTOMATION_TOAST_LABELS: Partial<Record<WhatsAppSwitchKey, string>> = {
+  receipt: "Automatic payment receipts",
+  invoice: "Automatic product invoices",
+};
 
 /** A member-facing automatic WhatsApp switch (master, receipt, reminders). */
 export function WhatsAppAutomationSwitch({
@@ -91,13 +97,22 @@ export function WhatsAppAutomationSwitch({
   hint?: string;
   disabled?: boolean;
 }) {
+  const toast = useToast();
+  const toastLabel = AUTOMATION_TOAST_LABELS[prefKey];
+
   return (
     <SwitchRow
       label={label}
       hint={hint}
       initial={initial}
       disabled={disabled}
-      save={(next) => setWhatsAppAutomationPreference({ key: prefKey, value: next })}
+      save={async (next) => {
+        const result = await setWhatsAppAutomationPreference({ key: prefKey, value: next });
+        if (!result.error && toastLabel) {
+          toast.success(`${toastLabel} turned ${next ? "on" : "off"}.`);
+        }
+        return result;
+      }}
     />
   );
 }
