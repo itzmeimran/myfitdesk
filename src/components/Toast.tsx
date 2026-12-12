@@ -61,8 +61,12 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
             key={t.id}
             role="status"
             onClick={t.variant === "reminder" ? undefined : () => dismiss(t.id)}
-            className={`toast-in pointer-events-auto w-full max-w-sm border-[1.5px] px-4 py-3 text-[12.5px] font-bold shadow-lg ${t.variant === "reminder" ? "" : "cursor-pointer"} ${
-              t.variant === "success" ? "border-ink bg-ink text-hi" : t.variant === "reminder" ? "border-line bg-paper text-ink" : "border-accent bg-accent/8 text-accent"
+            className={`toast-in pointer-events-auto border-[1.5px] px-4 py-3 text-[12.5px] font-bold shadow-lg ${
+              t.variant === "success"
+                ? "w-fit max-w-[min(100%,var(--container-sm))] cursor-pointer wrap-break-word border-ink bg-ink text-hi"
+                : t.variant === "reminder"
+                  ? "w-full max-w-sm border-line bg-paper text-ink"
+                  : "w-full max-w-sm cursor-pointer border-accent bg-accent/8 text-accent"
             }`}
           >
             {t.message}
